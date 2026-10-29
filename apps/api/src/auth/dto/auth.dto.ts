@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -10,6 +11,10 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import {
+  ADD_SIGN_IN_PURPOSES,
+  type AddSignInPurpose,
+} from '../schemas/reauth-proof.schema';
 
 export class RegistrationTermsEvidenceDto {
   @ApiProperty({ required: false, example: '2.2' })
@@ -283,13 +288,17 @@ export class FirebaseIdTokenDto {
   /**
    * #3665: the proof from POST /auth/reauth/phone, needed when the account
    * already has a verified phone and `idToken` proves a different number.
-   * #3670: the proof from POST /auth/reauth/add-phone, needed to add a first
-   * phone while PHONE_ADD_STEP_UP_ENABLED=1. Ignored otherwise.
+   * #3670: the `phone_add` proof from POST /auth/reauth/add-phone or
+   * /auth/reauth/add-sign-in, needed to add a first phone while
+   * PHONE_ADD_STEP_UP_ENABLED=1 or ADD_SIGN_IN_STEP_UP_ENABLED=1.
+   * #4417: on POST /auth/link/social, the `social_link` proof from POST
+   * /auth/reauth/add-sign-in, needed while ADD_SIGN_IN_STEP_UP_ENABLED=1.
+   * Ignored otherwise.
    */
   @ApiProperty({
     required: false,
     description:
-      'Proof from POST /auth/reauth/phone (to replace a verified phone) or POST /auth/reauth/add-phone (to add a first phone)',
+      'Proof from POST /auth/reauth/phone (to replace a verified phone), POST /auth/reauth/add-phone or /auth/reauth/add-sign-in (phone_add, a first phone; social_link, POST /auth/link/social)',
   })
   @IsString()
   @IsOptional()
@@ -323,6 +332,45 @@ export class ProveForPhoneAddDto {
     required: false,
     description:
       "Firebase ID token from a fresh sign-in with the account's own password or its main Facebook login",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  idToken?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Email OTP temp token from POST /auth/email/verify-otp for the account's verified email",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(4096)
+  temp_token?: string;
+}
+
+/**
+ * POST /auth/reauth/add-sign-in body (#4417, step 1 of adding any sign-in
+ * method). `purpose` names the one add route the proof is for. Send exactly
+ * one of `idToken` (a Firebase sign-in made moments ago through the account's
+ * own password, its main Facebook login, or a phone sign-up's own phone login)
+ * and `temp_token` (POST /auth/email/verify-otp for a code to the account's
+ * verified email; a Google member sends that).
+ */
+export class ProveForSignInAddDto {
+  @ApiProperty({
+    enum: [...ADD_SIGN_IN_PURPOSES],
+    description:
+      'The add route the proof is for: phone_add (POST /auth/firebase), social_link (POST /auth/link/social) or email_password_link (POST /auth/link/email-password)',
+  })
+  @IsString()
+  @IsIn([...ADD_SIGN_IN_PURPOSES])
+  purpose: AddSignInPurpose;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Firebase ID token from a fresh sign-in with the account's own password, main Facebook login or phone sign-up login",
   })
   @IsString()
   @IsOptional()
@@ -432,6 +480,20 @@ export class LinkEmailPasswordDto {
   @IsString()
   @IsNotEmpty()
   temp_token: string;
+
+  /**
+   * #4417: the `email_password_link` proof from POST /auth/reauth/add-sign-in,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Proof from POST /auth/reauth/add-sign-in (purpose email_password_link)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**

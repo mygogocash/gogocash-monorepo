@@ -44,4 +44,14 @@ export const AUTH_FLOW_ERROR_CODES = [
   'EMAIL_UNCHANGED',
   // Terms re-acceptance answer (apps/app/src/auth/emailLink.ts).
   'TERMS_REACCEPTANCE_REQUIRED',
+  // #4417: the "prove it's you" step before an add (POST /auth/reauth/add-sign-in)
+  // and the add refusals, plus the email-change step 1, while
+  // ADD_SIGN_IN_STEP_UP_ENABLED=1. The app words its copy from these codes.
+  'PROOF_PURPOSE_INVALID',
+  'PROOF_METHOD_REQUIRED',
+  'FRESH_SIGN_IN_REQUIRED',
+  'USE_EMAIL_CODE',
+  'SIGN_IN_MISMATCH',
+  'PROOF_METHOD_NOT_AVAILABLE',
+  'ADD_SIGN_IN_PROOF_REQUIRED',
 ] as const;

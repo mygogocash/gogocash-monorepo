@@ -89,6 +89,11 @@ import {
   resolveLineChannelAllowlist,
 } from './line-channel-allowlist';
 import { ReauthProofService } from './reauth-proof.service';
+import {
+  ADD_SIGN_IN_PURPOSES,
+  type AddSignInPurpose,
+  type ReauthProofPurpose,
+} from './schemas/reauth-proof.schema';
 
 /**
  * #3665 — how recent the text-message code to the current phone must be before
@@ -198,6 +203,22 @@ function isPhoneAddStepUpEnabled(
 }
 
 /**
+ * #4417: only the literal `1` turns on the fresh proof before ANY sign-in
+ * method is added (same idiom as PHONE_ADD_STEP_UP_ENABLED): linking Google
+ * or Facebook, linking an email and password, and a first phone (which
+ * PHONE_ADD_STEP_UP_ENABLED also gates). It also puts the email-change step 1
+ * (#3664) under the same rule. Off by default: released app builds do not
+ * send the proof yet.
+ */
+export const ADD_SIGN_IN_STEP_UP_ENABLED_ENV = 'ADD_SIGN_IN_STEP_UP_ENABLED';
+
+function isAddSignInStepUpEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] === '1';
+}
+
+/**
  * #3670: how recent a password or Facebook sign-in must be to earn a phone-add
  * proof. `auth_time` survives ID-token refreshes, so this is the age of the
  * sign-in itself.
@@ -220,16 +241,26 @@ function linkedLoginTooRecent(
   return nowMs - at.getTime() < PHONE_ADD_LINKED_LOGIN_MIN_AGE_MS;
 }
 
-type PhoneAddMethod = 'email_code' | 'password' | 'facebook';
+type StepUpMethod = 'email_code' | 'password' | 'facebook' | 'phone_code';
 
 /**
  * The proof method each fresh Firebase sign-in earns (#3670). A Map, so no
  * inherited key can match. Google is not here: a Google member proves it with
  * the code to the verified email, and proveForPhoneAdd refuses a Google sign-in.
  */
-const PHONE_ADD_SIGN_IN_METHODS = new Map<string, PhoneAddMethod>([
+const PHONE_ADD_SIGN_IN_METHODS = new Map<string, StepUpMethod>([
   ['password', 'password'],
   ['facebook.com', 'facebook'],
+]);
+
+/**
+ * #4417: the sign-in methods for the other add purposes: #3670's, plus a
+ * fresh phone sign-in through a phone sign-up's own login (`id_firebase`).
+ * A first phone keeps #3670's list: that member has no phone to sign in with.
+ */
+const ADD_SIGN_IN_SIGN_IN_METHODS = new Map<string, StepUpMethod>([
+  ...PHONE_ADD_SIGN_IN_METHODS,
+  ['phone', 'phone_code'],
 ]);
 
 function loginText(value: unknown): string {
@@ -237,19 +268,22 @@ function loginText(value: unknown): string {
 }
 
 /**
- * #3670 (D19): the ways this member can prove it is them before adding a
- * phone: a code to their verified email (a Google member's Gmail too), their
- * own password, or a fresh Facebook sign-in through the account's main login
- * (`id_firebase`). A login linked from Profile never counts, and a retired
- * password login never counts (#4400). LINE and Telegram re-sign-ins come in a
- * later slice. A member with none of these is told to contact support
- * (SUPPORT_REQUIRED, the D19 fallback). An email or password login the session
- * attached (`email_linked_at`) counts only once it is 7 days old.
+ * #3670 (D19) and #4417: the ways this member can prove it is them before a
+ * sign-in method is added: a code to their verified email (a Google member's
+ * Gmail too), their own password, a fresh Facebook sign-in through the
+ * account's main login (`id_firebase`), or (#4417, not for a first phone) a
+ * fresh phone sign-in through a phone sign-up's own login. A login linked
+ * from Profile never counts, and a retired password login never counts
+ * (#4400). LINE and Telegram re-sign-ins come in a later slice. A member with
+ * none of these is told to contact support (SUPPORT_REQUIRED, the D19
+ * fallback). An email or password login the session attached
+ * (`email_linked_at`) counts only once it is 7 days old.
  */
-function phoneAddStepUpMethods(
+function stepUpMethods(
   user: unknown,
+  purpose: ReauthProofPurpose,
   nowMs: number = Date.now(),
-): PhoneAddMethod[] {
+): StepUpMethod[] {
   const row = (user ?? {}) as Record<string, unknown>;
   const provider = loginText(row.provider).toLowerCase();
   const main = loginText(row.id_firebase);
@@ -258,7 +292,7 @@ function phoneAddStepUpMethods(
     !isSyntheticFirebaseId(main) &&
     !main.startsWith('email_') &&
     !main.startsWith('deleted:');
-  const methods: PhoneAddMethod[] = [];
+  const methods: StepUpMethod[] = [];
   if (verifiedEmailOf(user) && !linkedLoginTooRecent(row, nowMs)) {
     methods.push('email_code');
   }
@@ -273,6 +307,16 @@ function phoneAddStepUpMethods(
   if (realMain && (provider === 'facebook.com' || provider === 'facebook')) {
     methods.push('facebook');
   }
+  // #4417: a phone sign-up's own phone login, for the number the account
+  // holds. Never for a first phone: that member has no phone yet.
+  if (
+    purpose !== 'phone_add' &&
+    realMain &&
+    provider === 'phone' &&
+    verifiedPhoneOf(user) !== ''
+  ) {
+    methods.push('phone_code');
+  }
   return methods;
 }
 
@@ -283,12 +327,15 @@ function phoneAddStepUpMethods(
  * when it is set, else the password sign-up's `id_firebase`, and never once
  * that login is retired (#4400). So the old address of a changed email never
  * counts. A Facebook sign-in counts only through the main login (`id_firebase`),
- * never through a login linked from Profile.
+ * never through a login linked from Profile. #4417: a phone sign-in counts
+ * only through a phone sign-up's own login, signed in with the number the
+ * account holds; a phone added from Profile is never `id_firebase`.
  */
 function isOwnFirebaseLogin(
   user: unknown,
   provider: string,
   uid: string,
+  phoneNumber?: unknown,
 ): boolean {
   if (!uid) return false;
   const row = (user ?? {}) as Record<string, unknown>;
@@ -307,6 +354,15 @@ function isOwnFirebaseLogin(
       uid === main
     );
   }
+  if (provider === 'phone') {
+    const accountPhone = verifiedPhoneOf(row);
+    return (
+      loginText(row.provider).toLowerCase() === 'phone' &&
+      uid === main &&
+      accountPhone !== '' &&
+      phoneNumber === accountPhone
+    );
+  }
   return false;
 }
 
@@ -323,6 +379,27 @@ function addPhoneProofRequired(): BadRequestException {
   });
 }
 
+/**
+ * #4417: the one refusal for linking a sign-in method without a usable proof
+ * while ADD_SIGN_IN_STEP_UP_ENABLED=1: missing, wrong, expired, spent,
+ * another member's or another route's all read the same. 400 for the reason
+ * {@link currentPhoneProofRequired} gives.
+ */
+function addSignInProofRequired(): BadRequestException {
+  return new BadRequestException({
+    code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+    message:
+      'To add a sign-in method, first confirm it is you, then try again.',
+  });
+}
+
+/** #4417: the refusal for an add route without a usable proof; a first phone keeps #3670's code. */
+function addProofRequiredFor(purpose: AddSignInPurpose): BadRequestException {
+  return purpose === 'phone_add'
+    ? addPhoneProofRequired()
+    : addSignInProofRequired();
+}
+
 /** #3670 (option A): this proof method does not count for this member right now. */
 function proofMethodNotAvailable(): BadRequestException {
   return new BadRequestException({
@@ -332,15 +409,40 @@ function proofMethodNotAvailable(): BadRequestException {
 }
 
 /**
- * #3670 (D19 fallback, founder's option A, 28 Oct 2026): this member has no
- * proof that counts yet, so support confirms it is them.
+ * #3670 (D19 fallback, founder's option A, 28 Oct 2026), and #4417 for every
+ * add route and the email change: this member has no proof that counts yet,
+ * so support confirms it is them.
  */
-function supportRequired(): BadRequestException {
+function supportRequired(purpose: ReauthProofPurpose): BadRequestException {
+  const action =
+    purpose === 'phone_add'
+      ? 'add a phone number'
+      : purpose === 'email_change'
+        ? 'change your email'
+        : 'add a sign-in method';
   return new BadRequestException({
     code: 'SUPPORT_REQUIRED',
-    message:
-      'To add a phone number, contact GoGoCash support so we can confirm it is you.',
+    message: `To ${action}, contact GoGoCash support so we can confirm it is you.`,
   });
+}
+
+/**
+ * #4417: the email-change step 1 under the one step-up rule, while
+ * ADD_SIGN_IN_STEP_UP_ENABLED=1. Only a code to the verified email or the
+ * account's password issues an email-change proof (#3664), and only when
+ * that method counts for this member now: an email or password login the
+ * session attached in the last 7 days does not (#3670 option A).
+ */
+function assertEmailChangeMethod(
+  user: unknown,
+  method: 'email_code' | 'password',
+  nowMs: number,
+): void {
+  const methods = stepUpMethods(user, 'email_change', nowMs).filter(
+    (candidate) => candidate === 'email_code' || candidate === 'password',
+  );
+  if (methods.length === 0) throw supportRequired('email_change');
+  if (!methods.includes(method)) throw proofMethodNotAvailable();
 }
 
 /** axios has no default timeout; a hung LINE endpoint must fail retryably. */
@@ -1625,8 +1727,9 @@ export class AuthService {
    * current number ({@link proveCurrentPhone}) and pass that proof here before
    * a DIFFERENT number replaces it. A member confirming the number they already
    * have needs no proof. A first phone needs no proof, unless
-   * PHONE_ADD_STEP_UP_ENABLED=1 (#3670): then it needs the single-use
-   * `phone_add` proof from {@link proveForPhoneAdd}.
+   * PHONE_ADD_STEP_UP_ENABLED=1 (#3670) or ADD_SIGN_IN_STEP_UP_ENABLED=1
+   * (#4417): then it needs the single-use `phone_add` proof from
+   * {@link proveForSignInAdd}.
    */
   async verifyPhone(token: string, id: string, reauthProof?: string) {
     const decoded = await this.verifyPhoneCodeToken(token);
@@ -1653,12 +1756,16 @@ export class AuthService {
       const currentPhone = verifiedPhoneOf(user);
       if (currentPhone && currentPhone !== decoded.phone_number) {
         await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
-      } else if (!currentPhone && isPhoneAddStepUpEnabled()) {
+      } else if (
+        !currentPhone &&
+        (isPhoneAddStepUpEnabled() || isAddSignInStepUpEnabled())
+      ) {
         // #3670 (D19): a first phone adds a sign-in and recovery method, so
-        // it needs a fresh proof of the member while the switch is on.
+        // it needs a fresh proof of the member while either switch is on
+        // (#4417's ADD_SIGN_IN_STEP_UP_ENABLED covers every add route).
         // Checked after the conflict above, like #3665, so a number that
         // cannot be linked anyway does not burn the proof.
-        await this.spendPhoneAddProof(user, reauthProof);
+        await this.spendAddSignInProof(user, 'phone_add', reauthProof);
       }
 
       // #2803 — the check signed in to Firebase as a login of its own, which
@@ -1684,19 +1791,46 @@ export class AuthService {
   }
 
   /**
-   * #3670 (D19) step 1 of adding a first phone: prove it is the member by how
-   * they sign in. `firebaseIdToken` is a Firebase sign-in made in the last
-   * five minutes with the account's own password or its main Facebook login
-   * (`id_firebase`); `tempToken` is POST /auth/email/verify-otp's token for a
-   * code to the account's verified email, which is how a Google member proves
-   * it. Exactly one of them. Returns a single-use, 10-minute `phone_add` proof
-   * for POST /auth/firebase. Nothing is written to the account, no session is
-   * minted, and no proof, token or email is logged.
+   * #3670 (D19) step 1 of adding a first phone (POST /auth/reauth/add-phone):
+   * {@link proveForSignInAdd} with the `phone_add` purpose.
    */
   async proveForPhoneAdd(
     input: { userId: string; tempToken?: string; firebaseIdToken?: string },
     now = new Date(),
   ) {
+    return this.proveForSignInAdd({ ...input, purpose: 'phone_add' }, now);
+  }
+
+  /**
+   * #4417 step 1 of adding a sign-in method (#3670 for a first phone): prove
+   * it is the member by how they sign in. `firebaseIdToken` is a Firebase
+   * sign-in made in the last five minutes through the account's own password,
+   * its main Facebook login, or (not for a first phone) a phone sign-up's own
+   * phone login with the number the account holds. `tempToken` is POST
+   * /auth/email/verify-otp's token for a code to the account's verified
+   * email, which is how a Google member proves it. Exactly one of them.
+   *
+   * Returns a single-use, 10-minute proof for `purpose` only: only the add
+   * route of that purpose spends it ({@link spendAddSignInProof}). Nothing is
+   * written to the account, no session is minted, and no proof, token or
+   * email is logged.
+   */
+  async proveForSignInAdd(
+    input: {
+      userId: string;
+      purpose: AddSignInPurpose;
+      tempToken?: string;
+      firebaseIdToken?: string;
+    },
+    now = new Date(),
+  ) {
+    const purpose = input.purpose;
+    if (!(ADD_SIGN_IN_PURPOSES as readonly string[]).includes(purpose)) {
+      throw new BadRequestException({
+        code: 'PROOF_PURPOSE_INVALID',
+        message: 'Choose the sign-in method you are adding, then try again.',
+      });
+    }
     const idToken =
       typeof input.firebaseIdToken === 'string'
         ? input.firebaseIdToken.trim()
@@ -1711,8 +1845,8 @@ export class AuthService {
     }
 
     const user = await this.requireLinkableUser(input.userId);
-    const methods = phoneAddStepUpMethods(user, now.getTime());
-    if (methods.length === 0) throw supportRequired();
+    const methods = stepUpMethods(user, purpose, now.getTime());
+    if (methods.length === 0) throw supportRequired(purpose);
     const revokedAt = (user as { sessions_revoked_at?: unknown })
       .sessions_revoked_at;
 
@@ -1729,7 +1863,7 @@ export class AuthService {
         decoded = await verifyFirebaseIdToken(idToken);
       } catch (error: unknown) {
         this.logger.warn(
-          `Add-phone sign-in token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
+          `Add sign-in (${purpose}) token failed: ${error instanceof Error ? error.name : 'unknown error'}`,
         );
         throw freshSignInRequired();
       }
@@ -1743,15 +1877,25 @@ export class AuthService {
         throw new BadRequestException({
           code: 'USE_EMAIL_CODE',
           message:
-            'Google sign-in cannot confirm a phone number. Use the code sent to your verified email instead.',
+            purpose === 'phone_add'
+              ? 'Google sign-in cannot confirm a phone number. Use the code sent to your verified email instead.'
+              : 'Google sign-in cannot confirm it is you. Use the code sent to your verified email instead.',
         });
       }
-      const method = PHONE_ADD_SIGN_IN_METHODS.get(provider);
+      // A first phone keeps #3670's list; the other purposes also take a
+      // phone sign-up's own phone login (#4417).
+      const method = (
+        purpose === 'phone_add'
+          ? PHONE_ADD_SIGN_IN_METHODS
+          : ADD_SIGN_IN_SIGN_IN_METHODS
+      ).get(provider);
       const authTimeMs =
         typeof decoded.auth_time === 'number' &&
         Number.isFinite(decoded.auth_time)
           ? decoded.auth_time * 1000
           : Number.NaN;
+      // `auth_time` survives ID-token refreshes, so this is the age of the
+      // sign-in itself, for a phone login too.
       if (
         !method ||
         typeof decoded.uid !== 'string' ||
@@ -1762,14 +1906,16 @@ export class AuthService {
       ) {
         throw freshSignInRequired();
       }
-      if (!isOwnFirebaseLogin(user, provider, decoded.uid)) {
+      if (
+        !isOwnFirebaseLogin(user, provider, decoded.uid, decoded.phone_number)
+      ) {
         throw new BadRequestException({
           code: 'SIGN_IN_MISMATCH',
           message: 'Sign in with the account you use for GoGoCash.',
         });
       }
       if (!methods.includes(method)) throw proofMethodNotAvailable();
-      return this.issuePhoneAddProof(user, method, now);
+      return this.issueAddSignInProof(user, purpose, method, now);
     }
 
     const freshEmailCodeRequired = () =>
@@ -1803,18 +1949,19 @@ export class AuthService {
       });
     }
     if (!methods.includes('email_code')) throw proofMethodNotAvailable();
-    return this.issuePhoneAddProof(user, 'email_code', now);
+    return this.issueAddSignInProof(user, purpose, 'email_code', now);
   }
 
-  /** Issue the step-1 proof for adding a phone (#3670); never logs it. */
-  private async issuePhoneAddProof(
+  /** Issue the step-1 proof for adding a sign-in method (#3670, #4417); never logs it. */
+  private async issueAddSignInProof(
     user: { _id: { toString(): string } },
-    method: PhoneAddMethod,
+    purpose: AddSignInPurpose,
+    method: StepUpMethod,
     now: Date,
   ) {
     if (!this.reauthProofs) {
       this.logger.error(
-        'ReauthProofService is not wired; refusing to issue a phone-add proof',
+        `ReauthProofService is not wired; refusing to issue a ${purpose} proof`,
       );
       throw new ServiceUnavailableException(
         "We couldn't confirm it's you right now. Please try again.",
@@ -1824,19 +1971,19 @@ export class AuthService {
     try {
       const { proof, expiresAt } = await this.reauthProofs.issue({
         userId,
-        purpose: 'phone_add',
+        purpose,
         method,
         subject: userId,
         now,
       });
       return {
         reauth_proof: proof,
-        purpose: 'phone_add' as const,
+        purpose,
         expires_at: expiresAt.toISOString(),
       };
     } catch (error: unknown) {
       this.logger.error(
-        `Phone-add proof could not be stored: ${error instanceof Error ? error.name : 'unknown error'}`,
+        `Add sign-in proof (${purpose}) could not be stored: ${error instanceof Error ? error.name : 'unknown error'}`,
       );
       throw new InternalServerErrorException(
         "We couldn't confirm it's you right now. Please try again.",
@@ -1845,43 +1992,60 @@ export class AuthService {
   }
 
   /**
-   * #3670 (D19): spend the proof from {@link proveForPhoneAdd} before a first
-   * phone is added. Without one, a member with no way to prove it is them is
-   * told to contact support (SUPPORT_REQUIRED). One refusal for every other
-   * failure; the proof is never logged. The subject is the member id: the proof
-   * proves the member, not an identifier the account already holds.
+   * #3670 and #4417: spend the step-1 proof before a sign-in method is added.
+   * Only a proof issued to this member for `purpose` passes: unspent,
+   * unexpired, and issued after the last sign out everywhere. The status flip
+   * in ReauthProofService.consume IS the check, so two requests carrying one
+   * proof cannot both pass, and a proof issued for another route never
+   * matches (and is not burned). Without a proof, a member with no way to
+   * prove it is them is told to contact support (SUPPORT_REQUIRED). One
+   * refusal for every other failure; the proof is never logged. The subject
+   * is the member id: the proof proves the member, not an identifier the
+   * account already holds.
    */
-  private async spendPhoneAddProof(
+  private async spendAddSignInProof(
     user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
     reauthProof: string | undefined,
   ): Promise<void> {
     const proof = typeof reauthProof === 'string' ? reauthProof.trim() : '';
     if (!proof) {
-      throw phoneAddStepUpMethods(user).length === 0
-        ? supportRequired()
-        : addPhoneProofRequired();
+      throw stepUpMethods(user, purpose).length === 0
+        ? supportRequired(purpose)
+        : addProofRequiredFor(purpose);
     }
     if (!this.reauthProofs) {
-      this.logger.error(
-        'ReauthProofService is not wired; refusing a phone add',
-      );
-      throw addPhoneProofRequired();
+      this.logger.error(`ReauthProofService is not wired; refusing ${purpose}`);
+      throw addProofRequiredFor(purpose);
     }
     const userId = user._id.toString();
     const result = await this.reauthProofs.consume({
       proof,
       userId,
-      purpose: 'phone_add',
+      purpose,
       subject: userId,
       issuedAfter: sessionsRevokedAtOf(user),
     });
     // `=== false`: see spendPhoneChangeProof.
     if (result.ok === false) {
       this.logger.warn(
-        `Phone add refused for user=${userId}: ${result.reason}`,
+        `Add sign-in (${purpose}) refused for user=${userId}: ${result.reason}`,
       );
-      throw addPhoneProofRequired();
+      throw addProofRequiredFor(purpose);
     }
+  }
+
+  /**
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1, spend the `purpose` proof
+   * right before a link writes. Spends nothing while the switch is off.
+   */
+  private async spendAddSignInProofIfRequired(
+    user: { _id: { toString(): string } },
+    purpose: AddSignInPurpose,
+    reauthProof: string | undefined,
+  ): Promise<void> {
+    if (!isAddSignInStepUpEnabled()) return;
+    await this.spendAddSignInProof(user, purpose, reauthProof);
   }
 
   /**
@@ -1889,11 +2053,14 @@ export class AuthService {
    * member. Mirrors {@link verifyPhone}: the backend JWT says who you are;
    * the OTP temp token proves the inbox; the Firebase password token proves
    * the credential. Does not mint a session and does not replace `id_firebase`.
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 it also needs an
+   * `email_password_link` proof from {@link proveForSignInAdd} (`reauthProof`).
    */
   async linkEmailPassword(
     firebaseIdToken: string,
     userId: string,
     tempToken: string,
+    reauthProof?: string,
   ) {
     const otp = await this.verifyTempToken(tempToken);
     const email =
@@ -1961,6 +2128,17 @@ export class AuthService {
       );
     }
 
+    // #4417: an email and password login is a new sign-in method, so while
+    // ADD_SIGN_IN_STEP_UP_ENABLED=1 the link spends an `email_password_link`
+    // proof. Checked after every refusal above, so a link that cannot land
+    // does not burn it. The link is still stamped `email_linked_at` (#3670
+    // option A), so the new email and password prove nothing for 7 days.
+    await this.spendAddSignInProofIfRequired(
+      user,
+      'email_password_link',
+      reauthProof,
+    );
+
     const userUpdate = await this.userService.claimVerifiedEmail(
       user._id,
       email,
@@ -2025,6 +2203,14 @@ export class AuthService {
         code: 'CURRENT_EMAIL_MISMATCH',
         message: 'Use the code sent to the email already on this account.',
       });
+    }
+
+    // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 the email change follows the
+    // one step-up rule: a code to an email the session attached in the last 7
+    // days proves nothing (#3670 option A), and a member with no proof that
+    // counts is told to contact support.
+    if (isAddSignInStepUpEnabled()) {
+      assertEmailChangeMethod(user, 'email_code', now.getTime());
     }
 
     return this.issueEmailChangeProof(user, 'email_code', currentEmail, now);
@@ -2100,6 +2286,17 @@ export class AuthService {
         code: 'CURRENT_PASSWORD_MISMATCH',
         message: 'Use the password for this account.',
       });
+    }
+
+    // #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 the email change follows the
+    // one step-up rule, and the password must be the account's own password
+    // login the way a sign-in resolves it: once `id_password` is set only
+    // that login counts, as for a first phone.
+    if (isAddSignInStepUpEnabled()) {
+      assertEmailChangeMethod(user, 'password', now.getTime());
+      if (!isOwnFirebaseLogin(user, 'password', decoded.uid)) {
+        throw proofMethodNotAvailable();
+      }
     }
 
     return this.issueEmailChangeProof(user, 'password', currentEmail, now);
@@ -2462,6 +2659,7 @@ export class AuthService {
     userId: string,
     provider: LinkableSocialProvider,
     identity: string,
+    reauthProof?: string,
   ) {
     const trimmedIdentity = identity?.trim() ?? '';
     if (!trimmedIdentity) {
@@ -2515,6 +2713,19 @@ export class AuthService {
       });
     }
 
+    // #4417: a Google or Facebook login linked from Profile is a new sign-in
+    // method, so while ADD_SIGN_IN_STEP_UP_ENABLED=1 it spends a
+    // `social_link` proof. Checked after every refusal above, so a link that
+    // cannot land does not burn it, and a re-tap of a link that already
+    // landed needs none. LINE and Telegram links are #4417 slice 1b.
+    if (provider === 'google' || provider === 'facebook') {
+      await this.spendAddSignInProofIfRequired(
+        user,
+        'social_link',
+        reauthProof,
+      );
+    }
+
     const updated = await this.userService.claimSocialIdentity(
       user._id,
       field,
@@ -2541,8 +2752,15 @@ export class AuthService {
    * is single-valued and unique, and already holds whatever credential the
    * member registered with. `signInFirebase` resolves both fields, so the link
    * becomes a working sign-in method rather than a decoration.
+   *
+   * #4417: while ADD_SIGN_IN_STEP_UP_ENABLED=1 it also needs a `social_link`
+   * proof from {@link proveForSignInAdd} (`reauthProof`).
    */
-  async linkFirebaseSocialIdentity(token: string, userId: string) {
+  async linkFirebaseSocialIdentity(
+    token: string,
+    userId: string,
+    reauthProof?: string,
+  ) {
     let decoded: Awaited<
       ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
     >;
@@ -2568,7 +2786,12 @@ export class AuthService {
       });
     }
 
-    return this.attachSocialIdentity(userId, provider, decoded.uid);
+    return this.attachSocialIdentity(
+      userId,
+      provider,
+      decoded.uid,
+      reauthProof,
+    );
   }
 
   /**

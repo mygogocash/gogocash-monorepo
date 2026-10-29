@@ -624,6 +624,10 @@ describe('API route inventory', () => {
     //   +1 authenticated). Step 1 of adding a first phone: a fresh password or
     //   main Facebook sign-in, or a code to the account's email, earns a
     //   single-use phone_add proof. Firebase + terms + per-member rate limit.
+    // 2026-10-29 (#4417): POST /auth/reauth/add-sign-in (+1 path, +1 total,
+    //   +1 authenticated). Step 1 of adding any sign-in method: the same
+    //   proofs as add-phone, each issued for one add route by `purpose`.
+    //   Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
     //   `viewer`. The public GET /offer/get-category/list now returns only
@@ -793,11 +797,13 @@ describe('API route inventory', () => {
       //   scoped, like /admin/offer/{id}/member-rate-check. One brand's Max
       //   cap and member rate versions, newest first. Read only, not
       //   MCP-allowlisted.
-      total: 652,
+      // +1 path / +1 total / +1 authenticated 2026-10-29 (#4417):
+      //   POST /auth/reauth/add-sign-in, described above.
+      total: 653,
       controllers: 110,
-      paths: 563,
+      paths: 564,
       public: 97,
-      authenticated: 146,
+      authenticated: 147,
       role_gated: 396,
       partner_scoped: 1,
       internal: 12,
@@ -1433,11 +1439,13 @@ describe('API route inventory', () => {
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
-    // #3665 / #3670: proving the current phone, proving it is you before a
-    // first phone, and the phone link that spends either proof.
+    // #3665 / #3670 / #4417: proving the current phone, proving it is you
+    // before a first phone or any other sign-in method, and the phone link
+    // that spends either proof.
     for (const path of [
       '/auth/reauth/phone',
       '/auth/reauth/add-phone',
+      '/auth/reauth/add-sign-in',
       '/auth/firebase',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({

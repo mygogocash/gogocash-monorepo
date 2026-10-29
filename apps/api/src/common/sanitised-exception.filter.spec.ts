@@ -65,6 +65,68 @@ const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([
   'PHONE_SIGN_IN_STALE',
 ]);
 
+/**
+ * #4417: the step-up refusals of the add routes and the email-change step 1
+ * (ADD_SIGN_IN_STEP_UP_ENABLED=1). They are allowlisted through
+ * AUTH_FLOW_ERROR_CODES; this literal pins them, so a dropped code fails here.
+ */
+const IDENTITY_STEP_UP_ERROR_CODES = [
+  'PROOF_PURPOSE_INVALID',
+  'PROOF_METHOD_REQUIRED',
+  'SUPPORT_REQUIRED',
+  'FRESH_SIGN_IN_REQUIRED',
+  'USE_EMAIL_CODE',
+  'SIGN_IN_MISMATCH',
+  'PROOF_METHOD_NOT_AVAILABLE',
+  'FRESH_EMAIL_CODE_REQUIRED',
+  'NO_CURRENT_EMAIL',
+  'CURRENT_EMAIL_MISMATCH',
+  'ADD_SIGN_IN_PROOF_REQUIRED',
+  'ADD_PHONE_PROOF_REQUIRED',
+] as const;
+
+/**
+ * Every auth-flow code, pinned as a literal (#4417): adding or dropping one in
+ * auth-flow-error-codes.ts fails until this list changes in the same commit.
+ */
+const PINNED_AUTH_FLOW_ERROR_CODES = [
+  'SOCIAL_LINK_IDENTITY_TAKEN',
+  'CURRENT_PHONE_PROOF_REQUIRED',
+  'CURRENT_EMAIL_PROOF_REQUIRED',
+  'FRESH_EMAIL_CODE_REQUIRED',
+  'NEW_EMAIL_CODE_REQUIRED',
+  'NO_CURRENT_PHONE',
+  'CURRENT_PHONE_MISMATCH',
+  'PHONE_SIGN_IN_STALE',
+  'FRESH_PHONE_CODE_REQUIRED',
+  'ADD_PHONE_PROOF_REQUIRED',
+  'SUPPORT_REQUIRED',
+  'MEMBER_CHANGED_DURING_SAVE',
+  'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+  'SOCIAL_LINK_PROVIDER_MISMATCH',
+  'SOCIAL_UNLINK_NOT_LINKED',
+  'SOCIAL_UNLINK_PRIMARY_METHOD',
+  'SOCIAL_UNLINK_LAST_METHOD',
+  'AGE_ATTESTATION_REQUIRED',
+  'PHONE_LINK_REQUIRED',
+  'EMAIL_LINK_REQUIRED',
+  'NO_CURRENT_EMAIL',
+  'CURRENT_EMAIL_MISMATCH',
+  'CURRENT_PASSWORD_MISMATCH',
+  'FRESH_PASSWORD_SIGN_IN_REQUIRED',
+  'NEW_EMAIL_PASSWORD_REQUIRED',
+  'EMAIL_ALREADY_LINKED',
+  'EMAIL_UNCHANGED',
+  'TERMS_REACCEPTANCE_REQUIRED',
+  'PROOF_PURPOSE_INVALID',
+  'PROOF_METHOD_REQUIRED',
+  'FRESH_SIGN_IN_REQUIRED',
+  'USE_EMAIL_CODE',
+  'SIGN_IN_MISMATCH',
+  'PROOF_METHOD_NOT_AVAILABLE',
+  'ADD_SIGN_IN_PROOF_REQUIRED',
+] as const;
+
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
 function listApiSourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -181,6 +243,27 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.code).toBe('APP_UPDATE_REQUIRED');
     expect(body.message).toBe('m');
   });
+
+  it.each([...IDENTITY_STEP_UP_ERROR_CODES])(
+    'given the identity step-up refusal %s (#4417) > then surfaces only its code and message',
+    (code) => {
+      const { status, body } = invoke(
+        new BadRequestException({
+          code,
+          message: 'Confirm it is you, then try again.',
+          reauth_proof: 'must-not-leak',
+        }),
+        '/auth/reauth/add-sign-in',
+      );
+
+      expect(status).toBe(400);
+      expect(body.code).toBe(code);
+      expect(body.message).toBe('Confirm it is you, then try again.');
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
+    },
+  );
 
   it('given an allowlisted code with a non-numeric reference_counts > then omits the tampered details but keeps code', () => {
     const { body } = invoke(
@@ -561,6 +644,26 @@ describe('SanitisedExceptionFilter', () => {
     },
   );
 
+  it('given the auth-flow code list > then it equals the pinned literal, so a deleted code fails (#4417)', () => {
+    expect([...AUTH_FLOW_ERROR_CODES].sort()).toEqual(
+      [...PINNED_AUTH_FLOW_ERROR_CODES].sort(),
+    );
+  });
+
+  it('given an auth-flow refusal with extra fields > then the body keeps only the envelope keys', () => {
+    const { body } = invoke(
+      new BadRequestException({
+        code: 'SUPPORT_REQUIRED',
+        message: 'Refused.',
+        reauth_proof: 'must-not-leak',
+      }),
+    );
+    expect(body.code).toBe('SUPPORT_REQUIRED');
+    expect(Object.keys(body).sort()).toEqual(
+      ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+    );
+  });
+
   // Internal reasons stay out of the allowlist and never reach the client.
   it.each(['PROOF_INVALID', 'PROOF_SUBJECT_MISMATCH'])(
     'given the internal reason %s > then stays stripped',
@@ -584,6 +687,17 @@ describe('SanitisedExceptionFilter', () => {
       (code) => !thrown.has(code) && !NO_THROW_SITE_YET.has(code),
     );
     expect(unthrown).toEqual([]);
+  });
+
+  it('given the no-throw-site allowance > then each allowed code is still unthrown, so #4438 must drop it', () => {
+    const thrown = new Set<string>();
+    for (const filePath of listApiSourceFiles(API_SRC)) {
+      const text = readFileSync(filePath, 'utf8');
+      for (const code of NO_THROW_SITE_YET) {
+        if (new RegExp(`\\bcode:\\s*'${code}'`).test(text)) thrown.add(code);
+      }
+    }
+    expect([...thrown]).toEqual([]);
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(

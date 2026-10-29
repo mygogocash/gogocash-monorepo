@@ -12,19 +12,36 @@ export const REAUTH_PROOF_TTL_MS = 10 * 60_000;
 
 /**
  * What a proof may be spent on. A proof is only ever accepted for the purpose
- * it was issued for, so a later change (add phone #3670) adds its own purpose
- * here instead of reusing one of these.
+ * it was issued for, so a later change adds its own purpose here instead of
+ * reusing one of these.
  *
  * - `phone_change` (#3665): replace the verified phone.
  * - `email_change` (#3664): replace the verified email.
- * - `phone_add` (#3670): add a first verified phone.
+ * - `phone_add` (#3670): add a first verified phone (POST /auth/firebase).
+ * - `social_link` (#4417): link a Google or Facebook login (POST /auth/link/social).
+ * - `email_password_link` (#4417): link an email and password
+ *   (POST /auth/link/email-password).
  */
 export const REAUTH_PROOF_PURPOSES = [
   'phone_change',
   'email_change',
   'phone_add',
+  'social_link',
+  'email_password_link',
 ] as const;
 export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
+
+/**
+ * #4417: the purposes POST /auth/reauth/add-sign-in issues, one per add
+ * route. Each add route spends only its own purpose, so a proof issued for
+ * one route is never accepted by another.
+ */
+export const ADD_SIGN_IN_PURPOSES = [
+  'phone_add',
+  'social_link',
+  'email_password_link',
+] as const satisfies readonly ReauthProofPurpose[];
+export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
 
 /**
  * How the member proved it was them.
