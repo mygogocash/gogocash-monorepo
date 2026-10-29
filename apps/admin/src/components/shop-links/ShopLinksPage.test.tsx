@@ -330,4 +330,47 @@ describe("ShopLinksPage (#2835)", () => {
     ).toBeNull();
     await waitFor(() => expect(mocks.getShopLinks).toHaveBeenCalledTimes(2));
   });
+
+  it("shows a numbered shop's orders of the last 30 days and its same-shop orders", async () => {
+    mocks.getShopLinks.mockResolvedValue(
+      listOf([
+        {
+          ...SHOP,
+          shop_url: "https://shopee.co.th/shop/123456789",
+          orders_30d: 12,
+          same_shop_orders_30d: 3,
+        },
+      ]),
+    );
+    renderPage();
+
+    const row = (
+      await screen.findByText("Xiaomi Thailand", {
+        selector: "[data-shop-name]",
+      })
+    ).closest("tr")!;
+    expect(row.querySelector("[data-shop-orders]")).toHaveTextContent(
+      "12 orders, 3 same shop",
+    );
+    expect(
+      screen.getByText("Orders, 30 days", { selector: "th" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a dash for a username link and says why", async () => {
+    mocks.getShopLinks.mockResolvedValue(
+      listOf([{ ...SHOP, orders_30d: null, same_shop_orders_30d: null }]),
+    );
+    renderPage();
+
+    const row = (
+      await screen.findByText("Xiaomi Thailand", {
+        selector: "[data-shop-name]",
+      })
+    ).closest("tr")!;
+    expect(row.querySelector("[data-shop-orders]")).toHaveTextContent("—");
+    expect(
+      screen.getByText(/A dash means the link names the shop by its username/),
+    ).toBeInTheDocument();
+  });
 });

@@ -51,6 +51,7 @@
     "backfill:conversion-userid": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts",
     "backfill:conversion-userid:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts --dry-run",
     "backfill:rejection-reason-types": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-rejection-reason-types.ts",
+    "backfill:provider-shop": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-provider-shop.ts",
     "backfill:referral-codes": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts",
     "backfill:referral-codes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts --dry-run",
     "migrate:gototrack-screenshot-job-index:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --dry-run",

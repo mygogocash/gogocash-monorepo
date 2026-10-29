@@ -1,0 +1,37 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+/*
+ * #2835: Shopee's shop on an order is bookkeeping. No status, hold, payout,
+ * rate or withdrawal path may read it, so only these files may name the
+ * fields. A new reader is added here on purpose, in review.
+ */
+const API_SRC = path.resolve(__dirname, '..');
+
+const ALLOWED = [
+  'admin/shop-links/shop-link-order-counts.ts',
+  'involve/involve-shopee-shop.ts',
+  'involve/provider-shop-backfill.ts',
+  'withdraw/schemas/conversion.schema.ts',
+];
+
+const FIELD = /\bprovider_(?:shop_id|shop_type|same_shop)\b/;
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (!full.endsWith('.ts') || full.endsWith('.spec.ts')) return [];
+    return [full];
+  });
+}
+
+describe('Shopee shop fields stay bookkeeping (#2835)', () => {
+  it('are named only by the schema, the ingest helper, the backfill and the Shops page count', () => {
+    const naming = sourceFiles(API_SRC)
+      .filter((file) => FIELD.test(readFileSync(file, 'utf8')))
+      .map((file) => path.relative(API_SRC, file).split(path.sep).join('/'))
+      .sort();
+    expect(naming).toEqual(ALLOWED);
+  });
+});

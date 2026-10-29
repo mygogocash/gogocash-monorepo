@@ -32,6 +32,7 @@ import {
   formatShopRate,
   marketplaceLabel,
   shopCountries,
+  shopOrdersLabel,
   shopsHref,
   xtraWindowLabel,
 } from "./shopLinkDisplay";
@@ -160,6 +161,16 @@ export default function ShopLinksPage() {
                   commission instead of the indirect one. Shop links do not show
                   in the app yet.
                 </p>
+                <p
+                  data-shops-orders-note
+                  className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400"
+                >
+                  Orders, 30 days: Shopee TH orders placed in the shop through
+                  GoGoCash, any status, and how many Shopee counted as ordered
+                  in the same shop. A dash means the link names the shop by its
+                  username, not its number (shopee.co.th/shop/123456), so its
+                  orders cannot be matched yet.
+                </p>
               </div>
               {canEdit ? (
                 <div className="flex flex-wrap gap-2">
@@ -283,6 +294,7 @@ export default function ShopLinksPage() {
                     "Programme",
                     "Cashback",
                     "Xtra dates",
+                    "Orders, 30 days",
                     "Status",
                     "Actions",
                   ].map((h) => (
@@ -340,6 +352,12 @@ export default function ShopLinksPage() {
                     </td>
                     <td className="text-head-sm px-4 py-3 text-gray-900 sm:px-6 dark:text-white">
                       {xtraWindowLabel(shop)}
+                    </td>
+                    <td
+                      data-shop-orders
+                      className="text-head-sm px-4 py-3 text-gray-900 sm:px-6 dark:text-white"
+                    >
+                      {shopOrdersLabel(shop)}
                     </td>
                     <td className="px-4 py-3 sm:px-6">
                       <Badge

@@ -85,6 +85,25 @@ export function formatShopRate(rate: number): string {
   return Number.isFinite(rate) ? `${cutMoney2(rate).toFixed(2)}%` : "—";
 }
 
+/**
+ * #2835 — a shop's orders of the last 30 days and how many were same-shop,
+ * or a dash when the link names the shop by username (no count) or the API
+ * sent none.
+ */
+export function shopOrdersLabel(shop: ShopLink): string {
+  const orders = shop.orders_30d;
+  const sameShop = shop.same_shop_orders_30d;
+  if (
+    typeof orders !== "number" ||
+    !Number.isFinite(orders) ||
+    typeof sameShop !== "number" ||
+    !Number.isFinite(sameShop)
+  ) {
+    return "—";
+  }
+  return `${orders.toLocaleString("en-US")} ${orders === 1 ? "order" : "orders"}, ${sameShop.toLocaleString("en-US")} same shop`;
+}
+
 /** `2026-10-01T00:00:00.000Z` → `2026-10-01` for a date input; UTC day. */
 function dateInputValue(value: string | null): string {
   return value ? value.slice(0, 10) : "";

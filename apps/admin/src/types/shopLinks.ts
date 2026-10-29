@@ -26,6 +26,14 @@ export type ShopLink = {
   enabled: boolean;
   created_at: string | null;
   updated_at: string | null;
+  /**
+   * List rows only (#2835): Shopee TH orders of the last 30 days, any status,
+   * through a link that names Shopee's shop number, and how many Shopee
+   * counted as same-shop. Null for a username link; absent on single-shop
+   * reads and from an API without counts.
+   */
+  orders_30d?: number | null;
+  same_shop_orders_30d?: number | null;
 };
 
 export type ShopLinksQuery = {

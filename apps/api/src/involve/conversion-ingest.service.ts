@@ -111,6 +111,7 @@ import {
   leftReviewableHold,
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
+import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
   type RecordPartnerNoticeInput,
@@ -448,6 +449,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // partner's note. The note stays in `affiliate_remarks`; a feed must never
   // choose the type itself.
   'rejection_reason_type',
+  // #2835: Shopee's shop on an Involve Shopee TH order is ours, copied once
+  // from `adv_sub5` by `stampProviderShop`. A feed or a replay that could set
+  // it could rewrite a shop already stored.
+  ...PROVIDER_SHOP_FIELDS,
   // #3108: the release receipt is ours, written by the reviewed release and by
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
@@ -2546,6 +2551,7 @@ export class ConversionIngestService {
         await this.stampPurchaseTerms(priced, firstStoredFrom);
       }
       await this.recordTapOrderState(priced, outcome);
+      await this.stampProviderShopFields(priced);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -2627,6 +2633,7 @@ export class ConversionIngestService {
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
+    await this.stampProviderShopFields(priced);
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -2830,6 +2837,26 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #2835 — keep Shopee's shop on an Involve Shopee TH order, once
+   * (`stampProviderShop`). Bookkeeping only. A failure is logged and
+   * swallowed, so it can never block the stamps or the partner word after it,
+   * and the next ingest of the order tries again.
+   */
+  private async stampProviderShopFields(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await stampProviderShop(this.conversionModel as never, conversion);
+    } catch (error) {
+      this.logger.warn(
+        `provider_shop_stamp_failed conversion_id=${String(conversion.conversion_id)} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );
