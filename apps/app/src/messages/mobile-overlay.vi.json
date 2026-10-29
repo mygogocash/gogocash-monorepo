@@ -1284,6 +1284,7 @@
   "walletCurrencyFaqA": "Loại tiền thanh toán theo quốc gia của bạn: Thái Lan nhận THB; các nước khác nhận USD. Hoàn tiền ghi nhận bằng loại tiền khác sẽ được tự động quy đổi sang loại tiền thanh toán của bạn khi giao dịch được duyệt, theo tỷ giá tại thời điểm đó.",
   "walletCurrencyConvertNoticeThb": "Hoàn tiền sẽ được tự động quy đổi sang THB cho bạn khi giao dịch được duyệt, theo tỷ giá hiện tại.",
   "walletCurrencyConvertNoticeUsd": "Hoàn tiền sẽ được tự động quy đổi sang USD cho bạn khi giao dịch được duyệt, theo tỷ giá hiện tại.",
+  "walletPaidOnlyWithdrawNotice": "Từ ngày {date}, tiền hoàn sẽ có thể rút khi cửa hàng đã thanh toán cho GoGoCash. Trước đó, tiền hoàn hiển thị là “Đang chờ xử lý”. Tiền hoàn được duyệt trước ngày {date} không bị ảnh hưởng.",
   "activityEmptyTitle": "Chưa có gì",
   "activityEmptyBody": "Mua sắm khi đã bật hoàn tiền để thấy hoạt động ở đây.",
   "activityMissingOrderLink": "Thiếu đơn hàng?",

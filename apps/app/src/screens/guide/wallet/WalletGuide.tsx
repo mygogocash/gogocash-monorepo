@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { motion } from "@mobile/theme/motion";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -631,6 +632,7 @@ function StatusTile({
 export function WalletGuidePage({
   corrections,
   money,
+  paidOnlyFrom,
   rows,
 }: {
   /**
@@ -640,6 +642,11 @@ export function WalletGuidePage({
    */
   corrections?: ReactNode;
   money: WalletGuideMoney;
+  /**
+   * #3107: the paid-only cut-over the server announces (ISO instant). The
+   * notice sits under the correction panel; null or absent shows nothing.
+   */
+  paidOnlyFrom?: string | null;
   rows: readonly WalletTxRow[];
 }) {
   const g = useGuide();
@@ -721,6 +728,10 @@ export function WalletGuidePage({
       />
       <View style={{ gap: 32, paddingHorizontal: 16, paddingTop: 32 }}>
         {corrections}
+        <PaidOnlyWithdrawNotice
+          from={paidOnlyFrom}
+          testID="wallet-paid-only-notice"
+        />
         <GuideSection title={tc("Cashback status")}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {tiles.map((tile, index) => (

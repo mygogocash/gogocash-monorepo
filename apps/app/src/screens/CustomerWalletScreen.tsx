@@ -57,6 +57,7 @@ import {
   walletCurrencyConvertNoticeCopy,
 } from "@mobile/account/walletCurrencyConvertNotice";
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
+import { paidOnlyNoticeFrom } from "@mobile/account/paidOnlyWithdrawNotice";
 import {
   isWithdrawableGoGoCashMetric,
   resolveWalletPhoneSummaryLayout,
@@ -86,6 +87,7 @@ import {
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
 import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   AccountPageShell,
@@ -153,6 +155,8 @@ export function CustomerWalletScreen() {
     fixtureData: webWalletCashbackSummary,
     resourceId: "wallet",
   });
+  // #3107: the paid-only cut-over the server announces on POST /withdraw/check.
+  const paidOnlyFrom = paidOnlyNoticeFrom(walletResource.data);
   // Transaction feed: real earnings + withdrawals from POST /withdraw/list-check
   // in backend mode; the WALLET_TX_ROWS fixture only in fixtures mode (the
   // resource returns fixtureData verbatim when it doesn't fetch).
@@ -325,6 +329,7 @@ export function CustomerWalletScreen() {
             />
           }
           money={guideMoney}
+          paidOnlyFrom={paidOnlyFrom}
           rows={accountDataSource === "fixtures" ? guideWalletSampleRows(new Date()) : txRows}
         />
       </AccountPageShell>
@@ -365,6 +370,10 @@ export function CustomerWalletScreen() {
       />
       <PayoutDetailCorrectionPanel
         rows={selectAwaitingPayoutCorrections(txResource.data)}
+      />
+      <PaidOnlyWithdrawNotice
+        from={paidOnlyFrom}
+        testID="wallet-paid-only-notice"
       />
       <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
       {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:

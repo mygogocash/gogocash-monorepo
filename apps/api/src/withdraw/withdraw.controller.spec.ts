@@ -479,6 +479,39 @@ describe('WithdrawController', () => {
         BALANCE_READ_FX,
       );
     });
+
+    // #3107: the wallet and withdraw screens announce the paid-only cut-over
+    // the member's own balance answer carries.
+    describe('paid-only notice (#3107)', () => {
+      const previous = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+      beforeEach(() => {
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+      });
+
+      afterEach(() => {
+        if (previous === undefined) delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        else process.env.PAID_ONLY_WITHDRAW_FROM = previous;
+      });
+
+      it('checkWithdraw > given PAID_ONLY_WITHDRAW_FROM set to a cut-over still ahead > then the answer carries the cut-over instant for the notice', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2099-11-13T00:00:00+07:00';
+
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({
+          balance: 100,
+          paidOnlyWithdrawFrom: '2099-11-12T17:00:00.000Z',
+        });
+      });
+
+      it('checkWithdraw > given PAID_ONLY_WITHDRAW_FROM unset > then the answer has no notice key, exactly as before', async () => {
+        const result = await controller.checkWithdraw(reqWithUser('user-self'));
+
+        expect(result).toEqual({ balance: 100 });
+        expect(result).not.toHaveProperty('paidOnlyWithdrawFrom');
+      });
+    });
   });
 
   describe('checkWithdrawGGCAdmin (admin)', () => {
