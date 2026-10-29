@@ -275,6 +275,36 @@ describe("WithdrawDetail > amounts are cut, never rounded (#3106)", () => {
     }
   });
 
+  it("withdraw grid > a six-decimal token row prints six decimals, cut, and never rounds up (#3106 owner call 3)", async () => {
+    const columns = await withdrawColumns();
+    const row = { currency: "USDC" };
+
+    expect(
+      cellText(
+        columnByField(columns, "amount_total").renderCell?.({
+          value: 10.5555,
+          row,
+        }),
+      ),
+    ).toBe("10.5555 USDC");
+    expect(
+      cellText(
+        columnByField(columns, "amount_net").renderCell?.({
+          value: 10.2205,
+          row,
+        }),
+      ),
+    ).toBe("10.2205 USDC");
+    expect(
+      cellText(
+        columnByField(columns, "amount_net").renderCell?.({
+          value: 24.9999999,
+          row,
+        }),
+      ),
+    ).toBe("24.999999 USDC");
+  });
+
   it("conversion grid > prints the GGC and member earnings cut", async () => {
     mocks.searchParams = new URLSearchParams("tab=conversion");
     renderDetail();

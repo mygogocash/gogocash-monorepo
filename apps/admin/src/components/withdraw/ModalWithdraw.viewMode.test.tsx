@@ -456,6 +456,41 @@ describe("withdraw modal > a six-decimal token payout (#3106 owner call 3)", () 
     fireEvent.click(within(transferBlock).getByTitle("Copy transfer amount"));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("10.2205"));
   });
+
+  it("states a couponed token fee at six decimals: base, coupon discount, then the fee (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_base: 0.5555,
+          withdraw_fee_discount: 0.2205,
+          withdraw_fee_final: 0.335,
+          coupon_code: "SAVE",
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.5555 − 0.2205 coupon → 0.335");
+  });
+
+  it("states a percentage-only token fee at six decimals when no fee is stored (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          percent_fee: 5,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.527775 USDC");
+  });
 });
 
 /*
