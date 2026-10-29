@@ -13,6 +13,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { MEDIA_BUCKETS } from 'src/media/media-buckets';
 
 const PARTNER_ARCHIVE_SETTING_NAMES = [
   'PARTNER_ARCHIVE_R2_ACCOUNT_ID',
@@ -22,13 +23,13 @@ const PARTNER_ARCHIVE_SETTING_NAMES = [
 ] as const;
 
 /**
- * Bucket names the archive never uses, whatever its env says (#3110 review).
- * The public media buckets and the database backup bucket, as documented in
- * knowledge/delivery/media-buckets.md and scripts/backup/README.md.
+ * Bucket names the archive never uses, whatever its env says (#3110 review):
+ * every public media bucket (the shared MEDIA_BUCKETS list, which the preview
+ * isolation gate reads too) and the database backup bucket
+ * (scripts/backup/README.md).
  */
 const DOCUMENTED_BUCKETS = [
-  'gogocash-catalog-production',
-  'gogocash-catalog-staging',
+  ...Object.values(MEDIA_BUCKETS),
   'gogocash-mongo-backups',
 ] as const;
 

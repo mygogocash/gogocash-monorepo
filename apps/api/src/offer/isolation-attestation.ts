@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { MEDIA_BUCKETS } from 'src/media/media-buckets';
 
 export const PREVIEW_ISOLATION_ATTESTATION_SCHEMA =
   'gogocash.preview-isolation-attestation.v1' as const;
@@ -12,10 +13,6 @@ const NON_PRODUCTION_FIREBASE_PROJECT_IDS = new Set([
   'gogocash-staging',
   'gogocash-staging-637d5',
 ]);
-/** Known-production R2 bucket name. */
-const PRODUCTION_R2_BUCKET = 'gogocash-catalog-production';
-/** Known-staging R2 bucket name. */
-const STAGING_R2_BUCKET = 'gogocash-catalog-staging';
 /** Production R2 public hostname (without scheme). */
 const PRODUCTION_R2_HOST_FRAGMENT = 'media.gogocash.co';
 /** Staging R2 public hostname fragment. */
@@ -115,12 +112,15 @@ export function classifyMongoDb(uri: string | undefined): MongoDbClass {
   return 'other';
 }
 
-/** Classify the R2 bucket name without emitting its value. */
+/**
+ * Classify the R2 bucket name without emitting its value. The known names are
+ * the shared media bucket list (#3110 review).
+ */
 export function classifyR2Bucket(bucket: string | undefined): R2BucketClass {
   if (!bucket?.trim()) return 'absent';
   const b = bucket.trim();
-  if (b === STAGING_R2_BUCKET) return 'staging';
-  if (b === PRODUCTION_R2_BUCKET) return 'production';
+  if (b === MEDIA_BUCKETS.staging) return 'staging';
+  if (b === MEDIA_BUCKETS.production) return 'production';
   return 'custom';
 }
 
