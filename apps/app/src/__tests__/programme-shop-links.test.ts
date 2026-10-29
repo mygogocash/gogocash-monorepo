@@ -64,13 +64,14 @@ describe("#2835 > programme shop links (GET /shop-links answer)", () => {
     expect(parseProgrammeShopLinks(payload)).toEqual([]);
   });
 
-  it("given rows whose shop page is http, relative, spaced or not text > then only the https row is kept", () => {
+  it("given rows whose shop page is http, host-less, relative, spaced or not text > then only the https row is kept", () => {
     const payload = {
       shops: [
         { ...SHOP_A, id: "x1", shop_url: "http://shopee.co.th/a" },
         { ...SHOP_A, id: "x2", shop_url: "/minthomestore" },
         { ...SHOP_A, id: "x3", shop_url: "https://shopee.co.th/a b" },
         { ...SHOP_A, id: "x4", shop_url: 42 },
+        { ...SHOP_A, id: "x5", shop_url: "https:///minthomestore" },
         SHOP_B,
       ],
     };

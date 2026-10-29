@@ -319,6 +319,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
       deeplink: "https://shopee.co.th/minthomestore",
       merchantId: 98765,
       offerId: 5031,
+      requestIdentity: { accessToken: "backend-jwt", accountId: "member-1" },
       source: "involve",
     });
   });
@@ -381,6 +382,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     harness.auth.isAuthed = false;
     harness.session.current = null;
     setPendingShopNowIntent(OFFER_ID);
+    const capture = await recordPhEvents();
     renderShop("none");
 
     const tile = await screen.findByRole("button", {
@@ -389,6 +391,15 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     await act(async () => {});
     fireEvent.click(tile);
 
+    await waitFor(() =>
+      expect(
+        capture.mock.calls.some(
+          ([event, props]) =>
+            event === "cashback_activation_abandoned" &&
+            (props as { last_stage?: string }).last_stage === "login_required",
+        ),
+      ).toBe(true),
+    );
     expect(harness.routerPush).toHaveBeenCalledWith(
       `/login?callbackUrl=${encodeURIComponent(`/shop/${OFFER_ID}`)}`,
     );
@@ -435,6 +446,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
       { merchant_id: undefined, offer_id: undefined },
     ],
     ["a zero offer id", { offer_id: 0 }],
+    ["a zero merchant id", { merchant_id: 0 }],
     ["a fractional offer id", { offer_id: 5031.5 }],
   ])("%s > no GET /shop-links and no rail", async (_name, fields) => {
     harness.merchant.data = partnerOffer(fields);
@@ -472,6 +484,7 @@ describe("#2835 > shop links on the brand page (D15)", () => {
   });
 
   it("a second tap while a shop mint is in flight > mints once and opens once", async () => {
+    const capture = await recordPhEvents();
     let release: (link: string | null) => void = () => {};
     harness.mint.mockReset();
     harness.mint.mockImplementation(
@@ -493,6 +506,13 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     fireEvent.click(first);
     fireEvent.click(second);
     await act(async () => {});
+    await waitFor(() =>
+      expect(
+        capture.mock.calls.filter(
+          ([event]) => event === "cashback_activation_started",
+        ),
+      ).toHaveLength(1),
+    );
 
     expect(harness.mint).toHaveBeenCalledTimes(1);
     expect(harness.mint.mock.calls[0]?.[0]).toMatchObject({
@@ -505,6 +525,11 @@ describe("#2835 > shop links on the brand page (D15)", () => {
       expect(window.location.assign).toHaveBeenCalledWith(MINTED),
     );
     expect(window.location.assign).toHaveBeenCalledTimes(1);
+    expect(
+      capture.mock.calls.filter(
+        ([event]) => event === "cashback_activation_started",
+      ),
+    ).toHaveLength(1);
   });
 
   it("an Xtra page on the same client as a live page > shows no shop links", async () => {
@@ -518,22 +543,36 @@ describe("#2835 > shop links on the brand page (D15)", () => {
     expect(screen.queryByTestId("shop-links-section")).toBeNull();
   });
 
-  it("the same page on the same client after its offer changes > reads that offer's shop links", async () => {
-    const { queryClient, rerender } = renderShop("none");
-    await screen.findByRole("button", { name: "Shop at Mint Home Store" });
+  it.each([
+    [
+      "only the offer id",
+      { offer_id: 6000 },
+      "/shop-links?source=involve&offer_id=6000&merchant_id=98765",
+    ],
+    [
+      "only the merchant id",
+      { merchant_id: 12345 },
+      "/shop-links?source=involve&offer_id=5031&merchant_id=12345",
+    ],
+    [
+      "only the network",
+      { source: "accesstrade" },
+      "/shop-links?source=accesstrade&offer_id=5031&merchant_id=98765",
+    ],
+  ])(
+    "%s changes on the same client > that programme's shop links are read",
+    async (_name, fields, path) => {
+      const { queryClient, rerender } = renderShop("none");
+      await screen.findByRole("button", { name: "Shop at Mint Home Store" });
 
-    harness.merchant.data = partnerOffer({
-      offer_id: 6000,
-      merchant_id: 12345,
-    });
-    rerender(shopTree(queryClient));
+      harness.merchant.data = partnerOffer(fields);
+      rerender(shopTree(queryClient));
 
-    await waitFor(() =>
-      expect(shopLinkCalls().map(([path]) => path)).toContain(
-        "/shop-links?source=involve&offer_id=6000&merchant_id=12345",
-      ),
-    );
-  });
+      await waitFor(() =>
+        expect(shopLinkCalls().map(([called]) => called)).toContain(path),
+      );
+    },
+  );
 
   it("a tap after the account changed > mints nothing and opens nothing", async () => {
     const { queryClient, rerender } = renderShop("none");
@@ -571,5 +610,25 @@ describe("#2835 > shop links on the brand page (D15)", () => {
         ([event]) => event === "cashback_activation_started",
       ),
     ).toBe(false);
+  });
+
+  it("an AccessTrade programme > reads and mints its shop links on its own network", async () => {
+    harness.merchant.data = partnerOffer({ source: "accesstrade" });
+    renderShop("none");
+
+    const tile = await screen.findByRole("button", {
+      name: "Shop at Mint Home Store",
+    });
+    expect(shopLinkCalls().map(([path]) => path)).toEqual([
+      "/shop-links?source=accesstrade&offer_id=5031&merchant_id=98765",
+    ]);
+    await act(async () => {});
+    fireEvent.click(tile);
+
+    await waitFor(() => expect(harness.mint).toHaveBeenCalledTimes(1));
+    expect(harness.mint.mock.calls[0]?.[0]).toMatchObject({
+      deeplink: "https://shopee.co.th/minthomestore",
+      source: "accesstrade",
+    });
   });
 });
