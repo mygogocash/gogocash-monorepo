@@ -8,11 +8,10 @@ import request from 'supertest';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
-import {
-  ADMIN_GEO_OUT_OF_SCOPE,
-  type AdminGeoAccess,
-} from 'src/admin/scope/admin-geo-scope';
+import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
+import { AdminRegion } from 'src/admin/scope/admin-region.schema';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -28,19 +27,13 @@ import { WithdrawService } from './withdraw.service';
  * #4422 (from the #4420 review): POST /withdraw/delete-user-data applies the
  * signed-in admin's markets. The other controller specs build the controller
  * without AdminScopeService, so `resolveAccess` falls back to HQ and a revert
- * to `HQ_ACCESS` still passed them. Here the real erasure service runs behind
- * the real controller; only its stores and the scope lookup are stood in.
+ * to `HQ_ACCESS` still passed them. Here the real erasure service and the real
+ * AdminScopeService run behind the real controller; only their models are
+ * stood in. The admin's scope comes from `req.user.scope`, as AuthAdminGuard
+ * sets it, so a lookup that drops the request answers HQ and fails the
+ * Vietnam test.
  */
 const MEMBER_ID = '69520564e1e210338c1d2b87';
-
-const VN_ACCESS: AdminGeoAccess = {
-  scope: { kind: 'country', countryCodes: ['VN'] },
-  countrySet: ['VN'],
-};
-const TH_ACCESS: AdminGeoAccess = {
-  scope: { kind: 'country', countryCodes: ['TH'] },
-  countrySet: ['TH'],
-};
 
 describe('POST /withdraw/delete-user-data applies the admin country scope (#4422)', () => {
   let app: INestApplication;
@@ -66,7 +59,19 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
   const connection = { startSession: jest.fn() };
   const adminActivity = { appendRequired: jest.fn(), appendRead: jest.fn() };
   const analytics = { capture: jest.fn() };
-  const resolveFromRequest = jest.fn();
+  // The admin_regions store behind AdminScopeService: the boot seed (updateOne)
+  // and listRegions (find). No rows are stored, so listRegions answers SEA.
+  const adminRegionModel = {
+    updateOne: jest.fn(() => ({
+      exec: jest.fn().mockResolvedValue(undefined),
+    })),
+    find: jest.fn(() => ({
+      sort: () => ({ lean: () => ({ exec: () => Promise.resolve([]) }) }),
+    })),
+  };
+  // The country the signed-in admin is scoped to. Each test sets it; the guard
+  // stub puts it on req.user.scope, where AdminScopeService reads it.
+  let adminCountry = 'VN';
 
   beforeAll(async () => {
     // A signed-in Super Admin. Who may reach the route is pinned by the RBAC
@@ -77,6 +82,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
           sub: 'admin-1',
           username: 'Market admin',
           role: 'superadmin',
+          scope: { kind: 'country', countryCodes: [adminCountry] },
         };
         return true;
       },
@@ -85,11 +91,19 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       controllers: [WithdrawController],
       providers: [
         AdminMemberErasureService,
+        AdminScopeService,
+        {
+          provide: getModelToken(AdminRegion.name),
+          useValue: adminRegionModel,
+        },
+        {
+          provide: getModelToken(UserAdmin.name),
+          useValue: { findById: jest.fn() },
+        },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getConnectionToken(), useValue: connection },
         { provide: AdminActivityService, useValue: adminActivity },
         { provide: AnalyticsService, useValue: analytics },
-        { provide: AdminScopeService, useValue: { resolveFromRequest } },
         { provide: WithdrawService, useValue: {} },
         { provide: UserContactOtpService, useValue: {} },
       ],
@@ -131,7 +145,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
   });
 
   it('given a Super Admin scoped to Vietnam > then a Thai member is refused with 403 and nothing is written', async () => {
-    resolveFromRequest.mockResolvedValueOnce(VN_ACCESS);
+    adminCountry = 'VN';
 
     const response = await request(app.getHttpServer())
       .post('/withdraw/delete-user-data')
@@ -139,7 +153,6 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       .expect(403);
 
     expect(response.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
-    expect(resolveFromRequest).toHaveBeenCalledTimes(1);
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
@@ -147,7 +160,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
   });
 
   it('given a Super Admin scoped to Thailand > then the same member is scheduled, so the refusal above is the scope', async () => {
-    resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+    adminCountry = 'TH';
 
     const response = await request(app.getHttpServer())
       .post('/withdraw/delete-user-data')
