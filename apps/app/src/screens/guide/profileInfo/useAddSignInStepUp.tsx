@@ -125,6 +125,12 @@ export function useAddSignInStepUp(): {
     request: StepUpProofRequest;
   } | null>(null);
   const resolveRef = useRef<((proof: string | null) => void) | null>(null);
+  // The key of the last opening. It only goes up, so a sheet still sliding out
+  // never shares a key with the next opening.
+  const lastKeyRef = useRef(0);
+  // The key of the opening that may still answer. A sheet from any other
+  // opening answers nothing.
+  const liveKeyRef = useRef(0);
 
   // A sheet still open when the page goes answers "closed": no add waits forever.
   useEffect(
@@ -140,12 +146,16 @@ export function useAddSignInStepUp(): {
     resolveRef.current?.(null);
     if (Platform.OS === "web") void loadWebFacebookAuth();
     return new Promise<string | null>((resolve) => {
+      lastKeyRef.current += 1;
+      liveKeyRef.current = lastKeyRef.current;
       resolveRef.current = resolve;
-      setOpen((current) => ({ key: (current?.key ?? 0) + 1, request }));
+      setOpen({ key: lastKeyRef.current, request });
     });
   }, []);
 
-  const settle = useCallback((proof: string | null) => {
+  /** Answers for the opening `key`, and only while that opening is the live one. */
+  const settle = useCallback((key: number, proof: string | null) => {
+    if (key !== liveKeyRef.current) return;
     const resolve = resolveRef.current;
     resolveRef.current = null;
     setOpen(null);
@@ -160,8 +170,8 @@ export function useAddSignInStepUp(): {
         <AddSignInStepUpSheet
           actions={stepUpActionsFor(sessionRef.current, open.request)}
           key={open.key}
-          onClose={() => settle(null)}
-          onProven={(proof) => settle(proof)}
+          onClose={() => settle(open.key, null)}
+          onProven={(proof) => settle(open.key, proof)}
           request={open.request}
         />
       ) : null}

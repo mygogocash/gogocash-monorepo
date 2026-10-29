@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const harness = vi.hoisted(() => ({
   link: vi.fn(),
   session: { _id: "member-1", access_token: "backend-token" },
+  token: vi.fn(async () => "google-id-token"),
 }));
 
 vi.mock("expo-router", () => ({ useFocusEffect: () => {} }));
@@ -29,7 +30,7 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
   }),
 }));
 vi.mock("@mobile/auth/firebaseSocialLinkAuth", () => ({
-  requestFirebaseSocialLinkToken: vi.fn(async () => "google-id-token"),
+  requestFirebaseSocialLinkToken: harness.token,
 }));
 vi.mock("@mobile/auth/socialLinkClient", async (importOriginal) => {
   const original =
@@ -70,6 +71,7 @@ async function linkGoogle(
 describe("Google link and step 1 (#4417)", () => {
   beforeEach(() => {
     harness.link.mockReset();
+    harness.token.mockClear();
   });
 
   it("PIN: the server links at once (switches off) > no step 1, today's body", async () => {
@@ -149,5 +151,33 @@ describe("Google link and step 1 (#4417)", () => {
     const { outcome } = await linkGoogle();
     expect(outcome).toEqual({ code: "STEP_UP_REQUIRED", status: "failed" });
     expect(harness.link).toHaveBeenCalledTimes(1);
+  });
+
+  it("PIN: each round sends its own proof > the third add carries the second proof", async () => {
+    harness.link.mockRejectedValue(
+      new SocialLinkError("STEP_UP_REQUIRED", 400),
+    );
+    const requestProof = vi
+      .fn()
+      .mockResolvedValueOnce("proof-1")
+      .mockResolvedValueOnce("proof-2");
+    await linkGoogle(requestProof);
+    expect(harness.link.mock.calls).toEqual([
+      [FIRST],
+      [{ ...FIRST, reauthProof: "proof-1" }],
+      [{ ...FIRST, reauthProof: "proof-2" }],
+    ]);
+  });
+
+  it("PIN: one Google token for the whole link > every round sends the same token", async () => {
+    harness.link
+      .mockRejectedValueOnce(new SocialLinkError("STEP_UP_REQUIRED", 400))
+      .mockResolvedValueOnce(LINKED);
+    await linkGoogle(vi.fn(async () => "proof-1"));
+    expect(harness.token).toHaveBeenCalledTimes(1);
+    expect(harness.link.mock.calls.map(([body]) => body.idToken)).toEqual([
+      "google-id-token",
+      "google-id-token",
+    ]);
   });
 });

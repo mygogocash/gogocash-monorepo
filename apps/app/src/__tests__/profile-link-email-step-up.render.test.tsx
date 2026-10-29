@@ -177,4 +177,32 @@ describe("link email and password: step 1 (#4417)", () => {
       ),
     ).toBeTruthy();
   });
+
+  it("PIN: the proof is refused twice > the second round says again", async () => {
+    harness.linkEmailPassword.mockRejectedValue(
+      new EmailLinkError("ADD_SIGN_IN_PROOF_REQUIRED", 400),
+    );
+    harness.requestProof
+      .mockResolvedValueOnce("proof-1")
+      .mockResolvedValueOnce("proof-2");
+    await submit();
+    expect(
+      harness.requestProof.mock.calls.map(([request]) => request.again),
+    ).toEqual([false, true]);
+  });
+
+  it("PIN: each round sends its own proof > the third add carries the second proof", async () => {
+    harness.linkEmailPassword.mockRejectedValue(
+      new EmailLinkError("ADD_SIGN_IN_PROOF_REQUIRED", 400),
+    );
+    harness.requestProof
+      .mockResolvedValueOnce("proof-1")
+      .mockResolvedValueOnce("proof-2");
+    await submit();
+    expect(harness.linkEmailPassword.mock.calls).toEqual([
+      [FIRST],
+      [{ ...FIRST, reauthProof: "proof-1" }],
+      [{ ...FIRST, reauthProof: "proof-2" }],
+    ]);
+  });
 });

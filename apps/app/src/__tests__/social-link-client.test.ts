@@ -193,3 +193,82 @@ describe("socialLinkClient", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+// #4417: only the Google and Facebook link (/auth/link/social) can ask for step 1
+// or for support. LINE and Telegram keep the words they had until their step 1 exists.
+describe("socialLinkClient step-up codes by route (#4417)", () => {
+  const STEP_UP_CODES = [
+    "ADD_SIGN_IN_PROOF_REQUIRED",
+    "SUPPORT_REQUIRED",
+  ] as const;
+
+  it.each(STEP_UP_CODES)(
+    "given %s on the LINE link > then it keeps LINK_FAILED",
+    async (code) => {
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ code }, 400));
+
+      await expect(
+        linkLineAccount({
+          apiUrl: API_URL,
+          backendAccessToken: TOKEN,
+          fetchImpl,
+          idLine: "U999",
+          lineAccessToken: "line.access.token",
+        }),
+      ).rejects.toMatchObject({ code: "LINK_FAILED", status: 400 });
+    },
+  );
+
+  it.each(STEP_UP_CODES)(
+    "given %s on the Telegram link > then it keeps LINK_FAILED",
+    async (code) => {
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ code }, 400));
+
+      await expect(
+        linkTelegramAccount({
+          apiUrl: API_URL,
+          backendAccessToken: TOKEN,
+          fetchImpl,
+          payload: {
+            auth_date: 1_700_000_000,
+            first_name: "A",
+            hash: "abc",
+            id: 77,
+          },
+        }),
+      ).rejects.toMatchObject({ code: "LINK_FAILED", status: 400 });
+    },
+  );
+
+  it("given ADD_SIGN_IN_PROOF_REQUIRED on the Google or Facebook link > then it asks for step 1", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ code: "ADD_SIGN_IN_PROOF_REQUIRED" }, 400),
+      );
+
+    await expect(
+      linkFirebaseSocialAccount({
+        apiUrl: API_URL,
+        backendAccessToken: TOKEN,
+        fetchImpl,
+        idToken: "firebase.id.token",
+      }),
+    ).rejects.toMatchObject({ code: "STEP_UP_REQUIRED", status: 400 });
+  });
+
+  it("given SUPPORT_REQUIRED on the Google or Facebook link > then it shows the support path", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ code: "SUPPORT_REQUIRED" }, 400));
+
+    await expect(
+      linkFirebaseSocialAccount({
+        apiUrl: API_URL,
+        backendAccessToken: TOKEN,
+        fetchImpl,
+        idToken: "firebase.id.token",
+      }),
+    ).rejects.toMatchObject({ code: "SUPPORT_REQUIRED", status: 400 });
+  });
+});

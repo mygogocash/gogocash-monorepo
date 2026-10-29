@@ -1,0 +1,261 @@
+import { createElement } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * #4417 and #3670: the page's "Confirm it's you" hook. A proof answers only the
+ * request whose sheet is live, a sheet the member closed answers nothing, each
+ * opening gets a new key and a new flow, and each flow runs for its own add.
+ */
+
+const harness = vi.hoisted(() => ({
+  createFlow: vi.fn(),
+  recaptchaSend: vi.fn(),
+  session: {
+    _id: "member-1",
+    access_token: "backend-token",
+    email: "somchai@example.com",
+  },
+}));
+
+vi.mock("expo-localization", () => ({
+  getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+vi.mock("@mobile/auth/useFirebasePhoneRecaptcha", () => ({
+  useFirebasePhoneRecaptcha: () => ({
+    recaptchaModal: null,
+    sendPhoneOtpWithRecaptcha: harness.recaptchaSend,
+  }),
+}));
+vi.mock("@mobile/components/openExternalUrl", () => ({
+  openExternalUrl: vi.fn(),
+}));
+vi.mock("@mobile/config/env", () => ({
+  getMobileEnv: () => ({
+    accountDataSource: "backend",
+    apiUrl: "https://api.test",
+  }),
+}));
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => harness.session,
+}));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => null,
+}));
+vi.mock("@mobile/auth/firebaseSocialLinkAuth", () => ({
+  requestFirebaseSocialLinkToken: vi.fn(async () => "google-id-token"),
+}));
+vi.mock("@mobile/screens/guide/profileInfo/addSignInStepUpFlow", () => ({
+  createAddSignInStepUpFlow: harness.createFlow,
+}));
+
+import type { StepUpProofRequest } from "@mobile/auth/addSignInProof";
+import type {
+  AddSignInStepUpFlow,
+  StepUpMethods,
+  StepUpOutcome,
+} from "@mobile/screens/guide/profileInfo/addSignInStepUpFlow";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
+
+const PROOF = "proof-secret-1";
+const LINK: StepUpProofRequest = {
+  again: false,
+  purpose: "social_link",
+  support: false,
+};
+const proven = async (): Promise<StepUpOutcome> => ({ ok: true, proof: PROOF });
+const sent = async (): Promise<StepUpOutcome> => ({ ok: true });
+
+function flowWith(
+  methods: StepUpMethods,
+  overrides: Partial<AddSignInStepUpFlow> = {},
+): AddSignInStepUpFlow {
+  return {
+    confirmWithEmailCode: vi.fn(proven),
+    confirmWithFacebook: vi.fn(proven),
+    confirmWithPassword: vi.fn(proven),
+    confirmWithPhoneCode: vi.fn(proven),
+    loadMethods: vi.fn(async () => methods),
+    sendEmailCode: vi.fn(sent),
+    sendPhoneCode: vi.fn(sent),
+    ...overrides,
+  };
+}
+
+/** A result the test settles by hand, while the sheet's step is still running. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+type PageHook = Pick<ReturnType<typeof useAddSignInStepUp>, "requestProof">;
+
+/** Renders the hook and its sheet the way a page does. */
+function renderPage(): PageHook {
+  const page = {} as PageHook;
+  function Page() {
+    const { requestProof, sheet } = useAddSignInStepUp();
+    page.requestProof = requestProof;
+    return sheet;
+  }
+  render(createElement(Page));
+  return page;
+}
+
+async function settle() {
+  await act(async () => {});
+}
+
+/**
+ * Asks for a proof as a page does. The box holds the answer, so awaiting this
+ * call does not wait for the answer itself.
+ */
+async function ask(page: PageHook, request: StepUpProofRequest) {
+  const box: { answer: Promise<string | null> | null } = { answer: null };
+  await act(async () => {
+    box.answer = page.requestProof(request);
+  });
+  await settle();
+  return box as { answer: Promise<string | null> };
+}
+
+/** Settle first: a react-native-web button reads `disabled` from a passive effect (#2219). */
+async function press(testID: string) {
+  await settle();
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(testID));
+  });
+}
+function type(testID: string, value: string) {
+  fireEvent.change(screen.getByTestId(testID), { target: { value } });
+}
+async function closeSheet() {
+  await settle();
+  await act(async () => {
+    fireEvent.click(screen.getByLabelText("Close"));
+  });
+}
+
+describe("useAddSignInStepUp (#4417)", () => {
+  beforeEach(() => {
+    harness.createFlow.mockReset();
+  });
+
+  it("PIN: an email link's sheet > its flow is made for email_password_link", async () => {
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password"] }),
+    );
+    const page = renderPage();
+    await ask(page, { ...LINK, purpose: "email_password_link" });
+    expect(harness.createFlow).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "email_password_link" }),
+    );
+  });
+
+  it("F1a: a sheet the member closed > its proof never answers a later add", async () => {
+    const check = deferred<StepUpOutcome>();
+    harness.createFlow
+      .mockReturnValueOnce(
+        flowWith(
+          { kind: "methods", methods: ["password"] },
+          { confirmWithPassword: vi.fn(() => check.promise) },
+        ),
+      )
+      .mockReturnValueOnce(
+        flowWith({ kind: "methods", methods: ["password"] }),
+      );
+    const page = renderPage();
+    const first = await ask(page, LINK);
+    await press("step-up-method-password");
+    type("step-up-password", "secret12");
+    await press("step-up-password-confirm");
+    await closeSheet();
+    expect(await first.answer).toBeNull();
+    const second = await ask(page, { ...LINK, again: true });
+    let answered = false;
+    void second.answer.then(() => {
+      answered = true;
+    });
+    await act(async () => {
+      check.resolve({ ok: true, proof: PROOF });
+    });
+    await settle();
+    expect(answered).toBe(false);
+    expect(screen.getByTestId("step-up-sheet")).toBeTruthy();
+  });
+
+  it("F1b: a second request > closes the first, and the first's proof never answers it", async () => {
+    const check = deferred<StepUpOutcome>();
+    harness.createFlow
+      .mockReturnValueOnce(
+        flowWith(
+          { kind: "methods", methods: ["password"] },
+          { confirmWithPassword: vi.fn(() => check.promise) },
+        ),
+      )
+      .mockReturnValueOnce(
+        flowWith({ kind: "methods", methods: ["password"] }),
+      );
+    const page = renderPage();
+    const first = await ask(page, LINK);
+    await press("step-up-method-password");
+    type("step-up-password", "secret12");
+    await press("step-up-password-confirm");
+    const second = await ask(page, { ...LINK, again: true });
+    expect(await first.answer).toBeNull();
+    let answered = false;
+    void second.answer.then(() => {
+      answered = true;
+    });
+    await act(async () => {
+      check.resolve({ ok: true, proof: PROOF });
+    });
+    await settle();
+    expect(answered).toBe(false);
+    expect(screen.getByTestId("step-up-method-password")).toBeTruthy();
+  });
+
+  it("F2: an again request during the close slide > a fresh sheet, with no password carried over", async () => {
+    harness.createFlow
+      .mockReturnValueOnce(flowWith({ kind: "methods", methods: ["password"] }))
+      .mockReturnValueOnce(
+        flowWith({ kind: "methods", methods: ["password"] }),
+      );
+    const page = renderPage();
+    await ask(page, LINK);
+    await press("step-up-method-password");
+    type("step-up-password", "old-secret");
+    // The first sheet's slide-out is still in flight when the next request comes.
+    const finishSlide = holdAnimationCallbacks();
+    await closeSheet();
+    await ask(page, { ...LINK, again: true });
+    expect(screen.queryByTestId("step-up-password")).toBeNull();
+    expect(screen.getByTestId("step-up-method-password")).toBeTruthy();
+    expect(harness.createFlow).toHaveBeenCalledTimes(2);
+    finishSlide();
+  });
+
+  it("F2: an again request during the close slide > a fresh sheet, with no email code carried over", async () => {
+    harness.createFlow
+      .mockReturnValueOnce(
+        flowWith({ kind: "methods", methods: ["email_code"] }),
+      )
+      .mockReturnValueOnce(
+        flowWith({ kind: "methods", methods: ["email_code"] }),
+      );
+    const page = renderPage();
+    await ask(page, LINK);
+    await press("step-up-method-email_code");
+    type("step-up-email-code", "123456");
+    const finishSlide = holdAnimationCallbacks();
+    await closeSheet();
+    await ask(page, { ...LINK, again: true });
+    expect(screen.queryByTestId("step-up-email-code")).toBeNull();
+    expect(screen.getByTestId("step-up-method-email_code")).toBeTruthy();
+    finishSlide();
+  });
+});

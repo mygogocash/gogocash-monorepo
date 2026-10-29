@@ -300,4 +300,45 @@ describe("Confirm it's you sheet (#4417)", () => {
       ),
     ).toBeTruthy();
   });
+
+  it("a fast double tap > one call only", async () => {
+    const flow = fakeFlow({ kind: "methods", methods: ["password"] });
+    renderSheet(flow);
+    await press("step-up-method-password");
+    type("step-up-password", "secret12");
+    await settle();
+    // Both taps land before the first one re-renders the button as busy.
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("step-up-password-confirm"));
+      fireEvent.click(screen.getByTestId("step-up-password-confirm"));
+    });
+    expect(flow.confirmWithPassword).toHaveBeenCalledTimes(1);
+  });
+
+  it("the member closes while the check runs > its proof is not handed back", async () => {
+    let finish: (outcome: StepUpOutcome) => void = () => {};
+    const flow = fakeFlow(
+      { kind: "methods", methods: ["password"] },
+      {
+        confirmWithPassword: vi.fn(
+          () =>
+            new Promise<StepUpOutcome>((resolve) => {
+              finish = resolve;
+            }),
+        ),
+      },
+    );
+    const { onClose, onProven } = renderSheet(flow);
+    await press("step-up-method-password");
+    type("step-up-password", "secret12");
+    await press("step-up-password-confirm");
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Close"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish({ ok: true, proof: PROOF });
+    });
+    expect(onProven).not.toHaveBeenCalled();
+  });
 });

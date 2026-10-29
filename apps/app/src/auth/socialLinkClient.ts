@@ -85,12 +85,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * refusal precisely so the client never has to match on prose that gets
  * reworded or translated.
  */
-function toSocialLinkError(status: number, payload: unknown): SocialLinkError {
+function toSocialLinkError(
+  status: number,
+  payload: unknown,
+  stepUpRoute: boolean,
+): SocialLinkError {
   const code =
     isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
 
-  // #4417: the link asks for step 1 or for support (only while a server switch is on).
-  const stepUp = readAddRouteStepUp(status, payload);
+  // #4417: only the Google and Facebook link asks for step 1 or for support, and
+  // only while a server switch is on. The other links keep their words.
+  const stepUp = stepUpRoute ? readAddRouteStepUp(status, payload) : null;
   if (stepUp) return new SocialLinkError(stepUp, status);
 
   switch (code) {
@@ -130,11 +135,14 @@ async function requestSocialLink({
   fetchImpl = fetch,
   method,
   path,
+  stepUpRoute = false,
 }: BaseArgs & {
   body?: unknown;
   extraHeaders?: Record<string, string>;
   method: "DELETE" | "GET" | "POST";
   path: string;
+  /** #4417: whether this route's refusal may ask for step 1 or for support. */
+  stepUpRoute?: boolean;
 }): Promise<unknown> {
   const baseUrl = requireBaseUrl(apiUrl);
   const token = requireToken(backendAccessToken);
@@ -158,7 +166,7 @@ async function requestSocialLink({
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw toSocialLinkError(response.status, payload);
+    throw toSocialLinkError(response.status, payload, stepUpRoute);
   }
   return payload;
 }
@@ -227,6 +235,7 @@ export async function linkFirebaseSocialAccount({
       body: reauthProof ? { idToken, reauth_proof: reauthProof } : { idToken },
       method: "POST",
       path: "/auth/link/social",
+      stepUpRoute: true,
     }),
   );
 }

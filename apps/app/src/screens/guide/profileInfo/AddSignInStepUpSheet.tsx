@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
@@ -106,6 +106,10 @@ export function AddSignInStepUpSheet({
   const [resendAt, setResendAt] = useState<number | null>(null);
   const resendIn = useDeadlineCountdown(resendAt);
   const busy = pending !== null;
+  // Set once the member closes the sheet: a call still running answers nothing.
+  const closedRef = useRef(false);
+  // Set while a call runs: a second tap in the same frame starts nothing.
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     if (request.support) return;
@@ -130,15 +134,32 @@ export function AddSignInStepUpSheet({
     setLoads((count) => count + 1);
   };
 
+  const close = () => {
+    closedRef.current = true;
+    onClose();
+  };
+
   /** One call: busy while it runs; a refusal says why, and support or another way change the stage. */
   const attempt = async (
     name: Pending,
     action: () => Promise<StepUpOutcome>,
   ): Promise<StepUpOutcome> => {
+    if (inFlightRef.current) {
+      // Starts nothing; the cancelled outcome leaves every caller's state as it is.
+      return { cancelled: true, message: "", ok: false };
+    }
+    inFlightRef.current = true;
     setPending(name);
     setAlert(null);
-    const outcome = await action();
+    let outcome: StepUpOutcome;
+    try {
+      outcome = await action();
+    } finally {
+      inFlightRef.current = false;
+    }
     setPending(null);
+    // The member closed the sheet while this ran: the outcome goes nowhere.
+    if (closedRef.current) return outcome;
     if (outcome.ok) {
       if (outcome.proof) {
         playHaptic("saveLanded");
@@ -286,7 +307,7 @@ export function AddSignInStepUpSheet({
 
   return (
     <GuideSheet
-      onClose={onClose}
+      onClose={close}
       testID="step-up-sheet"
       title={tc(COPY.stepUpTitle)}
       visible
