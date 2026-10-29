@@ -789,6 +789,50 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     ]);
   });
 
+  it('given several shops in each verdict > then the record keeps flagged first, then near misses, then the rest, each by score, whatever the programme order', async () => {
+    process.env[SWITCH] = 'dry-run';
+    // Recent orders on 1000 taps with 830 expected: 820 ok (z 0.28), 740 near
+    // miss (z 2.55), 800 ok (z 0.85), 700 near miss (z 3.68), 630 flagged
+    // (z 5.67). The programme order is not the saved order.
+    const recent: Array<[number, number]> = [
+      [1003, 820],
+      [1004, 740],
+      [1005, 800],
+      [1002, 700],
+      [1001, 630],
+    ];
+    const { service, runs } = harness({
+      tapBuckets: recent.map(([id]) => tapBucket('involve', id, 2000, 1000)),
+      orderBuckets: recent.map(([id, orders]) =>
+        orderBucket('involve', id, 1660, orders),
+      ),
+    });
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    await service.run(NOW);
+    expect(
+      runs.save.mock.calls[0][0].rows.map(
+        (row: { verdict: string; offer_id: number }) => [
+          row.verdict,
+          row.offer_id,
+        ],
+      ),
+    ).toEqual([
+      ['flagged', 1001],
+      ['near_miss', 1002],
+      ['near_miss', 1004],
+      ['ok', 1005],
+      ['ok', 1003],
+    ]);
+    // The near-miss log lines keep the order they had before the record existed.
+    const nearMissIds = log.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.startsWith('shop_orders_watch_near_miss '))
+      .map((line) => /offer_id=(\d+)/.exec(line)?.[1]);
+    expect(nearMissIds).toEqual(['1004', '1002']);
+  });
+
   it('given apply mode > then the run is saved as sent, with the same rows', async () => {
     process.env[SWITCH] = '1';
     const { service, runs, dispatch } = harness(SHOPEE_FALL);

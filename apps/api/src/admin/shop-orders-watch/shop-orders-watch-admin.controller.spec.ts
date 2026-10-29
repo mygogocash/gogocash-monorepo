@@ -61,6 +61,17 @@ describe('ShopOrdersWatchAdminController', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it.each(['2026-10-27x', 'x2026-10-27', '2026-10-277'])(
+    'refuses %s, a day with extra characters, with a 400, without reading',
+    async (day) => {
+      const { controller, read } = build(HQ_ACCESS);
+      await expect(controller.list({} as never, day)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     [
       'country',

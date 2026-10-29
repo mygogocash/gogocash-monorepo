@@ -58,4 +58,8 @@ describe("mock API > admin/shop-orders-watch/runs (#3133 F2)", () => {
 
     expect(result.status).toBe(400);
   });
+
+  it("refuses a day with extra characters with a 400", async () => {
+    expect((await call("day=2026-10-28x")).status).toBe(400);
+  });
 });

@@ -156,6 +156,21 @@ describe("shopOrdersWatchApi (#3133 F2)", () => {
     });
   });
 
+  it("drops a run whose day only contains a yyyy-mm-dd", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        retention_days: 90,
+        runs: [{ ...SUMMARY, day: "2026-10-29x" }],
+        run: { ...SUMMARY, day: "x2026-10-29" },
+      },
+    });
+
+    await expect(getShopOrdersWatchRuns()).resolves.toMatchObject({
+      runs: [],
+      run: null,
+    });
+  });
+
   it("reads an empty or unexpected body as no runs, not a crash", async () => {
     mockClient.get.mockResolvedValueOnce({ data: null });
 

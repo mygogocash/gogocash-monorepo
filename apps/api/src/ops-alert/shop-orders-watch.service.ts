@@ -159,7 +159,9 @@ export class ShopOrdersWatchService {
   /**
    * One run. The switch is checked here as well as in the cron, so no other
    * caller can send while it is off. Both modes save the run for its Bangkok
-   * day (#3133 F2); `off` saves nothing. Never throws.
+   * day (#3133 F2); `off` saves nothing. Never throws for a valid `now` (an
+   * invalid date rejects before anything is read, sent or saved); the run
+   * record's save never throws.
    */
   async run(now: Date = new Date()): Promise<ShopOrdersWatchResult> {
     const mode = shopOrdersWatchMode();
