@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 
@@ -292,6 +293,49 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     expect(stored).not.toHaveProperty('locked_cashback');
   });
 
+  it('logs cashback_locked once per lock, naming the stage', async () => {
+    const log = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'log',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 40 }),
+    );
+
+    expect(
+      log.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual(['cashback_locked conversion_id=555 stage=after_write']);
+  });
+
+  it('warns when a lock loses its race, naming the stage and the reason', async () => {
+    const base = conversionModel.updateOne.getMockImplementation()!;
+    conversionModel.updateOne.mockImplementation(
+      async (filter: Record<string, unknown>, update: unknown) => {
+        if ('locked_cashback' in filter) return { modifiedCount: 0 };
+        return base(filter, update);
+      },
+    );
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 40 }),
+    );
+
+    expect(
+      warn.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('cashback_')),
+    ).toEqual([
+      'cashback_not_locked conversion_id=555 stage=after_write reason=raced',
+    ]);
+  });
+
   it('in the lifecycle branch, locks the order the write made Confirmed, as the last step', async () => {
     const lifecycle = {
       ingest: jest.fn(async (payload: Record<string, unknown>) => {
@@ -331,6 +375,34 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       stored = { ...(stored ?? {}), ...payload };
       return outcome;
     }),
+  });
+
+  it('in the lifecycle branch, locks an order already Confirmed at its stored amount before the partner change is written', async () => {
+    await build(
+      lifecycleReporting({
+        outcome: 'applied',
+        from_status: 'approved',
+        to_status: 'approved',
+        transition_version: 3,
+      }),
+    );
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved', payout: 40 }),
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 30 }),
+    );
+
+    expect(stored).toMatchObject({
+      payout: 30,
+      locked_cashback: 28,
+      locked_payout: 40,
+    });
   });
 
   it('in the lifecycle branch, an Involve order this write approves is locked only once its approval time is stamped (#3107)', async () => {

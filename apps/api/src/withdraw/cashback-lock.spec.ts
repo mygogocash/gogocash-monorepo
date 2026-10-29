@@ -263,6 +263,28 @@ describe('lockConfirmedCashback (#3106)', () => {
     expect(await lock(model)).toBe('missing');
     expect(model.updateOne).not.toHaveBeenCalled();
   });
+
+  it('treats a stored row without _id as missing and writes nothing', async () => {
+    const model = store(confirmed({ _id: undefined }));
+
+    expect(await lock(model)).toBe('missing');
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('reads the stored row at the canonical address of a non-Involve payload', async () => {
+    const model = store(confirmed({ source: 'optimise' }));
+
+    await lockConfirmedCashback(
+      { conversionModel: model, feeRateModel: null, env: ON, now: () => NOW },
+      { source: 'optimise', conversion_id: 'O-555' },
+    );
+
+    expect(model.findOne.mock.calls[0][0]).toEqual({
+      source: 'optimise',
+      provider_account: 'default',
+      provider_conversion_id: 'O-555',
+    });
+  });
 });
 
 describe('lockConfirmedCashback reads the fields it projects (#3106)', () => {
