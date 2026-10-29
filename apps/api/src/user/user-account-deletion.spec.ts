@@ -890,6 +890,7 @@ describe('UserService account deletion', () => {
   describe('purgeDueAccountDeletions > sign-in identities (#4644)', () => {
     let identityRows: Record<string, unknown>[];
     let deleteManyIdentities: jest.Mock;
+    let deleteManyReferralVisits: jest.Mock;
 
     /** Mongo equality: an ObjectId never equals its hex string, or the reverse. */
     const sameValue = (stored: unknown, wanted: unknown) =>
@@ -922,6 +923,9 @@ describe('UserService account deletion', () => {
           return { deletedCount: before - identityRows.length };
         },
       );
+      deleteManyReferralVisits = jest
+        .fn()
+        .mockResolvedValue({ deletedCount: 0 });
       service = await compileService([
         {
           provide: UserIdentityService,
@@ -929,6 +933,10 @@ describe('UserService account deletion', () => {
           useValue: new UserIdentityService({
             deleteMany: deleteManyIdentities,
           } as never),
+        },
+        {
+          provide: getModelToken(ReferralVisit.name),
+          useValue: { deleteMany: deleteManyReferralVisits },
         },
       ]);
     });
@@ -981,6 +989,12 @@ describe('UserService account deletion', () => {
       expect(identityRows).toEqual([someoneElses]);
       expect(deleteManyIdentities.mock.invocationCallOrder[0]).toBeLessThan(
         updateOne.mock.invocationCallOrder[0],
+      );
+      // The purge is the last step before the anonymize: it runs after the
+      // referral-visit delete (the step before it), so a sign-in has the
+      // shortest window to re-link a row.
+      expect(deleteManyReferralVisits.mock.invocationCallOrder[0]).toBeLessThan(
+        deleteManyIdentities.mock.invocationCallOrder[0],
       );
       expect(first).toBe(1);
 
