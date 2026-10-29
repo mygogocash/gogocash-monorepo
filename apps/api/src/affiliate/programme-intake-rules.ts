@@ -177,6 +177,10 @@ const COLON_ALLOW_HEADING =
 const DENY_HEADING =
   /^(?:strictly\s+)?(?:not\s+allowed|not\s+permitted|not\s+accepted|prohibited|forbidden|restricted|banned|disallowed|unacceptable)(?:\s+(?:promotion|promotional|marketing|methods?|traffic|sources?|types?|channels?))*$/;
 
+// #4419 review r2 F10: a one-line deny whose items do not refer back to the allow list starts a new section.
+const REFERS_BACK =
+  /(?<![a-z])(?:above|all|any|anything|every|everything|both|these|those|same|aforementioned|listed|mentioned)(?![a-z])/;
+
 /**
  * The partner text as lines: lower case, one apostrophe, "cashback" for "cash
  * back" and "cash-back", no list marker. A whitespace-only line is a blank line
@@ -242,7 +246,7 @@ function isMethodItem(item: string): boolean {
   return true;
 }
 
-/** A bare deny heading with a line after it, or `<deny heading>: <method items>`. */
+/** A bare deny heading with a line after it, or `<deny heading>: <items>` whose items do not refer back to the list. */
 function startsDenySection(
   line: string,
   next: string | null | undefined,
@@ -251,7 +255,7 @@ function startsDenySection(
   if (colon === -1) return DENY_HEADING.test(line) && typeof next === 'string';
   return (
     DENY_HEADING.test(line.slice(0, colon).trim()) &&
-    isMethodList(line.slice(colon + 1))
+    !REFERS_BACK.test(line.slice(colon + 1))
   );
 }
 

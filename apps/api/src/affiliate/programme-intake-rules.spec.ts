@@ -255,6 +255,11 @@ describe('programme intake rules (#3884)', () => {
         'Allowed: Cashback, Coupons\nProhibited unless approved in writing\nContact us for details',
         'Allowed:\n- <s class="old">Cashback</s>\n- Coupons',
         'Allowed:\n- <S>Cashback</S>\n- Coupons',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: all of the above',
+        'Allowed promotion methods: Cashback, Coupons\nNot allowed: any of the above without approval',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: anything not listed above',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: the methods mentioned',
+        'Allowed promotion methods: Cashback, Coupons\nNot allowed: these methods for brand keywords',
       ];
 
       it.each(UNCLEAN_4419)('Involve: %j is not brought in', (description) => {
@@ -287,6 +292,9 @@ describe('programme intake rules (#3884)', () => {
         'Allowed promotion methods:\n- Cashback\nProhibited promotion methods:\nAny method that is not listed above',
         'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media',
         'Allowed promotion methods:\n- Cashback\nRestricted\n- Email',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited promotion methods: sharing links in chat apps such as LINE groups',
+        '<p>Allowed promotion methods: Cashback, Coupons</p><p>Prohibited promotion methods: sharing links in chat apps such as LINE groups</p>',
+        'Allowed Promotion Methods: Cashback, Coupons\nProhibited Promotion Methods: Brand bidding',
       ];
 
       it.each(CLEAN_4419)('Involve: %j is born answered Yes', (description) => {
