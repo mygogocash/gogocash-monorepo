@@ -6,13 +6,16 @@
  * other, each bounded by `maxTimeMS`, plus one estimated document count. Other
  * is a value that is neither a string, an ObjectId nor null. On a scalar path a
  * stored array is other too (`$or` with `$type: 'array'`). On an array path
- * (`array: true` on its row) each element is tested with `$elemMatch`, because
- * `$type` matches an array when any one element matches. An empty array there
- * is not other, since it holds no value that fails to cast. It never reads a
- * document, so the report carries counts only: no id, name or value. A listed
- * collection the database does not have is reported as not found, never as
- * zero, so a wrong collection name cannot pass as "no strings". A `--collection`
- * that no row lists is refused before any database call.
+ * (`array: true` on its row) an element that is neither a string, an ObjectId
+ * nor null is other, found with `$elemMatch`, because `$type` matches an array
+ * when any one element matches. So is a stored value that is neither an array,
+ * a string, an ObjectId nor null, such as the number 42: the second branch of
+ * the `$or` takes it, since an array path cannot cast it. An array holding only
+ * strings, ObjectIds or nulls is not other, and neither is an empty array. It
+ * never reads a document, so the report carries counts only: no id, name or
+ * value. A listed collection the database does not have is reported as not
+ * found, never as zero, so a wrong collection name cannot pass as "no strings".
+ * A `--collection` that no row lists is refused before any database call.
  */
 import type { MixedObjectIdPath } from './mixed-object-id-paths';
 
@@ -76,16 +79,28 @@ function isTimeLimit(error: unknown): boolean {
 }
 
 /**
- * The filter for the other values of one path. `$type` matches an array when any
- * one element matches, so an array path tests each element; a scalar path also
- * takes any stored array.
+ * The filter for the other values of one path. `$type` matches an array when
+ * any one element matches, so an array path tests each element with
+ * `$elemMatch`. The second branch takes a stored value that is neither an array,
+ * a string, an ObjectId nor null (a number, say); naming `array` in its `$type`
+ * list keeps every array out of it. A scalar path takes any stored array too.
  */
 function otherFilter(path: string, array: boolean): Record<string, unknown> {
   if (array) {
     return {
-      [path]: {
-        $elemMatch: { $not: { $type: ['string', 'objectId', 'null'] } },
-      },
+      $or: [
+        {
+          [path]: {
+            $elemMatch: { $not: { $type: ['string', 'objectId', 'null'] } },
+          },
+        },
+        {
+          [path]: {
+            $exists: true,
+            $not: { $type: ['array', 'string', 'objectId', 'null'] },
+          },
+        },
+      ],
     };
   }
   return {
