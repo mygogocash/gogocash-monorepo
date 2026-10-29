@@ -569,8 +569,16 @@ export class ShopLinksService {
         { maxTimeMS: ORDER_COUNTS_MAX_TIME_MS },
       )) as unknown as typeof grouped;
     } catch (error) {
+      // The server's codeName (for example MaxTimeMSExpired) tells a timeout
+      // from other server errors; only a one-word code is logged, never the
+      // message, which can name hosts.
+      const codeName = (error as { codeName?: unknown } | null)?.codeName;
+      const code =
+        typeof codeName === 'string' && /^[A-Za-z]+$/.test(codeName)
+          ? ` code=${codeName}`
+          : '';
       this.logger.warn(
-        `shop_link_order_counts_failed reason=${error instanceof Error ? error.name : 'unknown'}`,
+        `shop_link_order_counts_failed reason=${error instanceof Error ? error.name : 'unknown'}${code}`,
       );
       return null;
     }

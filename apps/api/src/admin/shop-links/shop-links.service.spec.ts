@@ -690,6 +690,7 @@ describe('ShopLinksService (#2835)', () => {
       conversionModel.aggregate.mockRejectedValueOnce(
         Object.assign(new Error('operation exceeded time limit on host-a'), {
           name: 'MongoServerError',
+          codeName: 'MaxTimeMSExpired',
         }),
       );
 
@@ -703,8 +704,40 @@ describe('ShopLinksService (#2835)', () => {
           ]),
         ),
       ).toEqual({ 'Numbered A': [null, null], Username: [null, null] });
-      expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
-        'shop_link_order_counts_failed reason=MongoServerError',
+      // The whole call list: no second argument may carry the error message.
+      expect(warn.mock.calls).toEqual([
+        [
+          'shop_link_order_counts_failed reason=MongoServerError code=MaxTimeMSExpired',
+        ],
+      ]);
+    });
+
+    it('given the order count read fails without a one-word code name > logs the error name alone', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const { service, conversionModel } = makeService([
+        shop({
+          shop_name: 'Numbered A',
+          shop_url: 'https://shopee.co.th/shop/111',
+          shop_key: 'shopee.co.th/shop/111',
+        }),
+      ]);
+      conversionModel.aggregate
+        .mockRejectedValueOnce(new Error('connection refused by host-b'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('boom'), {
+            name: 'MongoServerError',
+            codeName: 'not a code on host-c',
+          }),
+        );
+
+      await service.list({}, HQ_ACCESS);
+      await service.list({}, HQ_ACCESS);
+
+      expect(warn.mock.calls).toEqual([
+        ['shop_link_order_counts_failed reason=Error'],
+        ['shop_link_order_counts_failed reason=MongoServerError'],
       ]);
     });
 
