@@ -1,10 +1,12 @@
 import {
   mergeProgrammeWindows,
+  shopOrdersNearMiss,
   shopOrdersVerdict,
   shopOrdersWatchMode,
   shopOrdersWatchPeriod,
   shopOrdersWatchWindows,
   type ProgrammeWatchCounts,
+  type ShopOrdersVerdict,
 } from './shop-orders-watch';
 
 /** Thursday 29 Oct 2026, 07:30 Bangkok: the cron's own moment. */
@@ -106,6 +108,46 @@ describe('shop orders watch (#3133 F2)', () => {
           baselineTaps: 100,
           baselineOrders: 22,
           recentTaps: 50,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('drop');
+  });
+
+  it('does not flag zero orders on a thin baseline: one baseline order cannot back 10 expected', () => {
+    // 10 expected from 1 order in 100 taps, then a surge of 1000 taps with 0 orders: z is about 0.95.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 1,
+          recentTaps: 1000,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('ok');
+  });
+
+  it('flags zero orders once the baseline has at least 10 orders', () => {
+    // 10 expected from 100 baseline orders, 0 actual: z is about 3.02.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 1000,
+          baselineOrders: 100,
+          recentTaps: 100,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('drop');
+    // The boundary: 10 baseline orders, 10 expected, 0 actual. z is about 2.24,
+    // so only the zero-orders rule flags it.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 10,
+          recentTaps: 100,
           recentOrders: 0,
         }),
       ).kind,
@@ -223,5 +265,20 @@ describe('shop orders watch (#3133 F2)', () => {
         recentOrders: 1,
       },
     ]);
+  });
+
+  it('a judged shop is a near miss on its score alone, or on its drop alone, and on neither it is not', () => {
+    const judged = (z: number, dropShare: number): ShopOrdersVerdict => ({
+      kind: 'ok',
+      expected: 830,
+      z,
+      dropShare,
+    });
+    // Score only: z is 3.58 but only 4.8% of the expected orders are missing.
+    expect(shopOrdersNearMiss(judged(3.58, 0.048))).toBe(true);
+    // Drop only: 15% of the expected orders are missing but z is 0.55.
+    expect(shopOrdersNearMiss(judged(0.55, 0.15))).toBe(true);
+    // Neither: z is 0.28 and 1.2% of the expected orders are missing.
+    expect(shopOrdersNearMiss(judged(0.28, 0.012))).toBe(false);
   });
 });

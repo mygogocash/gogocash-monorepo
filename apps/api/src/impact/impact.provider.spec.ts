@@ -203,7 +203,7 @@ describe('ImpactAffiliateProvider', () => {
         expect(mockOfferModel.updateOne).not.toHaveBeenCalled();
       });
 
-      it('given dry-run > then it reads the stored programmes and the contracts, and writes nothing', async () => {
+      it('given dry-run > then it reads the stored programmes and the contracts, writes nothing, and prints one undo line per planned change', async () => {
         process.env[SWITCH] = 'dry-run';
         await expect(provider.syncOffers()).resolves.toEqual({ upserted: 0 });
         expect(mockOfferModel.find).toHaveBeenCalledWith({
@@ -214,6 +214,13 @@ describe('ImpactAffiliateProvider', () => {
         expect(findChain.limit).toHaveBeenCalledWith(2001);
         expect(mockImpactService.getActiveContracts).toHaveBeenCalledTimes(1);
         expect(mockOfferModel.updateOne).not.toHaveBeenCalled();
+        expect(
+          logged().filter((line) =>
+            line.startsWith('impact_catalogue_refresh_terms'),
+          ),
+        ).toEqual([
+          'impact_catalogue_refresh_terms mode=dry-run offer_id=50251 from=["35% - 45%"] to=["40%"]',
+        ]);
       });
 
       it('given 1 > then it rewrites only the terms and stamps of the stored programme with a readable contract, never inserting and never moving updatedAt', async () => {
@@ -314,7 +321,7 @@ describe('ImpactAffiliateProvider', () => {
         );
       });
 
-      it('given an update matches no row > then it is not counted as written and prints no undo line', async () => {
+      it('given an update matches no row > then it is not counted as written, is counted as unmatched, and prints no undo line', async () => {
         process.env[SWITCH] = '1';
         mockImpactService.getActiveContracts.mockResolvedValue([
           activeContract('50251', '40.00'),
@@ -330,6 +337,9 @@ describe('ImpactAffiliateProvider', () => {
         );
         expect(undo).toHaveLength(1);
         expect(undo[0]).toContain('offer_id=50253');
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' written=1 save_failed=0 unmatched=1 '),
+        );
       });
 
       it('given more than 200 changes > then every modified row has its undo line', async () => {

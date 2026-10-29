@@ -282,6 +282,17 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('given no programme at all > then noop, not nothing_judged', async () => {
+    process.env[SWITCH] = '1';
+    const { service, dispatch } = harness({ tapBuckets: [], orderBuckets: [] });
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'noop',
+      judged: 0,
+      flagged: 0,
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it('given more drops than the table holds > then it lists the 30 largest falls and counts them all', async () => {
     process.env[SWITCH] = '1';
     // Recent orders 600 to 630: the fewer left, the larger the fall.
@@ -307,6 +318,35 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
       overflowCount: '1',
     });
     expect(input.batchSize).toBe(31);
+  });
+
+  it('given 31 drops and one with no orders at all > then that shop is listed, not cut with the small falls', async () => {
+    process.env[SWITCH] = '1';
+    // The 30 falls score z 5.7 to 6.5. The no-order shop scores 2.58, under 3,
+    // and is flagged only by the zero-orders rule.
+    const ids = Array.from({ length: 30 }, (_, i) => 3000 + i);
+    const { service, dispatch } = harness({
+      tapBuckets: [
+        ...ids.map((id) => tapBucket('involve', id, 2000, 1000)),
+        tapBucket('involve', 4000, 200, 100),
+      ],
+      orderBuckets: [
+        ...ids.map((id, i) => orderBucket('involve', id, 1660, 600 + i)),
+        orderBucket('involve', 4000, 20, 0, 'Quiet shop'),
+      ],
+    });
+    await expect(service.run(NOW)).resolves.toMatchObject({
+      status: 'sent',
+      flagged: 31,
+    });
+    const input = dispatch.mock.calls[0][0];
+    expect(input.table).toHaveLength(30);
+    expect(input.table[0][1]).toBe('Quiet shop');
+    expect(input.vars).toEqual({
+      week: '20-10-2026 to 26-10-2026',
+      count: '31',
+      overflowCount: '1',
+    });
   });
 
   it('given a duplicate for the day or a failed send > then skipped or failed', async () => {
@@ -384,6 +424,49 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     );
   });
 
+  it('given apply mode > then the flagged and near-miss lines are logged as in dry-run, and the email is sent', async () => {
+    process.env[SWITCH] = '1';
+    const { service, dispatch } = harness({
+      tapBuckets: [
+        tapBucket('involve', 1001, 2000, 1000),
+        tapBucket('involve', 1002, 2000, 1000),
+      ],
+      orderBuckets: [
+        orderBucket('involve', 1001, 1660, 630),
+        orderBucket('involve', 1002, 1660, 700),
+      ],
+      offers: [
+        {
+          offer_id: 1001,
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          offer_name_display: 'Shopee',
+        },
+        {
+          offer_id: 1002,
+          source: 'involve',
+          offer_name: 'Lazada TH - CPS',
+          offer_name_display: 'Lazada',
+        },
+      ],
+    });
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'sent',
+      judged: 2,
+      flagged: 1,
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(
+      'shop_orders_watch_flagged source=involve offer_id=1001 shop="Shopee" recent_taps=1000 recent_orders=630 expected=830.00 drop=0.24 z=5.67',
+    );
+    expect(log).toHaveBeenCalledWith(
+      'shop_orders_watch_near_miss source=involve offer_id=1002 shop="Lazada" recent_taps=1000 recent_orders=700 expected=830.00 drop=0.16 z=3.68',
+    );
+  });
+
   it('given programmes but none judged (too few taps) > then nothing_judged with a warning, not noop', async () => {
     process.env[SWITCH] = '1';
     const { service, dispatch } = harness({
@@ -430,6 +513,32 @@ describe('ShopOrdersWatchService (#3133 F2)', () => {
     });
     expect(warn).toHaveBeenCalledWith(
       'shop_orders_watch taps read failed reason=timeout code=50 name=MongoServerError',
+    );
+    expect(conversionModel.aggregate).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('given a tap read error with a code this watch does not classify > then reason=other is logged, and nothing is sent', async () => {
+    process.env[SWITCH] = '1';
+    // Code 262 is neither 2 (missing index) nor 50 (timeout), so it is logged as other.
+    const unclassified = Object.assign(new Error('read refused'), {
+      name: 'MongoServerError',
+      code: 262,
+    });
+    const { service, conversionModel, dispatch } = harness({
+      ...SHOPEE_FALL,
+      tapsFail: unclassified,
+    });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    await expect(service.run(NOW)).resolves.toEqual({
+      status: 'taps_unreadable',
+      judged: 0,
+      flagged: 0,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      'shop_orders_watch taps read failed reason=other code=262 name=MongoServerError',
     );
     expect(conversionModel.aggregate).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();

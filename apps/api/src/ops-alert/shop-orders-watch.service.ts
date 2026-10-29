@@ -166,7 +166,15 @@ export class ShopOrdersWatchService {
         if (verdict.kind === 'drop') flagged.push(row);
         else if (shopOrdersNearMiss(verdict)) nearMisses.push(row);
       }
-      flagged.sort((a, b) => b.z - a.z || a.shop.localeCompare(b.shop));
+      // Zero orders is the largest possible drop (share 1), but its score can
+      // sit under MIN_Z, so it sorts first: by score alone the 30-row table
+      // could cut it.
+      flagged.sort(
+        (a, b) =>
+          Number(b.recentOrders === 0) - Number(a.recentOrders === 0) ||
+          b.z - a.z ||
+          a.shop.localeCompare(b.shop),
+      );
       this.logger.log(
         `shop_orders_watch mode=${mode} programmes=${programmes.length} judged=${judged} flagged=${flagged.length}`,
       );

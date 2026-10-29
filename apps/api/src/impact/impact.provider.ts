@@ -163,6 +163,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
 
     let written = 0;
     let saveFailed = 0;
+    let unmatched = 0;
     if (mode === 'apply') {
       for (const update of plan.updates) {
         try {
@@ -180,11 +181,13 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
             { timestamps: false },
           );
           // Counted only when the write modified a row. A row set to manual or
-          // removed since the read matches nothing: it is not written and gets
-          // no undo line.
+          // removed since the read matches nothing: it is not written, gets no
+          // undo line, and is counted as unmatched.
           if (result.modifiedCount === 1) {
             written += 1;
             if (update.changed) this.logTermsChange(mode, update);
+          } else if (result.matchedCount === 0) {
+            unmatched += 1;
           }
         } catch (error) {
           saveFailed += 1;
@@ -211,7 +214,7 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     }
     const counts = plan.counts;
     this.logger.log(
-      `impact_catalogue_refresh mode=${mode} stored=${counts.stored} contracts=${counts.contracts} refreshable=${counts.refreshed} changed=${counts.changed} unchanged=${counts.unchanged} written=${written} save_failed=${saveFailed} no_active_contract=${counts.no_active_contract} ambiguous_contracts=${counts.ambiguous_contracts} campaign_terms=${counts.campaign_terms} terms_conditional=${counts.terms_conditional} terms_unreadable=${counts.terms_unreadable} rate_under_one=${counts.rate_under_one} payout_groups_field_seen=${counts.payout_groups_field_seen} not_stored=${counts.not_stored} contract_unreadable=${counts.contract_unreadable}`,
+      `impact_catalogue_refresh mode=${mode} stored=${counts.stored} contracts=${counts.contracts} refreshable=${counts.refreshed} changed=${counts.changed} unchanged=${counts.unchanged} written=${written} save_failed=${saveFailed} unmatched=${unmatched} no_active_contract=${counts.no_active_contract} ambiguous_contracts=${counts.ambiguous_contracts} campaign_terms=${counts.campaign_terms} terms_conditional=${counts.terms_conditional} terms_unreadable=${counts.terms_unreadable} rate_under_one=${counts.rate_under_one} payout_groups_field_seen=${counts.payout_groups_field_seen} not_stored=${counts.not_stored} contract_unreadable=${counts.contract_unreadable}`,
     );
     return { upserted: written };
   }

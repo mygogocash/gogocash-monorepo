@@ -186,9 +186,13 @@ export function shopOrdersVerdict(
   );
   const z = (expected - counts.recentOrders) / spread;
   // A judged shop expects at least MIN_EXPECTED_ORDERS here. A small shop whose
-  // orders stop can still score under MIN_Z, so zero orders is flagged outright.
+  // orders stop can still score under MIN_Z, so zero orders is flagged outright,
+  // but only when the baseline has MIN_EXPECTED_ORDERS orders too: a tap surge
+  // on a thin baseline can lift the expectation with no order behind it.
+  const zeroOrders =
+    counts.recentOrders === 0 && counts.baselineOrders >= MIN_EXPECTED_ORDERS;
   const drop =
-    counts.recentOrders === 0 ||
+    zeroOrders ||
     (counts.recentOrders <= expected * (1 - MIN_DROP_SHARE) && z >= MIN_Z);
   return {
     kind: drop ? 'drop' : 'ok',
