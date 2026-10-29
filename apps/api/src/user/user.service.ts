@@ -1645,12 +1645,22 @@ export class UserService {
     }
   }
 
-  /** One clause per field that can hold a Firebase login, for an `$or`. */
+  /**
+   * One clause per field that can hold a Firebase login, for an `$or`. Each is
+   * `$eq` with `$type: 'string'`: on `id_google`, `id_facebook` and
+   * `id_password` the `$type` makes it imply the partial unique index filter,
+   * which a bare equality does not, so the `$or` can use those indexes.
+   * `id_firebase` has a full unique index, where the same shape is harmless.
+   * See `pointLedgerKeyFilter`. Every check builds its clauses here, so none
+   * can drift from the others.
+   */
   private static firebaseLoginClauses(
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ) {
-    return fields.map((field) => ({ [field]: firebaseUid }));
+    return fields.map((field) => ({
+      [field]: { $eq: firebaseUid, $type: 'string' as const },
+    }));
   }
 
   /**
@@ -1696,13 +1706,8 @@ export class UserService {
    * the fields above, and that list has no index.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
-    // `$type` makes each clause imply its field's partial index filter, which a
-    // bare equality does not, so the `$or` can use the indexes. See
-    // `pointLedgerKeyFilter`.
     const holder = await this.userModel.exists({
-      $or: FIREBASE_LOGIN_FIELDS.map((field) => ({
-        [field]: { $eq: firebaseUid, $type: 'string' as const },
-      })),
+      $or: UserService.firebaseLoginClauses(firebaseUid),
     });
     return Boolean(holder);
   }
