@@ -15,6 +15,7 @@ const A2 = '0000000000000000000000a2';
 const A3 = '0000000000000000000000a3';
 const B1 = '0000000000000000000000b1';
 const B2 = '0000000000000000000000b2';
+const B3 = '0000000000000000000000b3';
 
 /** MongoDB equality: null matches a missing or null field; ids and dates compare by value. */
 function equals(actual: unknown, expected: unknown): boolean {
@@ -336,6 +337,15 @@ describe('GoGoPassBillingMemberDataService (#4069)', () => {
     ).toEqual({ total: 3, page: 1, limit: 20, totalPages: 1 });
   });
 
+  it('caps the page at 1000 when the reader is called directly', async () => {
+    const { service } = setup();
+
+    // The admin query DTO refuses a page past 1000, so the reader caps it too.
+    const page = await service.pageForMember(X, 5000, 20, ON);
+
+    expect(page.meta.page).toBe(1000);
+  });
+
   it('reads trial use from the earliest production trial event, never from a sandbox one', async () => {
     const { service, ledger } = setup();
     ledger.docs.push(
@@ -365,6 +375,48 @@ describe('GoGoPassBillingMemberDataService (#4069)', () => {
       status: 'unknown',
       first_event_at: null,
     });
+  });
+
+  it('given a trial row of another member under the RevenueCat id of X > then X keeps their own first trial', async () => {
+    const { service, ledger } = setup();
+    // Another member's earlier trial, under the RevenueCat id of X.
+    ledger.docs.push(
+      ledgerRow(B3, {
+        user_id: Y,
+        app_user_id: X_RC,
+        event_type: 'initial',
+        provider_event_type: 'INITIAL_PURCHASE',
+        period_type: 'trial',
+        observed_at: at('2026-08-01T00:00:00.000Z'),
+      }),
+    );
+
+    const page = await service.pageForMember(X, 1, 20, ON);
+
+    expect(page.trial).toEqual({
+      status: 'used',
+      first_event_at: '2026-09-01T00:00:00.000Z',
+    });
+  });
+
+  it('given only another member holds a trial row > then X reads trial unknown', async () => {
+    const { service, ledger } = setup();
+    // A1, X's own trial, becomes a normal period, so only Y holds a trial row.
+    ledger.docs[0].period_type = 'normal';
+    ledger.docs.push(
+      ledgerRow(B3, {
+        user_id: Y,
+        app_user_id: Y_RC,
+        event_type: 'initial',
+        provider_event_type: 'INITIAL_PURCHASE',
+        period_type: 'trial',
+        observed_at: at('2026-08-01T00:00:00.000Z'),
+      }),
+    );
+
+    const page = await service.pageForMember(X, 1, 20, ON);
+
+    expect(page.trial).toEqual({ status: 'unknown', first_event_at: null });
   });
 
   it('given an empty ledger > then an empty page, trial unknown, and recording only while the switch is exactly 1', async () => {
@@ -415,6 +467,8 @@ describe('GoGoPassBillingMemberDataService (#4069)', () => {
       at('2026-10-01T00:00:00.000Z'),
       at('2026-10-05T00:00:00.000Z'),
     ]);
+    // Amounts leave as the stored integer minor units, never major units.
+    expect(goGoPassBilling.map((row) => row.priceMinor)).toEqual([0, 4900, 0]);
     expect(goGoPassBilling[2]).toEqual({
       eventType: 'cancel',
       occurredAt: at('2026-10-05T00:00:00.000Z'),

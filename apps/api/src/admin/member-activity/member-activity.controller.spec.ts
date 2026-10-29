@@ -253,6 +253,10 @@ describe('MemberActivityController billing (#4069)', () => {
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['viewer']);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    // The guard also reads the class: an allowlist there opens this read.
+    expect(
+      Reflect.getMetadata(ADMIN_MCP_READ_KEY, MemberActivityController),
+    ).toBeUndefined();
   });
 
   describe('query validation (global pipe)', () => {

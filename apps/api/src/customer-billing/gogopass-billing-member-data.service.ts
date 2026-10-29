@@ -13,6 +13,8 @@ import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
 /** Rows on one admin page by default, and the most one page may hold. */
 export const GOGOPASS_BILLING_PAGE_DEFAULT = 20;
 export const GOGOPASS_BILLING_PAGE_MAX = 100;
+/** The highest page the reader serves, the same bound as the admin query. */
+const GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE = 1_000;
 
 /**
  * The only ledger fields a member read loads. Never the RevenueCat event id,
@@ -168,7 +170,10 @@ export class GoGoPassBillingMemberDataService {
     limit?: number,
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<GoGoPassBillingMemberPage> {
-    const pageNumber = Math.max(1, Math.trunc(Number(page)) || 1);
+    const pageNumber = Math.min(
+      GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
+      Math.max(1, Math.trunc(Number(page)) || 1),
+    );
     const pageSize = Math.min(
       GOGOPASS_BILLING_PAGE_MAX,
       Math.max(1, Math.trunc(Number(limit)) || GOGOPASS_BILLING_PAGE_DEFAULT),
