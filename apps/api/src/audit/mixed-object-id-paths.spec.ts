@@ -96,7 +96,8 @@ type PropDeclaration = {
   file: string;
   owner: string;
   property: string;
-  type: unknown;
+  /** @nestjs/mongoose 12 builds a Mixed id path from these options (see makesMixedId). */
+  mixedId: boolean;
   /** `@Prop(raw({...}))` is plain mongoose, so it is not Mixed; the source scan skips it too. */
   raw: boolean;
 };
@@ -135,15 +136,12 @@ function recordPropDeclarations(declarations: PropDeclaration[]): () => void {
     const holder: { stack?: string } = {};
     // Start the stack at the decorator's caller, so this wrapper is not a src frame.
     Error.captureStackTrace(holder, record);
-    const type = Array.isArray(metadata.options)
-      ? metadata.options
-      : metadata.options.type;
     declarations.push({
       file:
         SRC_FRAME.exec(holder.stack ?? '')?.[1] ?? '<no apps/api/src frame>',
       owner: metadata.target.name,
       property: String(metadata.propertyKey),
-      type: Array.isArray(type) ? [...type] : type,
+      mixedId: makesMixedId(metadata.options),
       raw:
         !Array.isArray(metadata.options) &&
         metadata.options.RAW_OBJECT_DEFINITION === true,
@@ -166,16 +164,33 @@ function isBsonObjectId(type: unknown): boolean {
   );
 }
 
-/** `file::Class.prop` for each recorded @Prop of the bson class, or an array of it. */
+/**
+ * Whether @nestjs/mongoose 12 builds a Mixed path from these @Prop options. It
+ * follows DefinitionsFactory.inspectTypeDefinition (definitions.factory.js:41-70):
+ * the bson class becomes `{}` (Mixed) wherever that function reaches it, which is
+ * `type: X`, `type: [X]`, `[X]` and each `[{ type: X }]` element, but not inside
+ * `type: [{ type: X }]`, which it hands to mongoose as an ObjectId array. Judged
+ * as the decorator runs, because SchemaFactory later rewrites an element's type
+ * to `{}` in place.
+ */
+function makesMixedId(options: unknown): boolean {
+  if (isBsonObjectId(options)) return true;
+  if (Array.isArray(options)) {
+    return options.length > 0 && makesMixedId(options[0]);
+  }
+  if (options === null || typeof options !== 'object') return false;
+  const type = (options as { type?: unknown }).type;
+  return (
+    (typeof type === 'function' ||
+      (Array.isArray(type) && typeof type[0] === 'function')) &&
+    makesMixedId(type)
+  );
+}
+
+/** `file::Class.prop` for each recorded @Prop that @nestjs/mongoose builds as a Mixed id path. */
 function runtimeBsonIdKeys(declarations: readonly PropDeclaration[]): string[] {
   const keys = declarations
-    .filter((declaration) => !declaration.raw)
-    .filter(
-      (declaration) =>
-        isBsonObjectId(declaration.type) ||
-        (Array.isArray(declaration.type) &&
-          isBsonObjectId(declaration.type[0])),
-    )
+    .filter((declaration) => !declaration.raw && declaration.mixedId)
     .map(
       (declaration) =>
         `${declaration.file}::${declaration.owner}.${declaration.property}`,
@@ -349,6 +364,39 @@ describe('#2867 @Prop id paths that are Mixed', () => {
       ]);
     });
 
+    it('then the runtime check flags an array of id options, @Prop([{ type: ObjectId, ref }]), whose path is Mixed', () => {
+      @Schema()
+      class MixedIdRefArrayFixture {
+        @Prop([{ type: ObjectId, ref: 'MixedIdRefArrayFixture' }])
+        ids?: ObjectId[];
+      }
+      const schema = SchemaFactory.createForClass(MixedIdRefArrayFixture);
+      const fixture = propDeclarations.filter(
+        (declaration) => declaration.owner === 'MixedIdRefArrayFixture',
+      );
+      expect(isMixedPath(schema.path('ids') as PathType)).toBe(true);
+      expect(runtimeBsonIdKeys(fixture)).toEqual([
+        'audit/mixed-object-id-paths.spec.ts::MixedIdRefArrayFixture.ids',
+      ]);
+    });
+
+    it('then it does not flag @Prop({ type: [{ type: ObjectId, ref }] }), which mongoose types as an ObjectId array', () => {
+      @Schema()
+      class ObjectIdRefArrayFixture {
+        @Prop({ type: [{ type: ObjectId, ref: 'ObjectIdRefArrayFixture' }] })
+        ids?: ObjectId[];
+      }
+      const schema = SchemaFactory.createForClass(ObjectIdRefArrayFixture);
+      const fixture = propDeclarations.filter(
+        (declaration) => declaration.owner === 'ObjectIdRefArrayFixture',
+      );
+      const array = schema.path('ids') as PathType;
+      expect(array.instance).toBe('Array');
+      expect(array.embeddedSchemaType?.instance).toBe('ObjectId');
+      expect(fixture).toHaveLength(1);
+      expect(runtimeBsonIdKeys(fixture)).toEqual([]);
+    });
+
     // #2867 ratchet: lower this number when a row is removed; never raise it.
     it('then the allowlist does not grow past its ratchet', () => {
       expect(MIXED_OBJECT_ID_PATHS.length).toBeLessThanOrEqual(107);
@@ -397,6 +445,39 @@ describe('#2867 @Prop id paths that are Mixed', () => {
         }
       }
       expect(mismatched).toEqual([]);
+    });
+
+    it('then a row names its array of sub-documents exactly when its path runs through one', () => {
+      const mismatched: string[] = [];
+      // The count reads one array of sub-documents around a single id.
+      const unsupported: string[] = [];
+      for (const row of MIXED_OBJECT_ID_PATHS) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const exported = require(path.join(API_SRC, row.file)) as Record<
+          string,
+          unknown
+        >;
+        const schema = exported[row.schema] as mongoose.Schema;
+        const segments = row.path.split('.');
+        const through = segments
+          .slice(0, -1)
+          .map((_, index) => segments.slice(0, index + 1).join('.'))
+          .filter(
+            (prefix) =>
+              (schema.path(prefix) as PathType | undefined)?.instance ===
+              'Array',
+          );
+        const key = `${row.file}::${row.declaredAt}`;
+        if (through.length > 1 || (through.length === 1 && row.array)) {
+          unsupported.push(key);
+        } else if (row.subdocumentArray !== through[0]) {
+          mismatched.push(key);
+        }
+      }
+      expect({ mismatched, unsupported }).toEqual({
+        mismatched: [],
+        unsupported: [],
+      });
     });
   });
 });

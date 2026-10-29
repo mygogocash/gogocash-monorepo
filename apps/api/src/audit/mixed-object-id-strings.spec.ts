@@ -1,4 +1,7 @@
-import type { MixedObjectIdPath } from './mixed-object-id-paths';
+import {
+  MIXED_OBJECT_ID_PATHS,
+  type MixedObjectIdPath,
+} from './mixed-object-id-paths';
 import {
   countMixedObjectIdStrings,
   parseMixedIdCountArgs,
@@ -296,6 +299,7 @@ describe('#2867 mixed id string counts', () => {
                 $exists: true,
                 $not: { $type: ['array', 'string', 'objectId', 'null'] },
               },
+              $nor: [{ user_ids: { $size: 0 } }],
             },
           ],
         },
@@ -312,17 +316,144 @@ describe('#2867 mixed id string counts', () => {
         {
           $or: [
             expect.anything(),
-            {
+            expect.objectContaining({
               user_ids: {
                 $exists: true,
                 $not: { $type: ['array', 'string', 'objectId', 'null'] },
               },
-            },
+            }),
           ],
         },
         { maxTimeMS: 60000 },
       ]);
     });
+
+    it('then an empty array is never other, by $size as well as by $type array, so the count does not rest on how a server types []', async () => {
+      const { db, calls } = fakeDb(ARRAY_STATE);
+
+      await countMixedObjectIdStrings(db, [ARRAY_ROW], { maxTimeMS: 60000 });
+
+      expect(calls).toContainEqual([
+        {
+          $or: [
+            expect.anything(),
+            expect.objectContaining({ $nor: [{ user_ids: { $size: 0 } }] }),
+          ],
+        },
+        { maxTimeMS: 60000 },
+      ]);
+    });
+  });
+
+  describe('given a path through an array of sub-documents', () => {
+    const RECIPIENT_ROW: MixedObjectIdPath = {
+      file: 'tasks/schemas/legacy-reward-manifest.schema.ts',
+      declaredAt: 'LegacyRewardManifestRecipientRecord.user_id',
+      schema: 'LegacyRewardManifestSchema',
+      path: 'recipients.user_id',
+      collection: 'legacyrewardmanifests',
+      subdocumentArray: 'recipients',
+    };
+    const RECIPIENT_STATE: FakeState = {
+      names: ['legacyrewardmanifests'],
+      totals: { legacyrewardmanifests: 9 },
+      counts: {
+        'legacyrewardmanifests.recipients.user_id.string': 1,
+        'legacyrewardmanifests.recipients.user_id.objectId': 8,
+        'legacyrewardmanifests.recipients.user_id.other': 2,
+      },
+    };
+
+    it('then string and ObjectId stay dotted-path counts, and other adds $elemMatch on each sub-document, so one non-id beside an id is counted', async () => {
+      const { db, calls } = fakeDb(RECIPIENT_STATE);
+
+      const report = await countMixedObjectIdStrings(db, [RECIPIENT_ROW], {
+        maxTimeMS: 60000,
+      });
+
+      expect(calls).toEqual([
+        [{ 'recipients.user_id': { $type: 'string' } }, { maxTimeMS: 60000 }],
+        [{ 'recipients.user_id': { $type: 'objectId' } }, { maxTimeMS: 60000 }],
+        [
+          {
+            $or: [
+              {
+                'recipients.user_id': {
+                  $exists: true,
+                  $not: { $type: ['string', 'objectId', 'null'] },
+                },
+              },
+              { 'recipients.user_id': { $type: 'array' } },
+              {
+                recipients: {
+                  $elemMatch: {
+                    user_id: {
+                      $exists: true,
+                      $not: { $type: ['string', 'objectId', 'null'] },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+          { maxTimeMS: 60000 },
+        ],
+      ]);
+      expect(report.collections).toEqual([
+        {
+          collection: 'legacyrewardmanifests',
+          found: true,
+          total: 9,
+          paths: [
+            {
+              path: 'recipients.user_id',
+              declaredAt: 'LegacyRewardManifestRecipientRecord.user_id',
+              string: 1,
+              objectId: 8,
+              other: 2,
+            },
+          ],
+        },
+      ]);
+      expect(report.pathsWithOther).toBe(1);
+    });
+
+    it.each([
+      ['memberships', 'provider_entitlement_periods', 'tier_id'],
+      ['legacyrewardmanifests', 'recipients', 'user_id'],
+    ])(
+      'then the listed %s row through %s counts each sub-document',
+      async (collection, parent, leaf) => {
+        const { db, calls } = fakeDb({
+          names: [collection],
+          totals: { [collection]: 1 },
+          counts: {},
+        });
+
+        await countMixedObjectIdStrings(db, MIXED_OBJECT_ID_PATHS, {
+          maxTimeMS: 60000,
+          collection,
+        });
+
+        expect(calls).toContainEqual([
+          {
+            $or: expect.arrayContaining([
+              {
+                [parent]: {
+                  $elemMatch: {
+                    [leaf]: {
+                      $exists: true,
+                      $not: { $type: ['string', 'objectId', 'null'] },
+                    },
+                  },
+                },
+              },
+            ]),
+          },
+          { maxTimeMS: 60000 },
+        ]);
+      },
+    );
   });
 
   describe('given a count that hits its time limit', () => {
