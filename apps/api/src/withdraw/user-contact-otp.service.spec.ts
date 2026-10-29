@@ -1091,6 +1091,28 @@ describe('UserContactOtpService (#424)', () => {
       );
     });
 
+    it('given a padded mixed-case email and an empty mobile > then the filter carries both exactly as stored', async () => {
+      storedAs({
+        _id: userId,
+        email: '  Old@Example.COM ',
+        mobile: '',
+        id_firebase: 'line_U1',
+      });
+      withProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: new Types.ObjectId(userId),
+          email: '  Old@Example.COM ',
+          mobile: '',
+        }),
+        expect.anything(),
+        { returnDocument: 'after' },
+      );
+    });
+
     it('given a profile-only save > then it is filtered the same way', async () => {
       await service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' });
 

@@ -195,7 +195,7 @@ describe('awaiting partner payment (#3107 follow-up 6)', () => {
     ]);
   });
 
-  it('adminPaidOnlyFactsProjection > projects the eight facts isConfirmedConversion reads under admin_paid_only', () => {
+  it('adminPaidOnlyFactsProjection > projects the nine facts isConfirmedConversion reads under admin_paid_only', () => {
     expect(adminPaidOnlyFactsProjection()).toEqual({
       admin_paid_only: {
         conversion_status: '$conversion_status',
@@ -206,6 +206,7 @@ describe('awaiting partner payment (#3107 follow-up 6)', () => {
         partner_status: '$partner_status',
         partner_paid_at: '$partner_paid_at',
         partner_approved_at: '$partner_approved_at',
+        partner_reversal_open_at: '$partner_reversal_open_at',
       },
     });
   });

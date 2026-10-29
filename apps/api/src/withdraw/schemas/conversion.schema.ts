@@ -234,6 +234,23 @@ export class Conversion {
   @Prop({ type: Date, required: false })
   partner_approved_at?: Date;
 
+  /**
+   * #3107 D3-B: when the open take-back line for a partner reversal after
+   * Confirmed was written (`applyPartnerReversal`); removed when the partner
+   * confirms the order again and the restore line is written. The order keeps
+   * its status and amounts. Written by ingest only; a feed cannot set it. No
+   * index.
+   */
+  @Prop({ type: Date, required: false })
+  partner_reversal_open_at?: Date;
+
+  /**
+   * #3107 D3-B: take-back lines written for this order so far; never goes
+   * down. Numbers the lines' idempotency keys. Written by ingest only.
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  partner_reversal_count?: number;
+
   @Prop({ required: true, index: true })
   datetime_conversion: Date;
 

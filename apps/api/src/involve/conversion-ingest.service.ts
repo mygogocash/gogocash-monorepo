@@ -24,6 +24,11 @@ import {
   type CashbackLockStage,
   lockConfirmedCashbackAndLog,
 } from 'src/withdraw/cashback-lock';
+import { PARTNER_REVERSAL_ROW_FIELDS } from 'src/common/partner-reversal';
+import {
+  applyPartnerReversal,
+  type PartnerReversalVerdict,
+} from 'src/withdraw/partner-reversal-line';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
@@ -481,6 +486,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'partner_status',
   'partner_paid_at',
   'partner_approved_at',
+  // #3107 D3-B: the take-back marker is ours, written by `applyPartnerReversal`
+  // after the take-back line. A feed that could set it could open or close its
+  // own take-back.
+  ...PARTNER_REVERSAL_ROW_FIELDS,
   // #3132: the order-number keys are ours, computed by `stampOrderNumberKeys`
   // from the row's own order fields. A feed that could set them could make an
   // order findable under a number it does not name.
@@ -2653,6 +2662,30 @@ export class ConversionIngestService {
     // #3106: an order already Confirmed is locked at its stored amount before
     // this notice can change it.
     await this.lockCashback(priced, 'before_write');
+    // #3107 D3-B: a partner reversal of a Confirmed order becomes a take-back
+    // line on the member's balance; the order keeps its status and amounts
+    // (statuses only move forward). Off unless PARTNER_REVERSAL_LINE_ENABLED=1.
+    const reversal = await this.applyPartnerReversalLine(
+      priced as Record<string, unknown>,
+      lifecycleOptions,
+      partner,
+    );
+    if (reversal.refuseNotice) {
+      // Refused like a backwards move: no status, amount, partner word or
+      // stamp is written, no notice is sent and no quest score is queued.
+      if (writeReceipt) writeReceipt.outcome = 'ignored_regression';
+      if (
+        reversal.outcome === 'take_back_recorded' &&
+        this.sponsorAttribution
+      ) {
+        // The sponsor ledger still hears the reversal, as it did when the
+        // status moved, so a reversed sale is not billed.
+        await this.sponsorAttribution.observeConversion(
+          priced as Record<string, unknown>,
+        );
+      }
+      return priced;
+    }
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
@@ -2779,6 +2812,64 @@ export class ConversionIngestService {
     // #3106: last, as in the lifecycle branch above.
     await this.lockCashback(priced, 'after_write');
     return priced;
+  }
+
+  /**
+   * #3107 D3-B — `applyPartnerReversal` with this service's stores, and its
+   * log line. A store error is logged and rethrown: nothing of this notice is
+   * written, and its re-send or the next pull tries again (the line and the
+   * marker are written once).
+   */
+  private async applyPartnerReversalLine(
+    priced: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    partner: PartnerStatusReceipt | null,
+  ): Promise<PartnerReversalVerdict> {
+    const tag = `source=${String(priced.source ?? 'involve')} conversion_id=${String(priced.conversion_id)}`;
+    let verdict: PartnerReversalVerdict;
+    try {
+      verdict = await applyPartnerReversal(
+        {
+          conversionModel: this.conversionModel as never,
+          offerModel: this.offerModel as never,
+          feeRateModel: (this.feeRateModel ?? null) as never,
+          walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
+        },
+        priced,
+        {
+          adapter: lifecycleOptions.adapter,
+          authoritative: lifecycleOptions.authoritative === true,
+          partnerWord: partner?.word,
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `partner_reversal_failed ${tag} error=${error instanceof Error ? error.name : 'UnknownError'}`,
+      );
+      throw error;
+    }
+    if (verdict.outcome === 'take_back_recorded') {
+      this.logger.warn(
+        `partner_reversal_take_back ${tag} episode=${verdict.episode} currency=${verdict.currency}`,
+      );
+    } else if (verdict.outcome === 'take_back_repeat') {
+      this.logger.log(
+        `partner_reversal_take_back_repeat ${tag} episode=${verdict.episode}`,
+      );
+    } else if (verdict.outcome === 'take_back_skipped') {
+      this.logger.warn(
+        `partner_reversal_take_back_skipped ${tag} reason=${verdict.reason}`,
+      );
+    } else if (verdict.outcome === 'restored') {
+      this.logger.warn(
+        `partner_reversal_restored ${tag} episode=${verdict.episode} currency=${verdict.currency}`,
+      );
+    } else if (verdict.outcome === 'restore_skipped') {
+      this.logger.warn(
+        `partner_reversal_restore_skipped ${tag} reason=${verdict.reason}`,
+      );
+    }
+    return verdict;
   }
 
   /**

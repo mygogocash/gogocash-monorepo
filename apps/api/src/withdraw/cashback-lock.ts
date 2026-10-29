@@ -100,6 +100,7 @@ const LOCK_READ_PROJECTION: Record<string, 1> = {
   partner_status: 1,
   partner_paid_at: 1,
   partner_approved_at: 1,
+  partner_reversal_open_at: 1,
   ingest_fx_pending: 1,
   payout: 1,
   terms_fee_percent: 1,

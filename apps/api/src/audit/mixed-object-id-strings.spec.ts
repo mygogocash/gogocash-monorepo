@@ -90,8 +90,12 @@ function fakeDb(state: FakeState): {
         ) => {
           touched.push('countDocuments');
           calls.push([filter, options]);
-          const field = Object.keys(filter)[0] ?? '';
-          const spec = filter[field] as { $type?: string };
+          // An `other` filter on a scalar path is an `$or`; its first branch names the same path.
+          const branch =
+            (filter.$or as Array<Record<string, unknown>> | undefined)?.[0] ??
+            filter;
+          const field = Object.keys(branch)[0] ?? '';
+          const spec = branch[field] as { $type?: string };
           const outcome =
             state.counts[`${name}.${field}.${spec.$type ?? 'other'}`];
           if (outcome instanceof Error) throw outcome;
@@ -133,10 +137,15 @@ describe('#2867 mixed id string counts', () => {
         [{ tier_id: { $type: 'objectId' } }, { maxTimeMS: 1234 }],
         [
           {
-            tier_id: {
-              $exists: true,
-              $not: { $type: ['string', 'objectId', 'null'] },
-            },
+            $or: [
+              {
+                tier_id: {
+                  $exists: true,
+                  $not: { $type: ['string', 'objectId', 'null'] },
+                },
+              },
+              { tier_id: { $type: 'array' } },
+            ],
           },
           { maxTimeMS: 1234 },
         ],
@@ -144,10 +153,15 @@ describe('#2867 mixed id string counts', () => {
         [{ user_id: { $type: 'objectId' } }, { maxTimeMS: 1234 }],
         [
           {
-            user_id: {
-              $exists: true,
-              $not: { $type: ['string', 'objectId', 'null'] },
-            },
+            $or: [
+              {
+                user_id: {
+                  $exists: true,
+                  $not: { $type: ['string', 'objectId', 'null'] },
+                },
+              },
+              { user_id: { $type: 'array' } },
+            ],
           },
           { maxTimeMS: 1234 },
         ],
@@ -183,6 +197,7 @@ describe('#2867 mixed id string counts', () => {
         },
       ]);
       expect(report.pathsWithStrings).toBe(1);
+      expect(report.pathsWithOther).toBe(0);
     });
   });
 
@@ -197,12 +212,18 @@ describe('#2867 mixed id string counts', () => {
         maxTimeMS: 60000,
       });
 
+      expect(report.pathsWithOther).toBe(1);
       expect(calls).toContainEqual([
         {
-          user_id: {
-            $exists: true,
-            $not: { $type: ['string', 'objectId', 'null'] },
-          },
+          $or: [
+            {
+              user_id: {
+                $exists: true,
+                $not: { $type: ['string', 'objectId', 'null'] },
+              },
+            },
+            { user_id: { $type: 'array' } },
+          ],
         },
         { maxTimeMS: 60000 },
       ]);
@@ -222,6 +243,85 @@ describe('#2867 mixed id string counts', () => {
           },
         ],
       });
+    });
+  });
+
+  describe('given a scalar path', () => {
+    it('then other also counts a stored array, through a $type array branch', async () => {
+      const { db, calls } = fakeDb(BOTH);
+
+      await countMixedObjectIdStrings(db, [WITHDRAW_USER], {
+        maxTimeMS: 60000,
+      });
+
+      expect(calls).toContainEqual([
+        { $or: [expect.anything(), { user_id: { $type: 'array' } }] },
+        { maxTimeMS: 60000 },
+      ]);
+    });
+  });
+
+  describe('given an array path', () => {
+    const ARRAY_ROW: MixedObjectIdPath = {
+      ...WITHDRAW_USER,
+      declaredAt: 'Withdraw.user_ids',
+      path: 'user_ids',
+      array: true,
+    };
+    const ARRAY_STATE: FakeState = {
+      names: ['withdraws'],
+      totals: { withdraws: 43 },
+      counts: {
+        'withdraws.user_ids.string': 3,
+        'withdraws.user_ids.objectId': 40,
+        'withdraws.user_ids.other': 0,
+      },
+    };
+
+    it('then other is $elemMatch on each element, or a stored value that is neither an array, a string, an ObjectId nor null', async () => {
+      const { db, calls } = fakeDb(ARRAY_STATE);
+
+      await countMixedObjectIdStrings(db, [ARRAY_ROW], { maxTimeMS: 60000 });
+
+      expect(calls).toContainEqual([
+        {
+          $or: [
+            {
+              user_ids: {
+                $elemMatch: { $not: { $type: ['string', 'objectId', 'null'] } },
+              },
+            },
+            {
+              user_ids: {
+                $exists: true,
+                $not: { $type: ['array', 'string', 'objectId', 'null'] },
+              },
+            },
+          ],
+        },
+        { maxTimeMS: 60000 },
+      ]);
+    });
+
+    it('then a stored number such as 42 is counted as other, through a branch that excludes arrays', async () => {
+      const { db, calls } = fakeDb(ARRAY_STATE);
+
+      await countMixedObjectIdStrings(db, [ARRAY_ROW], { maxTimeMS: 60000 });
+
+      expect(calls).toContainEqual([
+        {
+          $or: [
+            expect.anything(),
+            {
+              user_ids: {
+                $exists: true,
+                $not: { $type: ['array', 'string', 'objectId', 'null'] },
+              },
+            },
+          ],
+        },
+        { maxTimeMS: 60000 },
+      ]);
     });
   });
 

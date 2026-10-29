@@ -67,7 +67,9 @@ describe('RewardsService.listHistory (#3483)', () => {
     await h.service.listHistory({ page: '3', limit: '10' });
 
     const [pipeline] = h.pipelines;
-    expect(pipeline[0]).toEqual({ $match: { type: 'credit' } });
+    expect(pipeline[0]).toEqual({
+      $match: { type: 'credit', partner_reversal: { $exists: false } },
+    });
     const union = stageOf(pipeline, '$unionWith')[0].$unionWith as {
       coll: string;
       pipeline: Stage[];
@@ -85,6 +87,16 @@ describe('RewardsService.listHistory (#3483)', () => {
         total: [{ $count: 'n' }],
       },
     });
+  });
+
+  it('leaves partner take-back and restore lines out of the rewards list (#3107 D3-B)', async () => {
+    const h = buildHarness();
+    await h.service.listHistory({});
+
+    const [pipeline] = h.pipelines;
+    expect(
+      (pipeline[0].$match as Record<string, unknown>).partner_reversal,
+    ).toEqual({ $exists: false });
   });
 
   it('filters by member, type and date range on both sources', async () => {
@@ -105,6 +117,7 @@ describe('RewardsService.listHistory (#3483)', () => {
     expect(pipeline[0]).toEqual({
       $match: {
         type: 'credit',
+        partner_reversal: { $exists: false },
         user_id: new Types.ObjectId(user),
         createdAt: range,
       },

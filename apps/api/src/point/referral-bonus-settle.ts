@@ -6,6 +6,7 @@ import {
   canonicalConversionStatus,
   isRejectedConversionStatus,
 } from 'src/common/conversion-status';
+import { hasOpenPartnerReversal } from 'src/common/partner-reversal';
 import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import { referralBonusSourcePayoutKey } from './referral-bonus';
@@ -78,6 +79,12 @@ function settleVerdictFor(source: Record<string, unknown>): SettleVerdict {
     const word = String(source.conversion_status).trim().toLowerCase();
     return { action: 'void', reason: `source_${word}` };
   }
+  // #3107 D3-B: a partner reversal after Confirmed keeps the friend's order
+  // approved and takes its cashback back as a line; the bonus is voided as a
+  // rejection voids it.
+  if (hasOpenPartnerReversal(source)) {
+    return { action: 'void', reason: 'source_partner_reversed' };
+  }
   // A `quarantined` status is not approved, so it holds below as well. The
   // reconciliation planner's quarantine marker is a separate hold of its own.
   const reconciliationHold =
@@ -144,6 +151,7 @@ export async function readFriendOrders(
         partner_status: 1,
         partner_paid_at: 1,
         legacy_point_reconciliation_status: 1,
+        partner_reversal_open_at: 1,
       },
     )
     .lean()) as unknown as Record<string, unknown>[];

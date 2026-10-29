@@ -4,6 +4,7 @@ import {
   isPartnerPaidSource,
   partnerPaidConversionMongoMatch,
 } from 'src/common/partner-paid';
+import { hasOpenPartnerReversal } from 'src/common/partner-reversal';
 import {
   isSyntheticPayoutConversion,
   SYNTHETIC_PAYOUT_OFFER_NAMES,
@@ -72,6 +73,10 @@ function approvedOnOrAfter(row: Record<string, unknown>, from: Date): boolean {
  *
  * Confirmed = stored approved (or legacy paid) AND one of:
  * - no cut-over is set (today's rule);
+ * - an open take-back line (#3107 D3-B, `partner_reversal_open_at`): the order
+ *   was Confirmed when the partner's reversal was taken back, and its debit is
+ *   on the balance, so it stays counted whatever the cut-over says. Dropping it
+ *   from the gate would take its cashback twice;
  * - not an Involve row (decision D: AccessTrade, Optimise and Impact keep
  *   today's rule until a test order proves a paid signal);
  * - money GoGoCash minted (quest prize, referral bonus): no partner pays it;
@@ -85,6 +90,7 @@ export function isConfirmedConversion(
   if (canonicalConversionStatus(row.conversion_status) !== 'approved')
     return false;
   if (paidOnlyFrom === null) return true;
+  if (hasOpenPartnerReversal(row)) return true;
   if (!isPartnerPaidSource(row.source)) return true;
   if (isSyntheticPayoutConversion(row)) return true;
   if (!approvedOnOrAfter(row, paidOnlyFrom)) return true;
@@ -129,6 +135,8 @@ export function confirmedAfterCutoverMongoMatch(paidOnlyFrom: Date): {
   const from = new Date(paidOnlyFrom.getTime());
   return {
     $or: [
+      // #3107 D3-B: an open take-back keeps its order counted (see isConfirmedConversion).
+      { partner_reversal_open_at: { $type: 'date' } },
       { source: { $nin: ['involve', null] } },
       { quest_synthetic_reward: true },
       { offer_name: { $in: [...SYNTHETIC_PAYOUT_OFFER_NAMES] } },

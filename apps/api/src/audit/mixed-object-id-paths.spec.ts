@@ -104,7 +104,8 @@ type PropDeclaration = {
 type PropMetadata = {
   target: { name: string };
   propertyKey: string | symbol;
-  options: Record<string, unknown>;
+  /** `@Prop([X])` passes the array itself; `@Prop({ type: X })` passes the object. */
+  options: Record<string, unknown> | unknown[];
 };
 
 type MetadataStore = {
@@ -134,14 +135,18 @@ function recordPropDeclarations(declarations: PropDeclaration[]): () => void {
     const holder: { stack?: string } = {};
     // Start the stack at the decorator's caller, so this wrapper is not a src frame.
     Error.captureStackTrace(holder, record);
-    const type = metadata.options.type;
+    const type = Array.isArray(metadata.options)
+      ? metadata.options
+      : metadata.options.type;
     declarations.push({
       file:
         SRC_FRAME.exec(holder.stack ?? '')?.[1] ?? '<no apps/api/src frame>',
       owner: metadata.target.name,
       property: String(metadata.propertyKey),
       type: Array.isArray(type) ? [...type] : type,
-      raw: metadata.options.RAW_OBJECT_DEFINITION === true,
+      raw:
+        !Array.isArray(metadata.options) &&
+        metadata.options.RAW_OBJECT_DEFINITION === true,
     });
     original.call(store, metadata);
   };
@@ -265,8 +270,11 @@ describe('#2867 @Prop id paths that are Mixed', () => {
 
   describe('given the schema sources', () => {
     const declared = declaredBsonIdProps();
-    const propFiles = sourceFiles(API_SRC).filter((file) =>
-      readFileSync(file, 'utf8').includes('@Prop('),
+    // Load every schema file too, so a declaration written without a literal "@Prop(" still runs under the recorder.
+    const propFiles = sourceFiles(API_SRC).filter(
+      (file) =>
+        file.endsWith('.schema.ts') ||
+        readFileSync(file, 'utf8').includes('@Prop('),
     );
     let loadFailures: string[] = [];
 
@@ -326,6 +334,21 @@ describe('#2867 @Prop id paths that are Mixed', () => {
       ]);
     });
 
+    it('then the runtime check flags a bson ObjectId array shorthand, @Prop([ObjectId])', () => {
+      @Schema()
+      class MixedIdArrayFixture {
+        @Prop([ObjectId])
+        ids?: ObjectId[];
+      }
+      SchemaFactory.createForClass(MixedIdArrayFixture);
+      const fixture = propDeclarations.filter(
+        (declaration) => declaration.owner === 'MixedIdArrayFixture',
+      );
+      expect(runtimeBsonIdKeys(fixture)).toEqual([
+        'audit/mixed-object-id-paths.spec.ts::MixedIdArrayFixture.ids',
+      ]);
+    });
+
     // #2867 ratchet: lower this number when a row is removed; never raise it.
     it('then the allowlist does not grow past its ratchet', () => {
       expect(MIXED_OBJECT_ID_PATHS.length).toBeLessThanOrEqual(107);
@@ -357,6 +380,23 @@ describe('#2867 @Prop id paths that are Mixed', () => {
         }
       }
       expect(problems).toEqual([]);
+    });
+
+    it('then a row is marked array exactly when its path is an array', () => {
+      const mismatched: string[] = [];
+      for (const row of MIXED_OBJECT_ID_PATHS) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const exported = require(path.join(API_SRC, row.file)) as Record<
+          string,
+          unknown
+        >;
+        const schema = exported[row.schema] as mongoose.Schema;
+        const type = schema.path(row.path) as PathType | undefined;
+        if (Boolean(row.array) !== (type?.instance === 'Array')) {
+          mismatched.push(`${row.file}::${row.declaredAt}`);
+        }
+      }
+      expect(mismatched).toEqual([]);
     });
   });
 });

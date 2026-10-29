@@ -203,6 +203,43 @@ describe('lockConfirmedCashback (#3106)', () => {
     });
   });
 
+  it('locks an order that stays counted through an open take-back, although the cut-over would leave it waiting (#3107 D3-B)', async () => {
+    const paidOnly = {
+      ...ON,
+      PAID_ONLY_WITHDRAW_FROM: '2026-10-20T00:00:00+07:00',
+    };
+    const model = store(
+      confirmed({
+        source: 'involve',
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+        partner_reversal_open_at: NOW,
+      }),
+    );
+
+    expect(await lock(model, paidOnly)).toBe('locked');
+    expect(model.updateOne.mock.calls[0][1]).toEqual({
+      $set: { locked_cashback: 28, locked_payout: 40, locked_at: NOW },
+    });
+  });
+
+  it('does not lock a rejected order with an open take-back, even with the cut-over set (#3107 D3-B)', async () => {
+    const paidOnly = {
+      ...ON,
+      PAID_ONLY_WITHDRAW_FROM: '2026-10-20T00:00:00+07:00',
+    };
+    const model = store(
+      confirmed({
+        conversion_status: 'rejected',
+        source: 'involve',
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+        partner_reversal_open_at: NOW,
+      }),
+    );
+
+    expect(await lock(model, paidOnly)).toBe('not_confirmed');
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
   it("keeps today's computation for an order without saved terms", async () => {
     const model = store(confirmed({ terms_fee_percent: undefined }));
 

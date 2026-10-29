@@ -66,6 +66,8 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: same value>' --service gogocash-worker
 # railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: paid-only cut-over, e.g. 2026-11-10T00:00:00+07:00>' --service gogocash-api
 # railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: same value>' --service gogocash-worker
+# railway variables --set 'PARTNER_REVERSAL_LINE_ENABLED=1' --service gogocash-api      # #3107 D3-B, only after the member display ships
+# railway variables --set 'PARTNER_REVERSAL_LINE_ENABLED=1' --service gogocash-worker
 # Lock each order's cashback at Confirmed (#3106). Fail-closed: only the literal
 # 1 turns it on. The SAME value on gogocash-api and gogocash-worker (the worker
 # runs the partner pulls and the nightly referral bonus):

@@ -245,6 +245,25 @@ const rows: Array<{ name: string; row: Row; confirmed: boolean }> = [
     }),
     confirmed: true,
   },
+  {
+    name: 'Involve, stamped after, not paid, take-back open',
+    row: approved({
+      source: 'involve',
+      partner_approved_at: AFTER,
+      datetime_conversion: BEFORE,
+      partner_reversal_open_at: AFTER,
+    }),
+    confirmed: true,
+  },
+  {
+    name: 'Involve, no stamp, bought after, not paid, take-back open',
+    row: approved({
+      source: 'involve',
+      datetime_conversion: AFTER,
+      partner_reversal_open_at: AFTER,
+    }),
+    confirmed: true,
+  },
 ];
 
 // Status-only rows: the predicate reads the stored status itself. They are not
@@ -310,6 +329,22 @@ describe('isConfirmedConversion and its Mongo twin (#3107 D3)', () => {
     expect(isConfirmedConversion(statusRows[1].row, null)).toBe(false);
   });
 
+  it('an open take-back keeps only a stored-approved order Confirmed: a rejected (admin edit, known limit 2) or pending row with the marker is not, with or without a cut-over (#3107 D3-B)', () => {
+    for (const conversion_status of ['rejected', 'pending']) {
+      const row = {
+        source: 'involve',
+        conversion_status,
+        partner_approved_at: AFTER,
+        partner_reversal_open_at: AFTER,
+      };
+      expect({
+        conversion_status,
+        cutOver: isConfirmedConversion(row, FROM),
+        none: isConfirmedConversion(row, null),
+      }).toEqual({ conversion_status, cutOver: false, none: false });
+    }
+  });
+
   it('builds a fresh twin on every call and copies the cut-over', () => {
     const first = confirmedAfterCutoverMongoMatch(FROM);
     const second = confirmedAfterCutoverMongoMatch(FROM);
@@ -320,7 +355,7 @@ describe('isConfirmedConversion and its Mongo twin (#3107 D3)', () => {
     const from = new Date(FROM);
     const twin = confirmedAfterCutoverMongoMatch(from);
     from.setTime(0);
-    expect(twin.$or[3]).toEqual({
+    expect(twin.$or).toContainEqual({
       partner_approved_at: { $type: 'date', $lt: FROM },
     });
   });

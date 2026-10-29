@@ -1,5 +1,6 @@
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import {
+  readFriendOrders,
   referralBonusSettleMode,
   settleReferralBonuses,
 } from './referral-bonus-settle';
@@ -714,6 +715,62 @@ describe('settleReferralBonuses (#3484 S2a)', () => {
     await settleReferralBonuses(withAnalytics, { mode: 'off', now: NOW });
 
     expect(analytics).not.toHaveBeenCalled();
+  });
+
+  it('voids a pending bonus whose friend order was taken back after Confirmed (#3107 D3-B)', async () => {
+    const { conversionModel, referralPayoutModel, deps } = arrange([
+      bonusRow(),
+      sourceRow(701, {
+        partner_reversal_open_at: new Date('2026-10-29T03:00:00.000Z'),
+        partner_reversal_count: 1,
+      }),
+    ]);
+
+    const result = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+
+    expect(result.voided).toBe(1);
+    expect(byId(conversionModel.docs, 'bonus-701')).toEqual(
+      expect.objectContaining({
+        conversion_status: 'rejected',
+        referral_bonus_void_reason: 'source_partner_reversed',
+      }),
+    );
+    expect(referralPayoutModel.docs[0].voided_at).toEqual(NOW);
+  });
+
+  it('still promotes a paid friend order whose take-back was restored (#3107 D3-B)', async () => {
+    const { conversionModel, deps } = arrange([
+      bonusRow(),
+      sourceRow(701, { partner_reversal_count: 1 }),
+    ]);
+
+    const result = await settleReferralBonuses(deps, {
+      mode: 'apply',
+      now: NOW,
+    });
+
+    expect(result.promoted).toBe(1);
+    expect(byId(conversionModel.docs, 'bonus-701')).toEqual(
+      expect.objectContaining({
+        conversion_status: 'approved',
+        referral_bonus_settled_at: NOW,
+      }),
+    );
+  });
+
+  it('the friend-order read asks for the take-back marker (#3107 D3-B)', async () => {
+    const find = jest.fn((_filter: Filter, _projection: Filter) => ({
+      lean: async () => [],
+    }));
+
+    await readFriendOrders({ find } as never, [bonusRow()]);
+
+    expect(find.mock.calls[0][1]).toMatchObject({
+      partner_reversal_open_at: 1,
+    });
   });
 });
 

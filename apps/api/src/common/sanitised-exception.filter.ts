@@ -27,6 +27,7 @@ import {
 } from '../programme-rules/programme-rules.policy';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
+import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
   PLAY_INTEGRITY_FAILED,
@@ -145,6 +146,8 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   ...MISSING_ORDER_REPEAT_CLAIM_ERROR_CODES,
   // #4542: the auth flow codes the app branches on.
   ...AUTH_FLOW_ERROR_CODES,
+  // #4558: click-out, policy and quest-referral codes the clients branch on.
+  ...FEATURE_ERROR_CODES,
   // Programme delete refused because it has orders, taps or claims (#3112):
   // the admin offers "Switch off" on this code. Only the code passes; the
   // message names what the programme has.
