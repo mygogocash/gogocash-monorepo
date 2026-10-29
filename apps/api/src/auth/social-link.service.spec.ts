@@ -1055,6 +1055,137 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
     expect(reauthProofs.consume).not.toHaveBeenCalled();
     expect(userService.claimSocialIdentity).toHaveBeenCalled();
   });
+
+  describe('the Telegram burn comes after every refusal and the proof (#4417)', () => {
+    it('given no proof > then it refuses without burning the payload', async () => {
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({
+            telegram: signedTelegramAuthDto('bot-secret'),
+            userId: USER_ID,
+          }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    // A refused link must leave its payload usable for the retry with a proof.
+    it('given the same payload retried with a proof > then it links and burns once', async () => {
+      const { service, userService, telegramAuthReplayModel } = withProofs();
+      const telegram = signedTelegramAuthDto('bot-secret');
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({ telegram, userId: USER_ID }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram,
+          userId: USER_ID,
+          reauthProof: 'proof-t',
+        }),
+      ).resolves.toMatchObject({ provider: 'telegram' });
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(userService.claimSocialIdentity).toHaveBeenCalledTimes(1);
+      expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+        USER_ID,
+        'id_telegram',
+        '77',
+      );
+    });
+
+    it.each([
+      [
+        'a different Telegram is already linked',
+        { id_telegram: '99' },
+        0,
+        'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+      ],
+      [
+        'the identity is held by another member',
+        {},
+        1,
+        'SOCIAL_LINK_IDENTITY_TAKEN',
+      ],
+    ])(
+      'given %s > then it refuses without burning the payload or spending the proof',
+      async (_label, overrides, holders, code) => {
+        const { service, userService, telegramAuthReplayModel, reauthProofs } =
+          withProofs();
+        userService.findOne.mockResolvedValue({ ...member(), ...overrides });
+        userService.countBy.mockResolvedValue(holders);
+
+        expect(
+          await refusalCode(
+            service.linkTelegramIdentity({
+              telegram: signedTelegramAuthDto('bot-secret'),
+              userId: USER_ID,
+              reauthProof: 'proof-t',
+            }),
+          ),
+        ).toBe(code);
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a Telegram link that already landed > then a re-tap burns nothing and spends no proof', async () => {
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+      const linked = { ...member(), id_telegram: '77' };
+      userService.findOne.mockResolvedValue(linked);
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ).resolves.toMatchObject({ already_linked: true });
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    // The burn gates the write: a payload already burned must not write.
+    it('given a valid proof and a payload already burned > then it writes nothing', async () => {
+      const { service, userService, telegramAuthReplayModel } = withProofs();
+      telegramAuthReplayModel.findOneAndUpdate.mockResolvedValueOnce({
+        signature_digest: 'burned-earlier',
+      });
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+          reauthProof: 'proof-t',
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    it('PIN: with the switch off, a Telegram link burns the payload once and writes once', async () => {
+      delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+
+      await service.linkTelegramIdentity({
+        telegram: signedTelegramAuthDto('bot-secret'),
+        userId: USER_ID,
+      });
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('GET /auth/social-links: step_up_methods (#4417)', () => {

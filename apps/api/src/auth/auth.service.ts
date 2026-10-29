@@ -3003,6 +3003,11 @@ export class AuthService {
     provider: LinkableSocialProvider,
     identity: string,
     reauthProof?: string,
+    // Awaited after the refusals and the proof spend, and before the write.
+    // Telegram burns its widget payload here, so a link that cannot land or
+    // still needs a proof keeps the payload for the retry, and burning before
+    // the write means one payload writes at most once.
+    beforeClaim?: () => Promise<void>,
   ) {
     const trimmedIdentity = identity?.trim() ?? '';
     if (!trimmedIdentity) {
@@ -3066,6 +3071,7 @@ export class AuthService {
       SOCIAL_LINK_PURPOSES[provider],
       reauthProof,
     );
+    await beforeClaim?.();
 
     const updated = await this.userService.claimSocialIdentity(
       user._id,
@@ -3208,17 +3214,17 @@ export class AuthService {
       throw new UnauthorizedException('Telegram auth payload expired');
     }
 
-    await this.consumeTelegramSignature(
-      'widget',
-      payload.telegram.hash,
-      authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
-    );
-
     return this.attachSocialIdentity(
       payload.userId,
       'telegram',
       payload.telegram.id.toString(),
       payload.reauthProof,
+      () =>
+        this.consumeTelegramSignature(
+          'widget',
+          payload.telegram.hash,
+          authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+        ),
     );
   }
 
