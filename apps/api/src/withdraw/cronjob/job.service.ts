@@ -1130,6 +1130,9 @@ export class JobService {
           partner_approved_at: 1,
           partner_paid_at: 1,
           partner_status: 1,
+          // #3107: payouts GoGoCash minted are never waiting for Involve.
+          offer_name: 1,
+          quest_synthetic_reward: 1,
         },
       )
       .lean<Array<Record<string, unknown>>>()

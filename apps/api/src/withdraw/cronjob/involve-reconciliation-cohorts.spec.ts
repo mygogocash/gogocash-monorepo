@@ -371,6 +371,8 @@ function matchesOperator(value: unknown, operator: string, operand: unknown) {
       );
     case '$ne':
       return value !== operand;
+    case '$nin':
+      return !matchesOperator(value, '$in', operand);
     case '$gt':
       return typeof value === 'number' && value > (operand as number);
     case '$gte':
@@ -530,6 +532,26 @@ describe('until-paid re-read (#3107)', () => {
       },
       awaiting: false,
     },
+    {
+      name: 'Create Reward row: positive hashed id, quest payout flag',
+      row: {
+        ...base,
+        conversion_id: 762748192318023,
+        offer_name: 'reward_conversion_quest',
+        quest_synthetic_reward: true,
+      },
+      awaiting: false,
+    },
+    {
+      name: 'reserved reward name alone, no payout flag',
+      row: { ...base, offer_name: 'reward_conversion_quest' },
+      awaiting: false,
+    },
+    {
+      name: 'referral bonus name, no payout flag',
+      row: { ...base, offer_name: 'referral_bonus_conversion' },
+      awaiting: false,
+    },
   ];
 
   it.each(awaitingRows)(
@@ -600,6 +622,17 @@ describe('until-paid re-read (#3107)', () => {
         name: 'no source',
         row: { ...base, partner_approved_at: JUNE, source: undefined },
         overdue: true,
+      },
+      {
+        name: 'Create Reward row with a stamped approval (defence in depth)',
+        row: {
+          ...base,
+          partner_approved_at: JUNE,
+          conversion_id: 762748192318023,
+          offer_name: 'reward_conversion_quest',
+          quest_synthetic_reward: true,
+        },
+        overdue: false,
       },
     ];
 

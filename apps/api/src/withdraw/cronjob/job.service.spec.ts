@@ -1714,7 +1714,40 @@ describe('JobService conversion source writes', () => {
           partner_approved_at: 1,
           partner_paid_at: 1,
           partner_status: 1,
+          offer_name: 1,
+          quest_synthetic_reward: 1,
         });
+      });
+
+      it('does not re-read an older month for a Create Reward payout, which Involve never issued', async () => {
+        const h = harness({
+          pendingCohorts: ['2026-05'],
+          stored: {
+            801: {
+              status: 'approved',
+              updatedAt: APPROVED,
+              fields: {
+                source: 'involve',
+                datetime_conversion: new Date('2026-10-20T00:00:00.000Z'),
+                offer_name: 'reward_conversion_quest',
+                quest_synthetic_reward: true,
+              },
+            },
+          },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 801, conversion_status: 'approved' }] },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 0, skippedFinal: 1 });
       });
 
       it("with nothing waiting, the run selects and passes on what today's run does", async () => {

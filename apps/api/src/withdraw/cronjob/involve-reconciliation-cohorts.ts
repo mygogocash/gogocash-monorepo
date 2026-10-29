@@ -45,6 +45,10 @@ import {
   POSTBACK_TRUST_QUARANTINE_REASONS,
   QUARANTINE_STATUS,
 } from 'src/involve/postback-attribution';
+import {
+  isSyntheticPayoutConversion,
+  notASyntheticPayoutFilter,
+} from 'src/withdraw/synthetic-payout-conversion';
 
 export const INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS = 4;
 
@@ -336,15 +340,19 @@ function storedDate(value: unknown): Date | null {
  * #3107: an approved Involve order (or one with no source) that Involve has not
  * yet marked paid, which the nightly re-read keeps reading until it is paid or
  * rejected. Exact `approved` only (a legacy `paid` row is paid), a real partner
- * id (our own payout rows have negative ids), a real purchase date, and either
- * an approval stamp or a purchase from 1 October 2026 on. Twin of
- * {@link awaitingPartnerPaymentMongoMatch}; the spec checks they agree.
+ * id, a real purchase date, and either an approval stamp or a purchase from 1
+ * October 2026 on. A payout GoGoCash minted is never waiting for Involve: a
+ * referral bonus row has a negative id, but a Create Reward or quest rank payout
+ * has a positive one (a hash, plus one), so the id test does not exclude it and
+ * the payout check does. Twin of {@link awaitingPartnerPaymentMongoMatch}; the
+ * spec checks they agree.
  */
 export function isAwaitingPartnerPayment(
   row: Record<string, unknown>,
 ): boolean {
   if (row.conversion_status !== 'approved') return false;
   if (!isPartnerPaidSource(row.source)) return false;
+  if (isSyntheticPayoutConversion(row)) return false;
   if (typeof row.conversion_id !== 'number' || !(row.conversion_id > 0)) {
     return false;
   }
@@ -357,8 +365,10 @@ export function isAwaitingPartnerPayment(
 
 /**
  * The Mongo twin of {@link isAwaitingPartnerPayment}, for the month lookup. One
- * clause per branch. Built fresh on every call, because Mongoose mutates
- * filters. `partner_paid_at: null` matches a missing or null field.
+ * clause per branch, and the payout exclusion is the filter the purchase queries
+ * share (`notASyntheticPayoutFilter`). Built fresh on every call, because
+ * Mongoose mutates filters. `partner_paid_at: null` matches a missing or null
+ * field.
  */
 export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
   return {
@@ -368,6 +378,7 @@ export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
     partner_paid_at: null,
     partner_status: { $ne: 'paid' },
     datetime_conversion: { $type: 'date' },
+    ...notASyntheticPayoutFilter,
     $or: [
       { partner_approved_at: { $type: 'date' } },
       {
@@ -394,6 +405,7 @@ export function partnerPaymentOverdueMongoMatch(
     conversion_id: { $gt: 0 },
     partner_paid_at: null,
     partner_status: { $ne: 'paid' },
+    ...notASyntheticPayoutFilter,
     partner_approved_at: {
       $type: 'date',
       $lte: new Date(approvedBy.getTime()),
