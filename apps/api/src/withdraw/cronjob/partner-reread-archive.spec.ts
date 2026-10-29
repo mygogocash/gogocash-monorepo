@@ -1,6 +1,12 @@
 import {
+  ARCHIVE_PROJECTIONS,
   ARCHIVE_ROW_KEYS,
   archiveMonthBounds,
+  archiveSha256,
+  partnerArchiveObjectKey,
+  previousArchiveMonth,
+  readPartnerRereadArchiveMonth,
+  serializeArchiveRows,
   toArchiveRows,
   verifyArchiveText,
 } from './partner-reread-archive';
@@ -173,5 +179,163 @@ describe('partner-reread-archive (#3110)', () => {
       // A problem names the field, never the value that was found in it.
       expect(result.problems.join(' ')).not.toContain('0800000000');
     });
+  });
+});
+
+/**
+ * #3110 slice 2: the monthly upload reads the same rows as the script, names
+ * one month in the archive bucket, and checks what it stored.
+ */
+describe('monthly upload helpers (#3110 slice 2)', () => {
+  const MEMBER = '65f0c0ffee0000000000abcd';
+
+  type ReadCall = {
+    name: string;
+    filter: Record<string, unknown>;
+    projection: Record<string, 1>;
+    sort?: Record<string, 1>;
+    limit?: number;
+  };
+
+  /** A fake of the one read path: records each find, sort and limit. */
+  function fakeArchiveDb(
+    rowsByCollection: Record<string, Record<string, unknown>[]> = {},
+  ) {
+    const reads: ReadCall[] = [];
+    const db = {
+      collection: (name: string) => ({
+        find: (
+          filter: Record<string, unknown>,
+          options: { projection: Record<string, 1> },
+        ) => {
+          const read: ReadCall = {
+            name,
+            filter,
+            projection: options.projection,
+          };
+          reads.push(read);
+          return {
+            sort: (sort: Record<string, 1>) => {
+              read.sort = sort;
+              return {
+                limit: (limit: number) => {
+                  read.limit = limit;
+                  return {
+                    toArray: async () => rowsByCollection[name] ?? [],
+                  };
+                },
+              };
+            },
+          };
+        },
+      }),
+    };
+    return { db, reads };
+  }
+
+  it('names the calendar month before the one now falls in, in UTC', () => {
+    expect(previousArchiveMonth(new Date('2026-11-01T00:00:00.000Z'))).toBe(
+      '2026-10',
+    );
+    // 05:15 Bangkok on 1 Nov is 22:15 UTC on 31 Oct.
+    expect(previousArchiveMonth(new Date('2026-10-31T22:15:00.000Z'))).toBe(
+      '2026-09',
+    );
+    expect(previousArchiveMonth(new Date('2027-01-02T00:00:00.000Z'))).toBe(
+      '2026-12',
+    );
+  });
+
+  it('names one month in the archive bucket, and refuses a month that is not one', () => {
+    expect(partnerArchiveObjectKey('2026-10')).toBe(
+      'partner-reread-archive/2026-10.ndjson',
+    );
+    expect(() => partnerArchiveObjectKey('2026-13')).toThrow('INVALID_COHORT');
+  });
+
+  it('writes one JSON line per row with one trailing newline, and nothing for no rows', () => {
+    expect(serializeArchiveRows([])).toBe('');
+
+    const rows = toArchiveRows('2026-06', {
+      conversions: [{ _id: 'c1', user_id: MEMBER, conversion_status: 'paid' }],
+      taps: [{ _id: 't1', user_id: MEMBER, result: 'failure' }],
+      claims: [],
+    });
+    const body = serializeArchiveRows(rows);
+
+    expect(body.slice(0, -1).split('\n')).toEqual(
+      rows.map((row) => JSON.stringify(row)),
+    );
+    expect(body.endsWith('\n') && !body.endsWith('\n\n')).toBe(true);
+    expect(verifyArchiveText(body, '2026-06')).toEqual({
+      ok: true,
+      counts: { conversion: 1, tracking_tap: 1, claim: 0 },
+      problems: [],
+    });
+  });
+
+  it('hashes the body with SHA-256 as UTF-8', () => {
+    expect(archiveSha256('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+  });
+
+  it('reads one month with the script filters and projections, sorted by _id, one row above the limit', async () => {
+    const { db, reads } = fakeArchiveDb({
+      conversions: [{ _id: 'c1' }],
+      tracking_taps: [{ _id: 't1' }, { _id: 't2' }],
+      missionorders: [],
+    });
+
+    const result = await readPartnerRereadArchiveMonth(db, '2026-06');
+
+    const start = new Date('2026-06-01T00:00:00.000Z');
+    const endExclusive = new Date('2026-07-01T00:00:00.000Z');
+    expect(reads).toEqual([
+      {
+        name: 'conversions',
+        filter: { datetime_conversion: { $gte: start, $lt: endExclusive } },
+        projection: ARCHIVE_PROJECTIONS.conversions,
+        sort: { _id: 1 },
+        limit: 50_001,
+      },
+      {
+        name: 'tracking_taps',
+        filter: { occurred_at: { $gte: start, $lt: endExclusive } },
+        projection: ARCHIVE_PROJECTIONS.tracking_taps,
+        sort: { _id: 1 },
+        limit: 50_001,
+      },
+      {
+        name: 'missionorders',
+        filter: {
+          $or: [
+            { purchase_date: { $gte: start, $lt: endExclusive } },
+            {
+              purchase_date: { $in: [null] },
+              purchaseDate: { $gte: '2026-06-01', $lt: '2026-07-01' },
+            },
+          ],
+        },
+        projection: ARCHIVE_PROJECTIONS.missionorders,
+        sort: { _id: 1 },
+        limit: 50_001,
+      },
+    ]);
+    expect(result.found).toEqual({ conversions: 1, taps: 2, claims: 0 });
+    expect(result.tooMany).toEqual([]);
+    expect(result.rows).toHaveLength(3);
+  });
+
+  it('names a collection with more than the limit in tooMany, instead of cutting it off', async () => {
+    const conversions = Array.from({ length: 50_001 }, (_, index) => ({
+      _id: `c${index}`,
+    }));
+    const { db } = fakeArchiveDb({ conversions });
+
+    const result = await readPartnerRereadArchiveMonth(db, '2026-06');
+
+    expect(result.found.conversions).toBe(50_001);
+    expect(result.tooMany).toEqual(['conversions']);
   });
 });

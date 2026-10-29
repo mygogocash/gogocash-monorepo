@@ -1,3 +1,4 @@
+import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
 import {
   GOGOPASS_REQUIRED_INDEXES,
   gogopassIndexMatches,
@@ -96,6 +97,82 @@ async function legacyWebhookIdentityCount(
   }
 }
 
+async function ensureGoGoPassIndexes(
+  database: GoGoPassIndexDatabase,
+  required: readonly GoGoPassRequiredIndex[],
+  options: { apply: boolean },
+): Promise<GoGoPassIndexMigrationRow[]> {
+  const reports: GoGoPassIndexMigrationRow[] = [];
+  for (const index of required) {
+    const collection = database.collection(index.collection);
+    const indexes = await collectionIndexes(collection);
+    if (indexes.some((existing) => gogopassIndexMatches(existing, index))) {
+      reports.push({
+        action: 'ready',
+        collection: index.collection,
+        name: index.name,
+        ready: true,
+      });
+      continue;
+    }
+    const sameNameOrKey = indexes.find(
+      (existing) =>
+        existing.name === index.name ||
+        JSON.stringify(existing.key) === JSON.stringify(index.key),
+    );
+    if (sameNameOrKey) {
+      reports.push({
+        action: 'conflict',
+        collection: index.collection,
+        name: index.name,
+        ready: false,
+      });
+      continue;
+    }
+    const duplicates = await duplicateGroupCount(collection, index);
+    if (duplicates > 0) {
+      reports.push({
+        action: 'duplicates',
+        collection: index.collection,
+        duplicateGroups: duplicates,
+        name: index.name,
+        ready: false,
+      });
+      continue;
+    }
+    if (!options.apply) {
+      reports.push({
+        action: 'missing',
+        collection: index.collection,
+        name: index.name,
+        ready: false,
+      });
+      continue;
+    }
+    await collection.createIndex(
+      { ...index.key },
+      {
+        name: index.name,
+        ...(index.unique ? { unique: true as const } : {}),
+        ...(index.partialFilterExpression
+          ? {
+              partialFilterExpression: {
+                ...index.partialFilterExpression,
+              },
+            }
+          : {}),
+      },
+    );
+    reports.push({
+      action: 'created',
+      collection: index.collection,
+      name: index.name,
+      ready: true,
+    });
+  }
+  return reports;
+}
+
 /**
  * Dry-run/apply migration. It never drops or rewrites an index: wrong-name,
  * wrong-key, or wrong-option collisions require an explicitly reviewed repair.
@@ -108,74 +185,11 @@ export async function migrateGoGoPassIndexes(
   privacy: GoGoPassPrivacyMigrationRow;
   ready: boolean;
 }> {
-  const reports: GoGoPassIndexMigrationRow[] = [];
-  for (const required of GOGOPASS_REQUIRED_INDEXES) {
-    const collection = database.collection(required.collection);
-    const indexes = await collectionIndexes(collection);
-    if (indexes.some((index) => gogopassIndexMatches(index, required))) {
-      reports.push({
-        action: 'ready',
-        collection: required.collection,
-        name: required.name,
-        ready: true,
-      });
-      continue;
-    }
-    const sameNameOrKey = indexes.find(
-      (index) =>
-        index.name === required.name ||
-        JSON.stringify(index.key) === JSON.stringify(required.key),
-    );
-    if (sameNameOrKey) {
-      reports.push({
-        action: 'conflict',
-        collection: required.collection,
-        name: required.name,
-        ready: false,
-      });
-      continue;
-    }
-    const duplicates = await duplicateGroupCount(collection, required);
-    if (duplicates > 0) {
-      reports.push({
-        action: 'duplicates',
-        collection: required.collection,
-        duplicateGroups: duplicates,
-        name: required.name,
-        ready: false,
-      });
-      continue;
-    }
-    if (!options.apply) {
-      reports.push({
-        action: 'missing',
-        collection: required.collection,
-        name: required.name,
-        ready: false,
-      });
-      continue;
-    }
-    await collection.createIndex(
-      { ...required.key },
-      {
-        name: required.name,
-        ...(required.unique ? { unique: true as const } : {}),
-        ...(required.partialFilterExpression
-          ? {
-              partialFilterExpression: {
-                ...required.partialFilterExpression,
-              },
-            }
-          : {}),
-      },
-    );
-    reports.push({
-      action: 'created',
-      collection: required.collection,
-      name: required.name,
-      ready: true,
-    });
-  }
+  const reports = await ensureGoGoPassIndexes(
+    database,
+    GOGOPASS_REQUIRED_INDEXES,
+    options,
+  );
   const webhookInbox = database.collection('revenuecat_webhook_inbox');
   const legacyRows = await legacyWebhookIdentityCount(webhookInbox);
   let privacy: GoGoPassPrivacyMigrationRow;
@@ -200,4 +214,21 @@ export async function migrateGoGoPassIndexes(
     privacy,
     ready: reports.every((row) => row.ready) && privacy.ready,
   };
+}
+
+/**
+ * #4069: audits and creates the billing ledger's own indexes. Dry run by
+ * default; it never drops or rewrites an index. The ledger writes nothing
+ * until every one is ready.
+ */
+export async function migrateGoGoPassBillingLedgerIndexes(
+  database: GoGoPassIndexDatabase,
+  options: { apply: boolean },
+): Promise<{ indexes: GoGoPassIndexMigrationRow[]; ready: boolean }> {
+  const indexes = await ensureGoGoPassIndexes(
+    database,
+    GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES,
+    options,
+  );
+  return { indexes, ready: indexes.every((row) => row.ready) };
 }

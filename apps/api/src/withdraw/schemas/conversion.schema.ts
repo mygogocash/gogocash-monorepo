@@ -173,6 +173,31 @@ export class Conversion {
   @Prop({ type: [String], required: false, default: undefined })
   order_number_keys?: string[];
 
+  /*
+   * #2835 — Shopee's own shop on an Involve Shopee TH order, read from
+   * `adv_sub5` (`<shop id> | <shop type> | <attribution>`) by
+   * `stampProviderShop` and the `backfill:provider-shop` script. Written once
+   * (only while the shop id is absent or null) and never changed or cleared;
+   * a feed cannot set them. Bookkeeping: no status, hold, payout, rate or
+   * withdrawal path reads them; the admin Shops page counts orders per shop.
+   * No index.
+   */
+
+  /** Shopee's shop id, digits only, e.g. `123456789`. */
+  @Prop({ type: String, required: false })
+  provider_shop_id?: string;
+
+  /** Shopee's shop type word, e.g. `PREFERRED_CB`. */
+  @Prop({ type: String, required: false })
+  provider_shop_type?: string;
+
+  /**
+   * True for `ORDERED_IN_SAME_SHOP`, false for `ORDERED_IN_DIFFERENT_SHOP`,
+   * absent for any other word.
+   */
+  @Prop({ type: Boolean, required: false })
+  provider_same_shop?: boolean;
+
   // Status & time
   @Prop({ required: true, index: true })
   conversion_status: string; // approved | pending | rejected | paid

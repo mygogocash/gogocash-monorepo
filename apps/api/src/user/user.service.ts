@@ -2562,7 +2562,12 @@ export class UserService {
       }
 
       try {
-        await this.goGoPassAccountLifecycle.prepareAnonymization(user._id, now);
+        // The RevenueCat id is still on `user` here: the write below clears it.
+        await this.goGoPassAccountLifecycle.prepareAnonymization(
+          user._id,
+          now,
+          user.revenuecat_app_user_id,
+        );
       } catch (error) {
         this.deletionLogger.error(
           `GoGoPass account cleanup failed for user ${userIdHex} — retrying next run`,

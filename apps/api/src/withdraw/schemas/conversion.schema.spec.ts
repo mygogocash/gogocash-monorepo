@@ -199,4 +199,24 @@ describe('Conversion schema source default', () => {
       makeDoc({ admin_manual_effect_hash: effectHash }).toObject(),
     ).toMatchObject({ admin_manual_effect_hash: effectHash });
   });
+
+  it('Conversion > keeps the Shopee shop fields the ingest stamps (#2835)', () => {
+    expect(
+      makeDoc({
+        provider_shop_id: '123456789',
+        provider_shop_type: 'PREFERRED_CB',
+        provider_same_shop: false,
+      }).toObject(),
+    ).toMatchObject({
+      provider_shop_id: '123456789',
+      provider_shop_type: 'PREFERRED_CB',
+      provider_same_shop: false,
+    });
+  });
+
+  it('Conversion > stores the Shopee shop id as text, never a number (#2835)', () => {
+    expect(makeDoc({ provider_shop_id: 123456789 }).provider_shop_id).toBe(
+      '123456789',
+    );
+  });
 });

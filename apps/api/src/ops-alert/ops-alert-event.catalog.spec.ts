@@ -1149,6 +1149,34 @@ describe('ops.account.erasure_incomplete', () => {
 });
 
 /**
+ * #3110 slice 2: the monthly orders archive did not store. The reader is an
+ * operator: the month, the reason in words, and when. Never a bucket, a
+ * storage address or a setting name.
+ */
+describe('ops.archive.partner_orders_failed (#3110)', () => {
+  it('renders the failed monthly archive alert with the month and the reason in words, and no storage detail', () => {
+    const rendered = renderOpsAlertEvent('ops.archive.partner_orders_failed', {
+      cohort: '2026-10',
+      reason: 'upload_failed',
+      occurredAt: '2026-11-01T22:15:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'The orders archive for 2026-10 was not stored',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'What went wrong',
+          value: 'The storage did not accept the file after three tries.',
+        }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/r2|bucket|http|PARTNER_ARCHIVE/i);
+  });
+});
+
+/**
  * #3097 — the free exchange-rate site is down and no saved rate is young
  * enough. The reader needs to know that no order is lost, that nobody can
  * withdraw an unvalued order, and when to get a developer. Never a hostname,
