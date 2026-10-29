@@ -4,6 +4,7 @@ export type EmailLinkErrorCode =
   | "CURRENT_EMAIL_PROOF_REQUIRED"
   | "CURRENT_PASSWORD_MISMATCH"
   | "EMAIL_ALREADY_LINKED"
+  | "EMAIL_INVALID"
   | "EMAIL_LINK_FAILED"
   | "EMAIL_OTP_COOLDOWN"
   | "EMAIL_OTP_EXPIRED"
@@ -26,6 +27,7 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   CURRENT_PASSWORD_MISMATCH: "The password was not for this account.",
   EMAIL_ALREADY_LINKED:
     "This email is already linked to another account. Sign in with that account or use a different email.",
+  EMAIL_INVALID: "Please enter a valid email address.",
   EMAIL_LINK_FAILED: "The verified email could not be linked.",
   EMAIL_UNCHANGED: "The new email is the one already on this account.",
   FRESH_EMAIL_CODE_REQUIRED: "A fresh code to the current email is required.",
@@ -124,6 +126,13 @@ export async function requestEmailOtp(input: {
         cooldownSeconds,
       );
     }
+    // #3664: the server's IsEmail refuses `a@b.c`, which the app's shape check lets through.
+    if (
+      response.status === 400 &&
+      getResponseMessage(payload).includes("valid email address")
+    ) {
+      throw new EmailLinkError("EMAIL_INVALID", response.status);
+    }
     throw new EmailLinkError("EMAIL_LINK_FAILED", response.status);
   }
 }
@@ -150,6 +159,10 @@ export async function verifyEmailOtp(input: {
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    // #3664: a rate limit or an outage is not an expired code.
+    if (response.status === 429 || response.status >= 500) {
+      throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+    }
     // #2217 — a wrong code and an expired one need opposite next steps.
     // The API already splits them (401 vs 400 expired); do not flatten them
     // back into one sentence here. Other 400s (lockout, spent-code budget)
@@ -250,6 +263,7 @@ export const EMAIL_CHANGE_ERROR_COPY: Record<EmailLinkErrorCode, string> = {
     "That password is for a different account. Enter the password you use to sign in to this one.",
   EMAIL_ALREADY_LINKED:
     "This email is already linked to another account. Use a different email.",
+  EMAIL_INVALID: "Please enter a valid email address.",
   EMAIL_LINK_FAILED:
     "We couldn't change your email right now. Please try again.",
   EMAIL_OTP_COOLDOWN:
@@ -453,4 +467,52 @@ export async function changeEmail(input: {
     isRecord(payload) && isRecord(payload.user) ? payload.user : null;
   const email = user && typeof user.email === "string" ? user.email : undefined;
   return email ? { email } : {};
+}
+
+/**
+ * #3664: the signed-in account's id and email, from GET /user/profile with the
+ * stored session. It reads only `_id` and `email`, and nothing here logs them.
+ * An email of the text "undefined" is no email.
+ */
+export async function readAccountEmail(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ accountId: string; email: string }> {
+  const storedToken = input.backendAccessToken.trim();
+  if (!storedToken) {
+    throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  const apiUrl = input.apiUrl.trim().replace(/\/+$/, "");
+  if (!apiUrl) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  let response: Response;
+  try {
+    response = await (input.fetchImpl ?? fetch)(`${apiUrl}/user/profile`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${storedToken}`,
+      },
+      method: "GET",
+    });
+  } catch {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE");
+  }
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+  }
+  const accountId =
+    isRecord(payload) && typeof payload._id === "string"
+      ? payload._id.trim()
+      : "";
+  if (!accountId) {
+    throw new EmailLinkError("AUTH_SERVICE_UNAVAILABLE", response.status);
+  }
+  const email =
+    isRecord(payload) && typeof payload.email === "string"
+      ? payload.email.trim()
+      : "";
+  return { accountId, email: email === "undefined" ? "" : email };
 }

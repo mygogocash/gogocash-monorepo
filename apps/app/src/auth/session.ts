@@ -83,18 +83,26 @@ export function resolveMobileSessionAccountScope(
   return null;
 }
 
-/** Firebase principal bound into the backend JWT; local correlation only. */
-export function resolveMobileSessionFirebaseId(
+/**
+ * Firebase logins bound into the backend JWT, for local correlation only (the
+ * API verifies every request): `firebaseId`, the account's main login, and
+ * #3664 `passwordLoginId`, its current password login. Blank or missing
+ * claims are left out; one id appears once.
+ */
+export function resolveMobileSessionFirebaseIds(
   session:
     | Pick<MobileSession, "access_token">
     | MobileSessionIdentity
     | null
     | undefined,
-): string | null {
-  const firebaseId = readUnverifiedMobileSessionJwtClaims(session)?.firebaseId;
-  return typeof firebaseId === "string" && firebaseId.trim()
-    ? firebaseId.trim()
-    : null;
+): string[] {
+  const claims = readUnverifiedMobileSessionJwtClaims(session);
+  const ids: string[] = [];
+  for (const claim of [claims?.firebaseId, claims?.passwordLoginId]) {
+    const id = typeof claim === "string" ? claim.trim() : "";
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
 }
 
 export function resolveMobileSessionIdentity(

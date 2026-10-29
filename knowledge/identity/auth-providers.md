@@ -98,9 +98,12 @@ Three steps, all with the GoGoCash session in `Authorization`:
 
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
-one instead. Known gaps: the old password login stays at Firebase (not tracked
-for erasure), and for a password sign-up the old address still signs in through
-`id_firebase`, the same open founder decision as the old phone number in #3665.
+one instead. Since #4400 the API no longer signs in the old address's password
+login: it is queued for removal at Firebase, or retired when it is the password
+sign-up's main login (`retired_password_uids`). Since #3664, tokens from log-in,
+register and refresh carry `passwordLoginId` (`''` = none), recomputed from the
+account; the app offers Change password when this device's Firebase password user
+is that login or `firebaseId`. The API never reads the claim.
 
 ## Providers offered
 

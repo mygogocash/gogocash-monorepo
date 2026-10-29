@@ -1607,6 +1607,38 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
 
+    it('signInFirebase > given a new password sign-up > then both tokens carry its password login as passwordLoginId (#3664)', async () => {
+      const created = makeUser({ id_firebase: 'fb-new', provider: 'password' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-new',
+        email: 'new@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { address: '', age_attested: true } as any,
+        { allowPasswordRegistration: true },
+      );
+
+      expect(result.is_new_user).toBe(true);
+      expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toMatchObject({
+          firebaseId: 'fb-new',
+          passwordLoginId: 'fb-new',
+        });
+      }
+    });
+
     it('signInFirebase > given a new user and referral_id is not a valid ObjectId > then it registers without attempting referral credit', async () => {
       const created = makeUser({ id_firebase: 'fb-new' });
       const { service, userService } = makeService({
@@ -1759,6 +1791,91 @@ describe('AuthService', () => {
         expect(userService.findOne).toHaveBeenNthCalledWith(2, {
           id_password: 'pw-new',
         });
+      });
+
+      it('signInFirebase > given the new address password login > then both tokens carry the current password login (#3664)', async () => {
+        const account = changed();
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-new',
+          email: 'new.address@gogocash.co',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toMatchObject({
+            firebaseId: 'pw-old',
+            passwordLoginId: 'pw-new',
+            userId: USER_ID,
+          });
+        }
+      });
+
+      it('signInFirebase > given a Google sign-in on the retired uid > then the tokens still carry the current password login (#3664)', async () => {
+        const account = changed();
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-old',
+          email: 'old.address@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toMatchObject({
+            firebaseId: 'pw-old',
+            passwordLoginId: 'pw-new',
+          });
+        }
+      });
+
+      it('signInFirebase > given a Google-only account > then the tokens carry an empty passwordLoginId (#3664)', async () => {
+        const account = makeUser({
+          id_firebase: 'g-1',
+          provider: 'google.com',
+        });
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'g-1',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toHaveProperty('passwordLoginId', '');
+        }
       });
 
       it('signInFirebase > given a retired uid that is the account password login again > then signs in', async () => {
@@ -5945,6 +6062,58 @@ describe('AuthService', () => {
       await expect(
         service.refreshSession('refresh.for.disabled'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refreshSession > given an account whose password login moved on an email change > then the new pair carries the current password login (#3664)', async () => {
+      const existing = makeUser({
+        id_firebase: 'pw-old',
+        provider: 'password',
+        id_password: 'pw-new',
+        retired_password_uids: ['pw-old'],
+      });
+      const { service, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(existing) },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'pw-old',
+        typ: 'refresh',
+      });
+
+      await service.refreshSession('old.refresh');
+
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toMatchObject({
+          firebaseId: 'pw-old',
+          passwordLoginId: 'pw-new',
+        });
+      }
+    });
+
+    it('refreshSession > given a retired password login with no replacement (#3664) > then the new pair carries an empty passwordLoginId', async () => {
+      const existing = makeUser({
+        id_firebase: 'pw-old',
+        provider: 'password',
+        retired_password_uids: ['pw-old'],
+      });
+      const { service, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(existing) },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'pw-old',
+        typ: 'refresh',
+      });
+
+      await service.refreshSession('old.refresh');
+
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toHaveProperty('passwordLoginId', '');
+      }
     });
   });
 

@@ -249,6 +249,7 @@
   "guideProfileInfoEmailChangePasswordHint": "Bạn sẽ đăng nhập bằng email mới và mật khẩu này.",
   "guideProfileInfoEmailChangeOtherPassword": "Email này đã được thiết lập với một mật khẩu khác. Hãy nhập mật khẩu đó hoặc dùng email khác.",
   "guideProfileInfoEmailChanged": "Đã đổi email",
+  "guideProfileInfoEmailChangeRefreshed": "Email của tài khoản bạn đã thay đổi kể từ khi bạn đăng nhập trên thiết bị này. Trang này hiện hiển thị email hiện tại. Hãy kiểm tra rồi thử lại.",
   "mobilePhoneChangeFailed": "Hiện chúng tôi không thể thay đổi số điện thoại của bạn. Vui lòng thử lại.",
   "mobilePhoneChangeNumberMismatch": "Số này không phải là số đã xác minh trên tài khoản của bạn. Hãy liên hệ bộ phận hỗ trợ để đổi số.",
   "mobilePhoneChangeConfirmAgain": "Để bảo mật, hãy xác nhận lại mã đã gửi đến số hiện tại của bạn.",

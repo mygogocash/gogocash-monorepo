@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { resolveMobileSessionFirebaseId } from "@mobile/auth/session";
+import { resolveMobileSessionFirebaseIds } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
@@ -46,10 +46,10 @@ export function useEmailPasswordReset(): EmailPasswordReset {
       try {
         const { getEmailPasswordCredentialOwner } = await import("@mobile/auth/emailPasswordAuth");
         const firebaseOwner = await getEmailPasswordCredentialOwner();
-        const backendFirebaseId = resolveMobileSessionFirebaseId(sessionSnapshot);
+        const backendFirebaseIds = resolveMobileSessionFirebaseIds(sessionSnapshot);
         const canChangeInPlace =
           Boolean(firebaseOwner) &&
-          Boolean(backendFirebaseId && firebaseOwner && backendFirebaseId === firebaseOwner.uid) &&
+          Boolean(firebaseOwner && backendFirebaseIds.includes(firebaseOwner.uid)) &&
           Boolean(backendEmail && firebaseOwner?.email?.trim().toLowerCase() === backendEmail);
         if (!cancelled) {
           setVisible(!canChangeInPlace);

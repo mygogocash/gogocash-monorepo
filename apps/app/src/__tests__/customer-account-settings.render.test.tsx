@@ -126,7 +126,7 @@ vi.mock("@mobile/auth/session", async () => {
   );
   return {
     ...actual,
-    resolveMobileSessionFirebaseId: () => "firebase-user-a",
+    resolveMobileSessionFirebaseIds: () => ["firebase-user-a"],
   };
 });
 

@@ -5,6 +5,7 @@ import {
   type EmailLinkErrorCode,
   proveCurrentEmail,
   provePasswordForEmailChange,
+  readAccountEmail,
   requestEmailOtp,
   verifyEmailOtp,
 } from "@mobile/auth/emailLink";
@@ -53,6 +54,12 @@ export type EmailChangeOutcome =
       wrongPassword?: boolean;
       /** A code went out moments ago; another may be sent after this many seconds. */
       retryAfterSeconds?: number;
+      /**
+       * The device's email was out of date and is now the account's (#3664): the
+       * session took it, the proof and password are gone, and the sheet says so
+       * once and closes.
+       */
+      refreshed?: boolean;
     };
 
 export type EmailChangeFlow = {
@@ -94,6 +101,22 @@ export type EmailChangeFlowDeps = {
 
 const OK: EmailChangeOutcome = { ok: true };
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Refusals that may mean the device's email is out of date (#3664). */
+const STALE_EMAIL_CODES: ReadonlySet<EmailLinkErrorCode> =
+  new Set<EmailLinkErrorCode>([
+    "CURRENT_EMAIL_MISMATCH",
+    "CURRENT_PASSWORD_MISMATCH",
+    "NO_CURRENT_EMAIL",
+  ]);
+
+/** The outcome once the device's email has been replaced by the account's. */
+const EMAIL_REFRESHED: EmailChangeOutcome = {
+  backTo: null,
+  message: COPY.emailChangeRefreshed,
+  ok: false,
+  refreshed: true,
+};
 
 /** A server refusal by its code: its words, and the step it sends the member back to. */
 function refusal(
@@ -192,6 +215,41 @@ export function createEmailChangeFlow(
     return { accessToken: String(session.access_token), store };
   }
 
+  /**
+   * #3664: a refusal that the device's email is out of date. The account's
+   * email is read with the stored session; when it differs, the session takes
+   * it and the flow says so. Anything else (a failed read, another account, the
+   * same email, a session that cannot take it) is today's refusal: null.
+   */
+  async function refreshedIfStale(
+    error: unknown,
+  ): Promise<EmailChangeOutcome | null> {
+    if (!(error instanceof EmailLinkError) || !STALE_EMAIL_CODES.has(error.code))
+      return null;
+    try {
+      const { accessToken, store } = await liveSession();
+      const account = await readAccountEmail({
+        ...api,
+        backendAccessToken: accessToken,
+      });
+      if (deps.owner.accountId && account.accountId !== deps.owner.accountId)
+        return null;
+      if (account.email.toLowerCase() === currentEmail) return null;
+      const written = await store.updateSessionIfAccessTokenMatches?.(
+        accessToken,
+        { email: account.email || null },
+      );
+      if (written !== true) return null;
+    } catch {
+      return null;
+    }
+    proof = "";
+    password = "";
+    currentTempToken = "";
+    newTempToken = "";
+    return EMAIL_REFRESHED;
+  }
+
   /** The new address's Firebase password login: created now, or signed in to when it exists. */
   async function passwordLoginFor(
     email: string,
@@ -253,7 +311,7 @@ export function createEmailChangeFlow(
         ) {
           currentTempToken = "";
         }
-        return failure(error, "confirm");
+        return (await refreshedIfStale(error)) ?? failure(error, "confirm");
       }
     },
 
@@ -271,7 +329,7 @@ export function createEmailChangeFlow(
         password = typed;
         return OK;
       } catch (error) {
-        return failure(error, "confirm");
+        return (await refreshedIfStale(error)) ?? failure(error, "confirm");
       }
     },
 
@@ -371,7 +429,7 @@ export function createEmailChangeFlow(
           // The new address's code token ran out: a new code is needed.
           newTempToken = "";
         }
-        return failure(error, "newCode");
+        return (await refreshedIfStale(error)) ?? failure(error, "newCode");
       }
     },
   };

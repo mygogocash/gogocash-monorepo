@@ -57,6 +57,7 @@ export const PROFILE_INFO_GUIDE_COPY = {
   emailChangePasswordHint: "You'll sign in with your new email and this password.",
   emailChangeOtherPassword: "This email is already set up with a different password. Enter that password, or use a different email.",
   emailChanged: "Your email is changed",
+  emailChangeRefreshed: "Your account's email was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
   phoneChangeTitle: "Change phone number",
   phoneChangeStep1: "Step 1 of 3 · Code to your current number",
   phoneChangeStep2: "Step 2 of 3 · New phone number",

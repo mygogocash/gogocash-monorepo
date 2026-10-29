@@ -196,7 +196,7 @@ describe("Personal Information · design H · contact details", () => {
 
   it("email > given change actions while PROFILE_INFO_CHANGE_READY.email is off > then no Change button and nothing starts (#3664)", () => {
     const start = vi.fn();
-    renderPage({ emailChange: { canUsePassword: true, currentEmail: "somchai@example.com", onChanged: vi.fn(), start } });
+    renderPage({ emailChange: { canUsePassword: true, currentEmail: "somchai@example.com", onChanged: vi.fn(), onRefreshed: vi.fn(), start } });
     const row = screen.getByTestId("profile-info-email-row");
     expect(within(row).queryByRole("button")).toBeNull();
     expect(start).not.toHaveBeenCalled();

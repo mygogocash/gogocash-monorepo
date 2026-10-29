@@ -52,6 +52,9 @@ export function useProfileInfoEmailChange(
         toast.show(tc(COPY.emailChanged));
         playHaptic("saveLanded");
       },
+      onRefreshed() {
+        toast.show(tc(COPY.emailChangeRefreshed));
+      },
       start: () =>
         createEmailChangeFlow({
           accountDataSource: env.accountDataSource,

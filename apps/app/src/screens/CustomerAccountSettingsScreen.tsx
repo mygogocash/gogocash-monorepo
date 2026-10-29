@@ -47,7 +47,7 @@ import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
-  resolveMobileSessionFirebaseId,
+  resolveMobileSessionFirebaseIds,
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -251,8 +251,8 @@ function ChangePasswordSection() {
             ? sessionSnapshot.email.trim().toLowerCase()
             : "";
         const firebaseEmail = firebaseOwner?.email?.trim().toLowerCase() ?? "";
-        const backendFirebaseId =
-          resolveMobileSessionFirebaseId(sessionSnapshot);
+        const backendFirebaseIds =
+          resolveMobileSessionFirebaseIds(sessionSnapshot);
         const identitiesAgree =
           Boolean(formOwnerRef.current && firebaseOwner) &&
           Boolean(
@@ -261,8 +261,7 @@ function ChangePasswordSection() {
           ) &&
           Boolean(
             firebaseOwner &&
-            backendFirebaseId &&
-            backendFirebaseId === firebaseOwner.uid,
+            backendFirebaseIds.includes(firebaseOwner.uid),
           ) &&
           Boolean(
             backendEmail && firebaseEmail && backendEmail === firebaseEmail,

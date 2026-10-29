@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   EmailLinkError,
   linkEmailPassword,
+  readAccountEmail,
   requestEmailOtp,
   verifyEmailOtp,
 } from "@mobile/auth/emailLink";
@@ -119,5 +120,141 @@ describe("emailLink", () => {
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("emailLink change email (#3664)", () => {
+  const apiUrl = "https://api.example";
+
+  it("requestEmailOtp > given the server's valid-address refusal (a@b.c) > then EMAIL_INVALID, not a generic failure", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ message: "Please provide a valid email address" }),
+    });
+    await expect(
+      requestEmailOtp({
+        apiUrl,
+        email: "a@b.c",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      constructor: EmailLinkError,
+      code: "EMAIL_INVALID",
+    });
+  });
+
+  it("requestEmailOtp > given a 400 lockout > then still EMAIL_LINK_FAILED", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        message: "Too many incorrect codes. Try again in 30 minute(s).",
+      }),
+    });
+    await expect(
+      requestEmailOtp({
+        apiUrl,
+        email: "member@gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      constructor: EmailLinkError,
+      code: "EMAIL_LINK_FAILED",
+    });
+  });
+
+  it.each([429, 503])(
+    "verifyEmailOtp > given %i > then the service is unavailable, never an expired code",
+    async (status) => {
+      const fetchImpl = vi.fn().mockResolvedValue({
+        ok: false,
+        status,
+        json: async () => ({ message: "Too many requests" }),
+      });
+      await expect(
+        verifyEmailOtp({
+          apiUrl,
+          email: "member@gogocash.co",
+          otp: "123456",
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+        }),
+      ).rejects.toMatchObject({
+        constructor: EmailLinkError,
+        code: "AUTH_SERVICE_UNAVAILABLE",
+        status,
+      });
+    },
+  );
+
+  it("readAccountEmail > given the stored session > then reads _id and the trimmed email from GET /user/profile", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        _id: "member-1",
+        email: " A@Example.com ",
+        id_firebase: "fb-hidden",
+      }),
+    });
+    await expect(
+      readAccountEmail({
+        apiUrl: `${apiUrl}/`,
+        backendAccessToken: " jwt ",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).resolves.toEqual({ accountId: "member-1", email: "A@Example.com" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${apiUrl}/user/profile`);
+    expect(init.method).toBe("GET");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer jwt" });
+  });
+
+  it("readAccountEmail > given no email, or the text 'undefined' > then an empty email", async () => {
+    for (const body of [
+      { _id: "member-1" },
+      { _id: "member-1", email: "undefined" },
+    ]) {
+      const fetchImpl = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => body,
+      });
+      await expect(
+        readAccountEmail({
+          apiUrl,
+          backendAccessToken: "jwt",
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+        }),
+      ).resolves.toEqual({ accountId: "member-1", email: "" });
+    }
+  });
+
+  it("readAccountEmail > given a 503, no _id, or a network failure > then AUTH_SERVICE_UNAVAILABLE", async () => {
+    const replies = [
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({}),
+      }),
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ email: "a@example.com" }),
+      }),
+      vi.fn().mockRejectedValue(new TypeError("Network request failed")),
+    ];
+    for (const fetchImpl of replies) {
+      await expect(
+        readAccountEmail({
+          apiUrl,
+          backendAccessToken: "jwt",
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+        }),
+      ).rejects.toMatchObject({
+        constructor: EmailLinkError,
+        code: "AUTH_SERVICE_UNAVAILABLE",
+      });
+    }
   });
 });
