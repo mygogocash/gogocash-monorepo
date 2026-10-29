@@ -919,6 +919,56 @@ describe('QuestReconciliationService locks the cashback after a verified resolut
     );
   });
 
+  it('locks every order a batch of verified resolutions approves, each under its own conversion_id', async () => {
+    const secondVerified = {
+      _id: new Types.ObjectId(),
+      payload: { conversion_status: 'pending', untrusted: true },
+      authoritative_payload: {
+        conversion_id: 100,
+        conversion_status: 'approved',
+      },
+      authoritative_verified_at: new Date('2026-10-28T04:00:00.000Z'),
+    };
+    // A second order with its own stored row, so each lock reads and writes its own.
+    const second = { ...stored, _id: 'row-2', conversion_id: 100 };
+    const orders = [stored, second];
+    conversionModel.findOne.mockImplementation(
+      (
+        filter: { conversion_id: number },
+        projection?: Record<string, unknown>,
+      ) => {
+        const row = orders.find(
+          (o) => o.conversion_id === filter.conversion_id,
+        );
+        return { lean: async () => (row ? projectRow(row, projection) : null) };
+      },
+    );
+    conversionModel.updateOne.mockImplementation(
+      async (
+        filter: Record<string, unknown>,
+        update: { $set: Record<string, unknown> },
+      ) => {
+        const row = orders.find((o) => o._id === filter._id);
+        if (!row || !matches(row, filter)) return { modifiedCount: 0 };
+        Object.assign(row, update.$set);
+        return { modifiedCount: 1 };
+      },
+    );
+    const { service } = build({ outcome: 'applied' });
+    quarantineModel.find.mockReturnValue(
+      queryResult([verified, secondVerified]),
+    );
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(2);
+
+    expect(stored).toMatchObject({ locked_cashback: 28, locked_payout: 40 });
+    expect(second).toMatchObject({ locked_cashback: 28, locked_payout: 40 });
+    expect(cashbackLines(log)).toEqual([
+      'cashback_locked conversion_id=99 stage=after_reconciliation',
+      'cashback_locked conversion_id=100 stage=after_reconciliation',
+    ]);
+  });
+
   it('locks on a duplicate replay too, so a resolution that stopped before it was marked resolved is locked on the next tick', async () => {
     const { service } = build({ outcome: 'duplicate' });
 
@@ -957,6 +1007,24 @@ describe('QuestReconciliationService locks the cashback after a verified resolut
 
     expect(cashbackLines(warn)).toEqual([
       'cashback_lock_failed conversion_id=99 stage=after_reconciliation reason=Error',
+    ]);
+    expect(quarantineModel.updateOne).toHaveBeenCalledWith(
+      { _id: verified._id, status: 'pending' },
+      { $set: expect.objectContaining({ status: 'resolved' }) },
+    );
+    expect(stored.locked_cashback).toBeUndefined();
+  });
+
+  it('warns a lock read that rejects with a non-Error value as UnknownError, and still resolves the row', async () => {
+    conversionModel.findOne.mockImplementation(() => ({
+      lean: jest.fn().mockRejectedValue('read failed'),
+    }));
+    const { service } = build({ outcome: 'applied' });
+
+    await expect(service.resolveAuthoritativeQuarantine(10)).resolves.toBe(1);
+
+    expect(cashbackLines(warn)).toEqual([
+      'cashback_lock_failed conversion_id=99 stage=after_reconciliation reason=UnknownError',
     ]);
     expect(quarantineModel.updateOne).toHaveBeenCalledWith(
       { _id: verified._id, status: 'pending' },
