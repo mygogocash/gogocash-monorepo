@@ -3504,6 +3504,33 @@ export class AuthService {
     );
   }
 
+  /**
+   * #4617: the wallets of the member's own active MiniPay `user_identities`
+   * rows, found by account. `User.address` cannot say which wallets still
+   * sign in with the read canary on: a Firebase sign-in blanks it, the member
+   * can edit it, and linking a second wallet from Profile overwrites it while
+   * the first row stays active. A failed read is a 503, because the unlink
+   * could not tell what it would leave signing in.
+   */
+  private async ownMiniPayWallets(userId: Types.ObjectId): Promise<string[]> {
+    if (!this.userIdentityService) return [];
+    let rows: Array<{ provider?: unknown; external_user_id?: unknown }>;
+    try {
+      rows = await this.userIdentityService.listForUser(userId);
+    } catch (error) {
+      this.logger.warn(
+        `MiniPay unlink identity lookup failed for user=${userId.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+      );
+      throw new ServiceUnavailableException(
+        "We couldn't unlink your MiniPay wallet right now. Please try again.",
+      );
+    }
+    return rows
+      .filter((row) => row.provider === 'minipay')
+      .map((row) => String(row.external_user_id ?? '').trim())
+      .filter((wallet) => wallet.length > 0);
+  }
+
   private miniPayLinkSummary(user: UserDocument, hasIdentity: boolean) {
     // Kept boolean-only to match the social link shape and to avoid leaking
     // wallet address details in an envelope that gets rendered client-side.
@@ -3699,14 +3726,16 @@ export class AuthService {
    * signing in after an "unlink". The member asks support instead. See
    * {@link evaluateMiniPayUnlink}.
    *
-   * On accept, releases the `user_identities` row (partial unique index
-   * frees the pair for future re-grant) and clears the `User.address`
-   * column so column-authoritative readers agree with the registry.
+   * On accept, releases EVERY active MiniPay `user_identities` row of the
+   * member, found by account rather than by `User.address` (#4617; the
+   * partial unique index frees each pair for a future re-grant), then clears
+   * that column so column-authoritative readers agree with the registry. A
+   * failed read or release answers 503 before the column is cleared, so the
+   * member is never told "unlinked" while one of those wallets still signs in.
    */
   async unlinkMiniPayIdentity(userId: string) {
     const user = await this.requireLinkableUser(userId);
-    const identity = await this.findMiniPayIdentityOwner(user.address ?? '');
-    const hasIdentity = Boolean(identity);
+    const wallets = await this.ownMiniPayWallets(user._id);
 
     const decision = evaluateMiniPayUnlink(
       {
@@ -3719,7 +3748,7 @@ export class AuthService {
         id_telegram: user.id_telegram,
         address: user.address,
       },
-      hasIdentity,
+      wallets.length > 0,
     );
     if (!decision.allowed) {
       if (decision.reason === 'not-linked') {
@@ -3735,24 +3764,34 @@ export class AuthService {
       });
     }
 
-    if (this.userIdentityService && user.address) {
-      try {
-        await this.userIdentityService.release({
-          user_id: user._id,
-          provider: 'minipay',
-          external_user_id: user.address,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `MiniPay unlink identity release failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
-        );
+    // #4617: release EVERY active MiniPay row of the member, not only the one
+    // `User.address` names. A failed release is a 503, never a logged
+    // success: the column below stays, and a retry releases what is left.
+    if (this.userIdentityService) {
+      for (const wallet of wallets) {
+        try {
+          await this.userIdentityService.release({
+            user_id: user._id,
+            provider: 'minipay',
+            external_user_id: wallet,
+          });
+        } catch (error) {
+          this.logger.warn(
+            `MiniPay unlink identity release failed for user=${user._id.toString()}: ${error instanceof Error ? error.name : 'unknown error'}`,
+          );
+          throw new ServiceUnavailableException(
+            "We couldn't unlink your MiniPay wallet right now. Please try again.",
+          );
+        }
       }
     }
 
     // Clear the column so column-authoritative readers stop resolving this
     // wallet on the released account. This is safe because MiniPay-primary
-    // accounts are refused above (#4617): only a wallet linked from Profile
-    // reaches this line, and MiniPay sign-in never finds an account by it.
+    // accounts are refused above (#4617): only wallets linked from Profile
+    // reach this line, and once every row of theirs is released above,
+    // MiniPay sign-in no longer finds this account by any of them (with the
+    // read canary on it reads those rows first).
     const updated = (await this.userService.update(user._id, {
       address: '',
     })) as UserDocument | null;

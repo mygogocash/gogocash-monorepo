@@ -82,7 +82,7 @@ live on `AuthController` and are guarded by `FirebaseAuthGuard` +
 | Route | Purpose |
 | --- | --- |
 | `POST /auth/identities/minipay/link` | Verify a fresh SIWE proof (same message shape as sign-in), then insert a row in `user_identities` and mirror `User.address`. |
-| `DELETE /auth/identities/minipay` | Release the `user_identities` row and clear `User.address`. |
+| `DELETE /auth/identities/minipay` | Release every active MiniPay `user_identities` row of the member and clear `User.address` (503, column kept, when a release fails). |
 
 The link route accepts the same `MiniPaySiweDto` fields as sign-in **minus**
 `age_attested` and `referral_id` (see `MiniPaySiweLinkDto`) — those only make
@@ -99,11 +99,19 @@ before touching state. Two refusal codes matter:
  keep signing in after an "unlink" (#4617). It is refused even when another
  sign-in method exists, and whatever `User.address` and `user_identities`
  say. A member who needs it removed asks support.
-- `PARTNER_UNLINK_NOT_LINKED` (400): any other account with no wallet on the
- profile.
+- `PARTNER_UNLINK_NOT_LINKED` (400): any other account with no active
+ MiniPay row in `user_identities` and no wallet on the profile.
 
 Neither code is in `AUTH_FLOW_ERROR_CODES`, so a client gets the status and
 the message only. No app screen calls the link or unlink route yet.
+
+When the unlink is allowed it releases every active MiniPay row the member
+holds in `user_identities`, found by account rather than by `User.address`
+(a Firebase sign-in blanks that column, and linking a second wallet from
+Profile overwrites it while the first row stays active), then clears the
+column (#4617). If reading or releasing a row fails it answers 503 with no
+code and leaves the column, so it never says "unlinked" while a wallet still
+signs in; a retry releases what is left.
 
 Partner providers (`minipay`, and any future partner-linked identity) are
 deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the

@@ -262,8 +262,9 @@ export function isMiniPayPrimaryAccount(
 /**
  * Decide whether the caller may unlink MiniPay from `user`.
  *
- * `hasLinkedIdentity` reflects the presence of an active row in
- * `user_identities` for `(provider='minipay', external_user_id=address)`.
+ * `hasLinkedIdentity` is true when the member holds at least one active
+ * `provider='minipay'` row in `user_identities`, found by account (#4617),
+ * not by `User.address`.
  * The column and the identity row are the two writes {@link ./auth.service.ts | linkMiniPayIdentity}
  * emits, and either one existing is enough to say "there is something to
  * unlink" — this keeps the guard honest even mid-migration, when a legacy

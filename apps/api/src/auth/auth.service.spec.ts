@@ -5552,6 +5552,15 @@ describe('AuthService', () => {
           findByProviderExternal: jest
             .fn()
             .mockResolvedValue({ user_id: user._id }),
+          // #4617: the unlink finds the member's own rows by account.
+          listForUser: jest.fn().mockResolvedValue([
+            {
+              user_id: user._id,
+              provider: 'minipay',
+              external_user_id: ADDRESS.toLowerCase(),
+              released: false,
+            },
+          ]),
           release,
         },
       });
@@ -5562,7 +5571,11 @@ describe('AuthService', () => {
         unlinked: true,
         linked: false,
       });
-      expect(release).toHaveBeenCalled();
+      expect(release).toHaveBeenCalledWith({
+        user_id: user._id,
+        provider: 'minipay',
+        external_user_id: ADDRESS.toLowerCase(),
+      });
     });
   });
 

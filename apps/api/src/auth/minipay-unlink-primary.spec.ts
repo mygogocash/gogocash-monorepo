@@ -2,7 +2,11 @@ import 'reflect-metadata';
 
 import { randomBytes } from 'node:crypto';
 
-import { ConflictException, HttpException } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ethers } from 'ethers';
 import { Types } from 'mongoose';
 
@@ -42,6 +46,7 @@ type Member = {
   email_verified?: boolean;
   verified_phone_e164?: string;
   id_google?: string;
+  id_line?: string;
 };
 
 const DOMAIN = 'app.gogocash.co';
@@ -55,6 +60,10 @@ const WALLET_UNLINKED = testWallet('44');
 const WALLET_SWAPPED_MAIN = testWallet('55');
 const WALLET_SWAPPED_PROFILE = testWallet('66');
 const WALLET_PASSWORD_LINKED = testWallet('77');
+const WALLET_FIRST = testWallet('88');
+const WALLET_SECOND = testWallet('99');
+const WALLET_BLANKED = testWallet('aa');
+const WALLET_LINE = testWallet('bb');
 const lower = (signer: ethers.Wallet) => signer.address.toLowerCase();
 
 const oid = (suffix: string) => new Types.ObjectId(suffix.padStart(24, '0'));
@@ -64,6 +73,9 @@ const MEMBER_CLEARED = oid('f3');
 const MEMBER_UNLINKED = oid('f4');
 const MEMBER_SWAPPED = oid('f5');
 const MEMBER_PASSWORD = oid('f6');
+const MEMBER_TWO_WALLETS = oid('f7');
+const MEMBER_BLANKED = oid('f8');
+const MEMBER_LINE = oid('f9');
 
 /** Evaluates a filter the way Mongo would, for the operators these fakes get. */
 function matches(row: Row, filter: Row): boolean {
@@ -106,7 +118,8 @@ function makeNonceModel() {
 /**
  * The `user_identities` registry with UserIdentityService's rules: one active
  * row per wallet, `link` is idempotent for its owner and refused for anyone
- * else, `release` flips the owner's active row to released.
+ * else, `release` flips the owner's active row to released, and
+ * `listForUser` returns a member's active rows.
  */
 function makeIdentityService(rows: IdentityRow[]) {
   const activeRow = (provider: string, external: string) =>
@@ -125,6 +138,9 @@ function makeIdentityService(rows: IdentityRow[]) {
           .toLowerCase();
         return key ? (activeRow(provider, key) ?? null) : null;
       },
+    ),
+    listForUser: jest.fn(async (userId: Types.ObjectId) =>
+      rows.filter((row) => row.user_id.equals(userId) && !row.released),
     ),
     link: jest.fn(
       async (input: {
@@ -220,6 +236,33 @@ function makeHarness() {
       email: 'pw.member@gogocash.co',
       email_verified: true,
     },
+    // Password sign-up that linked one wallet from Profile, then another:
+    // the second link overwrote the address column and left the first row
+    // active.
+    {
+      _id: MEMBER_TWO_WALLETS,
+      id_firebase: 'pw-uid-f7',
+      provider: 'password',
+      address: lower(WALLET_SECOND),
+      email: 'two.wallets@gogocash.co',
+      email_verified: true,
+    },
+    // Google sign-up that linked a wallet from Profile; its next Firebase
+    // sign-in blanked the address column (the app sends no address).
+    {
+      _id: MEMBER_BLANKED,
+      id_firebase: 'g-uid-f8',
+      provider: 'google.com',
+      address: '',
+    },
+    // LINE sign-up that linked a wallet from Profile.
+    {
+      _id: MEMBER_LINE,
+      id_firebase: 'line_U9',
+      provider: 'line',
+      address: lower(WALLET_LINE),
+      id_line: 'U9',
+    },
   ];
   const identity = (
     member: Types.ObjectId,
@@ -239,6 +282,10 @@ function makeHarness() {
     identity(MEMBER_SWAPPED, WALLET_SWAPPED_MAIN),
     identity(MEMBER_SWAPPED, WALLET_SWAPPED_PROFILE),
     identity(MEMBER_PASSWORD, WALLET_PASSWORD_LINKED),
+    identity(MEMBER_TWO_WALLETS, WALLET_FIRST),
+    identity(MEMBER_TWO_WALLETS, WALLET_SECOND),
+    identity(MEMBER_BLANKED, WALLET_BLANKED),
+    identity(MEMBER_LINE, WALLET_LINE),
   ]);
   const byId = (id: Types.ObjectId) =>
     members.find((member) => member._id.equals(id));
@@ -320,6 +367,14 @@ async function refusal(promise: Promise<unknown>) {
   );
   expect(error).toBeInstanceOf(HttpException);
   return error as HttpException;
+}
+
+/** A promise's value, or its error, so a RED test fails on its assertion. */
+function settle(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    (value) => value,
+    (caught: unknown) => caught,
+  );
 }
 
 const ENV_KEYS = [
@@ -463,4 +518,140 @@ describe('DELETE /auth/identities/minipay and the wallet an account signs in wit
       expect(harness.nonceModel.rows).toHaveLength(1);
     },
   );
+});
+
+describe('DELETE /auth/identities/minipay releases every wallet linked from Profile (#4617)', () => {
+  it('with the read canary on, releases both wallets a password member linked from Profile, so neither signs in to the account again', async () => {
+    setReadCanary('on');
+    const harness = makeHarness();
+
+    const result = await harness.service.unlinkMiniPayIdentity(
+      MEMBER_TWO_WALLETS.toHexString(),
+    );
+
+    expect(result).toMatchObject({ unlinked: true, linked: false });
+    // On main only the wallet the address column names was released, so the
+    // first wallet kept signing in to the account.
+    expect(
+      harness.identities.rows.filter((row) =>
+        row.user_id.equals(MEMBER_TWO_WALLETS),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        external_user_id: lower(WALLET_FIRST),
+        released: true,
+      }),
+      expect.objectContaining({
+        external_user_id: lower(WALLET_SECOND),
+        released: true,
+      }),
+    ]);
+    for (const wallet of [WALLET_FIRST, WALLET_SECOND]) {
+      const error = await refusal(signInWith(harness, wallet));
+      expect(error.getResponse()).toMatchObject({
+        code: 'AGE_ATTESTATION_REQUIRED',
+      });
+    }
+    expect(harness.byId(MEMBER_TWO_WALLETS)).toMatchObject({
+      address: '',
+      provider: 'password',
+    });
+  });
+
+  it('with the read canary on, unlinks a wallet linked from Profile after a Firebase sign-in blanked the address column, and that wallet no longer signs in', async () => {
+    setReadCanary('on');
+    const harness = makeHarness();
+
+    const outcome = await settle(
+      harness.service.unlinkMiniPayIdentity(MEMBER_BLANKED.toHexString()),
+    );
+
+    // On main the blank column answered PARTNER_UNLINK_NOT_LINKED while the
+    // row stayed active and the wallet still signed in.
+    expect(outcome).toMatchObject({ unlinked: true, linked: false });
+    expect(
+      harness.identities.rows.find((row) => row.user_id.equals(MEMBER_BLANKED)),
+    ).toMatchObject({ released: true });
+    const error = await refusal(signInWith(harness, WALLET_BLANKED));
+    expect(error.getResponse()).toMatchObject({
+      code: 'AGE_ATTESTATION_REQUIRED',
+    });
+  });
+
+  it.each([
+    ['reading the rows', 'listForUser'],
+    ['a release', 'release'],
+  ] as const)(
+    'answers 503 when %s fails, and keeps the address column and the row, so the member is never told "unlinked" while the wallet still signs in',
+    async (_what, method) => {
+      setReadCanary('on');
+      const harness = makeHarness();
+      (harness.identities[method] as jest.Mock).mockRejectedValueOnce(
+        new Error('mongo unreachable'),
+      );
+
+      const outcome = await settle(
+        harness.service.unlinkMiniPayIdentity(MEMBER_PASSWORD.toHexString()),
+      );
+
+      // On main the failure was only logged and the route answered
+      // unlinked: true.
+      expect(outcome).toBeInstanceOf(ServiceUnavailableException);
+      expect(harness.update).not.toHaveBeenCalled();
+      expect(harness.byId(MEMBER_PASSWORD)?.address).toBe(
+        lower(WALLET_PASSWORD_LINKED),
+      );
+      expect(
+        harness.identities.rows.find((row) =>
+          row.user_id.equals(MEMBER_PASSWORD),
+        ),
+      ).toMatchObject({ released: false });
+    },
+  );
+
+  it('PIN: with the read canary on, a password member who signed in with the wallet linked from Profile can still unlink it, and it then finds no account', async () => {
+    setReadCanary('on');
+    const harness = makeHarness();
+
+    const session = await signInWith(harness, WALLET_PASSWORD_LINKED);
+    expect(session.user._id.equals(MEMBER_PASSWORD)).toBe(true);
+    // That sign-in sets provider to minipay today (the ticket's first note, a
+    // follow-up). id_firebase is unchanged and the unlink rule reads only
+    // id_firebase, so a rule keyed on provider fails here.
+    expect(harness.byId(MEMBER_PASSWORD)).toMatchObject({
+      provider: 'minipay',
+      id_firebase: 'pw-uid-f6',
+    });
+
+    const result = await harness.service.unlinkMiniPayIdentity(
+      MEMBER_PASSWORD.toHexString(),
+    );
+    const error = await refusal(signInWith(harness, WALLET_PASSWORD_LINKED));
+
+    expect(result).toMatchObject({
+      unlinked: true,
+      linked: false,
+      is_primary_sign_in: false,
+    });
+    expect(error.getResponse()).toMatchObject({
+      code: 'AGE_ATTESTATION_REQUIRED',
+    });
+  });
+
+  it('PIN: a LINE sign-up still unlinks a wallet linked from Profile', async () => {
+    const harness = makeHarness();
+
+    const result = await harness.service.unlinkMiniPayIdentity(
+      MEMBER_LINE.toHexString(),
+    );
+
+    expect(result).toMatchObject({
+      unlinked: true,
+      linked: false,
+      is_primary_sign_in: false,
+    });
+    expect(
+      harness.identities.rows.find((row) => row.user_id.equals(MEMBER_LINE)),
+    ).toMatchObject({ released: true });
+  });
 });

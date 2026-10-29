@@ -350,5 +350,54 @@ describe('social-link-policy', () => {
         ),
       ).toEqual({ allowed: true, reason: null });
     });
+
+    // #4617 follow-up: the rule reads id_firebase, never provider. A MiniPay
+    // sign-up whose provider says something else is still refused.
+    it('given minipay primary whose provider says phone > then primary-method', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'phone',
+            verified_phone_e164: '+66811111111',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: false, reason: 'primary-method' });
+    });
+
+    // A canary-on MiniPay sign-in through a Profile wallet sets provider to
+    // minipay on a password sign-up. Its id_firebase is unchanged, so its
+    // Profile wallet still unlinks.
+    it('given a password sign-up whose provider says minipay > then allowed', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'pw-uid',
+            provider: 'minipay',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+
+    // A LINE or Telegram id_firebase is a stand-in too, but MiniPay sign-in
+    // never finds an account by it, so a wallet linked from Profile unlinks.
+    it.each([
+      ['LINE', { id_firebase: 'line_U1', id_line: 'U1', provider: 'line' }],
+      [
+        'Telegram',
+        { id_firebase: 'telegram_42', id_telegram: '42', provider: 'telegram' },
+      ],
+    ] as const)(
+      'given a %s sign-up with a wallet linked from Profile > then allowed',
+      (_name, account) => {
+        expect(
+          evaluateMiniPayUnlink({ ...account, address: '0xabc' }, true),
+        ).toEqual({ allowed: true, reason: null });
+      },
+    );
   });
 });
