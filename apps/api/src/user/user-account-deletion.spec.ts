@@ -1022,6 +1022,8 @@ describe('UserService account deletion', () => {
         new Date('2026-08-11T00:00:00Z'),
       );
 
+      // The purge was reached and failed; an earlier step did not stop the run.
+      expect(deleteManyIdentities).toHaveBeenCalledTimes(1);
       expect(updateOne).not.toHaveBeenCalled();
       expect(purged).toBe(0);
     });
