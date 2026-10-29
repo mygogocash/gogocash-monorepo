@@ -1,8 +1,6 @@
 import { isConfirmedConversion } from 'src/common/confirmed-conversion';
-import {
-  canonicalConversionStatus,
-  isRejectedConversionStatus,
-} from 'src/common/conversion-status';
+import { REJECTED_CONVERSION_STATUSES } from 'src/common/conversion-rejection-reason';
+import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 
 import { isHoldStillUnderReview } from './member-held-status';
@@ -39,6 +37,15 @@ export function memberPaidOnlyFactsProjection(): Record<string, string> {
 }
 
 /**
+ * The stored refusals (#3131): the statuses `resolveMemberRejectionFields` gives
+ * a reason type and the app shows as Failed. A member row sends each one as
+ * `rejected`, so its word agrees with its reason type. `failed` is one of them.
+ */
+const MEMBER_REFUSAL_WORDS: ReadonlySet<string> = new Set(
+  REJECTED_CONVERSION_STATUSES,
+);
+
+/**
  * #3107 (owner rule, 2 Oct 2026) and #3095 (owner rule D1, #3127): a member
  * list sends every conversion as Pending, Confirmed or Rejected, in the words
  * every app build already reads (`pending`, `approved`, `rejected`), so older
@@ -53,7 +60,7 @@ export function memberPaidOnlyFactsProjection(): Record<string, string> {
  *   set and `isConfirmedConversion` says the order still waits for the
  *   partner's payment: then `pending`. A row without its paid-only facts is
  *   never sent as Confirmed while the cut-over is set.
- * - `rejected`, `reversed`, `cancelled`, `declined`: `rejected`.
+ * - `rejected`, `failed`, `reversed`, `cancelled`, `declined`: `rejected`.
  * - Every other word (`pending`, legacy `processing`, any open word): `pending`.
  *
  * Decide the rejection fields (`resolveMemberRejectionFields`) from the stored
@@ -87,6 +94,6 @@ export function memberConversionStatusWord(
       ? 'pending'
       : 'approved';
   }
-  if (isRejectedConversionStatus(word)) return 'rejected';
+  if (MEMBER_REFUSAL_WORDS.has(word)) return 'rejected';
   return 'pending';
 }

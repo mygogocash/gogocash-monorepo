@@ -406,6 +406,7 @@ function wordRows(): Row[] {
     plain('w-reversed', 'reversed', 6),
     plain('w-declined', 'declined', 8),
     plain('w-cancelled', 'cancelled', 1),
+    plain('w-failed', 'failed', 50),
     held('h-compensated', 7, 'approved', { flag_reason: 'order_compensated' }),
   ];
 }
@@ -436,6 +437,7 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       'w-reversed': 'rejected',
       'w-declined': 'rejected',
       'w-cancelled': 'rejected',
+      'w-failed': 'rejected',
       'h-compensated': 'quarantined',
     });
     expect(Object.keys(result.data).sort()).toEqual([
@@ -450,7 +452,7 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
     >;
     expect(buckets.approved).toMatchObject({ count: 2, totalPayout: 120 });
     expect(buckets.pending).toMatchObject({ count: 2, totalPayout: 13 });
-    expect(buckets.rejected).toMatchObject({ count: 4, totalPayout: 18 });
+    expect(buckets.rejected).toMatchObject({ count: 5, totalPayout: 68 });
     expect(buckets.quarantined).toMatchObject({
       count: 1,
       totalPayout: 7,
@@ -468,7 +470,7 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       ['approved', 120],
       ['pending', 13],
       ['quarantined', 7],
-      ['rejected', 18],
+      ['rejected', 68],
     ]);
   });
 
@@ -486,12 +488,14 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       'w-reversed': 'reversed',
       'w-declined': 'declined',
       'w-cancelled': 'cancelled',
+      'w-failed': 'failed',
       'h-compensated': 'quarantined',
     });
     expect(Object.keys(result.data).sort()).toEqual([
       'approved',
       'cancelled',
       'declined',
+      'failed',
       'pending',
       'processing',
       'quarantined',
@@ -500,7 +504,7 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
     ]);
   });
 
-  it('listCheckWithdrawNew > given memberStatusWords > then a cancelled or reversed order keeps the reason its own word gives', async () => {
+  it('listCheckWithdrawNew > given memberStatusWords > then a cancelled, reversed or failed order keeps the reason its own word gives', async () => {
     const member = await makeService(wordRows()).service.listCheckWithdrawNew(
       USER_ID,
       undefined,
@@ -528,6 +532,10 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       conversion_status: 'rejected',
       rejection_reason_type: 'cancelled_or_returned',
     });
+    expect(findRow(member.allConversions, 'w-failed')).toMatchObject({
+      conversion_status: 'rejected',
+      rejection_reason_type: 'other',
+    });
   });
 
   it('mapListCheckToWalletTxRows > given the member response > then a declined order reads Failed and a processing order reads Pending in every app build', async () => {
@@ -550,6 +558,10 @@ describe('listCheckWithdrawNew member status words (#3107)', () => {
       statusLabel: 'Failed',
     });
     expect(wallet.get('conv-w-reversed')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-w-failed')).toMatchObject({
       status: 'failed',
       statusLabel: 'Failed',
     });

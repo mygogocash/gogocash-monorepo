@@ -45,6 +45,7 @@ describe('memberConversionStatusWord (#3107, #3095)', () => {
     ['reversed', 'rejected'],
     ['declined', 'rejected'],
     ['cancelled', 'rejected'],
+    ['failed', 'rejected'],
     [' Declined ', 'rejected'],
   ])(
     'given the stored status %j > then the member word is %j',
