@@ -22,6 +22,7 @@ import {
 
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
+import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
 import {
   assertCashbackAllowedAnswered,
@@ -125,6 +126,19 @@ const PINNED_AUTH_FLOW_ERROR_CODES = [
   'SIGN_IN_MISMATCH',
   'PROOF_METHOD_NOT_AVAILABLE',
   'ADD_SIGN_IN_PROOF_REQUIRED',
+] as const;
+
+/**
+ * #4558: the click-out, policy and quest-referral codes, pinned as a literal:
+ * adding or dropping one in feature-error-codes.ts fails until this list
+ * changes in the same commit.
+ */
+const PINNED_FEATURE_ERROR_CODES = [
+  'MINT_IDENTITY_INVALID',
+  'OFFER_NOT_ACTIVE',
+  'POLICY_CATEGORY_REVISION_CONFLICT',
+  'QUEST_REFERRAL_CAP_REQUIRED',
+  'QUEST_REFERRAL_TASK_DUPLICATE',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -698,6 +712,42 @@ describe('SanitisedExceptionFilter', () => {
       }
     }
     expect([...thrown]).toEqual([]);
+  });
+
+  // #4558: click-out, policy and quest-referral codes (feature-error-codes.ts).
+  it.each(FEATURE_ERROR_CODES)(
+    'given the feature code %s > then reaches the client as code',
+    (code) => {
+      const { body } = invoke(
+        new BadRequestException({ code, message: 'Refused.' }),
+      );
+      expect(body.code).toBe(code);
+    },
+  );
+
+  it('given the feature code list > then it equals the pinned literal, so a deleted code fails (#4558)', () => {
+    expect([...FEATURE_ERROR_CODES].sort()).toEqual(
+      [...PINNED_FEATURE_ERROR_CODES].sort(),
+    );
+  });
+
+  it('given the feature code list > then the API source throws each code (#4558)', () => {
+    const thrown = new Set<string>();
+    for (const filePath of listApiSourceFiles(API_SRC)) {
+      const text = readFileSync(filePath, 'utf8');
+      for (const code of FEATURE_ERROR_CODES) {
+        if (new RegExp(`\\bcode:\\s*'${code}'`).test(text)) thrown.add(code);
+      }
+    }
+    const unthrown = FEATURE_ERROR_CODES.filter((code) => !thrown.has(code));
+    expect(unthrown).toEqual([]);
+  });
+
+  it('given the feature code list > then no code is also an auth-flow code (#4558)', () => {
+    const authFlow = new Set<string>(AUTH_FLOW_ERROR_CODES);
+    expect(FEATURE_ERROR_CODES.filter((code) => authFlow.has(code))).toEqual(
+      [],
+    );
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(
