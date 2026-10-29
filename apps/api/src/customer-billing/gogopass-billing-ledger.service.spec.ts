@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
@@ -102,24 +104,42 @@ function insertWithUniqueIndexes(stored: Row[], row: Row): void {
 }
 
 type UsersQuery = {
-  select: () => UsersQuery;
+  select: (projection: string) => UsersQuery;
   limit: (count: number) => UsersQuery;
   lean: () => UsersQuery;
   exec: () => Promise<Row[]>;
 };
 
-/** A find chain over the in-memory users. It honours limit, as the database does. */
+/**
+ * A find chain over the in-memory users. It honours select and limit, as the
+ * database does, so a field the writer does not project is not seen.
+ */
 function usersQuery(users: Row[], filter: Row): UsersQuery {
   let max = Number.POSITIVE_INFINITY;
+  let projection: string[] | undefined;
   const chain: UsersQuery = {
-    select: () => chain,
+    select: (fields) => {
+      projection = fields.split(/\s+/).filter(Boolean);
+      return chain;
+    },
     limit: (count) => {
       max = count;
       return chain;
     },
     lean: () => chain,
     exec: async () =>
-      users.filter((user) => matchesQuery(user, filter)).slice(0, max),
+      users
+        .filter((user) => matchesQuery(user, filter))
+        .slice(0, max)
+        .map((user) =>
+          projection
+            ? Object.fromEntries(
+                projection
+                  .filter((field) => field in user)
+                  .map((field) => [field, user[field]]),
+              )
+            : user,
+        ),
   };
   return chain;
 }
@@ -232,8 +252,6 @@ describe('GoGoPassBillingLedgerService', () => {
     expect(row.user_id.toHexString()).toBe(userId.toHexString());
     expect(find).toHaveBeenCalledWith({
       revenuecat_app_user_id: { $in: ['rc-1'] },
-      anonymized_at: null,
-      deletion_requested_at: null,
     });
   });
 
@@ -268,6 +286,26 @@ describe('GoGoPassBillingLedgerService', () => {
       expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
     },
   );
+
+  it('given the ids match one account pending deletion and one other account > then the row is recorded without a member link', async () => {
+    const { service, create } = setup([
+      {
+        _id: new Types.ObjectId(),
+        revenuecat_app_user_id: 'rc-1',
+        deletion_requested_at: new Date('2026-10-28T00:00:00.000Z'),
+      },
+      { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-2' },
+    ]);
+    await expect(
+      service.recordWebhookEvent(
+        { event: { ...RENEWAL.event, aliases: ['rc-2'] } },
+        receivedAt,
+        ENABLED,
+      ),
+    ).resolves.toBe('recorded');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
+  });
 
   it.each<[string, Row]>([
     ['CANCELLATION', { cancel_reason: 'UNSUBSCRIBE' }],
@@ -389,6 +427,24 @@ describe('GoGoPassBillingEventSchema', () => {
         },
       }),
     ]);
+  });
+
+  it('keeps the fence filter a frozen literal, not read from the money list (#4069)', () => {
+    // The fence filter is taken when the module loads, so a test cannot add a
+    // money type at runtime to see it. The source states the independence.
+    const source = readFileSync(
+      join(__dirname, 'gogopass-billing-ledger.contract.ts'),
+      'utf8',
+    );
+    const start = source.indexOf(
+      "name: 'uniq_gogopass_billing_store_transaction_event'",
+    );
+    const end = source.indexOf("name: 'gogopass_billing_user_events'");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    expect(source.slice(start, end)).not.toContain(
+      'GOGOPASS_BILLING_MONEY_EVENT_TYPES',
+    );
   });
 
   it('leaves index builds to the migration, not to API boot (autoIndex off)', () => {

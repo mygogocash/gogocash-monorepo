@@ -116,21 +116,23 @@ export class GoGoPassBillingLedgerService {
     appUserIds: readonly string[],
   ): Promise<{ appUserId: string; userId: Types.ObjectId } | null> {
     if (appUserIds.length === 0) return null;
-    // An account already in deletion takes no new billing rows, the same rule
-    // the entitlement sync applies. The erasure then unlinks its rows by the
-    // RevenueCat id they carry.
+    // Exactly one account must hold one of the event's ids, deletion or not.
+    // While that account is pending deletion or erased, the event's row is
+    // still written, only without the member link.
     const users = (await this.userModel
-      .find({
-        revenuecat_app_user_id: { $in: [...appUserIds] },
-        anonymized_at: null,
-        deletion_requested_at: null,
-      })
-      .select('_id revenuecat_app_user_id')
+      .find({ revenuecat_app_user_id: { $in: [...appUserIds] } })
+      .select('_id revenuecat_app_user_id deletion_requested_at anonymized_at')
       .limit(2)
       .lean()
-      .exec()) as Array<{ _id?: unknown; revenuecat_app_user_id?: unknown }>;
+      .exec()) as Array<{
+      _id?: unknown;
+      anonymized_at?: unknown;
+      deletion_requested_at?: unknown;
+      revenuecat_app_user_id?: unknown;
+    }>;
     if (users.length !== 1) return null;
     const [user] = users;
+    if (user.deletion_requested_at || user.anonymized_at) return null;
     if (
       !isValidObjectId(user._id) ||
       typeof user.revenuecat_app_user_id !== 'string' ||

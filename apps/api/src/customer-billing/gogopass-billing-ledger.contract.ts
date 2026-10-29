@@ -32,6 +32,9 @@ export type GoGoPassBillingEventType =
  * latest price on it, so a sum of `price_minor` counts each charge once.
  * `product_change` is not a money event: RevenueCat reports that charge on the
  * accompanying RENEWAL or INITIAL_PURCHASE.
+ * The store transaction fence (uniq_gogopass_billing_store_transaction_event)
+ * keeps its own frozen copy of these four types. Changing this list does not
+ * change that index. Changing the index needs a reviewed drop and rebuild.
  */
 export const GOGOPASS_BILLING_MONEY_EVENT_TYPES: readonly GoGoPassBillingEventType[] =
   ['initial', 'renewal', 'refund', 'refund_reversed'];
@@ -96,8 +99,14 @@ export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequired
       collection: GOGOPASS_BILLING_LEDGER_COLLECTION,
       key: { store: 1, store_transaction_id: 1, event_type: 1 },
       name: 'uniq_gogopass_billing_store_transaction_event',
+      // A frozen literal, deliberately not read from the money list above.
+      // Its filter must never change once the migration has built the index.
+      // A changed index is reported as a conflict and never rewritten, so a
+      // change needs a reviewed manual drop and rebuild.
       partialFilterExpression: {
-        event_type: { $in: [...GOGOPASS_BILLING_MONEY_EVENT_TYPES] },
+        event_type: {
+          $in: ['initial', 'renewal', 'refund', 'refund_reversed'],
+        },
       },
       unique: true,
     },
