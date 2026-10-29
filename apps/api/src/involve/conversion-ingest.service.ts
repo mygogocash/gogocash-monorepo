@@ -551,6 +551,42 @@ function movedIntoApproved(
 const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
 
 /**
+ * #3107 (#4483 follow-up 3): the order-notice log reason for an Involve
+ * postback that would have rewritten an order we already store as approved,
+ * and so wrote nothing.
+ */
+const POSTBACK_ON_APPROVED_ORDER_REASON = 'postback_on_approved_order';
+
+/**
+ * #3107 (#4483 follow-up 3): true when an Involve postback must change nothing
+ * because the order we store is already approved (a legacy `paid` row
+ * included) and the postback keeps it approved. Such a postback could only
+ * rewrite what the order pays (payout, sale amount, currency), its purchase
+ * time, its flag and its partner word, and it is as easy to forge as an
+ * approval, so, as with D36, those changes wait for the authenticated daily
+ * pull, which applies Involve's own figures. A postback that rejects the order
+ * still lands (decision B), and one that would move it back to pending or a
+ * hold goes on to the lifecycle's forward-only guard, which refuses it.
+ * Checked after `postbackAwaitsPull`, so Involve's `paid` word on an approved
+ * order is still noted as `postback_awaits_pull`.
+ *
+ * Brake: the D36 brake, `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that
+ * literal string only), restores the earlier rule. Read on every postback.
+ */
+function postbackKeepsApprovedOrder(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  return (
+    canonicalConversionStatus(stored.conversion_status) === 'approved' &&
+    canonicalConversionStatus(incomingStatus) === 'approved'
+  );
+}
+
+/**
  * #3107 D36: true when an Involve postback must change nothing and wait for the
  * authenticated daily pull. A postback carries one shared token and is easier
  * to forge than our own pull of the partner's API, so for an order we already
@@ -2080,6 +2116,23 @@ export class ConversionIngestService {
         this.noteInvolveNotice({
           outcome: 'dropped',
           reason: POSTBACK_AWAITS_PULL_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
+      // #3107 (#4483 follow-up 3): an order we store as approved keeps what it
+      // pays. A postback that keeps it approved writes nothing: it is noted as
+      // dropped and answered 200, and the nightly re-read applies Involve's own
+      // figures. See `postbackKeepsApprovedOrder`.
+      if (postbackKeepsApprovedOrder(stored, guarded.conversion_status)) {
+        this.logger.warn(
+          `${POSTBACK_ON_APPROVED_ORDER_REASON} source=involve conversion_id=${String(payload.conversion_id)}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_ON_APPROVED_ORDER_REASON,
           conversion_id: payload.conversion_id,
           offer_id: payload.offer_id,
         });
