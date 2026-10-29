@@ -1,3 +1,4 @@
+import type { Types } from 'mongoose';
 import type { GoGoPassRequiredIndex } from './gogopass-index.contract';
 
 /**
@@ -35,6 +36,8 @@ export type GoGoPassBillingEventType =
  * The store transaction fence (uniq_gogopass_billing_store_transaction_event)
  * keeps its own frozen copy of these four types. Changing this list does not
  * change that index. Changing the index needs a reviewed drop and rebuild.
+ * A type added here is not fenced by store transaction until then, and a
+ * schema spec fails while the two lists differ.
  */
 export const GOGOPASS_BILLING_MONEY_EVENT_TYPES: readonly GoGoPassBillingEventType[] =
   ['initial', 'renewal', 'refund', 'refund_reversed'];
@@ -123,3 +126,24 @@ export const GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES: readonly GoGoPassRequired
       partialFilterExpression: { app_user_id: { $type: 'string' } },
     },
   ];
+
+/**
+ * #4069: the ledger rows of one member. A row is theirs when it carries the
+ * member link, or when it carries the account's own RevenueCat id: the writer
+ * leaves the link off while the account is pending deletion, so a member who
+ * cancels the deletion keeps those rows through the second clause. The
+ * erasure unlinks exactly these rows (GoGoPassAccountLifecycleService), and
+ * every member read must select with this filter too, so no read can show a
+ * row that the erasure would leave behind. A missing or blank id adds no
+ * clause: a query for a missing id would select every row that has none.
+ */
+export function gogopassBillingMemberRowsFilter(
+  userId: Types.ObjectId,
+  revenueCatAppUserId?: unknown,
+): { $or: Array<{ user_id: Types.ObjectId } | { app_user_id: string }> } {
+  const appUserId =
+    typeof revenueCatAppUserId === 'string' ? revenueCatAppUserId.trim() : '';
+  return appUserId
+    ? { $or: [{ user_id: userId }, { app_user_id: appUserId }] }
+    : { $or: [{ user_id: userId }] };
+}
