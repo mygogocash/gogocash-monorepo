@@ -788,12 +788,17 @@ describe('API route inventory', () => {
       //   GET /admin/tracking-test-orders (`viewer`), POST (`support`) and
       //   PATCH /admin/tracking-test-orders/{id}/result (`support`). HQ only,
       //   no member data, every write in the activity log.
-      total: 651,
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#3106): GET
+      //   /admin/offer/{id}/terms-history at `viewer` + brands:view, country
+      //   scoped, like /admin/offer/{id}/member-rate-check. One brand's Max
+      //   cap and member rate versions, newest first. Read only, not
+      //   MCP-allowlisted.
+      total: 652,
       controllers: 110,
-      paths: 562,
+      paths: 563,
       public: 97,
       authenticated: 146,
-      role_gated: 395,
+      role_gated: 396,
       partner_scoped: 1,
       internal: 12,
     });

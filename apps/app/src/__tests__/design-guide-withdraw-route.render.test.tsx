@@ -13,7 +13,7 @@ const backend = vi.hoisted(() => ({ post: vi.fn() }));
 const nav = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 const screenSize = vi.hoisted(() => ({ width: 390 }));
 const linked = vi.hoisted(() => ({ mcb: null as number | null }));
-const wallet = vi.hoisted(() => ({ fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 } as Record<string, unknown>, status: "ready" }));
+const wallet = vi.hoisted(() => ({ fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 } as Record<string, unknown>, paidOnlyWithdrawFrom: undefined as string | undefined, status: "ready" }));
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 const BANK = { accountName: "Ada Lovelace", accountNo: "1234567890", bankName: "Bangkok Bank", id: "bank-1", isDefault: true, type: "bank" };
 const PROMPTPAY = { accountName: "Ada Lovelace", accountNo: "0812344321", bankName: "PromptPay (Phone)", id: "pp-1", isDefault: false, type: "promptpay" };
@@ -78,6 +78,7 @@ vi.mock("@mobile/account/customerAccountResource", () => ({
       netAmountTHB: 3_000,
       totalPayoutTHB: 0,
       totalPayoutUSD: 0,
+      ...(wallet.paidOnlyWithdrawFrom === undefined ? {} : { paidOnlyWithdrawFrom: wallet.paidOnlyWithdrawFrom }),
     },
     status: wallet.status,
   }),
@@ -151,6 +152,7 @@ beforeEach(() => {
   linked.mcb = null;
   wallet.status = "ready";
   wallet.fee = { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 };
+  wallet.paidOnlyWithdrawFrom = undefined;
   route.params = {};
   payout.methods = [BANK, PROMPTPAY];
   auth.getSession.mockResolvedValue(auth.session);
@@ -170,6 +172,10 @@ beforeEach(() => {
 afterEach(() => {
   process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
 });
+
+/** #3107: the paid-only notice for a cut-over of 13 Nov 2026 00:00 in Bangkok. */
+const PAID_ONLY_LINE =
+  "From 13 November 2026, cashback becomes withdrawable once the shop has paid GoGoCash. Until then it shows as Pending. Cashback approved before 13 November 2026 is not affected.";
 
 describe("Withdraw · design B on the real page", () => {
   it("page > given the mix on a phone > shows the new page instead of today's", () => {
@@ -194,6 +200,27 @@ describe("Withdraw · design B on the real page", () => {
     wallet.status = "loading";
     renderWithdraw();
     expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
+  });
+
+  it("notice > given the server announces the paid-only cut-over > the drawn page says from which Bangkok day cashback waits for the shop's payment", () => {
+    wallet.paidOnlyWithdrawFrom = "2026-11-12T17:00:00.000Z";
+    renderWithdraw();
+    expect(screen.getByTestId("withdraw-guide-screen")).toBeTruthy();
+    expect(screen.getByTestId("withdraw-paid-only-notice").textContent).toBe(PAID_ONLY_LINE);
+  });
+
+  it("notice > given the mix off > today's page says it too", () => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
+    wallet.paidOnlyWithdrawFrom = "2026-11-12T17:00:00.000Z";
+    renderWithdraw();
+    expect(screen.queryByTestId("withdraw-guide-screen")).toBeNull();
+    expect(screen.getByTestId("withdraw-paid-only-notice").textContent).toBe(PAID_ONLY_LINE);
+  });
+
+  it("notice > given no cut-over from the server > no notice on the page", () => {
+    renderWithdraw();
+    expect(screen.getByTestId("withdraw-guide-screen")).toBeTruthy();
+    expect(screen.queryByTestId("withdraw-paid-only-notice")).toBeNull();
   });
 
   it("page > given a crypto wallet saved as the default > the page it does not list cannot pay it", () => {

@@ -76,6 +76,7 @@ import {
   FeeSettingsForm,
   FeeRatePatch,
   FeeRateHistoryResponse,
+  OfferTermsHistoryResponse,
 } from "@/types/api";
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
@@ -2763,6 +2764,16 @@ class ApiClient {
       queryString
         ? `/admin/fee-rate-history?${queryString}`
         : "/admin/fee-rate-history",
+      { method: "GET" },
+    );
+  }
+
+  /** #3106: a brand's Max cap and member rate changes, newest first (`viewer` + `brands:view`). */
+  async getOfferTermsHistory(
+    offerId: string,
+  ): Promise<OfferTermsHistoryResponse> {
+    return this.request<OfferTermsHistoryResponse>(
+      `/admin/offer/${encodeURIComponent(offerId)}/terms-history`,
       { method: "GET" },
     );
   }

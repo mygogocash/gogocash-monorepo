@@ -15,6 +15,8 @@ import {
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
+import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
 
@@ -28,6 +30,7 @@ import { Toast, type ToastMessage } from "../parts";
 import StateBox from "../StateBox";
 import { brandViewFor } from "./brandView";
 import CashbackSection from "./CashbackSection";
+import CashbackTermsHistory from "./CashbackTermsHistory";
 import CompetitorSection from "./CompetitorSection";
 import { liveBody } from "./fields";
 import PartnerLinkSection from "./PartnerLinkSection";
@@ -94,6 +97,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
     });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
     void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
+    // A save may have recorded a Max cap or member rate version: read the
+    // history again, whatever Max cap and member rate the offer now shows.
+    void queryClient.invalidateQueries({
+      queryKey: offerTermsHistoryKey(offer?._id ?? offerId),
+    });
   };
 
   if (offerQuery.isPending) {
@@ -285,6 +293,12 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         key={`${offer._id}:rules:${editing === "rules"}`}
         offer={offer}
         edit={section("rules")}
+      />
+      <CashbackTermsHistory
+        offerId={offer._id}
+        currency={maxCapCurrency(offer.currency)}
+        maxCap={offer.max_cap}
+        memberRate={offer.commission_store}
       />
       <ChangeHistory
         entityType="offer"

@@ -74,6 +74,7 @@ import {
   toMemberWithdrawDetail,
   toMemberWithdrawPage,
 } from './member-withdraw';
+import { withPaidOnlyNotice } from './paid-only-notice';
 
 const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
 
@@ -223,8 +224,16 @@ export class WithdrawController {
     // wait on the FX site. `undefined` keeps the default (unscoped) access.
     // #3130: the member gets only six identity fields per row (no postback,
     // staff note or joined offer document).
-    return toMemberCheckWithdraw(
-      await this.withdrawService.checkWithdraw(id, undefined, BALANCE_READ_FX),
+    // #3107: while the paid-only cut-over is announced, the answer also
+    // carries it, so the wallet and withdraw screens can show the notice.
+    return withPaidOnlyNotice(
+      toMemberCheckWithdraw(
+        await this.withdrawService.checkWithdraw(
+          id,
+          undefined,
+          BALANCE_READ_FX,
+        ),
+      ),
     );
   }
 

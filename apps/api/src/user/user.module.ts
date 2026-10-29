@@ -56,6 +56,10 @@ import {
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
 import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
@@ -98,6 +102,10 @@ import {
       {
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
+      },
+      {
+        name: GoGoPassBillingEvent.name,
+        schema: GoGoPassBillingEventSchema,
       },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
       // #2345 — claimVerifiedPhone enqueues a recovery QuestOutbox without

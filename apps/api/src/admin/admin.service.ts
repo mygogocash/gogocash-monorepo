@@ -218,6 +218,7 @@ import {
   summarizeFeeRateChanges,
   toFeeRateHistoryEntry,
 } from './fee-rate-history';
+import { listOfferTermsHistory } from './offer-terms-history';
 import type { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
@@ -2511,6 +2512,11 @@ export class AdminService {
             original_bonus_payout: 1,
             ingest_fx_rate: 1,
             ingest_fx_at: 1,
+            // #3097 — which rate priced the row: the provider, the Bank of
+            // Thailand day and whether a stored last-good rate answered.
+            ingest_fx_source: 1,
+            ingest_fx_bot_day: 1,
+            ingest_fx_last_good: 1,
             add_point: 1,
             payoutNew: 1,
             catalog_policy_resolved: 1,
@@ -5535,6 +5541,30 @@ export class AdminService {
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
     return memberRateCheck(offer, await this.memberRateFeePercent());
+  }
+
+  /**
+   * #3106: one brand's terms history for the brand page, newest first: each
+   * save that moved its Max cap or member rate, when it took effect, the
+   * values before and after, and who saved it. Country scoped like the
+   * member-rate check above; reads only the offer fields the scope check,
+   * the join key and the offer's `_id` (the versions' `offer_ref`) need.
+   * Read only.
+   */
+  async getOfferTermsHistory(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('source offer_id countries countries_iso')
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    assertOfferReadable(tokensFromOffer(offer), access.countrySet);
+    if (!this.brandTermsVersionModel) {
+      throw new ServiceUnavailableException(
+        'The brand terms history is not available.',
+      );
+    }
+    return listOfferTermsHistory(this.brandTermsVersionModel, offer);
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */

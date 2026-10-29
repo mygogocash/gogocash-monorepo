@@ -1,0 +1,185 @@
+import {
+  mergeProgrammeWindows,
+  shopOrdersVerdict,
+  shopOrdersWatchMode,
+  shopOrdersWatchPeriod,
+  shopOrdersWatchWindows,
+  type ProgrammeWatchCounts,
+} from './shop-orders-watch';
+
+/** Thursday 29 Oct 2026, 07:30 Bangkok: the cron's own moment. */
+const NOW = new Date('2026-10-29T00:30:00.000Z');
+
+const counts = (
+  fields: Partial<ProgrammeWatchCounts>,
+): ProgrammeWatchCounts => ({
+  source: 'involve',
+  offer_id: 1001,
+  shop: 'Shopee',
+  baselineTaps: 2000,
+  baselineOrders: 1660,
+  recentTaps: 1000,
+  recentOrders: 830,
+  ...fields,
+});
+
+describe('shop orders watch (#3133 F2)', () => {
+  it('turns on only for the literal 1, and runs dry only for dry-run', () => {
+    expect(shopOrdersWatchMode('1')).toBe('apply');
+    expect(shopOrdersWatchMode('dry-run')).toBe('dry-run');
+    for (const raw of [
+      undefined,
+      '',
+      '0',
+      'true',
+      ' 1',
+      '1 ',
+      'DRY-RUN',
+      'dry_run',
+    ]) {
+      expect(shopOrdersWatchMode(raw)).toBe('off');
+    }
+  });
+
+  it('compares the 7 Bangkok days that end 2 days ago with the 14 days before them', () => {
+    const windows = shopOrdersWatchWindows(NOW);
+    expect(windows.recentEnd.toISOString()).toBe('2026-10-26T17:00:00.000Z');
+    expect(windows.recentStart.toISOString()).toBe('2026-10-19T17:00:00.000Z');
+    expect(windows.baselineStart.toISOString()).toBe(
+      '2026-10-05T17:00:00.000Z',
+    );
+    expect(shopOrdersWatchPeriod(windows)).toBe('20-10-2026 to 26-10-2026');
+    // Bangkok midnight belongs to the new day.
+    expect(
+      shopOrdersWatchWindows(
+        new Date('2026-10-28T17:00:00.000Z'),
+      ).recentEnd.toISOString(),
+    ).toBe('2026-10-26T17:00:00.000Z');
+  });
+
+  it('flags the Shopee fall (83% to 63% orders per tap)', () => {
+    const verdict = shopOrdersVerdict(counts({ recentOrders: 630 }));
+    expect(verdict.kind).toBe('drop');
+    if (verdict.kind === 'too_few') throw new Error('expected a judgement');
+    expect(verdict.expected).toBeCloseTo(830, 6);
+    expect(verdict.z).toBeCloseTo(5.668, 2);
+  });
+
+  it('does not flag a fall of less than a fifth, however certain', () => {
+    // 700 of 830 expected: z is about 3.68, but only 16% fewer.
+    expect(shopOrdersVerdict(counts({ recentOrders: 700 })).kind).toBe('ok');
+  });
+
+  it('does not flag a small shop whose large fall could be chance', () => {
+    // 12 of 20 expected: 40% fewer, but z is about 1.46.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 40,
+          recentTaps: 50,
+          recentOrders: 12,
+        }),
+      ).kind,
+    ).toBe('ok');
+  });
+
+  it('flags a small shop whose orders stopped', () => {
+    // 0 of 20 expected: z is about 3.65.
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 100,
+          baselineOrders: 40,
+          recentTaps: 50,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('drop');
+  });
+
+  it('given more orders than expected > then it is ok', () => {
+    expect(shopOrdersVerdict(counts({ recentOrders: 900 })).kind).toBe('ok');
+  });
+
+  it('PIN: given too few taps or too few expected orders > then it judges nothing', () => {
+    expect(shopOrdersVerdict(counts({ baselineTaps: 99 })).kind).toBe(
+      'too_few',
+    );
+    expect(shopOrdersVerdict(counts({ recentTaps: 29 })).kind).toBe('too_few');
+    expect(
+      shopOrdersVerdict(
+        counts({
+          baselineTaps: 1000,
+          baselineOrders: 20,
+          recentTaps: 400,
+          recentOrders: 0,
+        }),
+      ).kind,
+    ).toBe('too_few');
+  });
+
+  it('joins taps and orders per partner programme, keeping a one-sided programme and dropping a bad id', () => {
+    const rows = mergeProgrammeWindows(
+      [
+        {
+          source: 'involve',
+          offer_id: 1001,
+          shop: '',
+          baseline: 60,
+          recent: 30,
+        },
+        {
+          source: 'involve',
+          offer_id: 1001,
+          shop: '',
+          baseline: 40,
+          recent: 20,
+        },
+        {
+          source: 'involve',
+          offer_id: 0,
+          shop: '',
+          baseline: 500,
+          recent: 500,
+        },
+      ],
+      [
+        {
+          source: 'involve',
+          offer_id: 1001,
+          shop: 'Shopee TH - CPS',
+          baseline: 80,
+          recent: 30,
+        },
+        {
+          source: 'optimise',
+          offer_id: 2002,
+          shop: '',
+          baseline: 5,
+          recent: 1,
+        },
+      ],
+    );
+    expect(rows).toEqual([
+      {
+        source: 'involve',
+        offer_id: 1001,
+        shop: 'Shopee TH - CPS',
+        baselineTaps: 100,
+        recentTaps: 50,
+        baselineOrders: 80,
+        recentOrders: 30,
+      },
+      {
+        source: 'optimise',
+        offer_id: 2002,
+        shop: 'Offer 2002',
+        baselineTaps: 0,
+        recentTaps: 0,
+        baselineOrders: 5,
+        recentOrders: 1,
+      },
+    ]);
+  });
+});

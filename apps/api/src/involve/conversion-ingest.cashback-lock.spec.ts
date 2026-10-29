@@ -67,10 +67,12 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
   let service: ConversionIngestService;
   let stored: Record<string, unknown> | null;
   let fee: Record<string, unknown> | null;
+  let member: Record<string, unknown> | null;
   let conversionModel: {
     findOneAndUpdate: jest.Mock;
     findOne: jest.Mock;
     updateOne: jest.Mock;
+    countDocuments: jest.Mock;
   };
 
   async function build(lifecycle?: { ingest: jest.Mock }): Promise<void> {
@@ -100,7 +102,7 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
           provide: getModelToken(User.name),
           useValue: {
             findById: jest.fn(() => ({
-              lean: () => ({ exec: async () => null }),
+              lean: () => ({ exec: async () => member }),
             })),
           },
         },
@@ -117,6 +119,7 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     delete process.env.PAID_ONLY_WITHDRAW_FROM;
     stored = null;
     fee = { system: 30, max_cap: 1000 };
+    member = null;
     conversionModel = {
       findOneAndUpdate: jest.fn(async (_filter, update) => {
         const write = update as Record<string, unknown>;
@@ -141,6 +144,8 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
         Object.assign(stored, (update as { $set: object }).$set);
         return { modifiedCount: 1 };
       }),
+      // The claim attach refuses a conversion id more than one row answers to.
+      countDocuments: jest.fn(async () => (stored ? 1 : 0)),
     };
     await build();
   });
@@ -167,6 +172,12 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     datetime_conversion: PURCHASED,
     ...overrides,
   });
+
+  /** The `cashback_` lines a logger spy saw, in order. */
+  const cashbackLines = (spy: { mock: { calls: unknown[][] } }): string[] =>
+    spy.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.startsWith('cashback_'));
 
   it('locks the cashback on the write that makes an order Confirmed, and keeps it when the partner later changes the amount', async () => {
     await service.upsertConversion(
@@ -432,6 +443,10 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       terms_max_cap: 50,
       createdAt: PURCHASED,
     };
+    const log = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'log',
+    );
     const warn = jest.spyOn(
       (service as unknown as { logger: Logger }).logger,
       'warn',
@@ -441,18 +456,47 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       providerRow({ conversion_status: 'approved', payout: 30 }),
     );
 
-    expect(
-      warn.mock.calls
-        .map(([line]) => String(line))
-        .filter((line) => line.startsWith('cashback_')),
-    ).toEqual([
+    // payout_zero is expected, so it is logged, not warned (#3106).
+    expect(cashbackLines(log)).toEqual([
       'cashback_not_locked conversion_id=555 stage=before_write reason=payout_zero',
+      'cashback_locked conversion_id=555 stage=after_write',
     ]);
+    expect(cashbackLines(warn)).toEqual([]);
     expect(stored).toMatchObject({
       payout: 30,
       locked_cashback: 21,
       locked_payout: 30,
     });
+  });
+
+  it('logs payout_zero at log level, not as a warning, at both stages while the order stays at 0', async () => {
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved' }),
+      payout: 0,
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+    const log = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'log',
+    );
+    const warn = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'warn',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 0 }),
+    );
+
+    expect(cashbackLines(log)).toEqual([
+      'cashback_not_locked conversion_id=555 stage=before_write reason=payout_zero',
+      'cashback_not_locked conversion_id=555 stage=after_write reason=payout_zero',
+    ]);
+    expect(cashbackLines(warn)).toEqual([]);
+    expect(stored).not.toHaveProperty('locked_cashback');
   });
 
   it('in the lifecycle branch, locks the order the write made Confirmed, as the last step', async () => {
@@ -522,6 +566,36 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       locked_cashback: 28,
       locked_payout: 40,
     });
+  });
+
+  it('in the lifecycle branch, logs the lock made as the last step with stage=after_write', async () => {
+    await build(
+      lifecycleReporting({
+        outcome: 'applied',
+        from_status: 'pending',
+        to_status: 'approved',
+        transition_version: 2,
+      }),
+    );
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'pending', payout: 40 }),
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+    const log = jest.spyOn(
+      (service as unknown as { logger: Logger }).logger,
+      'log',
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 40 }),
+    );
+
+    expect(cashbackLines(log)).toEqual([
+      'cashback_locked conversion_id=555 stage=after_write',
+    ]);
   });
 
   it('in the lifecycle branch, an Involve order this write approves is locked only once its approval time is stamped (#3107)', async () => {
@@ -605,6 +679,187 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
       terms_max_cap: 0,
       locked_cashback: 1000,
       locked_payout: 2000,
+    });
+  });
+
+  describe('a reviewed hold release or claim attach that approves an order locks it at once (#3106)', () => {
+    const RELEASED_AT = new Date('2026-10-29T03:00:00.000Z');
+    const USER_ID = 'aaaaaaaaaaaaaaaaaaaa3106';
+    const appliedFromHold = {
+      outcome: 'applied',
+      from_status: 'quarantined',
+      to_status: 'approved',
+      transition_version: 2,
+    };
+
+    /** A held order the partner approved, with saved terms (cap 50, fee 30%). */
+    const heldRow = (overrides: Record<string, unknown> = {}) => ({
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'quarantined', payout: 40 }),
+      flagged: true,
+      raw: { original_conversion_status: 'approved' },
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+      ...overrides,
+    });
+    const heldForRelease = (overrides: Record<string, unknown> = {}) =>
+      heldRow({ flag_reason: 'unmatched_attribution', ...overrides });
+    const heldForAttach = () =>
+      heldRow({ source: 'involve', flag_reason: 'unattributed_manual_link' });
+
+    const release = () =>
+      service.releaseQuarantinedAttribution('555', {
+        reviewedBy: 'ops@gogocash.co',
+        now: RELEASED_AT,
+      });
+    const attach = () =>
+      service.attachClaimMemberToUnattributedConversion('555', {
+        userId: USER_ID,
+        reviewedBy: 'ops@gogocash.co',
+        reason: 'Member missing-order claim (#3106 lock)',
+        idempotencyKey: 'claim-attach-3106-lock-0001',
+        verifyStateHash: () => true,
+        audit: async () => undefined,
+        now: RELEASED_AT,
+      });
+    const lockWrites = () =>
+      conversionModel.updateOne.mock.calls.filter(
+        ([filter]) => 'locked_cashback' in (filter as object),
+      );
+
+    it('a hold release that approves an order locks its cashback right after the release, logged as after_release', async () => {
+      await build(lifecycleReporting(appliedFromHold));
+      stored = heldForRelease();
+      const log = jest.spyOn(
+        (service as unknown as { logger: Logger }).logger,
+        'log',
+      );
+
+      await expect(release()).resolves.toMatchObject({
+        released: true,
+        restored_status: 'approved',
+      });
+
+      expect(stored).toMatchObject({
+        conversion_status: 'approved',
+        locked_cashback: 28,
+        locked_payout: 40,
+      });
+      expect(stored?.locked_at).toBeInstanceOf(Date);
+      expect(cashbackLines(log)).toEqual([
+        'cashback_locked conversion_id=555 stage=after_release',
+      ]);
+    });
+
+    it('a hold release locks an order on an Off saved cap at the live global limit', async () => {
+      await build(lifecycleReporting(appliedFromHold));
+      stored = heldForRelease({ payout: 2000, terms_max_cap: 0 });
+
+      await expect(release()).resolves.toMatchObject({ released: true });
+
+      // 2000 x 0.7 = 1400, capped at the live limit of 1000 set in beforeEach.
+      expect(stored).toMatchObject({
+        terms_max_cap: 0,
+        locked_cashback: 1000,
+        locked_payout: 2000,
+      });
+    });
+
+    it('with the switch off, a hold release locks nothing', async () => {
+      delete process.env.CASHBACK_LOCK_ENABLED;
+      await build(lifecycleReporting(appliedFromHold));
+      stored = heldForRelease();
+
+      await expect(release()).resolves.toMatchObject({ released: true });
+
+      expect(stored).not.toHaveProperty('locked_cashback');
+      expect(lockWrites()).toEqual([]);
+    });
+
+    it('under the paid-only cut-over, a release that approves an Involve order the partner has not paid locks nothing (#3107)', async () => {
+      process.env.PAID_ONLY_WITHDRAW_FROM = '2026-10-21T00:00:00+07:00';
+      await build(lifecycleReporting(appliedFromHold));
+      stored = heldForRelease({ source: 'involve' });
+      const log = jest.spyOn(
+        (service as unknown as { logger: Logger }).logger,
+        'log',
+      );
+      const warn = jest.spyOn(
+        (service as unknown as { logger: Logger }).logger,
+        'warn',
+      );
+
+      await expect(release()).resolves.toMatchObject({ released: true });
+
+      expect(stored?.partner_approved_at).toEqual(RELEASED_AT);
+      expect(stored).not.toHaveProperty('locked_cashback');
+      expect([...cashbackLines(log), ...cashbackLines(warn)]).toEqual([]);
+    });
+
+    it('a failed lock write never fails the release, and is warned as after_release', async () => {
+      await build(lifecycleReporting(appliedFromHold));
+      stored = heldForRelease();
+      const base = conversionModel.updateOne.getMockImplementation()!;
+      conversionModel.updateOne.mockImplementation(
+        async (filter: Record<string, unknown>, update: unknown) => {
+          if ('locked_cashback' in filter) throw new Error('lock write down');
+          return base(filter, update);
+        },
+      );
+      const warn = jest.spyOn(
+        (service as unknown as { logger: Logger }).logger,
+        'warn',
+      );
+
+      await expect(release()).resolves.toMatchObject({
+        released: true,
+        restored_status: 'approved',
+      });
+
+      expect(stored).toMatchObject({ conversion_status: 'approved' });
+      expect(stored).not.toHaveProperty('locked_cashback');
+      expect(cashbackLines(warn)).toEqual([
+        'cashback_lock_failed conversion_id=555 stage=after_release reason=Error',
+      ]);
+    });
+
+    it('a claim attach that approves an order locks its cashback right after the attach, logged as after_claim_attach', async () => {
+      await build(lifecycleReporting(appliedFromHold));
+      member = { market: 'TH', disabled: false, deletion_requested_at: null };
+      stored = heldForAttach();
+      const log = jest.spyOn(
+        (service as unknown as { logger: Logger }).logger,
+        'log',
+      );
+
+      await expect(attach()).resolves.toMatchObject({
+        attached: true,
+        restored_status: 'approved',
+      });
+
+      expect(stored).toMatchObject({
+        conversion_status: 'approved',
+        attribution_source: 'member_claim',
+        locked_cashback: 28,
+        locked_payout: 40,
+      });
+      expect(stored?.locked_at).toBeInstanceOf(Date);
+      expect(cashbackLines(log)).toEqual([
+        'cashback_locked conversion_id=555 stage=after_claim_attach',
+      ]);
+    });
+
+    it('with the switch off, a claim attach locks nothing', async () => {
+      delete process.env.CASHBACK_LOCK_ENABLED;
+      await build(lifecycleReporting(appliedFromHold));
+      member = { market: 'TH', disabled: false, deletion_requested_at: null };
+      stored = heldForAttach();
+
+      await expect(attach()).resolves.toMatchObject({ attached: true });
+
+      expect(stored).not.toHaveProperty('locked_cashback');
+      expect(lockWrites()).toEqual([]);
     });
   });
 });

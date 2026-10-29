@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -91,6 +92,7 @@ const READY_INDEXES = [
 function makeService(
   stored: Record<string, unknown>[] = [],
   indexes: Record<string, unknown>[] = READY_INDEXES,
+  orderCounts: Record<string, unknown>[] = [],
 ) {
   const rows = [...stored];
   const shopLinkModel = {
@@ -127,12 +129,23 @@ function makeService(
     }),
   };
   const activity = { append: jest.fn().mockResolvedValue(undefined) };
+  const conversionModel = {
+    aggregate: jest.fn().mockResolvedValue(orderCounts),
+  };
   const service = new ShopLinksService(
     shopLinkModel as never,
     offerModel as never,
     activity as never,
+    conversionModel as never,
   );
-  return { service, shopLinkModel, offerModel, activity, rows };
+  return {
+    service,
+    shopLinkModel,
+    offerModel,
+    activity,
+    conversionModel,
+    rows,
+  };
 }
 
 const VALID = {
@@ -556,6 +569,192 @@ describe('ShopLinksService (#2835)', () => {
       await expect(service.list({ country: 'SG' }, TH_ONLY)).rejects.toThrow(
         ForbiddenException,
       );
+    });
+  });
+
+  describe('list > 30-day orders per shop (#2835)', () => {
+    const NOW = new Date('2026-10-29T00:00:00.000Z');
+
+    function shop(over: Record<string, unknown>) {
+      return {
+        _id: new Types.ObjectId(),
+        shop_name: 'Shop',
+        marketplace: 'shopee',
+        country: 'TH',
+        offer_id: SHOPEE_TH,
+        cashback_rate: 1,
+        source: 'admin',
+        enabled: true,
+        ...over,
+      };
+    }
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('given numbered and username links > counts each numbered shop in one aggregate, 0 when it has no orders, and null for username links and Xtra imports', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+      const { service, conversionModel } = makeService(
+        [
+          shop({
+            shop_name: 'Numbered A',
+            shop_url: 'https://shopee.co.th/shop/111',
+            shop_key: 'shopee.co.th/shop/111',
+          }),
+          shop({
+            shop_name: 'Numbered B',
+            shop_url: 'https://shopee.co.th/shop/222',
+            shop_key: 'shopee.co.th/shop/222',
+          }),
+          shop({
+            shop_name: 'Username',
+            shop_url: 'https://shopee.co.th/xiaomi.thailand',
+            shop_key: 'shopee.co.th/xiaomi.thailand',
+          }),
+          shop({
+            shop_name: 'Xtra import',
+            source: 'involve_xtra',
+            involve_shop_id: 111,
+            shop_url: 'https://shopee.co.th/xtra.shop',
+            shop_key: 'shopee.co.th/xtra.shop',
+          }),
+        ],
+        READY_INDEXES,
+        [{ _id: '111', orders: 12, same_shop_orders: 3 }],
+      );
+
+      const res = await service.list({}, HQ_ACCESS);
+
+      expect(
+        Object.fromEntries(
+          res.data.map((row) => [
+            row.shop_name,
+            [row.orders_30d, row.same_shop_orders_30d],
+          ]),
+        ),
+      ).toEqual({
+        'Numbered A': [12, 3],
+        'Numbered B': [0, 0],
+        Username: [null, null],
+        'Xtra import': [null, null],
+      });
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+      const [pipeline] = conversionModel.aggregate.mock.calls[0] as unknown as [
+        Record<string, unknown>[],
+      ];
+      expect(pipeline[0]).toEqual({
+        $match: {
+          provider_shop_id: { $in: ['111', '222'] },
+          datetime_conversion: {
+            $gte: new Date('2026-09-29T00:00:00.000Z'),
+          },
+        },
+      });
+    });
+
+    it('given only username links on the page > reads no conversions and shows no counts', async () => {
+      const { service, conversionModel } = makeService([
+        shop({
+          shop_name: 'Username',
+          shop_url: 'https://shopee.co.th/xiaomi.thailand',
+          shop_key: 'shopee.co.th/xiaomi.thailand',
+        }),
+      ]);
+
+      const res = await service.list({}, HQ_ACCESS);
+
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      expect(res.data[0]).toMatchObject({
+        orders_30d: null,
+        same_shop_orders_30d: null,
+      });
+    });
+
+    it('given the order count read fails > still lists every shop with no counts, and logs the error name and the server code, never the message', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const { service, conversionModel } = makeService([
+        shop({
+          shop_name: 'Numbered A',
+          shop_url: 'https://shopee.co.th/shop/111',
+          shop_key: 'shopee.co.th/shop/111',
+        }),
+        shop({
+          shop_name: 'Username',
+          shop_url: 'https://shopee.co.th/xiaomi.thailand',
+          shop_key: 'shopee.co.th/xiaomi.thailand',
+        }),
+      ]);
+      conversionModel.aggregate.mockRejectedValueOnce(
+        Object.assign(new Error('operation exceeded time limit on host-a'), {
+          name: 'MongoServerError',
+          codeName: 'MaxTimeMSExpired',
+        }),
+      );
+
+      const res = await service.list({}, HQ_ACCESS);
+
+      expect(
+        Object.fromEntries(
+          res.data.map((row) => [
+            row.shop_name,
+            [row.orders_30d, row.same_shop_orders_30d],
+          ]),
+        ),
+      ).toEqual({ 'Numbered A': [null, null], Username: [null, null] });
+      // The whole call list: no second argument may carry the error message.
+      expect(warn.mock.calls).toEqual([
+        [
+          'shop_link_order_counts_failed reason=MongoServerError code=MaxTimeMSExpired',
+        ],
+      ]);
+    });
+
+    it('given the order count read fails without a one-word code name > logs the error name alone', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const { service, conversionModel } = makeService([
+        shop({
+          shop_name: 'Numbered A',
+          shop_url: 'https://shopee.co.th/shop/111',
+          shop_key: 'shopee.co.th/shop/111',
+        }),
+      ]);
+      conversionModel.aggregate
+        .mockRejectedValueOnce(new Error('connection refused by host-b'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('boom'), {
+            name: 'MongoServerError',
+            codeName: 'not a code on host-c',
+          }),
+        );
+
+      await service.list({}, HQ_ACCESS);
+      await service.list({}, HQ_ACCESS);
+
+      expect(warn.mock.calls).toEqual([
+        ['shop_link_order_counts_failed reason=Error'],
+        ['shop_link_order_counts_failed reason=MongoServerError'],
+      ]);
+    });
+
+    it('given a numbered link > bounds the order count read at 3 seconds', async () => {
+      const { service, conversionModel } = makeService([
+        shop({
+          shop_name: 'Numbered A',
+          shop_url: 'https://shopee.co.th/shop/111',
+          shop_key: 'shopee.co.th/shop/111',
+        }),
+      ]);
+
+      await service.list({}, HQ_ACCESS);
+
+      expect(conversionModel.aggregate.mock.calls[0]?.[1]).toEqual({
+        maxTimeMS: 3_000,
+      });
     });
   });
 

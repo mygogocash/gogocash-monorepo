@@ -65,13 +65,13 @@ async function sendNativePhoneOtpOnce(
   // discriminator in #1782. signInWithPhoneNumber's own (async) auth errors pass
   // through untouched below.
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
-  // #3665: the device time of this request, taken before the first call and
-  // kept for the Play Integrity retry below.
-  const requestedAtMs = Date.now();
+  // #3665: the device's sign-in for this number before the request, read once
+  // and kept for the Play Integrity retry below.
+  const priorPhoneSignIn = await readPriorPhoneSignIn(auth, phoneE164);
 
   try {
     const confirmation = await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
-    return Object.assign(confirmation, { phoneE164, sentAtMs: requestedAtMs });
+    return Object.assign(confirmation, { phoneE164, priorPhoneSignIn });
   } catch (error) {
     if (!isPlayIntegrityPhoneAuthFailure(error)) {
       throw error;
@@ -88,10 +88,7 @@ async function sendNativePhoneOtpOnce(
         auth,
         phoneE164,
       );
-      return Object.assign(confirmation, {
-        phoneE164,
-        sentAtMs: requestedAtMs,
-      });
+      return Object.assign(confirmation, { phoneE164, priorPhoneSignIn });
     } finally {
       settings.forceRecaptchaFlowForTesting = false;
     }
@@ -126,16 +123,44 @@ type NativePhoneUser = {
 };
 
 type ExistingPhoneSignIn =
-  | { kind: "fresh"; idToken: string; ageSeconds: number }
+  | { kind: "fresh"; idToken: string; authTime: number }
   | { kind: "stale" }
   | { kind: "none" };
+
+/**
+ * #3665: the device's Firebase sign-in for this number as it stands before a
+ * code is requested: its `auth_time` claim, read without a forced refresh.
+ * `{ authTime: null }` when the device holds none for this number, and
+ * undefined when the claim cannot be read, so no recovery is accepted later.
+ */
+async function readPriorPhoneSignIn(
+  auth: { currentUser?: NativePhoneUser | null },
+  phoneE164: string,
+): Promise<{ authTime: number | null } | undefined> {
+  const user = auth.currentUser;
+  const signedPhone =
+    typeof user?.phoneNumber === "string" ? user.phoneNumber : "";
+  if (!user || !samePhoneE164(signedPhone, phoneE164)) {
+    return { authTime: null };
+  }
+  if (typeof user.getIdTokenResult !== "function") {
+    return undefined;
+  }
+  try {
+    const result = await user.getIdTokenResult();
+    const authTime = result?.claims?.auth_time;
+    return typeof authTime === "number" ? { authTime } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The device's current Firebase sign-in for this number, if any, and whether
  * it is recent enough to reuse. Its age is `iat - auth_time` of a token
  * refreshed now. Both are Firebase's clock, so a wrong device clock cannot
- * make an old sign-in look new. An unknown age is never reused, and never
- * signed out either.
+ * make an old sign-in look new. A claim that is not a number, or an age below
+ * zero, is never reused, and never signed out either.
  */
 async function existingPhoneSignIn(
   auth: { currentUser?: NativePhoneUser | null },
@@ -154,37 +179,40 @@ async function existingPhoneSignIn(
     return { kind: "none" };
   }
   let token = "";
-  let authTime = Number.NaN;
-  let issuedAt = Number.NaN;
+  let claims: { auth_time?: unknown; iat?: unknown } | null | undefined;
   try {
     const result = await user.getIdTokenResult(true);
     token = typeof result?.token === "string" ? result.token : "";
-    authTime = Number(result?.claims?.auth_time);
-    issuedAt = Number(result?.claims?.iat);
+    claims = result?.claims;
   } catch {
     return { kind: "none" };
   }
-  if (!token || !Number.isFinite(authTime) || !Number.isFinite(issuedAt)) {
+  const authTime = claims?.auth_time;
+  const issuedAt = claims?.iat;
+  if (!token || typeof authTime !== "number" || typeof issuedAt !== "number") {
     return { kind: "none" };
   }
   const ageSeconds = issuedAt - authTime;
-  return ageSeconds <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS
-    ? { kind: "fresh", idToken: token, ageSeconds }
-    : { kind: "stale" };
+  if (0 <= ageSeconds && ageSeconds <= PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS) {
+    return { kind: "fresh", idToken: token, authTime };
+  }
+  if (ageSeconds > PHONE_SIGN_IN_REUSE_MAX_AGE_SECONDS) {
+    return { kind: "stale" };
+  }
+  return { kind: "none" };
 }
 
 /**
- * #3665: true when a recovered sign-in was made after this code was requested.
- * Its age is Firebase's clock and the elapsed time is the device's; both are
- * durations, so a wrong device clock cancels out. The claims are whole
- * seconds, hence the one second of slack.
+ * #3665: true when a recovered sign-in is newer than the one this device held
+ * for the number when the code was requested. Both are Firebase `auth_time`
+ * claims, so the device clock plays no part.
  */
 function signedInSinceSend(
-  ageSeconds: number,
-  sentAtMs: number | null | undefined,
+  authTime: number,
+  prior: { authTime: number | null } | undefined,
 ): boolean {
-  if (typeof sentAtMs !== "number" || !Number.isFinite(sentAtMs)) return false;
-  return ageSeconds <= Math.ceil((Date.now() - sentAtMs) / 1000) + 1;
+  if (!prior) return false;
+  return prior.authTime === null || authTime > prior.authTime;
 }
 
 /**
@@ -205,9 +233,10 @@ function signedInSinceSend(
  * #3665: with `freshSignIn` the typed code always signs in, even when the
  * device holds a sign-in for this number made in the last two minutes, so a
  * wrong code is never covered by an earlier sign-in. After auth/session-expired
- * a sign-in for this number made before the code was requested never stands
- * in; only one made after it does (Android auto-verify). The older-sign-in sign
- * out is unchanged, and so is the recovery without `freshSignIn`.
+ * only a sign-in for this number whose auth_time is newer than the one the
+ * device held when the code was requested stands in (Android auto-verify). The
+ * older-sign-in sign out is unchanged, and so is the recovery without
+ * `freshSignIn`.
  */
 export function confirmNativePhoneOtp(
   confirmation: PhoneOtpConfirmation,
@@ -267,7 +296,7 @@ async function confirmNativePhoneOtpOnce(
       if (
         recovered.kind === "fresh" &&
         (!options.freshSignIn ||
-          signedInSinceSend(recovered.ageSeconds, confirmation.sentAtMs))
+          signedInSinceSend(recovered.authTime, confirmation.priorPhoneSignIn))
       ) {
         return { idToken: recovered.idToken };
       }

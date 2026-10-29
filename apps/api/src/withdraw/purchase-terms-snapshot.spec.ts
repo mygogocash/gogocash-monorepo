@@ -825,6 +825,33 @@ describe('stampPurchaseTermsSnapshot: the terms in force at the purchase time (#
     expect(rows[0].terms_max_cap).toBe(10);
     expect(d.warn).not.toHaveBeenCalled();
   });
+
+  it('no global Max cap in force at the purchase is never filled in from the live one (#4515 X10)', async () => {
+    const rows = [newPurchase()];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 0 })], FEE, [
+      feeVersion(
+        EDITED_AFTER_PURCHASE,
+        { fee_percent: 30, global_max_cap: null },
+        { fee_percent: 30, global_max_cap: 1000 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    expect(rows[0]).toMatchObject({ terms_fee_percent: 30, terms_max_cap: 0 });
+  });
+
+  it('a purchase with no stored source is read as an Involve purchase, so its Involve save applies (#4515 Y5)', async () => {
+    const rows = [newPurchase({ source: undefined })];
+    const d = historyDeps(rows, [partnerOffer({ max_cap: 10 })], FEE, [
+      offerVersion(
+        EDITED_AFTER_PURCHASE,
+        { max_cap: 0, member_rate: 2.94 },
+        { max_cap: 10, member_rate: 2.94 },
+      ),
+    ]);
+    expect(await stamp(d)).toBe('stamped');
+    // Off at the purchase = the global limit, as for a stored Involve source.
+    expect(rows[0]).toMatchObject({ terms_max_cap: 1000 });
+  });
 });
 
 describe('stampPurchaseTermsSnapshot: the upsize cap at the purchase time (#2845, #3106)', () => {

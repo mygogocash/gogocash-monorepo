@@ -45,6 +45,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.partner_reread_unhealthy',
   'ops.conversion.untagged_orders',
   'ops.tracking.taps_vs_conversions',
+  'ops.tracking.shop_orders_drop',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
@@ -56,6 +57,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.catalogue_short_list',
   'ops.affiliate.catalogue_brands_hidden',
   'ops.affiliate.catalogue_brands_returned',
+  'ops.archive.partner_orders_failed',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -600,6 +602,26 @@ function partnerReadReasonWords(reason?: string): string | undefined {
       return 'Impact sent orders with no currency';
     case 'IMPACT_NOT_CONFIGURED':
       return 'Impact credentials are not set';
+    default:
+      return undefined;
+  }
+}
+
+/** #3110: the archive job's closed failure reasons, in words. */
+function partnerArchiveReasonWords(reason?: string): string | undefined {
+  switch (reason?.trim()) {
+    case 'not_configured':
+      return 'The archive storage is switched on, but its settings are missing or wrong.';
+    case 'too_many_rows':
+      return 'The month has more rows than one archive file holds.';
+    case 'upload_failed':
+      return 'The storage did not accept the file after three tries.';
+    case 'built_file_invalid':
+    case 'restore_check_failed':
+    case 'stored_file_invalid':
+      return 'The stored copy did not read back correctly.';
+    case 'storage_or_database_error':
+      return 'The storage or the database did not answer.';
     default:
       return undefined;
   }
@@ -1710,6 +1732,53 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     }),
   },
   /**
+   * #3133 F2: shops whose orders per recorded Shop Now tap fell sharply in
+   * the last 7 days against their own 14 days before. Raised by
+   * `ShopOrdersWatchService`, at most one email per Bangkok day (occurrence
+   * `shop-orders-drop:<day>`). OPT-IN via `SHOP_ORDERS_WATCH_ENABLED=1`.
+   * Counts and shop names only: no member, link or order number.
+   */
+  'ops.tracking.shop_orders_drop': {
+    key: 'ops.tracking.shop_orders_drop',
+    label: 'Shops with far fewer orders per tap (daily, ops)',
+    tag: 'Tracking',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} shop(s) got far fewer orders per tap`
+        : 'Shops got far fewer orders per tap';
+    },
+    lines: () => [
+      'Each shop below got far fewer orders for its recorded Shop Now taps in the last 7 days than its own rate in the 14 days before would give. Tracking may have broken for the shop: a lost member tag, a broken link or landing page, or the partner not reporting orders.',
+      'The 7 days end 2 days ago, so orders that reach us late are counted. Small shops are not judged.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Last 7 days (Bangkok)', vars.week),
+      ...optionalRow('Shops listed', vars.count),
+    ],
+    tableHeader: [
+      'Partner',
+      'Shop',
+      'Taps (7 days)',
+      'Orders (7 days)',
+      'Orders expected',
+      'Orders per tap before',
+      'Orders per tap now',
+    ],
+    closingLines: (vars) => [
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the 30 largest drops. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+      'For each shop, place a real Shop Now test order on Android and iOS and record it in Conversion Management, Test orders. If the order is not tracked, check the link and ask the partner.',
+    ],
+    cta: () => ({
+      label: 'Open conversion management',
+      href: adminUrl('/conversion'),
+    }),
+  },
+  /**
    * The dead man's switch for the scheduler.
    *
    * `heartbeat_stale` below is the alarm, and it has an unavoidable hole: most
@@ -1879,6 +1948,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Accounts not erased', vars.count),
       ...optionalRow('Logins still to remove', vars.loginsPending),
       ...optionalRow('Night of', vars.occurredAt),
+    ],
+  },
+  /**
+   * #3110: the monthly archive of orders, taps and missing-order claims
+   * (member id only, private storage, kept two years) did not finish. Month,
+   * the reason in words and when; never a member, a file or a storage address.
+   */
+  'ops.archive.partner_orders_failed': {
+    key: 'ops.archive.partner_orders_failed',
+    label: 'Monthly orders archive not stored (ops)',
+    tag: 'Privacy',
+    subject: (vars) => {
+      const month = vars.cohort?.trim();
+      return month
+        ? `The orders archive for ${month} was not stored`
+        : 'The monthly orders archive was not stored';
+    },
+    lines: () => [
+      "Each month we keep a private copy of the month's orders, taps and missing-order claims, with the member id only, for two years. This month's copy did not finish.",
+      'Nothing in the database changed: the archive is a copy, and it is tried again every morning.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Month', vars.cohort),
+      ...optionalRow('What went wrong', partnerArchiveReasonWords(vars.reason)),
+      ...optionalRow('Noticed at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'If this email comes again tomorrow, send it to a developer.',
     ],
   },
   'ops.affiliate.involve_mint_quota_warn': {

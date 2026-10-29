@@ -43,11 +43,13 @@ export type PhoneOtpConfirmation = {
    */
   phoneE164?: string | null;
   /**
-   * #3665: device time (ms) when this code was requested, taken before the
-   * request. Under freshSignIn a session-expired recovery accepts only a
-   * sign-in made after it (Android auto-verify); see nativePhoneAuth.
+   * #3665: the Firebase sign-in this device already held for this number when
+   * the code was requested. `authTime` is its `auth_time` claim, or null when
+   * there was none. Under freshSignIn a session-expired recovery accepts only a
+   * sign-in newer than this. Missing means it could not be read, and then no
+   * recovery is accepted.
    */
-  sentAtMs?: number | null;
+  priorPhoneSignIn?: { authTime: number | null };
 };
 
 // Phone OTP via Firebase. Web uses the SDK's invisible verifier so normal,
@@ -288,9 +290,10 @@ export type ConfirmPhoneOtpOptions = {
    * phone sign-in the device already holds for this number, even one made in
    * the last two minutes. A screen that treats the code as proof that the
    * member holds the number now sets this (#3665). After auth/session-expired
-   * only a matching sign-in made after this code was requested is accepted,
-   * which is how Android auto-verify completes (#2083, #2816); one made before
-   * it never stands in. Web always signs in with the code.
+   * only a matching sign-in whose auth_time is newer than the one the device
+   * held for this number when this code was requested is accepted, which is how
+   * Android auto-verify completes (#2083, #2816); an equal or older one never
+   * stands in. Web always signs in with the code.
    */
   freshSignIn?: boolean;
 };

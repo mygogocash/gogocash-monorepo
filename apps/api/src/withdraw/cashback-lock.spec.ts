@@ -222,6 +222,24 @@ describe('lockConfirmedCashback (#3106)', () => {
     });
   });
 
+  it('does not lock a rejected order with an open take-back, even with the cut-over set (#3107 D3-B)', async () => {
+    const paidOnly = {
+      ...ON,
+      PAID_ONLY_WITHDRAW_FROM: '2026-10-20T00:00:00+07:00',
+    };
+    const model = store(
+      confirmed({
+        conversion_status: 'rejected',
+        source: 'involve',
+        partner_approved_at: new Date('2026-10-26T00:00:00.000Z'),
+        partner_reversal_open_at: NOW,
+      }),
+    );
+
+    expect(await lock(model, paidOnly)).toBe('not_confirmed');
+    expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
   it("keeps today's computation for an order without saved terms", async () => {
     const model = store(confirmed({ terms_fee_percent: undefined }));
 
@@ -245,6 +263,26 @@ describe('lockConfirmedCashback (#3106)', () => {
 
     expect([0, outcome]).toEqual([0, 'payout_zero']);
     expect(model.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('locks a real amount however small: a payout of 0.03 at a 30% fee locks 0.02 (#3127)', async () => {
+    const model = store(confirmed({ payout: 0.03 }));
+
+    const outcome = await lock(model);
+
+    expect([0.03, outcome]).toEqual([0.03, 'locked']);
+    // 0.03 x 0.7 = 0.021; cut to 2 decimals it is 0.02.
+    expect(model.updateOne.mock.calls[0]).toEqual([
+      {
+        _id: 'row-1',
+        locked_cashback: { $exists: false },
+        payout: 0.03,
+        conversion_status: 'approved',
+      },
+      {
+        $set: { locked_cashback: 0.02, locked_payout: 0.03, locked_at: NOW },
+      },
+    ]);
   });
 
   it('locks an Off cap at the global limit it reads, and reads the Fee Structure once', async () => {

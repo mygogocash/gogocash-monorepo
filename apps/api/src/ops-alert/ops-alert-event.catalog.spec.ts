@@ -1149,6 +1149,34 @@ describe('ops.account.erasure_incomplete', () => {
 });
 
 /**
+ * #3110 slice 2: the monthly orders archive did not store. The reader is an
+ * operator: the month, the reason in words, and when. Never a bucket, a
+ * storage address or a setting name.
+ */
+describe('ops.archive.partner_orders_failed (#3110)', () => {
+  it('renders the failed monthly archive alert with the month and the reason in words, and no storage detail', () => {
+    const rendered = renderOpsAlertEvent('ops.archive.partner_orders_failed', {
+      cohort: '2026-10',
+      reason: 'upload_failed',
+      occurredAt: '2026-11-01T22:15:00.000Z',
+    });
+
+    expect(rendered.subject).toBe(
+      'The orders archive for 2026-10 was not stored',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'What went wrong',
+          value: 'The storage did not accept the file after three tries.',
+        }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/r2|bucket|http|PARTNER_ARCHIVE/i);
+  });
+});
+
+/**
  * #3097 — the free exchange-rate site is down and no saved rate is young
  * enough. The reader needs to know that no order is lost, that nobody can
  * withdraw an unvalued order, and when to get a developer. Never a hostname,
@@ -2755,6 +2783,28 @@ describe('#3112 catalogue visibility alerts', () => {
       expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(
         /[^\s@]+@[^\s@]+\.[^\s@]+/,
       );
+    });
+  });
+
+  describe('ops.tracking.shop_orders_drop (#3133 F2)', () => {
+    it('names the period and the count, and lists seven columns of counts', () => {
+      expect(OPS_ALERT_EVENT_KEYS).toContain('ops.tracking.shop_orders_drop');
+      const rendered = renderOpsAlertEvent(
+        'ops.tracking.shop_orders_drop',
+        { week: '20-10-2026 to 26-10-2026', count: '2', overflowCount: '3' },
+        [['Involve Asia', 'Shopee', '1000', '630', '830', '83%', '63%']],
+      );
+      expect(rendered.subject).toBe('2 shop(s) got far fewer orders per tap');
+      expect(rendered.rows).toEqual([
+        { label: 'Last 7 days (Bangkok)', value: '20-10-2026 to 26-10-2026' },
+        { label: 'Shops listed', value: '2' },
+      ]);
+      expect(rendered.closingLines).toContain(
+        'Showing the 30 largest drops. 3 more are not listed.',
+      );
+      expect(
+        OPS_ALERT_EVENT_CATALOG['ops.tracking.shop_orders_drop'].tableHeader,
+      ).toHaveLength(7);
     });
   });
 });

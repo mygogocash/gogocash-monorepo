@@ -31,7 +31,7 @@ import {
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSDWithSource } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
@@ -124,6 +124,7 @@ import {
   leftReviewableHold,
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
+import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
   type RecordPartnerNoticeInput,
@@ -466,6 +467,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // partner's note. The note stays in `affiliate_remarks`; a feed must never
   // choose the type itself.
   'rejection_reason_type',
+  // #2835: Shopee's shop on an Involve Shopee TH order is ours, copied once
+  // from `adv_sub5` by `stampProviderShop`. A feed or a replay that could set
+  // it could rewrite a shop already stored.
+  ...PROVIDER_SHOP_FIELDS,
   // #3108: the release receipt is ours, written by the reviewed release and by
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
@@ -558,6 +563,42 @@ function movedIntoApproved(
  * store, or recorded the partner's `paid` word for one, and so wrote nothing.
  */
 const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
+
+/**
+ * #3107 (#4483 follow-up 3): the order-notice log reason for an Involve
+ * postback that would have rewritten an order we already store as approved,
+ * and so wrote nothing.
+ */
+const POSTBACK_ON_APPROVED_ORDER_REASON = 'postback_on_approved_order';
+
+/**
+ * #3107 (#4483 follow-up 3): true when an Involve postback must change nothing
+ * because the order we store is already approved (a legacy `paid` row
+ * included) and the postback keeps it approved. Such a postback could only
+ * rewrite what the order pays (payout, sale amount, currency), its purchase
+ * time, its flag and its partner word, and it is as easy to forge as an
+ * approval, so, as with D36, those changes wait for the authenticated daily
+ * pull, which applies Involve's own figures. A postback that rejects the order
+ * still lands (decision B), and one that would move it back to pending or a
+ * hold goes on to the lifecycle's forward-only guard, which refuses it.
+ * Checked after `postbackAwaitsPull`, so Involve's `paid` word on an approved
+ * order is still noted as `postback_awaits_pull`.
+ *
+ * Brake: the D36 brake, `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that
+ * literal string only), restores the earlier rule. Read on every postback.
+ */
+function postbackKeepsApprovedOrder(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  return (
+    canonicalConversionStatus(stored.conversion_status) === 'approved' &&
+    canonicalConversionStatus(incomingStatus) === 'approved'
+  );
+}
 
 /**
  * #3107 D36: true when an Involve postback must change nothing and wait for the
@@ -2095,6 +2136,23 @@ export class ConversionIngestService {
         return 'skipped';
       }
 
+      // #3107 (#4483 follow-up 3): an order we store as approved keeps what it
+      // pays. A postback that keeps it approved writes nothing: it is noted as
+      // dropped and answered 200, and the nightly re-read applies Involve's own
+      // figures. See `postbackKeepsApprovedOrder`.
+      if (postbackKeepsApprovedOrder(stored, guarded.conversion_status)) {
+        this.logger.warn(
+          `${POSTBACK_ON_APPROVED_ORDER_REASON} source=involve conversion_id=${String(payload.conversion_id)}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_ON_APPROVED_ORDER_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
       // An FX outage no longer refuses here: the row is stored as pending in its
       // original currency (#3097). A null is a refusal: nothing was written, so the
       // old `?? guarded` fallback was telling the member "we tracked your
@@ -2645,6 +2703,7 @@ export class ConversionIngestService {
         await this.stampPurchaseTerms(priced, firstStoredFrom);
       }
       await this.recordTapOrderState(priced, outcome);
+      await this.stampProviderShopFields(priced);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -2729,6 +2788,7 @@ export class ConversionIngestService {
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
+    await this.stampProviderShopFields(priced);
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -2974,17 +3034,32 @@ export class ConversionIngestService {
   }
 
   /**
-   * #3106 — lock the member cashback of an order this ingest reads as
-   * Confirmed, once (`lockConfirmedCashback`). Called before the write, so a
-   * partner change to an order that is already Confirmed is recorded in
-   * `payout` but no longer re-prices it, and again as the last write, so an
-   * order this write made Confirmed is locked at once. Off while
-   * CASHBACK_LOCK_ENABLED is not `1`. A failure is logged and swallowed: the
-   * order keeps today's computation and its next ingest tries again.
+   * #3106: lock the member cashback of an order this service reads as
+   * Confirmed, once (`lockConfirmedCashback`). The ingest calls it before the
+   * write, so a partner change to an order that is already Confirmed is
+   * recorded in `payout` but no longer re-prices it, and again as the last
+   * write, so an order this write made Confirmed is locked at once. A reviewed
+   * hold release and a claim attach call it right after they approve an order
+   * (`after_release`, `after_claim_attach`). Off while CASHBACK_LOCK_ENABLED is
+   * not `1`.
+   *
+   * Fail-open: a failure is logged and swallowed, and the write goes ahead. If
+   * the before_write lock fails, this ingest still writes the partner's new
+   * amount to the Confirmed order, and its after_write lock then saves that
+   * amount, not the stored one: `cashback_lock_failed ... stage=before_write`
+   * followed by `cashback_locked ... stage=after_write` for the same
+   * conversion_id marks such a lock. After any other failure the order keeps
+   * today's computation and its next ingest tries again.
+   *
+   * A stored payout of 0 (`payout_zero`) is expected, because the mappers store
+   * 0 for a missing commission, and repeats on every re-read of an order that
+   * stays at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
+   * `fee_limit_unreadable` are warnings.
    */
   private async lockCashback(
     conversion: Record<string, unknown>,
-    stage: 'before_write' | 'after_write',
+    stage:
+      'before_write' | 'after_write' | 'after_release' | 'after_claim_attach',
   ): Promise<void> {
     try {
       const outcome = await lockConfirmedCashback(
@@ -2998,10 +3073,13 @@ export class ConversionIngestService {
         this.logger.log(
           `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
         );
+      } else if (outcome === 'payout_zero') {
+        this.logger.log(
+          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+        );
       } else if (
         outcome === 'raced' ||
         outcome === 'payout_unreadable' ||
-        outcome === 'payout_zero' ||
         outcome === 'fee_limit_unreadable'
       ) {
         this.logger.warn(
@@ -3040,6 +3118,26 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #2835 — keep Shopee's shop on an Involve Shopee TH order, once
+   * (`stampProviderShop`). Bookkeeping only. A failure is logged and
+   * swallowed, so it can never block the stamps or the partner word after it,
+   * and the next ingest of the order tries again.
+   */
+  private async stampProviderShopFields(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await stampProviderShop(this.conversionModel as never, conversion);
+    } catch (error) {
+      this.logger.warn(
+        `provider_shop_stamp_failed conversion_id=${String(conversion.conversion_id)} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );
@@ -3134,7 +3232,7 @@ export class ConversionIngestService {
           .exec()) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
-      convertToUSD,
+      convertToUSDWithSource,
       existing,
     );
     if (normalization.outcome === 'deferred') {
@@ -3711,6 +3809,11 @@ export class ConversionIngestService {
       return { released: false, reason: 'lifecycle_rejected' };
     }
 
+    // #3106: a release that restores approved can make the order Confirmed.
+    // Lock it now, as the ingest's last write does, instead of at its next
+    // partner read. Off while CASHBACK_LOCK_ENABLED is not `1`; never throws.
+    await this.lockCashback(releasedPayload, 'after_release');
+
     await this.enqueueProvisionalScore(releasedPayload, {
       authoritative: true,
       transitionVersion: outcome.transition_version,
@@ -3989,6 +4092,10 @@ export class ConversionIngestService {
     if (outcome.outcome !== 'applied' && outcome.outcome !== 'legacy_applied') {
       return { attached: false, reason: 'lifecycle_rejected' };
     }
+
+    // #3106: as for the release, an attach that restores approved is locked
+    // now, not at the order's next partner read.
+    await this.lockCashback(attachedPayload, 'after_claim_attach');
 
     await this.enqueueProvisionalScore(attachedPayload, {
       authoritative: true,

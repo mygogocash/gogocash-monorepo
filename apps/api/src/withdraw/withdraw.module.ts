@@ -46,6 +46,7 @@ import {
   PartnerRereadHealthSchema,
 } from './schemas/partner-reread-health.schema';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
+import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -169,6 +170,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     TasksService,
     JobService,
     PartnerRereadHealthService,
+    PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
   ],

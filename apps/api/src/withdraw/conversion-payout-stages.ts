@@ -41,12 +41,16 @@ import {
  *     `feeMaxCap` (#2837 / D1). Then cut to 2 decimals. Steps 2-3 are unchanged
  *     and uncut for every purchase without saved terms, so no amount a member
  *     already has moves.
- *  5. #3106: while CASHBACK_LOCK_ENABLED is `1`, a purchase locked at Confirmed (`locked_cashback`) pays that amount instead of steps 2-4 (`lockedCashbackOf` in cashback-lock.ts is the JS twin). Off, the stages are exactly steps 1-4.
+ *  5. #3106: while CASHBACK_LOCK_ENABLED is `1`, a purchase locked at
+ *     Confirmed (`locked_cashback`) pays that amount instead of steps 2-4
+ *     (`lockedCashbackOf` in cashback-lock.ts is the JS twin). Off, the stages
+ *     are exactly steps 1-4.
  *
  * The JS twin is `effectiveMaxCap` + `cappedConversionNet`, and
  * `storedPurchaseTerms` + `purchaseTermsNet` for step 4
  * (withdraw-conversion-cap.ts); test/conversion-payout-parity.e2e-spec.ts runs
- * these stages on a real MongoDB and checks every row against it.
+ * steps 1-4 on a real MongoDB and checks every row against it. Step 5 is
+ * checked against its JS twin in conversion-payout-stages.spec.ts only.
  */
 export function buildConversionPayoutStages(args: {
   /** `FeeRate.system`, the fee percentage GoGoCash keeps. */

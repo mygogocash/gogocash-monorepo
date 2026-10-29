@@ -116,7 +116,7 @@ import {
   sumMoneyLines,
 } from "@gogocash/contracts";
 import { resolveWithdrawAmountBreakdown } from "@/components/withdraw/withdrawAmountBreakdown";
-import type { WithdrawSummary } from "@/types/api";
+import type { OfferTermsHistoryResponse, WithdrawSummary } from "@/types/api";
 
 export type MockApiInput = {
   method: string;
@@ -1631,6 +1631,27 @@ function mockBodyHasField(body: unknown, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(body, key);
 }
 
+/** #3106: sample terms versions for one brand page, newest first. */
+function mockOfferTermsHistory(offerId: string): OfferTermsHistoryResponse {
+  const data = [
+    {
+      id: `${offerId}-terms-2`,
+      effective_from: "2026-10-28T03:15:00.000Z",
+      actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
+      before: { max_cap: null, member_rate: 7 },
+      after: { max_cap: 10, member_rate: 7 },
+    },
+    {
+      id: `${offerId}-terms-1`,
+      effective_from: "2026-10-21T08:00:00.000Z",
+      actor: { id: "a1", label: "admin@gogocash.co", role: "superadmin" },
+      before: { max_cap: null, member_rate: 5 },
+      after: { max_cap: null, member_rate: 7 },
+    },
+  ];
+  return { data, total: data.length };
+}
+
 function handleMockGET(
   path: string[],
   joined: string,
@@ -2481,6 +2502,18 @@ function handleMockGET(
       page,
       limit,
     });
+  }
+
+  // #3106: one brand's terms history, newest first. Sample rows only; the
+  // mock does not record versions from its own saves (the server owns that).
+  if (
+    path.length === 4 &&
+    path[0] === "admin" &&
+    path[1] === "offer" &&
+    path[2] &&
+    path[3] === "terms-history"
+  ) {
+    return ok(mockOfferTermsHistory(path[2]));
   }
 
   /*

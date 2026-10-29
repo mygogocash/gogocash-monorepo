@@ -342,6 +342,61 @@ test("production OTA preflight > rejects an OTA that pins the GoGoLink server re
   );
 });
 
+test("production OTA preflight > rejects a pinned flag with surrounding whitespace, because the update bundles the raw value", () => {
+  // #2587: the app turns the GoGoLink server resolver on only for the literal
+  // "1" (featureFlags.ts). A trimmed comparison let "1 " pass this check while
+  // every installed app read the flag as off.
+  const env = validEnv({ EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1 " });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER must not start or end with whitespace/,
+  );
+});
+
+test("production OTA preflight > rejects a padded public identity without printing it", () => {
+  // The fingerprint check hashed the trimmed value, so a client token with a
+  // trailing newline matched its approved fingerprint and shipped padded.
+  const env = validEnv({
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token\n",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN must not start or end with whitespace/,
+      );
+      assert.doesNotMatch(error.message, /public-client-token/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > rejects any padded EXPO_PUBLIC_ value, pinned or not", () => {
+  // Every EXPO_PUBLIC_ value is inlined into the bundle as it is, so the rule
+  // also covers values this check does not pin, such as the design mix.
+  const env = validEnv({ EXPO_PUBLIC_DESIGN_MIX: " all" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_DESIGN_MIX must not start or end with whitespace/,
+  );
+});
+
 test("production OTA preflight > rejects an OTA that would re-hide the GoGoTrack catalog", () => {
   const env = validEnv();
   delete env.EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG;

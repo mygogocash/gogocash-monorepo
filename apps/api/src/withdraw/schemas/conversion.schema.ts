@@ -173,6 +173,31 @@ export class Conversion {
   @Prop({ type: [String], required: false, default: undefined })
   order_number_keys?: string[];
 
+  /*
+   * #2835 — Shopee's own shop on an Involve Shopee TH order, read from
+   * `adv_sub5` (`<shop id> | <shop type> | <attribution>`) by
+   * `stampProviderShop` and the `backfill:provider-shop` script. Written once
+   * (only while the shop id is absent or null) and never changed or cleared;
+   * a feed cannot set them. Bookkeeping: no status, hold, payout, rate or
+   * withdrawal path reads them; the admin Shops page counts orders per shop.
+   * No index.
+   */
+
+  /** Shopee's shop id, digits only, e.g. `123456789`. */
+  @Prop({ type: String, required: false })
+  provider_shop_id?: string;
+
+  /** Shopee's shop type word, e.g. `PREFERRED_CB`. */
+  @Prop({ type: String, required: false })
+  provider_shop_type?: string;
+
+  /**
+   * True for `ORDERED_IN_SAME_SHOP`, false for `ORDERED_IN_DIFFERENT_SHOP`,
+   * absent for any other word.
+   */
+  @Prop({ type: Boolean, required: false })
+  provider_same_shop?: boolean;
+
   // Status & time
   @Prop({ required: true, index: true })
   conversion_status: string; // approved | pending | rejected | paid
@@ -361,6 +386,29 @@ export class Conversion {
    */
   @Prop({ type: Boolean, required: false })
   ingest_fx_pending?: boolean;
+
+  /**
+   * #3097 — which table priced `ingest_fx_rate`, written in the same write as
+   * a fresh rate and never on a re-pull at the pinned rate (see
+   * `involve/conversion-currency-normalization.ts`). The provider string is
+   * the one `fx_rate_snapshots.source` stores: the Bank of Thailand daily
+   * average or exchangerate-api.com. Null when the pricing call did not say.
+   * Absent on every row priced before this field; never back-filled.
+   */
+  @Prop({ type: String, required: false })
+  ingest_fx_source?: string | null;
+
+  /** #3097 — the Bank of Thailand day (YYYY-MM-DD) whose rate priced the row; null for any other provider. */
+  @Prop({ type: String, required: false })
+  ingest_fx_bot_day?: string | null;
+
+  /**
+   * #3097 — true when a last-good table priced the row because the live
+   * fetch failed or was backing off (process memory past its ten-minute
+   * window, or the stored snapshot); false for a live fetch.
+   */
+  @Prop({ type: Boolean, required: false })
+  ingest_fx_last_good?: boolean | null;
 
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })

@@ -106,10 +106,15 @@ const AUDIENCE_BY_EVENT: Record<
   // #3096: the weekly taps report is the same morning queue as the daily
   // report (#2878), so the same people get it.
   'ops.tracking.taps_vs_conversions': ['superadmin', 'approver'],
+  // #3133 F2: the daily shop orders watch, for the same people as the weekly
+  // taps report until the email alert plan names its audience.
+  'ops.tracking.shop_orders_drop': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
   'ops.account.erasure_incomplete': ['superadmin'],
+  // #3110: a privacy copy that did not store; the people who can fix storage.
+  'ops.archive.partner_orders_failed': ['superadmin'],
   // #2878 — the morning queue: Admins send claims to partners, so they get it
   // with the super admins.
   'ops.daily.report': ['superadmin', 'approver'],

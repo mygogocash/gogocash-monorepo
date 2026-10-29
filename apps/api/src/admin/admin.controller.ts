@@ -1276,6 +1276,24 @@ export class AdminController {
     return this.adminService.getOfferMemberRateCheck(id, access);
   }
 
+  /**
+   * #3106: one brand's terms history for the brand page, read only: every
+   * save that moved its Max cap or member rate, newest first, with when it
+   * took effect and who saved it. Same gate as the member-rate check above.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @RequirePermission('brands:view')
+  @Get('offer/:id/terms-history')
+  async getOfferTermsHistory(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.getOfferTermsHistory(id, access);
+  }
+
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()

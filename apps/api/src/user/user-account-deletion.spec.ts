@@ -307,6 +307,7 @@ describe('UserService account deletion', () => {
     const dueUser = {
       _id: new Types.ObjectId(),
       id_firebase: 'firebase-uid-1',
+      revenuecat_app_user_id: 'rc-member-1',
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
 
@@ -321,6 +322,7 @@ describe('UserService account deletion', () => {
     expect(goGoPassLifecycle.prepareAnonymization).toHaveBeenCalledWith(
       dueUser._id,
       new Date('2026-08-11T00:00:00Z'),
+      'rc-member-1',
     );
     expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
     // #2227 — erasure must delete the member's PDPA export dossiers from R2

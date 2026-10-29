@@ -2,6 +2,7 @@
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import FormOffer from "@/components/offer/FormOffer";
+import OfferTermsHistoryCard from "@/components/offer/OfferTermsHistoryCard";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
 import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
@@ -11,6 +12,8 @@ import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
+import { offerTermsHistoryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -74,6 +77,11 @@ export default function BrandDetailRouteClient({
     });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
     void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
+    // A save may have recorded a Max cap or member rate version: read the
+    // history again, whatever Max cap and member rate the offer now shows.
+    void queryClient.invalidateQueries({
+      queryKey: offerTermsHistoryKey(offer?._id ?? offerId),
+    });
   };
 
   if (isPending || brandLoading) {
@@ -195,6 +203,12 @@ export default function BrandDetailRouteClient({
               }
             : undefined
         }
+      />
+      <OfferTermsHistoryCard
+        offerId={offer._id}
+        currency={maxCapCurrency(offer.currency)}
+        maxCap={offer.max_cap}
+        memberRate={offer.commission_store}
       />
     </div>
   );

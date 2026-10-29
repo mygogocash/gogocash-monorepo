@@ -1493,6 +1493,10 @@ export interface DataConversion {
   original_bonus_payout?: number | null;
   ingest_fx_rate?: number | null;
   ingest_fx_at?: Date | string | null;
+  /** #3097 — which rate priced the pin; absent on rows priced before it was kept. */
+  ingest_fx_source?: string | null;
+  ingest_fx_bot_day?: string | null;
+  ingest_fx_last_good?: boolean | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */
@@ -1663,4 +1667,28 @@ export interface FeeRateHistoryResponse {
   total: number;
   page: number;
   limit: number;
+}
+
+/** A brand's Max cap and member rate as a terms version records them (#3106). */
+export interface OfferTerms {
+  /** Above 0 is On; 0, below 0 or null is Off (the platform-wide cap applies). */
+  max_cap: number | null;
+  /** `commission_store`, a percent. */
+  member_rate: number | null;
+}
+
+/** One saved change to a brand's Max cap or member rate (#3106). */
+export interface OfferTermsHistoryEntry {
+  id: string;
+  /** When the change took effect: the save time. */
+  effective_from: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  before: OfferTerms;
+  after: OfferTerms;
+}
+
+/** `GET /admin/offer/:id/terms-history`: the newest 50, newest first. */
+export interface OfferTermsHistoryResponse {
+  data: OfferTermsHistoryEntry[];
+  total: number;
 }

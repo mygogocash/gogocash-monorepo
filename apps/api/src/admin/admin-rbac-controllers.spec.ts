@@ -393,6 +393,20 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     ).toEqual(['brands:view']);
   });
 
+  // #3106: the brand terms history is a read for the brand page; it writes
+  // nothing, so it sits at the same bar as the member-rate check.
+  it('offer terms history is a viewer read with brands:view', () => {
+    expect(methodGuards(AdminController, 'getOfferTermsHistory')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(AdminController, 'getOfferTermsHistory')).toEqual([
+      'viewer',
+    ]);
+    expect(
+      permissionsOnMethod(AdminController, 'getOfferTermsHistory'),
+    ).toEqual(['brands:view']);
+  });
+
   it('quest task updates require superadmin because they edit point economics', () => {
     expect(rolesOnMethod(PointController, 'updateQuestTasks')).toContain(
       'superadmin',

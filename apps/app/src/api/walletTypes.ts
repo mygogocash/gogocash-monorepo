@@ -36,6 +36,12 @@ export type CheckWithdrawResponse = {
     /** Upper end of the business-day range (2 to 30, not below the min). */
     withdraw_processing_days_max?: number;
   };
+  /**
+   * #3107: the paid-only cut-over (a UTC ISO instant) the wallet and withdraw
+   * screens announce. The server sends it only while the notice should show;
+   * older servers, and a server with PAID_ONLY_WITHDRAW_FROM unset, omit it.
+   */
+  paidOnlyWithdrawFrom?: string;
 };
 
 function readWalletAmount(value: unknown): number | null {
@@ -84,6 +90,20 @@ function readProcessingDays(value: unknown): number | undefined {
     : undefined;
 }
 
+/** The server's own instant shape (`Date.prototype.toISOString`), e.g. "2026-11-12T17:00:00.000Z". */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * #3107: the paid-only cut-over, only in the exact shape the server sends and
+ * only when it is a real instant. Anything else reads as absent, so the app
+ * shows no notice rather than a wrong date.
+ */
+function readIsoInstant(value: unknown): string | undefined {
+  return typeof value === "string" && ISO_INSTANT.test(value) && Number.isFinite(Date.parse(value))
+    ? value
+    : undefined;
+}
+
 /** Normalize POST /withdraw/check payloads before resource + UI guards run. */
 export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawResponse | null {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -99,6 +119,7 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
   }
 
   const feeAmountTHB = readWalletAmount(candidate.feeAmountTHB);
+  const paidOnlyWithdrawFrom = readIsoInstant(candidate.paidOnlyWithdrawFrom);
   const feeRaw =
     typeof candidate.fee === "object" && candidate.fee !== null
       ? (candidate.fee as Record<string, unknown>)
@@ -135,6 +156,7 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
           },
         }
       : {}),
+    ...(paidOnlyWithdrawFrom ? { paidOnlyWithdrawFrom } : {}),
   };
 }
 

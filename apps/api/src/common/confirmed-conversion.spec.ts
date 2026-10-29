@@ -329,6 +329,22 @@ describe('isConfirmedConversion and its Mongo twin (#3107 D3)', () => {
     expect(isConfirmedConversion(statusRows[1].row, null)).toBe(false);
   });
 
+  it('an open take-back keeps only a stored-approved order Confirmed: a rejected (admin edit, known limit 2) or pending row with the marker is not, with or without a cut-over (#3107 D3-B)', () => {
+    for (const conversion_status of ['rejected', 'pending']) {
+      const row = {
+        source: 'involve',
+        conversion_status,
+        partner_approved_at: AFTER,
+        partner_reversal_open_at: AFTER,
+      };
+      expect({
+        conversion_status,
+        cutOver: isConfirmedConversion(row, FROM),
+        none: isConfirmedConversion(row, null),
+      }).toEqual({ conversion_status, cutOver: false, none: false });
+    }
+  });
+
   it('builds a fresh twin on every call and copies the cut-over', () => {
     const first = confirmedAfterCutoverMongoMatch(FROM);
     const second = confirmedAfterCutoverMongoMatch(FROM);

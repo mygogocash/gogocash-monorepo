@@ -135,6 +135,21 @@ export function validateProductionMobileOtaEnv({
     );
   }
 
+  // The update bundles every EXPO_PUBLIC_ value exactly as the EAS environment
+  // holds it, and the app compares flags such as
+  // EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER to the literal "1" (#2587). The
+  // checks below compare trimmed values, so a padded value would pass them and
+  // still ship padded. Refuse it by name; the value is never printed.
+  for (const [name, value] of Object.entries(env)) {
+    if (
+      name.startsWith("EXPO_PUBLIC_") &&
+      typeof value === "string" &&
+      value !== value.trim()
+    ) {
+      errors.push(`${name} must not start or end with whitespace`);
+    }
+  }
+
   for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {
     if (trimmed(env, name) !== expected) {
       errors.push(`${name} must equal the production release contract`);

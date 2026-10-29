@@ -24,7 +24,6 @@ const NAMES: Record<string, string> = {
   USD: 'USA : DOLLAR (USD)',
   MYR: 'MALAYSIA : RINGGIT (MYR)',
   SGD: 'SINGAPORE : DOLLAR (SGD)',
-  VND: 'VIET NAM : DONG(VND)',
 };
 
 type BotRowSpec = readonly [
@@ -123,24 +122,6 @@ const UNIT_ERROR_ROWS: readonly {
     tooHigh: '2000.0000000',
     tooLow: '0.0020000',
   },
-  {
-    code: 'VND',
-    name: 'VIET NAM : DONG(VND)',
-    tooHigh: '0.1400000',
-    tooLow: '0.0000140',
-  },
-  {
-    code: 'LAK',
-    name: "LAO PEOPLE'S DEMOCRATIC REPUBLIC : KIP(LAK)",
-    tooHigh: '0.1700000',
-    tooLow: '0.0000170',
-  },
-  {
-    code: 'KHR',
-    name: 'CAMBODIA : RIEL(KHR)',
-    tooHigh: '0.8600000',
-    tooLow: '0.0000860',
-  },
 ];
 const UNIT_ERROR_CASES = UNIT_ERROR_ROWS.flatMap(
   ({ code, name, tooHigh, tooLow }) => [
@@ -174,13 +155,6 @@ const COUNTED_NAME_CASES: readonly {
     name: 'PHILIPPINES : PESO (100 PESO) (PHP)',
     mid: '0.6000000',
   },
-  { code: 'VND', name: 'VIET NAM : DONG (100 DONG) (VND)', mid: '0.0014000' },
-  {
-    code: 'LAK',
-    name: "LAO PEOPLE'S DEMOCRATIC REPUBLIC : KIP (100 KIP) (LAK)",
-    mid: '0.0017000',
-  },
-  { code: 'KHR', name: 'CAMBODIA : RIEL (100 RIEL) (KHR)', mid: '0.0086000' },
 ];
 
 /** One day's BOT rows: `code` plus the USD row every cross needs (none when `code` is USD). */
@@ -301,16 +275,29 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       THB: 27,
       USD: Number('0.771428571428571428'),
     });
-    await expect(priced('VND')).resolves.toEqual({ THB: 0.0014, USD: 0.00004 });
-    await expect(priced('LAK')).resolves.toEqual({
-      THB: 0.0017,
-      USD: Number('0.000048571428571428'),
-    });
-    await expect(priced('KHR')).resolves.toEqual({
-      THB: 0.0086,
-      USD: Number('0.000245714285714285'),
-    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('cuts a cross whose next digit would round it up, such as IDR at 1.7 per 1,000', async () => {
+    const fetchImpl = botFetch(async () =>
+      jsonResponse(
+        botPayload([
+          ['2026-10-02', 'USD', '35.0000000'],
+          [
+            '2026-10-02',
+            'IDR',
+            '1.7000000',
+            'INDONESIA : RUPIAH (1,000 RUPIAH) (IDR)',
+          ],
+        ]),
+      ),
+    );
+
+    // 0.0017 / 35 = 0.00004857142857142857...: cut at 18 digits, never rounded up to ...429.
+    await expect(fetchBotFxRates('IDR', ctx(fetchImpl))).resolves.toEqual({
+      period: '2026-10-02',
+      rates: { THB: 0.0017, USD: Number('0.000048571428571428') },
+    });
   });
 
   it('leaves currencies it does not price to exchangerate-api.com without asking BOT', async () => {
@@ -320,6 +307,19 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       await expect(fetchBotFxRates(code, ctx(fetchImpl))).resolves.toBeNull();
     }
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('never asks BOT for TWD, VND, LAK or KHR, which its daily average does not publish, even when an answer would carry their rows', async () => {
+    const fetchImpl = botFetch(async () => jsonResponse(FIXTURE));
+
+    for (const code of ['TWD', 'VND', 'LAK', 'KHR', ' vnd ']) {
+      expect({
+        code,
+        table: await fetchBotFxRates(code, ctx(fetchImpl)),
+      }).toEqual({ code, table: null });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([]);
   });
 
   it('never mixes two days in one cross', async () => {
@@ -461,17 +461,17 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
     });
   });
 
-  it('refuses a rate outside the sanity band, such as a per-1,000 VND figure labelled per 1', async () => {
+  it('refuses a rate outside the sanity band, such as a per-100 PHP figure labelled per 1', async () => {
     const fetchImpl = botFetch(async () =>
       jsonResponse(
         botPayload([
           ['2026-10-02', 'USD', '35.0000000'],
-          ['2026-10-02', 'VND', '1.4000000'],
+          ['2026-10-02', 'PHP', '60.0000000', 'PHILIPPINES : PESO (PHP)'],
         ]),
       ),
     );
 
-    await expect(fetchBotFxRates('VND', ctx(fetchImpl))).resolves.toBeNull();
+    await expect(fetchBotFxRates('PHP', ctx(fetchImpl))).resolves.toBeNull();
   });
 
   it('refuses a rate below the sanity band, such as a per-1 IDR figure still labelled per 1,000', async () => {
@@ -763,6 +763,7 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
       await fetchBotFxRates('MYR', ctx(fetchImpl, later(0), noKey));
       await fetchBotFxRates('PHP', ctx(fetchImpl, later(1_000), noKey));
       await fetchBotFxRates('TWD', ctx(fetchImpl, later(2_000), noKey));
+      await fetchBotFxRates('VND', ctx(fetchImpl, later(3_000), noKey));
 
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(sink.failed.mock.calls).toEqual([

@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 import {
   CONVERSION_REJECTION_REASON_TYPES,
@@ -56,7 +56,7 @@ export class PartnerReversalLine {
   @Prop({ required: true, type: String, enum: ['take_back', 'restore'] })
   kind: 'take_back' | 'restore';
 
-  @Prop({ required: true, type: Types.ObjectId })
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
   conversion_object_id: Types.ObjectId;
 
   @Prop({ required: true, trim: true, maxlength: 64 })
