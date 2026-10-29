@@ -1362,6 +1362,67 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    describe('the payout wallet in the sign-in body (#4655)', () => {
+      const BODY_WALLET = `0x${'b'.repeat(40)}`;
+
+      it('signInFirebase > given an existing account and an address in the body > then it never writes that address', async () => {
+        const existing = makeUser({ id_firebase: 'fb-old' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-old',
+          email: 'member@gogocash.co',
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', {
+          address: BODY_WALLET,
+          referral_id: '',
+        } as any);
+
+        expect(userService.update).toHaveBeenCalledTimes(1);
+        // A Firebase sign-in still clears the column, as it does today for
+        // every first-party client (none sends an address).
+        expect(userService.update.mock.calls[0][1]).toMatchObject({
+          address: '',
+        });
+      });
+
+      it('signInFirebase > given a new account and an address in the register body > then the account starts with no payout wallet', async () => {
+        const created = makeUser({ id_firebase: 'fb-new' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(null),
+            createFromFirebase: jest.fn().mockResolvedValue(created),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-new',
+          email: 'new@gogocash.co',
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await service.signInFirebase(
+          'id-token',
+          {
+            address: BODY_WALLET,
+            referral_id: '',
+            age_attested: true,
+          } as any,
+          { allowPasswordRegistration: true },
+        );
+
+        expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+        expect(userService.createFromFirebase.mock.calls[0][0]).toMatchObject({
+          address: '',
+        });
+      });
+    });
+
     it('signInFirebase > given an unverified email identity > then it cannot relink an existing account by email', async () => {
       const attacker = makeUser({
         id_firebase: 'attacker-password-id',

@@ -72,6 +72,7 @@ import {
   assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
+import { provenPayoutWallet } from './payout-wallet';
 import {
   findManualStablecoinChain,
   resolveManualPayoutChain,
@@ -1171,11 +1172,14 @@ export class WithdrawService {
         message: 'Your wallet is frozen. Contact support before withdrawing.',
       });
     }
+    // #4655: sign only for the wallet this account signs in with (see
+    // payout-wallet.ts). An address typed into the profile, sent with a
+    // sign-in, or linked from Profile never receives a payout authorization.
+    const payoutWallet = provenPayoutWallet(user);
     if (
-      !user.address ||
-      !ethers.isAddress(user.address) ||
+      !payoutWallet ||
       !ethers.isAddress(msg.userAddress) ||
-      ethers.getAddress(user.address) !== ethers.getAddress(msg.userAddress)
+      ethers.getAddress(payoutWallet) !== ethers.getAddress(msg.userAddress)
     ) {
       throw new ForbiddenException(
         'The payout address does not match the wallet linked to this account.',
@@ -1213,7 +1217,7 @@ export class WithdrawService {
     // Validate signing configuration before committing a reservation. A crash
     // after commit is still safe: an exact retry reuses the durable command.
     const wallet = new ethers.Wallet(process.env.PRIVATE_KEY_WITHDRAW);
-    const normalizedAddress = ethers.getAddress(user.address);
+    const normalizedAddress = ethers.getAddress(payoutWallet);
     const authorizationEffectHash = createHash('sha256')
       .update(
         JSON.stringify({

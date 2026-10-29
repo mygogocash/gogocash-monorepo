@@ -609,6 +609,40 @@ describe('DELETE /auth/identities/minipay releases every wallet linked from Prof
     },
   );
 
+  it('answers 503 when the second of two releases fails, keeps the address column, and a retry releases the rest', async () => {
+    setReadCanary('on');
+    const harness = makeHarness();
+    const release = harness.identities.release as jest.Mock;
+    const realRelease = release.getMockImplementation();
+    release
+      .mockImplementationOnce(realRelease!)
+      .mockRejectedValueOnce(new Error('mongo unreachable'));
+    const addressBefore = harness.byId(MEMBER_TWO_WALLETS)?.address;
+
+    const outcome = await settle(
+      harness.service.unlinkMiniPayIdentity(MEMBER_TWO_WALLETS.toHexString()),
+    );
+
+    // Half done: one row released, one still active. The member must not be
+    // told "unlinked" while the second wallet still signs in.
+    expect(outcome).toBeInstanceOf(ServiceUnavailableException);
+    expect(harness.update).not.toHaveBeenCalled();
+    expect(harness.byId(MEMBER_TWO_WALLETS)?.address).toBe(addressBefore);
+    const mine = () =>
+      harness.identities.rows.filter((row) =>
+        row.user_id.equals(MEMBER_TWO_WALLETS),
+      );
+    expect(mine().filter((row) => row.released)).toHaveLength(1);
+    expect(mine().filter((row) => !row.released)).toHaveLength(1);
+
+    // The member retries and the rest is released.
+    const retried = await harness.service.unlinkMiniPayIdentity(
+      MEMBER_TWO_WALLETS.toHexString(),
+    );
+    expect(retried).toMatchObject({ unlinked: true, linked: false });
+    expect(mine().every((row) => row.released)).toBe(true);
+  });
+
   it('PIN: with the read canary on, a password member who signed in with the wallet linked from Profile can still unlink it, and it then finds no account', async () => {
     setReadCanary('on');
     const harness = makeHarness();

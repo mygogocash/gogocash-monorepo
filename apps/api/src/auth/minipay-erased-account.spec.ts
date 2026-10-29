@@ -348,6 +348,10 @@ describe('MiniPay sign-in never writes to a disabled or erased account (#4644)',
     });
     expect(harness.identities.link).not.toHaveBeenCalled();
     expect(harness.jwtSign).not.toHaveBeenCalled();
+    // The nonce is spent before the refusal, so a refused signed message
+    // can never be replayed.
+    expect(harness.nonceModel.findOneAndDelete).toHaveBeenCalledTimes(1);
+    expect(harness.nonceModel.rows).toHaveLength(0);
   });
 
   it.each(['off', 'on'] as const)(
@@ -361,6 +365,8 @@ describe('MiniPay sign-in never writes to a disabled or erased account (#4644)',
       expect(error.getStatus()).toBe(401);
       expect(harness.update).not.toHaveBeenCalled();
       expect(harness.identities.link).not.toHaveBeenCalled();
+      expect(harness.nonceModel.findOneAndDelete).toHaveBeenCalledTimes(1);
+      expect(harness.nonceModel.rows).toHaveLength(0);
     },
   );
 
@@ -373,6 +379,8 @@ describe('MiniPay sign-in never writes to a disabled or erased account (#4644)',
     expect(error.getStatus()).toBe(401);
     expect(harness.update).not.toHaveBeenCalled();
     expect(harness.jwtSign).not.toHaveBeenCalled();
+    expect(harness.nonceModel.findOneAndDelete).toHaveBeenCalledTimes(1);
+    expect(harness.nonceModel.rows).toHaveLength(0);
   });
 
   it.each(['off', 'on'] as const)(

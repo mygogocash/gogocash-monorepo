@@ -1100,10 +1100,10 @@ export class AuthService {
           id_twitter:
             verifiedPhoneUser?.id_twitter ||
             (data?.twitter ? data.twitter.id : ''),
-          address:
-            payload?.address && payload?.address !== 'undefined'
-              ? payload?.address
-              : '',
+          // #4655: never the body's `address`. It is the crypto payout wallet,
+          // and only a MiniPay SIWE proof sets it. A Firebase sign-in clears it,
+          // as it always has for every first-party client (none sends one).
+          address: '',
           id_firebase: preserveOriginalIdentity
             ? verifiedPhoneUser.id_firebase
             : data.uid,
@@ -1201,10 +1201,9 @@ export class AuthService {
 
       const termsAcceptance = await this.registrationTermsAcceptance(payload);
       const newUser = {
-        address:
-          payload?.address && payload?.address !== 'undefined'
-            ? payload?.address
-            : '',
+        // #4655: a new account starts with no payout wallet. Only a MiniPay
+        // SIWE proof sets one; the body's `address` is ignored.
+        address: '',
         id_crossmint: '',
         // SEC-4: omitted, not blank, when unproven — `email_1` is UNIQUE sparse.
         // A proven address is marked proven now: the guard's email fallback

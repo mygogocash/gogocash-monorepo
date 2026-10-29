@@ -367,6 +367,7 @@ async function buildService(): Promise<Mocks> {
 const VALID_USER_ID = new Types.ObjectId().toString();
 const VALID_WITHDRAW_ID = new Types.ObjectId().toString();
 const VALID_ADDRESS = '0x' + 'a'.repeat(40);
+const SIGN_IN_WALLET_ID = 'minipay:' + VALID_ADDRESS;
 const VALID_TX_HASH = '0x' + 'b'.repeat(64);
 const adminActor = (id: string) => ({ id, label: `${id}@gogocash.co` });
 const effectHash = (value: Record<string, unknown>) =>
@@ -1018,10 +1019,99 @@ describe('WithdrawService', () => {
       expect(mocks.conversionModel.find).not.toHaveBeenCalled();
     });
 
+    describe('the payout wallet is the MiniPay sign-in wallet (#4655)', () => {
+      const OTHER_WALLET = `0x${'b'.repeat(40)}`;
+      const entitled = () => {
+        jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+          netAmount: '12.50',
+          data: [{ conversion_id: 7 }, { conversion_id: 9 }],
+        } as never);
+        jest
+          .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
+          .mockResolvedValue([]);
+      };
+      const member = (fields: Record<string, unknown>) => {
+        mocks.userModel.findById.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          wallet_frozen: false,
+          ...fields,
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          ...fields,
+        });
+      };
+
+      it('getSign > given an address the session wrote on a Firebase account > then it refuses and reserves or signs nothing', async () => {
+        // The redirect on main: PUT /user/profile (or a POST /auth/log-in
+        // body) stored this wallet, and getSign signed a payout to it.
+        member({ id_firebase: 'firebase-uid-1', address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: OTHER_WALLET },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('getSign > given a MiniPay sign-up whose stored address now names another wallet > then it refuses', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: OTHER_WALLET },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('getSign > given a wallet linked from Profile on a Firebase account > then it refuses (only the sign-in wallet is paid)', async () => {
+        member({ id_firebase: 'firebase-uid-1', address: VALID_ADDRESS });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('PIN: getSign > given the MiniPay sign-in wallet stored in checksum case > then it signs for that wallet', async () => {
+        const checksummed = ethers.getAddress(VALID_ADDRESS);
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: checksummed });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: checksummed },
+            VALID_USER_ID,
+          ),
+        ).resolves.toMatch(/^0x[0-9a-f]+$/i);
+        expect(mocks.withdrawModel.create).toHaveBeenCalledWith(
+          [expect.objectContaining({ address: checksummed })],
+          expect.anything(),
+        );
+      });
+
+      it('PIN: getSign > given a MiniPay sign-up asking for its sign-in wallet while the stored address names another > then it refuses', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+    });
+
     it('signs only the server-derived amount and conversion set', async () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const entitlement = jest
@@ -1054,6 +1144,7 @@ describe('WithdrawService', () => {
         mocks.userModel.findById.mockResolvedValue({
           _id: new Types.ObjectId(VALID_USER_ID),
           address: VALID_ADDRESS,
+          id_firebase: SIGN_IN_WALLET_ID,
           wallet_frozen: false,
           market: 'VN',
         });
@@ -1131,6 +1222,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
@@ -1164,6 +1256,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const authoritativeLedger = jest
@@ -1205,6 +1298,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       mocks.userModel.findOneAndUpdate.mockResolvedValue({
@@ -1265,6 +1359,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const storedSignature = `0x${'3'.repeat(130)}`;
@@ -1305,6 +1400,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const dto = { ...signDto(), expireAt: String(1_784_376_060) };
