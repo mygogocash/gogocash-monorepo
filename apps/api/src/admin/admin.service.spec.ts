@@ -173,7 +173,11 @@ describe('AdminService', () => {
   let notifications: { dispatch: jest.Mock };
   let withdrawMethodModel: any;
   // #3106: the brand-terms history the fee and brand saves append to.
-  let brandTermsVersionModel: { create: jest.Mock };
+  let brandTermsVersionModel: {
+    create: jest.Mock;
+    find: jest.Mock;
+    countDocuments: jest.Mock;
+  };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -245,7 +249,11 @@ describe('AdminService', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
-    brandTermsVersionModel = { create: jest.fn().mockResolvedValue([]) };
+    brandTermsVersionModel = {
+      create: jest.fn().mockResolvedValue([]),
+      find: jest.fn(() => makeQuery([])),
+      countDocuments: jest.fn(() => makeQuery(0)),
+    };
     withdrawMethodModel = {
       // A returned transfer flags the member's saved methods for that account
       // (#3113); no saved method unless a test arranges one.
@@ -5595,6 +5603,90 @@ describe('AdminService', () => {
         page: 2,
         limit: 10,
       });
+    });
+  });
+
+  describe('getOfferTermsHistory', () => {
+    const offerId = new Types.ObjectId().toHexString();
+    const vnOffer = () => ({
+      _id: offerId,
+      source: 'involve',
+      offer_id: 5031,
+      countries_iso: ['VN'],
+    });
+
+    it('getOfferTermsHistory > given an offer the admin may read > then it lists its versions by the stamp join key (#3106)', async () => {
+      const offerQuery = makeQuery(vnOffer());
+      offerModel.findById.mockReturnValue(offerQuery);
+      const versionId = new Types.ObjectId();
+      brandTermsVersionModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: versionId,
+            scope: 'offer',
+            effective_from: new Date('2026-10-28T03:15:00.000Z'),
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+            offer_source: 'involve',
+            offer_id: 5031,
+          },
+        ]),
+      );
+      brandTermsVersionModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getOfferTermsHistory(offerId, HQ_ACCESS);
+
+      expect(offerQuery.select).toHaveBeenCalledWith(
+        'source offer_id countries countries_iso',
+      );
+      expect(brandTermsVersionModel.find).toHaveBeenCalledWith({
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: 5031,
+      });
+      expect(result).toEqual({
+        total: 1,
+        data: [
+          {
+            id: versionId.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+          },
+        ],
+      });
+    });
+
+    it("getOfferTermsHistory > given an offer outside the admin's markets > then it is refused and no version is read", async () => {
+      offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
+      const thAccess = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+      await expect(
+        service.getOfferTermsHistory(offerId, thAccess),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given no offer with that id > then it answers not found and reads no version', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(null));
+      await expect(
+        service.getOfferTermsHistory(offerId, HQ_ACCESS),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given an id that is not an ObjectId > then it is refused before any read', async () => {
+      await expect(
+        service.getOfferTermsHistory('not-an-id', HQ_ACCESS),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(offerModel.findById).not.toHaveBeenCalled();
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
     });
   });
 

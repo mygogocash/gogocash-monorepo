@@ -15,6 +15,7 @@ import {
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { maxCapCurrency } from "@/lib/offerMaxCap";
 import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 import type { Offer } from "@/types/api";
 
@@ -28,6 +29,7 @@ import { Toast, type ToastMessage } from "../parts";
 import StateBox from "../StateBox";
 import { brandViewFor } from "./brandView";
 import CashbackSection from "./CashbackSection";
+import CashbackTermsHistory from "./CashbackTermsHistory";
 import CompetitorSection from "./CompetitorSection";
 import { liveBody } from "./fields";
 import PartnerLinkSection from "./PartnerLinkSection";
@@ -285,6 +287,12 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         key={`${offer._id}:rules:${editing === "rules"}`}
         offer={offer}
         edit={section("rules")}
+      />
+      <CashbackTermsHistory
+        offerId={offer._id}
+        currency={maxCapCurrency(offer.currency)}
+        maxCap={offer.max_cap}
+        memberRate={offer.commission_store}
       />
       <ChangeHistory
         entityType="offer"

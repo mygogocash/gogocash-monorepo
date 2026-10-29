@@ -1664,3 +1664,27 @@ export interface FeeRateHistoryResponse {
   page: number;
   limit: number;
 }
+
+/** A brand's Max cap and member rate as a terms version records them (#3106). */
+export interface OfferTerms {
+  /** Above 0 is On; 0, below 0 or null is Off (the platform-wide cap applies). */
+  max_cap: number | null;
+  /** `commission_store`, a percent. */
+  member_rate: number | null;
+}
+
+/** One saved change to a brand's Max cap or member rate (#3106). */
+export interface OfferTermsHistoryEntry {
+  id: string;
+  /** When the change took effect: the save time. */
+  effective_from: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  before: OfferTerms;
+  after: OfferTerms;
+}
+
+/** `GET /admin/offer/:id/terms-history`: the newest 50, newest first. */
+export interface OfferTermsHistoryResponse {
+  data: OfferTermsHistoryEntry[];
+  total: number;
+}

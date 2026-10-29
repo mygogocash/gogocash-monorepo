@@ -30,6 +30,9 @@ vi.mock("@/components/offer/FormOffer", () => ({
     </div>
   ),
 }));
+vi.mock("@/components/offer/OfferTermsHistoryCard", () => ({
+  default: () => null,
+}));
 
 import BrandDetailRouteClient from "./BrandDetailRouteClient";
 

@@ -48,7 +48,7 @@ function feeStructureTermsOf(raw: unknown): FeeStructureTerms {
   };
 }
 
-function offerTermsOf(raw: unknown): OfferTerms {
+export function offerTermsOf(raw: unknown): OfferTerms {
   const doc = (raw ?? {}) as Record<string, unknown>;
   return {
     max_cap: termsNumber(doc.max_cap),

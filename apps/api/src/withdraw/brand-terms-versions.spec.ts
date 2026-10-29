@@ -249,6 +249,23 @@ describe('brand terms versions (#3106)', () => {
     ).toBeNull();
   });
 
+  it('offerTermsVersionRecord: an offer whose offer id is not a number is recorded with a null offer_id, never the id as given (#4515 Y4)', () => {
+    const change = (offer_id: unknown) =>
+      offerTermsVersionRecord({
+        before: {
+          _id: 'o-1',
+          source: 'involve',
+          offer_id,
+          max_cap: 0,
+          commission_store: 2.94,
+        },
+        after: { max_cap: 10, commission_store: 2.94 },
+        effectiveFrom: SAVED_AT,
+      });
+    expect(change('42')).toMatchObject({ scope: 'offer', offer_id: null });
+    expect(change(undefined)).toMatchObject({ scope: 'offer', offer_id: null });
+  });
+
   it('the API registers the history where it is written and read', () => {
     const read = (...parts: string[]) =>
       readFileSync(join(__dirname, '..', ...parts), 'utf8');

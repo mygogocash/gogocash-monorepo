@@ -87,6 +87,7 @@ describe('AdminController', () => {
       getFeeRate: stub(),
       updateFeeRate: stub(),
       getFeeRateHistory: stub(),
+      getOfferTermsHistory: stub(),
       updateRequestWithdraw: stub(),
       update: stub(),
       remove: stub(),
@@ -1485,6 +1486,21 @@ describe('AdminController', () => {
       expect(adminService.getOfferMemberRateCheck).toHaveBeenCalledWith(
         'offer-5',
         { scope: { kind: 'hq' }, countrySet: 'all' },
+      );
+    });
+  });
+
+  describe('getOfferTermsHistory', () => {
+    it("getOfferTermsHistory > given an offer id > then it reads with the caller's resolved geo scope (#3106)", async () => {
+      adminScope.resolveFromRequest.mockResolvedValueOnce(TH_ACCESS);
+      const req = adminRequest();
+      await expect(
+        controller.getOfferTermsHistory('66f1c2a9e4b07d3a1c5e8f20', req),
+      ).resolves.toBe(RETURN);
+      expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+      expect(adminService.getOfferTermsHistory).toHaveBeenCalledWith(
+        '66f1c2a9e4b07d3a1c5e8f20',
+        TH_ACCESS,
       );
     });
   });

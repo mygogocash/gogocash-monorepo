@@ -64,6 +64,19 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("country=TH"),
   usePathname: () => "/brands/offer-1",
 }));
+vi.mock("./CashbackTermsHistory", () => ({
+  default: (props: {
+    offerId: string;
+    currency: string;
+    maxCap: number | null;
+    memberRate: number | null;
+  }) =>
+    createElement(
+      "div",
+      { "data-testid": "cashback-terms-history" },
+      `${props.offerId}|${props.currency}|${String(props.maxCap)}|${String(props.memberRate)}`,
+    ),
+}));
 
 import ProgramPage from "./ProgramPage";
 
@@ -223,5 +236,15 @@ describe("ProgramPage", () => {
     expect(
       await screen.findByText("This program could not be loaded"),
     ).toBeTruthy();
+  });
+
+  it("shows the cashback terms history with the program's id, Max cap currency and stored terms (#3106)", async () => {
+    mocks.fetcher.mockResolvedValue(
+      offer({ currency: "VND", max_cap: 25, commission_store: 7 }),
+    );
+    renderPage();
+    expect(
+      (await screen.findByTestId("cashback-terms-history")).textContent,
+    ).toBe("66f1c2a9e4b07d3a1c5e8f20|USD|25|7");
   });
 });
