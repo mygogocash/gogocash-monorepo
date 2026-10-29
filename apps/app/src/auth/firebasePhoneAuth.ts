@@ -275,10 +275,25 @@ function hasNativeVerificationId(
   );
 }
 
+/** #3665: how confirmPhoneOtp signs in. */
+export type ConfirmPhoneOtpOptions = {
+  /**
+   * On the phone apps, always sign in with the typed code: never hand back a
+   * phone sign-in the device already holds for this number, even one made in
+   * the last two minutes. A screen that treats the code as proof that the
+   * member holds the number now sets this (#3665). After auth/session-expired a
+   * matching sign-in made in the last two minutes still stands in, which is how
+   * Android auto-verify completes (#2083, #2816). Web always signs in with the
+   * code.
+   */
+  freshSignIn?: boolean;
+};
+
 /** Confirms the user's code and returns the auto-refreshing Firebase ID token. */
 export async function confirmPhoneOtp(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions = {},
 ): Promise<{ idToken: string }> {
   // Native RNFB: prefer the explicit verificationId credential path so iOS
   // never hits confirmationResultConfirm's NSUserDefaults lookup (crash risk).
@@ -289,7 +304,7 @@ export async function confirmPhoneOtp(
   if (Platform.OS !== "web" && hasNativeVerificationId(confirmation)) {
     const { confirmNativePhoneOtp } =
       await import("@mobile/auth/nativePhoneAuth");
-    return confirmNativePhoneOtp(confirmation, code);
+    return confirmNativePhoneOtp(confirmation, code, options);
   }
 
   return runAuthProviderLifecycle(async () => {

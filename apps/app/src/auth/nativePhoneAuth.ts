@@ -1,4 +1,5 @@
 import {
+  type ConfirmPhoneOtpOptions,
   PHONE_OTP_NO_CREDENTIAL_MESSAGE,
   type PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
@@ -177,19 +178,26 @@ async function existingPhoneSignIn(
  * already that same E.164 and signed in at most two minutes ago, reuse its ID
  * token. An older sign-in for that number is signed out and the typed code
  * makes a new one (#2816).
+ *
+ * #3665: with `freshSignIn` the typed code always signs in, even when the
+ * device holds a sign-in for this number made in the last two minutes, so a
+ * wrong code is never covered by an earlier sign-in. The older-sign-in sign
+ * out and the session-expired recovery below are unchanged.
  */
 export function confirmNativePhoneOtp(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions = {},
 ): Promise<{ idToken: string }> {
   return runAuthProviderLifecycle(() =>
-    confirmNativePhoneOtpOnce(confirmation, code),
+    confirmNativePhoneOtpOnce(confirmation, code, options),
   );
 }
 
 async function confirmNativePhoneOtpOnce(
   confirmation: PhoneOtpConfirmation,
   code: string,
+  options: ConfirmPhoneOtpOptions,
 ): Promise<{ idToken: string }> {
   const verificationId =
     typeof confirmation.verificationId === "string"
@@ -201,7 +209,7 @@ async function confirmNativePhoneOtpOnce(
 
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
   const existing = await existingPhoneSignIn(auth, confirmation.phoneE164);
-  if (existing.kind === "fresh") {
+  if (existing.kind === "fresh" && !options.freshSignIn) {
     return { idToken: existing.idToken };
   }
   if (existing.kind === "stale") {
