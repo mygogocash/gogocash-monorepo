@@ -241,3 +241,110 @@ describe('ImpactService.getConversions (#3111)', () => {
     );
   });
 });
+
+describe('ImpactService.getActiveContracts (#3111 slice 3)', () => {
+  const OLD_ENV = { ...process.env };
+  let service: ImpactService;
+
+  beforeEach(() => {
+    mockedAxios.get.mockReset();
+    process.env.IMPACT_ACCOUNT_SID = 'IR123';
+    process.env.IMPACT_AUTH_TOKEN = 'secret';
+    service = new ImpactService();
+  });
+
+  afterEach(() => {
+    process.env = { ...OLD_ENV };
+  });
+
+  it('asks Impact for the account contracts in JSON, with the API version that returns conditional groups', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        Contracts: [{ Id: 'C-1', CampaignId: '50251', Status: 'ACTIVE' }],
+      },
+    } as never);
+
+    const rows = await service.getActiveContracts();
+
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://api.impact.com/Mediapartners/IR123/Contracts',
+      {
+        params: { Page: 1, PageSize: 1000, IrVersion: 16 },
+        auth: { username: 'IR123', password: 'secret' },
+        headers: { Accept: 'application/json' },
+        timeout: 20000,
+      },
+    );
+    expect(rows).toEqual([
+      { Id: 'C-1', CampaignId: '50251', Status: 'ACTIVE' },
+    ]);
+  });
+
+  it('follows the page count Impact declares', async () => {
+    mockedAxios.get
+      .mockResolvedValueOnce({
+        data: { Contracts: [{ Id: 'C-1' }], '@numpages': '2' },
+      } as never)
+      .mockResolvedValueOnce({
+        data: { Contracts: [{ Id: 'C-2' }], '@numpages': '2' },
+      } as never);
+    await expect(service.getActiveContracts()).resolves.toEqual([
+      { Id: 'C-1' },
+      { Id: 'C-2' },
+    ]);
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('given more pages than the cap > then it fails and returns nothing', async () => {
+    mockedAxios.get.mockResolvedValue({
+      data: { Contracts: [{ Id: 'C-1' }], '@numpages': '9' },
+    } as never);
+    await expect(service.getActiveContracts({ maxPages: 2 })).rejects.toThrow(
+      'IMPACT_CONTRACTS_PAGE_CAP',
+    );
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('given a full page and no page count > then it fails rather than read part of the list', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ Id: `C-${i}` }));
+    mockedAxios.get.mockResolvedValueOnce({
+      data: { Contracts: full },
+    } as never);
+    await expect(service.getActiveContracts()).rejects.toThrow(
+      'IMPACT_CONTRACTS_PAGING_UNKNOWN',
+    );
+  });
+
+  it('given a body without a Contracts list > then IMPACT_UNEXPECTED_RESPONSE', async () => {
+    mockedAxios.get.mockResolvedValueOnce({ data: '<Contracts/>' } as never);
+    await expect(service.getActiveContracts()).rejects.toMatchObject({
+      response: { code: 'IMPACT_UNEXPECTED_RESPONSE' },
+    });
+  });
+
+  it('given a refused request > then IMPACT_UPSTREAM_ERROR with the status only', async () => {
+    mockedAxios.get.mockRejectedValueOnce({
+      response: { status: 403 },
+      config: {
+        url: 'https://api.impact.com/Mediapartners/IR123/Contracts',
+        auth: { username: 'IR123', password: 'secret' },
+      },
+    });
+    const error = await service.getActiveContracts().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BadGatewayException);
+    const body = (error as BadGatewayException).getResponse();
+    expect(body).toEqual({
+      code: 'IMPACT_UPSTREAM_ERROR',
+      upstreamStatusCode: 403,
+    });
+    expect(JSON.stringify(body)).not.toMatch(/secret|IR123/);
+  });
+
+  it('PIN: given no credentials > then it refuses before any request', async () => {
+    delete process.env.IMPACT_AUTH_TOKEN;
+    await expect(service.getActiveContracts()).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+});

@@ -30,7 +30,8 @@ Order intake below).
 
 ## Admin Live gate
 
-Synced Impact rows (when Phase 2 sync lands) enter as `pending_review` +
+No catalogue sync adds an Impact programme (founder, 28 Oct 2026): an admin
+adds each one, and the CSV seed below enters rows as `pending_review` +
 `disabled: true`. Customer-facing Live uses the same admin approve + Live
 toggle as Optimise / Accesstrade.
 
@@ -82,6 +83,20 @@ the Impact terms before go-live. Rates are written on insert only: a re-run
 never replaces a rate an admin has reviewed. The dry run and `--write-seed`
 read no database and use the 30% default fee; `--apply` reads Fee Structure
 first and logs the fee it used.
+
+## Catalogue refresh (#3111)
+
+The Impact catalogue sync refreshes stored programmes only (founder, 28 Oct
+2026), behind `IMPACT_CATALOGUE_REFRESH_ENABLED` (`1` writes, `dry-run` only
+logs). It reads the account's ACTIVE contracts
+(`GET /Mediapartners/{AccountSID}/Contracts`) and, for each Impact programme
+already stored, rewrites only the partner's terms (`commissions`) and the sync
+stamps. It never inserts a programme, never writes the member rate
+(`commission_store`) and never changes the live switches, links or names.
+Terms are rebuilt only from one ACTIVE contract whose events are each a plain
+percent from 1 to 100 or a plain amount; anything else keeps the stored terms
+and is counted in the `impact_catalogue_refresh` log line. Run it in dry-run
+first: Impact does not document whether a rate reads `5` or `0.05`.
 
 ## Order intake (#3111)
 

@@ -17,6 +17,18 @@ const IMPACT_TIMEOUT_MS = 20_000;
 const IMPACT_ACTIONS_PAGE_SIZE = 500;
 /** StartDate and EndDate may be at most 45 days apart (Actions list). */
 const IMPACT_MAX_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
+/** Contracts asked for per page (160 active contracts in the 6 Sep export). */
+const IMPACT_CONTRACTS_PAGE_SIZE = 1000;
+/** Contract pages one refresh reads at most. */
+const IMPACT_CONTRACTS_MAX_PAGES = 5;
+/**
+ * The Partner API version asked for: conditional payout groups are returned
+ * only from IrVersion 15 (Partner API reference v16), and the refresh must see
+ * them to skip such a contract.
+ */
+const IMPACT_IR_VERSION = 16;
+
+type ImpactContractsPage = { Contracts?: unknown; '@numpages'?: unknown };
 
 type ImpactActionsPage = { Actions?: unknown; '@numpages'?: unknown };
 
@@ -44,8 +56,9 @@ function declaredPageCount(value: unknown): number | null {
 /**
  * #3111: reads from the Impact Partner API with the account's own
  * credentials (HTTP Basic: Account SID and Auth Token), asking for JSON
- * because the API answers XML by default. Only the nightly order re-read uses
- * it; the notice route and the catalogue are later slices.
+ * because the API answers XML by default. The nightly order re-read uses
+ * it, and the refresh-only catalogue sync reads contracts through it (#3111
+ * slice 3).
  *
  * Leak-safe: a failure carries a code and the upstream status only, never the
  * URL (it holds the Account SID), a header or the token.
@@ -97,6 +110,44 @@ export class ImpactService {
       throw new BadGatewayException({ code: 'IMPACT_UNEXPECTED_RESPONSE' });
     }
     return data as ImpactActionsPage;
+  }
+
+  private async getContractsPage(page: number): Promise<ImpactContractsPage> {
+    const { sid, token } = this.credentials();
+    let data: unknown;
+    try {
+      const res = await axios.get<unknown>(
+        `${IMPACT_API_BASE}/Mediapartners/${encodeURIComponent(sid)}/Contracts`,
+        {
+          params: {
+            Page: page,
+            PageSize: IMPACT_CONTRACTS_PAGE_SIZE,
+            IrVersion: IMPACT_IR_VERSION,
+          },
+          auth: { username: sid, password: token },
+          headers: { Accept: 'application/json' },
+          timeout: IMPACT_TIMEOUT_MS,
+        },
+      );
+      data = res.data;
+    } catch (error) {
+      const status =
+        (error as { response?: { status?: number } })?.response?.status ?? 0;
+      throw new BadGatewayException({
+        code: 'IMPACT_UPSTREAM_ERROR',
+        upstreamStatusCode: status,
+      });
+    }
+    // The documented body is an object holding a `Contracts` array. Anything
+    // else is a failed read, never "no contracts".
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      !Array.isArray((data as ImpactContractsPage).Contracts)
+    ) {
+      throw new BadGatewayException({ code: 'IMPACT_UNEXPECTED_RESPONSE' });
+    }
+    return data as ImpactContractsPage;
   }
 
   /**
@@ -178,6 +229,40 @@ export class ImpactService {
       if (options.report) {
         options.report.droppedNoCurrency += actionsWithoutCurrency;
       }
+    }
+    return all;
+  }
+
+  /**
+   * #3111 slice 3: every ACTIVE contract of the account (the list's default
+   * when no Status is sent), for the refresh-only catalogue sync. Paging
+   * follows the page count Impact declares (`@numpages`). A full page with no
+   * declared count throws `IMPACT_CONTRACTS_PAGING_UNKNOWN`, and more pages
+   * than `maxPages` throws `IMPACT_CONTRACTS_PAGE_CAP`: either way nothing is
+   * returned, so a partial list never reads as the whole one.
+   */
+  async getActiveContracts(
+    options: { maxPages?: number } = {},
+  ): Promise<Record<string, unknown>[]> {
+    const maxPages = options.maxPages ?? IMPACT_CONTRACTS_MAX_PAGES;
+    const all: Record<string, unknown>[] = [];
+    for (let page = 1; ; page += 1) {
+      const data = await this.getContractsPage(page);
+      const rows = data.Contracts as unknown[];
+      for (const row of rows) {
+        if (row && typeof row === 'object' && !Array.isArray(row)) {
+          all.push(row as Record<string, unknown>);
+        }
+      }
+      const declaredPages = declaredPageCount(data['@numpages']);
+      if (declaredPages === null) {
+        if (rows.length >= IMPACT_CONTRACTS_PAGE_SIZE) {
+          throw new Error('IMPACT_CONTRACTS_PAGING_UNKNOWN');
+        }
+        break;
+      }
+      if (page >= declaredPages) break;
+      if (page >= maxPages) throw new Error('IMPACT_CONTRACTS_PAGE_CAP');
     }
     return all;
   }

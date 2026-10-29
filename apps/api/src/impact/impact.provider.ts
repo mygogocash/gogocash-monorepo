@@ -15,9 +15,19 @@ import { memberTagUnavailable } from 'src/affiliate/member-tag';
 import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import { ImpactService } from './impact.service';
+import {
+  impactCatalogueRefreshMode,
+  planImpactCatalogueRefresh,
+  type StoredImpactProgramme,
+} from './impact-catalogue-refresh';
 
 /** The member tag is the user's ObjectId hex, as the order mapper reads it back. */
 const MEMBER_ID = /^[a-f0-9]{24}$/i;
+/** Stored Impact programmes one refresh reads at most (160 seeded on 6 Sep). */
+const IMPACT_REFRESH_MAX_STORED = 2_000;
+/** Log lines naming programmes, per kind, per run. */
+const IMPACT_REFRESH_MAX_LOG_IDS = 200;
 
 /**
  * Impact.com affiliate network adapter.
@@ -26,8 +36,9 @@ const MEMBER_ID = /^[a-f0-9]{24}$/i;
  * Do NOT enable production mint or postback until ≥1 Impact contract is
  * Active in the Impact portal for GOGO HOLDING. Credentials alone are not
  * enough. Set `IMPACT_ACTIVE_CONTRACT_GATE=1` only after portal proof of an
- * Active contract. Catalogue sync that writes real rates ships in a later
- * phase. The Event Notification notice route is `impact.controller.ts` (#3111
+ * Active contract. The catalogue sync refreshes stored programmes
+ * only (#3111 slice 3, IMPACT_CATALOGUE_REFRESH_ENABLED): the partner's terms,
+ * never the member rate, never a new row. The Event Notification notice route is `impact.controller.ts` (#3111
  * slice 2). Order reads from the
  * Partner API are the nightly re-read (#3111, through ImpactService), and run
  * only with ENABLE_IMPACT_CONVERSION_INGESTION=true and this gate open. This
@@ -101,6 +112,8 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
     // #3111: the issued-link receipt the order re-read checks.
     @InjectModel(Deeplink.name)
     private readonly deeplinkModel?: Model<Deeplink>,
+    // #3111 slice 3: the Partner API contracts read the catalogue refresh uses.
+    private readonly impactService?: ImpactService,
   ) {}
 
   isEnabled(): boolean {
@@ -108,17 +121,96 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   }
 
   /**
-   * Never invents rates and never calls the Impact Partner API.
-   * When somehow invoked while gated closed, throws a clear skip reason.
-   * When the Active-contract gate is open, still no-ops with upserted 0 until
-   * Phase 2 catalogue sync is implemented.
+   * #3111 slice 3: the refresh-only catalogue sync (founder decision, 28 Oct
+   * 2026). Off unless IMPACT_CATALOGUE_REFRESH_ENABLED is `1` (writes) or
+   * `dry-run` (reads, plans and logs, writes nothing). It rewrites only the
+   * partner's terms and the sync stamps of Impact programmes already stored,
+   * never inserts one and never writes the member rate: see
+   * impact-catalogue-refresh.ts for every field it may and may not change.
+   * Returns the programmes it wrote (0 when off and in dry-run).
    */
   async syncOffers(): Promise<{ upserted: number }> {
     assertImpactProductionReady();
-    this.logger.warn(
-      'affiliate sync: impact skeleton — catalogue sync not implemented; returning upserted 0 (no live API, no invented rates)',
+    const mode = impactCatalogueRefreshMode();
+    if (mode === 'off') {
+      this.logger.warn(
+        'affiliate sync: impact catalogue refresh is off (IMPACT_CATALOGUE_REFRESH_ENABLED is not 1 or dry-run); returning upserted 0',
+      );
+      return { upserted: 0 };
+    }
+    if (!this.offerModel || !this.impactService) {
+      throw new ServiceUnavailableException(
+        'Impact catalogue refresh is not available',
+      );
+    }
+    // An admin-set manual row keeps the terms its admin entered.
+    const stored = (await this.offerModel
+      .find({ source: 'impact', sync_mode: { $ne: 'manual' } })
+      .select('offer_id commissions')
+      .limit(IMPACT_REFRESH_MAX_STORED + 1)
+      .lean()
+      .exec()) as unknown as StoredImpactProgramme[];
+    if (stored.length > IMPACT_REFRESH_MAX_STORED) {
+      throw new Error('IMPACT_CATALOGUE_TOO_MANY_PROGRAMMES');
+    }
+    const contracts = await this.impactService.getActiveContracts();
+    const plan = planImpactCatalogueRefresh({
+      stored,
+      contracts,
+      now: new Date(),
+    });
+
+    let written = 0;
+    let saveFailed = 0;
+    if (mode === 'apply') {
+      for (const update of plan.updates) {
+        try {
+          // No upsert: only a row the store already holds is matched. The
+          // refresh's own clock is partner_last_synced_at, so updatedAt stays
+          // the row's edit clock (the ops daily report and the merchant-domain
+          // backfill read it).
+          await this.offerModel.updateOne(
+            {
+              source: 'impact',
+              offer_id: update.offer_id,
+              sync_mode: { $ne: 'manual' },
+            },
+            { $set: update.$set },
+            { timestamps: false },
+          );
+          written += 1;
+        } catch (error) {
+          saveFailed += 1;
+          this.logger.warn(
+            `impact_catalogue_refresh_save_failed offer_id=${update.offer_id} (${
+              error instanceof Error ? error.name : 'unknown'
+            })`,
+          );
+        }
+      }
+    }
+
+    // Catalogue data only: programme ids and the partner's labels, before and
+    // after. These lines are the reference for undoing a refresh by hand.
+    for (const update of plan.updates
+      .filter((candidate) => candidate.changed)
+      .slice(0, IMPACT_REFRESH_MAX_LOG_IDS)) {
+      this.logger.log(
+        `impact_catalogue_refresh_terms mode=${mode} offer_id=${update.offer_id} from=${JSON.stringify(update.from)} to=${JSON.stringify(update.to)}`,
+      );
+    }
+    if (plan.noActiveContract.length > 0) {
+      this.logger.log(
+        `impact_catalogue_refresh_no_active_contract offer_ids=${plan.noActiveContract
+          .slice(0, IMPACT_REFRESH_MAX_LOG_IDS)
+          .join(',')}`,
+      );
+    }
+    const counts = plan.counts;
+    this.logger.log(
+      `impact_catalogue_refresh mode=${mode} stored=${counts.stored} contracts=${counts.contracts} refreshable=${counts.refreshed} changed=${counts.changed} unchanged=${counts.unchanged} written=${written} save_failed=${saveFailed} no_active_contract=${counts.no_active_contract} ambiguous_contracts=${counts.ambiguous_contracts} campaign_terms=${counts.campaign_terms} terms_conditional=${counts.terms_conditional} terms_unreadable=${counts.terms_unreadable} not_stored=${counts.not_stored} contract_unreadable=${counts.contract_unreadable}`,
     );
-    return { upserted: 0 };
+    return { upserted: written };
   }
 
   /**
