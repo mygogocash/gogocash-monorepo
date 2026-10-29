@@ -271,6 +271,7 @@ describe('CreditScoresService', () => {
         expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
         expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
+        expect(userModel.findById).not.toHaveBeenCalled();
       },
     );
 
@@ -1044,9 +1045,10 @@ describe('CreditScoresService', () => {
           update: { $set: Record<string, unknown> },
         ) => ({
           exec: async () => {
-            const matches = Object.entries(filter).every(
-              ([key, value]) =>
-                key === '_id' || (stored[key] ?? null) === value,
+            const matches = Object.entries(filter).every(([key, value]) =>
+              key === '_id'
+                ? String(value) === String(stored._id)
+                : (stored[key] ?? null) === value,
             );
             if (matches) Object.assign(stored, update.$set);
             return {
@@ -1104,6 +1106,7 @@ describe('CreditScoresService', () => {
 
       const result = await service.getOrRefreshCustomerRating(validId);
 
+      expect(String(userModel.updateOne.mock.calls[0][0]._id)).toBe(validId);
       expect(userModel.updateOne).toHaveBeenCalledWith(
         { _id: expect.anything(), credit_score: null, credit_tier: null },
         { $set: { credit_score: 39, credit_tier: 'Bronze' } },
