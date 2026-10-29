@@ -13,6 +13,7 @@ import toast from "react-hot-toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  ApplyResult,
   ClaimAttachSummary,
   ClaimRef,
   Preview,
@@ -299,6 +300,71 @@ describe("UnclaimedOrdersPanel", () => {
     );
   });
 
+  it("closes the attach after an apply, so a preview asked while it applied never reopens a confirm", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(list([row()]));
+    const late = deferred<Preview<ClaimAttachSummary>>();
+    api.previewClaimAttach
+      .mockResolvedValueOnce({
+        preview_token: PREVIEW_TOKEN,
+        summary: attachableSummary("no_claim"),
+      })
+      .mockReturnValueOnce(late.promise);
+    const applied = deferred<ApplyResult>();
+    api.claimAttach.mockReturnValueOnce(applied.promise);
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.change(within(region).getByLabelText("Member id"), {
+      target: { value: MEMBER_A },
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+    const confirm = await within(region).findByRole("button", {
+      name: "Attach member",
+    });
+    fireEvent.change(within(region).getByLabelText(/Reason/), {
+      target: { value: "One click-log match for this member" },
+    });
+    fireEvent.click(within(region).getByLabelText(/I reviewed the preview/));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(api.claimAttach).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+
+    await act(async () =>
+      applied.resolve({
+        operation_status: "completed",
+        replayed: false,
+        attached: true,
+      }),
+    );
+    expect(
+      screen.queryByRole("region", {
+        name: `Attach a member to order ${CONVERSION}`,
+      }),
+    ).toBeNull();
+
+    await act(async () =>
+      late.resolve({
+        preview_token: PREVIEW_TOKEN,
+        summary: attachableSummary("no_claim"),
+      }),
+    );
+    expect(screen.queryByText(/Credits order/)).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const again = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    expect(
+      within(again).queryByRole("button", { name: "Attach member" }),
+    ).toBeNull();
+  });
+
   it("with no claim, takes the member id typed, waits for 24 hex, and sends it lower-case", async () => {
     api.listUnclaimedConversions.mockResolvedValue(list([row()]));
     api.previewClaimAttach.mockResolvedValue({
@@ -484,6 +550,54 @@ describe("UnclaimedOrdersPanel", () => {
     expect(within(second).queryByText(/Credits order 900000001/)).toBeNull();
     expect(
       within(second).queryByRole("button", { name: "Attach member" }),
+    ).toBeNull();
+  });
+
+  it("keeps the newer preview when Preview is pressed twice and the older answer lands last", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(list([row()]));
+    const older = deferred<Preview<ClaimAttachSummary>>();
+    const newer = deferred<Preview<ClaimAttachSummary>>();
+    api.previewClaimAttach
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.change(within(region).getByLabelText("Member id"), {
+      target: { value: MEMBER_A },
+    });
+    const preview = within(region).getByRole("button", { name: "Preview" });
+    fireEvent.click(preview);
+    fireEvent.click(preview);
+
+    await act(async () =>
+      newer.resolve({
+        summary: {
+          conversion_id: CONVERSION,
+          user_id: MEMBER_A,
+          order_id: NUMBER_A,
+          attachable: false,
+          refusal: "claimed_by_other_member",
+        },
+      }),
+    );
+    await act(async () =>
+      older.resolve({
+        preview_token: PREVIEW_TOKEN,
+        summary: attachableSummary("no_claim"),
+      }),
+    );
+
+    expect(within(region).getByRole("note").textContent).toBe(
+      "Cannot attach: Another member claimed this order",
+    );
+    expect(
+      within(region).queryByRole("button", { name: "Attach member" }),
     ).toBeNull();
   });
 
