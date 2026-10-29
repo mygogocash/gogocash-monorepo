@@ -233,6 +233,9 @@ describe('rewardsSummaryPipeline (#4177)', () => {
       { $unset: 'member' },
     ]);
     expect(at).toBeLessThan(pipeline.findIndex((stage) => '$set' in stage));
+    // The member lookup and the member sets read this projected user_id.
+    expect(projectOf(pipeline[1]).user_id).toBe(1);
+    expect(projectOf(unionOf(pipeline).pipeline[1]).user_id).toBe(1);
   });
 });
 
@@ -242,7 +245,7 @@ describe('the totals read the rows GET /admin/rewards lists (#4177 pin)', () => 
     await h.service.listHistory({});
     const list = h.calls[0].pipeline;
     const summary = pipelineFor('all');
-    const keys = ['reward_kind', 'currency', 'given_at'];
+    const keys = ['user_id', 'reward_kind', 'currency', 'given_at'];
 
     expect({
       $match: without(summary[0].$match as Stage, 'createdAt'),

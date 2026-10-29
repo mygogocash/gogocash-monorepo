@@ -106,6 +106,15 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
         user_id: thMember,
         datetime_conversion: new Date('2026-10-06T07:00:00.000Z'),
       },
+      // A quest prize for the Vietnamese member this month.
+      {
+        offer_name: 'reward_conversion_quest',
+        adv_sub3: 'quest-2',
+        payout: 20,
+        currency: 'THB',
+        user_id: vnMember,
+        datetime_conversion: new Date('2026-10-07T07:00:00.000Z'),
+      },
       // An old Create Reward with no member and no currency: THB, cut to 46.36.
       {
         offer_name: 'reward_conversion_quest',
@@ -146,25 +155,25 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
     const items = await itemsFor('all');
     expect(Object.keys(items)).toEqual(['THB', 'USD']);
     expect(items.THB.counts).toEqual({
-      given_this_month: 4,
-      given_this_year: 5,
+      given_this_month: 5,
+      given_this_year: 6,
       members_this_month: 2,
       members_this_year: 3,
-      prize_this_month: 1,
+      prize_this_month: 2,
       giveaway_this_month: 1,
       compensation_this_month: 1,
       untyped_this_month: 1,
-      prize_this_year: 1,
+      prize_this_year: 2,
       giveaway_this_year: 1,
       compensation_this_year: 1,
       untyped_this_year: 2,
     });
     expect(items.THB.totals.given_this_month).toEqual({
-      amount: 476.48,
+      amount: 496.48,
       currency: 'THB',
     });
     expect(items.THB.totals.given_this_year).toEqual({
-      amount: 526.48,
+      amount: 546.48,
       currency: 'THB',
     });
     expect(items.THB.totals.compensation_this_month).toEqual({
@@ -190,6 +199,20 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
     expect(items.THB.counts.members_this_year).toBe(2);
     expect(items.THB.totals.given_this_year).toEqual({
       amount: 496.48,
+      currency: 'THB',
+    });
+  });
+
+  it('keeps a VN admin to VN members, leaving out members with no market and rewards with no member', async () => {
+    const items = await itemsFor(['VN']);
+    expect(items.THB.counts.given_this_month).toBe(2);
+    expect(items.THB.counts.giveaway_this_month).toBe(1);
+    expect(items.THB.counts.prize_this_month).toBe(1);
+    expect(items.THB.counts.members_this_month).toBe(1);
+    expect(items.THB.counts.given_this_year).toBe(2);
+    expect(items.THB.counts.members_this_year).toBe(1);
+    expect(items.THB.totals.given_this_month).toEqual({
+      amount: 50,
       currency: 'THB',
     });
   });
