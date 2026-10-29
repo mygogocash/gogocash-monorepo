@@ -1031,7 +1031,9 @@ export class AuthService {
       // would hold it as `id_firebase`, which every sign-in looks up first, so
       // it would capture the holder's sign-in. The case found: an email change
       // retired the old address's password on a uid that is also the member's
-      // Google login, and whoever has that password registers with it.
+      // Google login, and whoever has that password registers with it. Once
+      // RETIRED_PASSWORD_UIDS_INDEX_READY is on, a uid an account keeps only in
+      // `retired_password_uids` (Google unlinked since) is held too.
       // Refused, not resolved to the holder: resolving would sign the old
       // address's password in to the member's account. Same answer as an
       // address that is on no account.

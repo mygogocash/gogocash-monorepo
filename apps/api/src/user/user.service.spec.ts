@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
@@ -755,6 +756,15 @@ describe('UserService', () => {
         service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
       ).rejects.toBe(failure);
     });
+
+    // #4430 (#4489 review NIT): a uid that is not a non-empty string matches
+    // no row and would read as "free", so the shared clause builder refuses it.
+    it('firebaseLoginHeldByAnotherAccount > given a null uid > then it rejects before reading users', async () => {
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, null as never),
+      ).rejects.toThrow('A Firebase login lookup needs a non-empty uid.');
+      expect(exists).not.toHaveBeenCalled();
+    });
   });
 
   /**
@@ -763,10 +773,36 @@ describe('UserService', () => {
    * no linking account to leave out.
    */
   describe('firebaseLoginHeldByAnyAccount', () => {
+    const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+    const priorReady = process.env[READY];
+    /** Every index name the lookups hinted, in order. */
+    let hints: string[] = [];
+
+    beforeEach(() => {
+      hints = [];
+      delete process.env[READY];
+    });
+
+    afterEach(() => {
+      if (priorReady === undefined) delete process.env[READY];
+      else process.env[READY] = priorReady;
+    });
+
+    /**
+     * `exists` answers from these rows. Like a Mongoose query, what it
+     * returns can be awaited as it is or after `.hint(name)`; each hint is
+     * recorded in `hints`.
+     */
     const usersCollection = (rows: Array<Record<string, unknown>>) =>
-      exists.mockImplementation(async (filter: Record<string, unknown>) => {
+      exists.mockImplementation((filter: Record<string, unknown>) => {
         const row = rows.find((candidate) => rowMatches(candidate, filter));
-        return row ? { _id: row._id } : null;
+        const result = Promise.resolve(row ? { _id: row._id } : null);
+        return Object.assign(result, {
+          hint: (name: string) => {
+            hints.push(name);
+            return result;
+          },
+        });
       });
 
     it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
@@ -801,17 +837,15 @@ describe('UserService', () => {
       ).resolves.toBe(true);
     });
 
-    it('PIN: firebaseLoginHeldByAnyAccount > given the uid sits only in phone-login history, the retired list or a LINE id > then false', async () => {
+    // A phone login moves with its number to whoever holds it now (#2803),
+    // and a LINE id is not a Firebase login.
+    it('PIN: firebaseLoginHeldByAnyAccount > given the uid sits only in phone-login history or a LINE id > then false, with the retired-uid index ready too', async () => {
+      process.env[READY] = 'true';
       usersCollection([
         {
           _id: new Types.ObjectId(),
           id_firebase: 'line_U2',
           firebase_phone_uids: ['uid-shared'],
-        },
-        {
-          _id: new Types.ObjectId(),
-          id_firebase: 'line_U3',
-          retired_password_uids: ['uid-shared'],
         },
         { _id: new Types.ObjectId(), id_line: 'uid-shared' },
       ]);
@@ -820,6 +854,122 @@ describe('UserService', () => {
         service.firebaseLoginHeldByAnyAccount('uid-shared'),
       ).resolves.toBe(false);
     });
+
+    // #4430: unlinking Google removes only `id_google`, so a password login an
+    // email change retired can be left only in this list.
+    it("firebaseLoginHeldByAnyAccount > given the retired-uid index is attested ready and the uid sits only in an account's retired password logins > then true", async () => {
+      process.env[READY] = 'true';
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U3',
+          retired_password_uids: ['uid-shared'],
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+      expect(hints).toEqual(['user_retired_password_uids_v1']);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the index is ready and no sign-in field holds the uid > then the retired list is its own query, $eq with $type, hinted to its index', async () => {
+      process.env[READY] = 'true';
+      usersCollection([]);
+
+      await service.firebaseLoginHeldByAnyAccount('uid-shared');
+
+      // Its own query: a hint pins one index for the whole query, and one
+      // `$or` branch with no index makes the whole `$or` scan users.
+      expect(exists).toHaveBeenCalledTimes(2);
+      expect(exists).toHaveBeenNthCalledWith(2, {
+        retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+      });
+      expect(hints).toEqual(['user_retired_password_uids_v1']);
+    });
+
+    it('firebaseLoginHeldByAnyAccount > given the index is ready and a sign-in field already holds the uid > then the retired list is not asked', async () => {
+      process.env[READY] = 'true';
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_google: 'uid-shared',
+          retired_password_uids: ['uid-shared'],
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnyAccount('uid-shared'),
+      ).resolves.toBe(true);
+      expect(exists).toHaveBeenCalledTimes(1);
+      expect(hints).toEqual([]);
+    });
+
+    it.each([undefined, 'false', 'TRUE', '1', ' true', 'true '])(
+      'firebaseLoginHeldByAnyAccount > given RETIRED_PASSWORD_UIDS_INDEX_READY is %p > then the retired list is not asked, so no registration reads an unindexed field',
+      async (value) => {
+        if (value !== undefined) process.env[READY] = value;
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U3',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(false);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      },
+    );
+
+    // The hint turns a missing index into an error instead of a scan. That
+    // error must refuse the registration, and the driver's message, which can
+    // quote the query and so the uid, must not reach the log.
+    it('firebaseLoginHeldByAnyAccount > given the index is ready but the hinted lookup fails > then it rejects with a fixed message and logs no uid, never answering "free"', async () => {
+      process.env[READY] = 'true';
+      const logged = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const refused = Object.assign(
+        new Error(
+          'error processing query: ns=gogocash.users Tree: retired_password_uids $eq "uid-shared" planner returned error :: caused by :: hint provided does not correspond to an existing index',
+        ),
+        { name: 'MongoServerError', code: 2 },
+      );
+      exists.mockImplementation(() =>
+        Object.assign(Promise.resolve(null), {
+          hint: () => Promise.reject(refused),
+        }),
+      );
+
+      try {
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).rejects.toThrow('The retired password login lookup failed (#4430).');
+        expect(logged).toHaveBeenCalledWith(
+          'Retired password login lookup failed (MongoServerError) (#4430)',
+        );
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('uid-shared');
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it.each([null, undefined, '', '   ', 42])(
+      'firebaseLoginHeldByAnyAccount > given the uid %p > then it rejects before reading users, so a missing uid never reads as "free"',
+      async (uid) => {
+        process.env[READY] = 'true';
+        usersCollection([]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount(uid as never),
+        ).rejects.toThrow('A Firebase login lookup needs a non-empty uid.');
+        expect(exists).not.toHaveBeenCalled();
+      },
+    );
 
     it('firebaseLoginHeldByAnyAccount > searches the four login fields in one query, with no account left out', async () => {
       usersCollection([]);

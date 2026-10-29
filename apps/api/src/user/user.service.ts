@@ -83,6 +83,11 @@ import {
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
 import { type OldPasswordLogins } from 'src/auth/retired-password-login';
+import {
+  RETIRED_PASSWORD_UIDS_INDEX,
+  isRetiredPasswordUidsIndexReady,
+  retiredPasswordUidFilter,
+} from './retired-password-uids-index.migration';
 import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
@@ -1653,11 +1658,18 @@ export class UserService {
    * `id_firebase` has a full unique index, where the same shape is harmless.
    * See `pointLedgerKeyFilter`. Every check builds its clauses here, so none
    * can drift from the others.
+   *
+   * #4430: a uid that is not a non-empty string throws. It would match no row
+   * and read as "free"; no caller passes one (each uid comes from a verified
+   * token or a stored login), so the check fails closed instead.
    */
   private static firebaseLoginClauses(
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ) {
+    if (typeof firebaseUid !== 'string' || firebaseUid.trim() === '') {
+      throw new Error('A Firebase login lookup needs a non-empty uid.');
+    }
     return fields.map((field) => ({
       [field]: { $eq: firebaseUid, $type: 'string' as const },
     }));
@@ -1701,15 +1713,38 @@ export class UserService {
    *
    * `firebase_phone_uids` is not asked: it is history, not a sign-in (see
    * `loginInUseByLiveAccount`), and a phone login moves with its number to
-   * whoever holds the number now (#2803). `retired_password_uids` is not asked
-   * either: a retired login that still signs in to the account is in one of
-   * the fields above, and that list has no index.
+   * whoever holds the number now (#2803).
+   *
+   * `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`): unlinking Google or
+   * Facebook removes only that field, so a password login an email change
+   * retired can be left only in this list. It is its own query, hinted to
+   * `user_retired_password_uids_v1`, so a missing index makes the lookup fail
+   * instead of scanning users, and a failed lookup refuses the registration.
+   * Until the flag is set the list is not asked (the gap #4430 records).
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
     const holder = await this.userModel.exists({
       $or: UserService.firebaseLoginClauses(firebaseUid),
     });
-    return Boolean(holder);
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists(retiredPasswordUidFilter(firebaseUid))
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the order-key search does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
   }
 
   /**

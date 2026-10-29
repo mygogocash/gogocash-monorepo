@@ -73,6 +73,8 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
+import { UserService } from 'src/user/user.service';
+import { rowMatches } from 'src/test-support/row-matches';
 import {
   getAdminAuth,
   getSecondaryAdminAuth,
@@ -1091,6 +1093,82 @@ describe('AuthService', () => {
           code: 'EMAIL_LINK_REQUIRED',
           message:
             'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+        });
+      });
+
+      // An email change retired the old address's password on a uid that was
+      // also the member's Google login; unlinking Google then removed only
+      // `id_google`, so the uid is left only in `retired_password_uids`.
+      describe('a uid left only in retired_password_uids', () => {
+        const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+        const priorReady = process.env[READY];
+
+        afterEach(() => {
+          if (priorReady === undefined) delete process.env[READY];
+          else process.env[READY] = priorReady;
+        });
+
+        const UNLINKED_MEMBER = {
+          id_firebase: 'line_U6',
+          provider: 'line',
+          email: 'new.address@gogocash.co',
+          email_verified: true,
+          id_password: 'pw-new',
+          retired_password_uids: ['shared-uid'],
+        };
+
+        /**
+         * `world`, with registration's held-login check run by the real
+         * UserService code over the same rows, so the test follows the whole
+         * path from the token to the refusal.
+         */
+        function worldWithRealLookup(member: Record<string, unknown>) {
+          const made = world(member);
+          const userModel = {
+            exists: (filter: Record<string, unknown>) => {
+              const row = made.rows.find((candidate) =>
+                rowMatches(candidate, filter),
+              );
+              const result = Promise.resolve(row ? { _id: row._id } : null);
+              return Object.assign(result, { hint: () => result });
+            },
+          };
+          made.userService.firebaseLoginHeldByAnyAccount.mockImplementation(
+            (uid: string) =>
+              UserService.prototype.firebaseLoginHeldByAnyAccount.call(
+                {
+                  userModel,
+                  logger: { error: jest.fn() },
+                } as unknown as UserService,
+                uid,
+              ),
+          );
+          return made;
+        }
+
+        it("signInFirebase > given the old address's password token and the retired-uid index attested ready > then registration is refused like an unlinked address, and no account is made", async () => {
+          process.env[READY] = 'true';
+          const { service, accountRegistration, jwtService, rows } =
+            worldWithRealLookup(UNLINKED_MEMBER);
+          verifyIdTokenMock.mockResolvedValue(oldPasswordToken);
+
+          const error = await service
+            .signInFirebase(
+              'id-token',
+              { country: 'TH', age_attested: true } as any,
+              { allowPasswordRegistration: true },
+            )
+            .catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(UnauthorizedException);
+          expect((error as UnauthorizedException).getResponse()).toEqual({
+            code: 'EMAIL_LINK_REQUIRED',
+            message:
+              'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+          });
+          expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+          expect(jwtService.sign).not.toHaveBeenCalled();
+          expect(rows).toHaveLength(1);
         });
       });
     });

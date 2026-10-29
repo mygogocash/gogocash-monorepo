@@ -134,7 +134,7 @@ function withoutRetiredPasswordSignUp(
  * rewrites `provider`) makes the write match nothing instead of landing on a
  * member this save never checked.
  */
-const CONTACT_SAVE_READ_FIELDS = [
+export const CONTACT_SAVE_READ_FIELDS = [
   'email',
   'mobile',
   'provider',
