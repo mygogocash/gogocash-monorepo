@@ -259,3 +259,39 @@ describe("useAddSignInStepUp (#4417)", () => {
     finishSlide();
   });
 });
+
+describe("useAddSignInStepUp: a first phone, and a page that goes (#3670)", () => {
+  beforeEach(() => {
+    harness.createFlow.mockReset();
+  });
+
+  it("PIN: a first phone's sheet > its flow is made for phone_add", async () => {
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password", "email_code"] }),
+    );
+    const page = renderPage();
+    await ask(page, { ...LINK, purpose: "phone_add" });
+    expect(harness.createFlow).toHaveBeenCalledTimes(1);
+    expect(harness.createFlow).toHaveBeenCalledWith(
+      expect.objectContaining({ purpose: "phone_add" }),
+    );
+  });
+
+  it("PIN: the page goes while the sheet is open > the add's request answers null", async () => {
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password"] }),
+    );
+    const page = {} as PageHook;
+    function Page() {
+      const { requestProof, sheet } = useAddSignInStepUp();
+      page.requestProof = requestProof;
+      return sheet;
+    }
+    const view = render(createElement(Page));
+    const pending = await ask(page, { ...LINK, purpose: "phone_add" });
+    expect(screen.getByTestId("step-up-sheet")).toBeTruthy();
+    view.unmount();
+    await settle();
+    await expect(pending.answer).resolves.toBeNull();
+  });
+});
