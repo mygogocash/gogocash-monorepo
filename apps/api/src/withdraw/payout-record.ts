@@ -11,7 +11,6 @@
 import { Types } from 'mongoose';
 
 import { REWARD_KINDS } from 'src/admin/rewards/reward-record';
-import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { parseUserIdFromAffSub1 } from './conversion-user-id.util';
 import {
@@ -158,7 +157,7 @@ function validDate(value: unknown): Date | null {
  * never recorded. A literal, not an import from involve/, as conversion-status.ts
  * does for its quarantine lists.
  */
-const HELD_CONVERSION_STATUS = 'quarantined';
+export const HELD_CONVERSION_STATUS = 'quarantined';
 
 export function payoutRecordFromConversion(row: Row): PayoutMapping {
   const referral = row.offer_name === REFERRAL_BONUS_OFFER_NAME;
@@ -256,16 +255,6 @@ export function payoutRecordFromWalletAdjustment(row: Row): PayoutMapping {
       origin_id: originId,
     },
   };
-}
-
-/**
- * True when the cashback balance counts a payout stored with this status: the
- * Confirmed rule with no cut-over. A payout is Confirmed once approved, because
- * the cut-over clause in confirmedAfterCutoverMongoMatch never excludes a
- * synthetic payout, so the approved status alone decides it.
- */
-export function balanceCountsPayoutStatus(status: unknown): boolean {
-  return isConfirmedConversion({ conversion_status: status }, null);
 }
 
 /** Exact sum of plain decimal strings (no exponent), for the parity report. */

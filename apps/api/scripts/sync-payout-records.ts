@@ -22,10 +22,12 @@
  * Flags: --apply, --dry-run (--dry-run wins if both are passed),
  * --confirm-target (required with --apply). Reads MONGO_URI from the
  * environment. A dry run after an apply must print parity: 'equal'.
- * parity: 'blocked' means a payout the cashback balance counts could not be
- * recorded; skippedCountableRows lists its id and reason. parity: 'different'
- * means the records and the source do not match yet. A payout ingest holds
- * (conversion_status quarantined) is counted in quarantined and never recorded.
+ * parity: 'blocked' means a skipped payout the partner has not turned down could
+ * not be recorded; skippedCountableRows lists its id and reason. parity:
+ * 'different' means the records and the source do not match yet, including a
+ * status or kind move still to make. A payout ingest holds (conversion_status
+ * quarantined) is counted in quarantined and never inserted; a record already
+ * written for it moves to quarantined by compare-and-set.
  *
  * Nothing reads `payout_records` until S2c, so this script is its only writer.
  */

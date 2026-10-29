@@ -1,19 +1,21 @@
 /**
  * #3114 slice 2: records every existing payout in `payout_records` and reports
  * parity. Dry run by default. Apply inserts missing records and moves a
- * record's status and kind to its source's (compare-and-set). It never changes
- * any other money fact, never deletes, and never writes `conversions` or
- * `walletadjustments` (their updatedAt is a clock for the #3110 re-read). Pages
- * by _id, 500 rows a page.
+ * record's status and kind to its source's (compare-and-set). A record written
+ * before ingest held its source moves to `quarantined`. Nothing else changes a
+ * money fact, nothing is deleted, and `conversions` and `walletadjustments` are
+ * never written (their updatedAt is a clock for the #3110 re-read). Pages by
+ * _id, 500 rows a page.
  *
  * The report holds counts and exact sums, with one exception:
- * skippedCountableRows lists the id and skip reason of each payout the cashback
- * balance counts that could not be recorded. While any such row exists, parity
- * reads 'blocked'.
+ * skippedCountableRows lists the id and skip reason of each skipped payout the
+ * partner has not turned down. While any such row exists, parity reads
+ * 'blocked'.
  */
+import { isRejectedConversionStatus } from 'src/common/conversion-status';
 import {
-  balanceCountsPayoutStatus,
   DecimalSum,
+  HELD_CONVERSION_STATUS,
   PAYOUT_CONVERSION_FILTER,
   PAYOUT_CONVERSION_PROJECTION,
   PAYOUT_RECORDS_COLLECTION,
@@ -57,6 +59,9 @@ export type SkippedCountableRow = {
   id: string;
   reason: PayoutSkipReason;
 };
+
+/** A status to write: the record's origin, the status it holds now, and the new one. */
+type StatusMove = { origin: Row; from: string; to: string };
 
 export type PayoutSyncReport = {
   mode: 'dry-run' | 'apply';
@@ -214,10 +219,12 @@ export async function syncPayoutRecords(
           heldKeys.add(originKey('conversions', row._id));
         } else {
           count(skipped, mapped.reason);
+          // A pending payout is on the member's Pending line and settles into the
+          // balance, so only a turned-down one may pass without blocking.
           if (
             mapped.reason !== 'not_a_payout' &&
             mapped.reason !== 'no_member' &&
-            balanceCountsPayoutStatus(row.conversion_status)
+            !isRejectedConversionStatus(row.conversion_status)
           ) {
             skippedCountableRows.push({
               origin: 'conversions',
@@ -261,9 +268,10 @@ export async function syncPayoutRecords(
     },
   );
 
-  const before = withoutHeld(await readRecords(db), heldKeys);
+  const allRecords = await readRecords(db);
+  const before = withoutHeld(allRecords, heldKeys);
   const inserts: PayoutRecordDraft[] = [];
-  const statusUpdates: Array<{ draft: PayoutRecordDraft; from: string }> = [];
+  const statusUpdates: StatusMove[] = [];
   const kindUpdates: Array<{ draft: PayoutRecordDraft; from: string }> = [];
   let unchanged = 0;
   let conflicts = 0;
@@ -275,10 +283,33 @@ export async function syncPayoutRecords(
       const statusMoves = String(record.status) !== draft.status;
       const kindMoves = String(record.kind) !== draft.kind;
       if (statusMoves) {
-        statusUpdates.push({ draft, from: String(record.status) });
+        statusUpdates.push({
+          origin: {
+            origin_collection: draft.origin_collection,
+            origin_id: draft.origin_id,
+          },
+          from: String(record.status),
+          to: draft.status,
+        });
       }
       if (kindMoves) kindUpdates.push({ draft, from: String(record.kind) });
       if (!statusMoves && !kindMoves) unchanged += 1;
+    }
+  }
+  // A record written before ingest held its source moves to quarantined. Until
+  // that lands, parity stays off 'equal'; once it has, the record is held and
+  // stays out of the sums on both sides.
+  for (const key of heldKeys) {
+    const record = allRecords.get(key);
+    if (record && String(record.status) !== HELD_CONVERSION_STATUS) {
+      statusUpdates.push({
+        origin: {
+          origin_collection: record.origin_collection,
+          origin_id: record.origin_id,
+        },
+        from: String(record.status),
+        to: HELD_CONVERSION_STATUS,
+      });
     }
   }
   const extras = [...before.keys()].filter((key) => !drafts.has(key)).length;
@@ -309,14 +340,10 @@ export async function syncPayoutRecords(
       );
       written.inserted += result.upsertedCount ?? 0;
     }
-    for (const { draft, from } of statusUpdates) {
+    for (const { origin, from, to } of statusUpdates) {
       const result = await target.updateOne(
-        {
-          origin_collection: draft.origin_collection,
-          origin_id: draft.origin_id,
-          status: from,
-        },
-        { $set: { status: draft.status, last_synced_at: options.now } },
+        { ...origin, status: from },
+        { $set: { status: to, last_synced_at: options.now } },
       );
       written.statusUpdated += result.modifiedCount ?? 0;
     }
@@ -338,12 +365,15 @@ export async function syncPayoutRecords(
     : before;
   const sourceTotals = totals(drafts.values());
   const afterTotals = totals(after.values());
-  // Kind is not in the totals, so a kind still to move keeps parity off 'equal'.
+  // Kind is not in the totals, and a held record's move is outside them, so a
+  // kind or status change still to land keeps parity off 'equal'.
   const kindPending = kindUpdates.length - written.kindChanged;
+  const statusPending = statusUpdates.length - written.statusUpdated;
   const inSync =
     conflicts === 0 &&
     extras === 0 &&
     kindPending === 0 &&
+    statusPending === 0 &&
     JSON.stringify(sourceTotals) === JSON.stringify(afterTotals);
   return {
     mode: options.apply ? 'apply' : 'dry-run',
