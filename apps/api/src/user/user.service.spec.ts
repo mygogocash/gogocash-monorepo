@@ -822,6 +822,26 @@ describe('UserService', () => {
       },
     );
 
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnyAccount > given the index is ready and an account holds the uid in %s > then true from that field, without asking the retired list',
+      async (field) => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U1',
+            [field]: 'uid-shared',
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnyAccount('uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      },
+    );
+
     it('firebaseLoginHeldByAnyAccount > given only an erased account still holds it > then true', async () => {
       usersCollection([
         {

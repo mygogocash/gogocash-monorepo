@@ -20,8 +20,8 @@
 import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 import {
-  RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG,
   migrateRetiredPasswordUidsIndex,
+  retiredPasswordUidsIndexActivation,
   type RetiredPasswordUidsIndexDatabase,
 } from '../src/user/retired-password-uids-index.migration';
 
@@ -78,24 +78,23 @@ async function main() {
       database as unknown as RetiredPasswordUidsIndexDatabase,
       { apply },
     );
+    const { exitCode, ...activation } = retiredPasswordUidsIndexActivation(
+      report,
+      expectedTarget,
+    );
     console.log(
       JSON.stringify(
         {
           target: expectedTarget,
           database: database.databaseName,
           ...report,
-          activation: {
-            readiness_flag: RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG,
-            instruction: report.ready
-              ? `Index verified in ${expectedTarget}. Set ${RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG}=true on gogocash-api for this target only.`
-              : `Not ready: do not set ${RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG}.`,
-          },
+          activation,
         },
         null,
         2,
       ),
     );
-    if (!report.ready && report.index.action !== 'missing') {
+    if (exitCode !== 0) {
       process.exitCode = 1;
     }
   } finally {

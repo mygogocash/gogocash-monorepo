@@ -248,4 +248,19 @@ describe('audit:sign-in-field-non-strings CLI', () => {
     expect(unconfirmed.stderr).not.toContain('secret');
     expect(unconfirmed.stdout).not.toContain('READ ONLY');
   });
+
+  it('stops at a MONGO_URI that names no database, before it connects', () => {
+    // The confirm target is the URI's host with the database named "null", so
+    // only the database check stands between this run and a connection.
+    const result = run(
+      ['--confirm-target=127.0.0.1:9/null'],
+      'mongodb://reader:secret@127.0.0.1:9/?serverSelectionTimeoutMS=500',
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'MONGO_URI must name its database explicitly.',
+    );
+    expect(result.stdout).not.toContain('READ ONLY');
+  });
 });

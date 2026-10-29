@@ -39,7 +39,7 @@ export const RETIRED_PASSWORD_UIDS_INDEX = {
  * only after `migrate:retired-password-uids-index` reports `ready: true` for
  * the same target.
  */
-export const RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG =
+const RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG =
   'RETIRED_PASSWORD_UIDS_INDEX_READY';
 
 export function isRetiredPasswordUidsIndexReady(
@@ -222,4 +222,21 @@ export async function migrateRetiredPasswordUidsIndex(
   return (await registrationLookupRuns(collection))
     ? report('created', true)
     : report('unusable', false);
+}
+
+/**
+ * The receipt the migrate CLI prints, and its exit code: 1 unless the index is
+ * `ready`, or `missing` on a dry run (nothing to refuse yet).
+ */
+export function retiredPasswordUidsIndexActivation(
+  report: RetiredPasswordUidsIndexReport,
+  target: string,
+): { readiness_flag: string; instruction: string; exitCode: 0 | 1 } {
+  return {
+    readiness_flag: RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG,
+    instruction: report.ready
+      ? `Index verified in ${target}. Set ${RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG}=true on gogocash-api for this target only.`
+      : `Not ready: do not set ${RETIRED_PASSWORD_UIDS_INDEX_READY_FLAG}.`,
+    exitCode: report.ready || report.index.action === 'missing' ? 0 : 1,
+  };
 }
