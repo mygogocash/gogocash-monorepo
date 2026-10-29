@@ -13,7 +13,10 @@ import {
  * Rows are not linked to orders, so an order counts for a row when it is the
  * same member, the same Involve programme (`offer_id`, or the provider ids of
  * a card Involve relinked onto it, see `relinkedOrderOfferIds`), and was placed
- * after the row was made. While any such order is Pending the row is kept 7
+ * after the row was made. An order on such a provider id counts for the card
+ * only when the member has no committed row of their own on that offer and
+ * merchant, as ingest's `hasIssuedMint` matches the member's own mint first
+ * (review of #4476). While any such order is Pending the row is kept 7
  * days at a time and read again; once all are final it is kept 30 days after
  * the latest Confirmed or 90 days after the latest Rejected. A row with no order
  * keeps the deadline it has (90 days after its last write). The deadline only

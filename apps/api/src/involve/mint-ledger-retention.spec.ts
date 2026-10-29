@@ -1,6 +1,7 @@
 import {
   mintLedgerRetentionMode,
   nextMintLedgerExpiry,
+  relinkedOrderOfferIds,
 } from './mint-ledger-retention';
 
 const NOW = new Date('2026-10-29T00:00:00.000Z');
@@ -129,5 +130,48 @@ describe('nextMintLedgerExpiry (#3109, D28)', () => {
         orders: [{ state: 'confirmed', at: new Date('x') }],
       }),
     ).toBeNull();
+  });
+});
+
+describe('relinkedOrderOfferIds (#3109, review of #4476)', () => {
+  const card = {
+    offer_id: 9001,
+    merchant_id: 1001,
+    provider_offer_id: 501,
+    provider_merchant_id: 777,
+  };
+
+  it('pins main: a relinked card maps to its provider offer id and provider merchant id', () => {
+    expect(relinkedOrderOfferIds(card)).toEqual([501, 777]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['0', 0],
+    ['negative', -1001],
+    ['a fraction', 1001.5],
+    ['not a number', '1001x'],
+    ['past the safe integers', Number.MAX_SAFE_INTEGER + 1],
+  ])(
+    'pins main: a card whose merchant id is %s maps to nothing, as ingest refuses its relinked mint',
+    (_label, merchantId) => {
+      expect(
+        relinkedOrderOfferIds({ ...card, merchant_id: merchantId }),
+      ).toEqual([]);
+    },
+  );
+
+  it('pins main: a card whose own offer id cannot be read maps to nothing', () => {
+    expect(relinkedOrderOfferIds({ ...card, offer_id: 0 })).toEqual([]);
+  });
+
+  it("pins main: drops a provider id equal to the card's own offer id, and a repeated one", () => {
+    expect(relinkedOrderOfferIds({ ...card, provider_offer_id: 9001 })).toEqual(
+      [777],
+    );
+    expect(
+      relinkedOrderOfferIds({ ...card, provider_merchant_id: 501 }),
+    ).toEqual([501]);
   });
 });
