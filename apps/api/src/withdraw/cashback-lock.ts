@@ -25,10 +25,12 @@ import {
  * (`isConfirmedConversion`).
  *
  * The ingest calls `lockConfirmedCashback` before it writes a partner notice
- * and again as its last write. An order it reads as Confirmed, with saved
- * purchase-time terms and no lock yet, gets `locked_cashback`: the amount every
- * reader already shows for it (`purchaseTermsNet`, cut to 2 decimals), with the
- * partner payout it came from (`locked_payout`) and the time (`locked_at`).
+ * and again as its last write, and a reviewed hold release and a claim attach
+ * call it right after they approve an order. An order it reads as Confirmed,
+ * with saved purchase-time terms and no lock yet, gets `locked_cashback`: the
+ * amount every reader already shows for it (`purchaseTermsNet`, cut to 2
+ * decimals), with the partner payout it came from (`locked_payout`) and the
+ * time (`locked_at`).
  * `payout` keeps the partner's latest amount. Written once: guarded on
  * `locked_cashback` being absent and on the payout and status it read.
  *

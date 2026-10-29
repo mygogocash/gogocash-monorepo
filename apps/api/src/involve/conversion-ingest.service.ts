@@ -2936,17 +2936,32 @@ export class ConversionIngestService {
   }
 
   /**
-   * #3106 — lock the member cashback of an order this ingest reads as
-   * Confirmed, once (`lockConfirmedCashback`). Called before the write, so a
-   * partner change to an order that is already Confirmed is recorded in
-   * `payout` but no longer re-prices it, and again as the last write, so an
-   * order this write made Confirmed is locked at once. Off while
-   * CASHBACK_LOCK_ENABLED is not `1`. A failure is logged and swallowed: the
-   * order keeps today's computation and its next ingest tries again.
+   * #3106: lock the member cashback of an order this service reads as
+   * Confirmed, once (`lockConfirmedCashback`). The ingest calls it before the
+   * write, so a partner change to an order that is already Confirmed is
+   * recorded in `payout` but no longer re-prices it, and again as the last
+   * write, so an order this write made Confirmed is locked at once. A reviewed
+   * hold release and a claim attach call it right after they approve an order
+   * (`after_release`, `after_claim_attach`). Off while CASHBACK_LOCK_ENABLED is
+   * not `1`.
+   *
+   * Fail-open: a failure is logged and swallowed, and the write goes ahead. If
+   * the before_write lock fails, this ingest still writes the partner's new
+   * amount to the Confirmed order, and its after_write lock then saves that
+   * amount, not the stored one: `cashback_lock_failed ... stage=before_write`
+   * followed by `cashback_locked ... stage=after_write` for the same
+   * conversion_id marks such a lock. After any other failure the order keeps
+   * today's computation and its next ingest tries again.
+   *
+   * A stored payout of 0 (`payout_zero`) is expected, because the mappers store
+   * 0 for a missing commission, and repeats on every re-read of an order that
+   * stays at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
+   * `fee_limit_unreadable` are warnings.
    */
   private async lockCashback(
     conversion: Record<string, unknown>,
-    stage: 'before_write' | 'after_write',
+    stage:
+      'before_write' | 'after_write' | 'after_release' | 'after_claim_attach',
   ): Promise<void> {
     try {
       const outcome = await lockConfirmedCashback(
@@ -2960,10 +2975,13 @@ export class ConversionIngestService {
         this.logger.log(
           `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
         );
+      } else if (outcome === 'payout_zero') {
+        this.logger.log(
+          `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+        );
       } else if (
         outcome === 'raced' ||
         outcome === 'payout_unreadable' ||
-        outcome === 'payout_zero' ||
         outcome === 'fee_limit_unreadable'
       ) {
         this.logger.warn(
@@ -3673,6 +3691,11 @@ export class ConversionIngestService {
       return { released: false, reason: 'lifecycle_rejected' };
     }
 
+    // #3106: a release that restores approved can make the order Confirmed.
+    // Lock it now, as the ingest's last write does, instead of at its next
+    // partner read. Off while CASHBACK_LOCK_ENABLED is not `1`; never throws.
+    await this.lockCashback(releasedPayload, 'after_release');
+
     await this.enqueueProvisionalScore(releasedPayload, {
       authoritative: true,
       transitionVersion: outcome.transition_version,
@@ -3951,6 +3974,10 @@ export class ConversionIngestService {
     if (outcome.outcome !== 'applied' && outcome.outcome !== 'legacy_applied') {
       return { attached: false, reason: 'lifecycle_rejected' };
     }
+
+    // #3106: as for the release, an attach that restores approved is locked
+    // now, not at the order's next partner read.
+    await this.lockCashback(attachedPayload, 'after_claim_attach');
 
     await this.enqueueProvisionalScore(attachedPayload, {
       authoritative: true,

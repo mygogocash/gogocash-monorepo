@@ -228,6 +228,26 @@ describe('lockConfirmedCashback (#3106)', () => {
     expect(model.updateOne).not.toHaveBeenCalled();
   });
 
+  it('locks a real amount however small: a payout of 0.03 at a 30% fee locks 0.02 (#3127)', async () => {
+    const model = store(confirmed({ payout: 0.03 }));
+
+    const outcome = await lock(model);
+
+    expect([0.03, outcome]).toEqual([0.03, 'locked']);
+    // 0.03 x 0.7 = 0.021; cut to 2 decimals it is 0.02.
+    expect(model.updateOne.mock.calls[0]).toEqual([
+      {
+        _id: 'row-1',
+        locked_cashback: { $exists: false },
+        payout: 0.03,
+        conversion_status: 'approved',
+      },
+      {
+        $set: { locked_cashback: 0.02, locked_payout: 0.03, locked_at: NOW },
+      },
+    ]);
+  });
+
   it('locks an Off cap at the global limit it reads, and reads the Fee Structure once', async () => {
     const model = store(confirmed({ payout: 2000, terms_max_cap: 0 }));
     const fees = feeReader({ system: 30, max_cap: 1000 });
