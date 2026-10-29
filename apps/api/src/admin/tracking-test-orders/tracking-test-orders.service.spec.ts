@@ -49,6 +49,14 @@ describe('TrackingTestOrdersService (#3133 B4)', () => {
     expect(calls.limit).toBe(25);
   });
 
+  it('reads the default cap of 100 for a zero or negative limit, since MongoDB reads limit 0 as no limit', async () => {
+    const { service, calls } = harness();
+    for (const limit of [0, -5]) {
+      await service.list(limit);
+      expect(calls.limit).toBe(100);
+    }
+  });
+
   it('records a test purchase with who recorded it, trimmed, waiting by default', async () => {
     const { service, model } = harness();
     const view = await service.record(
@@ -80,6 +88,26 @@ describe('TrackingTestOrdersService (#3133 B4)', () => {
       recorded_by: 'ops',
     });
     expect(view).not.toHaveProperty('device');
+  });
+
+  it('stores the offer id and the result a test order is recorded with', async () => {
+    const { service, model } = harness();
+    const view = await service.record(
+      {
+        tested_at: '2026-10-28T09:15:00.000Z',
+        platform: 'ios',
+        app_version: '1.0.12 (49)',
+        shop_name: 'Lazada TH',
+        offer_id: 520,
+        result: 'tracked',
+      } as never,
+      ACTOR,
+      NOW,
+    );
+    expect(model.create).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 520, result: 'tracked' }),
+    );
+    expect(view).toMatchObject({ offer_id: 520, result: 'tracked' });
   });
 
   it('refuses a test date in the future, before 2026 or unreadable, and stores nothing', async () => {

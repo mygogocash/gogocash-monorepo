@@ -24,10 +24,18 @@ import {
   CreateTrackingTestOrderDto,
   UpdateTrackingTestOrderResultDto,
 } from './dto/tracking-test-order.dto';
+import type { TrackingTestOrderResult } from './schemas/tracking-test-order.schema';
 import { TrackingTestOrdersService } from './tracking-test-orders.service';
 
 const TRACKING_TEST_ORDERS_HQ_ONLY =
   'The test-order log is for head-office admins only.';
+
+/** The labels the admin shows, so the activity log reads the same words. */
+const RESULT_LABEL: Record<TrackingTestOrderResult, string> = {
+  waiting: 'Waiting',
+  tracked: 'Tracked',
+  not_tracked: 'Not tracked',
+};
 
 /**
  * #3133 B4: the admin test-order log. HQ only, because the test purchases are
@@ -76,7 +84,7 @@ export class TrackingTestOrdersAdminController {
       action: 'tracking_test_order.recorded',
       entity_type: 'tracking_test_order',
       entity_id: created.id,
-      summary: `Recorded a ${created.platform === 'ios' ? 'iPhone' : 'Android'} test order at ${created.shop_name}`,
+      summary: `Recorded ${created.platform === 'ios' ? 'an iPhone' : 'an Android'} test order at ${created.shop_name}`,
       metadata: {
         platform: created.platform,
         app_version: created.app_version,
@@ -103,7 +111,7 @@ export class TrackingTestOrdersAdminController {
       action: 'tracking_test_order.result_updated',
       entity_type: 'tracking_test_order',
       entity_id: updated.id,
-      summary: `Set the test order at ${updated.shop_name} to ${updated.result}`,
+      summary: `Set the test order at ${updated.shop_name} to ${RESULT_LABEL[updated.result]}`,
       metadata: { result: updated.result },
     });
     return updated;

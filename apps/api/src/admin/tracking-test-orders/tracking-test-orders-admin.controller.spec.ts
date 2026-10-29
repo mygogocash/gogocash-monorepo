@@ -142,4 +142,65 @@ describe('TrackingTestOrdersAdminController (#3133 B4)', () => {
     expect(testOrders.record).not.toHaveBeenCalled();
     expect(adminActivity.append).not.toHaveBeenCalled();
   });
+
+  it('names the phone with its article in the activity log', async () => {
+    const { controller, testOrders, adminActivity } = makeController();
+    testOrders.record.mockResolvedValueOnce({
+      id: 'r3',
+      platform: 'ios',
+      app_version: '1.0.12 (49)',
+      shop_name: 'Lazada TH',
+      result: 'waiting',
+    });
+    await controller.record(BODY as never, request());
+    expect(adminActivity.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        summary: 'Recorded an iPhone test order at Lazada TH',
+      }),
+    );
+
+    testOrders.record.mockResolvedValueOnce({
+      id: 'r4',
+      platform: 'android',
+      app_version: '1.0.12 (131)',
+      shop_name: 'Shopee TH',
+      result: 'waiting',
+    });
+    await controller.record(
+      { ...BODY, platform: 'android' } as never,
+      request(),
+    );
+    expect(adminActivity.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        summary: 'Recorded an Android test order at Shopee TH',
+      }),
+    );
+  });
+
+  it.each([
+    ['waiting', 'Waiting'],
+    ['tracked', 'Tracked'],
+    ['not_tracked', 'Not tracked'],
+  ])('names the %s result as %s in the activity log', async (result, label) => {
+    const { controller, testOrders, adminActivity } = makeController();
+    testOrders.updateResult.mockResolvedValueOnce({
+      id: 'r2',
+      platform: 'ios',
+      app_version: '1.0.12 (49)',
+      shop_name: 'Lazada TH',
+      result,
+    });
+
+    await controller.updateResult(
+      '652a3ed1d92d82000b8b5036',
+      { result } as never,
+      request(),
+    );
+
+    expect(adminActivity.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        summary: `Set the test order at Lazada TH to ${label}`,
+      }),
+    );
+  });
 });

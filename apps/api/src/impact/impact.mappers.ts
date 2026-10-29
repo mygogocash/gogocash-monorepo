@@ -160,7 +160,7 @@ export function mapImpactNoticeToConversionPayload(
   const rawDate = asString(notice.EventDate) ?? asString(notice.CreationDate);
   if (!rawDate || Number.isNaN(new Date(rawDate).getTime())) return null;
   const campaignId = asFiniteNumber(notice.CampaignId);
-  if (!Number.isInteger(campaignId) || campaignId <= 0) return null;
+  if (!Number.isSafeInteger(campaignId) || campaignId <= 0) return null;
   const memberTag = asString(notice.SubId1);
   if (!memberTag || !IMPACT_NOTICE_MEMBER_TAG.test(memberTag)) return null;
   const mapped = mapImpactActionToConversionPayload(notice);

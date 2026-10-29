@@ -84,6 +84,24 @@ describe("trackingTestOrdersApi (#3133 B4)", () => {
     });
   });
 
+  it("records a test order with its offer id", async () => {
+    vi.mocked(client.post).mockResolvedValue({ data: ROW });
+    await recordTrackingTestOrder({
+      testedAt: "2026-10-28T09:15:00.000Z",
+      platform: "ios",
+      appVersion: "1.0.12 (49)",
+      shopName: "Lazada TH",
+      offerId: 520,
+    });
+    expect(client.post).toHaveBeenCalledWith("/admin/tracking-test-orders", {
+      tested_at: "2026-10-28T09:15:00.000Z",
+      platform: "ios",
+      app_version: "1.0.12 (49)",
+      shop_name: "Lazada TH",
+      offer_id: 520,
+    });
+  });
+
   it("sets a result on the row's own path", async () => {
     vi.mocked(client.patch).mockResolvedValue({ data: ROW });
     await updateTrackingTestOrderResult(ROW.id, { result: "tracked" });

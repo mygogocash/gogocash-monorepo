@@ -123,14 +123,23 @@ describe("TrackingTestOrdersPanel (#3133 B4)", () => {
       "Shopee TH",
       "Android",
       "1.0.12 (131)",
-      "Waiting",
       "Lazada TH",
       "iPhone",
-      "Tracked",
       "ops",
     ]) {
       expect(within(table).getAllByText(text).length).toBeGreaterThan(0);
     }
+    // Each row's Result dropdown also reads Waiting, Tracked and Not tracked, so
+    // the labels are checked inside that row's Result cell, found by its header.
+    const resultCellOf = (shop: string) => {
+      const row = within(table).getByText(shop).closest("tr") as HTMLElement;
+      const column = within(table)
+        .getAllByRole("columnheader")
+        .findIndex((header) => header.textContent === "Result");
+      return within(row).getAllByRole("cell")[column] as HTMLElement;
+    };
+    expect(within(resultCellOf("Shopee TH")).getByText("Waiting")).toBeTruthy();
+    expect(within(resultCellOf("Lazada TH")).getByText("Tracked")).toBeTruthy();
     const link = within(table).getByRole("link", { name: "763322654" });
     expect(link.getAttribute("href")).toBe(opsSearchHref("763322654"));
   });
