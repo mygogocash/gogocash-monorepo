@@ -3188,9 +3188,11 @@ export class AuthService {
   /**
    * Link a Telegram identity from a Login Widget callback.
    *
-   * Verifies the HMAC, the freshness window and burns the signature under the
-   * SAME `widget` scope the login path uses, so one captured callback cannot be
-   * redeemed twice — as a login and then again as a link.
+   * Verifies the HMAC and the freshness window, then burns the signature under
+   * the SAME `widget` scope the login path uses, so one captured callback cannot
+   * be redeemed twice, as a login and then again as a link. The burn comes only
+   * after every refusal and the proof spend, and before the write, so a link
+   * that is refused keeps its payload usable for the retry.
    */
   async linkTelegramIdentity(payload: {
     userId: string;

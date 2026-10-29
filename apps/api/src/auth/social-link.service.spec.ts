@@ -612,8 +612,9 @@ describe('AuthService social linking', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
-    // One captured callback must not be redeemable twice — as a login and then
-    // again as a link, or as two links.
+    // One captured callback must not be redeemable twice, as a login and then
+    // again as a link, or as two links. The member releases the id between the
+    // two calls, so the second link is not already linked and reaches the burn.
     it('given the same signature twice > then the second is refused', async () => {
       process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
       const user = makeUser({
@@ -627,12 +628,22 @@ describe('AuthService social linking', () => {
         ...user,
         id_telegram: '77',
       });
+      userService.releaseSocialIdentity.mockResolvedValue(user);
       const payload = signedTelegramAuthDto('bot-secret');
 
       await service.linkTelegramIdentity({
         telegram: payload,
         userId: USER_ID,
       });
+
+      // The unlink reads the member as linked. Every later read shows the id
+      // free again, as the database does after a release.
+      userService.findOne.mockResolvedValueOnce({ ...user, id_telegram: '77' });
+      await service.unlinkSocialIdentity(USER_ID, 'telegram');
+      expect(userService.releaseSocialIdentity).toHaveBeenCalledWith(
+        USER_ID,
+        'id_telegram',
+      );
 
       await expect(
         service.linkTelegramIdentity({ telegram: payload, userId: USER_ID }),
@@ -1093,6 +1104,15 @@ describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_U
         }),
       ).resolves.toMatchObject({ provider: 'telegram' });
       expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          signature_digest: createHash('sha256')
+            .update(`widget:${telegram.hash}`)
+            .digest('hex'),
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
       expect(userService.claimSocialIdentity).toHaveBeenCalledTimes(1);
       expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
         USER_ID,
