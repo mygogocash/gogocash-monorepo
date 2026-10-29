@@ -1,0 +1,173 @@
+/**
+ * #2867 slice 1: how many stored values on each Mixed id path are strings.
+ *
+ * Read only. It asks each collection two counts per listed path,
+ * `{ <path>: { $type: 'string' } }` and `{ <path>: { $type: 'objectId' } }`,
+ * each bounded by `maxTimeMS`, plus one estimated document count. It never
+ * reads a document, so the report carries counts only: no id, name or value.
+ * A listed collection the database does not have is reported as not found,
+ * never as zero, so a wrong collection name cannot pass as "no strings".
+ */
+import type { MixedObjectIdPath } from './mixed-object-id-paths';
+
+/** The only database calls this count makes. Nothing here writes. */
+export type MixedIdCountDb = {
+  listCollections(
+    filter: Record<string, never>,
+    options: { nameOnly: true },
+  ): { toArray(): Promise<Array<{ name: string }>> };
+  collection(name: string): {
+    estimatedDocumentCount(): Promise<number>;
+    countDocuments(
+      filter: Record<string, unknown>,
+      options: { maxTimeMS: number },
+    ): Promise<number>;
+  };
+};
+
+export type MixedIdPathCount = {
+  path: string;
+  declaredAt: string;
+  string: number | 'timeout';
+  objectId: number | 'timeout';
+};
+
+export type MixedIdCollectionCount =
+  | { collection: string; found: false }
+  | {
+      collection: string;
+      found: true;
+      total: number;
+      paths: MixedIdPathCount[];
+    };
+
+export type MixedIdCountReport = {
+  collections: MixedIdCollectionCount[];
+  /** Listed paths with at least one string value. */
+  pathsWithStrings: number;
+  /** Counts that hit `maxTimeMS`; re-run those collections alone. */
+  timeouts: number;
+  missingCollections: number;
+};
+
+export type MixedIdCountOptions = {
+  confirmTarget: string | null;
+  collection?: string;
+  maxTimeMS: number;
+};
+
+const DEFAULT_COUNT_MAX_TIME_MS = 60_000;
+const MIN_MAX_TIME_MS = 1_000;
+const MAX_MAX_TIME_MS = 3_600_000;
+
+function isTimeLimit(error: unknown): boolean {
+  const failure = error as { code?: unknown; codeName?: unknown };
+  return failure?.code === 50 || failure?.codeName === 'MaxTimeMSExpired';
+}
+
+export async function countMixedObjectIdStrings(
+  db: MixedIdCountDb,
+  rows: readonly MixedObjectIdPath[],
+  options: { maxTimeMS: number; collection?: string },
+): Promise<MixedIdCountReport> {
+  const existing = new Set(
+    (await db.listCollections({}, { nameOnly: true }).toArray()).map(
+      (entry) => entry.name,
+    ),
+  );
+  const byCollection = new Map<string, MixedObjectIdPath[]>();
+  for (const row of rows) {
+    if (options.collection && row.collection !== options.collection) continue;
+    byCollection.set(row.collection, [
+      ...(byCollection.get(row.collection) ?? []),
+      row,
+    ]);
+  }
+
+  const report: MixedIdCountReport = {
+    collections: [],
+    pathsWithStrings: 0,
+    timeouts: 0,
+    missingCollections: 0,
+  };
+  for (const name of [...byCollection.keys()].sort()) {
+    if (!existing.has(name)) {
+      report.collections.push({ collection: name, found: false });
+      report.missingCollections += 1;
+      continue;
+    }
+    const collection = db.collection(name);
+    const total = await collection.estimatedDocumentCount();
+    const paths: MixedIdPathCount[] = [];
+    for (const row of byCollection.get(name) ?? []) {
+      const count = async (
+        type: 'string' | 'objectId',
+      ): Promise<number | 'timeout'> => {
+        try {
+          return await collection.countDocuments(
+            { [row.path]: { $type: type } },
+            { maxTimeMS: options.maxTimeMS },
+          );
+        } catch (error) {
+          if (!isTimeLimit(error)) throw error;
+          report.timeouts += 1;
+          return 'timeout';
+        }
+      };
+      const strings = await count('string');
+      const objectIds = await count('objectId');
+      if (typeof strings === 'number' && strings > 0) {
+        report.pathsWithStrings += 1;
+      }
+      paths.push({
+        path: row.path,
+        declaredAt: row.declaredAt,
+        string: strings,
+        objectId: objectIds,
+      });
+    }
+    report.collections.push({ collection: name, found: true, total, paths });
+  }
+  return report;
+}
+
+/**
+ * Flags: `--confirm-target=<hosts>/<database>` (required by the script),
+ * `--collection=<name>` and `--max-time-ms=<1000..3600000>`. Anything else,
+ * `--apply` and `--dry-run` included, is refused: this script never writes.
+ */
+export function parseMixedIdCountArgs(
+  argv: readonly string[],
+): MixedIdCountOptions {
+  const options: MixedIdCountOptions = {
+    confirmTarget: null,
+    maxTimeMS: DEFAULT_COUNT_MAX_TIME_MS,
+  };
+  for (const arg of argv) {
+    if (arg.startsWith('--confirm-target=')) {
+      options.confirmTarget = arg.slice('--confirm-target='.length).trim();
+    } else if (arg.startsWith('--collection=')) {
+      const name = arg.slice('--collection='.length).trim();
+      if (!name) throw new Error('--collection needs a collection name.');
+      options.collection = name;
+    } else if (arg.startsWith('--max-time-ms=')) {
+      const raw = arg.slice('--max-time-ms='.length).trim();
+      const value = Number(raw);
+      if (
+        !/^\d+$/.test(raw) ||
+        value < MIN_MAX_TIME_MS ||
+        value > MAX_MAX_TIME_MS
+      ) {
+        throw new Error(
+          `--max-time-ms must be a whole number from ${MIN_MAX_TIME_MS} to ${MAX_MAX_TIME_MS}.`,
+        );
+      }
+      options.maxTimeMS = value;
+    } else {
+      throw new Error(
+        `Unknown flag ${arg}. This script never writes, so it takes no --apply or --dry-run.`,
+      );
+    }
+  }
+  return options;
+}
