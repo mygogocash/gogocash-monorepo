@@ -126,10 +126,13 @@ export class BotFxOutageService implements OnModuleInit, OnModuleDestroy {
   async recordFailure(reason: string, at: Date): Promise<void> {
     let failingSince: Date | null = null;
     try {
+      // Mongoose 9 rejects an aggregation-pipeline update unless
+      // updatePipeline is set.
       const row = await this.healthModel
         .findOneAndUpdate({ _id: BOT_FX_SOURCE }, outageAfterFailure(at), {
           upsert: true,
           returnDocument: 'after',
+          updatePipeline: true,
         })
         .lean()
         .exec();

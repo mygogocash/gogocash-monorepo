@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
+import { Mongoose } from 'mongoose';
 import {
   BOT_FX_SOURCE,
   configureBotFxOutcomeSink,
@@ -8,6 +9,10 @@ import {
   resetBotFxStateForTests,
 } from './bot-fx-rates';
 import { BotFxOutageService } from './bot-fx-outage.service';
+import {
+  FxSourceHealth,
+  FxSourceHealthSchema,
+} from './schemas/fx-source-health.schema';
 
 /** Saturday 12:00 in Bangkok (05:00 UTC). */
 const AT = new Date('2026-10-03T05:00:00.000Z');
@@ -52,7 +57,8 @@ function singleEntry(value: unknown): [string, unknown] {
  * behind rather than one the test chose. It implements only what the service
  * sends: `_id` equality filters, `$set` stages over `$ifNull`, `$lt`, `$min`,
  * `$max` and `$cond` on dates. Anything else throws, so a changed query fails
- * the spec instead of matching by chance.
+ * the spec instead of matching by chance. As in Mongoose 9, an array update
+ * without `updatePipeline: true` throws before any query runs.
  */
 function outageStore(initial?: Doc) {
   const rows = new Map<string, Doc>();
@@ -145,22 +151,35 @@ function outageStore(initial?: Doc) {
       (
         filter: Doc,
         update: Doc | unknown[],
-        options: { upsert?: boolean; returnDocument?: string },
-      ) => ({
-        lean: () => ({
-          exec: async () => {
-            const id = idOf(filter);
-            const before =
-              rows.get(id) ?? (options.upsert ? { _id: id } : undefined);
-            if (before === undefined) return null;
-            const after = Array.isArray(update)
-              ? applyPipeline(update, before)
-              : applyOperators(update, before);
-            rows.set(id, after);
-            return { ...(options.returnDocument === 'after' ? after : before) };
-          },
-        }),
-      }),
+        options: {
+          upsert?: boolean;
+          returnDocument?: string;
+          updatePipeline?: boolean;
+        },
+      ) => {
+        if (Array.isArray(update) && options.updatePipeline !== true) {
+          throw new Error(
+            'Cannot pass an array to query updates unless the `updatePipeline` option is set.',
+          );
+        }
+        return {
+          lean: () => ({
+            exec: async () => {
+              const id = idOf(filter);
+              const before =
+                rows.get(id) ?? (options.upsert ? { _id: id } : undefined);
+              if (before === undefined) return null;
+              const after = Array.isArray(update)
+                ? applyPipeline(update, before)
+                : applyOperators(update, before);
+              rows.set(id, after);
+              return {
+                ...(options.returnDocument === 'after' ? after : before),
+              };
+            },
+          }),
+        };
+      },
     ),
     deleteOne: jest.fn((filter: Doc) => ({
       exec: async () => ({ deletedCount: rows.delete(idOf(filter)) ? 1 : 0 }),
@@ -494,5 +513,56 @@ describe('BotFxOutageService (#3097 BOT outage alert)', () => {
       service.recordFailure('request_failed', AT),
     ).resolves.toBeUndefined();
     expect(alerts.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the write is built on a real Mongoose 9 model > then a 25-hour outage alerts once, with no save failure', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const model = new Mongoose().model(
+      FxSourceHealth.name,
+      FxSourceHealthSchema,
+    );
+    const builds: string[] = [];
+    // The real query is built here and never run, so no server is needed. A
+    // rejected option throws during the build, as it would in production.
+    const realWrite = {
+      findOneAndUpdate: (...args: unknown[]) => {
+        try {
+          (model.findOneAndUpdate as (...a: unknown[]) => unknown).apply(
+            model,
+            args,
+          );
+          builds.push('query built');
+        } catch (error) {
+          builds.push(`build threw ${String(error)}`);
+          throw error;
+        }
+        return {
+          lean: () => ({
+            exec: async () => ({
+              _id: BOT_FX_SOURCE,
+              failing_since: ago(25 * HOUR_MS),
+              last_failed_at: ago(5 * MINUTE_MS),
+            }),
+          }),
+        };
+      },
+      deleteOne: () => ({ exec: async () => ({ deletedCount: 1 }) }),
+    };
+    const alerts = opsAlerts();
+    const service = new BotFxOutageService(realWrite as never, alerts as never);
+
+    await service.recordFailure('request_failed', AT);
+
+    expect({
+      builds,
+      saveFailures: warn.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith('bot_fx_health_save_failed')),
+      dispatched: alerts.dispatch.mock.calls.length,
+    }).toEqual({
+      builds: ['query built'],
+      saveFailures: [],
+      dispatched: 1,
+    });
   });
 });
