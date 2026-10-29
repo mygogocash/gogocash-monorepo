@@ -163,12 +163,24 @@ enough.
 Then check the app: the flagged shop is gone from browse and the home feed,
 and its shop page no longer loads the offer. A card relinked onto the
 programme is the exception. Browse reads only the card's own row, so the
-card stays in browse and the home feed while its own row is unflagged, and
-every tap on it is refused with 422. Run
-`npm run audit:relinked-flagged-programmes` and, for each live card row it
-lists, set "Partner allows cashback" to **No** on that card as in step 3
-(find it by the name the audit prints), or switch it off when the brand
-should go. Either takes it out of browse; the mint refuses it already.
+card stays in browse and the home feed while its own row is unflagged.
+Every Shop Now, product-link and GoGoTrack tap on it is refused with 422,
+but an Xtra shop tap reads only the card's own row, so it is refused only
+once that row is flagged. Run `npm run audit:relinked-flagged-programmes`
+and, for each live card row it lists, set "Partner allows cashback" to
+**No** on that card as in step 3 (find it by the name the audit prints), or
+switch it off when the brand should go. Either takes it out of browse and
+stops its Xtra shop taps.
+
+To list every row of a card, find its offer id in admin by the name the
+audit prints, then read:
+
+```js
+db.offers.find(
+  { offer_id: <card offer_id>, source: { $in: ['involve', null] } },
+  { _id: 1, source: 1, disabled: 1, status: 1, cashback_allowed: 1, provider_offer_id: 1 },
+);
+```
 
 ## Rollback
 
@@ -176,8 +188,10 @@ A No left on any row the step 4 read lists still refuses something: on the
 programme's own row, the programme and every card relinked onto it; on a
 relinked card, that card (and, as step 4 says, the manual-link check, the
 in-mint relink and the backup partner for the programme). Unset the flag on
-every row the read lists, not only the one you flagged, including any card
-you flagged in step 4. Run this once per row, with that row's `_id`:
+every row the read lists, not only the one you flagged, including every row
+of any card you flagged in step 4 (list them with the card read in step 4)
+and any manual link you flagged in step 3. Run this once per row, with that
+row's `_id`:
 
 ```js
 db.offers.updateOne(
