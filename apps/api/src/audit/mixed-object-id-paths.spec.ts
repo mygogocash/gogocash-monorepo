@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { ObjectId } from 'mongodb';
 import mongoose, { Schema as MongooseSchema, Types } from 'mongoose';
 
 import { MIXED_OBJECT_ID_PATHS } from './mixed-object-id-paths';
@@ -89,6 +90,109 @@ function declaredBsonIdProps(): string[] {
   return found.sort();
 }
 
+/** One `@Prop` as its decorator declared it, before SchemaFactory rewrites options.type. */
+type PropDeclaration = {
+  /** Declaring file relative to apps/api/src: the first src frame on the stack. */
+  file: string;
+  owner: string;
+  property: string;
+  type: unknown;
+  /** `@Prop(raw({...}))` is plain mongoose, so it is not Mixed; the source scan skips it too. */
+  raw: boolean;
+};
+
+type PropMetadata = {
+  target: { name: string };
+  propertyKey: string | symbol;
+  options: Record<string, unknown>;
+};
+
+type MetadataStore = {
+  addPropertyMetadata(metadata: PropMetadata): void;
+};
+
+/** Filled while the recorder is installed (beforeAll to afterAll of this file). */
+const propDeclarations: PropDeclaration[] = [];
+
+const SRC_FRAME = /apps\/api\/src\/([^\s():]+\.ts):\d+:\d+/;
+
+/**
+ * Wraps the @nestjs/mongoose metadata store (globalThis.MongoTypeMetadataStorage)
+ * so each `@Prop` is recorded as its decorator runs, before SchemaFactory
+ * replaces options.type with {} (definitions.factory.js:61). Returns the restore.
+ */
+function recordPropDeclarations(declarations: PropDeclaration[]): () => void {
+  const store = (
+    globalThis as unknown as { MongoTypeMetadataStorage: MetadataStore }
+  ).MongoTypeMetadataStorage;
+  const hadOwn = Object.prototype.hasOwnProperty.call(
+    store,
+    'addPropertyMetadata',
+  );
+  const original = store.addPropertyMetadata;
+  const record = (metadata: PropMetadata): void => {
+    const holder: { stack?: string } = {};
+    // Start the stack at the decorator's caller, so this wrapper is not a src frame.
+    Error.captureStackTrace(holder, record);
+    const type = metadata.options.type;
+    declarations.push({
+      file:
+        SRC_FRAME.exec(holder.stack ?? '')?.[1] ?? '<no apps/api/src frame>',
+      owner: metadata.target.name,
+      property: String(metadata.propertyKey),
+      type: Array.isArray(type) ? [...type] : type,
+      raw: metadata.options.RAW_OBJECT_DEFINITION === true,
+    });
+    original.call(store, metadata);
+  };
+  store.addPropertyMetadata = record;
+  return () => {
+    if (hadOwn) store.addPropertyMetadata = original;
+    else Reflect.deleteProperty(store, 'addPropertyMetadata');
+  };
+}
+
+/** A bson ObjectId class, not mongoose's SchemaType: @nestjs/mongoose 12 makes it Mixed. */
+function isBsonObjectId(type: unknown): boolean {
+  return (
+    typeof type === 'function' &&
+    type.name === 'ObjectId' &&
+    type !== MongooseSchema.Types.ObjectId
+  );
+}
+
+/** `file::Class.prop` for each recorded @Prop of the bson class, or an array of it. */
+function runtimeBsonIdKeys(declarations: readonly PropDeclaration[]): string[] {
+  const keys = declarations
+    .filter((declaration) => !declaration.raw)
+    .filter(
+      (declaration) =>
+        isBsonObjectId(declaration.type) ||
+        (Array.isArray(declaration.type) &&
+          isBsonObjectId(declaration.type[0])),
+    )
+    .map(
+      (declaration) =>
+        `${declaration.file}::${declaration.owner}.${declaration.property}`,
+    );
+  return [...new Set(keys)].sort();
+}
+
+/** Requires each file so its decorators run under the recorder; returns the files that fail. */
+function loadAll(files: readonly string[]): string[] {
+  const failures: string[] = [];
+  for (const file of files) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require(file);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      failures.push(`${path.relative(API_SRC, file)}: ${reason}`);
+    }
+  }
+  return failures;
+}
+
 type PathType = {
   instance?: string;
   embeddedSchemaType?: { instance?: string };
@@ -121,6 +225,14 @@ class MixedIdProbe {
 const MixedIdProbeSchema = SchemaFactory.createForClass(MixedIdProbe);
 
 describe('#2867 @Prop id paths that are Mixed', () => {
+  let restoreRecorder: () => void = () => undefined;
+  beforeAll(() => {
+    restoreRecorder = recordPropDeclarations(propDeclarations);
+  });
+  afterAll(() => {
+    restoreRecorder();
+  });
+
   describe('given the installed @nestjs/mongoose and mongoose', () => {
     it('then the bson class is Mixed and MongooseSchema.Types.ObjectId is ObjectId', () => {
       expect(MixedIdProbeSchema.path('bsonClass')?.instance).toBe('Mixed');
@@ -153,6 +265,14 @@ describe('#2867 @Prop id paths that are Mixed', () => {
 
   describe('given the schema sources', () => {
     const declared = declaredBsonIdProps();
+    const propFiles = sourceFiles(API_SRC).filter((file) =>
+      readFileSync(file, 'utf8').includes('@Prop('),
+    );
+    let loadFailures: string[] = [];
+
+    beforeAll(() => {
+      loadFailures = loadAll(propFiles);
+    }, 120_000);
 
     it('then the scan finds them, so a broken scan cannot pass', () => {
       expect(declared.length).toBeGreaterThan(50);
@@ -169,6 +289,46 @@ describe('#2867 @Prop id paths that are Mixed', () => {
         stale,
         fix: 'Declare a new id with MongooseSchema.Types.ObjectId (#2867). When a field is switched, delete its row from mixed-object-id-paths.ts.',
       }).toEqual({ unexpected: [], stale: [], fix: expect.any(String) });
+    });
+
+    it('then the runtime inventory of @Prop types names exactly the listed paths', () => {
+      const runtime = runtimeBsonIdKeys(
+        propDeclarations.filter(
+          (declaration) => !declaration.file.endsWith('.spec.ts'),
+        ),
+      );
+      const listed = MIXED_OBJECT_ID_PATHS.map(
+        (row) => `${row.file}::${row.declaredAt}`,
+      );
+      const unexpected = runtime.filter((key) => !listed.includes(key));
+      const stale = listed.filter((key) => !runtime.includes(key));
+      expect({ unexpected, stale, loadFailures }).toEqual({
+        unexpected: [],
+        stale: [],
+        loadFailures: [],
+      });
+    });
+
+    it('then the runtime check flags a bson ObjectId that the source scan cannot read', () => {
+      // The source scan matches only `Types.ObjectId`, and it never reads spec files.
+      expect(BSON_ID_TYPE.test('{ type: ObjectId }')).toBe(false);
+      @Schema()
+      class MixedIdFixture {
+        @Prop({ type: ObjectId })
+        id?: ObjectId;
+      }
+      SchemaFactory.createForClass(MixedIdFixture);
+      const fixture = propDeclarations.filter(
+        (declaration) => declaration.owner === 'MixedIdFixture',
+      );
+      expect(runtimeBsonIdKeys(fixture)).toEqual([
+        'audit/mixed-object-id-paths.spec.ts::MixedIdFixture.id',
+      ]);
+    });
+
+    // #2867 ratchet: lower this number when a row is removed; never raise it.
+    it('then the allowlist does not grow past its ratchet', () => {
+      expect(MIXED_OBJECT_ID_PATHS.length).toBeLessThanOrEqual(107);
     });
 
     it('then every listed path is Mixed today, in the collection named', () => {

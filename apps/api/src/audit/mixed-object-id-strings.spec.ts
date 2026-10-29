@@ -28,7 +28,7 @@ type FakeState = {
   names: string[];
   /** The estimated document count of each collection. */
   totals: Record<string, number>;
-  /** The result of each count, keyed `collection.path.$type`. */
+  /** The result of each count, keyed `collection.path.type`; type is a $type alias or `other`. */
   counts: Record<string, number | Error>;
 };
 
@@ -38,8 +38,10 @@ const BOTH: FakeState = {
   counts: {
     'memberships.tier_id.string': 0,
     'memberships.tier_id.objectId': 7,
+    'memberships.tier_id.other': 0,
     'withdraws.user_id.string': 3,
     'withdraws.user_id.objectId': 40,
+    'withdraws.user_id.other': 0,
   },
 };
 
@@ -59,33 +61,46 @@ function readOnly<T extends object>(allowed: readonly string[], methods: T): T {
   });
 }
 
-/** A fake database that records every countDocuments call as [filter, options]. */
+/**
+ * A fake database. It records every countDocuments call as [filter, options],
+ * and every method it is asked for in `touched`.
+ */
 function fakeDb(state: FakeState): {
   db: MixedIdCountDb;
   calls: Array<[Record<string, unknown>, { maxTimeMS: number }]>;
+  touched: string[];
 } {
   const calls: Array<[Record<string, unknown>, { maxTimeMS: number }]> = [];
+  const touched: string[] = [];
   const db = readOnly(['listCollections', 'collection'], {
-    listCollections: () => ({
-      toArray: async () => state.names.map((name) => ({ name })),
-    }),
-    collection: (name: string) =>
-      readOnly(['estimatedDocumentCount', 'countDocuments'], {
-        estimatedDocumentCount: async () => state.totals[name],
+    listCollections: () => {
+      touched.push('listCollections');
+      return { toArray: async () => state.names.map((name) => ({ name })) };
+    },
+    collection: (name: string) => {
+      touched.push('collection');
+      return readOnly(['estimatedDocumentCount', 'countDocuments'], {
+        estimatedDocumentCount: async () => {
+          touched.push('estimatedDocumentCount');
+          return state.totals[name];
+        },
         countDocuments: async (
           filter: Record<string, unknown>,
           options: { maxTimeMS: number },
         ) => {
+          touched.push('countDocuments');
           calls.push([filter, options]);
           const field = Object.keys(filter)[0] ?? '';
-          const type = (filter[field] as { $type: string }).$type;
-          const outcome = state.counts[`${name}.${field}.${type}`];
+          const spec = filter[field] as { $type?: string };
+          const outcome =
+            state.counts[`${name}.${field}.${spec.$type ?? 'other'}`];
           if (outcome instanceof Error) throw outcome;
           return outcome;
         },
-      }),
+      });
+    },
   });
-  return { db: db as unknown as MixedIdCountDb, calls };
+  return { db: db as unknown as MixedIdCountDb, calls, touched };
 }
 
 describe('#2867 mixed id string counts', () => {
@@ -110,14 +125,32 @@ describe('#2867 mixed id string counts', () => {
       const { db, calls } = fakeDb(BOTH);
 
       const report = await countMixedObjectIdStrings(db, ROWS, {
-        maxTimeMS: 60000,
+        maxTimeMS: 1234,
       });
 
       expect(calls).toEqual([
-        [{ tier_id: { $type: 'string' } }, { maxTimeMS: 60000 }],
-        [{ tier_id: { $type: 'objectId' } }, { maxTimeMS: 60000 }],
-        [{ user_id: { $type: 'string' } }, { maxTimeMS: 60000 }],
-        [{ user_id: { $type: 'objectId' } }, { maxTimeMS: 60000 }],
+        [{ tier_id: { $type: 'string' } }, { maxTimeMS: 1234 }],
+        [{ tier_id: { $type: 'objectId' } }, { maxTimeMS: 1234 }],
+        [
+          {
+            tier_id: {
+              $exists: true,
+              $not: { $type: ['string', 'objectId', 'null'] },
+            },
+          },
+          { maxTimeMS: 1234 },
+        ],
+        [{ user_id: { $type: 'string' } }, { maxTimeMS: 1234 }],
+        [{ user_id: { $type: 'objectId' } }, { maxTimeMS: 1234 }],
+        [
+          {
+            user_id: {
+              $exists: true,
+              $not: { $type: ['string', 'objectId', 'null'] },
+            },
+          },
+          { maxTimeMS: 1234 },
+        ],
       ]);
       expect(report.collections).toEqual([
         {
@@ -130,6 +163,7 @@ describe('#2867 mixed id string counts', () => {
               declaredAt: 'Membership.tier_id',
               string: 0,
               objectId: 7,
+              other: 0,
             },
           ],
         },
@@ -143,11 +177,51 @@ describe('#2867 mixed id string counts', () => {
               declaredAt: 'Withdraw.user_id',
               string: 3,
               objectId: 40,
+              other: 0,
             },
           ],
         },
       ]);
       expect(report.pathsWithStrings).toBe(1);
+    });
+  });
+
+  describe('given a value that is neither a string, an ObjectId nor null', () => {
+    it('then it is counted as other, with its own filter', async () => {
+      const { db, calls } = fakeDb({
+        ...BOTH,
+        counts: { ...BOTH.counts, 'withdraws.user_id.other': 2 },
+      });
+
+      const report = await countMixedObjectIdStrings(db, ROWS, {
+        maxTimeMS: 60000,
+      });
+
+      expect(calls).toContainEqual([
+        {
+          user_id: {
+            $exists: true,
+            $not: { $type: ['string', 'objectId', 'null'] },
+          },
+        },
+        { maxTimeMS: 60000 },
+      ]);
+      expect(
+        report.collections.find((entry) => entry.collection === 'withdraws'),
+      ).toEqual({
+        collection: 'withdraws',
+        found: true,
+        total: 43,
+        paths: [
+          {
+            path: 'user_id',
+            declaredAt: 'Withdraw.user_id',
+            string: 3,
+            objectId: 40,
+            other: 2,
+          },
+        ],
+      });
     });
   });
 
@@ -173,6 +247,7 @@ describe('#2867 mixed id string counts', () => {
               declaredAt: 'Membership.tier_id',
               string: 'timeout',
               objectId: 7,
+              other: 0,
             },
           ],
         },
@@ -186,6 +261,7 @@ describe('#2867 mixed id string counts', () => {
               declaredAt: 'Withdraw.user_id',
               string: 3,
               objectId: 40,
+              other: 0,
             },
           ],
         },
@@ -223,6 +299,22 @@ describe('#2867 mixed id string counts', () => {
       expect(report.collections.map((entry) => entry.collection)).toEqual([
         'withdraws',
       ]);
+    });
+  });
+
+  describe('given a --collection that no row lists', () => {
+    it('then it rejects with the message, with no database call', async () => {
+      const { db, touched } = fakeDb(BOTH);
+
+      await expect(
+        countMixedObjectIdStrings(db, ROWS, {
+          maxTimeMS: 60000,
+          collection: 'membership',
+        }),
+      ).rejects.toThrow(
+        new Error('--collection=membership is not a listed collection.'),
+      );
+      expect(touched).toEqual([]);
     });
   });
 

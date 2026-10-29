@@ -1,12 +1,15 @@
 /**
  * #2867 slice 1: how many stored values on each Mixed id path are strings.
  *
- * Read only. It asks each collection two counts per listed path,
- * `{ <path>: { $type: 'string' } }` and `{ <path>: { $type: 'objectId' } }`,
- * each bounded by `maxTimeMS`, plus one estimated document count. It never
- * reads a document, so the report carries counts only: no id, name or value.
- * A listed collection the database does not have is reported as not found,
- * never as zero, so a wrong collection name cannot pass as "no strings".
+ * Read only. It asks each collection three counts per listed path,
+ * `{ <path>: { $type: 'string' } }`, `{ <path>: { $type: 'objectId' } }` and
+ * `{ <path>: { $exists: true, $not: { $type: ['string', 'objectId', 'null'] } } }`
+ * (other), each bounded by `maxTimeMS`, plus one estimated document count. On an
+ * array path an empty array counts as other. It never reads a document, so the
+ * report carries counts only: no id, name or value. A listed collection the
+ * database does not have is reported as not found, never as zero, so a wrong
+ * collection name cannot pass as "no strings". A `--collection` that no row
+ * lists is refused before any database call.
  */
 import type { MixedObjectIdPath } from './mixed-object-id-paths';
 
@@ -30,6 +33,8 @@ export type MixedIdPathCount = {
   declaredAt: string;
   string: number | 'timeout';
   objectId: number | 'timeout';
+  /** Neither a string, an ObjectId nor null (an empty array on an array path). */
+  other: number | 'timeout';
 };
 
 export type MixedIdCollectionCount =
@@ -70,6 +75,14 @@ export async function countMixedObjectIdStrings(
   rows: readonly MixedObjectIdPath[],
   options: { maxTimeMS: number; collection?: string },
 ): Promise<MixedIdCountReport> {
+  if (
+    options.collection &&
+    !rows.some((row) => row.collection === options.collection)
+  ) {
+    throw new Error(
+      `--collection=${options.collection} is not a listed collection.`,
+    );
+  }
   const existing = new Set(
     (await db.listCollections({}, { nameOnly: true }).toArray()).map(
       (entry) => entry.name,
@@ -101,11 +114,15 @@ export async function countMixedObjectIdStrings(
     const paths: MixedIdPathCount[] = [];
     for (const row of byCollection.get(name) ?? []) {
       const count = async (
-        type: 'string' | 'objectId',
+        type: 'string' | 'objectId' | 'other',
       ): Promise<number | 'timeout'> => {
+        const condition =
+          type === 'other'
+            ? { $exists: true, $not: { $type: ['string', 'objectId', 'null'] } }
+            : { $type: type };
         try {
           return await collection.countDocuments(
-            { [row.path]: { $type: type } },
+            { [row.path]: condition },
             { maxTimeMS: options.maxTimeMS },
           );
         } catch (error) {
@@ -116,6 +133,7 @@ export async function countMixedObjectIdStrings(
       };
       const strings = await count('string');
       const objectIds = await count('objectId');
+      const others = await count('other');
       if (typeof strings === 'number' && strings > 0) {
         report.pathsWithStrings += 1;
       }
@@ -124,6 +142,7 @@ export async function countMixedObjectIdStrings(
         declaredAt: row.declaredAt,
         string: strings,
         objectId: objectIds,
+        other: others,
       });
     }
     report.collections.push({ collection: name, found: true, total, paths });
