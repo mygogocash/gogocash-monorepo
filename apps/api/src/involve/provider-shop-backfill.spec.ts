@@ -127,7 +127,7 @@ describe('provider shop backfill (#2835)', () => {
           },
         },
       ],
-      { ordered: false },
+      { ordered: false, timestamps: false },
     );
     expect(report).toEqual({
       mode: 'apply',
@@ -138,6 +138,16 @@ describe('provider shop backfill (#2835)', () => {
       unreadable: 1,
       skipped_changed: 0,
       errors: 0,
+    });
+  });
+
+  it('given apply > writes with Mongoose timestamps off, so updatedAt never moves on a settled order (the #3110 re-read windows read it)', async () => {
+    const { bulkWrite, deps } = makeDeps([shopeeRow('a', SAME)]);
+    await runProviderShopBackfill(deps, { apply: true });
+
+    expect(bulkWrite).toHaveBeenCalledWith(expect.any(Array), {
+      ordered: false,
+      timestamps: false,
     });
   });
 

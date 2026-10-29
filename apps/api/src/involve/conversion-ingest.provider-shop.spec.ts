@@ -21,6 +21,8 @@ const STAMP_FILTER = {
   source: { $in: ['involve', null] },
   provider_shop_id: null,
 };
+// The stamp never moves updatedAt: the #3110 re-read windows read it.
+const STAMP_OPTIONS = { timestamps: false };
 
 // MongoDB's semantics for the operators these writes use: `$in` holding null,
 // and a bare null, match a missing or null field.
@@ -148,13 +150,17 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
   it('given an Involve Shopee TH order whose adv_sub5 names its shop > then the stored order keeps the shop id, the shop type and the same-shop flag', async () => {
     await makeService().upsertConversion(shopeeRow(), POSTBACK);
 
-    expect(conversionModel.updateOne).toHaveBeenCalledWith(STAMP_FILTER, {
-      $set: {
-        provider_shop_id: '123456789',
-        provider_shop_type: 'PREFERRED_CB',
-        provider_same_shop: true,
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      STAMP_FILTER,
+      {
+        $set: {
+          provider_shop_id: '123456789',
+          provider_shop_type: 'PREFERRED_CB',
+          provider_same_shop: true,
+        },
       },
-    });
+      STAMP_OPTIONS,
+    );
     expect(store).toMatchObject({
       provider_shop_id: '123456789',
       provider_shop_type: 'PREFERRED_CB',
@@ -261,13 +267,17 @@ describe('conversion ingest > Shopee shop from adv_sub5 (#2835)', () => {
 
       await makeService().upsertConversion(shopeeRow(), POSTBACK);
 
-      expect(conversionModel.updateOne).toHaveBeenCalledWith(STAMP_FILTER, {
-        $set: {
-          provider_shop_id: '123456789',
-          provider_shop_type: 'PREFERRED_CB',
-          provider_same_shop: true,
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        STAMP_FILTER,
+        {
+          $set: {
+            provider_shop_id: '123456789',
+            provider_shop_type: 'PREFERRED_CB',
+            provider_same_shop: true,
+          },
         },
-      });
+        STAMP_OPTIONS,
+      );
       expect(store).toMatchObject({
         provider_shop_id: '123456789',
         provider_shop_type: 'PREFERRED_CB',

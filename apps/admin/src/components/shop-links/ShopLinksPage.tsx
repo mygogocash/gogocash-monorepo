@@ -167,9 +167,9 @@ export default function ShopLinksPage() {
                 >
                   Orders, 30 days: Shopee TH orders placed in the shop through
                   GoGoCash, any status, and how many Shopee counted as ordered
-                  in the same shop. A dash means the link names the shop by its
-                  username, not its number (shopee.co.th/shop/123456), so its
-                  orders cannot be matched yet.
+                  in the same shop. A dash means the orders of this link cannot
+                  be counted yet: only a Shopee TH link with a shop number
+                  (shopee.co.th/shop/123456) is counted.
                 </p>
               </div>
               {canEdit ? (

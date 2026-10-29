@@ -134,6 +134,7 @@ describe('Shopee shop from adv_sub5 (#2835)', () => {
             provider_same_shop: true,
           },
         },
+        { timestamps: false },
       );
     });
 

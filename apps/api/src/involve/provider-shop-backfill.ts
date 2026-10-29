@@ -10,8 +10,10 @@
  * Writes nothing unless `apply` is set. Each write sets the three shop fields
  * only, guarded on the shop id being absent or null, so it never changes or
  * clears a shop already stored and never reads or writes a status, an amount
- * or a payout. Writes go in unordered batches of 500. Idempotent: a finished
- * run selects nothing new on the next pass. The report holds counts only.
+ * or a payout. Writes run with Mongoose timestamps off, so `updatedAt` never
+ * moves: the #3110 re-read windows read it, and a settled order stays as it
+ * was. Writes go in unordered batches of 500. Idempotent: a finished run
+ * selects nothing new on the next pass. The report holds counts only.
  */
 import {
   INVOLVE_SHOPEE_TH_FILTER,
@@ -92,7 +94,7 @@ export type ProviderShopBackfillConversionModel = {
   ): { lean(): { cursor(): AsyncIterable<ProviderShopBackfillRow> } };
   bulkWrite(
     operations: ProviderShopWrite[],
-    options: { ordered: false },
+    options: { ordered: false; timestamps: false },
   ): Promise<{ modifiedCount?: number }>;
 };
 
@@ -132,8 +134,10 @@ export async function runProviderShopBackfill(
     const operations = batch;
     batch = [];
     try {
+      // `timestamps: false` keeps updatedAt where it was (see the header).
       const result = await deps.conversionModel.bulkWrite(operations, {
         ordered: false,
+        timestamps: false,
       });
       const modified = result?.modifiedCount ?? 0;
       report.filled += modified;

@@ -98,6 +98,7 @@ type ProviderShopStore = {
   updateOne: (
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
+    options: { timestamps: false },
   ) => PromiseLike<unknown>;
 };
 
@@ -105,7 +106,9 @@ type ProviderShopStore = {
  * Writes the fields on the stored Involve order once. The guard on the shop
  * id being null matches a missing or null field, so a re-read, a retry or a
  * racing writer can never change or clear what was written. Nothing is
- * written for a row the parser refuses.
+ * written for a row the parser refuses. The write runs with timestamps off,
+ * so updatedAt never moves: a stamp on a settled order must not reopen the
+ * #3110 re-read windows.
  */
 export async function stampProviderShop(
   conversionModel: ProviderShopStore,
@@ -123,6 +126,7 @@ export async function stampProviderShop(
       provider_shop_id: null,
     },
     { $set: fields },
+    { timestamps: false },
   )) as { modifiedCount?: number } | null;
   return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
 }

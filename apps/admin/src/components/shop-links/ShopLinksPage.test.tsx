@@ -370,7 +370,33 @@ describe("ShopLinksPage (#2835)", () => {
     ).closest("tr")!;
     expect(row.querySelector("[data-shop-orders]")).toHaveTextContent("—");
     expect(
-      screen.getByText(/A dash means the link names the shop by its username/),
+      screen.getByText(
+        /cannot be counted yet: only a Shopee TH link with a shop number/,
+      ),
     ).toBeInTheDocument();
+  });
+
+  it("gives the same reason for a dash on a Lazada link, which is not a username link", async () => {
+    mocks.getShopLinks.mockResolvedValue(
+      listOf([
+        {
+          ...SHOP,
+          marketplace: "lazada",
+          shop_url: "https://lazada.co.th/shop/xiaomi-thailand",
+          orders_30d: null,
+          same_shop_orders_30d: null,
+        },
+      ]),
+    );
+    renderPage();
+
+    await screen.findByText("Xiaomi Thailand", {
+      selector: "[data-shop-name]",
+    });
+    const note = screen.getByText(/A dash means/);
+    expect(note).toHaveTextContent(
+      "A dash means the orders of this link cannot be counted yet: only a Shopee TH link with a shop number (shopee.co.th/shop/123456) is counted.",
+    );
+    expect(note).not.toHaveTextContent("username");
   });
 });
