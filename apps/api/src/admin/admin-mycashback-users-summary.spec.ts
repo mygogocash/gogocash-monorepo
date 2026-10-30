@@ -36,6 +36,11 @@ const EMPTY_ASSIGNMENT: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: [] },
   countrySet: [],
 };
+// A region admin: a region scope resolves to its countries, never 'all'.
+const SEA_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN', 'MY', 'ID', 'PH', 'SG'],
+};
 
 const hex = (tail: string) => `66${'0'.repeat(20)}${tail}`;
 const oid = (value: string) => new Types.ObjectId(value);
@@ -315,6 +320,18 @@ describe('AdminService.myCashbackUsersSummary (#4361)', () => {
       { search: 'ann' },
       { linked: 0, unlinked: 0, banned: 0 },
     ],
+    [
+      'a region admin',
+      SEA_REGION,
+      { search: 'ann' },
+      { linked: 0, unlinked: 0, banned: 0 },
+    ],
+    [
+      'a padded search, trimmed as the list trims it',
+      HQ_ACCESS,
+      { search: '  ann  ' },
+      { linked: 3, unlinked: 1, banned: 2 },
+    ],
   ];
 
   it.each(SCENARIOS)(
@@ -399,6 +416,7 @@ describe('AdminService.myCashbackUsersSummary (#4361)', () => {
     ['one country', TH_ONLY],
     ['several countries', TH_AND_VN],
     ['an empty assignment', EMPTY_ASSIGNMENT],
+    ['a region', SEA_REGION],
   ])(
     'head office only, like the list: %s counts nothing and reads nothing',
     async (_label, access) => {
@@ -434,4 +452,22 @@ describe('AdminService.myCashbackUsersSummary (#4361)', () => {
       ).rejects.toBe(timedOut);
     },
   );
+
+  it('cuts the search at 100 characters before building the filter, as the list does', async () => {
+    const { service, userMyCashbackModel } = makeService();
+    await service.myCashbackUsersSummary(
+      { search: 'a'.repeat(150) },
+      HQ_ACCESS,
+      NOW,
+    );
+    const filters = userMyCashbackModel.countDocuments.mock.calls.map(
+      ([filter]) => filter,
+    );
+    expect(filters).toHaveLength(3);
+    for (const filter of filters) {
+      expect(filter.$or).toContainEqual({
+        email: { $regex: 'a'.repeat(100), $options: 'i' },
+      });
+    }
+  });
 });
