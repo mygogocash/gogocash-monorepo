@@ -92,6 +92,7 @@ import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
+import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { deriveQuestStatus } from "@/lib/questStatus";
@@ -7069,6 +7070,13 @@ export async function handleMockApiRequest(
   const adminV2ConversionsPartnersHit =
     tryMockAdminV2ConversionsPartnersRequest(input);
   if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;
+
+  // Admin redesign v2 Phase 4 contracts (#4378). Before the older modules,
+  // because it owns `GET admin/transactions`, which mockAdminFeatures also
+  // answers; it returns null for everything else and shares no routes with
+  // Phases 1 and 2.
+  const adminV2MoneyHomeHit = tryMockAdminV2MoneyHomeRequest(input);
+  if (adminV2MoneyHomeHit) return adminV2MoneyHomeHit;
 
   // Admin redesign v2 Phase 6 contracts (#4380). Before the older modules,
   // because it owns routes they also answer (roles, the legal list, the
