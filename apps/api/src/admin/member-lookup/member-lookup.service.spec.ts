@@ -194,6 +194,7 @@ const SEED: Doc[] = [
     mobile: '',
     market: 'TH',
   },
+  { _id: oid('ae'), username: 'short.dirty', mobile: '0812', market: 'TH' },
 ];
 
 const TH_ONLY: AdminGeoAccess = {
@@ -294,7 +295,7 @@ describe('MemberLookupService (#4363, BE-05)', () => {
     expect([...result.matchedIds].sort()).toEqual([id('a4'), id('a5')]);
   });
 
-  it('reads an email in lower case as that stored form only (an index read, not a case-blind scan)', async () => {
+  it('reads an email as typed or in lower case only: a lower-case search finds the lower-case twin alone, and the mixed-case twin is not detected (owner call)', async () => {
     const { answer } = setup();
     expect((await answer('twin@example.com')).member?.userId).toBe(id('a5'));
   });
@@ -326,7 +327,15 @@ describe('MemberLookupService (#4363, BE-05)', () => {
 
   it('never reads an empty or non-phone value, so a blank stored contact cannot match', async () => {
     const { service, find } = setup();
-    for (const q of ['--- ( )', 'abc-def', 'somchai']) {
+    for (const q of [
+      '--- ( )',
+      'abc-def',
+      'somchai',
+      '0812',
+      '+6681234',
+      '1234567890123456',
+      `${id('a1')}x`,
+    ]) {
       await expect(service.lookup(q, HQ_ACCESS)).resolves.toEqual({
         response: NONE,
         matchedIds: [],
