@@ -6,11 +6,13 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { model, Types } from 'mongoose';
+import { MongoError, MongoServerError } from 'mongodb';
 
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { MembershipQueryDto } from './dto/membership.dto';
 import { MembershipService } from './membership.service';
+import { MembershipTierSchema } from './schemas/membership-tier.schema';
 import { MembershipSchema } from './schemas/membership.schema';
 
 function query(result: unknown) {
@@ -48,9 +50,10 @@ function deleted(deletedCount: number) {
 
 /** The server's WriteConflict, as the driver raises it in a transaction. */
 function writeConflict() {
-  return Object.assign(new Error('WriteConflict'), {
+  return new MongoServerError({
     code: 112,
     codeName: 'WriteConflict',
+    errmsg: 'WriteConflict',
     errorLabels: ['TransientTransactionError'],
   });
 }
@@ -67,10 +70,9 @@ function transactionSession() {
         try {
           return await work();
         } catch (error) {
-          const labels = (error as { errorLabels?: unknown }).errorLabels;
           if (
-            !Array.isArray(labels) ||
-            !labels.includes('TransientTransactionError')
+            !(error instanceof MongoError) ||
+            !error.hasErrorLabel('TransientTransactionError')
           ) {
             throw error;
           }
@@ -147,6 +149,13 @@ describe('MembershipService tier assignment boundary', () => {
     expect(document.get('source')).toBe('admin');
   });
 
+  it('keeps the tier fence a hidden number in the schema (#4367)', () => {
+    const path = MembershipTierSchema.path('assignment_fence');
+    expect(path).toBeDefined();
+    expect(path.instance).toBe('Number');
+    expect(path.options.select).toBe(false);
+  });
+
   it('atomically advances the boundary only when the stored tier differs', async () => {
     await expect(
       service.changeTier(userId.toHexString(), tierId.toHexString()),
@@ -213,6 +222,9 @@ describe('MembershipService tier assignment boundary', () => {
           : service.cancelMembership(userId.toHexString(), 'customer request');
 
       await expect(result).rejects.toBeInstanceOf(ConflictException);
+      expect(session.endSession).toHaveBeenCalledTimes(
+        operation === 'changeTier' ? 1 : 0,
+      );
     },
   );
 
@@ -258,6 +270,19 @@ describe('MembershipService tier assignment boundary', () => {
       `Tier ${tierId.toHexString()} not found`,
     );
     expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a fence result without matchedCount 1 as not found, and writes no membership (#4367)', async () => {
+    membershipTierModel.updateOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ acknowledged: false }),
+    });
+
+    await expect(
+      service.changeTier(userId.toHexString(), tierId.toHexString()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('yields to a tier delete it overlaps: the rerun finds no tier (#4367)', async () => {
@@ -426,7 +451,7 @@ describe('MembershipService tier delete (#4367)', () => {
     await expect(outcomeOf()).resolves.toEqual({ deleted: true });
 
     expect(membershipModel.countDocuments).toHaveBeenCalledWith({
-      tier_id: tierId,
+      tier_id: { $in: [tierId, tierId.toHexString()] },
       status: 'active',
     });
     const [read] = membershipTierModel.findById.mock.invocationCallOrder;

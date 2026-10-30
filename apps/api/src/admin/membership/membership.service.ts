@@ -109,7 +109,8 @@ export class MembershipService {
    * admin tier assignment writes this tier's row in its own transaction
    * (`changeTier`), so the two cannot both commit: the driver reruns the
    * one that loses, and the delete then counts the new member, or the
-   * assignment finds no tier.
+   * assignment finds no tier. Legacy rows that stored tier_id as a hex string
+   * count too (Membership.tier_id is a Mixed path).
    */
   async deleteTier(
     id: string,
@@ -130,7 +131,10 @@ export class MembershipService {
         }
 
         const members = await this.membershipModel
-          .countDocuments({ tier_id: tierId, status: 'active' })
+          .countDocuments({
+            tier_id: { $in: [tierId, tierId.toHexString()] },
+            status: 'active',
+          })
           .session(session)
           .exec();
         if (members > 0) {
@@ -265,6 +269,7 @@ export class MembershipService {
       return await session.withTransaction(async () => {
         // #4367: the fence against a tier delete (see
         // `MembershipTier.assignment_fence`); its match is the 404 check.
+        // Fails closed: no matchedCount 1 (e.g. { acknowledged: false }) is not found.
         const fence = await this.membershipTierModel
           .updateOne(
             { _id: tierObjectId },
@@ -272,7 +277,7 @@ export class MembershipService {
             { session, timestamps: false },
           )
           .exec();
-        if (fence.matchedCount === 0) {
+        if (fence.matchedCount !== 1) {
           throw new NotFoundException(`Tier ${tierId} not found`);
         }
 
