@@ -1,24 +1,30 @@
 /**
- * Admin redesign v2, Phase 4 mock (#4378), slice 1: answers the Money list
- * reads typed in `packages/contracts/src/admin-v2-money-home.ts`, so the
- * Money pages build against the mock while the API adds the filters (#4195).
+ * Admin redesign v2, Phase 4 mock (#4378), slices 1 and 2: answers the Money
+ * list reads and the dashboard insights read typed in
+ * `packages/contracts/src/admin-v2-money-home.ts`, so the Money and Home
+ * pages build against the mock while the API adds the filters (#4195).
  * Fixture-only; `/api/backend` (real API) never reaches this module.
  *
  * Owned here (success answers come from this file's fixtures):
  *   GET /admin/money-operations/mycashback/stranded  key stranded-accounts
  *   GET /admin/referral-unpaid                       key referral-unpaid
  *   GET /admin/transactions                          key transactions
+ *   GET /admin/dashboard/insights                    key dashboard-insights
  * Not owned: a transaction's detail, export and flag routes. They still answer
- * from mockAdminFeatures.ts, whose fixture ids differ from the ids here.
+ * from mockAdminFeatures.ts, whose fixture ids differ from the ids here. The
+ * classic dashboard's mock path `dashboard/insights` (no `admin/`) still
+ * answers from mockApiCore.ts.
  *
  * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
  * list of <key>:<state>, where state is
- *   empty    the success shape with nothing in it (no rows, zero totals);
+ *   empty    the success shape with nothing in it (no rows, zero totals; for
+ *            dashboard insights, no conversion in the blocks this file
+ *            computes);
  *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load");
  *   refused  403, the API's envelope with the route's own words: head office
  *            only (stranded accounts), outside your markets (unpaid
- *            bonuses), no permission (transactions).
+ *            bonuses, dashboard insights), no permission (transactions).
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="transactions:empty,referral-unpaid:error" npm run dev
@@ -30,17 +36,26 @@
  *
  * Roles, as the API: stranded accounts need approver, or a custom role that
  * holds withdraw:approve (the built-in Accountant ranks as viewer and is
- * refused). The other two routes are viewer reads that refuse a custom role.
+ * refused). The other routes are viewer reads that refuse a custom role.
  *
  * Money: stranded THB is exact decimal text, added as integers; unpaid
  * amounts are whole satang divided by 100, and each reason's figure adds
  * those quotients in floating point, in the API's order; transaction amounts
- * are stored values, passed through uncut. No other arithmetic touches money.
+ * are stored values, passed through uncut; dashboard money cuts each
+ * conversion to whole satang or cents and adds integers. No other arithmetic
+ * touches money.
  *
  * Not modelled: the pipe refuses unknown and repeated query keys; the mock
- * ignores both. The typed client sends neither.
+ * ignores both. The typed client sends neither. The dashboard reads as head
+ * office: a country admin's 403 (a market outside its countries) is the
+ * refused state.
  */
 import {
+  ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
+  ADMIN_V2_DASHBOARD_RANGE_PRESETS,
+  ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
+  ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
   ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_UNPAID_DEFAULT_LIMIT,
@@ -57,6 +72,13 @@ import {
   ADMIN_V2_TRANSACTION_TYPES,
   ADMIN_V2_TRANSACTIONS_DEFAULT_LIMIT,
   ADMIN_V2_TRANSACTIONS_MAX_LIMIT,
+  cutMoneyToMinor,
+  parseIso2,
+  type AdminV2DashboardCurrencyMoney,
+  type AdminV2DashboardInsightsMoney,
+  type AdminV2DashboardNetwork,
+  type AdminV2DashboardRangePreset,
+  type AdminV2DashboardTopOffer,
   type AdminV2MoneyHomeErrorBody,
   type AdminV2ReferralUnpaidMeta,
   type AdminV2ReferralUnpaidReason,
@@ -69,8 +91,10 @@ import {
   type AdminV2TransactionsResponse,
   type AdminV2TransactionType,
 } from "@gogocash/contracts";
+import { buildDashboardInsights } from "@/lib/dashboardInsightsBuilder";
 import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import type { DashboardInsightsResponse } from "@/types/api";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
 // import from mockApiCore would close a cycle (mockApiCore imports this hook),
@@ -85,7 +109,11 @@ type MockApiInput = {
 type MockApiResult = { status: number; body: unknown };
 
 type MockState = "empty" | "error" | "refused";
-type RouteKey = "stranded-accounts" | "referral-unpaid" | "transactions";
+type RouteKey =
+  | "stranded-accounts"
+  | "referral-unpaid"
+  | "transactions"
+  | "dashboard-insights";
 
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 const FORBIDDEN_MESSAGE =
@@ -108,6 +136,7 @@ const REFUSED_MESSAGE: Record<RouteKey, string> = {
   "stranded-accounts": ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   "referral-unpaid": ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   transactions: FORBIDDEN_MESSAGE,
+  "dashboard-insights": ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
 };
 
 /* ---------- Fixtures ---------- */
@@ -716,6 +745,716 @@ function listTransactions(
   return ok(body);
 }
 
+/* ---------- BE-28 and BE-27: dashboard insights ---------- */
+
+/** `DEFAULT_MARKET`: a conversion stored without a market counts as TH. */
+const HOME_MARKET = "TH";
+/** `FINANCIAL_INCLUDED_STATUSES`: the statuses whose money counts. */
+const MONEY_STATUSES: readonly string[] = ["approved", "pending", "paid"];
+/** `DashboardInsightsQueryDto`: two letters, or nothing. */
+const MARKET_SHAPE = /^([A-Za-z]{2})?$/;
+/** `dashboardRange`'s custom window. */
+const CUSTOM_RANGE = /^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/;
+/** The API's `networkName`; any other partner id names itself. */
+const NETWORK_NAMES: Partial<Record<string, string>> = {
+  involve: "Involve Asia",
+  optimise: "Optimise",
+  accesstrade: "AccessTrade",
+};
+/** A catalogue logo by partner and offer id (the API joins the offer). */
+const OFFER_LOGOS: Partial<Record<string, string>> = {
+  "involve:101": "/images/brand/brand-01.svg",
+  "optimise:404": "/images/brand/brand-02.svg",
+  "accesstrade:202": "/images/brand/brand-03.svg",
+};
+
+/** A conversion as the dashboard reads it: the fields its `$project` keeps. */
+type DashboardConversionSeed = {
+  _id: string;
+  /** Days of 24 hours before now: its `datetime_conversion`. */
+  days_ago: number;
+  /** As stored (upper case); absent counts as TH. */
+  market?: string;
+  /** As stored; absent or null is the UNKNOWN line. */
+  currency?: string | null;
+  /** As stored. */
+  conversion_status: string;
+  sale_amount: number;
+  payout: number;
+  offer_id: number;
+  offer_name: string;
+  merchant_id: number;
+  /** The partner as stored; absent reads as involve. */
+  source?: string;
+  provider_account?: string;
+  network_account?: string;
+  /** A quest reward written as a conversion: never commercial. */
+  quest_synthetic_reward?: true;
+};
+
+/**
+ * TH, VN and PH conversions dated back from now. In the last 30 days: THB
+ * (one padded " thb ", one legacy "PAID", one rejected, one quarantined),
+ * USD from VN and PH, and one with no currency or market; amounts with more
+ * than 2 decimals; two quest rewards that never count. Read only.
+ */
+const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
+  {
+    _id: "665f0c0ffee0000000000e01",
+    days_ago: 1,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 1000,
+    payout: 50.009,
+    offer_id: 101,
+    offer_name: "Shopee Thailand",
+    merchant_id: 9101,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e02",
+    days_ago: 3,
+    currency: " thb ",
+    conversion_status: "pending",
+    sale_amount: 250.559,
+    payout: 12.346,
+    offer_id: 101,
+    offer_name: "Shopee TH",
+    merchant_id: 9101,
+    source: "Involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e03",
+    days_ago: 5,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "PAID",
+    sale_amount: 0.1,
+    payout: 0.1,
+    offer_id: 202,
+    offer_name: "Lazada TH",
+    merchant_id: 9202,
+    source: "AccessTrade",
+    provider_account: "acc-th",
+  },
+  {
+    _id: "665f0c0ffee0000000000e04",
+    days_ago: 6,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 0.2,
+    payout: 0.2,
+    offer_id: 202,
+    offer_name: "Lazada TH",
+    merchant_id: 9202,
+    source: "AccessTrade",
+    provider_account: "acc-th",
+  },
+  {
+    _id: "665f0c0ffee0000000000e05",
+    days_ago: 8,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "rejected",
+    sale_amount: 500,
+    payout: 25,
+    offer_id: 101,
+    offer_name: "Shopee TH",
+    merchant_id: 9101,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e06",
+    days_ago: 9,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "quarantined",
+    sale_amount: 300,
+    payout: 15,
+    offer_id: 303,
+    offer_name: "Grab",
+    merchant_id: 9303,
+  },
+  {
+    _id: "665f0c0ffee0000000000e07",
+    days_ago: 2,
+    market: "VN",
+    currency: "USD",
+    conversion_status: "approved",
+    sale_amount: 40.019,
+    payout: 2.019,
+    offer_id: 404,
+    offer_name: "Agoda",
+    merchant_id: 9404,
+    source: "optimise",
+    provider_account: "opt-vn",
+  },
+  {
+    _id: "665f0c0ffee0000000000e08",
+    days_ago: 4,
+    market: "VN",
+    currency: "USD",
+    conversion_status: "pending",
+    sale_amount: 10.5,
+    payout: 0.019,
+    offer_id: 404,
+    offer_name: "Agoda",
+    merchant_id: 9404,
+    source: "optimise",
+    provider_account: "opt-vn",
+  },
+  {
+    _id: "665f0c0ffee0000000000e09",
+    days_ago: 10,
+    market: "VN",
+    currency: "USD",
+    conversion_status: "approved",
+    sale_amount: 10.5,
+    payout: 0.019,
+    offer_id: 404,
+    offer_name: "Agoda",
+    merchant_id: 9404,
+    source: "optimise",
+    provider_account: "opt-vn",
+  },
+  {
+    _id: "665f0c0ffee0000000000e10",
+    days_ago: 11,
+    market: "PH",
+    currency: "USD",
+    conversion_status: "approved",
+    sale_amount: 20,
+    payout: 1,
+    offer_id: 505,
+    offer_name: "Klook",
+    merchant_id: 9505,
+    network_account: "net-ph",
+  },
+  {
+    _id: "665f0c0ffee0000000000e11",
+    days_ago: 12,
+    conversion_status: "approved",
+    sale_amount: 75,
+    payout: 3.5,
+    offer_id: 101,
+    offer_name: "Shopee TH",
+    merchant_id: 9101,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e12",
+    days_ago: 12,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "rejected",
+    sale_amount: 120,
+    payout: 6,
+    offer_id: 101,
+    offer_name: "Shopee TH",
+    merchant_id: 9101,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e13",
+    days_ago: 2,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 0,
+    payout: 100,
+    offer_id: 0,
+    offer_name: "Quest bonus",
+    merchant_id: 0,
+    quest_synthetic_reward: true,
+  },
+  {
+    _id: "665f0c0ffee0000000000e14",
+    days_ago: 40,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 800,
+    payout: 40,
+    offer_id: 101,
+    offer_name: "Shopee TH",
+    merchant_id: 9101,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e15",
+    days_ago: 45,
+    market: "VN",
+    currency: "USD",
+    conversion_status: "approved",
+    sale_amount: 30,
+    payout: 1.5,
+    offer_id: 404,
+    offer_name: "Agoda",
+    merchant_id: 9404,
+    source: "optimise",
+    provider_account: "opt-vn",
+  },
+  {
+    _id: "665f0c0ffee0000000000e16",
+    days_ago: 50,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "rejected",
+    sale_amount: 100,
+    payout: 5,
+    offer_id: 202,
+    offer_name: "Lazada TH",
+    merchant_id: 9202,
+    source: "AccessTrade",
+    provider_account: "acc-th",
+  },
+  {
+    _id: "665f0c0ffee0000000000e17",
+    days_ago: 75,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 600,
+    payout: 30,
+    offer_id: 606,
+    offer_name: "Booking.com",
+    merchant_id: 9606,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e18",
+    days_ago: 120,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 90,
+    payout: 4.5,
+    offer_id: 707,
+    offer_name: "Traveloka",
+    merchant_id: 9707,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e19",
+    days_ago: 130,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 70,
+    payout: 3.5,
+    offer_id: 808,
+    offer_name: "Trip.com",
+    merchant_id: 9808,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e20",
+    days_ago: 140,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 50,
+    payout: 2.5,
+    offer_id: 909,
+    offer_name: "Watsons",
+    merchant_id: 9909,
+    source: "involve",
+  },
+  {
+    _id: "665f0c0ffee0000000000e21",
+    days_ago: 200,
+    market: "VN",
+    currency: "USD",
+    conversion_status: "approved",
+    sale_amount: 12,
+    payout: 0.6,
+    offer_id: 404,
+    offer_name: "Agoda",
+    merchant_id: 9404,
+    source: "optimise",
+    provider_account: "opt-vn",
+  },
+  {
+    _id: "665f0c0ffee0000000000e22",
+    days_ago: 2,
+    market: "TH",
+    currency: "THB",
+    conversion_status: "approved",
+    sale_amount: 0,
+    payout: 200,
+    offer_id: 0,
+    offer_name: "reward_conversion_quest",
+    merchant_id: 0,
+    source: "involve",
+  },
+];
+
+/** Major units from whole satang or cents, added as integers: never a binary float sum. */
+function fromMinor(minors: readonly number[]): number {
+  return minors.reduce((sum, minor) => sum + minor, 0) / 100;
+}
+
+/** A group's conversions, and the cut money (whole satang or cents) of those whose money counts. */
+type MoneyTally = { conversions: number; gmv: number[]; payout: number[] };
+
+function emptyTally(): MoneyTally {
+  return { conversions: 0, gmv: [], payout: [] };
+}
+
+/** `conversionCurrencyKey`: the stored code, trimmed, upper case ("" when absent). */
+function currencyCode(seed: DashboardConversionSeed): string {
+  return (seed.currency ?? "").trim().toUpperCase();
+}
+
+/** `normalizeBreakdownLabel(code, 'UNKNOWN')`: the `currency` a line shows. */
+function currencyLabel(code: string): string {
+  return code.replace(/\s+/g, " ") || ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY;
+}
+
+/**
+ * Counts one conversion. Its money counts when its status is approved,
+ * pending or paid and, for a THB-only figure, when it is in THB; each amount
+ * is cut to whole satang or cents first (`moneyLine`).
+ */
+function tally(
+  total: MoneyTally,
+  seed: DashboardConversionSeed,
+  thbOnly: boolean,
+): void {
+  total.conversions += 1;
+  const status = seed.conversion_status.trim().toLowerCase();
+  if (!MONEY_STATUSES.includes(status)) return;
+  if (thbOnly && currencyCode(seed) !== "THB") return;
+  total.gmv.push(cutMoneyToMinor(seed.sale_amount));
+  total.payout.push(cutMoneyToMinor(seed.payout));
+}
+
+/** A binary text order, as MongoDB's `$sort` and the API's comparator use. */
+function byText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * One line per currency. The period's lines sort as the facets' `$sort`
+ * (most conversions, then the stored code, so a missing code comes first);
+ * a row's lines sort as `byConversionsThenCurrency` (most conversions, then
+ * the label).
+ */
+function moneyLines(
+  seeds: readonly DashboardConversionSeed[],
+  order: "code" | "label",
+): AdminV2DashboardCurrencyMoney[] {
+  const byCode = new Map<string, MoneyTally>();
+  for (const seed of seeds) {
+    const code = currencyCode(seed);
+    const total = byCode.get(code) ?? emptyTally();
+    tally(total, seed, false);
+    byCode.set(code, total);
+  }
+  const sortText = (code: string) =>
+    order === "code" ? code : currencyLabel(code);
+  return [...byCode.entries()]
+    .sort(
+      ([codeA, a], [codeB, b]) =>
+        b.conversions - a.conversions ||
+        byText(sortText(codeA), sortText(codeB)),
+    )
+    .map(([code, total]) => ({
+      currency: currencyLabel(code),
+      conversions: total.conversions,
+      gmv: fromMinor(total.gmv),
+      payout: fromMinor(total.payout),
+    }));
+}
+
+/** `totalsGroup`: every conversion counted, THB-only money (the KPI totals). */
+function kpiTotals(seeds: readonly DashboardConversionSeed[]) {
+  const total = emptyTally();
+  for (const seed of seeds) tally(total, seed, true);
+  return {
+    conversionCount: total.conversions,
+    conversionTotalPayout: fromMinor(total.payout),
+    conversionTotalSaleAmount: fromMinor(total.gmv),
+  };
+}
+
+/** `networkGroupId`: the partner, lower case, involve when absent. */
+function networkIdOf(seed: DashboardConversionSeed): string {
+  return (seed.source ?? "involve").toLowerCase();
+}
+
+/** `topOfferGroupId`'s publisher account. */
+function providerAccountOf(seed: DashboardConversionSeed): string {
+  return seed.provider_account ?? seed.network_account ?? "default";
+}
+
+/** `$top` by `datetime_conversion`, then `_id`, newest first. */
+function isNewer(
+  seed: DashboardConversionSeed,
+  than: DashboardConversionSeed,
+): boolean {
+  return (
+    seed.days_ago < than.days_ago ||
+    (seed.days_ago === than.days_ago && seed._id > than._id)
+  );
+}
+
+type OfferGroup = {
+  networkId: string;
+  providerAccount: string;
+  offerId: number;
+  newest: DashboardConversionSeed;
+  seeds: DashboardConversionSeed[];
+  money: MoneyTally;
+};
+
+/** Top brands: most conversions, then partner, account and offer id; the first eight. */
+function topOffers(
+  seeds: readonly DashboardConversionSeed[],
+): AdminV2DashboardTopOffer[] {
+  const groups = new Map<string, OfferGroup>();
+  for (const seed of seeds) {
+    const networkId = networkIdOf(seed);
+    const providerAccount = providerAccountOf(seed);
+    const key = JSON.stringify([networkId, providerAccount, seed.offer_id]);
+    const group = groups.get(key) ?? {
+      networkId,
+      providerAccount,
+      offerId: seed.offer_id,
+      newest: seed,
+      seeds: [],
+      money: emptyTally(),
+    };
+    if (isNewer(seed, group.newest)) group.newest = seed;
+    group.seeds.push(seed);
+    tally(group.money, seed, true);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .sort(
+      (a, b) =>
+        b.money.conversions - a.money.conversions ||
+        byText(a.networkId, b.networkId) ||
+        byText(a.providerAccount, b.providerAccount) ||
+        a.offerId - b.offerId,
+    )
+    .slice(0, ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT)
+    .map((group): AdminV2DashboardTopOffer => ({
+      offerId: group.offerId,
+      offerName: group.newest.offer_name,
+      merchantId: group.newest.merchant_id,
+      networkId: group.networkId,
+      providerAccount: group.providerAccount,
+      logoUrl: OFFER_LOGOS[`${group.networkId}:${group.offerId}`] ?? null,
+      conversions: group.money.conversions,
+      gmv: fromMinor(group.money.gmv),
+      payout: fromMinor(group.money.payout),
+      currency: "THB",
+      moneyByCurrency: moneyLines(group.seeds, "label"),
+    }));
+}
+
+type NetworkGroup = {
+  networkId: string;
+  offers: Set<string>;
+  seeds: DashboardConversionSeed[];
+  money: MoneyTally;
+};
+
+/** By partner: every partner, most conversions first, then by id. */
+function networkBreakdown(
+  seeds: readonly DashboardConversionSeed[],
+): AdminV2DashboardNetwork[] {
+  const groups = new Map<string, NetworkGroup>();
+  for (const seed of seeds) {
+    const networkId = networkIdOf(seed);
+    const group = groups.get(networkId) ?? {
+      networkId,
+      offers: new Set<string>(),
+      seeds: [],
+      money: emptyTally(),
+    };
+    group.offers.add(JSON.stringify([seed.offer_id, providerAccountOf(seed)]));
+    group.seeds.push(seed);
+    tally(group.money, seed, true);
+    groups.set(networkId, group);
+  }
+  return [...groups.values()]
+    .sort(
+      (a, b) =>
+        b.money.conversions - a.money.conversions ||
+        byText(a.networkId, b.networkId),
+    )
+    .map((group): AdminV2DashboardNetwork => ({
+      networkId: group.networkId,
+      networkName:
+        NETWORK_NAMES[group.networkId] ?? (group.networkId || "Unknown"),
+      offersCount: group.offers.size,
+      conversions: group.money.conversions,
+      gmv: fromMinor(group.money.gmv),
+      payout: fromMinor(group.money.payout),
+      currency: "THB",
+      moneyByCurrency: moneyLines(group.seeds, "label"),
+    }));
+}
+
+type TimeWindow = { from: number; to: number };
+type DashboardWindow = {
+  range: string;
+  current: TimeWindow;
+  prior: TimeWindow | null;
+};
+
+function isRangePreset(value: string): value is AdminV2DashboardRangePreset {
+  return ADMIN_V2_DASHBOARD_RANGE_PRESETS.some((preset) => preset === value);
+}
+
+/** `parseBangkokDate`: a real calendar day, as its first millisecond in Bangkok; else null. */
+function bangkokDayStart(day: string): number | null {
+  const [year, month, date] = day.split("-").map(Number);
+  const check = new Date(Date.UTC(year, month - 1, date));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== date
+  ) {
+    return null;
+  }
+  return Date.parse(`${day}T00:00:00.000+07:00`);
+}
+
+/** `dashboardRange`: the window a `range` reads, in epoch milliseconds. */
+function dashboardWindow(raw: string | null, now: number): DashboardWindow {
+  const requested = raw?.trim() || ADMIN_V2_DASHBOARD_DEFAULT_RANGE;
+  const custom = CUSTOM_RANGE.exec(requested);
+  if (custom) {
+    const from = bangkokDayStart(custom[1]);
+    const toStart = bangkokDayStart(custom[2]);
+    if (from !== null && toStart !== null && from <= toStart) {
+      const to = toStart + DAY_MS - 1;
+      const priorTo = from - 1;
+      return {
+        range: requested,
+        current: { from, to },
+        prior: { from: priorTo - (to - from + 1) + 1, to: priorTo },
+      };
+    }
+  }
+  const range = isRangePreset(requested)
+    ? requested
+    : ADMIN_V2_DASHBOARD_DEFAULT_RANGE;
+  if (range === "all") {
+    return { range, current: { from: 0, to: now }, prior: null };
+  }
+  const span = RANGE_DAYS[range] * DAY_MS;
+  const from = now - span;
+  const priorTo = from - 1;
+  return {
+    range,
+    current: { from, to: now },
+    prior: { from: priorTo - span + 1, to: priorTo },
+  };
+}
+
+/** `marketScopeFilter` for one market: TH also holds the conversions stored without one. */
+function inMarket(
+  seed: DashboardConversionSeed,
+  market: string | undefined,
+): boolean {
+  if (market === undefined) return true;
+  return (
+    seed.market === market ||
+    (market === HOME_MARKET && seed.market === undefined)
+  );
+}
+
+/** `dashboardCommercialConversionScope`: a quest reward written as a conversion never counts. */
+function isCommercial(seed: DashboardConversionSeed): boolean {
+  return (
+    seed.quest_synthetic_reward !== true &&
+    seed.offer_name !== "reward_conversion_quest"
+  );
+}
+
+/** The whole answer: the contract's money blocks over the admin's classic types. */
+type DashboardInsightsAnswer = Omit<
+  DashboardInsightsResponse,
+  keyof AdminV2DashboardInsightsMoney
+> &
+  AdminV2DashboardInsightsMoney;
+
+/**
+ * GET /admin/dashboard/insights. This file's conversions give the money
+ * blocks by the API's rules (the lines per currency, Top brands, By partner,
+ * the KPI conversion totals and `payoutRatio`), and `range` and `period`
+ * name the API's window. Every other block is `buildDashboardInsights`'s for
+ * the same range, from the classic fixtures: it ignores `market`, and its
+ * counts do not add up with the money blocks.
+ */
+function dashboardInsights(
+  searchParams: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const rawMarket = searchParams.get("market");
+  if (rawMarket !== null && !MARKET_SHAPE.test(rawMarket)) {
+    return apiError(400, ADMIN_V2_DASHBOARD_MARKET_MESSAGE, path);
+  }
+  const market = parseIso2(rawMarket);
+  const now = Date.now();
+  const selected = dashboardWindow(searchParams.get("range"), now);
+  const scoped: readonly DashboardConversionSeed[] =
+    state === "empty"
+      ? []
+      : DASHBOARD_CONVERSIONS.filter(
+          (seed) => isCommercial(seed) && inMarket(seed, market),
+        );
+  const within = ({ from, to }: TimeWindow) =>
+    scoped.filter((seed) => {
+      const at = now - seed.days_ago * DAY_MS;
+      return at >= from && at <= to;
+    });
+  const current = within(selected.current);
+  const prior = selected.prior === null ? null : within(selected.prior);
+  const base = buildDashboardInsights(
+    new URLSearchParams({ range: selected.range }),
+  );
+  const totals = kpiTotals(current);
+  const body: DashboardInsightsAnswer = {
+    ...base,
+    range: selected.range,
+    currency: "THB",
+    period: {
+      from: new Date(selected.current.from).toISOString(),
+      to: new Date(selected.current.to).toISOString(),
+    },
+    kpis: {
+      ...base.kpis,
+      current: { ...base.kpis.current, ...totals },
+      // The builder reads the same range, so it has a period before exactly
+      // when this window does.
+      prior:
+        prior !== null && base.kpis.prior
+          ? { ...base.kpis.prior, ...kpiTotals(prior) }
+          : null,
+    },
+    payoutRatio:
+      totals.conversionTotalSaleAmount > 0
+        ? Math.round(
+            (totals.conversionTotalPayout / totals.conversionTotalSaleAmount) *
+              100_000,
+          ) / 100_000
+        : null,
+    currencyBreakdown: moneyLines(current, "code"),
+    priorCurrencyBreakdown: prior === null ? null : moneyLines(prior, "code"),
+    topOffers: topOffers(current),
+    networkBreakdown: networkBreakdown(current),
+  };
+  return ok(body);
+}
+
 /* ---------- Routing ---------- */
 
 /** The mock key of a route this module owns, or null for every other route. */
@@ -727,6 +1466,7 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   }
   if (joined === "admin/referral-unpaid") return "referral-unpaid";
   if (joined === "admin/transactions") return "transactions";
+  if (joined === "admin/dashboard/insights") return "dashboard-insights";
   return null;
 }
 
@@ -763,6 +1503,9 @@ export function tryMockAdminV2MoneyHomeRequest(
   }
   if (key === "referral-unpaid") {
     return listUnpaid(input.searchParams, state, path);
+  }
+  if (key === "dashboard-insights") {
+    return dashboardInsights(input.searchParams, state, path);
   }
   return listTransactions(input.searchParams, state, path);
 }

@@ -947,6 +947,12 @@ export type {
   AdminV2SignInMethod,
 } from "./admin-v2-members-quest.ts";
 export {
+  ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_INSIGHTS_PATH,
+  ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
+  ADMIN_V2_DASHBOARD_RANGE_PRESETS,
+  ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
+  ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY,
   ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE,
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   ADMIN_V2_REFERRAL_UNPAID_DEFAULT_LIMIT,
@@ -968,6 +974,14 @@ export {
   ADMIN_V2_TRANSACTIONS_PATH,
 } from "./admin-v2-money-home.ts";
 export type {
+  AdminV2DashboardCurrencyMoney,
+  AdminV2DashboardCustomRange,
+  AdminV2DashboardInsightsMoney,
+  AdminV2DashboardInsightsQuery,
+  AdminV2DashboardNetwork,
+  AdminV2DashboardRange,
+  AdminV2DashboardRangePreset,
+  AdminV2DashboardTopOffer,
   AdminV2MoneyHomeErrorBody,
   AdminV2ReferralUnpaidMeta,
   AdminV2ReferralUnpaidPerson,

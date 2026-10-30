@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   STRANDED_SEARCH_NOT_APPLIED_MESSAGE,
+  getDashboardInsights,
   getStrandedMyCashbackAccounts,
   getTransactionList,
   getUnpaidReferralBonuses,
 } from "@/lib/api/adminV2MoneyHomeApi";
 import client from "@/lib/axios/client";
+import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 
 vi.mock("@/lib/axios/client", () => ({
   default: { get: vi.fn() },
@@ -112,5 +114,41 @@ describe("admin v2 Money client (#4378)", () => {
     };
     get.mockRejectedValue(failure);
     await expect(getUnpaidReferralBonuses()).rejects.toBe(failure);
+  });
+
+  it("reads the dashboard insights with the query as params and returns the API's answer as it is", async () => {
+    // The answer in the shape the API produces: the mock's, which the parity
+    // test pins to the API's keys.
+    const served = tryMockAdminV2MoneyHomeRequest({
+      method: "GET",
+      path: ["admin", "dashboard", "insights"],
+      searchParams: new URLSearchParams({ range: "7d", market: "VN" }),
+      body: undefined,
+      role: "viewer",
+    })?.body;
+    expect(served).toMatchObject({ range: "7d", currency: "THB" });
+    get.mockResolvedValue(reply(served));
+    await expect(
+      getDashboardInsights({ range: "7d", market: "VN" }),
+    ).resolves.toBe(served);
+    expect(get).toHaveBeenCalledWith("/admin/dashboard/insights", {
+      params: { range: "7d", market: "VN" },
+    });
+  });
+
+  it("does not catch a refused dashboard read, so the page shows the API's words", async () => {
+    const failure = {
+      response: {
+        status: 400,
+        data: {
+          statusCode: 400,
+          message: "market must be a two-letter ISO 3166-1 alpha-2 code",
+          timestamp: "2026-10-30T05:00:00.000Z",
+          path: "/admin/dashboard/insights?market=[redacted]",
+        },
+      },
+    };
+    get.mockRejectedValue(failure);
+    await expect(getDashboardInsights({ market: "VNM" })).rejects.toBe(failure);
   });
 });

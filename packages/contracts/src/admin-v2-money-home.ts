@@ -1,14 +1,18 @@
 /**
- * Admin redesign v2, Phase 4 contracts (#4378), slice 1: the Money list
- * reads. Agreed before the server work, so the Money pages build against the
- * admin mock (`apps/admin/src/lib/mockAdminV2MoneyHome.ts`) while the API
- * adds the same filters (#4195).
+ * Admin redesign v2, Phase 4 contracts (#4378), slices 1 and 2: the Money
+ * list reads and the dashboard insights read. Agreed before the server work,
+ * so the Money and Home pages build against the admin mock
+ * (`apps/admin/src/lib/mockAdminV2MoneyHome.ts`) while the API adds the same
+ * filters (#4195).
  *
  * - BE-29 (#4195): search on the stranded MyCashback accounts (page 14).
  * - BE-30 (#4195): the "why not paid" filter on the unpaid referral bonuses
  *   (page 13).
  * - BE-31 (#4195): the date range and flagged-only filters on Transactions
  *   (page 16).
+ * - BE-28 (#3679) and BE-27 (#4366): money per currency and the country
+ *   filter on the dashboard insights (pages 7 and 10), typed as the API
+ *   answers today (#4416, #3678).
  *
  * Every route keeps today's answer; each NEW part is marked NEW. A client
  * treats a NEW response field as optional until its server ticket ships it,
@@ -18,9 +22,9 @@
  * Field case follows the API module each route lives in. Erasable TypeScript
  * only: the API loads this file at Node runtime.
  *
- * Later slices of #4378 add BE-28 and BE-27 (`GET /admin/dashboard/insights`)
- * to this file. BE-06 (the Cash flow feed) and BE-12 (batch and scheduled
- * rewards) wait on open decisions recorded on #4378.
+ * BE-27's GoGoCash share joins the insights types once #4366 defines it.
+ * BE-06 (the Cash flow feed) and BE-12 (batch and scheduled rewards) wait on
+ * open decisions recorded on #4378.
  */
 import type { WithdrawRejectionCode } from "./withdraw-rejection-code.ts";
 
@@ -333,4 +337,166 @@ export interface AdminV2TransactionsMeta {
 export interface AdminV2TransactionsResponse {
   data: AdminV2TransactionRow[];
   meta: AdminV2TransactionsMeta;
+}
+
+/* ---------- BE-28 (#3679) and BE-27 (#4366): dashboard insights (pages 7 and 10) ---------- */
+
+/**
+ * Today's route, `viewer` (a custom role is refused: the route has no
+ * `@RequirePermission`). One read feeds the Platform dashboard (page 7) and
+ * the Executive overview (page 10). The country filter (`market`, #3678) and
+ * the money per currency (#4416, `68f73aca4`) are live, so nothing below is
+ * NEW. This contract types the request and the money blocks; the answer's
+ * other blocks keep their admin types (`DashboardInsightsResponse` in
+ * `apps/admin/src/types/api.ts`).
+ */
+export const ADMIN_V2_DASHBOARD_INSIGHTS_PATH = "/admin/dashboard/insights";
+
+/**
+ * The preset windows: the last 7, 30 or 90 days of 24 hours up to now, each
+ * with a period before of the same length that ends 1 ms before the window
+ * starts; or all time, with no period before.
+ */
+export const ADMIN_V2_DASHBOARD_RANGE_PRESETS = [
+  "7d",
+  "30d",
+  "90d",
+  "all",
+] as const;
+export type AdminV2DashboardRangePreset =
+  (typeof ADMIN_V2_DASHBOARD_RANGE_PRESETS)[number];
+/** What the API reads for an absent, blank or unknown `range`. */
+export const ADMIN_V2_DASHBOARD_DEFAULT_RANGE: AdminV2DashboardRangePreset =
+  "30d";
+/**
+ * A custom window, `custom:<from>:<to>`: two real calendar days written
+ * YYYY-MM-DD, `from` not after `to`, read as Bangkok days (+07:00) with both
+ * days included. The period before has the same length and ends 1 ms before
+ * `from`.
+ */
+export type AdminV2DashboardCustomRange = `custom:${string}:${string}`;
+export type AdminV2DashboardRange =
+  AdminV2DashboardRangePreset | AdminV2DashboardCustomRange;
+
+export const ADMIN_V2_DASHBOARD_MARKET_MESSAGE =
+  "market must be a two-letter ISO 3166-1 alpha-2 code";
+/** The most Top brands rows one answer carries. */
+export const ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT = 8;
+/** The `currency` of a line whose conversions have no currency on record. */
+export const ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY = "UNKNOWN";
+
+/**
+ * `GET /admin/dashboard/insights` query. Another key is 400 ("property
+ * <name> should not exist").
+ * - `range`: trimmed, then a preset or a custom window. Anything else (an
+ *   unknown word, "7D", an impossible day, `from` after `to`) is not
+ *   refused: the API reads `ADMIN_V2_DASHBOARD_DEFAULT_RANGE`, and the
+ *   answer's `range` names the window it read.
+ * - `market`: two letters in any case (read upper case), or empty for every
+ *   market the admin may see; anything else is 400 with
+ *   `ADMIN_V2_DASHBOARD_MARKET_MESSAGE`. A market outside the admin's
+ *   countries, or an admin whose countries resolve to none, is 403 with
+ *   `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`, never an empty dashboard. TH also
+ *   counts the conversions stored without a market. The market narrows the
+ *   conversions, members and withdrawals; MyCashback reach, clicks,
+ *   catalogue health, rewards and quests have no market and are not
+ *   narrowed.
+ */
+export interface AdminV2DashboardInsightsQuery {
+  range?: AdminV2DashboardRange;
+  market?: string;
+}
+
+/**
+ * One currency's money, in that currency (#3679): amounts in different
+ * currencies are never added together.
+ * - `currency`: the stored code, trimmed and upper case;
+ *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when the conversions have none.
+ *   Ingest stores non-THB money as USD, so Vietnam shows mostly a USD line.
+ * - `conversions`: every status, as the conversion counts.
+ * - `gmv` (sale) and `payout` (commission, what the partner pays
+ *   GoGoCash): approved, pending and paid conversions only (status trimmed,
+ *   any case). Major units; each conversion is cut to 2 decimals (never
+ *   rounded) before the sum.
+ */
+export interface AdminV2DashboardCurrencyMoney {
+  currency: string;
+  conversions: number;
+  gmv: number;
+  payout: number;
+}
+
+/** A Top brands row: one partner offer with conversions in the window. */
+export interface AdminV2DashboardTopOffer {
+  offerId: number;
+  /** The newest conversion's shop name; "Unknown offer" when it has none. */
+  offerName: string;
+  /** The newest conversion's merchant id. */
+  merchantId: number;
+  /** The partner, lower case; "involve" when the conversion names none. */
+  networkId: string;
+  /** The publisher account; "default" when the conversion names none. */
+  providerAccount: string;
+  /** The catalogue offer's public logo (#3677), or null. */
+  logoUrl: string | null;
+  conversions: number;
+  /** THB only: a conversion in another currency adds nothing. */
+  gmv: number;
+  payout: number;
+  /** Always "THB": the currency of `gmv` and `payout`. */
+  currency: "THB";
+  /**
+   * Every currency, most conversions first, then by `currency`. Its THB
+   * line equals `gmv` and `payout`.
+   */
+  moneyByCurrency: AdminV2DashboardCurrencyMoney[];
+}
+
+/** A By partner row: one partner with conversions in the window. */
+export interface AdminV2DashboardNetwork {
+  /** The partner, lower case; "involve" when the conversion names none. */
+  networkId: string;
+  /** "Involve Asia", "Optimise" or "AccessTrade"; else the id ("Unknown" if blank). */
+  networkName: string;
+  /** Distinct offers (offer id and publisher account) with conversions. */
+  offersCount: number;
+  conversions: number;
+  /** THB only, as on a Top brands row. */
+  gmv: number;
+  payout: number;
+  /** Always "THB". */
+  currency: "THB";
+  /** As on a Top brands row. */
+  moneyByCurrency: AdminV2DashboardCurrencyMoney[];
+}
+
+/**
+ * The money blocks of `GET /admin/dashboard/insights`, exactly as the API
+ * answers them (#4416). The answer carries more blocks
+ * (`DashboardInsightsResponse` in the admin); its other THB figures (the KPI
+ * totals, `payoutRatio`, the statistics) follow the THB-only rule of a row's
+ * `gmv`.
+ */
+export interface AdminV2DashboardInsightsMoney {
+  /** Always "THB": the currency of every THB-only figure. */
+  currency: "THB";
+  /**
+   * One line per currency in the window: most conversions first, then by
+   * the stored code (so a missing code sorts first). The lines'
+   * `conversions` add up to the KPI conversion count, and the THB line
+   * equals the KPI sale and payout totals.
+   */
+  currencyBreakdown: AdminV2DashboardCurrencyMoney[];
+  /**
+   * The same for the period before; null for `all`, which has none. Pair a
+   * line with `currencyBreakdown` by `currency`, never by position.
+   */
+  priorCurrencyBreakdown: AdminV2DashboardCurrencyMoney[] | null;
+  /**
+   * At most `ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT` offers: most conversions
+   * first, then by `networkId`, `providerAccount` and `offerId`.
+   */
+  topOffers: AdminV2DashboardTopOffer[];
+  /** Every partner: most conversions first, then by `networkId`. */
+  networkBreakdown: AdminV2DashboardNetwork[];
 }
