@@ -95,6 +95,7 @@ const SHARED_PRESS_FILES = [
   "src/components/LearnCenterViewer.tsx",
   "src/components/LineMiniAppSignInSetupCard.tsx",
   "src/components/PushPermissionPrimer.tsx",
+  "src/referral/InviteePhonePrompt.tsx",
 ];
 
 const SHEET_SCAN_DIRS = ["src/design/guide", "src/screens/guide"];

@@ -1269,6 +1269,8 @@
   "referralCardPointsWindow": "Họ có {days} ngày kể từ khi đăng ký để mua sắm.",
   "referralCardPointsSplitV2": "{joined} điểm khi họ tham gia và xác minh số điện thoại, thêm {purchased} điểm khi hoàn tiền đầu tiên của họ được duyệt.",
   "referralCardPointsFullV2": "Nhận đủ điểm khi họ tham gia và xác minh số điện thoại.",
+  "referralInviteePhonePromptTitle": "Giúp bạn bè nhận phần thưởng",
+  "referralInviteePhonePromptBody": "Người bạn đã mời bạn sẽ nhận điểm nhiệm vụ khi bạn xác minh số điện thoại.",
   "referralCardPointsCapWindowV2": "Tối đa {max} người bạn được tính trong nhiệm vụ này. Họ có {days} ngày kể từ khi đăng ký để mua sắm.",
   "referralCardPointsCapV2": "Tối đa {max} người bạn được tính trong nhiệm vụ này.",
   "referralEarnSubtitleBoth": "Hai cách nhận thưởng khi bạn bè tham gia cùng bạn.",
