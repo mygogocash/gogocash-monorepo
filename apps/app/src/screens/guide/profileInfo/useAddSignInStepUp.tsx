@@ -17,12 +17,22 @@ import {
   resolveStepUpMethodSupport,
   type StepUpProofRequest,
 } from "@mobile/auth/addSignInProof";
+import {
+  isMiniPayRuntime,
+  signMiniPayReauthMessage,
+} from "@mobile/auth/minipaySiwe";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import {
   resolveMobileSessionIdentity,
   type MobileSession,
 } from "@mobile/auth/session";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  getTelegramBotId,
+  isTelegramLoginConfigured,
+  requestTelegramLogin,
+} from "@mobile/auth/telegramLogin";
+import { isTelegramMiniAppLaunch } from "@mobile/auth/telegramMiniApp";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
@@ -75,6 +85,7 @@ function stepUpActionsFor(
           resolveStepUpMethodSupport(method, {
             hasEmail: email !== "",
             hasPhone: toAccountPhoneE164(phone) !== "",
+            miniPayRuntime: isMiniPayRuntime(),
             nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
             platform: Platform.OS,
             purpose: request.purpose,
@@ -82,6 +93,8 @@ function stepUpActionsFor(
               Platform.OS === "web" &&
               typeof navigator !== "undefined" &&
               isRestrictedInAppBrowser(navigator.userAgent),
+            telegramLoginConfigured: isTelegramLoginConfigured(),
+            telegramMiniApp: isTelegramMiniAppLaunch(),
           }),
         owner: {
           accessToken: identity?.accessToken ?? "",
@@ -104,6 +117,10 @@ function stepUpActionsFor(
             await import("@mobile/auth/nativeFacebookAuth")
           ).signInWithNativeFacebook();
         },
+        // #3670 s3a: sign-in's Telegram pop-up, with the numeric bot id.
+        signInWithTelegram: () => requestTelegramLogin(getTelegramBotId()),
+        // #3670 s3a: MiniPay signs the proof nonce; nothing is kept.
+        signWithMiniPay: (nonce) => signMiniPayReauthMessage(nonce),
       }),
   };
 }

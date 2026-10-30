@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  InternalServerErrorException,
   Logger,
   Param,
   Req,
@@ -196,7 +197,11 @@ export class ShareController {
     try {
       image = await this.share.imagePng(card);
     } catch {
-      if (card.kind === 'generic') throw new Error('Share image unavailable');
+      // Even the generic card failed to render: a server-side failure, so the
+      // matching Nest exception (still a 500), never a bare Error (#3935).
+      if (card.kind === 'generic') {
+        throw new InternalServerErrorException('Share image unavailable');
+      }
       this.logger.warn(`Share image fell back to generic (${card.kind})`);
       shown = genericCard();
       image = await this.share.imagePng(shown);

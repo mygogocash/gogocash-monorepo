@@ -33,7 +33,8 @@ sites as prohibited.
   stored in its `provider_offer_id`, so the mint, the cached-link reads above
   and GoGoTrack refuse the card when that programme's own Involve row says
   No, even when the card's own row does not. The backup partner (#2880)
-  refuses it too;
+  refuses it too. The card itself stays in browse until its own row is
+  flagged (step 4);
 - the quest brand list and legacy quest points from the Offer catalogue, as
   for a brand switched off.
 
@@ -71,9 +72,12 @@ flagged`, `hidden now - not flagged`, or `no offer row`), the manual links
 that wrap it, and purchase counts by status. The five #3118 programmes are
 marked `reported, NOT confirmed`.
 
-`npm run audit:relinked-flagged-programmes` lists the live relinked cards
-that wrap a flagged programme (the mint refuses them) and counts the hidden
-ones. Ids are masked to their last 4 characters.
+`npm run audit:relinked-flagged-programmes` lists the live rows of relinked
+cards that wrap a flagged programme (the mint refuses them, but they stay in
+browse until you act, see step 4) and counts the hidden cards. Like the
+mint, it reads a wrapped programme id stored as a number or as text, and
+counts a card as live when any of its Involve rows is live. Ids are masked
+to their last 4 characters; names are printed in full.
 
 ## 2. Confirm first (#3118)
 
@@ -121,30 +125,73 @@ The script never runs these commands.
 
 ## 4. Verify
 
-Re-run step 1. Each flagged row must read `guarded`. The refusal holds while ANY
-Involve row (source `involve` or no source) for the programme says No. The
-manual-link check matches the id on `offer_id` or `provider_offer_id`, so read
-every such row on either id:
+Re-run step 1. Each flagged row must read `guarded`. Then read every Involve
+row (source `involve` or no source) that names the programme, under its own
+id or as the programme a relinked row wraps (stored as a number or as text):
 
 ```js
 db.offers.find(
   {
     source: { $in: ['involve', null] },
-    $or: [{ offer_id: <offer_id> }, { provider_offer_id: <offer_id> }],
+    $or: [
+      { offer_id: <offer_id> },
+      { provider_offer_id: <offer_id> },
+      { provider_offer_id: '<offer_id>' },
+    ],
   },
   { source: 1, offer_id: 1, provider_offer_id: 1, cashback_allowed: 1 },
 );
 ```
 
-Then check the app: the shop is gone from browse and the home feed, and its
-shop page no longer loads the offer.
+What a No refuses depends on the row that holds it:
+
+- On the programme's own row (its `offer_id` is the programme id), it
+  refuses the programme everywhere: its mint and cached links, every card
+  relinked onto it (their mint, cached links and GoGoTrack read the wrapped
+  programme's own row), the manual links that wrap it, the in-mint relink
+  and the backup partner.
+- On a relinked card (its `provider_offer_id` is the programme id, its
+  `offer_id` is another id), it refuses that card. When the id is stored as
+  a number, the manual-link check, the in-mint relink and the backup partner
+  also count it as a No for the programme. It never refuses the programme's
+  own mint, or a sibling card that wraps the same programme: those checks
+  read only the card's own rows and the programme's own row.
+
+So to refuse a programme, flag its own row. A No on a relinked card is not
+enough.
+
+Then check the app: the flagged shop is gone from browse and the home feed,
+and its shop page no longer loads the offer. A card relinked onto the
+programme is the exception. Browse reads only the card's own row, so the
+card stays in browse and the home feed while its own row is unflagged.
+Every Shop Now, product-link and GoGoTrack tap on it is refused with 422,
+but an Xtra shop tap reads only the card's own row, so it is refused only
+once that row is flagged. Run `npm run audit:relinked-flagged-programmes`
+and, for each live card row it lists, set "Partner allows cashback" to
+**No** on that card as in step 3 (find it by the name the audit prints), or
+switch it off when the brand should go. Either takes it out of browse and
+stops its Xtra shop taps.
+
+To list every row of a card, find its offer id in admin by the name the
+audit prints, then read:
+
+```js
+db.offers.find(
+  { offer_id: <card offer_id>, source: { $in: ['involve', null] } },
+  { _id: 1, source: 1, disabled: 1, status: 1, cashback_allowed: 1, provider_offer_id: 1 },
+);
+```
 
 ## Rollback
 
-The refusal holds while any Involve row (source `involve` or no source) for the
-programme says No, matched on `offer_id` or `provider_offer_id` as in step 4.
-Unset the flag on every such row that the read there lists, not only the one
-you flagged. Run this once per row, with that row's `_id`:
+A No left on any row the step 4 read lists still refuses something: on the
+programme's own row, the programme and every card relinked onto it; on a
+relinked card, that card (and, as step 4 says, the manual-link check, the
+in-mint relink and the backup partner for the programme). Unset the flag on
+every row the read lists, not only the one you flagged, including every row
+of any card you flagged in step 4 (list them with the card read in step 4)
+and any manual link you flagged in step 3. Run this once per row, with that
+row's `_id`:
 
 ```js
 db.offers.updateOne(
@@ -153,7 +200,8 @@ db.offers.updateOne(
 );
 ```
 
-Unflagging a programme also lets every card relinked onto it earn again.
+Unflagging the programme's own row lets the cards relinked onto it earn
+again, except a card whose own row still says No.
 
 ## What flagging does not do
 

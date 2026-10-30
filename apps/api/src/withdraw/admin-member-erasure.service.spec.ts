@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { projectEventPayload } from '@gogocash/analytics-schema';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
@@ -17,6 +18,7 @@ const ACTOR = { id: 'admin-1', label: 'Owner' };
 describe('AdminMemberErasureService (#4066, D20)', () => {
   const userModel = { findById: jest.fn(), findOneAndUpdate: jest.fn() };
   const adminActivity = { appendRequired: jest.fn() };
+  const analytics = { capture: jest.fn() };
   const withTransaction = jest.fn(async (work: () => Promise<void>) => work());
   const endSession = jest.fn().mockResolvedValue(undefined);
   const session = { withTransaction, endSession };
@@ -25,6 +27,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     userModel as never,
     connection as never,
     adminActivity as never,
+    analytics as never,
   );
 
   const chain = (row: Record<string, unknown> | null) => ({
@@ -47,6 +50,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       work(),
     );
     adminActivity.appendRequired.mockResolvedValue(undefined);
+    analytics.capture.mockResolvedValue(undefined);
     userModel.findById.mockReturnValue(chain(untouched));
     userModel.findOneAndUpdate.mockResolvedValue({
       ...untouched,
@@ -109,6 +113,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     });
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(analytics.capture).not.toHaveBeenCalled();
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
   });
 
@@ -130,6 +135,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       anonymizedAt: '2026-10-01T20:00:00.000Z',
     });
     expect(connection.startSession).not.toHaveBeenCalled();
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it('given an unknown member > then 404 and nothing is written', async () => {
@@ -168,6 +174,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     await expect(
       service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
     ).rejects.toThrow('activity store down');
+    expect(analytics.capture).not.toHaveBeenCalled();
     expect(endSession).toHaveBeenCalledTimes(1);
   });
 
@@ -191,6 +198,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       anonymizedAt: null,
     });
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it('given the state changed again in that moment > then 409', async () => {
@@ -202,5 +210,119 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     await expect(
       service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
     ).rejects.toThrow(ConflictException);
+  });
+
+  // #4422: the driver's withTransaction runs the callback again when the
+  // commit fails with a transient error, and the first attempt's writes roll
+  // back. The stand-in in beforeEach runs the work once, so it could not tell
+  // a transaction from none.
+  const failFirstCommit =
+    (steps: string[] = []) =>
+    async (work: () => Promise<void>) => {
+      await work();
+      steps.push('commit failed');
+      await work();
+      steps.push('committed');
+    };
+
+  it('given the first commit fails > then the retry writes the request and its activity event again inside the transaction (#4422)', async () => {
+    const steps: string[] = [];
+    userModel.findOneAndUpdate.mockImplementation(async () => {
+      steps.push('write');
+      return {
+        ...untouched,
+        deletion_requested_at: NOW,
+        deletion_scheduled_for: new Date(IN_30_DAYS),
+      };
+    });
+    adminActivity.appendRequired.mockImplementation(async () => {
+      steps.push('activity');
+    });
+    withTransaction.mockImplementationOnce(failFirstCommit(steps));
+
+    const result = await service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW);
+
+    expect(steps).toEqual([
+      'write',
+      'activity',
+      'commit failed',
+      'write',
+      'activity',
+      'committed',
+    ]);
+    expect(result).toEqual({
+      status: 'scheduled',
+      deletionScheduledFor: IN_30_DAYS,
+      anonymizedAt: null,
+    });
+    expect(endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('given the first attempt wrote but the member asked before the retry > then it reports their schedule, not its own rolled-back one (#4422)', async () => {
+    userModel.findById
+      .mockReturnValueOnce(chain(untouched))
+      .mockReturnValueOnce(
+        chain({
+          ...untouched,
+          deletion_requested_at: new Date('2026-10-28T10:00:01.000Z'),
+          deletion_scheduled_for: new Date('2026-11-27T10:00:01.000Z'),
+        }),
+      );
+    userModel.findOneAndUpdate
+      .mockResolvedValueOnce({
+        ...untouched,
+        deletion_requested_at: NOW,
+        deletion_scheduled_for: new Date(IN_30_DAYS),
+      })
+      .mockResolvedValueOnce(null);
+    withTransaction.mockImplementationOnce(failFirstCommit());
+
+    await expect(
+      service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+    ).resolves.toEqual({
+      status: 'already_scheduled',
+      deletionScheduledFor: '2026-11-27T10:00:01.000Z',
+      anonymizedAt: null,
+    });
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+    expect(analytics.capture).not.toHaveBeenCalled();
+  });
+
+  it('given it starts the deletion > then it sends the member path data_deletion_requested event with only the member id and the scope (#4422)', async () => {
+    await service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW);
+
+    expect(analytics.capture).toHaveBeenCalledTimes(1);
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'data_deletion_requested',
+      { userId: USER, distinctId: USER, platform: 'api' },
+      { request_id: USER, scope: 'account' },
+    );
+    // Every key is on the event's EVENT_PAYLOAD_KEYS allowlist, so the server
+    // projection drops none of them.
+    const [, , props] = analytics.capture.mock.calls[0];
+    expect(
+      projectEventPayload('data_deletion_requested', props, { side: 'server' }),
+    ).toEqual(props);
+  });
+
+  it('given the first commit fails and the retry commits > then the event goes out once, after the commit (#4422)', async () => {
+    const steps: string[] = [];
+    adminActivity.appendRequired.mockImplementation(async () => {
+      steps.push('activity');
+    });
+    analytics.capture.mockImplementation(async () => {
+      steps.push('analytics');
+    });
+    withTransaction.mockImplementationOnce(failFirstCommit(steps));
+
+    await service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW);
+
+    expect(steps).toEqual([
+      'activity',
+      'commit failed',
+      'activity',
+      'committed',
+      'analytics',
+    ]);
   });
 });

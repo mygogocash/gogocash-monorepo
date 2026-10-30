@@ -74,6 +74,16 @@ function makeFlow(options: {
     sendSms: vi.fn(async () => confirmation),
     signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
     signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
+    signInWithTelegram: vi.fn(async () => ({
+      auth_date: 1_761_800_000,
+      first_name: "Somchai",
+      hash: "ab".repeat(32),
+      id: 424242,
+    })),
+    signWithMiniPay: vi.fn(async () => ({
+      message: "siwe message",
+      signature: `0x${"1".repeat(130)}`,
+    })),
     ...options.overrides,
   };
   return { api, confirmation, deps, flow: createAddSignInStepUpFlow(deps) };
@@ -442,6 +452,38 @@ describe("step 1 flow: the account it started for (#4417)", () => {
     expect(deps.signInWithEmail).not.toHaveBeenCalled();
     expect(deps.signInWithFacebook).not.toHaveBeenCalled();
     expect(deps.sendSms).not.toHaveBeenCalled();
+    expect(api.calls).toEqual([]);
+  });
+});
+
+describe("step 1 flow: Telegram and MiniPay (#3670 s3a)", () => {
+  it.each([["telegram"], ["minipay"]])(
+    "only %s counts and it cannot run here > notHere, naming where it runs",
+    async (method) => {
+      const { flow } = makeFlow({
+        routes: { "/auth/social-links": [methodsReply([method])] },
+        supported: () => false,
+      });
+      await expect(flow.loadMethods()).resolves.toEqual({
+        elsewhere: method,
+        kind: "notHere",
+      });
+    },
+  );
+
+  it("a stored session for another account > Telegram's pop-up never opens, MiniPay never signs, nothing is sent", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: {},
+      session: { _id: "member-2", access_token: "other-jwt" },
+    });
+    const expired = {
+      message: "Your session expired. Sign in again, then link your account.",
+      ok: false,
+    };
+    await expect(flow.confirmWithTelegram()).resolves.toEqual(expired);
+    await expect(flow.confirmWithMiniPay()).resolves.toEqual(expired);
+    expect(deps.signInWithTelegram).not.toHaveBeenCalled();
+    expect(deps.signWithMiniPay).not.toHaveBeenCalled();
     expect(api.calls).toEqual([]);
   });
 });

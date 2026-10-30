@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { BadRequestException } from '@nestjs/common';
+
 import { normalizeSlugSegment } from 'src/common/mongo-query';
 
 const GCS_PUBLIC_HOST = 'storage.googleapis.com';
@@ -82,19 +84,25 @@ export function buildCommandOwnedMediaObjectKey(
   return `${safeFolder}/${safeOwner}-${ownerDigest}/${safeAttempt}-${attemptDigest}/${digest}${extension ? `.${extension}` : ''}`;
 }
 
+/**
+ * Readable-path failures are 400s: on the upload path the original file name
+ * is client-controlled, so a malformed readable prefix is a bad request, not a
+ * server fault. Strict delete/verify catch and rethrow as a plain Error, so
+ * cleanup still fails closed.
+ */
 function normalizeReadableMediaKeyPath(value: string): string {
   const rawSegments = value
     .normalize('NFKC')
     .split('/')
     .map((segment) => segment.trim());
   if (rawSegments.length < 1 || rawSegments.length > 6) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   const segments = rawSegments.map((segment) =>
     normalizeSlugSegment(segment, 80),
   );
   if (segments.some((segment) => !segment)) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   return segments.join('/');
 }
@@ -110,7 +118,7 @@ function parseReadableMediaOriginalName(originalName: string): string | null {
   const encodedSegments = encodedPath.split('--');
   const readablePath = normalizeReadableMediaKeyPath(encodedSegments.join('/'));
   if (readablePath.split('/').join('--') !== encodedPath) {
-    throw new Error('Invalid readable media path');
+    throw new BadRequestException('Invalid readable media path');
   }
   return readablePath;
 }

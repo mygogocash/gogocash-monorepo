@@ -23,29 +23,20 @@ import {
   createDecipheriv,
   randomBytes,
   scrypt,
-  scryptSync,
   timingSafeEqual,
   type ScryptOptions,
 } from 'node:crypto';
-
-function scryptAsync(
-  plaintext: string,
-  salt: Buffer,
-  keylen: number,
-  options: ScryptOptions,
-): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(plaintext, salt, keylen, options, (error, key) =>
-      error ? reject(error) : resolve(key),
-    );
-  });
-}
 
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_COST = 16_384; // N=2^14; matches Node's recommended default.
 const SCRYPT_BLOCK = 8;
 const SCRYPT_PARALLEL = 1;
 const SALT_BYTES = 16;
+const SCRYPT_OPTIONS: ScryptOptions = {
+  N: SCRYPT_COST,
+  r: SCRYPT_BLOCK,
+  p: SCRYPT_PARALLEL,
+};
 
 const AES_KEY_BYTES = 32;
 const AES_IV_BYTES = 12;
@@ -67,6 +58,20 @@ function fromBase64Url(value: string): Buffer {
   );
 }
 
+/**
+ * scrypt on the libuv threadpool. The synchronous variant held the event loop
+ * for the full N=16384 derivation on every partner request; the parameters and
+ * output bytes are identical, only the scheduling differs.
+ */
+function deriveScrypt(plaintext: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(plaintext, salt, SCRYPT_KEYLEN, SCRYPT_OPTIONS, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
+    });
+  });
+}
+
 /** Issue a fresh (public credential_id, plaintext secret) pair. */
 export function generateCredentialIdAndSecret(): {
   credentialId: string;
@@ -79,16 +84,12 @@ export function generateCredentialIdAndSecret(): {
 }
 
 /** Derive a scrypt hash + salt from a plaintext secret. Deterministic per (secret,salt). */
-export function hashSecret(plaintext: string): {
+export async function hashSecret(plaintext: string): Promise<{
   secretHash: string;
   secretSalt: string;
-} {
+}> {
   const salt = randomBytes(SALT_BYTES);
-  const hash = scryptSync(plaintext, salt, SCRYPT_KEYLEN, {
-    N: SCRYPT_COST,
-    r: SCRYPT_BLOCK,
-    p: SCRYPT_PARALLEL,
-  });
+  const hash = await deriveScrypt(plaintext, salt);
   return {
     secretHash: toBase64Url(hash),
     secretSalt: toBase64Url(salt),
@@ -115,11 +116,7 @@ export async function verifySecret(
     const salt = fromBase64Url(secretSalt);
     const expected = fromBase64Url(secretHash);
     if (expected.length !== SCRYPT_KEYLEN) return false;
-    const actual = await scryptAsync(plaintext, salt, SCRYPT_KEYLEN, {
-      N: SCRYPT_COST,
-      r: SCRYPT_BLOCK,
-      p: SCRYPT_PARALLEL,
-    });
+    const actual = await deriveScrypt(plaintext, salt);
     if (actual.length !== expected.length) return false;
     return timingSafeEqual(actual, expected);
   } catch {

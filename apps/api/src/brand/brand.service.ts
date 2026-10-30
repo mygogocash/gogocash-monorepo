@@ -1892,25 +1892,46 @@ export class BrandService {
           ) {
             patch.commission_store = row.proposed_commission_store;
           }
-          const updated = await this.offerModel.findOneAndUpdate(
-            {
-              _id: requireObjectId(integrationId, 'integration id'),
-              brand_id: requireObjectId(row.brand_id, 'brand id'),
-              source: 'impact',
-            },
-            { $set: patch },
-            { returnDocument: 'after', runValidators: true },
-          );
-          if (!updated) {
+          // #4554: the write returns the link as it found it, so the terms
+          // version below names the values this row replaced, even when
+          // another save lands at the same moment. Read raw, as the brand-page
+          // save reads its before.
+          const replaced = await this.offerModel
+            .findOneAndUpdate(
+              {
+                _id: requireObjectId(integrationId, 'integration id'),
+                brand_id: requireObjectId(row.brand_id, 'brand id'),
+                source: 'impact',
+              },
+              { $set: patch },
+              { returnDocument: 'before', runValidators: true },
+            )
+            .lean();
+          if (!replaced) {
             throw new NotFoundException(
               'Impact integration not found for commission update.',
             );
           }
+          // #4554: a member rate the import moved is a brand-terms version, as
+          // a brand-page save is. The import writes no Max cap, so the cap
+          // after the write is the cap it found. A version that cannot be
+          // written is logged and the row stands (recordBrandTermsVersion).
+          await this.recordBrandTermsVersion(
+            replaced,
+            {
+              max_cap: replaced.max_cap,
+              commission_store:
+                'commission_store' in patch
+                  ? patch.commission_store
+                  : replaced.commission_store,
+            },
+            auditActor,
+          );
           await this.adminActivity.append(
             this.integrationActivity(
               auditActor,
               'brand.integration.updated',
-              updated._id,
+              replaced._id,
               row.brand_id,
               'Updated affiliate integration commercial state',
               { fields: Object.keys(patch).sort(), source: 'impact_bulk_csv' },

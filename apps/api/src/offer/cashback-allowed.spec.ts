@@ -594,6 +594,47 @@ describe('assertInvolveCardAllowsCashback (#3118 follow-up)', () => {
     await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
+  it.each<[string, Record<string, unknown>[]]>([
+    [
+      'the second',
+      [
+        { source: 'involve', offer_id: CARD_ID, provider_offer_id: 5001 },
+        { offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
+      ],
+    ],
+    [
+      'the first',
+      [
+        {
+          source: 'involve',
+          offer_id: CARD_ID,
+          provider_offer_id: PROGRAMME_ID,
+        },
+        { offer_id: CARD_ID, provider_offer_id: 5001 },
+      ],
+    ],
+  ])(
+    'C8: refuses a card when %s of the two programmes its rows wrap says No (#4414)',
+    async (_label, cardRows) => {
+      // A card has at most two Involve rows (source involve, and a legacy row
+      // with no source), so it can wrap two programmes. Every one is read.
+      const { exists, check } = card([
+        ...cardRows,
+        { source: 'involve', offer_id: 5001 },
+        { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+      ]);
+
+      await expect(check()).rejects.toBeInstanceOf(
+        UnprocessableEntityException,
+      );
+      expect(exists).toHaveBeenCalledWith({
+        offer_id: PROGRAMME_ID,
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+      });
+    },
+  );
+
   it('C7: resolves when only a manual row or another network says No', async () => {
     const { check } = card([
       { source: 'manual', offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
@@ -645,5 +686,26 @@ describe('involveProgrammeForbidsCashback (#3118 follow-up)', () => {
     await expect(
       involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
     ).resolves.toBe(false);
+  });
+
+  it('F3: a failed read rejects with the read error, so the manual-link check fails closed (#4414)', async () => {
+    // The in-mint relink catches this error at its own call site (#4414). The
+    // shared read must keep throwing for every other caller.
+    const failure = Object.assign(new Error('operation exceeded time limit'), {
+      name: 'MongoServerError',
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+    const exists = jest.fn().mockRejectedValue(failure);
+
+    await expect(
+      involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
+    ).rejects.toBe(failure);
+    await expect(
+      assertInvolveWrappedProgrammeAllowsCashback(
+        { exists } as never,
+        PROGRAMME_ID,
+      ),
+    ).rejects.toBe(failure);
   });
 });

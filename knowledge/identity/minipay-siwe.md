@@ -185,7 +185,7 @@ there: the link proves that whoever linked it controls the wallet, not that
 the account owner asked for it, and while `ADD_SIGN_IN_STEP_UP_ENABLED` is off
 linking needs only a session.
 
-No request body writes `User.address`. `PUT /user/profile` and
+No unproven request body writes `User.address`. `PUT /user/profile` and
 `PATCH /user/:id` drop it, and `POST /auth/log-in` and `POST /auth/register`
 ignore an `address` in the body (a Firebase sign-in still clears the column).
 MiniPay sign-in and linking set it; unlinking and erasure clear it.

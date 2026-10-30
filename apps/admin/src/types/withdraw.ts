@@ -152,6 +152,14 @@ export interface User {
   subscriptionPlan?: string;
   emailVerified?: boolean;
   phoneVerified?: boolean;
+  /**
+   * #4066: the member's account deletion, as the list-check-admin summary
+   * sends it. `deletionScheduledFor` is when the nightly purge anonymizes the
+   * account; `anonymizedAt` is set once it has. Null when there is none.
+   */
+  deletionRequestedAt?: string | null;
+  deletionScheduledFor?: string | null;
+  anonymizedAt?: string | null;
 }
 export interface WithdrawList {
   _id: string;

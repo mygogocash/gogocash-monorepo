@@ -2,7 +2,10 @@ import {
   type AddSignInPurpose,
   fetchStepUpMethods,
   proveForSignInAdd,
+  requestMiniPayProofNonce,
   STEP_UP_ERROR_COPY,
+  type StepUpCredential,
+  type StepUpElsewhereMethod,
   StepUpError,
   type StepUpMethod,
 } from "@mobile/auth/addSignInProof";
@@ -33,6 +36,7 @@ import {
   type MobileSessionStore,
 } from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 import {
   socialLinkFailureCopy,
   toSocialLinkOutcome,
@@ -56,8 +60,11 @@ export type StepUpMethods =
   | { kind: "methods"; methods: StepUpMethod[] }
   /** No way counts for this member: support confirms it is them. */
   | { kind: "support" }
-  /** Ways count, but none runs on this device. */
-  | { kind: "notHere" }
+  /**
+   * Ways count, but none runs on this device. `elsewhere` (#3670 s3a) names
+   * the member's way that runs on another surface, for the words.
+   */
+  | { kind: "notHere"; elsewhere?: StepUpElsewhereMethod }
   | { kind: "failed"; message: string };
 
 export type StepUpOutcome =
@@ -85,6 +92,10 @@ export type AddSignInStepUpFlow = {
   sendEmailCode(): Promise<StepUpOutcome>;
   confirmWithEmailCode(code: string): Promise<StepUpOutcome>;
   confirmWithFacebook(): Promise<StepUpOutcome>;
+  /** #3670 s3a: a Telegram confirmation made now, through the pop-up. */
+  confirmWithTelegram(): Promise<StepUpOutcome>;
+  /** #3670 s3a: a MiniPay signature over a fresh proof nonce. */
+  confirmWithMiniPay(): Promise<StepUpOutcome>;
   sendPhoneCode(): Promise<StepUpOutcome>;
   confirmWithPhoneCode(code: string): Promise<StepUpOutcome>;
 };
@@ -108,6 +119,12 @@ export type AddSignInStepUpFlowDeps = {
   ): Promise<{ idToken: string }>;
   /** A Facebook sign-in made now: the pop-up on the web, the SDK on a phone. */
   signInWithFacebook(): Promise<{ idToken: string }>;
+  /** #3670 s3a: a Telegram Login Widget confirmation made now (the web pop-up). */
+  signInWithTelegram(): Promise<TelegramAuthPayload>;
+  /** #3670 s3a: MiniPay signs a SIWE message over this proof nonce. */
+  signWithMiniPay(
+    nonce: string,
+  ): Promise<{ message: string; signature: string }>;
   sendSms: SendSms;
   /** Signs in to Firebase with the code just sent and returns that sign-in's ID token. */
   confirmSms(
@@ -197,9 +214,7 @@ export function createAddSignInStepUpFlow(
   }
 
   /** Trade one fresh credential for the proof of this flow's add route. */
-  async function prove(
-    credential: { idToken: string } | { tempToken: string },
-  ): Promise<string> {
+  async function prove(credential: StepUpCredential): Promise<string> {
     const backendAccessToken = await liveSession();
     return (
       await proveForSignInAdd({
@@ -223,9 +238,13 @@ export function createAddSignInStepUpFlow(
         );
         if (listed.length === 0) return { kind: "support" };
         const here = listed.filter((method) => deps.isMethodSupported(method));
-        return here.length === 0
-          ? { kind: "notHere" }
-          : { kind: "methods", methods: here };
+        if (here.length > 0) return { kind: "methods", methods: here };
+        // #3670 s3a: a member's way that runs on another surface says where.
+        const elsewhere = listed.find(
+          (method): method is StepUpElsewhereMethod =>
+            method === "minipay" || method === "telegram",
+        );
+        return elsewhere ? { elsewhere, kind: "notHere" } : { kind: "notHere" };
       } catch (error) {
         return { kind: "failed", message: failure(error).message };
       }
@@ -307,6 +326,46 @@ export function createAddSignInStepUpFlow(
         }
         if (outcome.status === "failed" && outcome.code !== "LINK_FAILED") {
           return { message: socialLinkFailureCopy[outcome.code], ok: false };
+        }
+        return failure(error);
+      }
+    },
+
+    async confirmWithTelegram() {
+      try {
+        // The account first: Telegram's pop-up never opens for another one.
+        await liveSession();
+        const telegram = await deps.signInWithTelegram();
+        // Signed for 60 seconds and burned on use: traded at once, kept nowhere.
+        return { ok: true, proof: await prove({ telegram }) };
+      } catch (error) {
+        if (error instanceof StepUpError) return failure(error);
+        const outcome = toSocialLinkOutcome(error);
+        if (outcome.status === "cancelled") {
+          return { cancelled: true, message: "", ok: false };
+        }
+        if (outcome.status === "failed" && outcome.code !== "LINK_FAILED") {
+          return { message: socialLinkFailureCopy[outcome.code], ok: false };
+        }
+        return failure(error);
+      }
+    },
+
+    async confirmWithMiniPay() {
+      try {
+        const backendAccessToken = await liveSession();
+        const nonce = await requestMiniPayProofNonce({
+          ...api,
+          backendAccessToken,
+          purpose: deps.purpose,
+        });
+        const miniPay = await deps.signWithMiniPay(nonce);
+        return { ok: true, proof: await prove({ miniPay }) };
+      } catch (error) {
+        if (error instanceof StepUpError) return failure(error);
+        // EIP-1193 4001: the member declined in MiniPay; nothing was signed.
+        if ((error as { code?: unknown } | null)?.code === 4001) {
+          return { cancelled: true, message: "", ok: false };
         }
         return failure(error);
       }

@@ -40,6 +40,8 @@ describe('provenPayoutWallet (#4655)', () => {
     for (const id_firebase of [
       'minipay:',
       'minipay:0x1234',
+      `xminipay:${WALLET}`,
+      `deleted:minipay:${WALLET}`,
       `minipay: ${WALLET}`,
       `minipay:${WALLET} `,
       `minipay:${WALLET}ab`,

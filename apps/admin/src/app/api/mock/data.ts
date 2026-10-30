@@ -996,6 +996,20 @@ export const mockCategories = [
   },
 ];
 
+/**
+ * Categories created in this mock session (Policy "Create New" and
+ * `POST /admin/create-category`). mockApiCore.ts writes them; the v2 Phase 3
+ * category list (#4377) reads them too.
+ */
+export const mockCreatedCategories: Array<
+  (typeof mockCategories)[number] & {
+    icon_key?: string;
+    name_normalized?: string;
+    lifecycle_status?: "active" | "retired" | "purging";
+    revision?: number;
+  }
+> = [];
+
 // One entry per offerTemplates entry — couponOfferRefs indexes this array by
 // template position, so a short list yields `offer_name: undefined` and the
 // coupon search throws. Kept in step with the `names` array in mockOffers.

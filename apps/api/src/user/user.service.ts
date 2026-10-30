@@ -198,7 +198,8 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 // `address` was removed from the list above (#4655). It is the crypto payout
 // wallet, and POST /withdraw/signature authorized payouts to it, so a session
 // alone could point a member's payout at any wallet. Only a MiniPay SIWE proof
-// writes it now (AuthService.signInMiniPaySiwe and linkMiniPayIdentity), and
+// sets it to a wallet now (AuthService.signInMiniPaySiwe and
+// linkMiniPayIdentity); other writes only clear or keep it, and
 // the signature is issued only for the account's MiniPay sign-in wallet
 // (withdraw/payout-wallet.ts). Like `email_mcb`, it is dropped rather than
 // rejected: UpdateUserDto still declares it, so an old client that sends it
