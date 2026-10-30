@@ -201,6 +201,88 @@ export function applyCompensatedOrderHold(
   };
 }
 
+/**
+ * #3118 item 5 (founder decision, 30 Oct 2026): a purchase through a link a
+ * member already holds, to a programme later marked "Partner allows cashback:
+ * No", is held for review. It is neither credited nor rejected. Only an order
+ * first stored while the programme is marked No is held, so an order stored
+ * before the flag keeps paying (`holdFlaggedProgrammeOrder`,
+ * conversion-ingest.service.ts). The hold runs only while the opt-in switch is
+ * on (`programmeNoCashbackHoldEnabled`); off, every write is today's.
+ *
+ * Not in RELEASABLE_QUARANTINE_REASONS yet: the admin keeps its own copy of that
+ * list, and an admin test pins the two lists together, so Release and Keep for
+ * this hold come with the admin change. Until then a held order stays held while
+ * the switch is on, and its member sees it as On hold.
+ */
+export const PROGRAMME_CASHBACK_NOT_ALLOWED_REASON =
+  'programme_cashback_not_allowed';
+
+/**
+ * #3118 item 5: when the flagged-programme hold was first applied. A top-level
+ * field written once, by the ingest only (INTERNAL_ATTRIBUTION_FIELDS strips it
+ * from every partner payload), so the hold survives a later write that changes
+ * the status or the reason: a partner rejection, another guard's hold, or the
+ * flag being removed.
+ */
+export const PROGRAMME_HOLD_FIELD = 'programme_cashback_held_at';
+
+/**
+ * #3118 item 5: the opt-in switch for the flagged-programme hold
+ * (knowledge/delivery/kill-switches.md). Only the literal `1` or `true` turns
+ * it on; unset, or any other value, keeps today's crediting. Read on every
+ * ingest write, so set the same value on gogocash-api and gogocash-worker.
+ */
+export function programmeNoCashbackHoldEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const raw = env.PROGRAMME_NO_CASHBACK_HOLD_ENABLED;
+  return raw === '1' || raw === 'true';
+}
+
+/** #3118 item 5: when the hold was first applied, or null when it never was. */
+export function programmeHoldOf(row: unknown): Date | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const value = (row as Record<string, unknown>)[PROGRAMME_HOLD_FIELD];
+  const at =
+    value instanceof Date
+      ? value
+      : typeof value === 'string'
+        ? new Date(value)
+        : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+}
+
+/**
+ * #3118 item 5: hold a partner row for a programme marked "Partner allows
+ * cashback: No".
+ *
+ * A rejection is returned unchanged: it pays nobody. A row held for a reason
+ * another review could lift (a releasable reason, or an untagged order a
+ * claim-attach could hand to a member) is held as
+ * `programme_cashback_not_allowed` instead, and the other reason is kept at
+ * `raw.original_flag_reason`, so neither path can pay it before this review. A
+ * row held for any other reason (an out-of-range amount, a forged reward name,
+ * an activation mismatch, an order already compensated) keeps that reason.
+ */
+export function applyFlaggedProgrammeHold(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (isRejectedConversionStatus(payload.conversion_status)) return payload;
+  if (
+    payload.conversion_status === QUARANTINE_STATUS &&
+    payload.flag_reason !== PROGRAMME_CASHBACK_NOT_ALLOWED_REASON &&
+    !isReleasableQuarantineReason(payload.flag_reason) &&
+    payload.flag_reason !== UNATTRIBUTED_LINK_REASON
+  ) {
+    return payload;
+  }
+  return applyPostbackTrustQuarantine(
+    payload,
+    PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+  );
+}
+
 export function applyAttributionQuarantine(
   payload: Record<string, unknown>,
   matched: boolean,

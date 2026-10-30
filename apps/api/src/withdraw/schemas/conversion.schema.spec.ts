@@ -219,4 +219,12 @@ describe('Conversion schema source default', () => {
       '123456789',
     );
   });
+
+  it('Conversion > keeps the flagged-programme hold time the ingest sets (#3118 item 5)', () => {
+    const heldAt = new Date('2026-10-30T04:00:00.000Z');
+    expect(
+      makeDoc({ programme_cashback_held_at: heldAt })
+        .programme_cashback_held_at,
+    ).toEqual(heldAt);
+  });
 });

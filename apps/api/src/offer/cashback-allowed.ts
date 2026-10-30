@@ -3,7 +3,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Model } from 'mongoose';
-import type { Offer } from './schemas/offer.schema';
+import type { Offer, OfferSource } from './schemas/offer.schema';
 
 /**
  * #2874 / #3118: whether the partner lets us run cashback on a programme.
@@ -172,6 +172,37 @@ export async function assertInvolveWrappedProgrammeAllowsCashback(
   if (await involveProgrammeForbidsCashback(offerModel, providerOfferId)) {
     throw cashbackNotAllowedRefusal();
   }
+}
+
+/**
+ * #3118 item 5: whether the programme a conversion names is marked "Partner
+ * allows cashback: No", read on the conversion's own network. Involve counts
+ * its rows with source `involve` or no source (legacy rows), as
+ * `assertInvolveProgrammeAllowsCashback` does; another network counts only its
+ * own rows. Only the programme's own rows count: a No on a relinked card
+ * (`provider_offer_id`) does not, so an order is held exactly where the
+ * programme itself is refused. One read on the `{ source, offer_id }` index.
+ * An id that is not a positive whole number names no programme and reads
+ * nothing. A failed read rejects, so the ingest writes nothing.
+ */
+export async function programmeForbidsCashbackFor(
+  offerModel: Pick<Model<Offer>, 'exists'>,
+  source: OfferSource,
+  offerId: unknown,
+): Promise<boolean> {
+  const id =
+    typeof offerId === 'number'
+      ? offerId
+      : typeof offerId === 'string' && offerId.trim() !== ''
+        ? Number(offerId)
+        : Number.NaN;
+  if (!Number.isSafeInteger(id) || id <= 0) return false;
+  const flagged = await offerModel.exists({
+    offer_id: id,
+    source: { $in: source === 'involve' ? ['involve', null] : [source] },
+    cashback_allowed: false,
+  });
+  return flagged !== null;
 }
 
 /** The 422 every path answers with for a flagged programme (#2874, #3118). */

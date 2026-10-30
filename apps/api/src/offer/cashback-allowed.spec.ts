@@ -25,6 +25,7 @@ import {
   isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
   KNOWN_CASHBACK_DISALLOWED_PROGRAMMES,
+  programmeForbidsCashbackFor,
 } from './cashback-allowed';
 
 /*
@@ -706,6 +707,91 @@ describe('involveProgrammeForbidsCashback (#3118 follow-up)', () => {
         { exists } as never,
         PROGRAMME_ID,
       ),
+    ).rejects.toBe(failure);
+  });
+});
+
+describe('programmeForbidsCashbackFor (#3118 item 5)', () => {
+  const ROWS = [
+    { source: 'involve', offer_id: 1732, cashback_allowed: false },
+    { offer_id: 3337, cashback_allowed: false },
+    { source: 'involve', offer_id: 4648, cashback_allowed: true },
+    {
+      source: 'involve',
+      offer_id: 5555,
+      provider_offer_id: 4648,
+      cashback_allowed: false,
+    },
+    { source: 'accesstrade', offer_id: 777, cashback_allowed: false },
+  ];
+
+  it("C1: reads the programme's own Involve rows, legacy rows with no source included, in one exact query", async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 1732),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(exists).toHaveBeenCalledWith({
+      offer_id: 1732,
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+    });
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 3337),
+    ).resolves.toBe(true);
+  });
+
+  it('C2 (PIN): a No on a relinked card does not mark the programme it wraps', async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 4648),
+    ).resolves.toBe(false);
+  });
+
+  it("C3: reads only the order's own network", async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'accesstrade', 777),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenLastCalledWith({
+      offer_id: 777,
+      source: { $in: ['accesstrade'] },
+      cashback_allowed: false,
+    });
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 777),
+    ).resolves.toBe(false);
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'optimise', 1732),
+    ).resolves.toBe(false);
+  });
+
+  it('C4: reads a numeric text id as the number', async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', '1732'),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 1732 }),
+    );
+  });
+
+  it.each([0, -5, 1.5, Number.NaN, '', '  ', 'abc', null, undefined])(
+    'C5 (PIN): an id of %p names no programme, so nothing is read',
+    async (offerId) => {
+      const exists = jest.fn(programmeRows(ROWS));
+      await expect(
+        programmeForbidsCashbackFor({ exists } as never, 'involve', offerId),
+      ).resolves.toBe(false);
+      expect(exists).not.toHaveBeenCalled();
+    },
+  );
+
+  it('C6: a failed read rejects, so the ingest writes nothing (fails closed)', async () => {
+    const failure = new Error('read failed');
+    const exists = jest.fn().mockRejectedValue(failure);
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 1732),
     ).rejects.toBe(failure);
   });
 });

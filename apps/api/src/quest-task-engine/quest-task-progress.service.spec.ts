@@ -746,6 +746,22 @@ describe('QuestTaskProgressService pure contracts', () => {
     });
   });
 
+  it('#3118 item 6: an order held for review is not earning, so it moves no quest task until it is released', () => {
+    const questEnd = new Date('2026-07-31T16:59:59.999Z');
+    const held = {
+      event_type: 'pending',
+      occurred_at: new Date('2026-07-18T00:00:00.000Z'),
+      current: {
+        conversion_status: 'quarantined',
+        sale_amount: 150,
+        payout: 5,
+      },
+    };
+    expect(
+      conversionTransitionPolicy(held, questEnd, true, 0, true),
+    ).toMatchObject({ currentlyEarning: false });
+  });
+
   it('returns all-audience and matching-tier quests but hides ineligible tiers', async () => {
     const userId = new Types.ObjectId();
     const eligibleTierId = new Types.ObjectId();

@@ -15,6 +15,7 @@ import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
@@ -155,5 +156,15 @@ describe('InvolveModule wiring', () => {
         getModelToken(RejectionReasonNoteMap.name),
       ]),
     );
+  });
+
+  // #3118 item 5: ConversionIngestService injects FlaggedProgrammeHoldService
+  // @Optional(), so a dropped provider would stop holding new orders on a
+  // programme marked "Partner allows cashback: No", with no boot error.
+  it('registers FlaggedProgrammeHoldService, the read behind the flagged-programme hold', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(FlaggedProgrammeHoldService);
   });
 });
