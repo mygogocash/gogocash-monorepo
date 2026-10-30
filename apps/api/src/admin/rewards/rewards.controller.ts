@@ -38,6 +38,25 @@ export class RewardHistoryQueryDto {
   @MaxLength(24)
   user?: string;
 
+  @ApiPropertyOptional({
+    description:
+      '24-character ID of the admin who gave it, from GET /admin/rewards/givers',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  given_by?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Part of a username, member ID, reason or reference; case-insensitive',
+    maxLength: 100,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
   @ApiPropertyOptional({ enum: ['giveaway', 'prize', 'compensation'] })
   @IsOptional()
   @IsString()
@@ -96,5 +115,19 @@ export class RewardsController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.rewardsService.listHistory(query ?? {}, access);
+  }
+
+  /**
+   * #4178: the admins who gave a reward this admin can see, for the Given by
+   * filter. IDs and usernames only, never an email. Same role and geo scope as
+   * the history.
+   */
+  @Roles('viewer')
+  @Get('givers')
+  async listGivers(@Req() req?: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.rewardsService.listGivers(access);
   }
 }

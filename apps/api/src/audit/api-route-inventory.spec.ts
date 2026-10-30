@@ -825,12 +825,16 @@ describe('API route inventory', () => {
       //   /admin/rewards. The Rewards and compensation totals: this Bangkok
       //   month and year per currency and reward type. Read only, not
       //   MCP-allowlisted; members are counted, never listed.
-      total: 658,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4178): GET
+      //   /admin/rewards/givers, `viewer`, geo scoped like GET /admin/rewards.
+      //   The admins who gave a reward, for the Given by filter: ID and
+      //   username only, never an email. Read only, not MCP-allowlisted.
+      total: 659,
       controllers: 111,
-      paths: 569,
+      paths: 570,
       public: 97,
       authenticated: 148,
-      role_gated: 400,
+      role_gated: 401,
       partner_scoped: 1,
       internal: 12,
     });
@@ -859,6 +863,16 @@ describe('API route inventory', () => {
       findRoute(inventory, 'GET', '/admin/shop-orders-watch/runs'),
     ).toMatchObject({
       classification: 'role-gated',
+      roles: ['viewer'],
+    });
+  });
+
+  // #4178: the Given by list of the Rewards history is a viewer read, geo
+  // scoped in the service like GET /admin/rewards.
+  it('classifies the rewards Given by list as a viewer read (#4178)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/rewards/givers')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

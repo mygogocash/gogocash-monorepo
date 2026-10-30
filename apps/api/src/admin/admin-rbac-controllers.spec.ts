@@ -267,9 +267,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   // #3483 and #4177: the Rewards and compensation history and its totals are
   // reads at `viewer` with no permission; the service applies the country
   // scope.
-  it('rewards history and totals are viewer reads', () => {
+  it('rewards history, totals and Given by list are viewer reads', () => {
     const C = RewardsController;
-    for (const method of ['listHistory', 'summary']) {
+    for (const method of ['listHistory', 'summary', 'listGivers']) {
       expect(rolesOnMethod(C, method)).toEqual(['viewer']);
       expect(permissionsOnMethod(C, method)).toEqual([]);
     }
