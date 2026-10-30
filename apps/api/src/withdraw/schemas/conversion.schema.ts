@@ -436,8 +436,10 @@ export class Conversion {
   /**
    * #3108: the reviewed release receipt for a held conversion: when it was
    * released, by whom (the reviewer, or `authoritative_pull` for a SEC-9
-   * confirmation) and the reason released. Written only by the release and by
-   * the authoritative pull's confirmation. Partner payloads never carry it,
+   * confirmation) and the reason released. Written only by the release, by the
+   * authoritative pull's confirmation, and once, for a release made before
+   * receipts existed, by `backfill:hold-release-receipts` (#3108 item 2), from
+   * that release's audit entry. Partner payloads never carry it,
    * because ingest strips it first, and every decision reads this top-level
    * field, never `raw`. Declared because the schema is strict: without a @Prop
    * the write is dropped silently. No index.
