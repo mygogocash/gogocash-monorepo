@@ -250,6 +250,13 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
     expect(API_MEMBERSHIP).toContain("requireObjectId(id, 'tier id')");
     expect(API_MEMBERSHIP).toContain(`\`Tier \${id} not found\``);
     expect(API_MEMBERSHIP).toContain("return { deleted: true };");
+    // #4367: the server's 409 words are the contract's own function.
+    expect(API_MEMBERSHIP).toMatch(
+      /import \{[^}]*\badminV2MembershipTierInUseMessage\b[^}]*\} from '@gogocash\/contracts';/,
+    );
+    expect(API_MEMBERSHIP).toMatch(
+      /new ConflictException\(\s*adminV2MembershipTierInUseMessage\(/,
+    );
     const created = await call("POST", "admin/membership/tiers", {
       name: "Spare",
     });

@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { requireAdminActor } from '../activity/admin-activity.actor';
 import { MembershipService } from './membership.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
@@ -66,8 +67,8 @@ export class MembershipController {
   }
 
   @Delete('tiers/:id')
-  deleteTier(@Param('id') id: string) {
-    return this.membershipService.deleteTier(id);
+  deleteTier(@Param('id') id: string, @Req() req: Request) {
+    return this.membershipService.deleteTier(id, requireAdminActor(req));
   }
 
   @Get('users')

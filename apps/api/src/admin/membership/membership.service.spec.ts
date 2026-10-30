@@ -1,3 +1,4 @@
+import { adminV2MembershipTierInUseMessage } from '@gogocash/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -15,24 +16,93 @@ import { MembershipSchema } from './schemas/membership.schema';
 function query(result: unknown) {
   const chain = {
     populate: jest.fn(),
+    session: jest.fn(),
     lean: jest.fn(),
     exec: jest.fn().mockResolvedValue(result),
   };
   chain.populate.mockReturnValue(chain);
+  chain.session.mockReturnValue(chain);
   chain.lean.mockReturnValue(chain);
   return chain;
+}
+
+/** `updateOne(...).exec()` as Mongoose answers it. */
+function updated(matchedCount: number) {
+  return {
+    exec: jest.fn().mockResolvedValue({
+      acknowledged: true,
+      matchedCount,
+      modifiedCount: matchedCount,
+      upsertedCount: 0,
+      upsertedId: null,
+    }),
+  };
+}
+
+/** `deleteOne(...).exec()` as Mongoose answers it. */
+function deleted(deletedCount: number) {
+  return {
+    exec: jest.fn().mockResolvedValue({ acknowledged: true, deletedCount }),
+  };
+}
+
+/** The server's WriteConflict, as the driver raises it in a transaction. */
+function writeConflict() {
+  return Object.assign(new Error('WriteConflict'), {
+    code: 112,
+    codeName: 'WriteConflict',
+    errorLabels: ['TransientTransactionError'],
+  });
+}
+
+/**
+ * A session whose `withTransaction` acts as the driver's: it answers with the
+ * body's value, and runs the body again after a TransientTransactionError.
+ */
+function transactionSession() {
+  return {
+    withTransaction: jest.fn(async (work: () => Promise<unknown>) => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          return await work();
+        } catch (error) {
+          const labels = (error as { errorLabels?: unknown }).errorLabels;
+          if (
+            !Array.isArray(labels) ||
+            !labels.includes('TransientTransactionError')
+          ) {
+            throw error;
+          }
+          lastError = error;
+        }
+      }
+      throw lastError;
+    }),
+    endSession: jest.fn().mockResolvedValue(undefined),
+  };
 }
 
 describe('MembershipService tier assignment boundary', () => {
   const userId = new Types.ObjectId();
   const tierId = new Types.ObjectId();
-  let membershipTierModel: { findById: jest.Mock };
+  let session: ReturnType<typeof transactionSession>;
+  let membershipTierModel: {
+    db: { startSession: jest.Mock };
+    findById: jest.Mock;
+    updateOne: jest.Mock;
+  };
   let membershipModel: { exists: jest.Mock; findOneAndUpdate: jest.Mock };
   let service: MembershipService;
 
   beforeEach(() => {
+    session = transactionSession();
     membershipTierModel = {
+      db: { startSession: jest.fn().mockResolvedValue(session) },
+      // Today's tier read stays faked, so a regression to it fails on
+      // behaviour, not on a missing method.
       findById: jest.fn().mockReturnValue(query({ _id: tierId })),
+      updateOne: jest.fn().mockReturnValue(updated(1)),
     };
     membershipModel = {
       exists: jest.fn().mockReturnValue(query(null)),
@@ -48,6 +118,7 @@ describe('MembershipService tier assignment boundary', () => {
       {} as never,
       membershipTierModel as never,
       membershipModel as never,
+      {} as never,
     );
   });
 
@@ -97,7 +168,7 @@ describe('MembershipService tier assignment boundary', () => {
           },
         },
       ],
-      { returnDocument: 'after', updatePipeline: true },
+      { returnDocument: 'after', updatePipeline: true, session },
     );
   });
 
@@ -153,6 +224,55 @@ describe('MembershipService tier assignment boundary', () => {
       service.cancelMembership(userId.toHexString(), 'customer request'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('writes the tier fence in the assignment transaction before the membership (#4367)', async () => {
+    await service.changeTier(userId.toHexString(), tierId.toHexString());
+
+    expect(membershipTierModel.updateOne).toHaveBeenCalledWith(
+      { _id: tierId },
+      { $inc: { assignment_fence: 1 } },
+      { session, timestamps: false },
+    );
+    expect(
+      membershipTierModel.updateOne.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      membershipModel.findOneAndUpdate.mock.invocationCallOrder[0],
+    );
+    expect(membershipModel.findOneAndUpdate.mock.calls[0][2]).toEqual({
+      returnDocument: 'after',
+      updatePipeline: true,
+      session,
+    });
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 404 and writes no membership when the tier was deleted first (#4367)', async () => {
+    membershipTierModel.updateOne.mockReturnValue(updated(0));
+
+    const error = await service
+      .changeTier(userId.toHexString(), tierId.toHexString())
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as NotFoundException).message).toBe(
+      `Tier ${tierId.toHexString()} not found`,
+    );
+    expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('yields to a tier delete it overlaps: the rerun finds no tier (#4367)', async () => {
+    membershipTierModel.updateOne
+      .mockReturnValueOnce({
+        exec: jest.fn().mockRejectedValue(writeConflict()),
+      })
+      .mockReturnValueOnce(updated(0));
+
+    await expect(
+      service.changeTier(userId.toHexString(), tierId.toHexString()),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(membershipTierModel.updateOne).toHaveBeenCalledTimes(2);
+    expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });
 
 describe('MembershipService member list filters (#2887)', () => {
@@ -181,6 +301,7 @@ describe('MembershipService member list filters (#2887)', () => {
       {} as never,
       {} as never,
       membershipModel as never,
+      {} as never,
     );
   });
 
@@ -225,6 +346,166 @@ describe('MembershipService member list filters (#2887)', () => {
       meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
     });
     expect(membershipModel.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('MembershipService tier delete (#4367)', () => {
+  const tierId = new Types.ObjectId();
+  const actor = { id: '65f0c0ffee1234567890abce', label: 'ops' };
+  let session: ReturnType<typeof transactionSession>;
+  let tierRead: ReturnType<typeof query>;
+  let memberCount: { session: jest.Mock; exec: jest.Mock };
+  let membershipTierModel: {
+    db: { startSession: jest.Mock };
+    findById: jest.Mock;
+    deleteOne: jest.Mock;
+  };
+  let membershipModel: { countDocuments: jest.Mock };
+  let appendRequired: jest.Mock;
+  let service: MembershipService;
+
+  beforeEach(() => {
+    session = transactionSession();
+    tierRead = query({
+      _id: tierId,
+      name: 'Plus',
+      price: 199,
+      currency: 'THB',
+    });
+    memberCount = { session: jest.fn(), exec: jest.fn().mockResolvedValue(0) };
+    memberCount.session.mockReturnValue(memberCount);
+    membershipTierModel = {
+      db: { startSession: jest.fn().mockResolvedValue(session) },
+      findById: jest.fn().mockReturnValue(tierRead),
+      deleteOne: jest.fn().mockReturnValue(deleted(1)),
+    };
+    membershipModel = {
+      countDocuments: jest.fn().mockReturnValue(memberCount),
+    };
+    appendRequired = jest.fn().mockResolvedValue(undefined);
+    service = new MembershipService(
+      {} as never,
+      membershipTierModel as never,
+      membershipModel as never,
+      { appendRequired } as never,
+    );
+  });
+
+  /** The delete's answer, or the error it was refused with. */
+  function outcomeOf(id = tierId.toHexString()) {
+    return service.deleteTier(id, actor).catch((caught: unknown) => caught);
+  }
+
+  it('deletes a tier no active member is on, with one event in the same transaction', async () => {
+    await expect(outcomeOf()).resolves.toEqual({ deleted: true });
+
+    expect(tierRead.session).toHaveBeenCalledWith(session);
+    expect(memberCount.session).toHaveBeenCalledWith(session);
+    expect(membershipTierModel.deleteOne).toHaveBeenCalledWith(
+      { _id: tierId },
+      { session },
+    );
+    expect(appendRequired).toHaveBeenCalledTimes(1);
+    expect(appendRequired).toHaveBeenCalledWith(
+      {
+        actor_type: 'admin',
+        actor_id: '65f0c0ffee1234567890abce',
+        actor_label: 'ops',
+        action: 'membership_tier.deleted',
+        entity_type: 'membership_tier',
+        entity_id: tierId.toHexString(),
+        summary: 'Deleted membership tier "Plus"',
+        metadata: { name: 'Plus', price: 199, currency: 'THB' },
+      },
+      session,
+    );
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts active memberships on the tier, GoGoPass rows included, between the read and the delete', async () => {
+    await expect(outcomeOf()).resolves.toEqual({ deleted: true });
+
+    expect(membershipModel.countDocuments).toHaveBeenCalledWith({
+      tier_id: tierId,
+      status: 'active',
+    });
+    const [read] = membershipTierModel.findById.mock.invocationCallOrder;
+    const [count] = membershipModel.countDocuments.mock.invocationCallOrder;
+    const [removal] = membershipTierModel.deleteOne.mock.invocationCallOrder;
+    const [record] = appendRequired.mock.invocationCallOrder;
+    expect(read).toBeLessThan(count);
+    expect(count).toBeLessThan(removal);
+    expect(removal).toBeLessThan(record);
+  });
+
+  it.each([1, 2])(
+    'refuses with 409 while %i active members are on the tier, and deletes nothing',
+    async (members) => {
+      memberCount.exec.mockResolvedValue(members);
+
+      const outcome = await outcomeOf();
+
+      expect(outcome).toBeInstanceOf(ConflictException);
+      expect((outcome as ConflictException).getResponse()).toMatchObject({
+        statusCode: 409,
+        message: adminV2MembershipTierInUseMessage(members),
+      });
+      expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('answers 404 before it counts when the tier does not exist', async () => {
+    membershipTierModel.findById.mockReturnValue(query(null));
+    memberCount.exec.mockResolvedValue(3);
+
+    const outcome = await outcomeOf();
+
+    expect(outcome).toBeInstanceOf(NotFoundException);
+    expect((outcome as NotFoundException).message).toBe(
+      `Tier ${tierId.toHexString()} not found`,
+    );
+    expect(membershipModel.countDocuments).not.toHaveBeenCalled();
+    expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
+    expect(appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 and records nothing when the tier is gone by the time it deletes', async () => {
+    membershipTierModel.deleteOne.mockReturnValue(deleted(0));
+
+    expect(await outcomeOf()).toBeInstanceOf(NotFoundException);
+    expect(appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('refuses with 409 when a member is assigned between its count and its delete', async () => {
+    // changeTier wrote the tier row first, so the delete meets a
+    // WriteConflict; the driver reruns the body, which now counts the member.
+    membershipTierModel.deleteOne.mockReturnValueOnce({
+      exec: jest.fn().mockRejectedValue(writeConflict()),
+    });
+    memberCount.exec.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+
+    const outcome = await outcomeOf();
+
+    expect(outcome).toBeInstanceOf(ConflictException);
+    expect((outcome as ConflictException).message).toBe(
+      adminV2MembershipTierInUseMessage(1),
+    );
+    expect(session.withTransaction).toHaveBeenCalledTimes(1);
+    expect(membershipModel.countDocuments).toHaveBeenCalledTimes(2);
+    expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
+    expect(appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed tier id with 400 before it opens a session', async () => {
+    const outcome = await outcomeOf('not-a-tier-id');
+
+    expect(outcome).toBeInstanceOf(BadRequestException);
+    expect((outcome as BadRequestException).message).toBe(
+      'The tier id you provided is not valid.',
+    );
+    expect(membershipTierModel.db.startSession).not.toHaveBeenCalled();
   });
 });
 

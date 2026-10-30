@@ -6,6 +6,10 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  adminV2MembershipTierInUseMessage,
+  type AdminV2MembershipTierDeleteResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   mongoFilter,
   requireObjectId,
@@ -19,6 +23,8 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
 import { MembershipTier } from './schemas/membership-tier.schema';
 import { Membership } from './schemas/membership.schema';
 import {
@@ -35,6 +41,7 @@ export class MembershipService {
     private readonly membershipTierModel: Model<MembershipTier>,
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   async getStats() {
@@ -95,14 +102,70 @@ export class MembershipService {
     return tier;
   }
 
-  async deleteTier(id: string) {
+  /**
+   * #4367: refused with 409 while memberships on the tier are active
+   * (GoGoPass rows count), checked after the 404. The read, the count, the
+   * delete and its Platform activity event share one transaction, and an
+   * admin tier assignment writes this tier's row in its own transaction
+   * (`changeTier`), so the two cannot both commit: the driver reruns the
+   * one that loses, and the delete then counts the new member, or the
+   * assignment finds no tier.
+   */
+  async deleteTier(
+    id: string,
+    actor: AdminActor,
+  ): Promise<AdminV2MembershipTierDeleteResponse> {
     const tierId = requireObjectId(id, 'tier id');
 
-    const tier = await this.membershipTierModel
-      .findByIdAndDelete(tierId)
-      .exec();
-    if (!tier) {
-      throw new NotFoundException(`Tier ${id} not found`);
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const tier = await this.membershipTierModel
+          .findById(tierId)
+          .session(session)
+          .lean()
+          .exec();
+        if (!tier) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        const members = await this.membershipModel
+          .countDocuments({ tier_id: tierId, status: 'active' })
+          .session(session)
+          .exec();
+        if (members > 0) {
+          throw new ConflictException(
+            adminV2MembershipTierInUseMessage(members),
+          );
+        }
+
+        const { deletedCount } = await this.membershipTierModel
+          .deleteOne({ _id: tierId }, { session })
+          .exec();
+        if (deletedCount !== 1) {
+          throw new NotFoundException(`Tier ${id} not found`);
+        }
+
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'membership_tier.deleted',
+            entity_type: 'membership_tier',
+            entity_id: tierId.toHexString(),
+            summary: `Deleted membership tier "${tier.name}"`,
+            metadata: {
+              name: tier.name,
+              price: tier.price,
+              currency: tier.currency,
+            },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
     }
 
     return { deleted: true };
@@ -197,42 +260,54 @@ export class MembershipService {
     const userObjectId = requireObjectId(userId, 'user id');
     const tierObjectId = requireObjectId(tierId, 'tier id');
 
-    const tier = await this.membershipTierModel
-      .findById(tierObjectId)
-      .lean()
-      .exec();
-    if (!tier) {
-      throw new NotFoundException(`Tier ${tierId} not found`);
-    }
+    const session = await this.membershipTierModel.db.startSession();
+    try {
+      return await session.withTransaction(async () => {
+        // #4367: the fence against a tier delete (see
+        // `MembershipTier.assignment_fence`); its match is the 404 check.
+        const fence = await this.membershipTierModel
+          .updateOne(
+            { _id: tierObjectId },
+            { $inc: { assignment_fence: 1 } },
+            { session, timestamps: false },
+          )
+          .exec();
+        if (fence.matchedCount === 0) {
+          throw new NotFoundException(`Tier ${tierId} not found`);
+        }
 
-    const membership = await this.membershipModel
-      .findOneAndUpdate(
-        { user_id: userObjectId, source: { $in: ['admin', null] } },
-        [
-          {
-            $set: {
-              tier_id: tierObjectId,
-              tier_assignment_started_at: {
-                $cond: [
-                  { $eq: ['$tier_id', tierObjectId] },
-                  '$tier_assignment_started_at',
-                  '$$NOW',
-                ],
+        const membership = await this.membershipModel
+          .findOneAndUpdate(
+            { user_id: userObjectId, source: { $in: ['admin', null] } },
+            [
+              {
+                $set: {
+                  tier_id: tierObjectId,
+                  tier_assignment_started_at: {
+                    $cond: [
+                      { $eq: ['$tier_id', tierObjectId] },
+                      '$tier_assignment_started_at',
+                      '$$NOW',
+                    ],
+                  },
+                },
               },
-            },
-          },
-        ],
-        { returnDocument: 'after', updatePipeline: true },
-      )
-      .populate('tier_id', 'name price currency')
-      .lean()
-      .exec();
+            ],
+            { returnDocument: 'after', updatePipeline: true, session },
+          )
+          .populate('tier_id', 'name price currency')
+          .lean()
+          .exec();
 
-    if (!membership) {
-      await this.throwMembershipWriteFailure(userObjectId, userId);
+        if (!membership) {
+          await this.throwMembershipWriteFailure(userObjectId, userId);
+        }
+
+        return membership;
+      });
+    } finally {
+      await session.endSession();
     }
-
-    return membership;
   }
 
   async cancelMembership(userId: string, reason: string) {
