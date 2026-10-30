@@ -1710,6 +1710,17 @@ export class UserService {
    * No index spans the four fields, so this is check-then-write: two requests
    * for the same login landing at the same moment can both pass. Both need the
    * credential owner.
+   *
+   * #4430: `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`), and only after those
+   * fields miss. Unlinking Google or Facebook removes only that field, so a
+   * password login an email change retired can be left only in this list, and
+   * linking it here would capture that sign-in the same way registration
+   * would. The list is its own query, hinted to `user_retired_password_uids_v1`,
+   * so a missing index fails the lookup instead of scanning users. The linking
+   * account is left out, so a member can re-link a uid they themselves retired.
+   * A failed lookup refuses the link. Until the flag is exactly `true` the list
+   * is not asked. Phone history and LINE or Telegram ids are not this list.
    */
   async firebaseLoginHeldByAnotherAccount(
     userId: Types.ObjectId | string,
@@ -1720,7 +1731,27 @@ export class UserService {
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
-    return Boolean(holder);
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists({
+          _id: { $ne: userId },
+          ...retiredPasswordUidFilter(firebaseUid),
+        })
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the registration lookup does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
   }
 
   /**
@@ -1740,7 +1771,8 @@ export class UserService {
    * retired can be left only in this list. It is its own query, hinted to
    * `user_retired_password_uids_v1`, so a missing index makes the lookup fail
    * instead of scanning users, and a failed lookup refuses the registration.
-   * Until the flag is set the list is not asked (the gap #4430 records).
+   * The sign-in link check asks this same list and leaves the linking account
+   * out. Until the flag is exactly `true` neither check asks the list.
    */
   async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
     const holder = await this.userModel.exists({

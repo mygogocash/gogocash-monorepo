@@ -633,6 +633,17 @@ describe('UserService', () => {
    */
   describe('firebaseLoginHeldByAnotherAccount', () => {
     const id = new Types.ObjectId();
+    const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+    const priorReady = process.env[READY];
+
+    beforeEach(() => {
+      delete process.env[READY];
+    });
+
+    afterEach(() => {
+      if (priorReady === undefined) delete process.env[READY];
+      else process.env[READY] = priorReady;
+    });
 
     /**
      * Stands in for the users collection, so these tests judge the rows the
@@ -764,6 +775,187 @@ describe('UserService', () => {
         service.firebaseLoginHeldByAnotherAccount(id, null as never),
       ).rejects.toThrow('A Firebase login lookup needs a non-empty uid.');
       expect(exists).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #4430: linking Google, Facebook or a password can capture a login that
+     * an email change retired and a later unlink left only in
+     * `retired_password_uids`. The list is its own hinted query, and only
+     * after the live fields miss, so a hint never pins the four-field `$or`.
+     * The linking account is left out, so a member can re-link their own
+     * retired uid. Until the flag is exactly `true` the list is not asked.
+     */
+    describe('retired password logins (#4430)', () => {
+      let hints: string[] = [];
+
+      beforeEach(() => {
+        hints = [];
+      });
+
+      const usersCollection = (rows: Array<Record<string, unknown>>) =>
+        exists.mockImplementation((filter: Record<string, unknown>) => {
+          const row = rows.find((candidate) => rowMatches(candidate, filter));
+          const result = Promise.resolve(row ? { _id: row._id } : null);
+          return Object.assign(result, {
+            hint: (name: string) => {
+              hints.push(name);
+              return result;
+            },
+          });
+        });
+
+      const retiredOnly = (owner: Types.ObjectId) =>
+        usersCollection([
+          {
+            _id: owner,
+            id_firebase: 'line_U3',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+      it.each([undefined, 'false', 'TRUE', '1', ' true', 'true '])(
+        'firebaseLoginHeldByAnotherAccount > given RETIRED_PASSWORD_UIDS_INDEX_READY is %p and another account keeps the uid only in retired password logins > then false, and the list is not asked',
+        async (value) => {
+          if (value !== undefined) process.env[READY] = value;
+          retiredOnly(new Types.ObjectId());
+
+          await expect(
+            service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+          ).resolves.toBe(false);
+          expect(exists).toHaveBeenCalledTimes(1);
+          expect(hints).toEqual([]);
+        },
+      );
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and another account keeps the uid only in retired password logins > then true, from its own hinted query that leaves the linking account out', async () => {
+        process.env[READY] = 'true';
+        retiredOnly(new Types.ObjectId());
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(2);
+        expect(exists).toHaveBeenNthCalledWith(2, {
+          _id: { $ne: id },
+          retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+        });
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and only the linking account keeps the uid in retired password logins > then false', async () => {
+        process.env[READY] = 'true';
+        retiredOnly(id);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(false);
+        expect(exists).toHaveBeenNthCalledWith(2, {
+          _id: { $ne: id },
+          retired_password_uids: { $eq: 'uid-shared', $type: 'string' },
+        });
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and another account already holds the uid in a sign-in field > then true, and the retired list is not asked', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_google: 'uid-shared',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(1);
+        expect(hints).toEqual([]);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and the link path searches a field subset that misses > then the retired list is still asked', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          { _id: new Types.ObjectId(), id_google: 'uid-shared' },
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U4',
+            retired_password_uids: ['uid-shared'],
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+            'id_password',
+          ]),
+        ).resolves.toBe(true);
+        expect(exists).toHaveBeenCalledTimes(2);
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and the uid sits only in phone-login history or a LINE id > then false', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'line_U2',
+            firebase_phone_uids: ['uid-shared'],
+          },
+          { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(false);
+        expect(hints).toEqual(['user_retired_password_uids_v1']);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready and only an erased account keeps the uid in retired password logins > then true', async () => {
+        process.env[READY] = 'true';
+        usersCollection([
+          {
+            _id: new Types.ObjectId(),
+            id_firebase: 'deleted:x',
+            retired_password_uids: ['uid-shared'],
+            anonymized_at: new Date(),
+          },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+      });
+
+      it('firebaseLoginHeldByAnotherAccount > given the index is ready but the hinted lookup fails > then it rejects with a fixed message and logs no uid, never answering "free"', async () => {
+        process.env[READY] = 'true';
+        const logged = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        const refused = Object.assign(
+          new Error(
+            'error processing query: ns=gogocash.users Tree: retired_password_uids $eq "uid-shared" planner returned error :: caused by :: hint provided does not correspond to an existing index',
+          ),
+          { name: 'MongoServerError', code: 2 },
+        );
+        exists.mockImplementation(() =>
+          Object.assign(Promise.resolve(null), {
+            hint: () => Promise.reject(refused),
+          }),
+        );
+
+        try {
+          await expect(
+            service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+          ).rejects.toThrow(
+            'The retired password login lookup failed (#4430).',
+          );
+          expect(logged).toHaveBeenCalledWith(
+            'Retired password login lookup failed (MongoServerError) (#4430)',
+          );
+          expect(JSON.stringify(logged.mock.calls)).not.toContain('uid-shared');
+        } finally {
+          logged.mockRestore();
+        }
+      });
     });
   });
 

@@ -57,6 +57,12 @@ another account" 409 for email-password (#2804).
   or password sign-in. `firebase_phone_uids` is not searched: it is history,
   and a phone login moves with its number (#2803). Pairs linked before #2804
   may also still exist until cleaned.
+- Once `RETIRED_PASSWORD_UIDS_INDEX_READY` is exactly `true`, registration and
+  the link check also refuse a uid that another account keeps only in
+  `retired_password_uids`. The linking account's own list does not block a
+  re-link. That lookup is a separate query hinted to
+  `user_retired_password_uids_v1`. Until the flag is exactly `true`, neither
+  check asks the list. A failed hinted lookup refuses the link or registration.
 
 ## Unproven emails and old Firebase logins (SEC-4, SEC-7)
 
