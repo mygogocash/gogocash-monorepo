@@ -69,7 +69,10 @@ function approvedOnOrAfter(row: Record<string, unknown>, from: Date): boolean {
 /**
  * #3107 D3: the one "this order is Confirmed" rule, which is also "this order is
  * withdrawable". The withdraw gate, the member wallet list and the missing-order
- * view read it, and #3106 will lock the member amount on it.
+ * view read it, and #3106 will lock the member amount on it. #3108 item 4: while
+ * its opt-in switch is on, the gate and the member words also leave out a held
+ * (flagged) order, which this rule does not read (see
+ * withdraw/held-order-withdrawable.ts).
  *
  * Confirmed = stored approved (or legacy paid) AND one of:
  * - no cut-over is set (today's rule);

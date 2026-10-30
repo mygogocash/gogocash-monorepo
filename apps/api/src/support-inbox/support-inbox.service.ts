@@ -6,6 +6,9 @@ import {
   type SupportDeliveryKind,
   type SupportDeliveryState,
   type SupportThreadStatus,
+  type AdminV2CustomerInboxCounts,
+  type AdminV2CustomerInboxSummary,
+  type AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
@@ -30,6 +33,11 @@ import {
   type AdminCountrySet,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../admin/summary/admin-v2-summary';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -172,6 +180,19 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
 }
 
 /**
+ * #4361: the paged list's thread filter (channel, status, waiting), shared by
+ * the list and its side-menu counts so a count never filters differently
+ * from the rows it stands for.
+ */
+function threadListMatch(query: ThreadListFilters): Record<string, unknown> {
+  const match: Record<string, unknown> = {};
+  if (query.channel) match.channel = query.channel;
+  const statuses = resolveStatusFilter(query.status, query.unanswered);
+  if (statuses) match.status = { $in: statuses };
+  return match;
+}
+
+/**
  * Every support thread that belongs to one member (PDPA export and erasure):
  * threads linked to the account, plus their in-app thread by its key, which
  * is the user id itself (T5).
@@ -230,6 +251,12 @@ export type SupportThreadListQuery = {
   cursor?: string;
   limit?: number;
 };
+
+/** The list filters a side-menu count can apply (no paging). */
+export type ThreadListFilters = Pick<
+  SupportThreadListQuery,
+  'channel' | 'status' | 'unanswered'
+>;
 
 export type SupportThreadPageQuery = {
   before?: string;
@@ -692,10 +719,7 @@ export class SupportInboxService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { items: [], next_cursor: null };
     }
-    const match: Record<string, unknown> = {};
-    if (query.channel) match.channel = query.channel;
-    const statuses = resolveStatusFilter(query.status, query.unanswered);
-    if (statuses) match.status = { $in: statuses };
+    const match = threadListMatch(query);
     const cursor = query.cursor ? decodeSupportCursor(query.cursor) : null;
     const scope = isHqCountrySet(access.countrySet)
       ? []
@@ -752,6 +776,62 @@ export class SupportInboxService {
       items: page.map((row) => this.serializeThread(row)),
       next_cursor,
     };
+  }
+
+  /**
+   * #4361 (BE-02, page 12): `GET /admin/customer-inbox/summary`, the side
+   * menu counts. Each count applies the paged list's filters except the one
+   * its menu item sets (`waiting` sets `unanswered`, a channel item sets
+   * `channel`, `all` applies none), through the list's own filter and market
+   * scope, so a count equals the rows its item opens. One bounded `$count`
+   * per item; an empty country assignment counts nothing without reading.
+   * Counts only: no member and no message text leave the aggregate.
+   */
+  async summarizeThreads(
+    query: ThreadListFilters = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
+    const counts: AdminV2CustomerInboxCounts = {
+      all: 0,
+      waiting: 0,
+      in_app: 0,
+      line_oa: 0,
+      messenger: 0,
+    };
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const scope = threadScopeStages(access.countrySet);
+      const count = async (frame: ThreadListFilters): Promise<number> => {
+        const pipeline: PipelineStage[] = [
+          { $match: threadListMatch(frame) },
+          ...scope,
+          { $count: 'threads' },
+        ];
+        const [row] = (await this.threads.aggregate(pipeline, {
+          maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        })) as Array<{ threads?: unknown }>;
+        return Math.trunc(Number(row?.threads) || 0);
+      };
+      const { channel, status, unanswered } = query;
+      const [all, waiting, inApp, lineOa, messenger] = await Promise.all([
+        count({}),
+        count({ channel, status, unanswered: true }),
+        count({ status, unanswered, channel: 'in_app' }),
+        count({ status, unanswered, channel: 'line_oa' }),
+        count({ status, unanswered, channel: 'messenger' }),
+      ]);
+      Object.assign(counts, {
+        all,
+        waiting,
+        in_app: inApp,
+        line_oa: lineOa,
+        messenger,
+      });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
   }
 
   /**

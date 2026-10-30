@@ -3,17 +3,24 @@ import { REJECTED_CONVERSION_STATUSES } from 'src/common/conversion-rejection-re
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 
+import {
+  isHeldFromWithdrawal,
+  isHeldOrderExclusionEnabled,
+} from './held-order-withdrawable';
 import { isHoldStillUnderReview } from './member-held-status';
 
 /**
- * #3095: the stored facts `isHoldStillUnderReview` reads, as a pipeline
- * projection. Built fresh on every call, because Mongoose mutates pipelines.
+ * #3095: the stored facts `isHoldStillUnderReview` reads, and (#3108 item 4)
+ * the two `isHeldFromWithdrawal` reads, as a pipeline projection. Built fresh
+ * on every call, because Mongoose mutates pipelines.
  */
 export function memberHoldFactsProjection(): Record<string, string> {
   return {
     flag_reason: '$flag_reason',
     release_refused_reason: '$raw.release_refused_reason',
     hold_release: '$hold_release',
+    flagged: '$flagged',
+    partner_reversal_open_at: '$partner_reversal_open_at',
   };
 }
 
@@ -57,9 +64,14 @@ const MEMBER_REFUSAL_WORDS: ReadonlySet<string> = new Set(
  * - A hold the team can still release (`isHoldStillUnderReview`): `pending`.
  * - Any other hold: `quarantined`, as stored. No release can pay it, and every
  *   app build files it under Failed with its own "On hold" label.
- * - Approved or legacy `paid`: `approved` (Confirmed), unless the cut-over is
- *   set and `isConfirmedConversion` says the order still waits for the
- *   partner's payment: then `pending`. A row without its paid-only facts is
+ * - Approved or legacy `paid` with the hold flag set and no open take-back line
+ *   (`isHeldFromWithdrawal`, #3108 item 4), while `heldOrdersExcluded` is true
+ *   (the opt-in switch `HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED` set to `1` or
+ *   `true`; off by default): `quarantined` as well, so the app shows it as On
+ *   hold. The withdraw gate leaves it out too.
+ * - Any other approved or legacy `paid`: `approved` (Confirmed), unless the
+ *   cut-over is set and `isConfirmedConversion` says the order still waits for
+ *   the partner's payment: then `pending`. A row without its paid-only facts is
  *   never sent as Confirmed while the cut-over is set.
  * - `rejected`, `failed`, `reversed`, `cancelled`, `declined`: `rejected`.
  * - Every other word (`pending`, legacy `processing`, any open word): `pending`.
@@ -78,11 +90,14 @@ export function memberConversionStatusWord(
         readonly flag_reason?: unknown;
         readonly release_refused_reason?: unknown;
         readonly hold_release?: unknown;
+        readonly flagged?: unknown;
+        readonly partner_reversal_open_at?: unknown;
       }
     | null
     | undefined,
   paidOnlyFacts: Record<string, unknown> | null | undefined,
   paidOnlyFrom: Date | null,
+  heldOrdersExcluded: boolean = isHeldOrderExclusionEnabled(),
 ): unknown {
   const stored = row.conversion_status;
   const word = typeof stored === 'string' ? stored.trim().toLowerCase() : '';
@@ -90,6 +105,9 @@ export function memberConversionStatusWord(
   if (isHoldStillUnderReview(row, holdFacts ?? {})) return 'pending';
   if (word === QUARANTINE_STATUS) return stored;
   if (canonicalConversionStatus(word) === 'approved') {
+    if (heldOrdersExcluded && isHeldFromWithdrawal(holdFacts ?? {})) {
+      return QUARANTINE_STATUS;
+    }
     return paidOnlyFrom !== null &&
       !isConfirmedConversion(paidOnlyFacts ?? {}, paidOnlyFrom)
       ? 'pending'

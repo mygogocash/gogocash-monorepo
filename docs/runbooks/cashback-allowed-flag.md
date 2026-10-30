@@ -20,9 +20,11 @@ sites as prohibited.
   back by `POST /involve/create-affiliate` or `create-affiliate-ai`, a cached
   link handed back by the Shop Now status poll
   (`POST /affiliate/tracking-link/status`), and a stored GoGoTrack activation
-  link, are refused with 422 like a new mint. Links members already hold keep
-  crediting until the #3118 keep/hold/reject decision. Only handing a link out
-  again is refused;
+  link, are refused with 422 like a new mint. A purchase through a link a
+  member already holds keeps crediting while the opt-in
+  `PROGRAMME_NO_CASHBACK_HOLD_ENABLED` is off (the default), and is held for
+  review when it is on (see "Purchases through links members already hold"
+  below);
 - GoGoTrack activation (`POST /gototrack/activate` and the agent route) for a
   mapped merchant on the programme;
 - manual links that wrap the programme through `provider_offer_id`: their
@@ -182,6 +184,68 @@ db.offers.find(
 );
 ```
 
+## Purchases through links members already hold (#3118 item 5)
+
+Founder decision, 30 Oct 2026: a purchase through a link a member already
+holds, to a programme marked No, is held for review. It is neither credited
+nor rejected.
+
+The hold ships switched off: `PROGRAMME_NO_CASHBACK_HOLD_ENABLED` (see
+`knowledge/delivery/kill-switches.md`). Only the literal `1` or `true`, set
+on both `gogocash-api` and `gogocash-worker`, turns it on, and only with the
+founder's own go after the dry run's purchase counts (step 1) and, ideally,
+the admin Release for this hold (#3118 slice 2, owned by another machine).
+While it is off, orders keep crediting as before and nothing below happens.
+
+When it is on:
+
+- Held: an order first stored while the programme's own row says No (Involve
+  rows with source `involve` or no source; for another network, that
+  network's row). It is stored `quarantined` with `flag_reason:
+programme_cashback_not_allowed`, and `programme_cashback_held_at` records
+  when the hold began. Every lane holds it: postbacks, the nightly pull and
+  admin writes.
+- Not held: an order stored before the flag, whatever its status. It keeps
+  syncing and paying as before; the hold never reaches back. A No on a
+  relinked card alone does not hold the programme's orders (flag the
+  programme's own row, step 3).
+- The flag has no date, so a purchase made before the flag but first reported
+  after it is held too. The reviewer can compare the purchase date.
+- Once held, an order stays held on every later write, even after the flag is
+  removed. A partner rejection still lands as Rejected. If the partner later
+  approves that same order, it stays Rejected (statuses only move forward),
+  so it is never credited.
+- The member sees the order as On hold. It is not withdrawable and earns no
+  quest points, brand bonus or task progress: those count approved orders
+  only. Points from orders credited before the flag stay.
+- There is no Release or Keep for this hold yet: the admin keeps its own copy
+  of the releasable reasons, so that comes with the admin change (#3118).
+  Until then held orders stay held while the switch is on.
+- Turning the switch off stops new holds, and an order already held is then
+  credited by its next partner write, as before the switch. It keeps
+  `programme_cashback_held_at`, so turning the switch on again holds it again
+  at its next write while it is not final (an approved or rejected order is
+  never moved back). Once on, leave it on; off is the emergency undo.
+
+Count held orders by programme (read-only):
+
+```js
+db.conversions.aggregate([
+  {
+    $match: {
+      conversion_status: "quarantined",
+      flag_reason: "programme_cashback_not_allowed",
+    },
+  },
+  {
+    $group: {
+      _id: { source: "$source", offer_id: "$offer_id" },
+      orders: { $sum: 1 },
+    },
+  },
+]);
+```
+
 ## Rollback
 
 A No left on any row the step 4 read lists still refuses something: on the
@@ -203,16 +267,20 @@ db.offers.updateOne(
 Unflagging the programme's own row lets the cards relinked onto it earn
 again, except a card whose own row still says No.
 
+While the hold switch is on, unflagging stops new holds at once, but orders
+already held stay held until they are reviewed or the switch is turned off
+(#3118 item 5).
+
 ## What flagging does not do
 
-- Open orders on the programme keep syncing to final; flagging never stops
-  that. What happens to purchases already made (for example the pending KOL
-  conversions, #2874) is a separate owner decision. The dry run's purchase
-  counts are the input for it.
+- Orders stored before the flag keep syncing to final and keep paying;
+  flagging never reaches back (#3118 item 5). What happens to purchases made
+  before the flag (for example the pending KOL conversions, #2874) is a
+  separate owner decision. The dry run's purchase counts are the input for it.
 - It does not switch the brand off in admin. Do that as well when the brand
   should disappear entirely.
 - A mapped GoGoTrack merchant on the programme is still listed and still
   detected; its activation is refused (#3118 follow-up).
-- A quest task already stored for the brand is hidden from the quest screens
-  but keeps its points on the legacy board and in task_v2 scoring (#3118
-  follow-up).
+- A quest task already stored for the brand is hidden from the quest screens.
+  While the hold switch is on, it stops paying for new purchases, because they
+  are held (#3118 item 6). Points from orders credited before the flag stay.

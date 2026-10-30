@@ -50,6 +50,21 @@ export class CreditScoresController {
     );
   }
 
+  /**
+   * #4361 (BE-02, page 25): members per credit tier for the list's own
+   * query (paging ignored, `tier` left to the frames), with the list's tier
+   * and market scope. Declared above `:userId`, which would otherwise take
+   * `summary` as a member id.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
+    return this.creditScoresService.summary(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
   @Roles('viewer')
   @Get('config')
   getConfig() {

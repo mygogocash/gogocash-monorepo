@@ -445,6 +445,17 @@ export class Conversion {
   @Prop({ type: Object, required: false })
   hold_release?: { at: Date; by: string; reason: string };
 
+  /**
+   * #3118 item 5: when the ingest first held this order because its programme
+   * is marked "Partner allows cashback: No". Written once, by the ingest only:
+   * partner payloads never carry it (ingest strips it first), and while it is
+   * set and PROGRAMME_NO_CASHBACK_HOLD_ENABLED is on, every later write keeps
+   * the hold until a reviewed release. Declared because the schema is strict:
+   * without a @Prop the write is dropped silently. No index.
+   */
+  @Prop({ type: Date, required: false })
+  programme_cashback_held_at?: Date;
+
   /** Current immutable lifecycle high-water projection. */
   @Prop({ type: Number, required: false, min: 0, default: 0 })
   lifecycle_transition_version?: number;

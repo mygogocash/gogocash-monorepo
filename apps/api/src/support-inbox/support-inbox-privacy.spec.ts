@@ -5,7 +5,10 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatService } from './support-chat.service';
-import { SupportInboxService } from './support-inbox.service';
+import {
+  SupportInboxService,
+  type SupportThreadListQuery,
+} from './support-inbox.service';
 
 /**
  * S14 (plan 2026-09-27 §5.5, §13 T3/T5/T7, §14): admin market scope on the
@@ -200,6 +203,204 @@ describe('SupportInboxService admin market scope (S14)', () => {
         HQ_ACCESS,
       ),
     ).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * #4361 (BE-02, page 12): the side menu counts through the real service on
+ * the fakes below: the paged list's filter, its market scope (the `$lookup`
+ * that reads only `market`), and one `$count` per menu item.
+ */
+describe('SupportInboxService side-menu counts (#4361)', () => {
+  const NOW = new Date('2026-10-30T05:00:00.000Z');
+  const SCOPE_TH = [
+    { $match: { gogocash_user_id: { $ne: null } } },
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'gogocash_user_id',
+        foreignField: '_id',
+        pipeline: [{ $project: { _id: 0, market: 1 } }],
+        as: '_scope_user',
+      },
+    },
+    {
+      $match: {
+        _scope_user: { $elemMatch: { market: { $in: ['TH', null] } } },
+      },
+    },
+    { $project: { _scope_user: 0 } },
+  ];
+
+  function seedCountWorld() {
+    const fake = makeFakes();
+    const thUser = fake.seedUser({ market: 'TH' });
+    const vnUser = fake.seedUser({ market: 'VN' });
+    // Pre-#1890 account with no market: read as the home market (TH).
+    const legacyUser = fake.seedUser({});
+    const inApp = (user: { _id: Types.ObjectId }, status: string) =>
+      fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(user._id),
+        gogocash_user_id: user._id,
+        status,
+      });
+    inApp(thUser, 'open');
+    inApp(vnUser, 'draft_ready');
+    inApp(legacyUser, 'closed');
+    fake.seedThread({
+      channel: 'line_oa',
+      gogocash_user_id: thUser._id,
+      status: 'waiting_customer',
+    });
+    // Unlinked LINE thread: head office only.
+    fake.seedThread({
+      channel: 'line_oa',
+      gogocash_user_id: null,
+      status: 'open',
+    });
+    fake.seedThread({
+      channel: 'messenger',
+      gogocash_user_id: thUser._id,
+      status: 'awaiting_draft',
+    });
+    // Linked to a member who no longer exists: head office only.
+    fake.seedThread({
+      channel: 'messenger',
+      gogocash_user_id: oid(),
+      status: 'open',
+    });
+    return fake;
+  }
+
+  const countsOf = async (
+    fake: ReturnType<typeof makeFakes>,
+    query: SupportThreadListQuery,
+    access: AdminGeoAccess,
+  ) => (await fake.inbox.summarizeThreads(query, access, NOW)).summary.counts;
+
+  it('head office counts every thread per menu item, unlinked and orphan threads included', async () => {
+    const fake = seedCountWorld();
+    await expect(
+      fake.inbox.summarizeThreads({}, HQ_ACCESS, NOW),
+    ).resolves.toEqual({
+      summary: {
+        counts: { all: 7, waiting: 5, in_app: 3, line_oa: 2, messenger: 2 },
+        totals: {},
+        items: {},
+        asOf: '2026-10-30T05:00:00.000Z',
+      },
+    });
+  });
+
+  it('a TH admin counts only threads linked to TH members, a member with no market as TH', async () => {
+    const fake = seedCountWorld();
+    await expect(countsOf(fake, {}, TH_ONLY)).resolves.toEqual({
+      all: 4,
+      waiting: 2,
+      in_app: 2,
+      line_oa: 1,
+      messenger: 1,
+    });
+  });
+
+  it('a VN admin counts only the VN member thread', async () => {
+    const fake = seedCountWorld();
+    await expect(countsOf(fake, {}, VN_ONLY)).resolves.toEqual({
+      all: 1,
+      waiting: 1,
+      in_app: 1,
+      line_oa: 0,
+      messenger: 0,
+    });
+  });
+
+  it('an empty country assignment counts nothing and reads nothing', async () => {
+    const fake = seedCountWorld();
+    const aggregate = jest.spyOn(fake.models.threadModel, 'aggregate');
+    await expect(countsOf(fake, {}, EMPTY_ASSIGNMENT)).resolves.toEqual({
+      all: 0,
+      waiting: 0,
+      in_app: 0,
+      line_oa: 0,
+      messenger: 0,
+    });
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  const FRAMES: Array<[string, AdminGeoAccess, SupportThreadListQuery]> = [
+    ['head office, nothing picked', HQ_ACCESS, {}],
+    ['TH, status open', TH_ONLY, { status: 'open' }],
+    ['head office, Waiting picked', HQ_ACCESS, { unanswered: true }],
+    ['VN, LINE picked', VN_ONLY, { channel: 'line_oa' }],
+  ];
+
+  it.each(FRAMES)(
+    'every count equals the rows its menu item opens (%s)',
+    async (_label, access, query) => {
+      const fake = seedCountWorld();
+      const counts = await countsOf(fake, query, access);
+      const rows = async (frame: SupportThreadListQuery) =>
+        (await fake.inbox.listThreadsPaged({ ...frame, limit: 50 }, access))
+          .items.length;
+      const { channel, status, unanswered } = query;
+      expect(counts).toEqual({
+        all: await rows({}),
+        waiting: await rows({ channel, status, unanswered: true }),
+        in_app: await rows({ status, unanswered, channel: 'in_app' }),
+        line_oa: await rows({ status, unanswered, channel: 'line_oa' }),
+        messenger: await rows({ status, unanswered, channel: 'messenger' }),
+      });
+    },
+  );
+
+  it('picking a menu item never zeroes the others, and All ignores every filter', async () => {
+    const fake = seedCountWorld();
+    await expect(
+      countsOf(fake, { channel: 'line_oa' }, HQ_ACCESS),
+    ).resolves.toEqual({
+      all: 7,
+      waiting: 1,
+      in_app: 3,
+      line_oa: 2,
+      messenger: 2,
+    });
+    await expect(
+      countsOf(fake, { unanswered: true }, HQ_ACCESS),
+    ).resolves.toEqual({
+      all: 7,
+      waiting: 5,
+      in_app: 2,
+      line_oa: 1,
+      messenger: 2,
+    });
+    await expect(
+      countsOf(fake, { status: 'closed' }, HQ_ACCESS),
+    ).resolves.toEqual({
+      all: 7,
+      waiting: 0,
+      in_app: 1,
+      line_oa: 0,
+      messenger: 0,
+    });
+  });
+
+  it("counts through the list's filter and market scope: the match, the scope stages and one bounded $count per item", async () => {
+    const fake = seedCountWorld();
+    const aggregate = jest.spyOn(fake.models.threadModel, 'aggregate');
+    await fake.inbox.summarizeThreads({ status: 'open' }, TH_ONLY, NOW);
+    const open = { $in: ['open'] };
+    const pipelineFor = (match: Record<string, unknown>) => [
+      [{ $match: match }, ...SCOPE_TH, { $count: 'threads' }],
+      { maxTimeMS: 5_000 },
+    ];
+    expect(aggregate.mock.calls).toEqual([
+      pipelineFor({}),
+      pipelineFor({ status: open }),
+      pipelineFor({ channel: 'in_app', status: open }),
+      pipelineFor({ channel: 'line_oa', status: open }),
+      pipelineFor({ channel: 'messenger', status: open }),
+    ]);
   });
 });
 
@@ -992,6 +1193,11 @@ function fakeModel(
           break;
         case '$limit':
           rows = rows.slice(0, stage.$limit as number);
+          break;
+        case '$count':
+          // As MongoDB: no document at all when nothing reaches $count.
+          rows =
+            rows.length > 0 ? [{ [stage.$count as string]: rows.length }] : [];
           break;
         default:
           throw new Error(`fake: unsupported stage ${op}`);

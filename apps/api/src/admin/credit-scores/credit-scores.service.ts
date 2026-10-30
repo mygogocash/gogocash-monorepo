@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type {
+  AdminV2CreditScoresSummary,
+  AdminV2SummaryResponse,
+} from '@gogocash/contracts';
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -42,6 +46,11 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../summary/admin-v2-summary';
 
 export interface ScoreBreakdown {
   conversion_count: number;
@@ -66,6 +75,17 @@ function manualOverrideHolds(latest: unknown, storedScore: number): boolean {
   const row = latest as { change_type?: unknown; new_score?: unknown };
   return row.change_type === 'manual_override' && row.new_score === storedScore;
 }
+
+/** The list's filters: `CreditScoreQueryDto` without paging. */
+export type CreditScoreListFilters = {
+  search?: string;
+  tier?: string;
+  minScore?: string;
+  maxScore?: string;
+};
+
+/** The tier a member with no stored tier shows as (`findAll` rows). */
+const NO_CREDIT_TIER = 'none';
 
 @Injectable()
 export class CreditScoresService {
@@ -106,35 +126,7 @@ export class CreditScoresService {
       };
     }
 
-    const filter: Record<string, any> = {};
-
-    if (query.search) {
-      const searchRegex = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
-    }
-
-    if (query.tier) {
-      filter.credit_tier = mongoEq(query.tier.trim());
-    }
-
-    const minScore =
-      query.minScore !== undefined && query.minScore !== ''
-        ? requireFiniteNumber(query.minScore, 'min score')
-        : undefined;
-    const maxScore =
-      query.maxScore !== undefined && query.maxScore !== ''
-        ? requireFiniteNumber(query.maxScore, 'max score')
-        : undefined;
-
-    if (minScore !== undefined && maxScore !== undefined) {
-      filter.credit_score = { $gte: minScore, $lte: maxScore };
-    } else if (minScore !== undefined) {
-      filter.credit_score = { $gte: minScore };
-    } else if (maxScore !== undefined) {
-      filter.credit_score = { $lte: maxScore };
-    }
-
-    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+    const scopedFilter = this.listFilter(query, access);
 
     const [users, total] = await Promise.all([
       this.userModel
@@ -166,6 +158,89 @@ export class CreditScoresService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  /**
+   * #4361: the list's filter and market scope, built in one place for the
+   * rows (`findAll`) and the tier counts (`summary`), so the two cannot
+   * drift. A member with no stored tier shows as `none`, so `tier=none` also
+   * matches a missing or null tier. An unreadable score bound is a 400
+   * before any read.
+   */
+  private listFilter(
+    query: CreditScoreListFilters,
+    access: AdminGeoAccess,
+  ): Record<string, any> {
+    const filter: Record<string, any> = {};
+
+    if (query.search) {
+      const searchRegex = mongoCaseInsensitiveRegex(query.search);
+      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
+    }
+
+    if (query.tier) {
+      const tier = query.tier.trim();
+      filter.credit_tier =
+        tier === NO_CREDIT_TIER
+          ? { $in: [NO_CREDIT_TIER, null] }
+          : mongoEq(tier);
+    }
+
+    const minScore =
+      query.minScore !== undefined && query.minScore !== ''
+        ? requireFiniteNumber(query.minScore, 'min score')
+        : undefined;
+    const maxScore =
+      query.maxScore !== undefined && query.maxScore !== ''
+        ? requireFiniteNumber(query.maxScore, 'max score')
+        : undefined;
+
+    if (minScore !== undefined && maxScore !== undefined) {
+      filter.credit_score = { $gte: minScore, $lte: maxScore };
+    } else if (minScore !== undefined) {
+      filter.credit_score = { $gte: minScore };
+    } else if (maxScore !== undefined) {
+      filter.credit_score = { $lte: maxScore };
+    }
+
+    return mergeMarketScope(filter, access.countrySet);
+  }
+
+  /**
+   * #4361 (BE-02, page 25): `GET /admin/credit-scores/summary`, members per
+   * credit tier for the list's filters except `tier` (each tier frame sets
+   * it), in the same market scope. Keys are the stored tier, case as
+   * stored; a member with no stored tier counts under `none`, as the list
+   * shows them. One bounded aggregate; an empty country assignment counts
+   * nothing without reading.
+   */
+  async summary(
+    query: CreditScoreListFilters,
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CreditScoresSummary>> {
+    const counts: Record<string, number> = {};
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const filter = this.listFilter({ ...query, tier: undefined }, access);
+      const groups = (await this.userModel
+        .aggregate(
+          [
+            { $match: mongoFilter(filter) },
+            { $group: { _id: '$credit_tier', count: { $sum: 1 } } },
+          ],
+          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
+        )
+        .exec()) as Array<{ _id?: unknown; count?: unknown }>;
+      for (const group of groups) {
+        const tier = group._id == null ? NO_CREDIT_TIER : String(group._id);
+        counts[tier] =
+          (counts[tier] ?? 0) + Math.trunc(Number(group.count) || 0);
+      }
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
   }
 
   /**

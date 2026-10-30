@@ -292,19 +292,46 @@ async function acquireCredentialAndLink(
     const { accessToken, profile } = await requestLineLogin(undefined, {
       redirectUri: buildLineLinkCallbackUrl(window.location.href),
     });
-    const context = await requireBackendSession(args.expectedIdentity);
-    const next = await linkLineAccount({
-      apiUrl: args.apiUrl,
-      backendAccessToken: context.backendAccessToken,
-      idLine: profile.userId,
-      lineAccessToken: accessToken,
-    });
-    await assertBackendSessionOwner(
-      context.sessionStore,
-      args.expectedIdentity,
-    );
-    clearPendingLineLinkOwnerScope();
-    return next;
+    // #4417 s3d-2: while a server switch is on, the link may ask "confirm
+    // it's you" first. Step 1 runs in the page's sheet, then the same LIFF
+    // token goes again with the proof: the server checks it with LINE on
+    // every try and never burns it. The proof lives only in this call.
+    let reauthProof: string | undefined;
+    for (let round = 0; ; round += 1) {
+      const context = await requireBackendSession(args.expectedIdentity);
+      try {
+        const next = await linkLineAccount({
+          apiUrl: args.apiUrl,
+          backendAccessToken: context.backendAccessToken,
+          idLine: profile.userId,
+          lineAccessToken: accessToken,
+          ...(reauthProof ? { reauthProof } : {}),
+        });
+        await assertBackendSessionOwner(
+          context.sessionStore,
+          args.expectedIdentity,
+        );
+        clearPendingLineLinkOwnerScope();
+        return next;
+      } catch (error) {
+        if (
+          !(error instanceof SocialLinkError) ||
+          (error.code !== "STEP_UP_REQUIRED" &&
+            error.code !== "SUPPORT_REQUIRED") ||
+          round >= MAX_STEP_UP_ROUNDS ||
+          !args.requestProof
+        ) {
+          throw error;
+        }
+        const proof = await args.requestProof({
+          again: reauthProof !== undefined,
+          purpose: "line_link",
+          support: error.code === "SUPPORT_REQUIRED",
+        });
+        if (!proof) throw new SocialLinkStepUpClosedError();
+        reauthProof = proof;
+      }
+    }
   } catch (error) {
     if (!(error instanceof LineLoginRedirectStartedError)) {
       clearPendingLineLinkOwnerScope();

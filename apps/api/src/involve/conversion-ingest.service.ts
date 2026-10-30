@@ -63,11 +63,16 @@ import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
   applyCompensatedOrderHold,
+  applyFlaggedProgrammeHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
   ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
+  PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+  PROGRAMME_HOLD_FIELD,
+  programmeHoldOf,
+  programmeNoCashbackHoldEnabled,
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
@@ -125,6 +130,7 @@ import {
   leftReviewableHold,
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
@@ -191,6 +197,8 @@ type StoredTrustState = {
   user_id?: unknown;
   aff_sub1?: unknown;
   hold_release?: unknown;
+  // #3118 item 5: when the flagged-programme hold was first applied.
+  programme_cashback_held_at?: unknown;
   raw?: unknown;
   // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
   conversion_id?: unknown;
@@ -476,6 +484,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
   HOLD_RELEASE_FIELD,
+  // #3118 item 5: the flagged-programme hold time is ours, written once by
+  // `holdFlaggedProgrammeOrder`. A feed that could clear it could lift its
+  // own hold.
+  PROGRAMME_HOLD_FIELD,
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
@@ -1017,6 +1029,12 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #3118 item 5: the "Partner allows cashback: No" read for a new order.
+    // Missing = no new hold (a row already held keeps its hold, see
+    // holdFlaggedProgrammeOrder), so InvolveModule registers it and
+    // involve.module.spec asserts it is registered.
+    @Optional()
+    private readonly flaggedProgrammes?: FlaggedProgrammeHoldService,
   ) {}
 
   /**
@@ -1485,6 +1503,7 @@ export class ConversionIngestService {
    * The compensation fields are read too (#3114), so a later write keeps a hold.
    * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
    * the hold can look up the stored row's order keys too (#3114 round 3).
+   * So is the flagged-programme hold time (#3118 item 5), so a later write keeps it.
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1506,7 +1525,7 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${PROGRAMME_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
   }
@@ -1626,6 +1645,53 @@ export class ConversionIngestService {
       `compensated_order_held source=${source} conversion_id=${String(row.conversion_id)}`,
     );
     return applyCompensatedOrderHold(row, compensation);
+  }
+
+  /**
+   * #3118 item 5 (founder decision, 30 Oct 2026): an order on a programme
+   * marked "Partner allows cashback: No" is held for review, in every lane
+   * (storeConversion is the one write gate). storeConversion calls this only
+   * while the opt-in PROGRAMME_NO_CASHBACK_HOLD_ENABLED is on
+   * (`programmeNoCashbackHoldEnabled`); off, the write is today's. In order:
+   * - A row with a reviewed release receipt (`hold_release`) is never held
+   *   again: the review stands.
+   * - A row that carries the hold time (PROGRAMME_HOLD_FIELD) keeps the hold on
+   *   every write, even after the flag is removed, with no read. A rejection
+   *   still lands (it pays nobody) and the hold time stays, so a later approval
+   *   is held again. With the lifecycle wired, the forward-only rule refuses
+   *   that held write on a rejected row, so the order stays Rejected: it is
+   *   never credited either way.
+   * - Otherwise only an order stored for the first time (`stored` is null) is
+   *   read against the flag. An order stored before the flag, whatever its
+   *   status, is left as it is: the decision never reaches back.
+   * - A new order on a flagged programme gets the hold time even when it is a
+   *   rejection or another guard holds it, so the hold follows the row.
+   * Without the reader no new order is held; a row already held still is. Logs
+   * carry no member id and no amounts.
+   */
+  private async holdFlaggedProgrammeOrder(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+    source: NetworkSource,
+  ): Promise<Record<string, unknown>> {
+    if (holdReleaseOf(stored) !== null) return row;
+    if (programmeHoldOf(stored) !== null) {
+      this.logger.log(
+        `programme_cashback_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return applyFlaggedProgrammeHold(row);
+    }
+    if (stored !== null || !this.flaggedProgrammes) return row;
+    if (!(await this.flaggedProgrammes.forbidsCashback(source, row.offer_id))) {
+      return row;
+    }
+    this.logger.warn(
+      `programme_cashback_hold reason=${PROGRAMME_CASHBACK_NOT_ALLOWED_REASON} source=${source} conversion_id=${String(row.conversion_id)}`,
+    );
+    return {
+      ...applyFlaggedProgrammeHold(row),
+      [PROGRAMME_HOLD_FIELD]: new Date(),
+    };
   }
 
   /**
@@ -1839,9 +1905,9 @@ export class ConversionIngestService {
     // confirm do. A hold for any other reason (an out-of-range amount, a forged
     // quest-reward name) keeps its flag after the pull, since the release refuses
     // those reasons too. The flag matters to flag-aware readers (quest provisional
-    // scoring, missing-order settlement). Balances match conversion_status, so the
-    // pull's status still applies there. The integrity guard below may still flag
-    // the payload for its own reasons.
+    // scoring, missing-order settlement, and, while the #3108 item 4 switch is on,
+    // the withdraw gate and the member words, which leave a flagged order out).
+    // The integrity guard below may still flag the payload for its own reasons.
     const liftedRelease =
       releaseReceipt !== null &&
       String(stored?.conversion_status ?? '')
@@ -2097,8 +2163,10 @@ export class ConversionIngestService {
           : UNMATCHED_ATTRIBUTION_REASON,
       );
       // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
-      // must still leave conversion_status != approved — attribution alone keeps
-      // a matched mint through with flagged:true, which balance queries ignore.
+      // must still leave conversion_status != approved: attribution alone keeps
+      // a matched mint through with flagged:true, which only the withdraw gate
+      // reads, and only while the #3108 item 4 switch is on; purchase points
+      // read the status.
       // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
       const guarded = withMemberClaimRecord(
         await this.applyPostbackTrust(
@@ -2629,10 +2697,23 @@ export class ConversionIngestService {
     );
     // #3114: a partner row for an order the member was compensated for is held
     // here, before any write, so the lifecycle and the direct write see it.
-    const priced = (await this.holdCompensatedOrder(
+    const compensationChecked = await this.holdCompensatedOrder(
       pricing.priced,
       storedAtWrite,
-    )) as typeof pricing.priced;
+    );
+    // #3118 item 5: then, only while PROGRAMME_NO_CASHBACK_HOLD_ENABLED is the
+    // literal 1 or true, a new order on a programme marked "Partner allows
+    // cashback: No" is held for review and a row already held stays held.
+    // Off, this write is exactly today's.
+    const priced = (
+      programmeNoCashbackHoldEnabled()
+        ? await this.holdFlaggedProgrammeOrder(
+            compensationChecked,
+            storedAtWrite,
+            writeSource,
+          )
+        : compensationChecked
+    ) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
     // it adds `rejection_reason_type` and never touches the status, amounts

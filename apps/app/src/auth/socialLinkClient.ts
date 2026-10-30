@@ -93,9 +93,9 @@ function toSocialLinkError(
   const code =
     isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
 
-  // #4417: the Google and Facebook link and (s3d) the Telegram link ask for
-  // step 1 or for support, only while a server switch is on. The LINE link
-  // keeps its words until its own step 1.
+  // #4417: the Google and Facebook link, (s3d) the Telegram link and (s3d-2)
+  // the LINE link ask for step 1 or for support, only while a server switch
+  // is on.
   const stepUp = stepUpRoute ? readAddRouteStepUp(status, payload) : null;
   if (stepUp) return new SocialLinkError(stepUp, status);
 
@@ -248,18 +248,24 @@ export async function linkFirebaseSocialAccount({
 export async function linkLineAccount({
   idLine,
   lineAccessToken,
+  reauthProof,
   ...args
 }: BaseArgs & {
   idLine: string;
   lineAccessToken: string;
+  /** #4417 s3d-2: the `line_link` proof, only after the server asked. */
+  reauthProof?: string;
 }): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: { id_line: idLine },
+      body: reauthProof
+        ? { id_line: idLine, reauth_proof: reauthProof }
+        : { id_line: idLine },
       extraHeaders: { "x-line-access-token": lineAccessToken },
       method: "POST",
       path: "/auth/link/line",
+      stepUpRoute: true,
     }),
   );
 }

@@ -55,6 +55,7 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -165,6 +166,9 @@ import {
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     RejectionReasonService,
+    // #3118 item 5: injected @Optional() into ConversionIngestService, so
+    // involve.module.spec asserts it stays registered here.
+    FlaggedProgrammeHoldService,
     JwtService,
     RateLimitGuard,
   ],

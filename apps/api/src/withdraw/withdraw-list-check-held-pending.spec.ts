@@ -204,7 +204,7 @@ function expectNoHoldFacts(result: { allConversions: unknown }): void {
 }
 
 describe('listCheckWithdrawNew held orders (#3095)', () => {
-  it('listCheckWithdrawNew > given memberStatusWords > then the row projection reads the three hold facts', async () => {
+  it('listCheckWithdrawNew > given memberStatusWords > then the row projection reads the three hold facts and the two held-order facts (#3108 item 4)', async () => {
     const { service, aggregate } = makeService(rows());
 
     await service.listCheckWithdrawNew(
@@ -221,6 +221,8 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
       flag_reason: '$flag_reason',
       release_refused_reason: '$raw.release_refused_reason',
       hold_release: '$hold_release',
+      flagged: '$flagged',
+      partner_reversal_open_at: '$partner_reversal_open_at',
     });
     expect(Object.keys(project)).not.toContain('flag_reason');
   });

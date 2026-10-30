@@ -15,6 +15,7 @@ import {
   parseUserIdFromAffSub1,
   resolveBackfillUserObjectId,
 } from './conversion-user-id.util';
+import { heldOrderMongoExclusion } from './held-order-withdrawable';
 
 describe('parseUserIdFromAffSub1 (P1-COLLSCAN)', () => {
   const HEX24 = '68bf99fed9667685c1637607';
@@ -225,5 +226,85 @@ describe('buildWithdrawableUserConversionsFilter (#3107 D3)', () => {
       confirmedAfterCutoverMongoMatch(FROM).$or,
     );
     expect(filter.$or[0].$or).not.toBe(filter.$or[1].$or);
+  });
+
+  it('#3108 item 4: with the exclusion on and no cut-over adds it to both branches and keeps each identity field first', () => {
+    const filter = buildWithdrawableUserConversionsFilter(
+      HEX24,
+      null,
+      true,
+    ) as {
+      $or: Array<Record<string, unknown>>;
+    };
+
+    expect(filter.$or).toEqual(
+      buildApprovedUserConversionsFilter(HEX24).$or.map((branch) => ({
+        ...branch,
+        ...heldOrderMongoExclusion(),
+      })),
+    );
+    expect(Object.keys(filter.$or[0])[0]).toBe('user_id');
+    expect(Object.keys(filter.$or[1])[0]).toBe('aff_sub1');
+    expect(filter.$or[0].$nor).not.toBe(filter.$or[1].$nor);
+  });
+
+  it('#3108 item 4: with the exclusion on and a cut-over keeps the Confirmed clauses and adds it to both branches', () => {
+    const filter = buildWithdrawableUserConversionsFilter(
+      HEX24,
+      FROM,
+      true,
+    ) as {
+      $or: Array<Record<string, unknown>>;
+    };
+
+    for (const branch of filter.$or) {
+      expect(branch.$or).toEqual(confirmedAfterCutoverMongoMatch(FROM).$or);
+      expect(branch.$nor).toEqual(heldOrderMongoExclusion().$nor);
+    }
+  });
+
+  it('#3108 item 4: with the exclusion off the cut-over filter has no exclusion', () => {
+    const filter = buildWithdrawableUserConversionsFilter(
+      HEX24,
+      FROM,
+      false,
+    ) as {
+      $or: Array<Record<string, unknown>>;
+    };
+
+    for (const branch of filter.$or) {
+      expect(branch).not.toHaveProperty('$nor');
+      expect(branch.$or).toEqual(confirmedAfterCutoverMongoMatch(FROM).$or);
+    }
+  });
+
+  it('#3108 item 4: with no third argument the switch decides, and only 1 or true adds the exclusion', () => {
+    const previous = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+    try {
+      for (const value of ['1', 'true']) {
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+        const on = buildWithdrawableUserConversionsFilter(HEX24, null) as {
+          $or: Array<Record<string, unknown>>;
+        };
+        expect(on.$or[0].$nor).toEqual(heldOrderMongoExclusion().$nor);
+        expect(on.$or[1].$nor).toEqual(heldOrderMongoExclusion().$nor);
+      }
+      for (const value of [undefined, 'false', '0', 'TRUE']) {
+        if (value === undefined) {
+          delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        } else {
+          process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+        }
+        expect(buildWithdrawableUserConversionsFilter(HEX24, null)).toEqual(
+          buildApprovedUserConversionsFilter(HEX24),
+        );
+      }
+    } finally {
+      if (previous === undefined) {
+        delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+      } else {
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previous;
+      }
+    }
   });
 });
