@@ -32,6 +32,7 @@ import { FeatureStatusController } from './feature-status/feature-status.control
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
@@ -86,6 +87,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     UniversalSearchController,
     // #3477: one member's money history.
     MemberActivityController,
+    // #4363: the member lookup the v2 pages share.
+    MemberLookupController,
     UntaggedOrdersAdminController,
     // #3133 F2: the saved shop-orders-watch runs, head office only.
     ShopOrdersWatchAdminController,
@@ -345,6 +348,15 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('member activity timeline is a viewer read', () => {
     expect(rolesOnMethod(MemberActivityController, 'list')).toEqual(['viewer']);
     expect(classGuards(MemberActivityController)).toContain(AuthAdminGuard);
+  });
+
+  // #4363: `viewer` on the guard with no permission list, so a custom role is
+  // refused there; the handler admits support and up and the built-in
+  // Accountant (pinned in admin-rbac-guards.spec.ts).
+  it('member lookup is a viewer route with no permission list', () => {
+    expect(rolesOnMethod(MemberLookupController, 'lookup')).toEqual(['viewer']);
+    expect(permissionsOnMethod(MemberLookupController, 'lookup')).toEqual([]);
+    expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

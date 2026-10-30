@@ -200,6 +200,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('activity.exported')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the member lookup (#4363)', () => {
+    expect(isAdminReadAction('member.lookup_viewed')).toBe(true);
+  });
+
   it('isAdminReadAction > registers the stranded MyCashback search (#4195)', () => {
     expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
   });

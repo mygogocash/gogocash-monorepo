@@ -33,6 +33,8 @@ export const ADMIN_READ_ACTIONS = [
   'activity.exported',
   // #4195 BE-29: a head-office search on the stranded MyCashback accounts.
   'mycashback.stranded_searched',
+  // #4363: the member lookup the v2 pages share (email, phone or member ID).
+  'member.lookup_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

@@ -18,6 +18,9 @@ import { UserService } from 'src/user/user.service';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { WalletAdjustment } from './wallets/schemas/wallet-adjustment.schema';
 import { WalletsService } from './wallets/wallets.service';
+import { User } from 'src/user/schemas/user.schema';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -127,5 +130,22 @@ describe('AdminModule admin login backoff wiring', () => {
       AdminInviteService,
     ) as unknown[];
     expect(injected).toContain(AdminLoginLockout);
+  });
+});
+
+/*
+ * #4363 (BE-05): the member lookup. Its service injects the User model, which
+ * AdminModule registers itself, so a missing provider stops the boot; this
+ * names the cause. (The route inventory boots in preview mode, which does not
+ * build providers.)
+ */
+describe('AdminModule member lookup wiring', () => {
+  it('lists the lookup controller, provides its service and registers the User model', () => {
+    expect(
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AdminModule) as
+        unknown[] | undefined) ?? [],
+    ).toContain(MemberLookupController);
+    expect(providersOf(AdminModule)).toContain(MemberLookupService);
+    expect(featureModelTokens()).toContain(getModelToken(User.name));
   });
 });

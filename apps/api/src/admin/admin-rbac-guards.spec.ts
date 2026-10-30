@@ -9,6 +9,9 @@ import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { HQ_ACCESS } from './scope/admin-geo-scope';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -483,6 +486,108 @@ describe('POST /withdraw/delete-user-data is Super Admin only (#4066)', () => {
     'refuses %s',
     (role) => {
       expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
+    },
+  );
+});
+
+/**
+ * #4363 (BE-05): GET /admin/members/lookup is support and up, plus the
+ * built-in Accountant. The REAL RolesGuard on the REAL route metadata admits
+ * every built-in rank at `viewer` and refuses a custom role (there is no
+ * permission list to pass with); the REAL handler then refuses `viewer`, and a
+ * session with no role, before the scope, the read or the log.
+ */
+describe('GET /admin/members/lookup is support and up, plus the Accountant (#4363)', () => {
+  const FLAG = 'WITHDRAW_APPROVAL_ACCOUNTANT_ONLY';
+  const savedFlag = process.env[FLAG];
+  afterEach(() => {
+    if (savedFlag === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = savedFlag;
+  });
+
+  const guard = new RolesGuard(new Reflector());
+
+  async function attempt(user: Record<string, unknown>) {
+    const request: Record<string, unknown> = { user };
+    const ctx = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => MemberLookupController.prototype.lookup,
+      getClass: () => MemberLookupController,
+    } as unknown as ExecutionContext;
+    await guard.canActivate(ctx);
+    const lookup = jest.fn().mockResolvedValue({
+      response: { member: null, ambiguous: false },
+      matchedIds: [],
+    });
+    const resolveFromRequest = jest.fn().mockResolvedValue(HQ_ACCESS);
+    const appendRead = jest.fn().mockResolvedValue(undefined);
+    const controller = new MemberLookupController(
+      { lookup } as never,
+      { appendRead } as never,
+      { resolveFromRequest } as never,
+    );
+    const result = controller.lookup(
+      { q: 'somchai@example.com' },
+      request as never,
+    );
+    return { result, lookup, resolveFromRequest, appendRead };
+  }
+
+  it('carries AuthAdminGuard, RolesGuard and RateLimitGuard', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, MemberLookupController),
+    ).toEqual([AuthAdminGuard, RolesGuard, RateLimitGuard]);
+  });
+
+  it.each([
+    'superadmin',
+    'super_admin',
+    'approver',
+    'admin',
+    'support',
+    'editor',
+    'accountant',
+  ])('admits %s', async (role) => {
+    const { result, lookup } = await attempt({ sub: `${role}-1`, role });
+    await expect(result).resolves.toEqual({ member: null, ambiguous: false });
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['viewer', { sub: 'viewer-1', role: 'viewer' }],
+    ['a session with no role', { sub: 'legacy-1' }],
+  ])(
+    'refuses %s in the handler, before the scope, the read or the log',
+    async (_label, user) => {
+      const { result, lookup, resolveFromRequest, appendRead } =
+        await attempt(user);
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      expect(resolveFromRequest).not.toHaveBeenCalled();
+      expect(lookup).not.toHaveBeenCalled();
+      expect(appendRead).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['ops_custom', 'custom-role-1'])(
+    'refuses the custom role %s at the guard, whatever it holds',
+    async (role) => {
+      await expect(
+        attempt({
+          sub: `${role}-1`,
+          role,
+          permissions: ['users:view', 'withdraw:approve'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
+
+  it.each([undefined, '1'])(
+    'admits the Accountant whatever WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is (%p)',
+    async (value) => {
+      if (value === undefined) delete process.env[FLAG];
+      else process.env[FLAG] = value;
+      const { result } = await attempt({ sub: 'acct-1', role: 'accountant' });
+      await expect(result).resolves.toEqual({ member: null, ambiguous: false });
     },
   );
 });

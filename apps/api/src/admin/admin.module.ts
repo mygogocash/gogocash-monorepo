@@ -127,6 +127,8 @@ import { UniversalSearchController } from './universal-search/universal-search.c
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -486,6 +488,9 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     // #3477: one member's activity timeline (read-only, country-scoped,
     // access-logged).
     MemberActivityController,
+    // #4363: the member lookup the v2 pages share (exact email, phone or
+    // member ID; read-only, country-scoped, rate limited, access-logged).
+    MemberLookupController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
@@ -535,6 +540,7 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     AdminMoneyOperationsService,
     UniversalSearchService,
     MemberActivityService,
+    MemberLookupService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

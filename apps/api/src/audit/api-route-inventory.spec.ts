@@ -706,6 +706,13 @@ describe('API route inventory', () => {
     //   member lookup and country scope as the activity read, access-logged
     //   as member.billing_viewed, not MCP-allowlisted. Read only: the
     //   member's GoGoPass billing ledger rows and trial use.
+    // 2026-10-30 (#4363, BE-05): MemberLookupController (+1 controller) with
+    //   GET /admin/members/lookup (+1 path, +1 total, +1 role_gated).
+    //   `viewer` on the guard with no permission list, so a custom role is
+    //   refused; the handler admits support and up and the built-in
+    //   Accountant. Rate limited per admin, country scoped, access-logged as
+    //   member.lookup_viewed, not MCP-allowlisted. Read only: one member by an
+    //   exact email, phone number or member ID.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -829,12 +836,14 @@ describe('API route inventory', () => {
       //   /admin/rewards/givers, `viewer`, geo scoped like GET /admin/rewards.
       //   The admins who gave a reward, for the Given by filter: ID and
       //   username only, never an email. Read only, not MCP-allowlisted.
-      total: 659,
-      controllers: 111,
-      paths: 570,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-30
+      //   (#4363): MemberLookupController, described above.
+      total: 660,
+      controllers: 112,
+      paths: 571,
       public: 97,
       authenticated: 148,
-      role_gated: 401,
+      role_gated: 402,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1054,6 +1063,16 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4363: the member lookup. `viewer` on the guard; the handler then admits
+  // support and up and the built-in Accountant. Rate limited per admin.
+  it('classifies the admin member lookup route (#4363)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/members/lookup')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
     });
   });
