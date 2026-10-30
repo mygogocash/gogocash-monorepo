@@ -79,12 +79,13 @@
  * viewer and up, or a custom role with inbox:view; inbox writes support and
  * up, or a custom role with inbox:manage, so a viewer and an accountant are
  * refused. Unread, following, alerts and block are shared by the team.
- * Fixture-only differences: `channel` and `status` values are not checked
- * (the API answers 400); `systemVars` and `senderDisplayName` are null; the
- * in-app chat switch is not modelled; the reply D10 sends to a linked
- * member's in-app chat is answered but not stored, and not idempotent; notes
- * take any member a chat is linked to (the API reads the members); one
- * fixture photo.
+ * Fixture-only differences: every chat and member is in scope (head office),
+ * so market scope is not modelled; `channel` and `status` values are not
+ * checked (the API answers 400); `systemVars` and `senderDisplayName` are
+ * null; the in-app chat switch is not modelled; D10's reply to a linked
+ * member's in-app chat is answered but not stored, and not idempotent, and
+ * its LINE route is not modelled; notes take any member a chat is linked to
+ * (the API reads the members); two fixture photos.
  */
 
 import {
@@ -102,14 +103,18 @@ import {
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
   ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH,
   ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
+  ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_NOTE_MAX_LENGTH,
   ADMIN_V2_INBOX_NOTE_MESSAGE,
+  ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_PHOTO_URL_TTL_SECONDS,
   ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH,
   ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE,
   ADMIN_V2_INBOX_SAVED_REPLIES_MAX,
   ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH,
   ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_SAVED_REPLY_TITLE_MAX_LENGTH,
   ADMIN_V2_INBOX_SEARCH_MAX_LENGTH,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
@@ -626,23 +631,46 @@ const INBOX_MEMBER_USERNAMES = new Map<string, string>([
   ["66f6a1b2c3d4e5f6a7b8c9d5", ""],
 ]);
 
-/** The one fixture photo: a receipt the member sent in the in-app chat. */
-const RECEIPT: AdminV2InboxAttachment = {
-  id: "att_receipt_1",
-  width: 1080,
-  height: 1920,
-  contentType: "image/jpeg",
-};
-const RECEIPT_THREAD_ID = "66f6a1b2c3d4e5f6a7b8c9d0";
-const RECEIPT_MESSAGE: CustomerInboxMessage = {
-  id: "66f6a1b2c3d4e5f6a7b8ca99",
-  direction: "inbound",
-  body: "",
-  createdAt: "2026-09-27T03:09:00.000Z",
-  sentByAdminId: null,
-  kind: "text",
-  attachmentIds: [RECEIPT.id],
-};
+/** The fixture photos: receipts members sent in the two in-app chats. */
+const INBOX_PHOTOS: readonly AdminV2InboxAttachment[] = [
+  { id: "att_receipt_1", width: 1080, height: 1920, contentType: "image/jpeg" },
+  { id: "att_receipt_2", width: 1200, height: 1600, contentType: "image/png" },
+];
+/**
+ * The members' photo messages, by chat. The self-serve chat ends on its photo:
+ * it has the time of the chat's last message and a larger id, so it sorts
+ * last (the API orders by createdAt, then _id) and `lastMessageAt` stays true.
+ */
+const INBOX_PHOTO_MESSAGES = new Map<string, CustomerInboxMessage[]>([
+  [
+    "66f6a1b2c3d4e5f6a7b8c9d0",
+    [
+      {
+        id: "66f6a1b2c3d4e5f6a7b8ca99",
+        direction: "inbound",
+        body: "",
+        createdAt: "2026-09-27T03:09:00.000Z",
+        sentByAdminId: null,
+        kind: "text",
+        attachmentIds: ["att_receipt_1"],
+      },
+    ],
+  ],
+  [
+    "66f6a1b2c3d4e5f6a7b8c9d4",
+    [
+      {
+        id: "66f6a1b2c3d4e5f6a7b8ca23",
+        direction: "inbound",
+        body: "",
+        createdAt: "2026-09-26T11:00:02.000Z",
+        sentByAdminId: null,
+        kind: "text",
+        attachmentIds: ["att_receipt_2"],
+      },
+    ],
+  ],
+]);
 /** Every mock photo link opens this admin asset. */
 const RECEIPT_URL = "/images/merchant-logos/gadgethub-th.png";
 
@@ -1430,10 +1458,15 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
 
 /* ---------- Customer inbox (BE-08, #4273) ---------- */
 
-const PHOTO_NOT_FOUND_MESSAGE = "Photo not found.";
-const NOTE_NOT_FOUND_MESSAGE = "Note not found.";
-const SAVED_REPLY_NOT_FOUND_MESSAGE = "Saved reply not found.";
-const MEMBER_NOT_FOUND_MESSAGE = "User not found.";
+// The NEW routes' 404 words, as the contract exports them for #4273.
+const PHOTO_NOT_FOUND_MESSAGE = ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE;
+const NOTE_NOT_FOUND_MESSAGE = ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE;
+const SAVED_REPLY_NOT_FOUND_MESSAGE =
+  ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE;
+const MEMBER_NOT_FOUND_MESSAGE = ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE;
+/** The API's `@IsUUID('4')` on `client_request_id` (class-validator's pattern). */
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Today's chat and every message: the classic view without `paged=1`. */
 type ClassicView = {
@@ -1486,9 +1519,9 @@ function setFlags(threadId: string, patch: Partial<InboxFlags>): void {
   inboxFlags.set(threadId, { ...flagsOf(threadId), ...patch });
 }
 
-/** Every message of a chat, oldest first, with the fixture photo. */
+/** Every message of a chat, oldest first, with its fixture photos. */
 function inboxMessages(view: ClassicView): CustomerInboxMessage[] {
-  const extra = view.thread.id === RECEIPT_THREAD_ID ? [RECEIPT_MESSAGE] : [];
+  const extra = INBOX_PHOTO_MESSAGES.get(view.thread.id) ?? [];
   return [...view.messages, ...extra].sort(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
   );
@@ -1520,9 +1553,10 @@ function inboxMessage(row: CustomerInboxMessage): AdminV2InboxMessage {
     senderDisplayName: null,
     deliveryKind: row.deliveryKind ?? null,
     deliveryState: row.deliveryState ?? "sent",
-    attachments: attachmentIds.flatMap((id) =>
-      id === RECEIPT.id ? [{ ...RECEIPT }] : [],
-    ),
+    attachments: attachmentIds.flatMap((id) => {
+      const photo = INBOX_PHOTOS.find((item) => item.id === id);
+      return photo ? [{ ...photo }] : [];
+    }),
   };
 }
 
@@ -1765,24 +1799,29 @@ function readInboxThread(segments: string[], path: string): MockApiResult {
 }
 
 /**
- * Today's `send`, through the classic store (201, as the API's POST). D10: a
- * Messenger chat past its reply window that is linked to a member answers as
- * sent to the member's in-app chat; the mock does not store that reply.
+ * Today's `send`, through the classic store (201, as the API's POST). A
+ * `client_request_id` that is not a UUID v4 is refused first, as the API's
+ * pipe refuses it. D10: a Messenger chat past its reply window that is linked
+ * to a member answers as sent to the member's in-app chat; the mock does not
+ * store that reply and does not model the LINE route.
  */
 function sendInboxReply(
   segments: string[],
   body: unknown,
   path: string,
 ): MockApiResult {
+  const requestId = bodyObject(body).client_request_id;
+  const keyed = requestId !== undefined && requestId !== null;
+  if (keyed && !(typeof requestId === "string" && UUID_V4.test(requestId))) {
+    return apiError(400, "client_request_id must be a UUID", path);
+  }
   const threadId = decodeId(segments[2] ?? "");
   const view = classicView(threadId);
   if (!view) return threadMissing(path);
   const res = mockCustomerInboxWrite(segments, body);
   if (res?.status === 200) {
     const sent = res.body as ClassicSent;
-    const requestId = bodyObject(body).client_request_id;
-    const claim =
-      typeof requestId === "string" && requestId ? requestId : sent.messageId;
+    const claim = typeof requestId === "string" ? requestId : sent.messageId;
     const answer: AdminV2InboxSendResult = {
       ok: true,
       providerMessageId: `out:${threadId}:${claim}`,

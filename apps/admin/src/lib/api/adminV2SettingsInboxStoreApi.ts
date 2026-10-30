@@ -156,7 +156,10 @@ export async function getEmailCatalog(): Promise<AdminV2EmailCatalogResponse> {
   return data;
 }
 
-/** `GET /admin/customer-inbox?paged=1`: one page of chats, newest first. */
+/**
+ * `GET /admin/customer-inbox?paged=1`: one page of chats, newest first. Do
+ * not send `search` before #4273 lands: today's API refuses the list with 400.
+ */
 export async function getInboxThreads(
   query: Omit<AdminV2InboxListQuery, "paged"> = {},
 ): Promise<AdminV2InboxThreadPage> {

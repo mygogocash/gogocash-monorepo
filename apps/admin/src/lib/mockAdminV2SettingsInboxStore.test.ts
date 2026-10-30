@@ -1196,7 +1196,14 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
       memberName: { displayName: null, source: null },
       topic: "coupon",
       unread: true,
-      lastMessage: { kind: "self_serve_outcome", preview: "helped" },
+      lastMessage: {
+        direction: "inbound",
+        kind: "text",
+        preview: "",
+        hasPhotos: true,
+        at: "2026-09-26T11:00:02.000Z",
+      },
+      lastMessageAt: "2026-09-26T11:00:02.000Z",
     });
     expect(byId.get(LINE)).toMatchObject({
       memberName: { displayName: null, source: null },
@@ -1416,6 +1423,17 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
       404,
       ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
     );
+    for (const [method, action, body] of [
+      ["POST", "alerts", { muted: true }],
+      ["POST", "block", { reason: "x" }],
+      ["DELETE", "block", undefined],
+    ] as const) {
+      expectRefusal(
+        call(method, `${INBOX}/${UNKNOWN}/${action}`, {}, body),
+        404,
+        ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+      );
+    }
     expect(
       answer(
         call("POST", `${INBOX}/${LINE}/following`, {}, { following: false }),
@@ -1479,19 +1497,39 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
   });
 
   it("I10 send: through the classic store, 201 with the provider id and the channel", () => {
+    const KEY = "3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b";
+    // A key that is not a UUID v4 is refused before the chat is looked up, as the API's pipe does.
+    const notV4 = [
+      [LINE, "r1"],
+      [LINE, "3f6c2a1e-5b7d-1c8e-9a0b-1c2d3e4f5a6b"],
+      [UNKNOWN, "r1"],
+    ];
+    for (const [id, key] of notV4) {
+      expectRefusal(
+        call(
+          "POST",
+          `${INBOX}/${id}/send`,
+          {},
+          { body: "Hi", client_request_id: key },
+        ),
+        400,
+        "client_request_id must be a UUID",
+      );
+    }
+    expect(thread(LINE).messages).toHaveLength(1);
     const sent = answer(
       call(
         "POST",
         `${INBOX}/${LINE}/send`,
         {},
-        { body: "We are checking.", client_request_id: "r1" },
+        { body: "We are checking.", client_request_id: KEY },
       ),
     );
     expect(sent).toEqual({
       status: 201,
       body: {
         ok: true,
-        providerMessageId: `out:${LINE}:r1`,
+        providerMessageId: `out:${LINE}:${KEY}`,
         messageId: "mock-out-1",
         deliveryState: "sent",
         duplicate: false,
@@ -1504,13 +1542,13 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
           "POST",
           `${INBOX}/${LINE}/send`,
           {},
-          { body: "We are checking.", client_request_id: "r1" },
+          { body: "We are checking.", client_request_id: KEY },
         ),
       ).body,
     ).toMatchObject({
       messageId: "mock-out-1",
       duplicate: true,
-      providerMessageId: `out:${LINE}:r1`,
+      providerMessageId: `out:${LINE}:${KEY}`,
     });
     expect(thread(LINE).messages.at(-1)).toMatchObject({
       id: "mock-out-1",
@@ -1528,7 +1566,7 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
         "POST",
         `${INBOX}/${LINE}/send`,
         {},
-        { body: "Other words.", client_request_id: "r1" },
+        { body: "Other words.", client_request_id: KEY },
       ),
     );
     expect(reused.status).toBe(409);
@@ -1583,6 +1621,12 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
       },
     });
     expect(thread(MESSENGER).messages).toHaveLength(2);
+    // Only the window's 403 takes the D10 route; an empty reply is refused as today.
+    expectRefusal(
+      call("POST", `${INBOX}/${MESSENGER}/send`, {}, { body: "   " }),
+      400,
+      "Reply body is required.",
+    );
     expect(
       answer(
         call("POST", `${INBOX}/${LATE}/send`, {}, { body: "Checking now." }),
@@ -1636,6 +1680,33 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
       404,
       ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
     );
+    expect(
+      answer(call("GET", `${INBOX}/${SELF_SERVE}/attachments/att_receipt_2`)),
+    ).toEqual({
+      status: 200,
+      body: {
+        url: "/images/merchant-logos/gadgethub-th.png",
+        expiresAt: "2026-10-30T05:05:00.000Z",
+      },
+    });
+    expectRefusal(
+      call("GET", `${INBOX}/${IN_APP}/attachments/att_receipt_2`),
+      404,
+      "Photo not found.",
+    );
+    expect(thread(SELF_SERVE).messages.at(-1)).toMatchObject({
+      id: "66f6a1b2c3d4e5f6a7b8ca23",
+      body: "",
+      attachmentIds: ["att_receipt_2"],
+      attachments: [
+        {
+          id: "att_receipt_2",
+          width: 1200,
+          height: 1600,
+          contentType: "image/png",
+        },
+      ],
+    });
   });
 
   it("I13 notes: newest first, 1 to 1000 characters, linked members only; any inbox:manage holder deletes", () => {
@@ -1968,5 +2039,20 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     for (const [method, path, query] of classic) {
       expect(call(method, path, query), `${method} ${path}`).toBeNull();
     }
+  });
+
+  it("I19 unread: a staff reply after read leaves the chat read", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-30T05:00:00.000Z"));
+    expect(answer(call("POST", `${INBOX}/${IN_APP}/read`)).status).toBe(204);
+    vi.setSystemTime(new Date("2026-10-30T05:01:00.000Z"));
+    expect(
+      answer(call("POST", `${INBOX}/${IN_APP}/send`, {}, { body: "Hi" }))
+        .status,
+    ).toBe(201);
+    expect(rowOf(IN_APP)).toMatchObject({
+      unread: false,
+      lastMessageAt: "2026-10-30T05:01:00.000Z",
+    });
   });
 });

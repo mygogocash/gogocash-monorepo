@@ -40,6 +40,7 @@ import type {
   SupportThreadStatus,
   SupportTopic,
 } from "./support-chat.ts";
+import { SUPPORT_STAFF_TEXT_MAX } from "./support-chat.ts";
 import type { UserLocale } from "./user-locale.ts";
 
 /* ---------- Errors (every route below) ---------- */
@@ -651,7 +652,21 @@ export interface AdminV2EmailCatalogResponse {
  * Reads are `viewer` + `inbox:view`, writes `support` + `inbox:manage`; every
  * NEW route keeps those rules, logs each personal-data read like today's
  * reads, and writes one Platform activity event per change with ids and
- * lengths only, never message or note text. NEW paths are to confirm on
+ * lengths only, never message, note or block-reason text.
+ *
+ * Every NEW route keeps today's market scope (S14). A chat outside the
+ * admin's markets answers 404 `ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE`:
+ * call `assertThreadInScope` before any read or write of a chat, its photos,
+ * flags or block. The notes routes check the member with the users filter
+ * `requireThreadInScope` uses (`marketScopeFilter`) and answer 404
+ * `ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE` outside the admin's markets.
+ * Unlinked LINE and Messenger chats are head office only; `search` runs
+ * inside the list's scope stages; an empty country assignment sees nothing.
+ * The mock is head office only: it does not model the scope.
+ *
+ * Notes join the member's PDPA export (`gatherForUser`) and are deleted with
+ * the member (`deleteForUser`); how long they are kept is set in the PDPA
+ * review. NEW paths are to confirm on
  * #4273; declare the static `saved-replies` and `members` paths before
  * `:threadId`. NEW thread actions answer 200 (`@HttpCode(200)`, as `mute`
  * does); today's `send` answers 201 and `read` 204. Chats never close or
@@ -711,8 +726,9 @@ export const ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH = 120;
 export const ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH = 500;
 export const ADMIN_V2_INBOX_NOTE_MAX_LENGTH = 1000;
 export const ADMIN_V2_INBOX_SAVED_REPLY_TITLE_MAX_LENGTH = 60;
-/** The words of a saved reply: a staff reply's limit (`SUPPORT_STAFF_TEXT_MAX`). */
-export const ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH = 5000;
+/** The words of a saved reply: a staff reply's limit, so a saved reply always sends. */
+export const ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH =
+  SUPPORT_STAFF_TEXT_MAX;
 export const ADMIN_V2_INBOX_SAVED_REPLIES_MAX = 100;
 /** How long a photo link works. */
 export const ADMIN_V2_INBOX_PHOTO_URL_TTL_SECONDS = 300;
@@ -728,10 +744,17 @@ export const ADMIN_V2_INBOX_NOTE_MESSAGE =
   "Write a note of 1 to 1000 characters.";
 export const ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE =
   "Give the saved reply a title of 1 to 60 characters and words of 1 to 5000 characters.";
+/** 409: the 101st saved reply. */
 export const ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE =
   "There are 100 saved replies. Delete one to add another.";
 export const ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE =
   "Support thread not found.";
+/** The NEW routes' 404 words; the API answers each with exactly these. */
+export const ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE = "User not found.";
+export const ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE = "Note not found.";
+export const ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE =
+  "Saved reply not found.";
+export const ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE = "Photo not found.";
 
 /** `GET /admin/customer-inbox?paged=1` query: today's keys plus NEW `search`. */
 export interface AdminV2InboxListQuery {
@@ -745,7 +768,9 @@ export interface AdminV2InboxListQuery {
    * NEW. 1 to 100 characters after trimming (else 400
    * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
    * member's name, the User ID, the LINE or Messenger ID and the last
-   * message's words; applied before paging. Never logged.
+   * message's words; applied before paging. Never logged. Today's API
+   * refuses the whole list with 400 when `search` is sent (its query pipe
+   * forbids unknown keys), so pages must not send it before #4273 lands.
    */
   search?: string;
 }
@@ -869,7 +894,12 @@ export interface AdminV2InboxThreadView {
   next_before: string | null;
 }
 
-/** Today's `send` body. */
+/**
+ * Today's `send` body (`SendSupportReplyDto`): `body` 1 to 5000 characters
+ * (`SUPPORT_STAFF_TEXT_MAX`; only spaces answers 400 "Reply body is
+ * required."); `client_request_id` a UUID v4, made once per compose and
+ * reused on retry (else 400 "client_request_id must be a UUID").
+ */
 export interface AdminV2InboxSendRequest {
   body: string;
   client_request_id?: string;
@@ -884,10 +914,12 @@ export interface AdminV2InboxSendResult {
   duplicate: boolean;
   /**
    * NEW. Where the reply went: the chat's own channel, or, for a Messenger
-   * chat past Meta's reply window that is linked to a member, the member's
-   * in-app chat (D10) while in-app chat is on (`SUPPORT_CHAT_ENABLED`). An
-   * unlinked chat past the window, or any chat past it while in-app chat is
-   * off, is still refused with today's 403.
+   * chat past Meta's reply window that is linked to a member (D10), the
+   * member's in-app chat while in-app chat is on (`SUPPORT_CHAT_ENABLED`),
+   * else the member's linked LINE chat (`"line_oa"`). Only when neither is
+   * possible (an unlinked chat, or in-app chat off and no linked LINE chat)
+   * is the reply refused with today's 403. The mock models the in-app route
+   * only.
    */
   deliveredVia: SupportChannel;
 }
@@ -926,7 +958,10 @@ export interface AdminV2InboxAlertsResponse {
 /**
  * NEW `POST :threadId/block` (200) and `DELETE :threadId/block` (200, `block`
  * null). In-app chats only: other channels answer 409
- * `THREAD_BLOCK_FORBIDDEN`. Replaces today's `mute` on the v2 page.
+ * `THREAD_BLOCK_FORBIDDEN`. Replaces today's `mute` on the v2 page. `reason`:
+ * 1 to 500 characters after trimming (else 400
+ * `ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE`); it is free text about a member, so
+ * it is never logged (the activity event keeps its length only).
  */
 export interface AdminV2InboxBlockRequest {
   reason: string;
@@ -948,17 +983,31 @@ export interface AdminV2InboxNote {
   authorLabel: string;
 }
 
-/** NEW `GET members/:userId/notes`, newest first; an unknown member answers 404 "User not found.". */
+/**
+ * NEW `GET members/:userId/notes`, newest first. A member who is unknown, or
+ * outside the admin's markets, answers 404
+ * `ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE`.
+ */
 export interface AdminV2InboxNotesResponse {
   items: AdminV2InboxNote[];
 }
 
-/** NEW `POST members/:userId/notes` body (201 with the note); an unknown member answers 404 "User not found.". */
+/**
+ * NEW `POST members/:userId/notes` body: `text` 1 to 1000 characters after
+ * trimming (else 400 `ADMIN_V2_INBOX_NOTE_MESSAGE`); 201 with the note. A
+ * member who is unknown, or outside the admin's markets, answers 404
+ * `ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE`.
+ */
 export interface AdminV2InboxNoteRequest {
   text: string;
 }
 
-/** NEW `DELETE members/:userId/notes/:noteId` and `DELETE saved-replies/:id` answer; an unknown id answers 404 "Note not found." or "Saved reply not found.". */
+/**
+ * NEW `DELETE members/:userId/notes/:noteId` and `DELETE saved-replies/:id`
+ * answer. An unknown id answers 404 `ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE`
+ * or `ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE`; a member outside the
+ * admin's markets, 404 `ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE`.
+ */
 export interface AdminV2InboxOkResponse {
   ok: true;
 }
@@ -977,13 +1026,23 @@ export interface AdminV2InboxSavedRepliesResponse {
   items: AdminV2InboxSavedReply[];
 }
 
-/** NEW `POST saved-replies` (201) and `PUT saved-replies/:id` (200) body. */
+/**
+ * NEW `POST saved-replies` (201) and `PUT saved-replies/:id` (200) body:
+ * `title` 1 to 60 and `body` 1 to 5000 characters, both after trimming (else
+ * 400 `ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE`). The 101st answers 409
+ * `ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE`.
+ */
 export interface AdminV2InboxSavedReplyRequest {
   title: string;
   body: string;
 }
 
-/** NEW `GET :threadId/attachments/:attachmentId`: a short-lived link, each view logged as a personal-data read; a photo not in that chat answers 404 "Photo not found.". */
+/**
+ * NEW `GET :threadId/attachments/:attachmentId`: a short-lived link, each
+ * view logged as a personal-data read. A photo not in that chat answers 404
+ * `ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE`; a chat outside the admin's
+ * markets answers 404 like a missing chat.
+ */
 export interface AdminV2InboxPhotoLink {
   url: string;
   expiresAt: string;

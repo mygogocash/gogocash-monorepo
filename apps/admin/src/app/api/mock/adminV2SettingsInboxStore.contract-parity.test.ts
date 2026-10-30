@@ -7,8 +7,14 @@ import {
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH,
+  ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE,
   ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
   ADMIN_V2_RESERVED_ROLE_IDS,
+  SUPPORT_STAFF_TEXT_MAX,
 } from "@gogocash/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -533,6 +539,9 @@ const API_INBOX_SERVICE = read(
 const API_CHANNEL_ROUTER = read(
   "apps/api/src/support-inbox/support-channel-router.ts",
 );
+const API_INBOX_CONTROLLER = read(
+  "apps/api/src/support-inbox/admin-support-inbox.controller.ts",
+);
 const CHAT = "66f6a1b2c3d4e5f6a7b8c9d0";
 const LINE_CHAT = "507f1f77bcf86cd7994390aa";
 const MEMBER = "66f6a1b2c3d4e5f6a7b8c9d1";
@@ -590,9 +599,28 @@ function apiBlock(source: string, start: string, end: string): string {
   return source.slice(at, stop);
 }
 
-/** The keys of the object a serializer returns: its lines at six spaces. */
+/**
+ * The keys of the object a method returns: its lines at six spaces, any
+ * identifier, snake case included. A spread there hides keys, so it fails.
+ */
 function returnedKeys(block: string): string[] {
-  return [...block.matchAll(/^ {6}([A-Za-z]+)[:,]/gm)].map((m) => m[1]!).sort();
+  expect(block, "a spread hides the returned keys").not.toMatch(/^ {6}\.\.\./m);
+  return [...block.matchAll(/^ {6}([A-Za-z_$][\w$]*)[:,]/gm)]
+    .map((m) => m[1]!)
+    .sort();
+}
+
+/**
+ * The decorators (and doc comment) of one handler: from the blank line above
+ * its signature to the signature, which must occur exactly once.
+ */
+function handlerDecorators(source: string, signature: string): string {
+  const at = source.indexOf(signature);
+  expect(at, `${signature} is not in the API source`).toBeGreaterThanOrEqual(0);
+  expect(source.indexOf(signature, at + 1), `${signature} occurs twice`).toBe(
+    -1,
+  );
+  return source.slice(source.lastIndexOf("\n\n", at) + 2, at);
 }
 
 describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () => {
@@ -613,6 +641,20 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
     expect(fields(CONTRACT, "AdminV2InboxListQuery").optional).toContain(
       "search",
     );
+    expect(ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH).toBe(
+      SUPPORT_STAFF_TEXT_MAX,
+    );
+    expect([
+      ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
+    ]).toEqual([
+      "User not found.",
+      "Note not found.",
+      "Saved reply not found.",
+      "Photo not found.",
+    ]);
   });
 
   it("Q2 list page, rows, names, last messages and a block", async () => {
@@ -916,5 +958,43 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
         path: query ? `/${path}?paged=[redacted]` : `/${path}`,
       });
     }
+  });
+
+  it("Q10 the member card, the thread view and the list page are the API's answers", () => {
+    const method = (signature: string) =>
+      apiBlock(API_INBOX_SERVICE, signature, "\n  }\n");
+    const snapshot = method("  private async snapshotForThread(");
+    const view = apiBlock(
+      method("  async getThreadPaged("),
+      "\n    return {\n",
+      "\n    };",
+    );
+    const page = apiBlock(
+      method("  async listThreadsPaged("),
+      "\n    return {\n",
+      "\n    };",
+    );
+    expect(returnedKeys(snapshot)).toEqual(
+      fields(CONTRACT, "AdminV2InboxSnapshot").required,
+    );
+    expect(returnedKeys(view)).toEqual(
+      fields(CONTRACT, "AdminV2InboxThreadView").required,
+    );
+    expect(returnedKeys(page)).toEqual(
+      fields(CONTRACT, "AdminV2InboxThreadPage").required,
+    );
+  });
+
+  it("Q11 the API answers send with 201 and read with 204, at their handlers", () => {
+    const sendGroup = handlerDecorators(API_INBOX_CONTROLLER, "  async send(");
+    expect(sendGroup).toContain("  @Post(':threadId/send')\n");
+    expect(sendGroup).not.toContain("@HttpCode(");
+    const readGroup = handlerDecorators(
+      API_INBOX_CONTROLLER,
+      "  async markRead(",
+    );
+    expect(readGroup).toContain("  @Post(':threadId/read')\n");
+    expect(readGroup.match(/@HttpCode\(/g)).toHaveLength(1);
+    expect(readGroup).toContain("  @HttpCode(204)\n");
   });
 });

@@ -240,7 +240,10 @@ describe("Admin v2 Phase 6 client: the Customer inbox (#4380, #4273)", () => {
   });
 
   it("K9 sendInboxReply posts the reply", async () => {
-    const body = { body: "Hi", client_request_id: "r1" };
+    const body = {
+      body: "Hi",
+      client_request_id: "3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b",
+    };
     post.mockResolvedValueOnce(reply({ ok: true, deliveredVia: "in_app" }));
     await expect(sendInboxReply(T, body)).resolves.toEqual({
       ok: true,
