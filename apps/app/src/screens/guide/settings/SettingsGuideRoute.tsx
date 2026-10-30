@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
+import { closurePayoutNotice } from "@mobile/account/accountClosurePayout";
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { useNotificationSettings } from "@mobile/account/useNotificationSettings";
@@ -141,11 +142,13 @@ export function SettingsGuideRoute() {
 
   const page = rights.confirmingDeletion ? (
     <DeleteAccountGuide
+      closure={closurePayoutNotice(rights.closurePayout)}
       onBack={rights.closeDeletion}
       onCancel={rights.closeDeletion}
       onDelete={() => void rights.requestAccountDeletion()}
       onDownload={() => setDownloadOpen(true)}
       onText={rights.setDeletionConfirmText}
+      onWithdrawFirst={() => router.push("/withdraw" as never)}
       pass={pass}
       pending={rights.deletionPending}
       text={rights.deletionConfirmText}

@@ -52,8 +52,13 @@ import {
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
+import {
+  CLOSURE_PAYOUT_COPY,
+  closurePayoutNotice,
+} from "@mobile/account/accountClosurePayout";
+import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
 import { getMobileEnv } from "@mobile/config/env";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
   authEmailErrorMessages,
@@ -1043,6 +1048,14 @@ function PdpaDataRightsSection() {
   const { locale } = useLocale();
   const toast = useToast();
   const { logout } = useMobileLogout();
+  const copyLine = useCopyLine();
+  // #3113 decision 17: the balance step's read; the design-mix page runs the
+  // same hook through useAccountDataRights.
+  const {
+    read: readClosurePayout,
+    reset: resetClosurePayout,
+    state: closurePayoutState,
+  } = useAccountClosurePayoutStep();
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
   const [deletionBillingCheck, setDeletionBillingCheck] = useState<
     "active" | "idle" | "inactive" | "unknown"
@@ -1105,8 +1118,14 @@ function PdpaDataRightsSection() {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManagementUrl(null);
+      resetClosurePayout();
     }
-  }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
+  }, [
+    confirmingDeletion,
+    resetClosurePayout,
+    sessionSnapshot,
+    snapshotIdentity,
+  ]);
 
   // Read the pending-deletion state so the grace window is visible and
   // cancellable. Best-effort: a failed profile read must not block the export or
@@ -1218,6 +1237,9 @@ function PdpaDataRightsSection() {
           toast.show(tc(toastErrorMessages.submitRequestFailed));
           return;
         }
+        // #3113 decision 17: the balance read runs beside the GoGoPass check
+        // and is never awaited, so it can neither block nor slow a deletion.
+        void readClosurePayout(ownerIdentity);
         let billingCheck: "active" | "inactive" | "unknown" = "unknown";
         let managementUrl: string | null = null;
         try {
@@ -1246,6 +1268,7 @@ function PdpaDataRightsSection() {
         setDeletionManagementUrl(managementUrl);
         setConfirmingDeletion(true);
       } catch {
+        resetClosurePayout();
         toast.show(tc(toastErrorMessages.submitRequestFailed));
       } finally {
         setDeletionCheckPending(false);
@@ -1308,6 +1331,7 @@ function PdpaDataRightsSection() {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManagementUrl(null);
+      resetClosurePayout();
     }
   };
 
@@ -1341,6 +1365,11 @@ function PdpaDataRightsSection() {
       setCancelPending(false);
     }
   };
+
+  // #3113 decision 17: the balance box shows only inside the confirm step.
+  const closureNotice = confirmingDeletion
+    ? closurePayoutNotice(closurePayoutState)
+    : null;
 
   return (
     <View style={styles.pdpaSection}>
@@ -1493,6 +1522,33 @@ function PdpaDataRightsSection() {
                     {tc("Check GoGoPass before deleting")}
                   </Text>
                 </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {closureNotice ? (
+            <View
+              style={styles.deletionBillingWarning}
+              testID="deletion-closure-payout"
+            >
+              {closureNotice.title ? (
+                <Text style={styles.pdpaCardTitle}>
+                  {copyLine(closureNotice.title)}
+                </Text>
+              ) : null}
+              <Text style={styles.deletionBillingWarningText}>
+                {copyLine(closureNotice.body)}
+              </Text>
+              {closureNotice.withdrawFirst ? (
+                <Link asChild href="/withdraw">
+                  <Pressable
+                    accessibilityRole="link"
+                    style={styles.subscriptionButton}
+                  >
+                    <Text style={styles.subscriptionButtonText}>
+                      {tc(CLOSURE_PAYOUT_COPY.withdrawFirst)}
+                    </Text>
+                  </Pressable>
+                </Link>
               ) : null}
             </View>
           ) : null}
