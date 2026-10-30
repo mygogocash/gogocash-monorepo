@@ -37,7 +37,9 @@ export const UNATTRIBUTED_GUEST_REASON = 'unattributed_guest_click';
 /**
  * Mapper soft-flag for absurd payout/sale magnitudes. Attribution leaves a
  * matched mint through with only `flagged: true`; integrity must still
- * quarantine or the row stays withdrawable.
+ * quarantine it. The flag alone keeps the row out of the withdrawable balance
+ * only while the #3108 item 4 switch is on (off by default), and other readers,
+ * such as purchase points, read `conversion_status` alone.
  */
 export const OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON = 'amount_out_of_range';
 export const MAX_CONVERSION_AMOUNT = 10_000_000;
@@ -214,8 +216,9 @@ export function applyAttributionQuarantine(
 
 /**
  * Second gate after attribution. Soft mapper flags and forgeable offer_name
- * values must not remain `approved` when a mint matched — balance filters only
- * key on `conversion_status`.
+ * values must not remain `approved` when a mint matched: the withdraw gate reads
+ * the flag only while the #3108 item 4 switch is on (off by default), and other
+ * readers, such as purchase points, key on `conversion_status` alone.
  */
 export function applyPostbackIntegrityQuarantine(
   payload: Record<string, unknown>,

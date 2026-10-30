@@ -1839,9 +1839,9 @@ export class ConversionIngestService {
     // confirm do. A hold for any other reason (an out-of-range amount, a forged
     // quest-reward name) keeps its flag after the pull, since the release refuses
     // those reasons too. The flag matters to flag-aware readers (quest provisional
-    // scoring, missing-order settlement). Balances match conversion_status, so the
-    // pull's status still applies there. The integrity guard below may still flag
-    // the payload for its own reasons.
+    // scoring, missing-order settlement, and, while the #3108 item 4 switch is on,
+    // the withdraw gate and the member words, which leave a flagged order out).
+    // The integrity guard below may still flag the payload for its own reasons.
     const liftedRelease =
       releaseReceipt !== null &&
       String(stored?.conversion_status ?? '')
@@ -2097,8 +2097,10 @@ export class ConversionIngestService {
           : UNMATCHED_ATTRIBUTION_REASON,
       );
       // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
-      // must still leave conversion_status != approved — attribution alone keeps
-      // a matched mint through with flagged:true, which balance queries ignore.
+      // must still leave conversion_status != approved: attribution alone keeps
+      // a matched mint through with flagged:true, which only the withdraw gate
+      // reads, and only while the #3108 item 4 switch is on; purchase points
+      // read the status.
       // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
       const guarded = withMemberClaimRecord(
         await this.applyPostbackTrust(

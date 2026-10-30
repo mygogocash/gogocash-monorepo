@@ -5487,6 +5487,76 @@ describe('InvolveService', () => {
         expect(result.totalTHB.approved).toBe(0);
       });
 
+      it('getConversationAllPage > given the switch 1 and a held (flagged) approved order > then it reads quarantined and leaves the approved total, unless its take-back line is open (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+        try {
+          const result = await run([
+            thb('c-held', 'approved', 40, {
+              member_hold: {
+                flagged: true,
+                flag_reason: 'missing_merchant_id',
+              },
+            }),
+            thb('c-take-back', 'approved', 7, {
+              member_hold: { flagged: true, partner_reversal_open_at: AFTER },
+            }),
+            thb('c-clean', 'approved', 100, { member_hold: {} }),
+          ]);
+
+          expect(statusById(result.data)).toEqual({
+            'c-held': 'quarantined',
+            'c-take-back': 'approved',
+            'c-clean': 'approved',
+          });
+          expect(result.totalTHB.approved).toBe(107);
+          expect(result.totalTHB.pending).toBe(0);
+          for (const row of result.data) {
+            expect(row).not.toHaveProperty('member_hold');
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
+      it('getConversationAllPage > given the switch unset or false > then a held (flagged) approved order reads approved and stays in the approved total, as before (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        try {
+          for (const value of [undefined, 'false']) {
+            if (value === undefined) {
+              delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+            } else {
+              process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+            }
+            const result = await run([
+              thb('c-held', 'approved', 40, {
+                member_hold: {
+                  flagged: true,
+                  flag_reason: 'missing_merchant_id',
+                },
+              }),
+              thb('c-clean', 'approved', 100, { member_hold: {} }),
+            ]);
+
+            expect(statusById(result.data)).toEqual({
+              'c-held': 'approved',
+              'c-clean': 'approved',
+            });
+            expect(result.totalTHB.approved).toBe(140);
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
       it('getConversationAllPage > given the cut-over > then an Involve order approved after it and not yet paid reads pending and leaves the approved total', async () => {
         process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
 
@@ -5541,6 +5611,8 @@ describe('InvolveService', () => {
             flag_reason: '$flag_reason',
             release_refused_reason: '$raw.release_refused_reason',
             hold_release: '$hold_release',
+            flagged: '$flagged',
+            partner_reversal_open_at: '$partner_reversal_open_at',
             original_conversion_status: '$raw.original_conversion_status',
           },
         });
@@ -5580,6 +5652,8 @@ describe('InvolveService', () => {
               flag_reason: '$flag_reason',
               release_refused_reason: '$raw.release_refused_reason',
               hold_release: '$hold_release',
+              flagged: '$flagged',
+              partner_reversal_open_at: '$partner_reversal_open_at',
               original_conversion_status: '$raw.original_conversion_status',
             },
             member_paid_only: {

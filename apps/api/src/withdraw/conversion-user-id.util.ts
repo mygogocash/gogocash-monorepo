@@ -6,6 +6,11 @@ import {
   approvedConversionStatusMongoMatchUserScoped,
 } from 'src/common/conversion-status';
 
+import {
+  heldOrderMongoExclusion,
+  isHeldOrderExclusionEnabled,
+} from './held-order-withdrawable';
+
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
  * `aff_sub1` string encodes ("user_id:<hex24>"). Used by the backfill script
@@ -110,21 +115,27 @@ export function buildApprovedUserConversionsFilter(
 }
 
 /**
- * #3107 D3: the withdrawable predicate. With no cut-over it is
- * `buildApprovedUserConversionsFilter` exactly. With one, each branch keeps its
- * seekable prefix and status match and gains the Confirmed clauses as a
- * residual filter, so the index plan is the one described above.
+ * #3107 D3 and #3108 item 4: the withdrawable predicate. Each branch keeps its
+ * seekable prefix and status match and gains residual filters: the Confirmed
+ * clauses while a cut-over is set, and the held-order exclusion while its
+ * opt-in switch is on (`heldOrdersExcluded` true; off by default). With
+ * neither it is `buildApprovedUserConversionsFilter` exactly, and the index
+ * plan is the one described above either way.
  */
 export function buildWithdrawableUserConversionsFilter(
   userId: string | Types.ObjectId,
   paidOnlyFrom: Date | null,
+  heldOrdersExcluded: boolean = isHeldOrderExclusionEnabled(),
 ) {
   const approved = buildApprovedUserConversionsFilter(userId);
-  if (paidOnlyFrom === null) return approved;
+  if (paidOnlyFrom === null && !heldOrdersExcluded) return approved;
   return {
     $or: approved.$or.map((branch) => ({
       ...branch,
-      ...confirmedAfterCutoverMongoMatch(paidOnlyFrom),
+      ...(paidOnlyFrom === null
+        ? {}
+        : confirmedAfterCutoverMongoMatch(paidOnlyFrom)),
+      ...(heldOrdersExcluded ? heldOrderMongoExclusion() : {}),
     })),
   };
 }
