@@ -4291,6 +4291,75 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
       expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
     });
+
+    // #3113 slice 2 (slice 1 review LOW 2): the account-closure: key space is
+    // the server's. A member key there would file an ordinary, fee-paying row
+    // under the closure key and use up the member's one closure payout.
+    it.each([
+      'account-closure:v1',
+      'account-closure:v2',
+      'ACCOUNT-CLOSURE:v1',
+      '  account-closure:v1  ',
+    ])(
+      'createBankTransfer > given the member key %p > then 400 IDEMPOTENCY_KEY_RESERVED, before the balance read, and no row',
+      async (key) => {
+        arrangeBankTransfer();
+
+        await expect(
+          mocks.service.createBankTransfer(
+            closureDto as never,
+            VALID_USER_ID,
+            key,
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+        });
+        expect(mocks.service.checkWithdraw).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createManualWithdrawRequest > given the member key account-closure:v1 > then 400 IDEMPOTENCY_KEY_RESERVED before user or balance work', async () => {
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 } as never,
+          VALID_USER_ID,
+          'account-closure:v1',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('create > given the member key account-closure:v1 > then 400 IDEMPOTENCY_KEY_RESERVED before any balance or chain work', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      const balance = jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1000, netAmountTHB: 30000 } as never);
+      const onChain = jest
+        .spyOn(mocks.service, 'createRecordOnChain')
+        .mockResolvedValue('0xrecord' as never);
+
+      await expect(
+        mocks.service.create(
+          { amount_net: 10, currency: 'USD', chain: 137 } as never,
+          VALID_USER_ID,
+          'account-closure:v1',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(balance).not.toHaveBeenCalled();
+      expect(onChain).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
   });
 
   // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch

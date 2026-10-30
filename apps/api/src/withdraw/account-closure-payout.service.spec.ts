@@ -1,4 +1,9 @@
-import { ConflictException, HttpException, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { Types } from 'mongoose';
@@ -6,6 +11,7 @@ import { Types } from 'mongoose';
 import { UserModule } from 'src/user/user.module';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { WithdrawModule } from './withdraw.module';
+import { BALANCE_READ_FX } from './withdraw.service';
 
 const USER_ID = '64b0000000000000000a3113';
 const WITHDRAW_ID = '64b0000000000000000b3113';
@@ -417,6 +423,183 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
     ) => Promise<unknown>;
     await expect(handler(USER_ID)).resolves.toMatchObject({ kind: 'filed' });
     expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  // #3113 slice 2: the read the app's "withdraw first" step makes before a
+  // deletion. One source of truth: answer() is plan(), the plan the filing runs.
+  describe('answer (GET /withdraw/account-closure-payout, #3113 slice 2)', () => {
+    const PAYABLE_ANSWER = {
+      amount: 1234.56,
+      currency: 'THB',
+      min_withdraw: 50,
+      payable: true,
+      reason: null,
+      bank: { bank_name: 'KBANK', account_last4: '5678' },
+      files_on_delete: true,
+    };
+
+    it('given 1234.567 THB Confirmed, a saved KBANK account, no deletion pending and the switch on > then 1234.56 THB, the 50 THB minimum, the bank ending 5678 and files_on_delete true, read like POST /withdraw/check', async () => {
+      const { service, withdrawService } = arrange({
+        member: { deletion_requested_at: null },
+      });
+
+      await expect(service.answer(USER_ID)).resolves.toEqual(PAYABLE_ANSWER);
+      expect(withdrawService.checkWithdraw).toHaveBeenCalledTimes(1);
+      expect(withdrawService.checkWithdraw).toHaveBeenCalledWith(
+        USER_ID,
+        undefined,
+        BALANCE_READ_FX,
+      );
+      expect(withdrawService.createBankTransfer).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '0', 'TRUE'])(
+      'given the switch is %p > then the balance, the minimum and the bank still come back, with files_on_delete false',
+      async (value) => {
+        if (value === undefined) {
+          delete process.env.ACCOUNT_CLOSURE_PAYOUT_ENABLED;
+        } else {
+          process.env.ACCOUNT_CLOSURE_PAYOUT_ENABLED = value;
+        }
+        const { service, withdrawService } = arrange();
+
+        await expect(service.answer(USER_ID)).resolves.toEqual({
+          ...PAYABLE_ANSWER,
+          files_on_delete: false,
+        });
+        expect(withdrawService.createBankTransfer).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, Parameters<typeof arrange>[0], Record<string, unknown>]>([
+      [
+        '30 THB, under the 50 THB minimum',
+        { balanceThb: 30 },
+        { amount: 30, min_withdraw: 50, reason: 'below_minimum' },
+      ],
+      [
+        'no Confirmed balance',
+        { balanceThb: 0 },
+        { amount: 0, min_withdraw: 50, reason: 'no_balance' },
+      ],
+      [
+        'a closure payout already filed',
+        { existing: { _id: new Types.ObjectId(WITHDRAW_ID) } },
+        { amount: 1234.56, min_withdraw: 50, reason: 'already_filed' },
+      ],
+      [
+        'no saved bank method',
+        { methods: [] },
+        { amount: 1234.56, min_withdraw: 50, reason: 'no_bank_method' },
+      ],
+      [
+        'a frozen wallet (the balance is not read)',
+        { member: { wallet_frozen: true } },
+        { amount: 0, min_withdraw: null, reason: 'wallet_frozen' },
+      ],
+      [
+        'a market with no bank rail (the balance is not read)',
+        { member: { market: 'VN' } },
+        { amount: 0, min_withdraw: null, reason: 'no_bank_rail' },
+      ],
+    ])(
+      'given %s > then not payable: the reason, no bank and files_on_delete false',
+      async (_label, options, expected) => {
+        const { service } = arrange(options);
+
+        await expect(service.answer(USER_ID)).resolves.toEqual({
+          currency: 'THB',
+          payable: false,
+          bank: null,
+          files_on_delete: false,
+          ...expected,
+        });
+      },
+    );
+
+    it('given an id that is not a member id > then 401, and nothing is read', async () => {
+      const { service, userModel, withdrawService } = arrange();
+
+      await expect(service.answer('not-an-id')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(userModel.findById).not.toHaveBeenCalled();
+      expect(withdrawService.checkWithdraw).not.toHaveBeenCalled();
+    });
+
+    it('given the balance cannot be read > then the error reaches the route, as on POST /withdraw/check', async () => {
+      const { service, withdrawService } = arrange();
+      const unavailable = new HttpException(
+        {
+          statusCode: 503,
+          code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED',
+          message: 'x',
+        },
+        503,
+      );
+      withdrawService.checkWithdraw.mockRejectedValue(unavailable);
+
+      await expect(service.answer(USER_ID)).rejects.toBe(unavailable);
+    });
+
+    it('never carries the account name, the full account number or the member id', async () => {
+      const text = JSON.stringify(await arrange().service.answer(USER_ID));
+
+      for (const secret of ['Alice', '0012345678', USER_ID]) {
+        expect(text).not.toContain(secret);
+      }
+    });
+  });
+
+  it('plan > given 30 THB > then not payable (below_minimum), carrying the balance and the live minimum (#3113 slice 2)', async () => {
+    const { service } = arrange({ balanceThb: 30 });
+
+    await expect(service.plan(USER_ID)).resolves.toEqual({
+      kind: 'not_payable',
+      reason: 'below_minimum',
+      amount: 30,
+      currency: 'THB',
+      minWithdraw: 50,
+    });
+  });
+
+  it('plan > given a frozen wallet > then not payable before the balance read: amount 0 and minWithdraw null (#3113 slice 2)', async () => {
+    const { service, withdrawService } = arrange({
+      member: { wallet_frozen: true },
+    });
+
+    await expect(service.plan(USER_ID)).resolves.toEqual({
+      kind: 'not_payable',
+      reason: 'wallet_frozen',
+      amount: 0,
+      currency: 'THB',
+      minWithdraw: null,
+    });
+    expect(withdrawService.checkWithdraw).not.toHaveBeenCalled();
+  });
+
+  it('logs carry userRef, the last 6 characters of the member id, so support can match a held balance to its member (#3113 slice 2, review LOW 4)', async () => {
+    const logged = [
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined),
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined),
+    ];
+
+    await arrange().service.fileForDeletion(USER_ID);
+    await arrange({ methods: [] }).service.fileForDeletion(USER_ID);
+
+    const lines = logged.flatMap((spy) =>
+      spy.mock.calls.map((call) => String(call[0])),
+    );
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'account_closure_payout filed replayed=false userRef=0a3113',
+        'account_closure_payout skipped reason=no_bank_method userRef=0a3113',
+      ]),
+    );
+    const text = JSON.stringify(lines);
+    for (const secret of [USER_ID, '0012345678', 'Alice', 'KBANK']) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it('WithdrawModule provides the service and imports UserModule, so the payout is registered at boot', () => {

@@ -24,6 +24,7 @@ import {
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
+import { AccountClosurePayoutController } from './account-closure-payout.controller';
 import { UserModule } from 'src/user/user.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -165,7 +166,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
       { name: Membership.name, schema: MembershipSchema },
     ]),
   ],
-  controllers: [WithdrawController],
+  controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
     StablecoinWithdrawFeeSeed,

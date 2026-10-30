@@ -1953,17 +1953,26 @@ export class UserService {
     this.accountClosurePayout = handler;
   }
 
-  /** Never fails the deletion. The log names no member (PDPA). */
+  /**
+   * The deletion request waits for the filing: usually a few seconds, and at
+   * worst about two minutes of transaction retries while another withdrawal
+   * by the same member holds its lock. The payout never fails the deletion:
+   * the schedule is already written, and every error is caught here (#3113
+   * slice 2, review LOW 1). The error log carries the error class and
+   * `userRef`, the last 6 characters of the member id, as the withdrawal ops
+   * alerts do (review LOW 4); never an email, a phone number or a name.
+   */
   private async runAccountClosurePayout(userId: string): Promise<void> {
     const handler = this.accountClosurePayout;
     if (!handler) return;
+    const userRef = String(userId).slice(-6);
     try {
       await handler(userId);
     } catch (error) {
       this.deletionLogger.error(
         `Account closure payout failed: ${
           error instanceof Error ? error.name : 'unknown error'
-        }`,
+        } userRef=${userRef}`,
       );
     }
   }

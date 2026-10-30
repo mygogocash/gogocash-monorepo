@@ -115,6 +115,7 @@ import {
   writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
+import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
@@ -3911,6 +3912,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     const normalizedConversionIds = [
       ...new Set(createWithdrawDto.conversion_ids ?? []),
     ].sort((left, right) => left - right);
@@ -4704,6 +4707,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     // M1 — the payout chain must be allowlisted and carry the requested
     // asset. Absent means CELO, the lane's historical default. Non-default
     // chains must additionally be env-configured BEFORE a balance is
@@ -5589,6 +5594,12 @@ export class WithdrawService {
       throw new BadRequestException(
         'The Idempotency-Key header you provided is not valid.',
       );
+    }
+    // #3113 slice 2: the account-closure: key space is the server's. Only the
+    // closure payout itself (options.accountClosure, never set by a route)
+    // files under it.
+    if (!options.accountClosure) {
+      assertMemberIdempotencyKeyAllowed(idempotencyKey);
     }
     const currency = requireOneOf(
       String(createWithdrawDto.currency || 'THB')

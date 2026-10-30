@@ -713,6 +713,12 @@ describe('API route inventory', () => {
     //   Accountant. Rate limited per admin, country scoped, access-logged as
     //   member.lookup_viewed, not MCP-allowlisted. Read only: one member by an
     //   exact email, phone number or member ID.
+    // 2026-10-30 (#3113 slice 2): AccountClosurePayoutController (+1
+    //   controller) with GET /withdraw/account-closure-payout (+1 path, +1
+    //   total, +1 authenticated). Firebase + terms like POST /withdraw/check,
+    //   `essential`, and like the member's other withdraw reads not rate
+    //   limited. Read only: the member's own closure payout plan for the
+    //   app's "withdraw first" step (balance, minimum, reason, bank last 4).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -848,11 +854,13 @@ describe('API route inventory', () => {
       //   limit, head office only like GET /admin/list-mycashback-users, and
       //   access-logged as usermycashback.summary_viewed. Counts only, read
       //   only, not MCP-allowlisted.
-      total: 663,
-      controllers: 112,
-      paths: 574,
+      // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
+      //   (#3113 slice 2): AccountClosurePayoutController, described above.
+      total: 664,
+      controllers: 113,
+      paths: 575,
       public: 97,
-      authenticated: 148,
+      authenticated: 149,
       role_gated: 405,
       partner_scoped: 1,
       internal: 12,
@@ -1273,6 +1281,22 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/delete-user-data'),
     ).toMatchObject({ classification: 'role-gated' });
+  });
+
+  // #3113 slice 2: the app's "withdraw first" read is guarded like the member
+  // balance read POST /withdraw/check.
+  it('classifies GET /withdraw/account-closure-payout as authenticated, guarded like POST /withdraw/check (#3113)', () => {
+    const expected = {
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard'],
+      roles: [],
+    };
+    expect(
+      findRoute(inventory, 'GET', '/withdraw/account-closure-payout'),
+    ).toMatchObject(expected);
+    expect(findRoute(inventory, 'POST', '/withdraw/check')).toMatchObject(
+      expected,
+    );
   });
 
   it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {

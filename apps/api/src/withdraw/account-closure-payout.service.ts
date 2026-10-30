@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
 import {
   evaluatePayoutIdentifier,
   isPayoutRailAllowedForMarket,
@@ -17,8 +17,10 @@ import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { User } from 'src/user/schemas/user.schema';
 import { UserService } from 'src/user/user.service';
+import type { FxReadOptions } from 'src/utils/helper';
 import {
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  type AccountClosurePayoutAnswer,
   type AccountClosurePayoutOutcome,
   type AccountClosurePayoutPlan,
   type AccountClosurePayoutSkipReason,
@@ -26,6 +28,7 @@ import {
   closurePayoutSkipReasonOf,
   isAccountClosurePayoutEnabled,
   pickClosurePayoutMethod,
+  toAccountClosurePayoutAnswer,
 } from './account-closure-payout';
 import { CreateWithdrawDto } from './dto/create-withdraw.dto';
 import { isPayoutValidationEnforced } from './dto/payout.validators';
@@ -33,7 +36,7 @@ import { resolveBaseWithdrawFee } from './resolve-withdraw-fee';
 import { Withdraw } from './schemas/withdraw.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { isWithdrawalRequestsEnabledForMarket } from './withdraw-gate';
-import { WithdrawService } from './withdraw.service';
+import { BALANCE_READ_FX, WithdrawService } from './withdraw.service';
 
 type ClosureMember = {
   market?: unknown;
@@ -41,6 +44,16 @@ type ClosureMember = {
   anonymized_at?: unknown;
   deletion_requested_at?: unknown;
 };
+
+/**
+ * The member reference every closure log line carries (#3113 slice 2, slice 1
+ * review LOW 4): the last 6 characters of the member id, the `userRef` the
+ * withdrawal ops alerts already carry. Support can match it to a member. It is
+ * never an email, a phone number, a name or bank details.
+ */
+function closureUserRef(userId: string): string {
+  return String(userId).slice(-6);
+}
 
 /**
  * #3113 decision 17: files the account-closure payout (rules in
@@ -55,8 +68,9 @@ type ClosureMember = {
  * Confirmed figure `POST /withdraw/check` reports), and the payout is a normal
  * `createBankTransfer` with the closure option, so the balance check, the
  * returned-account block, the per-member serialisation and the accountant's
- * alert are the ones every bank withdrawal gets. Logs carry the outcome and
- * reason only, never an id or bank details (PDPA).
+ * alert are the ones every bank withdrawal gets. Logs carry the outcome, the
+ * reason and `userRef` (closureUserRef), never a full id, a name or bank
+ * details (PDPA).
  */
 @Injectable()
 export class AccountClosurePayoutService implements OnModuleInit {
@@ -80,9 +94,35 @@ export class AccountClosurePayoutService implements OnModuleInit {
     );
   }
 
-  /** What a closure payout would be now, without filing it. */
-  async plan(userId: string): Promise<AccountClosurePayoutPlan> {
-    return this.planFor(userId, await this.loadMember(userId));
+  /**
+   * What a closure payout would be now, without filing it. `fx` is for the
+   * display read only (`answer`). The filing passes none, so its balance read
+   * waits for a fresh rate table like every withdrawal gate (#3928).
+   */
+  async plan(
+    userId: string,
+    fx?: FxReadOptions,
+  ): Promise<AccountClosurePayoutPlan> {
+    return this.planFor(userId, await this.loadMember(userId), fx);
+  }
+
+  /**
+   * #3113 slice 2: the answer the app's "withdraw first" step reads before a
+   * deletion (`GET /withdraw/account-closure-payout`). It is `plan()`, the
+   * plan the filing runs, read with the wallet's display FX policy as
+   * `POST /withdraw/check` reads it, and mapped by
+   * `toAccountClosurePayoutAnswer`. It works with no deletion pending and
+   * whatever the switch says; `files_on_delete` carries the switch. A balance
+   * that cannot be read is an error here, as it is on `POST /withdraw/check`.
+   */
+  async answer(userId: string): Promise<AccountClosurePayoutAnswer> {
+    if (!userId || !isValidObjectId(userId)) {
+      throw new UnauthorizedException({ message: 'User not found' });
+    }
+    return toAccountClosurePayoutAnswer(
+      await this.plan(userId, BALANCE_READ_FX),
+      isAccountClosurePayoutEnabled(),
+    );
   }
 
   /**
@@ -96,10 +136,10 @@ export class AccountClosurePayoutService implements OnModuleInit {
     try {
       const member = await this.loadMember(userId);
       if (!(member.deletion_requested_at instanceof Date)) {
-        return this.skip('not_pending_deletion');
+        return this.skip('not_pending_deletion', userId);
       }
       const plan = await this.planFor(userId, member);
-      if (plan.kind === 'not_payable') return this.skip(plan.reason);
+      if (plan.kind === 'not_payable') return this.skip(plan.reason, userId);
       const dto: CreateWithdrawDto = {
         account_name: plan.method.account_name,
         account_number: plan.method.account_number,
@@ -115,7 +155,9 @@ export class AccountClosurePayoutService implements OnModuleInit {
         { accountClosure: true },
       );
       const replayed = result.reused === true;
-      this.logger.log(`account_closure_payout filed replayed=${replayed}`);
+      this.logger.log(
+        `account_closure_payout filed replayed=${replayed} userRef=${closureUserRef(userId)}`,
+      );
       return {
         kind: 'filed',
         withdrawId: String(result.data._id),
@@ -125,23 +167,33 @@ export class AccountClosurePayoutService implements OnModuleInit {
       };
     } catch (error) {
       const reason = closurePayoutSkipReasonOf(error);
-      if (reason) return this.skip(reason);
+      if (reason) return this.skip(reason, userId);
       throw error;
     }
   }
 
   private skip(
     reason: AccountClosurePayoutSkipReason,
+    userId: string,
   ): AccountClosurePayoutOutcome {
-    this.logger.warn(`account_closure_payout skipped reason=${reason}`);
+    this.logger.warn(
+      `account_closure_payout skipped reason=${reason} userRef=${closureUserRef(userId)}`,
+    );
     return { kind: 'skipped', reason };
   }
 
   private notPayable(
     reason: AccountClosurePayoutSkipReason,
     amount = 0,
+    minWithdraw: number | null = null,
   ): AccountClosurePayoutPlan {
-    return { kind: 'not_payable', reason, amount, currency: 'THB' };
+    return {
+      kind: 'not_payable',
+      reason,
+      amount,
+      currency: 'THB',
+      minWithdraw,
+    };
   }
 
   private async loadMember(userId: string): Promise<ClosureMember> {
@@ -162,6 +214,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
   private async planFor(
     userId: string,
     member: ClosureMember,
+    fx?: FxReadOptions,
   ): Promise<AccountClosurePayoutPlan> {
     if (member.anonymized_at) return this.notPayable('anonymized');
     if (member.wallet_frozen === true) return this.notPayable('wallet_frozen');
@@ -175,16 +228,24 @@ export class AccountClosurePayoutService implements OnModuleInit {
     if (!isPayoutRailAllowedForMarket(market, 'bank', countries)) {
       return this.notPayable('no_bank_rail');
     }
-    const balance = await this.withdrawService.checkWithdraw(userId);
+    // #3113 slice 2: the balance step's read passes the wallet's display FX
+    // policy (BALANCE_READ_FX). The filing passes none and keeps the default.
+    const balance = fx
+      ? await this.withdrawService.checkWithdraw(userId, undefined, fx)
+      : await this.withdrawService.checkWithdraw(userId);
     const amount = closurePayoutAmountThb(balance.netAmountTHB);
-    if (amount <= 0) return this.notPayable('no_balance');
+    // Resolved before the zero check, so every plan after the balance read
+    // carries the live minimum the balance step words its line with.
     const { minWithdraw } = resolveBaseWithdrawFee(
       balance.fee,
       'THB',
       market,
       countries,
     );
-    if (amount < minWithdraw) return this.notPayable('below_minimum', amount);
+    if (amount <= 0) return this.notPayable('no_balance', 0, minWithdraw);
+    if (amount < minWithdraw) {
+      return this.notPayable('below_minimum', amount, minWithdraw);
+    }
     const ownerId = new Types.ObjectId(userId);
     const existing = await this.withdrawModel
       .findOne(
@@ -196,12 +257,14 @@ export class AccountClosurePayoutService implements OnModuleInit {
       )
       .lean();
     if (existing) {
-      return this.notPayable('already_filed', amount);
+      return this.notPayable('already_filed', amount, minWithdraw);
     }
     const method = pickClosurePayoutMethod(
       await this.withdrawMethodModel.find({ user_id: ownerId }).lean(),
     );
-    if (!method) return this.notPayable('no_bank_method', amount);
+    if (!method) {
+      return this.notPayable('no_bank_method', amount, minWithdraw);
+    }
     if (
       isPayoutValidationEnforced() &&
       evaluatePayoutIdentifier({
@@ -210,7 +273,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
         accountNumber: method.account_number,
       }).ok !== true
     ) {
-      return this.notPayable('payout_details_invalid', amount);
+      return this.notPayable('payout_details_invalid', amount, minWithdraw);
     }
     if (
       !isWithdrawalRequestsEnabledForMarket(
@@ -218,7 +281,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
         await this.marketAvailability.getAvailability(),
       )
     ) {
-      return this.notPayable('withdrawals_paused', amount);
+      return this.notPayable('withdrawals_paused', amount, minWithdraw);
     }
     return { kind: 'payable', amount, currency: 'THB', minWithdraw, method };
   }

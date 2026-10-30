@@ -358,6 +358,30 @@ describe('UserService account deletion', () => {
       expect(payout).toHaveBeenCalledWith(userId);
     });
 
+    it('requestAccountDeletion > given the closure payout fails > then the error log carries userRef, the last 6 characters of the member id, never the full id (#3113 slice 2, review LOW 4)', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      service.setAccountClosurePayout(
+        jest.fn().mockRejectedValue(new TypeError('boom')),
+      );
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+        `Account closure payout failed: TypeError userRef=${userId.slice(-6)}`,
+      );
+      expect(JSON.stringify(errors.mock.calls)).not.toContain(userId);
+      errors.mockRestore();
+    });
+
     it('cancelAccountDeletion > never runs the payout, so a filed payout is left alone', async () => {
       findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
       const payout = jest.fn();

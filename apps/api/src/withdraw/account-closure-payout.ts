@@ -1,4 +1,8 @@
-import { HttpException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { cutMoneyToMinor } from '@gogocash/contracts';
 
 import { WithdrawBlockedError } from './withdraw-analytics';
@@ -17,7 +21,9 @@ import {
  * One per account, ever: the payout uses one fixed idempotency key, and the
  * unique index `uniq_withdraw_user_idempotency_key` (user_id, idempotency_key)
  * makes a second row impossible. A repeated request, a double tap or a new
- * request after a cancelled deletion files nothing new.
+ * request after a cancelled deletion files nothing new. A member cannot take
+ * the key with a request of their own: `assertMemberIdempotencyKeyAllowed`
+ * refuses every member key under `account-closure:` (#3113 slice 2).
  *
  * Switch: opt-in, off by default. Only the literal `1` or `true` in
  * `ACCOUNT_CLOSURE_PAYOUT_ENABLED` files anything. Read on every call.
@@ -69,6 +75,10 @@ export type AccountClosurePayoutPlan =
       reason: AccountClosurePayoutSkipReason;
       amount: number;
       currency: 'THB';
+      // #3113 slice 2: the live THB minimum once the balance was read. Null
+      // when the plan stopped before reading it (anonymized, wallet_frozen,
+      // no_bank_rail); `amount` is then 0 because nothing was read.
+      minWithdraw: number | null;
     };
 
 export type AccountClosurePayoutOutcome =
@@ -183,4 +193,94 @@ export function closurePayoutSkipReasonOf(
     return 'already_filed';
   }
   return null;
+}
+
+/**
+ * #3113 slice 2: what the app's "withdraw first" step may see before a
+ * deletion (`GET /withdraw/account-closure-payout`). `amount` and
+ * `min_withdraw` are THB; the plan cuts the amount to whole satang. `bank` is
+ * set only when the payout can be filed, and never holds the account name or
+ * the full account number.
+ */
+export type AccountClosurePayoutAnswer = {
+  amount: number;
+  currency: 'THB';
+  min_withdraw: number | null;
+  payable: boolean;
+  reason: AccountClosurePayoutSkipReason | null;
+  bank: { bank_name: string; account_last4: string | null } | null;
+  files_on_delete: boolean;
+};
+
+/**
+ * The last 4 digits of an account number, digits only, as the app masks a
+ * saved account. Null when the number has 4 digits or fewer, so the whole
+ * number is never returned.
+ */
+function accountLast4(accountNumber: string): string | null {
+  const digits = accountNumber.replace(/\D/g, '');
+  return digits.length > 4 ? digits.slice(-4) : null;
+}
+
+/**
+ * The answer, built field by field from the plan (never spread, so nothing
+ * else on the plan can leak). `files_on_delete` is true only while the switch
+ * is on and the plan is payable: deleting now would file this payout.
+ */
+export function toAccountClosurePayoutAnswer(
+  plan: AccountClosurePayoutPlan,
+  switchOn: boolean,
+): AccountClosurePayoutAnswer {
+  if (plan.kind === 'payable') {
+    return {
+      amount: plan.amount,
+      currency: 'THB',
+      min_withdraw: plan.minWithdraw,
+      payable: true,
+      reason: null,
+      bank: {
+        bank_name: plan.method.bank_name,
+        account_last4: accountLast4(plan.method.account_number),
+      },
+      files_on_delete: switchOn,
+    };
+  }
+  return {
+    amount: plan.amount,
+    currency: 'THB',
+    min_withdraw: plan.minWithdraw,
+    payable: false,
+    reason: plan.reason,
+    bank: null,
+    files_on_delete: false,
+  };
+}
+
+/**
+ * #3113 slice 2 (slice 1 review LOW 2): every idempotency key under this
+ * prefix belongs to the server's account-closure payout. A member who sent
+ * `account-closure:v1` on an ordinary withdrawal would file a fee-paying row
+ * under the closure key and use up their one closure payout.
+ */
+const ACCOUNT_CLOSURE_IDEMPOTENCY_KEY_PREFIX = 'account-closure:';
+
+/**
+ * Refuses a member-supplied Idempotency-Key in the closure payout's key space,
+ * in any letter case, with a 400. Every member withdrawal route calls it with
+ * the trimmed key; the closure payout itself does not.
+ */
+export function assertMemberIdempotencyKeyAllowed(
+  key: string | null | undefined,
+): void {
+  if (
+    typeof key === 'string' &&
+    key.toLowerCase().startsWith(ACCOUNT_CLOSURE_IDEMPOTENCY_KEY_PREFIX)
+  ) {
+    throw new BadRequestException({
+      statusCode: 400,
+      code: 'IDEMPOTENCY_KEY_RESERVED',
+      message:
+        'This Idempotency-Key is reserved. Send the request again with a different key.',
+    });
+  }
 }
