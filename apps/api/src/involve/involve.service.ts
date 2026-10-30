@@ -3444,9 +3444,9 @@ export class InvolveService implements OnModuleInit {
         this.offerModel,
         built.provider_offer_id,
       );
-    } catch {
+    } catch (error) {
       this.logger.warn(
-        'Involve relink skipped: the replacement programme cashback flag could not be read, so the partner refusal stands.',
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the cashback flag of replacement programme ${built.provider_offer_id} could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
       );
       replacementForbidsCashback = true;
     }
