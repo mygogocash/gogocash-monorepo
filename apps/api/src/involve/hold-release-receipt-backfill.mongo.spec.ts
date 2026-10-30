@@ -8,6 +8,7 @@ import {
 import { holdReleaseOf } from './hold-release-receipt';
 import {
   mongoHoldReleaseBackfillStore,
+  RECEIPTS_WRITTEN_FROM,
   RELEASE_AUDIT_ACTION,
   runHoldReleaseBackfill,
 } from './hold-release-receipt-backfill';
@@ -24,7 +25,7 @@ const AFTER = new Date('2026-10-26T05:00:00.000Z');
 const STAMP = new Date('2026-10-01T00:00:00.000Z');
 
 const DRY_CASES = {
-  receipt_to_write: 3,
+  receipt_to_write: 5,
   order_missing: 1,
   order_ambiguous: 0,
   already_has_receipt: 1,
@@ -32,10 +33,21 @@ const DRY_CASES = {
   several_entries: 1,
   missing_time: 0,
   missing_actor: 1,
-  entry_after_receipts: 1,
-  state_mismatch: 2,
+  entry_after_receipts: 2,
+  state_mismatch: 3,
   no_member: 0,
+  member_account_missing: 1,
   member_erased: 1,
+  member_deletion_pending: 1,
+};
+
+const DRY_MISMATCH = {
+  reason_unreadable: 0,
+  reason_not_releasable: 1,
+  reason_differs: 1,
+  status_not_pending_or_final: 0,
+  receipt_malformed: 1,
+  programme_hold: 0,
 };
 
 suite(
@@ -45,6 +57,9 @@ suite(
     let db: Db;
     const member = new ObjectId();
     const erased = new ObjectId();
+    const leaving = new ObjectId();
+    // Never inserted: an order whose member has no account.
+    const gone = new ObjectId();
 
     const entry = (id: string, overrides: Record<string, unknown> = {}) => ({
       occurred_at: BEFORE,
@@ -114,8 +129,18 @@ suite(
     beforeEach(async () => {
       await db.dropDatabase();
       await db.collection('users').insertMany([
-        { _id: member, anonymized_at: null },
-        { _id: erased, anonymized_at: new Date('2026-10-10T00:00:00.000Z') },
+        { _id: member, anonymized_at: null, deletion_requested_at: null },
+        // Erased after a deletion request: erased wins.
+        {
+          _id: erased,
+          anonymized_at: new Date('2026-10-10T00:00:00.000Z'),
+          deletion_requested_at: new Date('2026-09-10T00:00:00.000Z'),
+        },
+        {
+          _id: leaving,
+          anonymized_at: null,
+          deletion_requested_at: new Date('2026-10-28T00:00:00.000Z'),
+        },
       ]);
       await db.collection('admin_activity_events').insertMany([
         entry('3001'),
@@ -140,6 +165,19 @@ suite(
         entry('3012'),
         entry('3015'),
         entry('3019'),
+        entry('3030'),
+        entry('3031'),
+        entry('3033'),
+        // Exactly at the cut-off, to the millisecond.
+        entry('3034', { occurred_at: RECEIPTS_WRITTEN_FROM }),
+        entry('3035', {
+          summary: 'Released amount_out_of_range quarantine on conversion 3035',
+          metadata: {
+            conversion_id: '3035',
+            flag_reason: 'amount_out_of_range',
+          },
+        }),
+        entry('3036'),
         // A refused release is another action: never read as a release.
         entry('3001', { action: 'conversion.quarantine_release_refused' }),
       ]);
@@ -160,6 +198,13 @@ suite(
         order(3012, { flag_reason: 'missing_merchant_id' }),
         order(3015, { hold_release: null }),
         order(3019, { user_id: erased }),
+        // #3106 saved locks: 0 counts as a lock, -1 does not.
+        order(3030, { locked_cashback: 0 }),
+        order(3031, { locked_cashback: -1 }),
+        order(3033, { user_id: leaving }),
+        order(3034),
+        order(3035, { flag_reason: 'amount_out_of_range' }),
+        order(3036, { user_id: gone }),
         // Released by the pull before receipts existed: no entry, only counted.
         order(4001, {
           flag_reason: 'predates_mint',
@@ -179,18 +224,22 @@ suite(
       expect(report).toEqual({
         mode: 'dry-run',
         receipts_written_from: '2026-10-26T04:15:18.000Z',
-        entries_read: 14,
-        orders: 12,
+        entries_read: 20,
+        orders: 18,
         cases: DRY_CASES,
+        state_mismatch_by_cause: DRY_MISMATCH,
+        receipt_to_write_by_status: { pending: 1, approved: 3, rejected: 1 },
+        receipt_to_write_approved_without_lock: 2,
         receipt_to_write_pending_non_involve: 1,
         released_without_entry: 1,
+        receipts_dated_before_cutoff: 0,
         open_holds_with_backfilled_receipt: 0,
         writes: null,
       });
       expect(await snapshot()).toEqual(before);
     });
 
-    it('given an apply > then it counts the same cases, writes the three receipts a live release would write, changes nothing else, and a second apply writes 0', async () => {
+    it('given an apply > then it counts the same cases, writes the receipts a live release would write, changes nothing else, and a second apply writes 0', async () => {
       const before = await snapshot();
 
       const applied = await runHoldReleaseBackfill(
@@ -200,15 +249,18 @@ suite(
 
       expect(applied.cases).toEqual(DRY_CASES);
       expect(applied.writes).toEqual({
-        written: 3,
+        written: 5,
         changed_since_read: 0,
         failed: 0,
+        failed_by_error: {},
       });
       const expected: Record<number, { at: Date; by: string; reason: string }> =
         {
           3001: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
           3002: { at: OLD, by: 'admin-7', reason: 'unmatched_attribution' },
           3003: { at: BEFORE, by: OPS, reason: 'predates_mint' },
+          3030: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
+          3031: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
         };
       const after = await snapshot();
       expect(after).toHaveLength(before.length);
@@ -228,9 +280,9 @@ suite(
       });
       const stored = await db
         .collection('conversions')
-        .find({ conversion_id: { $in: [3001, 3002, 3003] } })
+        .find({ conversion_id: { $in: [3001, 3002, 3003, 3030, 3031] } })
         .toArray();
-      expect(stored).toHaveLength(3);
+      expect(stored).toHaveLength(5);
       for (const doc of stored) {
         expect(doc.hold_release.at).toBeInstanceOf(Date);
         expect(Object.keys(doc.hold_release)).toEqual(['at', 'by', 'reason']);
@@ -246,12 +298,15 @@ suite(
         written: 0,
         changed_since_read: 0,
         failed: 0,
+        failed_by_error: {},
       });
       expect(again.cases).toEqual({
         ...DRY_CASES,
         receipt_to_write: 0,
-        already_has_receipt: 4,
+        already_has_receipt: 6,
       });
+      // Read before the second run writes: the five receipts the first wrote.
+      expect(again.receipts_dated_before_cutoff).toBe(5);
       expect(await snapshot()).toEqual(after);
     });
 
@@ -341,6 +396,8 @@ suite(
       );
 
       expect(report.open_holds_with_backfilled_receipt).toBe(1);
+      // The rollback filter would remove it too: the founder sees it first.
+      expect(report.receipts_dated_before_cutoff).toBe(1);
     });
 
     it('given an apply > then every command carries maxTimeMS and no read asks for an amount, raw or the audit before and after', async () => {
@@ -370,6 +427,11 @@ suite(
         expect(JSON.stringify(command.projection ?? {})).not.toMatch(
           /payout|currency|sale_amount|raw|before|after/,
         );
+        // The saved lock is read as a computed yes or no, never as an amount.
+        expect(
+          (command.projection as Record<string, unknown> | undefined)
+            ?.locked_cashback,
+        ).toBeUndefined();
       }
     });
   },

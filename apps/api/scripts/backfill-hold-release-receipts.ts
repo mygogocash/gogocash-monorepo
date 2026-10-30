@@ -19,6 +19,30 @@
  *   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/backfill-hold-release-receipts.ts
  * with the same flags and no `--` separator.
  *
+ * Read before the apply (#3108 item 2b):
+ * - `receipts_dated_before_cutoff` must be 0 on the first dry run. It counts
+ *   what the rollback below would remove, so after an apply it equals the
+ *   receipts written; anything else means the rollback is not exact.
+ * - `receipt_to_write_by_status.approved` and
+ *   `receipt_to_write_approved_without_lock`: once an approved order carries a
+ *   receipt, the nightly Involve re-read (4-month look-back) applies the
+ *   partner's current amounts. The member's balance is a running total
+ *   (withdrawable cashback less withdrawals), so a change moves it even after
+ *   a withdrawal, and a lower amount can leave a deficit that later cashback
+ *   absorbs. A saved #3106 lock pins the member amount only while
+ *   CASHBACK_LOCK_ENABLED is `1`; an order with no saved purchase terms
+ *   (stored before #3803, 21 Oct 2026, and not stamped since) gets no lock.
+ * - `receipt_to_write_by_status.rejected`: these come back to approved when
+ *   the re-read approves them again.
+ * - `member_deletion_pending` orders are skipped and left to a person.
+ *
+ * Rollback of an apply (its own go): count the filter, then
+ *   db.conversions.updateMany(
+ *     { 'hold_release.at': { $lt: ISODate('2026-10-26T04:15:18Z') } },
+ *     { $unset: { hold_release: '' } })
+ * It removes the receipts only. Statuses and amounts the pull wrote because
+ * of a receipt in the meantime stay as they are.
+ *
  * Flags: --apply, --dry-run (wins over --apply), --confirm-target (required
  * with --apply; the dry run prints the value). Any other argument is refused.
  * Exit code 1 when a write failed or a held order carries a backfilled

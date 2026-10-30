@@ -1,6 +1,7 @@
 import { ObjectId, type Db } from 'mongodb';
 
 import {
+  canonicalConversionStatus,
   isFinalConversionStatus,
   isReleasableQuarantineReason,
   RELEASABLE_QUARANTINE_REASONS,
@@ -49,13 +50,20 @@ import {
  * entry, audited before RECEIPTS_WRITTEN_FROM, for exactly one stored order
  * that has no receipt, is not held now, keeps the released reason, is pending
  * or final, carries no flagged-programme hold, and belongs to a member whose
- * account exists and is not erased. One `$set` of `hold_release` per order,
- * guarded by `receiptWriteFilter`, so a re-run or a concurrent release never
- * overwrites a receipt and an order held again never gets one. No status,
- * amount, flag, `raw` or approval time is written, and `updatedAt` is left as
- * it is.
+ * account exists, is not erased and has no deletion pending (#3108 item 2b:
+ * an account a deletion request is closing is left to a person, as the claim
+ * attach refuses `user_deletion_pending`). One `$set` of `hold_release` per
+ * order, guarded by `receiptWriteFilter`, so a re-run or a concurrent release
+ * never overwrites a receipt and an order held again never gets one. No
+ * status, amount, flag, `raw` or approval time is written, and `updatedAt` is
+ * left as it is.
  *
- * OUTPUT. Counts only: no conversion id, member, email or amount.
+ * OUTPUT. Counts only: no conversion id, member, email or amount. Beside the
+ * cases: why each `state_mismatch` order failed, the selected orders by stored
+ * status, the approved ones with no saved #3106 lock (the pull may re-price
+ * those once they carry a receipt, and that moves the member's running
+ * balance), the receipts dated before the cut-off when the run started (0
+ * before the first apply), and failed writes by error name and code.
  */
 
 /** The action `AdminService.releaseQuarantinedConversion` audits under. */
@@ -74,7 +82,11 @@ export const RECEIPTS_WRITTEN_FROM = new Date('2026-10-26T04:15:18.000Z');
 /**
  * The counted cases, one per order the entries name. Only `receipt_to_write`
  * is written. The exclusions are checked in the order listed after it, and
- * the first that applies wins.
+ * the first that applies wins. The member cases: `no_member` (no member id,
+ * or one that is not a 24-hex ObjectId and so cannot be looked up),
+ * `member_account_missing` (no `users` document), `member_erased`
+ * (`anonymized_at` set) and `member_deletion_pending` (`deletion_requested_at`
+ * set, not yet anonymized).
  */
 const BACKFILL_CASES = [
   'receipt_to_write',
@@ -88,10 +100,39 @@ const BACKFILL_CASES = [
   'entry_after_receipts',
   'state_mismatch',
   'no_member',
+  'member_account_missing',
   'member_erased',
+  'member_deletion_pending',
 ] as const;
 
 export type BackfillCase = (typeof BACKFILL_CASES)[number];
+
+/**
+ * Why an order is `state_mismatch`: the first of these checks it fails, in
+ * this order. Counted beside the cases; the counts add up to
+ * `cases.state_mismatch`.
+ */
+const STATE_MISMATCH_CAUSES = [
+  'reason_unreadable',
+  'reason_not_releasable',
+  'reason_differs',
+  'status_not_pending_or_final',
+  'receipt_malformed',
+  'programme_hold',
+] as const;
+
+export type StateMismatchCause = (typeof STATE_MISMATCH_CAUSES)[number];
+
+/**
+ * The selected orders by stored status: `pending`; `approved` (approved or
+ * legacy paid); `rejected` (rejected, reversed, cancelled or declined).
+ */
+const RECEIPT_STATUS_GROUPS = ['pending', 'approved', 'rejected'] as const;
+
+export type ReceiptStatusGroup = (typeof RECEIPT_STATUS_GROUPS)[number];
+
+/** A member's account as the store reads it; no entry means no account. */
+export type MemberState = 'live' | 'erased' | 'deletion_pending';
 
 /** The server-side time limit on every command. */
 const MAX_TIME_MS = 30_000;
@@ -101,6 +142,9 @@ const ENTRY_LIMIT = 10_000;
 const ROW_BATCH = 200;
 const OBJECT_ID_HEX = /^[a-f0-9]{24}$/;
 const SUMMARY_REASON = /^Released (\S+) quarantine on conversion (\S+)$/;
+/** A failed write's label: an identifier-like name, and a system code. */
+const ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{1,31}$/;
 
 const ENTRY_PROJECTION = {
   _id: 0,
@@ -123,6 +167,15 @@ const ROW_PROJECTION = {
   [PROGRAMME_HOLD_FIELD]: 1,
   user_id: 1,
   aff_sub1: 1,
+  // #3106: whether the order carries a saved lock, computed by the server with
+  // the wallet aggregation's own test (conversion-payout-stages.ts), so the
+  // amount itself is never read.
+  saved_cashback_lock: {
+    $and: [
+      { $isNumber: '$locked_cashback' },
+      { $gte: ['$locked_cashback', 0] },
+    ],
+  },
 };
 
 /** One `conversion.quarantine_release` audit entry, as read. */
@@ -147,6 +200,8 @@ export type BackfillRow = {
   programme_cashback_held_at?: unknown;
   user_id?: unknown;
   aff_sub1?: unknown;
+  /** True when the order carries a saved #3106 lock (ROW_PROJECTION). */
+  saved_cashback_lock?: unknown;
 };
 
 /** One receipt to write, and the stored status the order must still have. */
@@ -161,14 +216,22 @@ export type HoldReleaseBackfillStore = {
   releaseEntries(): Promise<ReleaseEntry[]>;
   /** The orders stored under these conversion ids. */
   rowsFor(conversionIds: number[]): Promise<BackfillRow[]>;
-  /** The member ids (lower-case 24-hex) whose account exists, not erased. */
-  liveMembers(memberIds: string[]): Promise<Set<string>>;
+  /**
+   * The account state of each member id (lower-case 24-hex) that has a
+   * `users` document. An id with no account is absent.
+   */
+  memberStates(memberIds: string[]): Promise<Map<string, MemberState>>;
   /** The conversion ids of orders that read as released with no receipt. */
   releasedWithoutReceiptIds(): Promise<unknown[]>;
   /** Writes one receipt if the order is still as read. True when it wrote. */
   writeReceipt(write: ReceiptWrite): Promise<boolean>;
   /** Orders on a releasable hold that carry a backfilled receipt. */
   openHoldsWithBackfilledReceipt(): Promise<number>;
+  /**
+   * Receipts dated before RECEIPTS_WRITTEN_FROM, on any order: exactly what
+   * the rollback `$unset` would remove.
+   */
+  receiptsDatedBeforeCutoff(): Promise<number>;
 };
 
 export type HoldReleaseBackfillReport = {
@@ -177,14 +240,32 @@ export type HoldReleaseBackfillReport = {
   entries_read: number;
   orders: number;
   cases: Record<BackfillCase, number>;
+  /** Of `state_mismatch`: the first check each order fails. */
+  state_mismatch_by_cause: Record<StateMismatchCause, number>;
+  /** Of `receipt_to_write`: by stored status (RECEIPT_STATUS_GROUPS). */
+  receipt_to_write_by_status: Record<ReceiptStatusGroup, number>;
+  /**
+   * Of the approved ones: no saved #3106 lock. The pull may re-price these
+   * once they carry a receipt, even after a withdrawal, and the change moves
+   * the member's running balance. While CASHBACK_LOCK_ENABLED is not `1` no
+   * saved lock is read either, so then every approved one may move.
+   */
+  receipt_to_write_approved_without_lock: number;
   /** Of `receipt_to_write`: pending orders on a network other than Involve. */
   receipt_to_write_pending_non_involve: number;
   released_without_entry: number;
+  /**
+   * Read before any write: 0 before the first apply (no live receipt predates
+   * the cut-off), then the number the applies wrote.
+   */
+  receipts_dated_before_cutoff: number;
   open_holds_with_backfilled_receipt: number;
   writes: {
     written: number;
     changed_since_read: number;
     failed: number;
+    /** Failed writes by error name and code (`failedWriteLabel`). */
+    failed_by_error: Record<string, number>;
   } | null;
 };
 
@@ -234,13 +315,16 @@ function conversionIdOf(value: string): number | null {
   return Number.isSafeInteger(id) ? id : null;
 }
 
-/** The order's member as the ingest reads it: `user_id`, else `aff_sub1`. */
+/**
+ * The order's member as the ingest reads it: `user_id`, else `aff_sub1`. An
+ * id that is not a 24-hex ObjectId cannot be looked up, so it reads as none.
+ */
 function memberIdOf(row: BackfillRow): string | null {
   const direct =
     row.user_id === undefined || row.user_id === null
       ? ''
       : String(row.user_id).trim().toLowerCase();
-  if (direct) return direct;
+  if (direct) return OBJECT_ID_HEX.test(direct) ? direct : null;
   const tagged = parseUserIdFromAffSub1(
     typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
   );
@@ -289,9 +373,73 @@ function entryReasonOf(
     : null;
 }
 
+/**
+ * The first state check an order fails once its entry named a reason, or null
+ * when it passes them all (STATE_MISMATCH_CAUSES, after `reason_unreadable`).
+ */
+function stateMismatchOf(
+  row: BackfillRow,
+  status: string,
+  reason: string,
+): StateMismatchCause | null {
+  if (!isReleasableQuarantineReason(reason)) return 'reason_not_releasable';
+  if (row.flag_reason !== reason) return 'reason_differs';
+  if (!(status === 'pending' || isFinalConversionStatus(status))) {
+    return 'status_not_pending_or_final';
+  }
+  if (row.hold_release !== undefined) return 'receipt_malformed';
+  if (row.programme_cashback_held_at !== undefined) return 'programme_hold';
+  return null;
+}
+
+/** The group of a selected order's status: pending, or a final status. */
+function receiptStatusGroupOf(status: string): ReceiptStatusGroup {
+  if (status === 'pending') return 'pending';
+  return canonicalConversionStatus(status) === 'approved'
+    ? 'approved'
+    : 'rejected';
+}
+
+/**
+ * A failed write's error as a label for the counts: its name, and its code
+ * when it has one (`MongoServerError:11000`, `Error:ECONNRESET`). Never its
+ * message, which can quote a key or a value. A name of any other shape reads
+ * as `Error`, and a code of any other shape is left out.
+ */
+function failedWriteLabel(error: unknown): string {
+  const fields: Record<string, unknown> =
+    error !== null && typeof error === 'object'
+      ? (error as Record<string, unknown>)
+      : {};
+  const name =
+    typeof fields.name === 'string' && ERROR_NAME.test(fields.name)
+      ? fields.name
+      : 'Error';
+  const code =
+    typeof fields.code === 'number' && Number.isSafeInteger(fields.code)
+      ? String(fields.code)
+      : typeof fields.code === 'string' && ERROR_CODE.test(fields.code)
+        ? fields.code
+        : null;
+  return code === null ? name : `${name}:${code}`;
+}
+
+/** A zero count for each name, in the listed order. */
+function zeroCounts<Name extends string>(
+  names: readonly Name[],
+): Record<Name, number> {
+  return Object.fromEntries(names.map((name) => [name, 0])) as Record<
+    Name,
+    number
+  >;
+}
+
 type OrderPlan = {
   case: BackfillCase;
+  stateMismatch?: StateMismatchCause;
   write?: ReceiptWrite;
+  statusGroup?: ReceiptStatusGroup;
+  approvedWithoutLock?: boolean;
   pendingNonInvolve?: boolean;
 };
 
@@ -300,7 +448,7 @@ function planOrder(
   conversionId: number,
   entries: readonly ReleaseEntry[],
   rows: readonly BackfillRow[],
-  live: ReadonlySet<string>,
+  members: ReadonlyMap<string, MemberState>,
 ): OrderPlan {
   if (rows.length === 0) return { case: 'order_missing' };
   if (rows.length > 1) return { case: 'order_ambiguous' };
@@ -324,21 +472,24 @@ function planOrder(
     return { case: 'entry_after_receipts' };
   }
   const reason = entryReasonOf(entry, conversionId);
-  if (
-    reason === null ||
-    !isReleasableQuarantineReason(reason) ||
-    row.flag_reason !== reason ||
-    !(status === 'pending' || isFinalConversionStatus(status)) ||
-    row.hold_release !== undefined ||
-    row.programme_cashback_held_at !== undefined
-  ) {
-    return { case: 'state_mismatch' };
+  if (reason === null) {
+    return { case: 'state_mismatch', stateMismatch: 'reason_unreadable' };
+  }
+  const mismatch = stateMismatchOf(row, status, reason);
+  if (mismatch !== null) {
+    return { case: 'state_mismatch', stateMismatch: mismatch };
   }
   const member = memberIdOf(row);
   if (member === null) return { case: 'no_member' };
-  if (!live.has(member)) return { case: 'member_erased' };
+  const account = members.get(member);
+  if (account === undefined) return { case: 'member_account_missing' };
+  if (account === 'erased') return { case: 'member_erased' };
+  if (account === 'deletion_pending') {
+    return { case: 'member_deletion_pending' };
+  }
   const source =
     typeof row.source === 'string' ? row.source.trim().toLowerCase() : '';
+  const statusGroup = receiptStatusGroupOf(status);
   return {
     case: 'receipt_to_write',
     write: {
@@ -346,6 +497,9 @@ function planOrder(
       status: row.conversion_status,
       receipt: { at, by, reason },
     },
+    statusGroup,
+    approvedWithoutLock:
+      statusGroup === 'approved' && row.saved_cashback_lock !== true,
     pendingNonInvolve:
       status === 'pending' && source !== '' && source !== 'involve',
   };
@@ -360,6 +514,8 @@ export async function runHoldReleaseBackfill(
   store: HoldReleaseBackfillStore,
   options: { apply: boolean },
 ): Promise<HoldReleaseBackfillReport> {
+  // Before any write: what the rollback filter would remove right now.
+  const receiptsDatedBeforeCutoff = await store.receiptsDatedBeforeCutoff();
   const entries = await store.releaseEntries();
   const orders = new Map<number, ReleaseEntry[]>();
   const unreadable = new Set<string>();
@@ -373,9 +529,9 @@ export async function runHoldReleaseBackfill(
     orders.set(conversionId, [...(orders.get(conversionId) ?? []), entry]);
   }
 
-  const cases = Object.fromEntries(
-    BACKFILL_CASES.map((name) => [name, 0]),
-  ) as Record<BackfillCase, number>;
+  const cases = zeroCounts(BACKFILL_CASES);
+  const stateMismatchByCause = zeroCounts(STATE_MISMATCH_CAUSES);
+  const receiptToWriteByStatus = zeroCounts(RECEIPT_STATUS_GROUPS);
   cases.order_missing += unreadable.size;
 
   // Orders that read as released but have no entry at all: counted, never
@@ -389,9 +545,10 @@ export async function runHoldReleaseBackfill(
     }
   }
 
+  let approvedWithoutLock = 0;
   let pendingNonInvolve = 0;
-  const writes = options.apply
-    ? { written: 0, changed_since_read: 0, failed: 0 }
+  const writes: HoldReleaseBackfillReport['writes'] = options.apply
+    ? { written: 0, changed_since_read: 0, failed: 0, failed_by_error: {} }
     : null;
   const conversionIds = [...orders.keys()].sort((left, right) => left - right);
   for (let start = 0; start < conversionIds.length; start += ROW_BATCH) {
@@ -401,28 +558,38 @@ export async function runHoldReleaseBackfill(
       const conversionId = Number(row.conversion_id);
       rowsById.set(conversionId, [...(rowsById.get(conversionId) ?? []), row]);
     }
-    const members = new Set<string>();
+    const memberIds = new Set<string>();
     for (const rows of rowsById.values()) {
       const member = rows.length === 1 ? memberIdOf(rows[0]) : null;
-      if (member !== null) members.add(member);
+      if (member !== null) memberIds.add(member);
     }
-    const live = await store.liveMembers([...members]);
+    const members = await store.memberStates([...memberIds]);
     for (const conversionId of batch) {
       const plan = planOrder(
         conversionId,
         orders.get(conversionId) ?? [],
         rowsById.get(conversionId) ?? [],
-        live,
+        members,
       );
       cases[plan.case] += 1;
+      if (plan.stateMismatch !== undefined) {
+        stateMismatchByCause[plan.stateMismatch] += 1;
+      }
+      if (plan.statusGroup !== undefined) {
+        receiptToWriteByStatus[plan.statusGroup] += 1;
+      }
+      if (plan.approvedWithoutLock === true) approvedWithoutLock += 1;
       if (plan.pendingNonInvolve === true) pendingNonInvolve += 1;
       if (writes === null || plan.write === undefined) continue;
       try {
         if (await store.writeReceipt(plan.write)) writes.written += 1;
         else writes.changed_since_read += 1;
-      } catch {
-        // Counted; the script exits non-zero when any write failed.
+      } catch (error) {
+        // Counted by name and code only; the script exits non-zero.
         writes.failed += 1;
+        const label = failedWriteLabel(error);
+        writes.failed_by_error[label] =
+          (writes.failed_by_error[label] ?? 0) + 1;
       }
     }
   }
@@ -433,8 +600,12 @@ export async function runHoldReleaseBackfill(
     entries_read: entries.length,
     orders: orders.size + unreadable.size,
     cases,
+    state_mismatch_by_cause: stateMismatchByCause,
+    receipt_to_write_by_status: receiptToWriteByStatus,
+    receipt_to_write_approved_without_lock: approvedWithoutLock,
     receipt_to_write_pending_non_involve: pendingNonInvolve,
     released_without_entry: releasedWithoutEntry,
+    receipts_dated_before_cutoff: receiptsDatedBeforeCutoff,
     open_holds_with_backfilled_receipt:
       await store.openHoldsWithBackfilledReceipt(),
     writes,
@@ -443,7 +614,8 @@ export async function runHoldReleaseBackfill(
 
 /**
  * The store on a live database: projected reads (no amount, no `raw`, no
- * member contact), `maxTimeMS` on every command, orders and members read in
+ * member contact; the saved #3106 lock is read as a yes or no the server
+ * computes), `maxTimeMS` on every command, orders and members read in
  * batches of at most ROW_BATCH ids, and one guarded `updateOne` per receipt.
  * It never creates an index or a collection.
  */
@@ -477,24 +649,35 @@ export function mongoHoldReleaseBackfillStore(
           { projection: ROW_PROJECTION, maxTimeMS },
         )
         .toArray()) as unknown as BackfillRow[],
-    liveMembers: async (memberIds) => {
+    memberStates: async (memberIds) => {
       const ids = memberIds.filter((id) => OBJECT_ID_HEX.test(id));
-      if (ids.length === 0) return new Set<string>();
+      const states = new Map<string, MemberState>();
+      if (ids.length === 0) return states;
       const users = await db
         .collection('users')
         .find(
           { _id: { $in: ids.map((id) => new ObjectId(id)) } },
-          { projection: { _id: 1, anonymized_at: 1 }, maxTimeMS },
+          {
+            projection: { _id: 1, anonymized_at: 1, deletion_requested_at: 1 },
+            maxTimeMS,
+          },
         )
         .toArray();
-      return new Set(
-        users
-          .filter(
-            (user) =>
-              user.anonymized_at === undefined || user.anonymized_at === null,
-          )
-          .map((user) => String(user._id).toLowerCase()),
-      );
+      for (const user of users) {
+        const id = String(user._id).toLowerCase();
+        if (user.anonymized_at !== undefined && user.anonymized_at !== null) {
+          states.set(id, 'erased');
+        } else if (
+          // The claim attach's own test (conversion-ingest.service.ts).
+          user.deletion_requested_at !== undefined &&
+          user.deletion_requested_at !== null
+        ) {
+          states.set(id, 'deletion_pending');
+        } else {
+          states.set(id, 'live');
+        }
+      }
+      return states;
     },
     releasedWithoutReceiptIds: async () => {
       const rows = await conversions
@@ -541,6 +724,11 @@ export function mongoHoldReleaseBackfillStore(
           flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
           [`${HOLD_RELEASE_FIELD}.at`]: { $lt: RECEIPTS_WRITTEN_FROM },
         },
+        { maxTimeMS },
+      ),
+    receiptsDatedBeforeCutoff: () =>
+      conversions.countDocuments(
+        { [`${HOLD_RELEASE_FIELD}.at`]: { $lt: RECEIPTS_WRITTEN_FROM } },
         { maxTimeMS },
       ),
   };

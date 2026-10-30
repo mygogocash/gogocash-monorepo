@@ -3,6 +3,7 @@ import { isReleasableQuarantineReason } from 'src/common/conversion-status';
 import {
   type BackfillRow,
   type HoldReleaseBackfillStore,
+  type MemberState,
   parseHoldReleaseBackfillArgs,
   RECEIPTS_WRITTEN_FROM,
   type ReceiptWrite,
@@ -14,6 +15,7 @@ import {
 const MEMBER = 'a'.repeat(24);
 const ERASED = 'b'.repeat(24);
 const GONE = 'c'.repeat(24);
+const LEAVING = 'd'.repeat(24);
 const OPS = 'ops@gogocash.co';
 // Before the cut-off, from the era whose entries carry metadata.flag_reason.
 const BEFORE = new Date('2026-10-20T03:00:00.000Z');
@@ -91,6 +93,17 @@ function seed() {
     entry(1020),
     entry(1021),
     entry(1022),
+    // Exactly at the cut-off, to the millisecond: it may have written its own.
+    entry(1023, { occurred_at: new Date(RECEIPTS_WRITTEN_FROM.getTime()) }),
+    // The entry and the order agree on a reason no release accepts.
+    entry(1024, {
+      summary: 'Released amount_out_of_range quarantine on conversion 1024',
+      metadata: { conversion_id: '1024', flag_reason: 'amount_out_of_range' },
+    }),
+    entry(1025),
+    entry(1026),
+    entry(1027),
+    entry(1028),
   ];
   const rows: BackfillRow[] = [
     order(1001),
@@ -123,6 +136,15 @@ function seed() {
       aff_sub1: `user_id:${MEMBER.toUpperCase()}`,
     }),
     order(1022, { source: 'optimise', conversion_status: 'pending' }),
+    order(1023),
+    order(1024, { flag_reason: 'amount_out_of_range' }),
+    order(1025, { user_id: LEAVING }),
+    // A member id that is not an ObjectId cannot be looked up.
+    order(1026, { user_id: 'legacy-42' }),
+    // The server computed a saved #3106 lock (a number at or above 0).
+    order(1027, { saved_cashback_lock: true }),
+    // Legacy paid is approved.
+    order(1028, { conversion_status: 'paid' }),
     // No entry: released by the pull before receipts existed. Counted only.
     order(2001, { flag_reason: 'predates_mint' }),
     // No entry, and held or already receipted: not counted.
@@ -131,7 +153,12 @@ function seed() {
       hold_release: { at: AFTER, by: OPS, reason: 'unmatched_attribution' },
     }),
   ];
-  return { entries, rows, live: [MEMBER] };
+  const accounts: Record<string, MemberState> = {
+    [MEMBER]: 'live',
+    [ERASED]: 'erased',
+    [LEAVING]: 'deletion_pending',
+  };
+  return { entries, rows, accounts };
 }
 
 function memoryStore(
@@ -143,8 +170,12 @@ function memoryStore(
     releaseEntries: async () => data.entries,
     rowsFor: async (ids) =>
       data.rows.filter((row) => ids.includes(row.conversion_id as number)),
-    liveMembers: async (ids) =>
-      new Set(ids.filter((id) => data.live.includes(id))),
+    memberStates: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => data.accounts[id] !== undefined)
+          .map((id) => [id, data.accounts[id]] as const),
+      ),
     releasedWithoutReceiptIds: async () =>
       data.rows
         .filter(
@@ -170,13 +201,21 @@ function memoryStore(
       return true;
     },
     openHoldsWithBackfilledReceipt: async () => 0,
+    receiptsDatedBeforeCutoff: async () =>
+      data.rows.filter((row) => {
+        const receipt = row.hold_release as { at?: unknown } | null | undefined;
+        return (
+          receipt?.at instanceof Date &&
+          receipt.at.getTime() < RECEIPTS_WRITTEN_FROM.getTime()
+        );
+      }).length,
     ...overrides,
   };
   return { store, written };
 }
 
 const DRY_CASES = {
-  receipt_to_write: 5,
+  receipt_to_write: 7,
   order_missing: 2,
   order_ambiguous: 1,
   already_has_receipt: 1,
@@ -184,10 +223,21 @@ const DRY_CASES = {
   several_entries: 1,
   missing_time: 1,
   missing_actor: 2,
-  entry_after_receipts: 1,
-  state_mismatch: 5,
-  no_member: 1,
-  member_erased: 2,
+  entry_after_receipts: 2,
+  state_mismatch: 6,
+  no_member: 2,
+  member_account_missing: 1,
+  member_erased: 1,
+  member_deletion_pending: 1,
+};
+
+const DRY_MISMATCH = {
+  reason_unreadable: 1,
+  reason_not_releasable: 1,
+  reason_differs: 1,
+  status_not_pending_or_final: 1,
+  receipt_malformed: 1,
+  programme_hold: 1,
 };
 
 describe('runHoldReleaseBackfill (#3108 item 2)', () => {
@@ -202,11 +252,15 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
     expect(report).toEqual({
       mode: 'dry-run',
       receipts_written_from: RECEIPTS_WRITTEN_FROM.toISOString(),
-      entries_read: 25,
-      orders: 23,
+      entries_read: 31,
+      orders: 29,
       cases: DRY_CASES,
+      state_mismatch_by_cause: DRY_MISMATCH,
+      receipt_to_write_by_status: { pending: 2, approved: 4, rejected: 1 },
+      receipt_to_write_approved_without_lock: 3,
       receipt_to_write_pending_non_involve: 1,
       released_without_entry: 1,
+      receipts_dated_before_cutoff: 0,
       open_holds_with_backfilled_receipt: 0,
       writes: null,
     });
@@ -221,16 +275,14 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
     expect(applied.mode).toBe('apply');
     expect(applied.cases).toEqual(DRY_CASES);
     expect(applied.writes).toEqual({
-      written: 5,
+      written: 7,
       changed_since_read: 0,
       failed: 0,
+      failed_by_error: {},
     });
+    const unmatched = { at: BEFORE, by: OPS, reason: 'unmatched_attribution' };
     expect(written).toEqual([
-      {
-        rowId: 'row-1001',
-        status: 'approved',
-        receipt: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
-      },
+      { rowId: 'row-1001', status: 'approved', receipt: unmatched },
       {
         rowId: 'row-1002',
         status: 'pending',
@@ -241,16 +293,10 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
         status: 'rejected',
         receipt: { at: BEFORE, by: OPS, reason: 'predates_mint' },
       },
-      {
-        rowId: 'row-1021',
-        status: 'approved',
-        receipt: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
-      },
-      {
-        rowId: 'row-1022',
-        status: 'pending',
-        receipt: { at: BEFORE, by: OPS, reason: 'unmatched_attribution' },
-      },
+      { rowId: 'row-1021', status: 'approved', receipt: unmatched },
+      { rowId: 'row-1022', status: 'pending', receipt: unmatched },
+      { rowId: 'row-1027', status: 'approved', receipt: unmatched },
+      { rowId: 'row-1028', status: 'paid', receipt: unmatched },
     ]);
 
     const again = await runHoldReleaseBackfill(store, { apply: true });
@@ -259,14 +305,23 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
       written: 0,
       changed_since_read: 0,
       failed: 0,
+      failed_by_error: {},
     });
     expect(again.cases).toEqual({
       ...DRY_CASES,
       receipt_to_write: 0,
-      already_has_receipt: 6,
+      already_has_receipt: 8,
     });
+    expect(again.receipt_to_write_by_status).toEqual({
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+    });
+    expect(again.receipt_to_write_approved_without_lock).toBe(0);
     expect(again.receipt_to_write_pending_non_involve).toBe(0);
-    expect(written).toHaveLength(5);
+    // Read before the second run writes: the seven receipts the first wrote.
+    expect(again.receipts_dated_before_cutoff).toBe(7);
+    expect(written).toHaveLength(7);
   });
 
   it('given an order that changed after the read, or a write that fails > then each is counted and the run goes on', async () => {
@@ -283,11 +338,65 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
     const report = await runHoldReleaseBackfill(store, { apply: true });
 
     expect(report.writes).toEqual({
-      written: 3,
+      written: 5,
       changed_since_read: 1,
       failed: 1,
+      failed_by_error: { Error: 1 },
     });
-    expect(calls).toBe(5);
+    expect(calls).toBe(7);
+  });
+
+  it('given writes that fail with driver and system errors > then the report names each by error name and code, never by its message', async () => {
+    let calls = 0;
+    const { store } = memoryStore(seed(), {
+      writeReceipt: async () => {
+        calls += 1;
+        if (calls === 1) {
+          throw Object.assign(
+            new Error(
+              'E11000 duplicate key error dup key: { conversion_id: 1001 }',
+            ),
+            { name: 'MongoServerError', code: 11000 },
+          );
+        }
+        if (calls === 2) {
+          throw Object.assign(new Error('read ECONNRESET payout 120.00'), {
+            code: 'ECONNRESET',
+          });
+        }
+        if (calls === 3) {
+          throw Object.assign(new Error('no'), {
+            name: `Error for ${MEMBER}`,
+            code: 'conversion 1003',
+          });
+        }
+        return true;
+      },
+    });
+
+    const report = await runHoldReleaseBackfill(store, { apply: true });
+    const text = JSON.stringify(report);
+
+    expect(report.writes).toEqual({
+      written: 4,
+      changed_since_read: 0,
+      failed: 3,
+      failed_by_error: {
+        'MongoServerError:11000': 1,
+        'Error:ECONNRESET': 1,
+        Error: 1,
+      },
+    });
+    for (const secret of [
+      '1001',
+      '1003',
+      '120.00',
+      'duplicate',
+      'conversion',
+      MEMBER,
+    ]) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it('given any run > then the report names no order, member, actor or amount', async () => {
@@ -296,13 +405,16 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
     const report = await runHoldReleaseBackfill(store, { apply: true });
     const text = JSON.stringify(report);
 
-    expect(report.cases.receipt_to_write).toBe(5);
+    expect(report.cases.receipt_to_write).toBe(7);
     for (const secret of [
       '1001',
       '1022',
+      '1028',
       '2001',
       MEMBER,
       ERASED,
+      LEAVING,
+      'legacy-42',
       OPS,
       'admin-7',
       'row-',
