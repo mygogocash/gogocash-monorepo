@@ -786,6 +786,9 @@ export class SupportInboxService {
    * scope, so a count equals the rows its item opens. One bounded `$count`
    * per item; an empty country assignment counts nothing without reading.
    * Counts only: no member and no message text leave the aggregate.
+   * The page should refresh these counts on a view change, not on the list's
+   * 15 s poll: each call runs five counts, and for a country or region admin
+   * each one joins users once per linked thread.
    */
   async summarizeThreads(
     query: ThreadListFilters = {},

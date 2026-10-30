@@ -58,8 +58,9 @@ const queryPipe = new ValidationPipe({
  *
  * S14 (T3): every route is limited to the admin's markets (a thread outside
  * them is a 404, and unlinked LINE/Messenger threads are HQ-only), and every
- * read is written to the admin access log with the members it showed as
+ * read that shows members is written to the admin access log with them as
  * `subject_ids` (coalesced while the inbox polls; see SupportReadAuditWindow).
+ * The side-menu counts show none and write none.
  */
 @ApiTags('Admin Customer Inbox')
 @Controller('admin/customer-inbox')

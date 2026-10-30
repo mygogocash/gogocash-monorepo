@@ -15,6 +15,7 @@ import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
+import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -634,7 +635,13 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
     '%s declares the same roles, permission and guards as its list',
     (_label, controller, summary, list) => {
       expect(handlerOf(controller, summary)).toBeDefined();
-      for (const key of [ROLES_KEY, PERMISSIONS_KEY, GUARDS_METADATA]) {
+      for (const key of [
+        ROLES_KEY,
+        PERMISSIONS_KEY,
+        GUARDS_METADATA,
+        ADMIN_MCP_READ_KEY,
+        ADMIN_MCP_WRITE_KEY,
+      ]) {
         expect(
           Reflect.getMetadata(key, handlerOf(controller, summary)),
         ).toEqual(Reflect.getMetadata(key, handlerOf(controller, list)));

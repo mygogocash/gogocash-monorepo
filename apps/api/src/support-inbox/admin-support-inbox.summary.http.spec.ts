@@ -5,6 +5,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { ADMIN_V2_SUMMARY_PATHS } from '@gogocash/contracts';
 import request from 'supertest';
@@ -13,7 +14,9 @@ import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
+import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
@@ -229,5 +232,84 @@ describe('AdminSupportInboxController.summary (#4361)', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(scope.resolveFromRequest).not.toHaveBeenCalled();
     expect(inbox.summarizeThreads).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /admin/customer-inbox/summary with the real AdminScopeService (#4361)', () => {
+  let app: INestApplication;
+  const inbox = {
+    summarizeThreads: jest.fn(
+      async (_query: unknown, _access: unknown) => ANSWER,
+    ),
+  };
+  const activity = { append: jest.fn(), appendRead: jest.fn() };
+  // The admin_regions store behind the real AdminScopeService: the boot seed
+  // (updateOne) and listRegions (find). No rows are stored, so listRegions
+  // answers SEA, and the country scope below resolves inside it.
+  const adminRegionModel = {
+    updateOne: jest.fn(() => ({
+      exec: jest.fn().mockResolvedValue(undefined),
+    })),
+    find: jest.fn(() => ({
+      sort: () => ({ lean: () => ({ exec: () => Promise.resolve([]) }) }),
+    })),
+  };
+
+  beforeAll(async () => {
+    // The scope comes from the token, as AuthAdminGuard sets it on req.user.
+    const thAdmin = {
+      canActivate: (context: {
+        switchToHttp(): { getRequest(): Record<string, unknown> };
+      }) => {
+        context.switchToHttp().getRequest().user = {
+          sub: 'th-admin',
+          role: 'viewer',
+          username: 'agent',
+          scope: { kind: 'country', countryCodes: ['TH'] },
+        };
+        return true;
+      },
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [AdminSupportInboxController],
+      providers: [
+        Reflector,
+        AdminScopeService,
+        { provide: SupportInboxService, useValue: inbox },
+        { provide: AdminActivityService, useValue: activity },
+        {
+          provide: getModelToken(AdminRegion.name),
+          useValue: adminRegionModel,
+        },
+        {
+          provide: getModelToken(UserAdmin.name),
+          useValue: { findById: jest.fn() },
+        },
+      ],
+    })
+      .overrideGuard(AuthAdminGuard)
+      .useValue(thAdmin)
+      .overrideGuard(RolesGuard)
+      .useValue(thAdmin)
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  it('counts in the markets this request resolves to, through the real scope service', async () => {
+    await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.customerInbox)
+      .expect(200);
+    expect(inbox.summarizeThreads).toHaveBeenCalledTimes(1);
+    expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+      { unanswered: false },
+      expect.objectContaining({ countrySet: ['TH'] }),
+    );
+    expect(activity.appendRead).not.toHaveBeenCalled();
   });
 });

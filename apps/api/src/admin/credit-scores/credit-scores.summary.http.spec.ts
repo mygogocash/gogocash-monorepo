@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { ADMIN_V2_SUMMARY_PATHS } from '@gogocash/contracts';
 import request from 'supertest';
@@ -11,6 +12,8 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { AdminRegion } from '../scope/admin-region.schema';
+import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { CreditScoresController } from './credit-scores.controller';
 import { CreditScoresService } from './credit-scores.service';
 
@@ -192,5 +195,78 @@ describe('CreditScoresController.summary (#4361)', () => {
     expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
     expect(scope.resolveFromRequest.mock.calls[0][0]).toBe(req);
     expect(service.summary).toHaveBeenCalledWith(query, TH_ONLY);
+  });
+});
+
+describe('GET /admin/credit-scores/summary with the real AdminScopeService (#4361)', () => {
+  let app: INestApplication;
+  const service = {
+    summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+  };
+  // The admin_regions store behind the real AdminScopeService: the boot seed
+  // (updateOne) and listRegions (find). No rows are stored, so listRegions
+  // answers SEA, and the country scope below resolves inside it.
+  const adminRegionModel = {
+    updateOne: jest.fn(() => ({
+      exec: jest.fn().mockResolvedValue(undefined),
+    })),
+    find: jest.fn(() => ({
+      sort: () => ({ lean: () => ({ exec: () => Promise.resolve([]) }) }),
+    })),
+  };
+
+  beforeAll(async () => {
+    // The scope comes from the token, as AuthAdminGuard sets it on req.user.
+    const thAdmin = {
+      canActivate: (context: {
+        switchToHttp(): { getRequest(): Record<string, unknown> };
+      }) => {
+        context.switchToHttp().getRequest().user = {
+          sub: 'th-admin',
+          role: 'viewer',
+          scope: { kind: 'country', countryCodes: ['TH'] },
+        };
+        return true;
+      },
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [CreditScoresController],
+      providers: [
+        Reflector,
+        AdminScopeService,
+        { provide: CreditScoresService, useValue: service },
+        {
+          provide: getModelToken(AdminRegion.name),
+          useValue: adminRegionModel,
+        },
+        {
+          provide: getModelToken(UserAdmin.name),
+          useValue: { findById: jest.fn() },
+        },
+      ],
+    })
+      .overrideGuard(AuthAdminGuard)
+      .useValue(thAdmin)
+      .overrideGuard(RolesGuard)
+      .useValue(thAdmin)
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  it('counts in the market this request resolves to, through the real scope service', async () => {
+    await request(app.getHttpServer())
+      .get(ADMIN_V2_SUMMARY_PATHS.creditScores)
+      .expect(200);
+    expect(service.summary).toHaveBeenCalledTimes(1);
+    expect(service.summary).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ countrySet: ['TH'] }),
+    );
   });
 });

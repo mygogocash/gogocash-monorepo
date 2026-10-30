@@ -137,7 +137,7 @@ function matches(row: Row, filter: Row): boolean {
   });
 }
 
-function makeService() {
+function makeService(members: Row[] = MEMBERS) {
   const chainOf = (rows: Row[]) => {
     const chain = {
       select: () => chain,
@@ -151,10 +151,10 @@ function makeService() {
   };
   const userModel = {
     find: jest.fn((filter: Row) =>
-      chainOf(MEMBERS.filter((row) => matches(row, filter))),
+      chainOf(members.filter((row) => matches(row, filter))),
     ),
     countDocuments: jest.fn((filter: Row) => ({
-      exec: async () => MEMBERS.filter((row) => matches(row, filter)).length,
+      exec: async () => members.filter((row) => matches(row, filter)).length,
     })),
     // What `aggregate(...).exec()` answers: one `{ _id, count }` per group,
     // a missing field grouped under null, as MongoDB does.
@@ -166,7 +166,7 @@ function makeService() {
         }
         const field = String((group.$group as Row)._id).slice(1);
         const counted = new Map<unknown, number>();
-        for (const row of MEMBERS) {
+        for (const row of members) {
           if (!matches(row, match.$match as Row)) continue;
           const key = row[field] ?? null;
           counted.set(key, (counted.get(key) ?? 0) + 1);
@@ -292,6 +292,44 @@ describe('CreditScoresService.summary (#4361)', () => {
       Gold: 1,
       Platinum: 1,
     });
+  });
+
+  it('counts a tier named constructor, __proto__ or toString as its own key', async () => {
+    const { service } = makeService([
+      member({
+        username: 'ctor',
+        email: 'ctor@gogocash.co',
+        credit_score: 500,
+        credit_tier: 'constructor',
+        market: 'TH',
+      }),
+      member({
+        username: 'proto',
+        email: 'proto@gogocash.co',
+        credit_score: 510,
+        credit_tier: '__proto__',
+        market: 'TH',
+      }),
+      member({
+        username: 'str',
+        email: 'str@gogocash.co',
+        credit_score: 520,
+        credit_tier: 'toString',
+        market: 'TH',
+      }),
+    ]);
+    const counts = await countsOf(service, {}, TH_ONLY);
+    const oneEach = [
+      ['constructor', 1],
+      ['__proto__', 1],
+      ['toString', 1],
+    ];
+    expect(Object.entries(counts)).toEqual(expect.arrayContaining(oneEach));
+    const numbers = Object.values(counts).every((n) => typeof n === 'number');
+    expect(numbers).toBe(true);
+    expect(Object.entries(JSON.parse(JSON.stringify(counts)))).toEqual(
+      expect.arrayContaining(oneEach),
+    );
   });
 
   it('an empty country assignment counts nothing and reads nothing', async () => {

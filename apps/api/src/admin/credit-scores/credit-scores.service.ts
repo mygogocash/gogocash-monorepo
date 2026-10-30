@@ -219,7 +219,8 @@ export class CreditScoresService {
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CreditScoresSummary>> {
-    const counts: Record<string, number> = {};
+    // Superadmin-editable tier names: `constructor` must count as an own key.
+    const counted = new Map<string, number>();
     if (!isEmptyCountryAssignment(access.countrySet)) {
       const filter = this.listFilter({ ...query, tier: undefined }, access);
       const groups = (await this.userModel
@@ -233,12 +234,18 @@ export class CreditScoresService {
         .exec()) as Array<{ _id?: unknown; count?: unknown }>;
       for (const group of groups) {
         const tier = group._id == null ? NO_CREDIT_TIER : String(group._id);
-        counts[tier] =
-          (counts[tier] ?? 0) + Math.trunc(Number(group.count) || 0);
+        counted.set(
+          tier,
+          (counted.get(tier) ?? 0) + Math.trunc(Number(group.count) || 0),
+        );
       }
     }
     return adminV2SummaryBlock(
-      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      {
+        counts: Object.fromEntries(counted),
+        totals: noSummaryPart(),
+        items: noSummaryPart(),
+      },
       now,
     );
   }
