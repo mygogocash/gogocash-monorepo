@@ -99,10 +99,10 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     expect(body.currency).toBe("THB");
     expect(body.period).toEqual({ from: daysAgo(30), to: NOW.toISOString() });
     // THB payout: 50.009 -> 50.00 and 12.346 -> 12.34 (never 50.01 or
-    // 12.35), plus 0.10 and 0.20. The raw amounts' sum would cut to 62.65.
-    // USD payout: 2.019 -> 2.01, 0.019 -> 0.01 twice, plus 1.00.
+    // 12.35), plus 0.10, 0.20 and 1.50. The raw amounts' sum would cut to
+    // 64.15. USD payout: 2.019 -> 2.01, 0.019 -> 0.01 twice, plus 1.00.
     expect(body.currencyBreakdown).toEqual([
-      line("THB", 7, 1250.85, 62.64),
+      line("THB", 8, 1275.85, 64.14),
       line("USD", 4, 81.01, 3.03),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
@@ -126,7 +126,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
   it("lists Top brands by partner offer: THB-only money beside the offer's lines per currency", () => {
     const { topOffers } = insights();
     expect(topOffers.map((row) => row.offerId)).toEqual([
-      101, 404, 202, 303, 505,
+      101, 404, 202, 303, 710, 505,
     ]);
     expect(topOffers[0]).toEqual({
       offerId: 101,
@@ -156,6 +156,18 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       moneyByCurrency: [line("USD", 3, 61.01, 2.03)],
     });
     expect(topOffers[4]).toMatchObject({
+      offerId: 710,
+      offerName: "Boundary Shop",
+      merchantId: 9710,
+      networkId: "involve",
+      providerAccount: "default",
+      logoUrl: null,
+      conversions: 1,
+      gmv: 25,
+      payout: 1.5,
+      moneyByCurrency: [line("THB", 1, 25, 1.5)],
+    });
+    expect(topOffers[5]).toMatchObject({
       offerId: 505,
       offerName: "Klook",
       networkId: "involve",
@@ -185,13 +197,13 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       {
         networkId: "involve",
         networkName: "Involve Asia",
-        offersCount: 3,
-        conversions: 7,
-        gmv: 1250.55,
-        payout: 62.34,
+        offersCount: 4,
+        conversions: 8,
+        gmv: 1275.55,
+        payout: 63.84,
         currency: "THB",
         moneyByCurrency: [
-          line("THB", 5, 1250.55, 62.34),
+          line("THB", 6, 1275.55, 63.84),
           line("UNKNOWN", 1, 75, 3.5),
           line("USD", 1, 20, 1),
         ],
@@ -255,7 +267,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       line("USD", 2, 50.51, 2.02),
     ]);
     expect(week.priorCurrencyBreakdown).toEqual([
-      line("THB", 3, 0, 0),
+      line("THB", 4, 25, 1.5),
       line("USD", 2, 30.5, 1.01),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
@@ -266,7 +278,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     expect(week.range).toBe("7d");
     expect(week.period).toEqual({ from: daysAgo(7), to: NOW.toISOString() });
     expect(week.currencyBreakdown).toEqual([
-      line("THB", 4, 1250.85, 62.64),
+      line("THB", 5, 1275.85, 64.14),
       line("USD", 2, 50.51, 2.02),
     ]);
     expect(week.priorCurrencyBreakdown).toEqual([
@@ -276,9 +288,10 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     ]);
     const quarter = insights({ range: "90d" });
     expect(quarter.currencyBreakdown).toEqual([
-      line("THB", 10, 2650.85, 132.64),
+      line("THB", 19, 2905.85, 145.39),
       line("USD", 5, 111.01, 4.53),
       line("UNKNOWN", 1, 75, 3.5),
+      line("US D", 1, 40, 2),
     ]);
     expect(quarter.priorCurrencyBreakdown).toEqual([line("THB", 3, 210, 10.5)]);
   });
@@ -356,17 +369,17 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     }
     const body = insights();
     expect(body.kpis.current).toMatchObject({
-      conversionCount: 12,
-      conversionTotalSaleAmount: 1250.85,
-      conversionTotalPayout: 62.64,
+      conversionCount: 13,
+      conversionTotalSaleAmount: 1275.85,
+      conversionTotalPayout: 64.14,
     });
     expect(body.kpis.prior).toMatchObject({
       conversionCount: 3,
       conversionTotalSaleAmount: 800,
       conversionTotalPayout: 40,
     });
-    // Math.round(62.64 / 1250.85 * 100000) / 100000, as the API.
-    expect(body.payoutRatio).toBe(0.05008);
+    // Math.round(64.14 / 1275.85 * 100000) / 100000, as the API.
+    expect(body.payoutRatio).toBe(0.05027);
     expect(insights({ market: "VN" }).payoutRatio).toBeNull();
   });
 
@@ -388,10 +401,12 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     );
     const th = insights({ market: "TH" });
     expect(th.currencyBreakdown).toEqual([
-      line("THB", 7, 1250.85, 62.64),
+      line("THB", 8, 1275.85, 64.14),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
-    expect(th.topOffers.map((row) => row.offerId)).toEqual([101, 202, 303]);
+    expect(th.topOffers.map((row) => row.offerId)).toEqual([
+      101, 202, 303, 710,
+    ]);
     expect(insights({ market: "PH" }).currencyBreakdown).toEqual([
       line("USD", 1, 20, 1),
     ]);
@@ -432,19 +447,211 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
 
   it("never counts quest rewards written as conversions", () => {
     const body = insights({ range: "7d" });
-    expect(body.kpis.current.conversionCount).toBe(6);
-    expect(body.currencyBreakdown[0]).toEqual(line("THB", 4, 1250.85, 62.64));
+    expect(body.kpis.current.conversionCount).toBe(7);
+    expect(body.currencyBreakdown[0]).toEqual(line("THB", 5, 1275.85, 64.14));
     expect(body.topOffers.map((row) => row.offerId)).not.toContain(0);
   });
 
   it("keeps the first eight Top brands: fewest conversions last, then partner, account and offer id", () => {
     const { topOffers } = insights({ range: "all" });
     expect(topOffers.map((row) => row.offerId)).toEqual([
-      101, 404, 202, 303, 606, 707, 808, 909,
+      101, 404, 202, 640, 620, 670, 650, 650,
     ]);
     expect(topOffers.map((row) => row.conversions)).toEqual([
-      6, 5, 3, 1, 1, 1, 1, 1,
+      6, 5, 3, 2, 1, 1, 1, 1,
     ]);
+    expect(
+      topOffers.map((row) => [row.networkId, row.providerAccount]),
+    ).toEqual([
+      ["involve", "default"],
+      ["optimise", "opt-vn"],
+      ["accesstrade", "acc-th"],
+      ["involve", "default"],
+      ["", "default"],
+      ["accesstrade", "bbb"],
+      ["involve", "acct-1"],
+      ["involve", "acct-2"],
+    ]);
+  });
+
+  it("orders one Bangkok day as the API does: ties, blank and two-account partners, the newest name, a spaced currency", () => {
+    // 11 Aug 2026 in Bangkok (80 days back) holds nine conversions and no others.
+    const day = insights({ range: "custom:2026-08-11:2026-08-11" });
+    expect(day.period).toEqual({
+      from: "2026-08-10T17:00:00.000Z",
+      to: "2026-08-11T16:59:59.999Z",
+    });
+    expect(day.currencyBreakdown).toEqual([
+      line("THB", 8, 230, 11.25),
+      line("US D", 1, 40, 2),
+    ]);
+    expect(day.priorCurrencyBreakdown).toEqual([]);
+    expect(day.kpis.current).toMatchObject({
+      conversionCount: 9,
+      conversionTotalSaleAmount: 230,
+      conversionTotalPayout: 11.25,
+    });
+    expect(day.payoutRatio).toBe(0.04891);
+    // Top brands: most conversions first, then partner, account and offer id.
+    // The two conversions on offer 640 name it by the newer `_id`.
+    expect(
+      day.topOffers.map((row) => ({
+        offerId: row.offerId,
+        networkId: row.networkId,
+        providerAccount: row.providerAccount,
+        offerName: row.offerName,
+        conversions: row.conversions,
+        gmv: row.gmv,
+        payout: row.payout,
+        money: row.moneyByCurrency,
+      })),
+    ).toEqual([
+      {
+        offerId: 640,
+        networkId: "involve",
+        providerAccount: "default",
+        offerName: "Larger Id Name",
+        conversions: 2,
+        gmv: 20,
+        payout: 1,
+        money: [line("THB", 2, 20, 1)],
+      },
+      {
+        offerId: 620,
+        networkId: "",
+        providerAccount: "default",
+        offerName: "Blank Partner Shop",
+        conversions: 1,
+        gmv: 50,
+        payout: 2.5,
+        money: [line("THB", 1, 50, 2.5)],
+      },
+      {
+        offerId: 670,
+        networkId: "accesstrade",
+        providerAccount: "bbb",
+        offerName: "Odd Currency Shop",
+        conversions: 1,
+        gmv: 0,
+        payout: 0,
+        money: [line("US D", 1, 40, 2)],
+      },
+      {
+        offerId: 650,
+        networkId: "involve",
+        providerAccount: "acct-1",
+        offerName: "Account One Shop",
+        conversions: 1,
+        gmv: 5,
+        payout: 0.25,
+        money: [line("THB", 1, 5, 0.25)],
+      },
+      {
+        offerId: 650,
+        networkId: "involve",
+        providerAccount: "acct-2",
+        offerName: "Account Two Shop",
+        conversions: 1,
+        gmv: 5,
+        payout: 0.25,
+        money: [line("THB", 1, 5, 0.25)],
+      },
+      {
+        offerId: 610,
+        networkId: "involve",
+        providerAccount: "default",
+        offerName: "Involve Shop",
+        conversions: 1,
+        gmv: 100,
+        payout: 4.5,
+        money: [line("THB", 1, 100, 4.5)],
+      },
+      {
+        offerId: 630,
+        networkId: "involve",
+        providerAccount: "prov-acc",
+        offerName: "Two Accounts Shop",
+        conversions: 1,
+        gmv: 20,
+        payout: 1.25,
+        money: [line("THB", 1, 20, 1.25)],
+      },
+      {
+        offerId: 660,
+        networkId: "zeta",
+        providerAccount: "aaa",
+        offerName: "Zeta Shop",
+        conversions: 1,
+        gmv: 30,
+        payout: 1.5,
+        money: [line("THB", 1, 30, 1.5)],
+      },
+    ]);
+    // By partner: most conversions first, then by partner id. A blank partner
+    // reads "Unknown"; an unlisted one names itself.
+    expect(
+      day.networkBreakdown.map((row) => ({
+        networkId: row.networkId,
+        networkName: row.networkName,
+        offersCount: row.offersCount,
+        conversions: row.conversions,
+        gmv: row.gmv,
+        payout: row.payout,
+        money: row.moneyByCurrency,
+      })),
+    ).toEqual([
+      {
+        networkId: "involve",
+        networkName: "Involve Asia",
+        offersCount: 5,
+        conversions: 6,
+        gmv: 150,
+        payout: 7.25,
+        money: [line("THB", 6, 150, 7.25)],
+      },
+      {
+        networkId: "",
+        networkName: "Unknown",
+        offersCount: 1,
+        conversions: 1,
+        gmv: 50,
+        payout: 2.5,
+        money: [line("THB", 1, 50, 2.5)],
+      },
+      {
+        networkId: "accesstrade",
+        networkName: "AccessTrade",
+        offersCount: 1,
+        conversions: 1,
+        gmv: 0,
+        payout: 0,
+        money: [line("US D", 1, 40, 2)],
+      },
+      {
+        networkId: "zeta",
+        networkName: "zeta",
+        offersCount: 1,
+        conversions: 1,
+        gmv: 30,
+        payout: 1.5,
+        money: [line("THB", 1, 30, 1.5)],
+      },
+    ]);
+  });
+
+  it("counts a conversion exactly seven days old in the 7d window (the window is inclusive)", () => {
+    const week = insights({ range: "7d" });
+    expect(week.kpis.current.conversionCount).toBe(7);
+    expect(week.currencyBreakdown[0]).toEqual(line("THB", 5, 1275.85, 64.14));
+    expect(week.topOffers.find((row) => row.offerId === 710)).toMatchObject({
+      offerName: "Boundary Shop",
+      networkId: "involve",
+      providerAccount: "default",
+      conversions: 1,
+      gmv: 25,
+      payout: 1.5,
+      moneyByCurrency: [line("THB", 1, 25, 1.5)],
+    });
   });
 
   it("admits every built-in role and refuses a custom role", () => {

@@ -94,6 +94,69 @@ function serviceBlock(pattern: RegExp, label: string): string {
   return match![1];
 }
 
+/**
+ * The one match of a pattern in the API's dashboard service, as its first
+ * group. Zero or several matches fail: a renamed site fails here instead of
+ * matching a copy of its rule somewhere else in the file.
+ */
+function onlyCapture(pattern: RegExp, label: string): string {
+  const flags = pattern.flags.includes("g")
+    ? pattern.flags
+    : `${pattern.flags}g`;
+  const matches = [...API_SERVICE.matchAll(new RegExp(pattern.source, flags))];
+  expect(
+    matches.length,
+    `${label}: exactly one match in dashboard.service.ts`,
+  ).toBe(1);
+  return matches[0][1];
+}
+
+/** A top-level function's text, by name (its closing brace sits at column 0). */
+const functionText = (name: string) =>
+  onlyCapture(
+    new RegExp(`\\n(function ${name}\\([\\s\\S]*?\\n\\})\\n`),
+    `function ${name}`,
+  );
+/** A top-level one-line `const`, by name. */
+const constText = (name: string) =>
+  onlyCapture(new RegExp(`\\n(const ${name} = [^\\n]*;)\\n`), `const ${name}`);
+/** A `$facet` stage's array, by key (the key and its closing `],` sit at twelve spaces). */
+const facetText = (key: string) =>
+  onlyCapture(
+    new RegExp(`\\n( {12}${key}: \\[[\\s\\S]*?\\n {12}\\],)`),
+    `the ${key} facet`,
+  );
+/** The Top brands facet, from its key up to its logo join. */
+const topOffersFacetText = () =>
+  onlyCapture(
+    /\n( {12}topOffers: \[[\s\S]*?topOfferLogoLookup\(\),)/,
+    "the Top brands facet",
+  );
+/** The prior-period money stages (`priorCurrencyBreakdownStages`). */
+const priorStagesText = () =>
+  onlyCapture(
+    /(const priorCurrencyBreakdownStages[\s\S]*?\];)\n/,
+    "the prior money stages",
+  );
+/** The Top brands row mapper, from its arrow body to its closing `});`. */
+const topOfferRowText = () =>
+  onlyCapture(
+    /const topOffers = \(facets\.topOffers \?\? \[\]\)\.map\(\(raw\) => \{([\s\S]*?)\n {4}\}\);/,
+    "the Top brands row mapper",
+  );
+/** The By partner row mapper, from its arrow body to its closing `});`. */
+const networkRowText = () =>
+  onlyCapture(
+    /const networkBreakdown = \(facets\.networkBreakdown \?\? \[\]\)\.map\(\(raw\) => \{([\s\S]*?)\n {4}\}\);/,
+    "the By partner row mapper",
+  );
+/** The prior-period money mapping: null for All, the mapped lines otherwise. */
+const priorMoneyText = () =>
+  onlyCapture(
+    /(const priorCurrencyBreakdown = window\.prior[\s\S]*?: null;)/,
+    "the prior money mapping",
+  );
+
 /** The insights answer's top-level keys (`return { lastUpdated: ...`). */
 const answerKeys = () =>
   literalKeys(
@@ -188,16 +251,16 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(answerKeys()).toEqual(
       expect.arrayContaining(fields("AdminV2DashboardInsightsMoney").required),
     );
-    expect(API_SERVICE).toContain(
+    expect(topOfferRowText()).toContain(
       "moneyByCurrency: topOfferMoney.get(topOfferKey(id)) ?? [],",
     );
-    expect(API_SERVICE).toContain(
+    expect(networkRowText()).toContain(
       "moneyByCurrency: networkMoney.get(networkKey(row._id)) ?? [],",
     );
-    expect(API_SERVICE).toContain(
+    expect(functionText("currencyMoneyLine")).toContain(
       "currency: normalizeBreakdownLabel(currency, 'UNKNOWN').toUpperCase(),",
     );
-    expect(API_SERVICE).toContain(
+    expect(priorMoneyText()).toContain(
       "const priorCurrencyBreakdown = window.prior",
     );
   });
@@ -293,50 +356,102 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
   });
 
   it("the API's money rules are the ones the mock follows", () => {
-    expect(API_SERVICE).toContain("const DASHBOARD_CURRENCY = 'THB' as const;");
-    expect(API_SERVICE).toContain(
+    // Each rule is read inside the block it belongs to, never anywhere in the
+    // service: a copy of the same literal elsewhere cannot keep a changed rule
+    // green (#4378 review M1).
+    expect(constText("DASHBOARD_CURRENCY")).toBe(
+      "const DASHBOARD_CURRENCY = 'THB' as const;",
+    );
+    expect(constText("FINANCIAL_INCLUDED_STATUSES")).toBe(
       "const FINANCIAL_INCLUDED_STATUSES = ['approved', 'pending', 'paid'] as const;",
     );
-    expect(API_SERVICE).toContain(
+    // One line's cut, and the sums of the money the API adds up.
+    expect(functionText("moneyLine")).toContain(
       "return cutMoney2Expression(numericMongoField(field));",
     );
     expect(API_CUT).toContain(
       "return { $trunc: { $round: [{ $multiply: [amountExpr, 100] }, 6] } };",
     );
-    expect(API_SERVICE).toContain("quest_synthetic_reward: { $ne: true },");
-    expect(API_SERVICE).toContain(
+    expect(functionText("normalizedMongoString")).toContain("$trim: {");
+    expect(functionText("normalizedMongoString")).toContain(
+      "return casing === 'lower' ? { $toLower: value } : { $toUpper: value };",
+    );
+    expect(functionText("financiallyEligibleAmount")).toContain(
+      "normalizedMongoString('$currency', 'upper'),\n              DASHBOARD_CURRENCY,",
+    );
+    expect(functionText("financiallyEligibleAmount")).toContain(
+      "FINANCIAL_INCLUDED_STATUSES,",
+    );
+    expect(functionText("nativeFinanciallyEligibleAmount")).toContain(
+      "FINANCIAL_INCLUDED_STATUSES,",
+    );
+    expect(functionText("currencyMoneyAccumulators")).toContain(
+      "nativeFinanciallyEligibleAmount('$sale_amount')",
+    );
+    expect(functionText("currencyMoneyAccumulators")).toContain(
+      "nativeFinanciallyEligibleAmount('$payout')",
+    );
+    expect(functionText("totalsGroup")).toContain(
+      "financiallyEligibleAmount('$payout')",
+    );
+    expect(functionText("totalsGroup")).toContain(
+      "financiallyEligibleAmount('$sale_amount')",
+    );
+    // Quest rewards written as conversions never count, and the window is
+    // inclusive at both ends.
+    expect(functionText("dashboardCommercialConversionScope")).toContain(
+      "quest_synthetic_reward: { $ne: true },",
+    );
+    expect(functionText("dashboardCommercialConversionScope")).toContain(
       "offer_name: { $ne: 'reward_conversion_quest' },",
     );
-    expect(API_SERVICE).toContain(
+    expect(functionText("conversionMatch")).toContain(
       "datetime_conversion: { $gte: window.from, $lte: window.to },",
     );
-    expect(API_SERVICE).toContain(
+    // The lines per currency: the current period, the period before, and the
+    // By partner rows.
+    expect(facetText("currencyBreakdown")).toContain(
+      "{ $sort: { conversions: -1, _id: 1 } },",
+    );
+    expect(priorStagesText()).toContain(
+      "{ $sort: { conversions: -1, _id: 1 } },",
+    );
+    expect(facetText("networkBreakdown")).toContain(
+      "{ $sort: { conversions: -1, _id: 1 } },",
+    );
+    // The Top brands identity: the partner (a missing source reads involve),
+    // then the account (the provider's, else the network's, else default).
+    expect(functionText("topOfferGroupId")).toContain(
       "networkId: { $toLower: { $ifNull: ['$source', 'involve'] } },",
     );
-    expect(API_SERVICE).toContain(
-      "{ $ifNull: ['$network_account', 'default'] },",
+    expect(functionText("topOfferGroupId")).toContain(
+      "'$provider_account',\n        { $ifNull: ['$network_account', 'default'] },",
     );
-    expect(API_SERVICE).toContain("{ $sort: { conversions: -1, _id: 1 } },");
-    expect(API_SERVICE).toContain(
-      "'_id.networkId': 1,\n                  '_id.providerAccount': 1,\n                  '_id.offerId': 1,",
+    expect(functionText("networkGroupId")).toContain(
+      "{ $toLower: { $ifNull: ['$source', 'involve'] } }",
     );
-    expect(API_SERVICE).toContain(
+    // The Top brands facet: the newest conversion names the row, the order,
+    // the limit of eight, then the logo join.
+    const topFacet = topOffersFacetText();
+    expect(topFacet).toContain("sortBy: { datetime_conversion: -1, _id: -1 },");
+    expect(topFacet).toContain(
+      "conversions: -1,\n                  '_id.networkId': 1,\n                  '_id.providerAccount': 1,\n                  '_id.offerId': 1,",
+    );
+    expect(topFacet).toContain(
       `{ $limit: ${ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT} },\n              topOfferLogoLookup(),`,
     );
-    expect(API_SERVICE).toContain(
+    // The row order of the lines, and the partner names.
+    expect(functionText("byConversionsThenCurrency")).toContain(
       "if (a.conversions !== b.conversions) return b.conversions - a.conversions;",
     );
-    expect(API_SERVICE).toContain(
+    expect(functionText("byConversionsThenCurrency")).toContain(
       "return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0;",
     );
-    expect(API_SERVICE).toContain(
-      "case 'involve':\n      return 'Involve Asia';",
-    );
-    expect(API_SERVICE).toContain("case 'optimise':\n      return 'Optimise';");
-    expect(API_SERVICE).toContain(
-      "case 'accesstrade':\n      return 'AccessTrade';",
-    );
-    expect(API_SERVICE).toContain("return networkId || 'Unknown';");
+    const names = functionText("networkName");
+    expect(names).toContain("case 'involve':\n      return 'Involve Asia';");
+    expect(names).toContain("case 'optimise':\n      return 'Optimise';");
+    expect(names).toContain("case 'accesstrade':\n      return 'AccessTrade';");
+    expect(names).toContain("return networkId || 'Unknown';");
   });
 
   it("refuses and fails in the API's envelope", async () => {
