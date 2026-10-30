@@ -592,3 +592,152 @@ describe('legal document content boundary', () => {
     });
   });
 });
+
+describe('admin legal documents name their country (#4370)', () => {
+  const actor = { id: 'admin-1', label: 'Super Admin' };
+
+  /** The find().sort().lean() chain getAdminDocuments reads both lists with. */
+  function sortedRows(rows: unknown[]) {
+    return {
+      find: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(rows),
+        }),
+      }),
+    };
+  }
+
+  function listService(documents: unknown[]) {
+    return new LegalDocumentService(
+      sortedRows(documents) as never,
+      sortedRows([]) as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+  }
+
+  it('given two base documents and a Vietnam variant > then every document names its country, null (All countries) for a base document', async () => {
+    const cookieId = new Types.ObjectId();
+    // Lean rows as stored: createDocument and the baseline seed leave
+    // `market` off a base document and stamp it on a variant.
+    const service = listService([
+      {
+        _id: cookieId,
+        slug: 'cookie-notice',
+        type: 'general',
+        revision: 1,
+        archived_at: null,
+        updatedAt: new Date('2026-08-02T00:00:00.000Z'),
+      },
+      {
+        _id: new Types.ObjectId(),
+        slug: 'privacy-notice',
+        type: 'privacy_notice',
+        singleton_key: 'privacy_notice',
+        revision: 3,
+        archived_at: null,
+      },
+      {
+        _id: new Types.ObjectId(),
+        slug: 'privacy-policy-vn',
+        type: 'privacy_notice',
+        singleton_key: 'privacy_notice',
+        market: 'VN',
+        revision: 0,
+        archived_at: null,
+      },
+    ]);
+
+    const { documents } = await service.getAdminDocuments();
+
+    expect(documents.map((row) => [row.slug, row.market])).toEqual([
+      ['cookie-notice', null],
+      ['privacy-notice', null],
+      ['privacy-policy-vn', 'VN'],
+    ]);
+    // The whole row, so the definition gains `market` and nothing else.
+    expect(documents[0]).toEqual({
+      id: String(cookieId),
+      slug: 'cookie-notice',
+      type: 'general',
+      revision: 1,
+      archivedAt: null,
+      updatedAt: '2026-08-02T00:00:00.000Z',
+      market: null,
+    });
+  });
+
+  it('given a stored market in lower case and a null one > then the market is the upper-case code or null, never the stored text', async () => {
+    const service = listService([
+      {
+        _id: new Types.ObjectId(),
+        slug: 'terms-of-service-ph',
+        type: 'terms_of_service',
+        singleton_key: 'terms_of_service',
+        market: 'ph',
+        revision: 0,
+        archived_at: null,
+      },
+      {
+        _id: new Types.ObjectId(),
+        slug: 'terms-of-service',
+        type: 'terms_of_service',
+        singleton_key: 'terms_of_service',
+        market: null,
+        revision: 2,
+        archived_at: null,
+      },
+    ]);
+
+    const { documents } = await service.getAdminDocuments();
+
+    expect(documents.map((row) => row.market)).toEqual(['PH', null]);
+  });
+
+  it('given a Philippines variant is archived > then the archive answer names its market too', async () => {
+    const session = {
+      withTransaction: jest.fn(async (operation: () => Promise<void>) =>
+        operation(),
+      ),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const archived = {
+      _id: new Types.ObjectId(),
+      slug: 'cookie-notice-ph',
+      type: 'general',
+      market: 'PH',
+      revision: 2,
+      archived_at: new Date('2026-10-30T00:00:00.000Z'),
+      archived_by: actor.id,
+    };
+    const documentModel = {
+      findOneAndUpdate: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(archived),
+      }),
+    };
+    const service = new LegalDocumentService(
+      documentModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { startSession: jest.fn().mockResolvedValue(session) } as never,
+      { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+    );
+
+    await expect(
+      service.archiveDocument(
+        'cookie-notice-ph',
+        { expectedRevision: 1, reason: 'Replaced by the base notice' },
+        actor,
+      ),
+    ).resolves.toMatchObject({
+      slug: 'cookie-notice-ph',
+      archivedAt: '2026-10-30T00:00:00.000Z',
+      market: 'PH',
+    });
+  });
+});
