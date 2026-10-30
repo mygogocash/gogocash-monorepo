@@ -843,12 +843,17 @@ describe('API route inventory', () => {
       //   /admin/credit-scores) and GET /admin/customer-inbox/summary
       //   (`viewer` + inbox:view, country scoped like the inbox list). The
       //   BE-02 count summaries: counts only, read only, not MCP-allowlisted.
-      total: 662,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 2): GET
+      //   /admin/list-mycashback-users/summary, `viewer` with the list's rate
+      //   limit, head office only like GET /admin/list-mycashback-users, and
+      //   access-logged as usermycashback.summary_viewed. Counts only, read
+      //   only, not MCP-allowlisted.
+      total: 663,
       controllers: 112,
-      paths: 573,
+      paths: 574,
       public: 97,
       authenticated: 148,
-      role_gated: 404,
+      role_gated: 405,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2479,5 +2484,27 @@ describe('API route inventory', () => {
         roles: ['viewer'],
       });
     }
+  });
+
+  // #4361 (BE-02 slice 2): the MyCashback users counts carry the list's
+  // guards, its rate limit included; the service keeps them head office only.
+  it('classifies the MyCashback users summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/list-mycashback-users');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/list-mycashback-users/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/list-mycashback-users/summary',
+      handler: 'listMyCashbackUsersSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminController',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
   });
 });

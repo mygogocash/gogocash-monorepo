@@ -261,6 +261,16 @@ import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.servi
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
+import type {
+  AdminV2MyCashbackUsersCounts,
+  AdminV2MyCashbackUsersSummary,
+  AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from './summary/admin-v2-summary';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -4101,11 +4111,8 @@ export class AdminService {
       };
     }
     const skip = (page - 1) * limit;
-    const search = String(params.search ?? '')
-      .trim()
-      .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH);
-    const status = String(params.status ?? '').trim();
-    const bannedFilter = String(params.banned ?? '').trim();
+    const { search, status, bannedFilter } =
+      this.myCashbackUsersFilterInput(params);
     const rawSort = String(params.sort ?? 'newest').trim() || 'newest';
     const sortKey = (MYCASHBACK_USER_SORTS as readonly string[]).includes(
       rawSort,
@@ -4220,10 +4227,15 @@ export class AdminService {
    * `distinct` flattens the `mycashback_linked_ids` arrays, so this is exactly
    * the set the money path settles against — the same authority as
    * `resolveLinkedMyCashbackIds`, read from the other side. Used only to satisfy
-   * the linked/unlinked list filter.
+   * the linked/unlinked list filter and its frame counts (#4361), which bound
+   * the read with `maxTimeMS`; the list reads it unbounded, as before.
    */
-  private async allLinkedMyCashbackIds(): Promise<Types.ObjectId[]> {
-    const raw = await this.userModel.distinct('mycashback_linked_ids').exec();
+  private async allLinkedMyCashbackIds(
+    maxTimeMS?: number,
+  ): Promise<Types.ObjectId[]> {
+    const read = this.userModel.distinct('mycashback_linked_ids');
+    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
+    const raw = await read.exec();
     const seen = new Set<string>();
     const ids: Types.ObjectId[] = [];
     for (const value of raw as unknown[]) {
@@ -4279,6 +4291,74 @@ export class AdminService {
       ...row,
       hasLinkedGoGoCashUser: linked.has(String(row?._id ?? '')),
     }));
+  }
+
+  /**
+   * #4361 (BE-02, page 24): `GET /admin/list-mycashback-users/summary`, the
+   * Linked, Not linked and Banned frames above the list. Each count is the
+   * list's own total for that `status`: the list's search and ban filter
+   * through the list's filter builder, so `banned` wins over the Banned frame
+   * as it does on the list. Head office only, like the list: any other scope
+   * counts nothing and reads nothing. Every read is bounded.
+   */
+  async myCashbackUsersSummary(
+    query: { search?: string; status?: string; banned?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2MyCashbackUsersSummary>> {
+    const counts: AdminV2MyCashbackUsersCounts = {
+      linked: 0,
+      unlinked: 0,
+      banned: 0,
+    };
+    if (isHqCountrySet(access.countrySet)) {
+      const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
+      const linkedIds = await this.allLinkedMyCashbackIds(
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      const count = (status: keyof AdminV2MyCashbackUsersCounts) =>
+        this.userMyCashbackModel
+          .countDocuments(
+            this.buildMyCashbackUsersQuery(
+              search,
+              status,
+              linkedIds,
+              bannedFilter,
+            ),
+          )
+          .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+          .exec();
+      const [linked, unlinked, banned] = await Promise.all([
+        count('linked'),
+        count('unlinked'),
+        count('banned'),
+      ]);
+      Object.assign(counts, { linked, unlinked, banned });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
+  }
+
+  /**
+   * #4361: the list's query as its filter reads it, shared by the rows
+   * (`listMyCashbackUsers`) and the frame counts (`myCashbackUsersSummary`)
+   * so the two cannot drift. The search is trimmed and cut to 100
+   * characters; `status` and `banned` are trimmed.
+   */
+  private myCashbackUsersFilterInput(params: {
+    search?: string;
+    status?: string;
+    banned?: string;
+  }): { search: string; status: string; bannedFilter: string } {
+    return {
+      search: String(params.search ?? '')
+        .trim()
+        .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH),
+      status: String(params.status ?? '').trim(),
+      bannedFilter: String(params.banned ?? '').trim(),
+    };
   }
 
   private buildMyCashbackUsersQuery(

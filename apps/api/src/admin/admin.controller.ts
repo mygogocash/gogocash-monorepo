@@ -1486,6 +1486,43 @@ export class AdminController {
     return result;
   }
 
+  /**
+   * #4361 (BE-02, page 24): the Linked, Not linked and Banned counts above
+   * the list, for the list's own query (paging and sort ignored, `status` set
+   * by each frame). The list's guards and rate limit; head office only, like
+   * the list. A search makes a count an existence check over email, phone,
+   * buyer ID and name, so every view writes a read row like the list's: the
+   * kind and length of the search and the accounts counted, never the search.
+   * The scope service is required here, so a wiring mistake fails closed.
+   */
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('list-mycashback-users/summary')
+  async listMyCashbackUsersSummary(
+    @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    const access = await this.adminScope.resolveFromRequest(req);
+    const result = await this.adminService.myCashbackUsersSummary(
+      query ?? {},
+      access,
+    );
+    const { linked, unlinked } = result.summary.counts;
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.summary_viewed',
+      entity_type: 'usermycashback',
+      summary: 'Viewed MyCashback user counts',
+      search: query?.search,
+      // Linked and Not linked split every account the counts cover.
+      result: { pagination: { total: linked + unlinked } },
+    });
+    return result;
+  }
+
   @UseInterceptors(
     FileFieldsInterceptor(
       [

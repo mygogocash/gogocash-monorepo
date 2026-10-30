@@ -35,6 +35,9 @@ export const ADMIN_READ_ACTIONS = [
   'mycashback.stranded_searched',
   // #4363: the member lookup the v2 pages share (email, phone or member ID).
   'member.lookup_viewed',
+  // #4361 BE-02: the MyCashback users counts (page 24). A search makes a
+  // count an existence check, so every view is logged, like the list's.
+  'usermycashback.summary_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
