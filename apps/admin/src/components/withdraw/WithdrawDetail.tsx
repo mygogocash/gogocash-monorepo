@@ -1226,7 +1226,15 @@ const WithdrawDetail = () => {
   }, [id]);
 
   useEffect(() => {
-    if (!editUserFromQuery || !withdrawDetail?.user) return;
+    // #4422: no editor for an erased member, as the Edit user button is off;
+    // the API refuses the save as well.
+    if (
+      !editUserFromQuery ||
+      !withdrawDetail?.user ||
+      withdrawDetail.user.anonymizedAt
+    ) {
+      return;
+    }
     if (openedEditFromQueryRef.current) return;
     openedEditFromQueryRef.current = true;
     setActiveTab("user");

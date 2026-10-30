@@ -221,6 +221,135 @@ describe('UserContactOtpService (#424)', () => {
     ).rejects.toThrow(/No active OTP/);
   });
 
+  // #4422: once the nightly purge has erased a member (`anonymized_at`), no
+  // contact code, code check or save runs for them, so no name, gender, birth
+  // date or email is written back. The 30-day grace window is not refused.
+  describe('an erased member (#4422)', () => {
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    /** The row as the purge leaves it (UserService.purgeDueAccountDeletions). */
+    const erased = (fields: Record<string, unknown> = {}) => ({
+      _id: userId,
+      market: 'TH',
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      id_firebase: `deleted:${userId}`,
+      username: '',
+      gender: '',
+      birthdate: '',
+      ...fields,
+    });
+    const storedMember = (member: unknown) =>
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(member),
+      });
+
+    it('updateWithdrawUser > given the member was erased > then 409 and no name, gender or birth date is written', async () => {
+      storedMember(erased());
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          fullName: 'Ada Lovelace',
+          gender: 'female',
+          birthdate: '1990-01-01',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateWithdrawUser > given the member was erased and an OTP-verified new email > then 409, no email is written, no proof is spent and no notice is sent', async () => {
+      storedMember(erased());
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('updateWithdrawUser > given the erased member is a hydrated Mongoose document > then anonymized_at is read by name and the save is refused', async () => {
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      storedMember(UserDocumentModel.hydrate(erased()));
+
+      await expect(
+        service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('sendOtp > given the member was erased > then 409, no code is stored and no email is sent', async () => {
+      storedMember(erased());
+
+      await expect(
+        service.sendOtp({
+          userId,
+          channel: 'email',
+          target: 'new@example.com',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(emailService.sendOtp).not.toHaveBeenCalled();
+    });
+
+    it('verifyOtp > given the member was erased > then 409 and no proof is stored', async () => {
+      storedMember(erased());
+      const doc = {
+        _id: new Types.ObjectId(),
+        otpHash: await hashOtp('123456'),
+        expiresAt: new Date(Date.now() + 60_000),
+        attempts: 0,
+        verified: false,
+        save: jest.fn().mockResolvedValue(undefined),
+      };
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(doc),
+      });
+
+      await expect(
+        service.verifyOtp({
+          userId,
+          channel: 'email',
+          target: 'new@example.com',
+          otp: '123456',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(otpModel.findOne).not.toHaveBeenCalled();
+      expect(doc.save).not.toHaveBeenCalled();
+      expect(doc.verified).toBe(false);
+    });
+
+    it('PIN: updateWithdrawUser > given the deletion is only scheduled (the 30-day grace window) > then the save goes ahead', async () => {
+      storedMember({
+        _id: userId,
+        email: 'old@example.com',
+        mobile: '0811111111',
+        id_firebase: 'uid-old',
+        deletion_requested_at: new Date('2026-10-28T05:00:00.000Z'),
+        deletion_scheduled_for: new Date('2026-11-27T05:00:00.000Z'),
+        anonymized_at: null,
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        { $set: { username: 'Ada Lovelace' } },
+        { returnDocument: 'after' },
+      );
+    });
+  });
+
   // #3113 two-person rule: clearing or replacing the email of one's own member
   // account would switch the rule off, so an admin may not edit it here.
   it('updateWithdrawUser > given the admin edits their own member account > then 403 and nothing is written', async () => {

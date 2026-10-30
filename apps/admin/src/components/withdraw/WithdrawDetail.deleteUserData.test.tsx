@@ -183,6 +183,39 @@ describe("WithdrawDetail > Delete user data reads the member summary (#4422)", (
       await screen.findByRole("button", { name: "Edit user" }),
     ).toBeDisabled();
   });
+
+  it("given the data was removed and the link asks for the editor (?editUser=1) > then the editor stays closed", async () => {
+    mocks.searchParams = new URLSearchParams("editUser=1");
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: "User Info" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit user" })).toBeDisabled();
+  });
+
+  it("given only a deletion is scheduled and the link asks for the editor > then the editor opens", async () => {
+    mocks.searchParams = new URLSearchParams("editUser=1");
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-10-28T05:00:00.000Z",
+      deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByRole("button", { name: "Save changes" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit user" })).toBeNull();
+  });
 });
 
 describe("WithdrawDetail > the Delete toast follows the answer's status (#4422)", () => {
