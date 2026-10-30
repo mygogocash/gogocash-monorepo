@@ -4001,11 +4001,27 @@ describe('BrandService', () => {
     }
 
     /**
+     * What an await without `.lean()` gets: Mongoose hydrates the document
+     * and casts each Number path the version reads, as its castNumber does:
+     * '12' -> 12, true -> 1, '' -> null. `.lean()` skips this.
+     */
+    function hydrated(stored: Record<string, unknown>) {
+      const out = { ...stored };
+      for (const key of ['offer_id', 'max_cap', 'commission_store']) {
+        const value = out[key];
+        if (typeof value === 'string' || typeof value === 'boolean') {
+          out[key] = value === '' ? null : Number(value);
+        }
+      }
+      return out;
+    }
+
+    /**
      * One stored offer behind a findOneAndUpdate that answers as Mongoose
      * does: every filter key must match, `$set` is applied, and the answer is
      * the document as it was before the write unless `returnDocument: 'after'`
-     * (or `new: true`) asks for the one after. Awaitable as it is or through
-     * `.lean()`, like a Mongoose query.
+     * (or `new: true`) asks for the one after. Awaited as it is, the query
+     * answers the hydrated document; through `.lean()`, the stored one.
      */
     function storeOffer(initial: Record<string, unknown>) {
       let doc: Record<string, unknown> = { ...initial };
@@ -4023,7 +4039,10 @@ describe('BrandService', () => {
           doc = { ...doc, ...(update.$set ?? {}) };
           const wantsAfter =
             options.returnDocument === 'after' || options.new === true;
-          return makeAwaitableQuery(wantsAfter ? { ...doc } : found);
+          const answer = wantsAfter ? { ...doc } : found;
+          const query = makeAwaitableQuery(hydrated(answer));
+          query.lean.mockResolvedValue(answer);
+          return query;
         },
       );
       return { stored: () => doc };
@@ -4286,6 +4305,54 @@ describe('BrandService', () => {
       expect(result.commission_updated).toHaveLength(1);
       expect(offer.stored().commission_store).toBe(5);
       expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given a link whose stored Max cap is a string > then the write reads it raw, and the version records no Max cap on either side, as the live cap reader does', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      storeOffer(storedOppo({ max_cap: '12' }));
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      expect(result.errors).toEqual([]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // Hydration would cast '12' to 12. The live cap reader reads the link
+      // raw and keeps only a number, so it sees no Max cap here either.
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: null, member_rate: 5 },
+        after: { max_cap: null, member_rate: 7 },
+      });
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const write = offerModel.findOneAndUpdate.mock.results[0].value;
+      expect(write.lean).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the activity entry cannot be written > then the version is still recorded, as the rate write stands', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      adminActivity.append.mockRejectedValueOnce(new Error('activity down'));
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      // The row is reported, but its rate write stands. A re-run finds rate 7
+      // and records nothing, so the version must exist already.
+      expect(result.errors).toEqual([
+        expect.objectContaining({
+          brand_name: 'OPPO',
+          reason: 'activity down',
+        }),
+      ]);
+      expect(offer.stored().commission_store).toBe(7);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 12, member_rate: 5 },
+        after: { max_cap: 12, member_rate: 7 },
+      });
     });
   });
 

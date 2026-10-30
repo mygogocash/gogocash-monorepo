@@ -275,17 +275,80 @@ describe('UserContactOtpService (#424)', () => {
       expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(otpModel.deleteOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
+      // The refusal comes before the save's email and proof reads.
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(otpModel.findOne).not.toHaveBeenCalled();
     });
 
-    it('updateWithdrawUser > given the erased member is a hydrated Mongoose document > then anonymized_at is read by name and the save is refused', async () => {
-      const UserDocumentModel = createConnection().model(User.name, UserSchema);
-      storedMember(UserDocumentModel.hydrate(erased()));
+    it('updateWithdrawUser > given the member was erased and no field changes > then 409', async () => {
+      storedMember(erased());
 
       await expect(
-        service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+        service.updateWithdrawUser({ userId }),
       ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
       expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
+
+    // The live reads return hydrated documents, and spreading one copies
+    // none of its schema paths, so each route must read anonymized_at from
+    // the document itself.
+    it.each([
+      {
+        route: 'sendOtp',
+        call: () =>
+          service.sendOtp({
+            userId,
+            channel: 'email',
+            target: 'new@example.com',
+          }),
+      },
+      {
+        route: 'verifyOtp',
+        call: () =>
+          service.verifyOtp({
+            userId,
+            channel: 'email',
+            target: 'new@example.com',
+            otp: '123456',
+          }),
+      },
+      {
+        route: 'updateWithdrawUser',
+        call: () =>
+          service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+      },
+    ])(
+      '$route > given the erased member is a hydrated Mongoose document > then anonymized_at is read by name and the call is refused',
+      async ({ call }) => {
+        const UserDocumentModel = createConnection().model(
+          User.name,
+          UserSchema,
+        );
+        storedMember(UserDocumentModel.hydrate(erased()));
+        // A live code, so a verify past the refusal would store a proof.
+        const code = {
+          _id: new Types.ObjectId(),
+          otpHash: await hashOtp('123456'),
+          expiresAt: new Date(Date.now() + 60_000),
+          attempts: 0,
+          verified: false,
+          save: jest.fn().mockResolvedValue(undefined),
+        };
+        otpModel.findOne.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(code),
+        });
+
+        await expect(call()).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(otpModel.findOne).not.toHaveBeenCalled();
+        expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(code.save).not.toHaveBeenCalled();
+        expect(emailService.sendOtp).not.toHaveBeenCalled();
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
 
     it('sendOtp > given the member was erased > then 409, no code is stored and no email is sent', async () => {
       storedMember(erased());

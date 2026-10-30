@@ -237,8 +237,55 @@ describe('stranded MyCashback search (#4195 BE-29)', () => {
     expect(await foundIds('0861112222')).toEqual([id('a02')]);
   });
 
+  it('finds an account whose stored phone has spaces around it, by its local number', async () => {
+    // production stores some phones with spaces around them
+    const spaced = stored(
+      'a08',
+      {
+        buyerId: 'tmn.20000000008',
+        phoneNumber: ' +66812345678 ',
+      },
+      2,
+    );
+    await expect(list('0812345678', [spaced])).resolves.toEqual({
+      rows: [
+        {
+          account_id: id('a08'),
+          buyer_id: 'tmn.20000000008',
+          phone: '***5678',
+          email: '(none)',
+          balance_thb: '2',
+        },
+      ],
+      total: 1,
+      truncated: false,
+      total_thb: '2',
+      q: '0812345678',
+    });
+  });
+
   it('finds one account by its buyer id, exactly as stored', async () => {
     expect(await foundIds('4410025512')).toEqual([id('a05')]);
+  });
+
+  it('finds a buyer id in the production shape, tmn. and 11 digits, only exactly as stored', async () => {
+    const docs = [
+      ...STORED,
+      stored(
+        'a09',
+        {
+          buyerId: 'tmn.12345678901',
+          phoneNumber: '0870001111',
+        },
+        4,
+      ),
+    ];
+    const found = async (q: string) =>
+      (await list(q, docs)).rows.map((row) => row.account_id);
+    expect(await found('tmn.12345678901')).toEqual([id('a09')]);
+    // never by its digits alone, never in another case
+    expect(await found('12345678901')).toEqual([]);
+    expect(await found('TMN.12345678901')).toEqual([]);
   });
 
   it.each([
@@ -269,6 +316,26 @@ describe('stranded MyCashback search (#4195 BE-29)', () => {
         rows: [],
         total: 0,
         total_thb: '0',
+      });
+    },
+  );
+
+  it.each(['Somchai', 'tmn.', '.*'])(
+    'finds nothing for %p, which has no digits, not even an account whose stored phone has none',
+    async (q) => {
+      const docs = [
+        ...STORED,
+        // production holds a bare "+" and blank phones (mycashback-claim.ts)
+        stored('a06', { buyerId: 'tmn.20000000006', phoneNumber: '+' }, 1),
+        stored('a07', { buyerId: 'tmn.20000000007', phoneNumber: '   ' }, 1),
+      ];
+      await expect(list(undefined, docs)).resolves.toMatchObject({ total: 7 });
+      await expect(list(q, docs)).resolves.toEqual({
+        rows: [],
+        total: 0,
+        truncated: false,
+        total_thb: '0',
+        q,
       });
     },
   );
@@ -473,6 +540,43 @@ describe('AdminMoneyOperationsController.listStranded (#4195 BE-29)', () => {
     expect(
       JSON.stringify(ctx.adminActivity.appendRead.mock.calls),
     ).not.toContain('nobody');
+  });
+
+  it('logs the match count from total, not from the 200 rows sent, and at most 100 matched ids', async () => {
+    const ids = Array.from({ length: 200 }, (_, i) =>
+      (i + 1).toString(16).padStart(24, '0'),
+    );
+    const cut = {
+      rows: ids.map((accountId) => ({
+        account_id: accountId,
+        buyer_id: null,
+        phone: '***+66',
+        email: '(none)',
+        balance_thb: '1',
+      })),
+      total: 250,
+      truncated: true,
+      total_thb: '250',
+      q: '0',
+    };
+    const ctx = controllerAnswering(cut);
+    await expect(
+      ctx.controller.listStranded({ q: '0' } as never, req as never),
+    ).resolves.toBe(cut);
+    expect(ctx.adminActivity.appendRead).toHaveBeenCalledTimes(1);
+    expect(ctx.adminActivity.appendRead).toHaveBeenCalledWith({
+      actor_id: ADMIN_ID,
+      actor_label: 'ops@gogocash.co',
+      action: 'mycashback.stranded_searched',
+      entity_type: 'usermycashback',
+      summary: 'Searched stranded MyCashback accounts',
+      metadata: {
+        result_count: 250,
+        query_kind: 'text',
+        query_len: 1,
+        subject_ids: ids.slice(0, 100),
+      },
+    });
   });
 
   it.each([undefined, '', '   '])(

@@ -854,14 +854,29 @@ describe('API route inventory', () => {
       //   limit, head office only like GET /admin/list-mycashback-users, and
       //   access-logged as usermycashback.summary_viewed. Counts only, read
       //   only, not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 4): GET
+      //   /admin/referral-payouts/summary, `viewer` and Thailand-only like GET
+      //   /admin/referral-payouts. The Paid and Not paid counts of the
+      //   ledger's rows and the paid total in THB. Read only, not
+      //   MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 6): GET
+      //   /offer/admin/category/list/summary, `viewer` and MCP-readable like
+      //   GET /offer/admin/category/list, and global like it (no country
+      //   scope). Per listed category: its live brands and the live brands
+      //   on its terms. Read only, no read row.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 5): GET
+      //   /admin/withdraw-fee-coupons/summary, `viewer` like GET
+      //   /admin/withdraw-fee-coupons and global like it (no country scope).
+      //   Live and Ended coupons, the uses this Bangkok month and the THB
+      //   fee waived. Read only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
-      total: 664,
+      total: 667,
       controllers: 113,
-      paths: 575,
+      paths: 578,
       public: 97,
       authenticated: 149,
-      role_gated: 405,
+      role_gated: 408,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2495,6 +2510,28 @@ describe('API route inventory', () => {
     }
   });
 
+  // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
+  // guards; the service keeps them Thailand-only, like the ledger.
+  it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/referral-payouts');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/referral-payouts/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/referral-payouts/summary',
+      handler: 'listPayoutsSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'ReferralsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
   // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
   // list's guards; the services apply the country scope.
   it('classifies the BE-02 list summaries as viewer reads (#4361)', () => {
@@ -2528,6 +2565,51 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       controller: 'AdminController',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 6): the category counts carry the category list's
+  // guards (on the handler; OfferController has no class guards) and are
+  // MCP-readable like it; global like the list, no country scope.
+  it('classifies the category summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/offer/admin/category/list');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/offer/admin/category/list/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/offer/admin/category/list/summary',
+      handler: 'getAdminCategoryListSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'OfferController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 5): the fee coupon frames carry the coupon list's
+  // guards; global like the list, no country scope.
+  it('classifies the fee coupons summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/withdraw-fee-coupons');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/withdraw-fee-coupons/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/withdraw-fee-coupons/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'WithdrawFeeCouponsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

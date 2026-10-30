@@ -1,17 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  addInboxNote,
+  addSavedReply,
+  blockInboxThread,
   checkShopSlug,
   createCustomRole,
   deleteCustomRole,
+  deleteInboxNote,
+  deleteSavedReply,
   getCatalogProducts,
   getEmailCatalog,
+  getInboxNotes,
+  getInboxPhotoLink,
+  getInboxThread,
+  getInboxThreads,
   getLegalLibrary,
   getRoleList,
+  getSavedReplies,
   getStoreOrders,
+  markInboxThreadRead,
+  markInboxThreadUnread,
   saveCatalogProductStock,
+  sendInboxReply,
+  setInboxThreadAlerts,
+  setInboxThreadFollowing,
   setStoreOrderStatus,
+  unblockInboxThread,
   updateCustomRole,
+  updateSavedReply,
 } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import client from "@/lib/axios/client";
 
@@ -143,5 +160,156 @@ describe("Admin v2 Phase 6 client (#4380)", () => {
     get.mockResolvedValueOnce(reply({ events: [] }));
     await expect(getEmailCatalog()).resolves.toEqual({ events: [] });
     expect(get).toHaveBeenCalledWith("/admin/emails/catalog");
+  });
+});
+
+describe("Admin v2 Phase 6 client: the Customer inbox (#4380, #4273)", () => {
+  const T = "t/1";
+  const AT = "/admin/customer-inbox/t%2F1";
+  const NOTES = "/admin/customer-inbox/members/u1/notes";
+  const REPLIES = "/admin/customer-inbox/saved-replies";
+
+  it("K1 getInboxThreads asks for the paged list with its filters", async () => {
+    get.mockResolvedValueOnce(reply({ items: [], next_cursor: null }));
+    await expect(
+      getInboxThreads({ channel: "line_oa", search: "ploy", limit: 20 }),
+    ).resolves.toEqual({ items: [], next_cursor: null });
+    expect(get).toHaveBeenCalledWith("/admin/customer-inbox", {
+      params: { channel: "line_oa", search: "ploy", limit: 20, paged: "1" },
+    });
+  });
+
+  it("K2 getInboxThread asks for one paged chat at its encoded path", async () => {
+    get.mockResolvedValueOnce(reply({ next_before: null }));
+    await expect(getInboxThread(T, { before: "o2" })).resolves.toEqual({
+      next_before: null,
+    });
+    expect(get).toHaveBeenCalledWith(AT, {
+      params: { before: "o2", paged: "1" },
+    });
+  });
+
+  it("K3 markInboxThreadUnread posts to unread", async () => {
+    post.mockResolvedValueOnce(reply({ ok: true, unread: true }));
+    await expect(markInboxThreadUnread(T)).resolves.toEqual({
+      ok: true,
+      unread: true,
+    });
+    expect(post).toHaveBeenCalledWith(`${AT}/unread`);
+  });
+
+  it("K4 setInboxThreadFollowing posts the flag", async () => {
+    post.mockResolvedValueOnce(reply({ ok: true, following: true }));
+    await expect(
+      setInboxThreadFollowing(T, { following: true }),
+    ).resolves.toEqual({ ok: true, following: true });
+    expect(post).toHaveBeenCalledWith(`${AT}/following`, { following: true });
+  });
+
+  it("K5 setInboxThreadAlerts posts muted", async () => {
+    post.mockResolvedValueOnce(reply({ ok: true, alertsMuted: true }));
+    await expect(setInboxThreadAlerts(T, { muted: true })).resolves.toEqual({
+      ok: true,
+      alertsMuted: true,
+    });
+    expect(post).toHaveBeenCalledWith(`${AT}/alerts`, { muted: true });
+  });
+
+  it("K6 blockInboxThread posts the reason", async () => {
+    post.mockResolvedValueOnce(reply({ ok: true, block: null }));
+    await expect(blockInboxThread(T, { reason: "Spam" })).resolves.toEqual({
+      ok: true,
+      block: null,
+    });
+    expect(post).toHaveBeenCalledWith(`${AT}/block`, { reason: "Spam" });
+  });
+
+  it("K7 unblockInboxThread deletes the block", async () => {
+    del.mockResolvedValueOnce(reply({ ok: true, block: null }));
+    await expect(unblockInboxThread(T)).resolves.toEqual({
+      ok: true,
+      block: null,
+    });
+    expect(del).toHaveBeenCalledWith(`${AT}/block`);
+  });
+
+  it("K8 markInboxThreadRead posts to read and answers nothing", async () => {
+    post.mockResolvedValueOnce(reply(""));
+    await expect(markInboxThreadRead(T)).resolves.toBeUndefined();
+    expect(post).toHaveBeenCalledWith(`${AT}/read`);
+  });
+
+  it("K9 sendInboxReply posts the reply", async () => {
+    const body = {
+      body: "Hi",
+      client_request_id: "3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b",
+    };
+    post.mockResolvedValueOnce(reply({ ok: true, deliveredVia: "in_app" }));
+    await expect(sendInboxReply(T, body)).resolves.toEqual({
+      ok: true,
+      deliveredVia: "in_app",
+    });
+    expect(post).toHaveBeenCalledWith(`${AT}/send`, body);
+  });
+
+  it("K10 getInboxPhotoLink reads the encoded photo path", async () => {
+    get.mockResolvedValueOnce(
+      reply({ url: "/x.png", expiresAt: "2026-10-30T05:05:00.000Z" }),
+    );
+    await expect(getInboxPhotoLink(T, "a/b")).resolves.toEqual({
+      url: "/x.png",
+      expiresAt: "2026-10-30T05:05:00.000Z",
+    });
+    expect(get).toHaveBeenCalledWith(`${AT}/attachments/a%2Fb`);
+  });
+
+  it("K11 getInboxNotes reads the member's notes", async () => {
+    get.mockResolvedValueOnce(reply({ items: [] }));
+    await expect(getInboxNotes("u1")).resolves.toEqual({ items: [] });
+    expect(get).toHaveBeenCalledWith(NOTES);
+  });
+
+  it("K12 addInboxNote posts the note", async () => {
+    post.mockResolvedValueOnce(reply({ id: "n1", text: "Called" }));
+    await expect(addInboxNote("u1", { text: "Called" })).resolves.toEqual({
+      id: "n1",
+      text: "Called",
+    });
+    expect(post).toHaveBeenCalledWith(NOTES, { text: "Called" });
+  });
+
+  it("K13 deleteInboxNote deletes the encoded note path", async () => {
+    del.mockResolvedValueOnce(reply({ ok: true }));
+    await expect(deleteInboxNote("u1", "n 1")).resolves.toEqual({ ok: true });
+    expect(del).toHaveBeenCalledWith(`${NOTES}/n%201`);
+  });
+
+  it("K14 getSavedReplies reads the team's replies", async () => {
+    get.mockResolvedValueOnce(reply({ items: [] }));
+    await expect(getSavedReplies()).resolves.toEqual({ items: [] });
+    expect(get).toHaveBeenCalledWith(REPLIES);
+  });
+
+  it("K15 addSavedReply posts the reply", async () => {
+    const body = { title: "Hi", body: "Hello" };
+    post.mockResolvedValueOnce(reply({ id: "r1", ...body }));
+    await expect(addSavedReply(body)).resolves.toEqual({ id: "r1", ...body });
+    expect(post).toHaveBeenCalledWith(REPLIES, body);
+  });
+
+  it("K16 updateSavedReply puts to the encoded reply path", async () => {
+    const body = { title: "Hi", body: "Hello" };
+    put.mockResolvedValueOnce(reply({ id: "r 1", ...body }));
+    await expect(updateSavedReply("r 1", body)).resolves.toEqual({
+      id: "r 1",
+      ...body,
+    });
+    expect(put).toHaveBeenCalledWith(`${REPLIES}/r%201`, body);
+  });
+
+  it("K17 deleteSavedReply deletes the reply path", async () => {
+    del.mockResolvedValueOnce(reply({ ok: true }));
+    await expect(deleteSavedReply("reply_1")).resolves.toEqual({ ok: true });
+    expect(del).toHaveBeenCalledWith(`${REPLIES}/reply_1`);
   });
 });

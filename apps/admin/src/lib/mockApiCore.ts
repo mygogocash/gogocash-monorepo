@@ -6627,6 +6627,9 @@ function requiredWritePermission(
   // mock module also checks the rank.
   if (p0 === "admin" && p1 === "catalog") return "catalog:manage";
   if (p0 === "admin" && p1 === "commerce") return "orders:manage";
+  // #4380: customer inbox writes are support + inbox:manage on the API; the
+  // v2 mock module also checks the rank.
+  if (p0 === "admin" && p1 === "customer-inbox") return "inbox:manage";
 
   // #4377: the category order members see. The API is support +
   // brands:manage, head office only, as update-category.

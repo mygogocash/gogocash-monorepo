@@ -1693,13 +1693,22 @@ describe('InvolveService', () => {
         'PROVIDER_REJECTED',
       ],
     ])(
-      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag (#4414) > then the refusal stays definite: no relink, no second mint, and the reservation is fenced as rejected",
+      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag at the brand circuit's 10th failure (#4414) > then the refusal stays definite: no relink, no second mint, the reservation is fenced as rejected and the circuit hides the row, and the warn names the error code and both ids",
       async (_label, refusal, providerStatus, status, code) => {
+        // Nine failures in a row already, so this refusal is the brand
+        // circuit's 10th (#4414 review L4).
         const { user, stored } = arrangeProgrammeMint({
           preview_url: 'https://shop.example/',
           offer_name: 'Shop',
+          consecutive_mint_failures: 9,
         });
         arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
         // Only the relink's read fails. The card check before the mint sends
         // no $or, so it still reads "not flagged".
         offerModel.exists.mockImplementation(
@@ -1743,6 +1752,34 @@ describe('InvolveService', () => {
           status: 'provider_rejected',
           provider_status_code: providerStatus,
         });
+        // #4414 review L4: the circuit counts the refusal once, as a definite
+        // failure, so at its threshold it hides the row.
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: stored._id }),
+          {
+            $set: expect.objectContaining({
+              partner_availability: 'unavailable',
+              partner_hidden_reason: 'mint_failures',
+            }),
+          },
+        );
+        // #4414 review L3: the warn names the read error by its name and code,
+        // and the card and programme ids. It never carries the error's message.
+        const warned = warn.mock.calls.map(([line]) => String(line));
+        expect(warned).not.toContainEqual(
+          expect.stringContaining('operation exceeded time limit'),
+        );
+        expect(
+          warned.filter((line) => line.startsWith('Involve relink skipped')),
+        ).toEqual([
+          'Involve relink skipped for offer 349: the cashback flag of replacement programme 777 could not be read (name=MongoServerError code=50 codeName=MaxTimeMSExpired), so the partner refusal stands.',
+        ]);
       },
     );
   });

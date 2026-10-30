@@ -7,7 +7,14 @@ import {
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH,
+  ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE,
+  ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
   ADMIN_V2_RESERVED_ROLE_IDS,
+  SUPPORT_STAFF_TEXT_MAX,
 } from "@gogocash/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -521,5 +528,473 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
         path: `/${path}`,
       });
     }
+  });
+});
+
+/* ---------- Customer inbox (#4380 slice 2, #4273) ---------- */
+
+const API_INBOX_SERVICE = read(
+  "apps/api/src/support-inbox/support-inbox.service.ts",
+);
+const API_CHANNEL_ROUTER = read(
+  "apps/api/src/support-inbox/support-channel-router.ts",
+);
+const API_INBOX_CONTROLLER = read(
+  "apps/api/src/support-inbox/admin-support-inbox.controller.ts",
+);
+const CHAT = "66f6a1b2c3d4e5f6a7b8c9d0";
+const LINE_CHAT = "507f1f77bcf86cd7994390aa";
+const MEMBER = "66f6a1b2c3d4e5f6a7b8c9d1";
+const PAGED = { paged: "1" };
+/** The thread keys `serializeThread` does not send yet (#4273 adds them). */
+const NEW_THREAD_KEYS = [
+  "alertsMuted",
+  "block",
+  "following",
+  "lastMessage",
+  "memberName",
+  "topic",
+  "unread",
+];
+
+/** Every inbox route the module owns: method, path, body, query. */
+const INBOX_ROUTES: [string, string, unknown?, Record<string, string>?][] = [
+  ["GET", "admin/customer-inbox", undefined, PAGED],
+  ["GET", `admin/customer-inbox/${CHAT}`, undefined, PAGED],
+  ["POST", `admin/customer-inbox/${CHAT}/unread`],
+  ["POST", `admin/customer-inbox/${CHAT}/following`, { following: true }],
+  ["POST", `admin/customer-inbox/${CHAT}/alerts`, { muted: true }],
+  ["POST", `admin/customer-inbox/${CHAT}/block`, { reason: "Spam" }],
+  ["DELETE", `admin/customer-inbox/${CHAT}/block`],
+  ["POST", `admin/customer-inbox/${CHAT}/read`],
+  ["POST", `admin/customer-inbox/${CHAT}/send`, { body: "Hello" }],
+  ["GET", `admin/customer-inbox/${CHAT}/attachments/att_receipt_1`],
+  ["GET", `admin/customer-inbox/members/${MEMBER}/notes`],
+  ["POST", `admin/customer-inbox/members/${MEMBER}/notes`, { text: "Called" }],
+  ["DELETE", `admin/customer-inbox/members/${MEMBER}/notes/note_1`],
+  ["GET", "admin/customer-inbox/saved-replies"],
+  [
+    "POST",
+    "admin/customer-inbox/saved-replies",
+    { title: "Hi", body: "Hello" },
+  ],
+  [
+    "PUT",
+    "admin/customer-inbox/saved-replies/reply_1",
+    { title: "Hi", body: "Hello" },
+  ],
+  ["DELETE", "admin/customer-inbox/saved-replies/reply_1"],
+];
+
+/**
+ * The one block of API source from `start` to the first `end` after it. The
+ * start must occur exactly once, so every check inside binds to that site.
+ */
+function apiBlock(source: string, start: string, end: string): string {
+  const at = source.indexOf(start);
+  expect(at, `${start} is not in the API source`).toBeGreaterThanOrEqual(0);
+  expect(source.indexOf(start, at + 1), `${start} occurs twice`).toBe(-1);
+  const stop = source.indexOf(end, at + start.length);
+  expect(stop, `${start} has no end`).toBeGreaterThan(at);
+  return source.slice(at, stop);
+}
+
+/**
+ * The keys of the object a method returns: its lines at six spaces, any
+ * identifier, snake case included. A spread there hides keys, so it fails.
+ */
+function returnedKeys(block: string): string[] {
+  expect(block, "a spread hides the returned keys").not.toMatch(/^ {6}\.\.\./m);
+  return [...block.matchAll(/^ {6}([A-Za-z_$][\w$]*)[:,]/gm)]
+    .map((m) => m[1]!)
+    .sort();
+}
+
+/**
+ * The decorators (and doc comment) of one handler: from the blank line above
+ * its signature to the signature, which must occur exactly once.
+ */
+function handlerDecorators(source: string, signature: string): string {
+  const at = source.indexOf(signature);
+  expect(at, `${signature} is not in the API source`).toBeGreaterThanOrEqual(0);
+  expect(source.indexOf(signature, at + 1), `${signature} occurs twice`).toBe(
+    -1,
+  );
+  return source.slice(source.lastIndexOf("\n\n", at) + 2, at);
+}
+
+describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () => {
+  beforeEach(() => __resetMockAdminV2SettingsInboxStoreForTest());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("Q1 parses the inbox types", () => {
+    expect(INBOX_ROUTES).toHaveLength(17);
+    expect(fields(CONTRACT, "AdminV2InboxThread").required).toEqual(
+      expect.arrayContaining(NEW_THREAD_KEYS),
+    );
+    expect(fields(CONTRACT, "AdminV2InboxMessage").required).toContain(
+      "attachments",
+    );
+    expect(fields(CONTRACT, "AdminV2InboxSendResult").required).toContain(
+      "deliveredVia",
+    );
+    expect(fields(CONTRACT, "AdminV2InboxListQuery").optional).toContain(
+      "search",
+    );
+    expect(ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH).toBe(
+      SUPPORT_STAFF_TEXT_MAX,
+    );
+    expect([
+      ADMIN_V2_INBOX_MEMBER_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_NOTE_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_SAVED_REPLY_NOT_FOUND_MESSAGE,
+      ADMIN_V2_INBOX_PHOTO_NOT_FOUND_MESSAGE,
+    ]).toEqual([
+      "User not found.",
+      "Note not found.",
+      "Saved reply not found.",
+      "Photo not found.",
+    ]);
+  });
+
+  it("Q2 list page, rows, names, last messages and a block", async () => {
+    await call("POST", `admin/customer-inbox/${CHAT}/block`, {
+      reason: "Spam",
+    });
+    const res = await call("GET", "admin/customer-inbox", undefined, PAGED);
+    expect(res.status).toBe(200);
+    expectShape(res.body, fields(CONTRACT, "AdminV2InboxThreadPage"), "page");
+    const rows = (res.body as { items: Obj[] }).items;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expectShape(row, fields(CONTRACT, "AdminV2InboxThread"), "row");
+      expectShape(
+        row.memberName,
+        fields(SHARED, "AdminV2MemberName"),
+        "memberName",
+      );
+      expectShape(
+        row.lastMessage,
+        fields(CONTRACT, "AdminV2InboxLastMessage"),
+        "lastMessage",
+      );
+    }
+    expectShape(
+      rows.find((row) => row.id === CHAT)!.block,
+      fields(CONTRACT, "AdminV2InboxBlock"),
+      "block",
+    );
+  });
+
+  it("Q3 thread view, messages, photos, contexts and the member card", async () => {
+    const res = await call(
+      "GET",
+      `admin/customer-inbox/${CHAT}`,
+      undefined,
+      PAGED,
+    );
+    expect(res.status).toBe(200);
+    expectShape(res.body, fields(CONTRACT, "AdminV2InboxThreadView"), "view");
+    const view = res.body as { thread: Obj; messages: Obj[]; snapshot: Obj };
+    expectShape(view.thread, fields(CONTRACT, "AdminV2InboxThread"), "thread");
+    expectShape(
+      view.snapshot,
+      fields(CONTRACT, "AdminV2InboxSnapshot"),
+      "snapshot",
+    );
+    const photos = view.messages.flatMap(
+      (message) => message.attachments as Obj[],
+    );
+    const contexts = view.messages.flatMap((message) =>
+      message.context ? [message.context] : [],
+    );
+    expect(photos.length).toBeGreaterThan(0);
+    expect(contexts.length).toBeGreaterThan(0);
+    for (const message of view.messages)
+      expectShape(message, fields(CONTRACT, "AdminV2InboxMessage"), "message");
+    for (const photo of photos)
+      expectShape(
+        photo,
+        fields(CONTRACT, "AdminV2InboxAttachment"),
+        "attachment",
+      );
+    for (const context of contexts)
+      expectShape(
+        context,
+        fields(CONTRACT, "AdminV2InboxMessageContext"),
+        "context",
+      );
+  });
+
+  it("Q4 every inbox write and read answers its type", async () => {
+    const shapes: [string, string, unknown, string][] = [
+      [
+        "POST",
+        `admin/customer-inbox/${CHAT}/unread`,
+        undefined,
+        "AdminV2InboxUnreadResponse",
+      ],
+      [
+        "POST",
+        `admin/customer-inbox/${CHAT}/following`,
+        { following: true },
+        "AdminV2InboxFollowingResponse",
+      ],
+      [
+        "POST",
+        `admin/customer-inbox/${CHAT}/alerts`,
+        { muted: true },
+        "AdminV2InboxAlertsResponse",
+      ],
+      [
+        "POST",
+        `admin/customer-inbox/${CHAT}/block`,
+        { reason: "Spam" },
+        "AdminV2InboxBlockResponse",
+      ],
+      [
+        "DELETE",
+        `admin/customer-inbox/${CHAT}/block`,
+        undefined,
+        "AdminV2InboxBlockResponse",
+      ],
+      [
+        "POST",
+        `admin/customer-inbox/${CHAT}/send`,
+        { body: "Hello" },
+        "AdminV2InboxSendResult",
+      ],
+      [
+        "GET",
+        `admin/customer-inbox/${CHAT}/attachments/att_receipt_1`,
+        undefined,
+        "AdminV2InboxPhotoLink",
+      ],
+      [
+        "GET",
+        `admin/customer-inbox/members/${MEMBER}/notes`,
+        undefined,
+        "AdminV2InboxNotesResponse",
+      ],
+      [
+        "POST",
+        `admin/customer-inbox/members/${MEMBER}/notes`,
+        { text: "Called" },
+        "AdminV2InboxNote",
+      ],
+      [
+        "DELETE",
+        `admin/customer-inbox/members/${MEMBER}/notes/note_1`,
+        undefined,
+        "AdminV2InboxOkResponse",
+      ],
+      [
+        "GET",
+        "admin/customer-inbox/saved-replies",
+        undefined,
+        "AdminV2InboxSavedRepliesResponse",
+      ],
+      [
+        "POST",
+        "admin/customer-inbox/saved-replies",
+        { title: "Hi", body: "Hello" },
+        "AdminV2InboxSavedReply",
+      ],
+      [
+        "PUT",
+        "admin/customer-inbox/saved-replies/reply_1",
+        { title: "Hi", body: "Hello" },
+        "AdminV2InboxSavedReply",
+      ],
+      [
+        "DELETE",
+        "admin/customer-inbox/saved-replies/reply_1",
+        undefined,
+        "AdminV2InboxOkResponse",
+      ],
+    ];
+    for (const [method, path, body, type] of shapes) {
+      const res = await call(method, path, body);
+      expect(res.status, `${method} ${path}`).toBeLessThan(300);
+      expectShape(res.body, fields(CONTRACT, type), `${method} ${path}`);
+    }
+    const notes = await call(
+      "GET",
+      `admin/customer-inbox/members/${MEMBER}/notes`,
+    );
+    for (const note of (notes.body as { items: Obj[] }).items)
+      expectShape(note, fields(CONTRACT, "AdminV2InboxNote"), "note");
+    const replies = await call("GET", "admin/customer-inbox/saved-replies");
+    for (const reply of (replies.body as { items: Obj[] }).items)
+      expectShape(
+        reply,
+        fields(CONTRACT, "AdminV2InboxSavedReply"),
+        "saved reply",
+      );
+    const blocked = await call("POST", `admin/customer-inbox/${CHAT}/block`, {
+      reason: "Spam",
+    });
+    expectShape(
+      (blocked.body as Obj).block,
+      fields(CONTRACT, "AdminV2InboxBlock"),
+      "block",
+    );
+    const refused = await call(
+      "POST",
+      `admin/customer-inbox/${LINE_CHAT}/block`,
+      { reason: "Spam" },
+    );
+    expect(refused.status).toBe(409);
+    expectShape(
+      refused.body,
+      fields(CONTRACT, "AdminV2SettingsInboxStoreErrorBody"),
+      "block refusal",
+    );
+  });
+
+  it("Q5 today's thread, message and send fields are the API's serializers", () => {
+    const thread = apiBlock(
+      API_INBOX_SERVICE,
+      "  private serializeThread(row: ThreadRow) {",
+      "\n  }\n",
+    );
+    const message = apiBlock(
+      API_INBOX_SERVICE,
+      "  private serializeMessage(row: MessageRow) {",
+      "\n  }\n",
+    );
+    const sent = apiBlock(
+      API_INBOX_SERVICE,
+      "  private sendResult(",
+      "\n  }\n",
+    );
+    expect(returnedKeys(thread)).toEqual(
+      fields(CONTRACT, "AdminV2InboxThread").required.filter(
+        (key) => !NEW_THREAD_KEYS.includes(key),
+      ),
+    );
+    expect(returnedKeys(message)).toEqual(
+      fields(CONTRACT, "AdminV2InboxMessage").required.filter(
+        (key) => key !== "attachments",
+      ),
+    );
+    expect(returnedKeys(sent)).toEqual(
+      fields(CONTRACT, "AdminV2InboxSendResult").required.filter(
+        (key) => key !== "deliveredVia",
+      ),
+    );
+  });
+
+  it("Q6 the not-found word and the Messenger refusal are the API's, at their sites", () => {
+    const notFound = apiBlock(
+      API_INBOX_SERVICE,
+      "function threadNotFound(): NotFoundException {",
+      "\n}\n",
+    );
+    expect(notFound).toContain(
+      `return new NotFoundException('${ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE}');`,
+    );
+    const gate = apiBlock(
+      API_CHANNEL_ROUTER,
+      "export function assertStaffReplyAllowed(",
+      "\n}\n",
+    );
+    const messenger = apiBlock(
+      gate,
+      "    case 'messenger':",
+      "    case 'in_app':",
+    );
+    expect(messenger).toContain(
+      "if (!isMessengerWindowOpen(target.last_inbound_at, now)) {",
+    );
+    expect(messenger).toContain(
+      "throw new ForbiddenException('Messenger 24-hour window has closed.');",
+    );
+  });
+
+  it("Q7 through the mock API an editor writes the inbox; an accountant needs inbox:manage", async () => {
+    const as = (role: string) =>
+      handleMockApiRequest({
+        method: "POST",
+        path: `admin/customer-inbox/${CHAT}/unread`.split("/"),
+        searchParams: new URLSearchParams(),
+        body: undefined,
+        role,
+      });
+    expect((await as("editor")).status).toBe(200);
+    const refused = await as("accountant");
+    expect(refused.status).toBe(403);
+    expect((refused.body as Obj).message).toBe(
+      'Forbidden: this action requires the "inbox:manage" permission.',
+    );
+  });
+
+  it("Q8 every one of the 17 inbox routes refuses in the API's envelope", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    for (const [method, path, body, query] of INBOX_ROUTES) {
+      const res = await call(method, path, body, query);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(Object.keys(res.body as object).sort(), path).toEqual([
+        "message",
+        "path",
+        "statusCode",
+        "timestamp",
+      ]);
+      expect((res.body as Obj).path).toBe(
+        query ? `/${path}?paged=[redacted]` : `/${path}`,
+      );
+    }
+  });
+
+  it("Q9 every one of the 17 inbox routes answers the drawn error", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    for (const [method, path, body, query] of INBOX_ROUTES) {
+      const res = await call(method, path, body, query);
+      expect(res.status, `${method} ${path}`).toBe(500);
+      expect(res.body).toEqual({
+        statusCode: 500,
+        message: "Internal server error",
+        timestamp: expect.any(String),
+        path: query ? `/${path}?paged=[redacted]` : `/${path}`,
+      });
+    }
+  });
+
+  it("Q10 the member card, the thread view and the list page are the API's answers", () => {
+    const method = (signature: string) =>
+      apiBlock(API_INBOX_SERVICE, signature, "\n  }\n");
+    const snapshot = method("  private async snapshotForThread(");
+    const view = apiBlock(
+      method("  async getThreadPaged("),
+      "\n    return {\n",
+      "\n    };",
+    );
+    const page = apiBlock(
+      method("  async listThreadsPaged("),
+      "\n    return {\n",
+      "\n    };",
+    );
+    expect(returnedKeys(snapshot)).toEqual(
+      fields(CONTRACT, "AdminV2InboxSnapshot").required,
+    );
+    expect(returnedKeys(view)).toEqual(
+      fields(CONTRACT, "AdminV2InboxThreadView").required,
+    );
+    expect(returnedKeys(page)).toEqual(
+      fields(CONTRACT, "AdminV2InboxThreadPage").required,
+    );
+  });
+
+  it("Q11 the API answers send with 201 and read with 204, at their handlers", () => {
+    const sendGroup = handlerDecorators(API_INBOX_CONTROLLER, "  async send(");
+    expect(sendGroup).toContain("  @Post(':threadId/send')\n");
+    expect(sendGroup).not.toContain("@HttpCode(");
+    const readGroup = handlerDecorators(
+      API_INBOX_CONTROLLER,
+      "  async markRead(",
+    );
+    expect(readGroup).toContain("  @Post(':threadId/read')\n");
+    expect(readGroup.match(/@HttpCode\(/g)).toHaveLength(1);
+    expect(readGroup).toContain("  @HttpCode(204)\n");
   });
 });

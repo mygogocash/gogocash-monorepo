@@ -203,6 +203,75 @@ describe('summariseRelinkedFlagged (#3118 follow-up)', () => {
       }),
     ).toEqual({ flagged_programmes: 1, live: [], hidden: 1 });
   });
+
+  it('A11: lists every live row of a card, each on its own report line, as the mint can load any of them (#4414)', () => {
+    const summary = summariseRelinkedFlagged({
+      flagged: [flaggedKiwi],
+      cards: [liveCard, liveTwin],
+    });
+
+    expect(summary).toEqual({
+      flagged_programmes: 1,
+      live: [
+        {
+          row: '...1234',
+          offer_id: '...0045',
+          programme_id: '4635',
+          name: 'Kiwi.com',
+          programme_name: 'Kiwi',
+        },
+        {
+          row: '...5678',
+          offer_id: '...0045',
+          programme_id: '4635',
+          name: 'Kiwi.com',
+          programme_name: 'Kiwi',
+        },
+      ],
+      hidden: 0,
+    });
+    const report = formatRelinkedFlaggedReport(summary);
+    expect(report).toContain(
+      '    row ...1234 card ...0045 Kiwi.com -> programme 4635 Kiwi',
+    );
+    expect(report).toContain(
+      '    row ...5678 card ...0045 Kiwi.com -> programme 4635 Kiwi',
+    );
+  });
+
+  it('A12: names the lowest flagged programme a card wraps, whatever order its rows come in (#4414)', () => {
+    const flaggedOlder = {
+      ...flaggedKiwi,
+      _id: '68bf99fed9667685c1633337',
+      offer_id: 3337,
+      offer_name: 'Kiwi (old)',
+    };
+    // The card's live row wraps 4635 and its hidden twin wraps 3337.
+    const hiddenTwin = { ...liveTwin, provider_offer_id: 3337, disabled: true };
+    for (const cards of [
+      [liveCard, hiddenTwin],
+      [hiddenTwin, liveCard],
+    ]) {
+      expect(
+        summariseRelinkedFlagged({
+          flagged: [flaggedKiwi, flaggedOlder],
+          cards,
+        }),
+      ).toEqual({
+        flagged_programmes: 2,
+        live: [
+          {
+            row: '...1234',
+            offer_id: '...0045',
+            programme_id: '3337',
+            name: 'Kiwi.com',
+            programme_name: 'Kiwi (old)',
+          },
+        ],
+        hidden: 0,
+      });
+    }
+  });
 });
 
 describe('runRelinkedFlaggedAudit (#3118 follow-up)', () => {

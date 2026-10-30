@@ -297,6 +297,22 @@ describe('MembershipService tier assignment boundary', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(membershipTierModel.updateOne).toHaveBeenCalledTimes(2);
     expect(membershipModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 404 when the user has no membership, and still ends the session (#4367)', async () => {
+    membershipModel.findOneAndUpdate.mockReturnValue(query(null));
+    membershipModel.exists.mockReturnValue(query(null));
+
+    const error = await service
+      .changeTier(userId.toHexString(), tierId.toHexString())
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as NotFoundException).message).toBe(
+      `Membership for user ${userId.toHexString()} not found`,
+    );
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -494,6 +510,7 @@ describe('MembershipService tier delete (#4367)', () => {
     expect(membershipModel.countDocuments).not.toHaveBeenCalled();
     expect(membershipTierModel.deleteOne).not.toHaveBeenCalled();
     expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('answers 404 and records nothing when the tier is gone by the time it deletes', async () => {
@@ -501,6 +518,7 @@ describe('MembershipService tier delete (#4367)', () => {
 
     expect(await outcomeOf()).toBeInstanceOf(NotFoundException);
     expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('refuses with 409 when a member is assigned between its count and its delete', async () => {
@@ -521,6 +539,27 @@ describe('MembershipService tier delete (#4367)', () => {
     expect(membershipModel.countDocuments).toHaveBeenCalledTimes(2);
     expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
     expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a labelled error that is not a MongoError, without a rerun, as the driver does', async () => {
+    // The driver reruns only a MongoError labelled TransientTransactionError;
+    // any other error aborts the transaction and is rethrown as it is.
+    const lookalike = Object.assign(new Error('WriteConflict'), {
+      code: 112,
+      codeName: 'WriteConflict',
+      errorLabels: ['TransientTransactionError'],
+      hasErrorLabel: (label: string) => label === 'TransientTransactionError',
+    });
+    membershipTierModel.deleteOne.mockReturnValueOnce({
+      exec: jest.fn().mockRejectedValue(lookalike),
+    });
+
+    expect(await outcomeOf()).toBe(lookalike);
+    expect(membershipModel.countDocuments).toHaveBeenCalledTimes(1);
+    expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
+    expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a malformed tier id with 400 before it opens a session', async () => {

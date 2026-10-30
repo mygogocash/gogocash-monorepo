@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Optional,
@@ -16,6 +17,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { requireAdminActor } from '../activity/admin-activity.actor';
 import { ReferralsService } from './referrals.service';
 import {
   ReferralInsightsQueryDto,
@@ -66,6 +68,32 @@ export class ReferralsController {
     return this.referralsService.listPayouts(
       query,
       await this.resolveAccess(req),
+    );
+  }
+
+  /*
+   * #4361 (BE-02, page 13): the Paid and Not paid frames above that ledger,
+   * for its own query (paging ignored): how many of its rows read paid, how
+   * many do not, and the paid total in THB. The ledger's bar, `viewer`, and
+   * Thailand-only in the service like the ledger. Stricter than the ledger in
+   * two ways: a session with no admin identity is refused first, and without
+   * the scope service nothing is counted as head office.
+   */
+  @Roles('viewer')
+  @Get('referral-payouts/summary')
+  async listPayoutsSummary(
+    @Query() query: ReferralPayoutQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The referral payout summary is unavailable right now.',
+      );
+    }
+    return this.referralsService.referralPayoutsSummary(
+      query,
+      await this.adminScope.resolveFromRequest(req),
     );
   }
 

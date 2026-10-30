@@ -4,6 +4,14 @@ import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
+  ADMIN_V2_INBOX_NOTE_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
   ADMIN_V2_ROLE_BUILT_IN_MESSAGE,
   ADMIN_V2_ROLE_DESCRIPTION_MESSAGE,
   ADMIN_V2_ROLE_IN_USE_MESSAGE,
@@ -1107,5 +1115,962 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     for (const [method, path] of others) {
       expect(call(method, path), `${method} ${path}`).toBeNull();
     }
+  });
+});
+
+describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
+  type Row = Body & { id: string };
+  type Page = { items: Row[]; next_cursor: string | null };
+  type View = {
+    thread: Row;
+    messages: Row[];
+    snapshot: Body;
+    next_before: string | null;
+  };
+
+  const INBOX = "admin/customer-inbox";
+  const PAGED = { paged: "1" };
+  const IN_APP = "66f6a1b2c3d4e5f6a7b8c9d0";
+  const LINE = "507f1f77bcf86cd7994390aa";
+  const MESSENGER = "66f6a1b2c3d4e5f6a7b8c9d2";
+  const SELF_SERVE = "66f6a1b2c3d4e5f6a7b8c9d4";
+  const LATE = "66f6a1b2c3d4e5f6a7b8c9d6";
+  const UNKNOWN = "66f6a1b2c3d4e5f6a7b8c9ff";
+  const PLOY = "66f6a1b2c3d4e5f6a7b8c9d1";
+  const KRIT = "66f6a1b2c3d4e5f6a7b8c9d3";
+  const RECEIPT_ID = "66f6a1b2c3d4e5f6a7b8ca99";
+
+  const page = (query: Record<string, string> = {}) =>
+    answer(call("GET", INBOX, { ...PAGED, ...query })).body as Page;
+  const ids = (query: Record<string, string> = {}) =>
+    page(query).items.map((row) => row.id);
+  const rowOf = (id: string) => page().items.find((row) => row.id === id)!;
+  const thread = (id: string, query: Record<string, string> = {}) =>
+    answer(call("GET", `${INBOX}/${id}`, { ...PAGED, ...query })).body as View;
+  const expectRefusal = (result: Answer, status: number, text: string) => {
+    const refused = answer(result);
+    expect(refused.status, text).toBe(status);
+    expect((refused.body as Body).message).toBe(text);
+  };
+
+  beforeEach(() => {
+    __resetMockAdminV2SettingsInboxStoreForTest();
+    __resetRolesForTest();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("I1 list: newest first, with names, last messages, topics and unread", () => {
+    const rows = page().items;
+    expect(rows.map((row) => row.id)).toEqual([
+      IN_APP,
+      SELF_SERVE,
+      MESSENGER,
+      LATE,
+      LINE,
+    ]);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(IN_APP)).toMatchObject({
+      memberName: { displayName: "ploy.s", source: "username" },
+      topic: "missing_cashback",
+      unread: true,
+      following: false,
+      alertsMuted: false,
+      block: null,
+      lastMessage: {
+        direction: "outbound",
+        kind: "auto_reply",
+        hasPhotos: false,
+        at: "2026-09-27T03:10:05.000Z",
+      },
+    });
+    expect(byId.get(MESSENGER)).toMatchObject({
+      memberName: { displayName: "krit.w", source: "username" },
+      topic: null,
+      unread: false,
+      lastMessage: { kind: "text", preview: "Open Wallet, then Withdraw." },
+    });
+    expect(byId.get(SELF_SERVE)).toMatchObject({
+      memberName: { displayName: null, source: null },
+      topic: "coupon",
+      unread: true,
+      lastMessage: {
+        direction: "inbound",
+        kind: "text",
+        preview: "",
+        hasPhotos: true,
+        at: "2026-09-26T11:00:02.000Z",
+      },
+      lastMessageAt: "2026-09-26T11:00:02.000Z",
+    });
+    expect(byId.get(LINE)).toMatchObject({
+      memberName: { displayName: null, source: null },
+      linked: false,
+      unread: true,
+      memberLastReadAt: null,
+      closedAt: null,
+      resolvedVia: null,
+      csat: null,
+      supportBlockedUntil: null,
+      lastMessage: {
+        direction: "inbound",
+        kind: "text",
+        preview: expect.stringContaining("Shop Now"),
+      },
+    });
+  });
+
+  it("I2 list: the classic offset pages, the filters, and the limit and cursor checks", () => {
+    expect(ids({ limit: "2" })).toEqual([IN_APP, SELF_SERVE]);
+    expect(page({ limit: "2" }).next_cursor).toBe("o2");
+    expect(ids({ limit: "2", cursor: "o2" })).toEqual([MESSENGER, LATE]);
+    expect(page({ limit: "2", cursor: "o2" }).next_cursor).toBe("o4");
+    expect(page({ limit: "2", cursor: "o4" })).toMatchObject({
+      items: [{ id: LINE }],
+      next_cursor: null,
+    });
+    expect(ids({ channel: "messenger" })).toEqual([MESSENGER, LATE]);
+    expect(ids({ unanswered: "1" })).toEqual([IN_APP, LATE, LINE]);
+    const badLimit = answer(call("GET", INBOX, { ...PAGED, limit: "51" }));
+    expect(badLimit.status).toBe(400);
+    expect(badLimit.body).toMatchObject({
+      statusCode: 400,
+      code: "INVALID_LIMIT",
+      message: "limit must be an integer from 1 to 50.",
+      path: "/admin/customer-inbox?paged=[redacted]&limit=[redacted]",
+    });
+    expect(
+      answer(call("GET", INBOX, { ...PAGED, cursor: "x" })).body,
+    ).toMatchObject({ statusCode: 400, code: "INVALID_CURSOR" });
+  });
+
+  it("I3 search: name, User ID, LINE or Messenger ID and the last message, without case, before paging", () => {
+    const found = (search: string, query: Record<string, string> = {}) =>
+      ids({ ...query, search });
+    expect(found("PLOY")).toEqual([IN_APP]);
+    expect(found(KRIT)).toEqual([MESSENGER]);
+    expect(found("umockline")).toEqual([LINE]);
+    expect(found("psid-1001")).toEqual([MESSENGER]);
+    expect(found("mock-psid")).toEqual([MESSENGER, LATE]);
+    expect(found("wallet")).toEqual([MESSENGER]);
+    // "Missing cashback" is the in-app chat's first message, not its last.
+    expect(found("cashback")).toEqual([LATE]);
+    expect(found("  krit  ", { limit: "1" })).toEqual([MESSENGER]);
+    expect(page({ search: "krit", limit: "1" }).next_cursor).toBeNull();
+  });
+
+  it("I4 search: 1 to 100 characters after trimming", () => {
+    for (const search of ["", "   ", "x".repeat(101)]) {
+      expectRefusal(
+        call("GET", INBOX, { ...PAGED, search }),
+        400,
+        ADMIN_V2_INBOX_SEARCH_MESSAGE,
+      );
+    }
+    expect(
+      answer(call("GET", INBOX, { ...PAGED, search: "x".repeat(100) })).status,
+    ).toBe(200);
+  });
+
+  it("I5 thread: today's fields, photos on each message, and the receipt in time order", () => {
+    const view = thread(IN_APP);
+    expect(view.thread).toMatchObject({
+      id: IN_APP,
+      channel: "in_app",
+      unread: true,
+      memberName: { displayName: "ploy.s", source: "username" },
+    });
+    expect(view.messages.map((row) => row.id)).toEqual([
+      "66f6a1b2c3d4e5f6a7b8ca01",
+      "66f6a1b2c3d4e5f6a7b8ca02",
+      RECEIPT_ID,
+      "66f6a1b2c3d4e5f6a7b8ca03",
+      "66f6a1b2c3d4e5f6a7b8ca04",
+    ]);
+    expect(view.messages[2]).toEqual({
+      id: RECEIPT_ID,
+      direction: "inbound",
+      body: "",
+      createdAt: "2026-09-27T03:09:00.000Z",
+      sentByAdminId: null,
+      kind: "text",
+      systemCode: null,
+      systemVars: null,
+      topic: null,
+      context: null,
+      outcome: null,
+      attachmentIds: ["att_receipt_1"],
+      senderDisplayName: null,
+      deliveryKind: null,
+      deliveryState: "sent",
+      attachments: [
+        {
+          id: "att_receipt_1",
+          width: 1080,
+          height: 1920,
+          contentType: "image/jpeg",
+        },
+      ],
+    });
+    expect(view.messages[0]).toMatchObject({
+      kind: "topic",
+      topic: "missing_cashback",
+      attachments: [],
+    });
+    expect(view.messages[1]!.context).toEqual({
+      type: "missing_order",
+      refId: "66f6a1b2c3d4e5f6a7b8cb01",
+      snapshot: {
+        shop_name: "Mock Shop TH",
+        source_status: "pending",
+        amount_minor: 14900,
+        currency: "THB",
+        occurred_at: "2026-09-20T00:00:00.000Z",
+      },
+    });
+    expect(view.snapshot).toEqual({
+      linked: true,
+      country: "TH",
+      lastConversion: null,
+      openMissingOrders: 1,
+    });
+    expect(view.next_before).toBeNull();
+  });
+
+  it("I6 thread: pages from the newest end, the classic checks, and an unknown chat", () => {
+    const newest = thread(IN_APP, { limit: "2" });
+    expect(newest.messages.map((row) => row.id)).toEqual([
+      "66f6a1b2c3d4e5f6a7b8ca03",
+      "66f6a1b2c3d4e5f6a7b8ca04",
+    ]);
+    expect(newest.next_before).toBe("o2");
+    const older = thread(IN_APP, { limit: "2", before: "o2" });
+    expect(older.messages.map((row) => row.id)).toEqual([
+      "66f6a1b2c3d4e5f6a7b8ca02",
+      RECEIPT_ID,
+    ]);
+    expect(older.next_before).toBe("o4");
+    expectRefusal(
+      call("GET", `${INBOX}/${UNKNOWN}`, PAGED),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+    expect(
+      answer(call("GET", `${INBOX}/${IN_APP}`, { ...PAGED, before: "x" })).body,
+    ).toMatchObject({ statusCode: 400, code: "INVALID_CURSOR" });
+  });
+
+  it("I7 unread: a chat no admin opened, then read, Mark as unread, read again", () => {
+    expect(rowOf(IN_APP).unread).toBe(true);
+    expect(answer(call("POST", `${INBOX}/${IN_APP}/read`))).toEqual({
+      status: 204,
+      body: null,
+    });
+    expect(rowOf(IN_APP).unread).toBe(false);
+    expect(answer(call("POST", `${INBOX}/${IN_APP}/unread`))).toEqual({
+      status: 200,
+      body: { ok: true, unread: true },
+    });
+    expect(rowOf(IN_APP).unread).toBe(true);
+    expect(answer(call("POST", `${INBOX}/${IN_APP}/read`)).status).toBe(204);
+    expect(rowOf(IN_APP).unread).toBe(false);
+    expectRefusal(
+      call("POST", `${INBOX}/${UNKNOWN}/read`),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+  });
+
+  it("I8 following and alerts: shared flags, booleans only, and an unknown chat", () => {
+    expect(
+      answer(
+        call("POST", `${INBOX}/${LINE}/following`, {}, { following: true }),
+      ),
+    ).toEqual({ status: 200, body: { ok: true, following: true } });
+    expect(
+      answer(call("POST", `${INBOX}/${LINE}/alerts`, {}, { muted: true })),
+    ).toEqual({ status: 200, body: { ok: true, alertsMuted: true } });
+    expect(rowOf(LINE)).toMatchObject({
+      following: true,
+      alertsMuted: true,
+      status: "open",
+      unread: true,
+    });
+    expect(ids({ unanswered: "1" })).toContain(LINE);
+    expect(rowOf(IN_APP)).toMatchObject({
+      following: false,
+      alertsMuted: false,
+    });
+    expectRefusal(
+      call("POST", `${INBOX}/${LINE}/following`, {}, { following: "yes" }),
+      400,
+      "following must be a boolean value",
+    );
+    expectRefusal(
+      call("POST", `${INBOX}/${LINE}/alerts`, {}, {}),
+      400,
+      "muted must be a boolean value",
+    );
+    expectRefusal(
+      call("POST", `${INBOX}/${UNKNOWN}/following`, {}, { following: true }),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+    expectRefusal(
+      call("POST", `${INBOX}/${UNKNOWN}/unread`),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+    for (const [method, action, body] of [
+      ["POST", "alerts", { muted: true }],
+      ["POST", "block", { reason: "x" }],
+      ["DELETE", "block", undefined],
+    ] as const) {
+      expectRefusal(
+        call(method, `${INBOX}/${UNKNOWN}/${action}`, {}, body),
+        404,
+        ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+      );
+    }
+    expect(
+      answer(
+        call("POST", `${INBOX}/${LINE}/following`, {}, { following: false }),
+      ).body,
+    ).toEqual({ ok: true, following: false });
+    expect(rowOf(LINE).following).toBe(false);
+  });
+
+  it("I9 block: in-app only, a reason of 1 to 500 characters; unblock lifts it", () => {
+    const blocked = answer(
+      call(
+        "POST",
+        `${INBOX}/${IN_APP}/block`,
+        {},
+        { reason: "  Abusive messages  " },
+      ),
+    );
+    expect(blocked.status).toBe(200);
+    const block = (blocked.body as { block: Body }).block;
+    expect(block).toMatchObject({
+      reason: "Abusive messages",
+      byLabel: "mock-admin@gogocash.co",
+    });
+    expect(typeof block.at).toBe("string");
+    expect(rowOf(IN_APP).block).toEqual(block);
+    for (const id of [LINE, MESSENGER]) {
+      const refused = answer(
+        call("POST", `${INBOX}/${id}/block`, {}, { reason: "Spam" }),
+      );
+      expect(refused.status, id).toBe(409);
+      expect(refused.body).toMatchObject({
+        statusCode: 409,
+        code: ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
+        message: ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+      });
+      expect(rowOf(id).block).toBeNull();
+    }
+    for (const reason of ["", "   ", "x".repeat(501), 5]) {
+      expectRefusal(
+        call("POST", `${INBOX}/${SELF_SERVE}/block`, {}, { reason }),
+        400,
+        ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
+      );
+    }
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/${SELF_SERVE}/block`,
+          {},
+          { reason: "x".repeat(500) },
+        ),
+      ).status,
+    ).toBe(200);
+    expect(answer(call("DELETE", `${INBOX}/${IN_APP}/block`))).toEqual({
+      status: 200,
+      body: { ok: true, block: null },
+    });
+    expect(rowOf(IN_APP).block).toBeNull();
+    expect(answer(call("DELETE", `${INBOX}/${LINE}/block`)).status).toBe(409);
+  });
+
+  it("I10 send: through the classic store, 201 with the provider id and the channel", () => {
+    const KEY = "3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b";
+    // A key that is not a UUID v4 is refused before the chat is looked up, as the API's pipe does.
+    const notV4 = [
+      [LINE, "r1"],
+      [LINE, "3f6c2a1e-5b7d-1c8e-9a0b-1c2d3e4f5a6b"],
+      // The variant nibble must be 8, 9, a or b, as the API's @IsUUID('4').
+      [LINE, "3f6c2a1e-5b7d-4c8e-ca0b-1c2d3e4f5a6b"],
+      // The whole value must be the UUID: no leading space.
+      [LINE, " 3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b"],
+      [UNKNOWN, "r1"],
+    ];
+    for (const [id, key] of notV4) {
+      expectRefusal(
+        call(
+          "POST",
+          `${INBOX}/${id}/send`,
+          {},
+          { body: "Hi", client_request_id: key },
+        ),
+        400,
+        "client_request_id must be a UUID",
+      );
+    }
+    expect(thread(LINE).messages).toHaveLength(1);
+    const sent = answer(
+      call(
+        "POST",
+        `${INBOX}/${LINE}/send`,
+        {},
+        { body: "We are checking.", client_request_id: KEY },
+      ),
+    );
+    expect(sent).toEqual({
+      status: 201,
+      body: {
+        ok: true,
+        providerMessageId: `out:${LINE}:${KEY}`,
+        messageId: "mock-out-1",
+        deliveryState: "sent",
+        duplicate: false,
+        deliveredVia: "line_oa",
+      },
+    });
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/${LINE}/send`,
+          {},
+          { body: "We are checking.", client_request_id: KEY },
+        ),
+      ).body,
+    ).toMatchObject({
+      messageId: "mock-out-1",
+      duplicate: true,
+      providerMessageId: `out:${LINE}:${KEY}`,
+    });
+    expect(thread(LINE).messages.at(-1)).toMatchObject({
+      id: "mock-out-1",
+      direction: "outbound",
+      body: "We are checking.",
+      deliveryKind: "line_push",
+      sentByAdminId: "mock-admin",
+    });
+    expect(rowOf(LINE)).toMatchObject({
+      status: "waiting_customer",
+      lastMessage: { direction: "outbound", preview: "We are checking." },
+    });
+    const reused = answer(
+      call(
+        "POST",
+        `${INBOX}/${LINE}/send`,
+        {},
+        { body: "Other words.", client_request_id: KEY },
+      ),
+    );
+    expect(reused.status).toBe(409);
+    expect(reused.body).toMatchObject({
+      statusCode: 409,
+      code: "IDEMPOTENCY_KEY_REUSED",
+      path: `/admin/customer-inbox/${LINE}/send`,
+    });
+    expectRefusal(
+      call("POST", `${INBOX}/${LINE}/send`, {}, { body: "   " }),
+      400,
+      "Reply body is required.",
+    );
+    const long = answer(
+      call(
+        "POST",
+        `${INBOX}/${SELF_SERVE}/send`,
+        {},
+        { body: "a".repeat(130) },
+      ),
+    );
+    expect(long.body).toMatchObject({
+      deliveredVia: "in_app",
+      providerMessageId: `out:${SELF_SERVE}:mock-out-2`,
+    });
+    expect(rowOf(SELF_SERVE).lastMessage).toMatchObject({
+      preview: "a".repeat(120),
+    });
+    // Upper case is a UUID v4 too: the API's check ignores case.
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/${IN_APP}/send`,
+          {},
+          {
+            body: "Hi",
+            client_request_id: "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D",
+          },
+        ),
+      ).status,
+    ).toBe(201);
+    __resetMockAdminV2SettingsInboxStoreForTest();
+    expect(thread(LINE).messages).toHaveLength(1);
+  });
+
+  it("I11 send (D10): a linked Messenger chat past its window goes to the in-app chat; an unlinked one is refused", () => {
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/${MESSENGER}/send`,
+          {},
+          { body: "Open Wallet, then Withdraw." },
+        ),
+      ),
+    ).toEqual({
+      status: 201,
+      body: {
+        ok: true,
+        providerMessageId: "mock-fallback-1",
+        messageId: "mock-fallback-1",
+        deliveryState: "sent",
+        duplicate: false,
+        deliveredVia: "in_app",
+      },
+    });
+    expect(thread(MESSENGER).messages).toHaveLength(2);
+    // Only the window's 403 takes the D10 route; an empty reply is refused as today.
+    expectRefusal(
+      call("POST", `${INBOX}/${MESSENGER}/send`, {}, { body: "   " }),
+      400,
+      "Reply body is required.",
+    );
+    expect(
+      answer(
+        call("POST", `${INBOX}/${LATE}/send`, {}, { body: "Checking now." }),
+      ),
+    ).toEqual({
+      status: 403,
+      body: {
+        statusCode: 403,
+        message: "Messenger 24-hour window has closed.",
+        timestamp: expect.any(String),
+        path: `/admin/customer-inbox/${LATE}/send`,
+      },
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-20T09:00:00.000Z"));
+    const inWindow = answer(
+      call("POST", `${INBOX}/${MESSENGER}/send`, {}, { body: "Hello again." }),
+    );
+    expect(inWindow.status).toBe(201);
+    expect(inWindow.body).toMatchObject({
+      deliveredVia: "messenger",
+      messageId: "mock-out-1",
+      duplicate: false,
+    });
+  });
+
+  it("I12 photo: a 300 s link for a photo in that chat; anything else 404", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-30T05:00:00.000Z"));
+    expect(
+      answer(call("GET", `${INBOX}/${IN_APP}/attachments/att_receipt_1`)),
+    ).toEqual({
+      status: 200,
+      body: {
+        url: "/images/merchant-logos/gadgethub-th.png",
+        expiresAt: "2026-10-30T05:05:00.000Z",
+      },
+    });
+    expectRefusal(
+      call("GET", `${INBOX}/${LINE}/attachments/att_receipt_1`),
+      404,
+      "Photo not found.",
+    );
+    expectRefusal(
+      call("GET", `${INBOX}/${IN_APP}/attachments/att_other`),
+      404,
+      "Photo not found.",
+    );
+    expectRefusal(
+      call("GET", `${INBOX}/${UNKNOWN}/attachments/att_receipt_1`),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+    expect(
+      answer(call("GET", `${INBOX}/${SELF_SERVE}/attachments/att_receipt_2`)),
+    ).toEqual({
+      status: 200,
+      body: {
+        url: "/images/merchant-logos/gadgethub-th.png",
+        expiresAt: "2026-10-30T05:05:00.000Z",
+      },
+    });
+    expectRefusal(
+      call("GET", `${INBOX}/${IN_APP}/attachments/att_receipt_2`),
+      404,
+      "Photo not found.",
+    );
+    expect(thread(SELF_SERVE).messages.at(-1)).toMatchObject({
+      id: "66f6a1b2c3d4e5f6a7b8ca23",
+      body: "",
+      attachmentIds: ["att_receipt_2"],
+      attachments: [
+        {
+          id: "att_receipt_2",
+          width: 1200,
+          height: 1600,
+          contentType: "image/png",
+        },
+      ],
+    });
+  });
+
+  it("I13 notes: newest first, 1 to 1000 characters, linked members only; any inbox:manage holder deletes", () => {
+    const notes = (userId: string) =>
+      (
+        answer(call("GET", `${INBOX}/members/${userId}/notes`)).body as {
+          items: Body[];
+        }
+      ).items;
+    expect(notes(PLOY)).toEqual([
+      {
+        id: "note_1",
+        userId: PLOY,
+        text: "Asked about a missing Shopee order on 27 Sep.",
+        createdAt: "2026-09-27T03:20:00.000Z",
+        authorId: "a3",
+        authorLabel: "support@gogocash.co",
+      },
+    ]);
+    const added = answer(
+      call(
+        "POST",
+        `${INBOX}/members/${PLOY}/notes`,
+        {},
+        { text: "  Called back on 28 Sep.  " },
+      ),
+    );
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({
+      userId: PLOY,
+      text: "Called back on 28 Sep.",
+      authorId: "mock-admin",
+      authorLabel: "mock-admin@gogocash.co",
+    });
+    expect(notes(PLOY).map((note) => note.text)).toEqual([
+      "Called back on 28 Sep.",
+      "Asked about a missing Shopee order on 27 Sep.",
+    ]);
+    expect(notes(KRIT)).toEqual([]);
+    for (const text of ["", "   ", "x".repeat(1001), 7]) {
+      expectRefusal(
+        call("POST", `${INBOX}/members/${PLOY}/notes`, {}, { text }),
+        400,
+        ADMIN_V2_INBOX_NOTE_MESSAGE,
+      );
+    }
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/members/${PLOY}/notes`,
+          {},
+          { text: "x".repeat(1000) },
+        ),
+      ).status,
+    ).toBe(201);
+    expectRefusal(
+      call("POST", `${INBOX}/members/${UNKNOWN}/notes`, {}, { text: "Hi" }),
+      404,
+      "User not found.",
+    );
+    expectRefusal(
+      call("GET", `${INBOX}/members/${UNKNOWN}/notes`),
+      404,
+      "User not found.",
+    );
+    expect(
+      answer(
+        call(
+          "DELETE",
+          `${INBOX}/members/${PLOY}/notes/note_1`,
+          {},
+          undefined,
+          "editor",
+        ),
+      ),
+    ).toEqual({ status: 200, body: { ok: true } });
+    expect(notes(PLOY).map((note) => note.id)).not.toContain("note_1");
+    expectRefusal(
+      call("DELETE", `${INBOX}/members/${PLOY}/notes/note_1`),
+      404,
+      "Note not found.",
+    );
+    expectRefusal(
+      call(
+        "DELETE",
+        `${INBOX}/members/${KRIT}/notes/${String((added.body as Body).id)}`,
+      ),
+      404,
+      "Note not found.",
+    );
+  });
+
+  it("I14 saved replies: by title, 1 to 60 and 1 to 5000 characters, unknown ids", () => {
+    const titles = () =>
+      (
+        answer(call("GET", `${INBOX}/saved-replies`)).body as { items: Body[] }
+      ).items.map((reply) => reply.title);
+    expect(titles()).toEqual(["Missing cashback", "Withdrawal time"]);
+    const added = answer(
+      call(
+        "POST",
+        `${INBOX}/saved-replies`,
+        {},
+        { title: " Coupon help ", body: " Open the coupon, then Use now. " },
+      ),
+    );
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({
+      title: "Coupon help",
+      body: "Open the coupon, then Use now.",
+      updatedByLabel: "mock-admin@gogocash.co",
+    });
+    expect(titles()).toEqual([
+      "Coupon help",
+      "Missing cashback",
+      "Withdrawal time",
+    ]);
+    const changed = answer(
+      call(
+        "PUT",
+        `${INBOX}/saved-replies/reply_1`,
+        {},
+        { title: "Withdrawal times", body: "We will check it today." },
+      ),
+    );
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({
+      id: "reply_1",
+      title: "Withdrawal times",
+      body: "We will check it today.",
+      updatedByLabel: "mock-admin@gogocash.co",
+    });
+    const bad = [
+      { title: "", body: "x" },
+      { title: "x".repeat(61), body: "x" },
+      { title: "x", body: "  " },
+      { title: "x", body: "x".repeat(5001) },
+      { title: 5, body: "x" },
+    ];
+    for (const body of bad) {
+      expectRefusal(
+        call("POST", `${INBOX}/saved-replies`, {}, body),
+        400,
+        ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE,
+      );
+      expectRefusal(
+        call("PUT", `${INBOX}/saved-replies/reply_2`, {}, body),
+        400,
+        ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE,
+      );
+    }
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/saved-replies`,
+          {},
+          { title: "x".repeat(60), body: "x".repeat(5000) },
+        ),
+      ).status,
+    ).toBe(201);
+    expectRefusal(
+      call(
+        "PUT",
+        `${INBOX}/saved-replies/reply_9`,
+        {},
+        { title: "Hi", body: "Hello" },
+      ),
+      404,
+      "Saved reply not found.",
+    );
+    expectRefusal(
+      call("DELETE", `${INBOX}/saved-replies/reply_9`),
+      404,
+      "Saved reply not found.",
+    );
+    expect(answer(call("DELETE", `${INBOX}/saved-replies/reply_2`))).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
+    expect(titles()).not.toContain("Missing cashback");
+  });
+
+  it("I15 saved replies: the 101st is refused", () => {
+    for (let n = 0; n < 98; n += 1) {
+      expect(
+        answer(
+          call(
+            "POST",
+            `${INBOX}/saved-replies`,
+            {},
+            { title: `Reply ${n}`, body: "Hi" },
+          ),
+        ).status,
+      ).toBe(201);
+    }
+    expectRefusal(
+      call(
+        "POST",
+        `${INBOX}/saved-replies`,
+        {},
+        { title: "One more", body: "Hi" },
+      ),
+      409,
+      ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE,
+    );
+    expect(
+      (answer(call("GET", `${INBOX}/saved-replies`)).body as { items: Body[] })
+        .items,
+    ).toHaveLength(100);
+  });
+
+  it("I16 roles: writes need support and inbox:manage; reads need viewer or inbox:view", () => {
+    const writes: [string, string, unknown?][] = [
+      ["POST", `${INBOX}/${IN_APP}/unread`],
+      ["POST", `${INBOX}/${IN_APP}/following`, { following: true }],
+      ["POST", `${INBOX}/${IN_APP}/alerts`, { muted: true }],
+      ["POST", `${INBOX}/${IN_APP}/block`, { reason: "Spam" }],
+      ["DELETE", `${INBOX}/${IN_APP}/block`],
+      ["POST", `${INBOX}/${IN_APP}/read`],
+      ["POST", `${INBOX}/${LINE}/send`, { body: "Hi" }],
+      ["POST", `${INBOX}/members/${PLOY}/notes`, { text: "Called" }],
+      ["DELETE", `${INBOX}/members/${PLOY}/notes/note_1`],
+      ["POST", `${INBOX}/saved-replies`, { title: "Hi", body: "Hello" }],
+      ["PUT", `${INBOX}/saved-replies/reply_1`, { title: "Hi", body: "Hello" }],
+      ["DELETE", `${INBOX}/saved-replies/reply_2`],
+    ];
+    createRole({ label: "Inbox reader", permissions: ["inbox:view"] });
+    for (const role of ["viewer", "accountant", "inbox_reader"]) {
+      for (const [method, path, body] of writes) {
+        expectRefusal(call(method, path, {}, body, role), 403, FORBIDDEN);
+      }
+    }
+    for (const [method, path, body] of writes) {
+      expect(
+        answer(call(method, path, {}, body, "editor")).status,
+        `editor ${method} ${path}`,
+      ).toBeLessThan(300);
+    }
+    createRole({
+      label: "Inbox agent",
+      permissions: ["inbox:view", "inbox:manage"],
+    });
+    expect(
+      answer(
+        call("POST", `${INBOX}/${IN_APP}/unread`, {}, undefined, "inbox_agent"),
+      ).status,
+    ).toBe(200);
+    const reads: [string, Record<string, string>][] = [
+      [INBOX, PAGED],
+      [`${INBOX}/${IN_APP}`, PAGED],
+      [`${INBOX}/${IN_APP}/attachments/att_receipt_1`, {}],
+      [`${INBOX}/members/${PLOY}/notes`, {}],
+      [`${INBOX}/saved-replies`, {}],
+    ];
+    createRole({ label: "Store reader", permissions: ["orders:view"] });
+    for (const [path, query] of reads) {
+      for (const role of ["viewer", "accountant", "inbox_reader"]) {
+        expect(
+          answer(call("GET", path, query, undefined, role)).status,
+          `${role} ${path}`,
+        ).toBe(200);
+      }
+      expectRefusal(
+        call("GET", path, query, undefined, "store_reader"),
+        403,
+        FORBIDDEN,
+      );
+    }
+  });
+
+  it("I17 drawn states: empty reads, ignored on writes, error and refused", () => {
+    setState("inbox-list", "empty");
+    expect(page()).toEqual({ items: [], next_cursor: null });
+    setState("inbox-thread", "empty");
+    expectRefusal(
+      call("GET", `${INBOX}/${IN_APP}`, PAGED),
+      404,
+      ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+    );
+    setState("inbox-photo", "empty");
+    expectRefusal(
+      call("GET", `${INBOX}/${IN_APP}/attachments/att_receipt_1`),
+      404,
+      "Photo not found.",
+    );
+    setState("inbox-notes", "empty");
+    expect(answer(call("GET", `${INBOX}/members/${PLOY}/notes`)).body).toEqual({
+      items: [],
+    });
+    setState("inbox-saved-replies", "empty");
+    expect(answer(call("GET", `${INBOX}/saved-replies`)).body).toEqual({
+      items: [],
+    });
+    setState("inbox-block", "empty");
+    expect(
+      answer(call("POST", `${INBOX}/${IN_APP}/block`, {}, { reason: "Spam" }))
+        .status,
+    ).toBe(200);
+    setState("inbox-send", "error");
+    expectRefusal(
+      call("POST", `${INBOX}/${LINE}/send`, {}, { body: "Hi" }),
+      500,
+      "Internal server error",
+    );
+    vi.unstubAllEnvs();
+    expect(thread(LINE).messages).toHaveLength(1);
+    setState("inbox-note-add", "refused");
+    expectRefusal(
+      call("POST", `${INBOX}/members/${PLOY}/notes`, {}, { text: "Hi" }),
+      403,
+      FORBIDDEN,
+    );
+  });
+
+  it("I18 returns null for the inbox routes the classic handlers keep", () => {
+    const classic: [string, string, Record<string, string>][] = [
+      ["GET", INBOX, {}],
+      ["GET", `${INBOX}/${IN_APP}`, {}],
+      ["GET", `${INBOX}/summary`, PAGED],
+      ["POST", `${INBOX}/${IN_APP}/link`, {}],
+      ["POST", `${INBOX}/${IN_APP}/close`, {}],
+      ["POST", `${INBOX}/${IN_APP}/mute`, {}],
+      ["POST", `${INBOX}/${IN_APP}/constructor`, {}],
+      ["PUT", `${INBOX}/${IN_APP}/block`, {}],
+      ["GET", `${INBOX}/members/${PLOY}`, {}],
+      ["GET", `${INBOX}/saved-replies/reply_1`, {}],
+    ];
+    for (const [method, path, query] of classic) {
+      expect(call(method, path, query), `${method} ${path}`).toBeNull();
+    }
+  });
+
+  it("I19 unread: a staff reply after read leaves the chat read", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-30T05:00:00.000Z"));
+    expect(answer(call("POST", `${INBOX}/${IN_APP}/read`)).status).toBe(204);
+    vi.setSystemTime(new Date("2026-10-30T05:01:00.000Z"));
+    expect(
+      answer(call("POST", `${INBOX}/${IN_APP}/send`, {}, { body: "Hi" }))
+        .status,
+    ).toBe(201);
+    expect(rowOf(IN_APP)).toMatchObject({
+      unread: false,
+      lastMessageAt: "2026-10-30T05:01:00.000Z",
+    });
   });
 });
