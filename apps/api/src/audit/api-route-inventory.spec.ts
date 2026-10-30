@@ -829,12 +829,17 @@ describe('API route inventory', () => {
       //   /admin/rewards/givers, `viewer`, geo scoped like GET /admin/rewards.
       //   The admins who gave a reward, for the Given by filter: ID and
       //   username only, never an email. Read only, not MCP-allowlisted.
-      total: 659,
+      // +2 paths / +2 total / +2 role_gated 2026-10-30 (#4361 slice 1): GET
+      //   /admin/credit-scores/summary (`viewer`, country scoped like GET
+      //   /admin/credit-scores) and GET /admin/customer-inbox/summary
+      //   (`viewer` + inbox:view, country scoped like the inbox list). The
+      //   BE-02 count summaries: counts only, read only, not MCP-allowlisted.
+      total: 661,
       controllers: 111,
-      paths: 570,
+      paths: 572,
       public: 97,
       authenticated: 148,
-      role_gated: 401,
+      role_gated: 403,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2439,6 +2444,21 @@ describe('API route inventory', () => {
           'RateLimitGuard',
         ]),
       );
+    }
+  });
+
+  // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
+  // list's guards; the services apply the country scope.
+  it('classifies the BE-02 list summaries as viewer reads (#4361)', () => {
+    for (const path of [
+      '/admin/credit-scores/summary',
+      '/admin/customer-inbox/summary',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
     }
   });
 });

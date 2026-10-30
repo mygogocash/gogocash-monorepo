@@ -116,6 +116,30 @@ export class AdminSupportInboxController {
     return rows;
   }
 
+  /**
+   * #4361 (BE-02, page 12): the side menu counts for the list's own filters
+   * (paging ignored), with the list's tier, permission and market scope.
+   * Declared above `:threadId`, which would otherwise take `summary` as a
+   * thread id. Counts only, so no read row: no member and no message text.
+   */
+  @Get('summary')
+  @Roles('viewer')
+  @RequirePermission('inbox:view')
+  async summary(
+    @Query(queryPipe) query: ListSupportThreadsQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    return this.inbox.summarizeThreads(
+      {
+        channel: query.channel,
+        status: query.status,
+        unanswered: query.unanswered === '1',
+      },
+      await this.access(req),
+    );
+  }
+
   @Get(':threadId')
   @Roles('viewer')
   @RequirePermission('inbox:view')

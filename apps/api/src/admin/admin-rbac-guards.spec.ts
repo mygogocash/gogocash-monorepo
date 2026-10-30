@@ -9,6 +9,9 @@ import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
+import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
+import { CreditScoresController } from './credit-scores/credit-scores.controller';
+import { PERMISSIONS_KEY } from './permissions.decorator';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -485,4 +488,102 @@ describe('POST /withdraw/delete-user-data is Super Admin only (#4066)', () => {
       expect(() => run({ sub: `${role}-1`, role })).toThrow(ForbiddenException);
     },
   );
+});
+
+/**
+ * #4361 (BE-02): a list summary takes its list's guards. Checked with the REAL
+ * RolesGuard on the REAL route metadata, so a summary is never wider (or
+ * narrower) than the rows it counts.
+ */
+describe('BE-02 list summaries carry their list guards (#4361)', () => {
+  type Routed = { prototype: object };
+  const SUMMARIES: Array<[string, Routed, string, string]> = [
+    [
+      'GET /admin/credit-scores/summary',
+      CreditScoresController,
+      'summary',
+      'findAll',
+    ],
+    [
+      'GET /admin/customer-inbox/summary',
+      AdminSupportInboxController,
+      'summary',
+      'list',
+    ],
+  ];
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (controller: Routed, method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (
+    controller: Routed,
+    method: string,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(controller, method),
+      getClass: () => controller,
+    } as unknown as ExecutionContext);
+
+  it.each(SUMMARIES)(
+    '%s declares the same roles, permission and guards as its list',
+    (_label, controller, summary, list) => {
+      expect(handlerOf(controller, summary)).toBeDefined();
+      for (const key of [ROLES_KEY, PERMISSIONS_KEY, GUARDS_METADATA]) {
+        expect(
+          Reflect.getMetadata(key, handlerOf(controller, summary)),
+        ).toEqual(Reflect.getMetadata(key, handlerOf(controller, list)));
+      }
+      expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
+        AuthAdminGuard,
+        RolesGuard,
+      ]);
+    },
+  );
+
+  it.each(SUMMARIES)(
+    '%s lets every built-in admin role read, like its list',
+    (_label, controller, summary) => {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(controller, summary, { sub: `${role}-1`, role })).toBe(true);
+      }
+    },
+  );
+
+  it('the inbox summary admits a custom role only with inbox:view, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      expect(
+        run(AdminSupportInboxController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toBe(true);
+      expect(() =>
+        run(AdminSupportInboxController, method, {
+          sub: 'custom-2',
+          role: 'brand_editor',
+          permissions: ['brands:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the credit-score summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'findAll']) {
+      expect(() =>
+        run(CreditScoresController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
 });
