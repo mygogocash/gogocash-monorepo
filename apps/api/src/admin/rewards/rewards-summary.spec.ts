@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 
+import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import { cutMoneyToMinorExpression } from 'src/withdraw/cut-money';
 import { ROLES_KEY } from '../roles.decorator';
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -144,6 +145,7 @@ describe('rewardsSummaryPipeline (#4177)', () => {
     expect(union.pipeline[0]).toEqual({
       $match: {
         offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
         datetime_conversion: THIS_YEAR,
       },
     });
@@ -270,6 +272,37 @@ describe('the totals read the rows GET /admin/rewards lists (#4177 pin)', () => 
   });
 });
 
+describe('forged reward-named conversions (#4177 review L1)', () => {
+  const unionMatchOf = (pipeline: Stage[]) => {
+    const unions = stageOf(pipeline, '$unionWith');
+    expect(unions).toHaveLength(1);
+    const union = unions[0].$unionWith as { pipeline: Stage[] };
+    return union.pipeline[0].$match as Stage;
+  };
+
+  it('the totals, the list and the Given by list leave out a row the postback guard quarantined', async () => {
+    // The guard holds a feed row that names the reward and keeps the name,
+    // so the readers tell it from a grant by its status.
+    const forged = applyPostbackIntegrityQuarantine({
+      offer_name: 'reward_conversion_quest',
+      conversion_status: 'approved',
+      adv_sub3: 'quest-9',
+      payout: 700,
+      currency: 'THB',
+    });
+    expect(forged.offer_name).toBe('reward_conversion_quest');
+    const held = { $ne: forged.conversion_status };
+
+    const h = harness({ rows: [], total: [] });
+    await h.service.listHistory({});
+    await h.service.listGivers();
+    const [list, givers] = h.calls.map((call) => call.pipeline);
+    expect(unionMatchOf(pipelineFor('all')).conversion_status).toEqual(held);
+    expect(unionMatchOf(list).conversion_status).toEqual(held);
+    expect(unionMatchOf(givers).conversion_status).toEqual(held);
+  });
+});
+
 describe('rewardsSummaryFromFacet (#4177)', () => {
   it('answers THB with zeros when nothing was given', () => {
     expect(rewardsSummaryFromFacet(undefined, NOW)).toEqual({
@@ -375,7 +408,7 @@ describe('rewardsSummaryFromFacet (#4177)', () => {
     });
   });
 
-  it('reads a stray type as untyped and a lower-case code as its currency', () => {
+  it('reads a stray type as untyped, a lower-case code as its currency and a blank one as THB', () => {
     const { items } = rewardsSummaryFromFacet(
       {
         kinds: [
@@ -386,6 +419,14 @@ describe('rewardsSummaryFromFacet (#4177)', () => {
             year_count: 1,
             year_minor: 100,
           },
+          // A blank stored code, as the list reads it (#4177 review L3).
+          {
+            _id: { currency: '', kind: 'giveaway' },
+            month_count: 1,
+            month_minor: 250,
+            year_count: 2,
+            year_minor: 750,
+          },
         ],
         members: [{ _id: 'thb', month: 1, year: 1 }],
       },
@@ -395,10 +436,24 @@ describe('rewardsSummaryFromFacet (#4177)', () => {
     expect(items.THB.counts.untyped_this_month).toBe(1);
     expect(items.THB.counts.members_this_month).toBe(1);
     expect(items.THB.totals.untyped_this_month).toEqual(thb(1));
+    expect(items.THB.counts.giveaway_this_month).toBe(1);
+    expect(items.THB.counts.giveaway_this_year).toBe(2);
+    expect(items.THB.totals.giveaway_this_year).toEqual(thb(7.5));
   });
 });
 
 describe('RewardsService.summary (#4177)', () => {
+  // Far from the wall clock: a service that reads its own clock for the
+  // periods fails here (#4177 review L4).
+  /** 15/03/2031 12:00 in Bangkok. */
+  const NOW_2031 = new Date('2031-03-15T05:00:00.000Z');
+  const MARCH_2031 = {
+    monthStart: new Date('2031-02-28T17:00:00.000Z'),
+    nextMonthStart: new Date('2031-03-31T17:00:00.000Z'),
+    yearStart: new Date('2030-12-31T17:00:00.000Z'),
+    nextYearStart: new Date('2031-12-31T17:00:00.000Z'),
+  };
+
   it('runs one aggregate over this Bangkok year, bounded by maxTimeMS', async () => {
     const h = harness({
       kinds: [
@@ -412,19 +467,21 @@ describe('RewardsService.summary (#4177)', () => {
       ],
       members: [{ _id: 'THB', month: 1, year: 1 }],
     });
-    const result = await h.service.summary(undefined, NOW);
+    const result = await h.service.summary(undefined, NOW_2031);
 
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].options).toEqual({ maxTimeMS: 5_000 });
     expect(REWARD_SUMMARY_MAX_TIME_MS).toBe(5_000);
-    expect(h.calls[0].pipeline).toEqual(rewardsSummaryPipeline(OCTOBER, 'all'));
-    expect(result.summary.asOf).toBe('2026-10-30T05:00:00.000Z');
+    expect(h.calls[0].pipeline).toEqual(
+      rewardsSummaryPipeline(MARCH_2031, 'all'),
+    );
+    expect(result.summary.asOf).toBe('2031-03-15T05:00:00.000Z');
     expect(result.summary.items.THB.totals.prize_this_month).toEqual(thb(100));
   });
 
   it("applies a country admin's markets", async () => {
     const h = harness();
-    await h.service.summary(TH_ACCESS, NOW);
+    await h.service.summary(TH_ACCESS, NOW_2031);
     expect(h.calls[0].pipeline).toContainEqual({
       $match: { 'member.market': { $in: ['TH', null] } },
     });
@@ -432,8 +489,8 @@ describe('RewardsService.summary (#4177)', () => {
 
   it('answers zeros without reading for an empty country assignment', async () => {
     const h = harness();
-    await expect(h.service.summary(EMPTY_ACCESS, NOW)).resolves.toEqual(
-      rewardsSummaryFromFacet(undefined, NOW),
+    await expect(h.service.summary(EMPTY_ACCESS, NOW_2031)).resolves.toEqual(
+      rewardsSummaryFromFacet(undefined, NOW_2031),
     );
     expect(h.walletAdjustmentModel.aggregate).not.toHaveBeenCalled();
   });

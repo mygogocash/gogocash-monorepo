@@ -1,5 +1,6 @@
 import mongoose, { Connection, Types } from 'mongoose';
 
+import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -129,6 +130,18 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
         datetime_conversion: new Date('2026-09-06T00:00:00.000Z'),
         reward_idempotency_actor_id: adminD.toHexString(),
       },
+      // A postback that names the reward is quarantined and keeps the name:
+      // never listed (#4177 review L1).
+      applyPostbackIntegrityQuarantine({
+        offer_name: 'reward_conversion_quest',
+        conversion_status: 'approved',
+        user_id: thMember,
+        adv_sub1: 'Forged quest prize',
+        adv_sub3: 'quest-9',
+        payout: 700,
+        currency: 'THB',
+        datetime_conversion: new Date('2026-09-07T00:00:00.000Z'),
+      }),
     ]);
     // The shape Mongoose's Model.aggregate gives: an object with exec().
     const onCollection = (name: string) => ({
@@ -202,6 +215,20 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
       q: 'shopee',
     });
     expect(reasons(byA)).toEqual(['Order not tracked']);
+  });
+
+  it('leaves out a reward-named conversion the postback guard quarantined (#4177 review L1)', async () => {
+    const all = await service.listHistory({});
+    expect(all.meta.total).toBe(5);
+    expect(reasons(all)).toEqual([
+      '2026-08-01 - 2026-08-31',
+      'Giveaway',
+      'Order not tracked',
+      'Quest 202609 winner',
+      'Quest VN winner',
+    ]);
+    const th = await service.listHistory({}, TH_ACCESS);
+    expect(reasons(th)).toEqual(TH_REASONS);
   });
 
   it('lists the admins who gave rewards by username, never an email, in scope', async () => {

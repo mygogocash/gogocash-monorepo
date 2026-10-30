@@ -115,6 +115,7 @@ describe('RewardsService.listHistory filters (#4178)', () => {
     expect(unionOf(pipeline).pipeline[0]).toEqual({
       $match: {
         offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
         reward_idempotency_actor_id: ADMIN_ID,
       },
     });
@@ -181,6 +182,7 @@ describe('RewardsService.listHistory filters (#4178)', () => {
     expect(unionOf(pipeline).pipeline[0]).toEqual({
       $match: {
         offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
         user_id: new Types.ObjectId(user),
         reward_idempotency_actor_id: ADMIN_ID,
         datetime_conversion: range,
@@ -260,6 +262,7 @@ describe('RewardsService.listGivers (#4178)', () => {
     expect(union.pipeline[0]).toEqual({
       $match: {
         offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
         reward_idempotency_actor_id: { $type: 'string' },
       },
     });

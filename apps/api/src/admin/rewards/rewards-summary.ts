@@ -6,6 +6,7 @@ import type {
 } from '@gogocash/contracts';
 import type { PipelineStage } from 'mongoose';
 
+import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 import { cutMoneyToMinorExpression } from 'src/withdraw/cut-money';
 import {
   marketScopeFilter,
@@ -162,6 +163,8 @@ export function rewardsSummaryPipeline(
           {
             $match: {
               offer_name: REWARD_CONVERSION_OFFER_NAME,
+              // As in listHistory: a quarantined feed row is not a reward.
+              conversion_status: { $ne: QUARANTINE_STATUS },
               datetime_conversion: thisYear,
             },
           },

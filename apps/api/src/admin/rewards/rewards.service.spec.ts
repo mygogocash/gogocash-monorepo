@@ -76,7 +76,10 @@ describe('RewardsService.listHistory (#3483)', () => {
     };
     expect(union.coll).toBe('conversions');
     expect(union.pipeline[0]).toEqual({
-      $match: { offer_name: 'reward_conversion_quest' },
+      $match: {
+        offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
+      },
     });
     expect(stageOf(pipeline, '$sort')[0]).toEqual({
       $sort: { given_at: -1, _id: -1 },
@@ -128,6 +131,7 @@ describe('RewardsService.listHistory (#3483)', () => {
     expect(union.pipeline[0]).toEqual({
       $match: {
         offer_name: 'reward_conversion_quest',
+        conversion_status: { $ne: 'quarantined' },
         user_id: new Types.ObjectId(user),
         datetime_conversion: range,
       },

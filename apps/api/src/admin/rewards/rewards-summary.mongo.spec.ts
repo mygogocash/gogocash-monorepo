@@ -1,5 +1,6 @@
 import mongoose, { Connection, Types } from 'mongoose';
 
+import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -12,9 +13,9 @@ import {
 } from './rewards-summary';
 
 /*
- * #4177: the totals pipeline on a real MongoDB: the Bangkok month edge, the
- * per-reward cut, the rows the list leaves out, rewards with no member, and
- * the country scope.
+ * #4177: the totals pipeline on a real MongoDB: the Bangkok month and year
+ * edges, the per-reward cut, the rows the list leaves out (a forged reward
+ * name among them), rewards with no member, and the country scope.
  *
  * Lean CI skip, as the other *.mongo.spec.ts suites: set QA_LOCAL_MONGO_URI to
  * a loopback mongodb:// URI to run it.
@@ -76,6 +77,13 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
         reason: 'Reward',
         createdAt: new Date('2026-02-01T00:00:00.000Z'),
       },
+      // 00:00 on 1 November in Bangkok, the next month start: this year only.
+      credit({
+        user_id: thMember,
+        amount: 40,
+        reward_kind: 'giveaway',
+        createdAt: new Date('2026-10-31T17:00:00.000Z'),
+      }),
       // Left out: a debit, a partner restore line and last Bangkok year.
       credit({
         type: 'debit',
@@ -122,6 +130,34 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
         payout: 46.369,
         datetime_conversion: new Date('2026-10-20T00:00:00.000Z'),
       },
+      // 00:00 on 1 January in Bangkok, the year start: this year.
+      {
+        offer_name: 'reward_conversion_quest',
+        payout: 12.5,
+        currency: 'THB',
+        user_id: thMember,
+        datetime_conversion: new Date('2025-12-31T17:00:00.000Z'),
+      },
+      // A quest prize in the last ms of last Bangkok year: left out.
+      {
+        offer_name: 'reward_conversion_quest',
+        adv_sub3: 'quest-0',
+        payout: 80,
+        currency: 'THB',
+        user_id: thMember,
+        datetime_conversion: new Date('2025-12-31T16:59:59.999Z'),
+      },
+      // A postback that names the reward is quarantined and keeps the name:
+      // never given (#4177 review L1).
+      applyPostbackIntegrityQuarantine({
+        offer_name: 'reward_conversion_quest',
+        conversion_status: 'approved',
+        adv_sub3: 'quest-9',
+        payout: 700,
+        currency: 'THB',
+        user_id: thMember,
+        datetime_conversion: new Date('2026-10-08T07:00:00.000Z'),
+      }),
       // Not a reward.
       {
         offer_name: 'Shopee TH',
@@ -156,7 +192,7 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
     expect(Object.keys(items)).toEqual(['THB', 'USD']);
     expect(items.THB.counts).toEqual({
       given_this_month: 5,
-      given_this_year: 6,
+      given_this_year: 8,
       members_this_month: 2,
       members_this_year: 3,
       prize_this_month: 2,
@@ -164,16 +200,16 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
       compensation_this_month: 1,
       untyped_this_month: 1,
       prize_this_year: 2,
-      giveaway_this_year: 1,
+      giveaway_this_year: 2,
       compensation_this_year: 1,
-      untyped_this_year: 2,
+      untyped_this_year: 3,
     });
     expect(items.THB.totals.given_this_month).toEqual({
       amount: 496.48,
       currency: 'THB',
     });
     expect(items.THB.totals.given_this_year).toEqual({
-      amount: 546.48,
+      amount: 598.98,
       currency: 'THB',
     });
     expect(items.THB.totals.compensation_this_month).toEqual({
@@ -181,7 +217,7 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
       currency: 'THB',
     });
     expect(items.THB.totals.untyped_this_year).toEqual({
-      amount: 96.36,
+      amount: 108.86,
       currency: 'THB',
     });
     expect(items.USD.counts.prize_this_year).toBe(1);
@@ -198,7 +234,7 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
     expect(items.THB.counts.members_this_month).toBe(1);
     expect(items.THB.counts.members_this_year).toBe(2);
     expect(items.THB.totals.given_this_year).toEqual({
-      amount: 496.48,
+      amount: 548.98,
       currency: 'THB',
     });
   });

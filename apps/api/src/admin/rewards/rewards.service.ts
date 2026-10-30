@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
 import { Types } from 'mongoose';
 
+import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -145,6 +146,9 @@ export class RewardsService {
     };
     const conversionMatch: Record<string, unknown> = {
       offer_name: REWARD_CONVERSION_OFFER_NAME,
+      // #4177 review L1: a postback that names the reward is quarantined and
+      // keeps the name (postback-attribution.ts). Held money is not a reward.
+      conversion_status: { $ne: QUARANTINE_STATUS },
     };
     if (userId) {
       adjustmentMatch.user_id = new Types.ObjectId(userId);
@@ -325,6 +329,7 @@ export class RewardsService {
             {
               $match: {
                 offer_name: REWARD_CONVERSION_OFFER_NAME,
+                conversion_status: { $ne: QUARANTINE_STATUS },
                 reward_idempotency_actor_id: { $type: 'string' },
               },
             },
