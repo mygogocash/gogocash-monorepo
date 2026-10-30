@@ -1241,6 +1241,15 @@ const WithdrawDetail = () => {
     beginEditUser();
   }, [editUserFromQuery, withdrawDetail?.user, beginEditUser]);
 
+  useEffect(() => {
+    // #4422: a summary cached before the purge (the cache lives 30 minutes)
+    // can open the editor; close it once the refetch reports the erasure.
+    if (withdrawDetail?.user?.anonymizedAt) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- close the editor once a refetch reports the erasure
+      setEditingUser(false);
+    }
+  }, [withdrawDetail?.user?.anonymizedAt]);
+
   const cancelEditUser = () => {
     setEditingUser(false);
     setUserSaveError(null);

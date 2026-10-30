@@ -60,7 +60,8 @@ const CONSUMED_OTP_HASH = 'verified';
  * (`anonymized_at` is set). No code is sent or checked and no save runs, so
  * no name, gender, birth date, email or phone is written back onto the erased
  * row. A deletion still in its 30-day grace window is not refused: the member
- * can still cancel it, and the purge blanks every field these routes write.
+ * can still cancel it, and the purge blanks every personal-data field these
+ * routes write (name, gender, birth date, email, phone).
  * Each route calls this after its market scope check, so an admin outside the
  * member's markets gets the scope refusal and learns nothing of the deletion.
  */

@@ -91,13 +91,14 @@ function memberDetail(user: Record<string, unknown>) {
   };
 }
 
-function renderDetail() {
+function renderDetail(cached: Record<string, unknown> = mocks.detail) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   // The summary is in the cache before the first render, so the tab's state
-  // is read from it, never from the moment before it loads.
-  queryClient.setQueryData(["getWithdrawDetail", "u-1"], mocks.detail);
+  // is read from it, never from the moment before it loads. `cached` is a
+  // summary loaded earlier; the refetch on mount answers `mocks.detail`.
+  queryClient.setQueryData(["getWithdrawDetail", "u-1"], cached);
   return render(
     <QueryClientProvider client={queryClient}>
       <WithdrawDetail />
@@ -215,6 +216,32 @@ describe("WithdrawDetail > Delete user data reads the member summary (#4422)", (
       await screen.findByRole("button", { name: "Save changes" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit user" })).toBeNull();
+  });
+
+  it("given a summary cached before the purge opened the editor (?editUser=1) > then the refetch that reports the erasure closes it", async () => {
+    mocks.searchParams = new URLSearchParams("editUser=1");
+    const cachedBeforePurge = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+    // The refetch on mount answers after the purge.
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail(cachedBeforePurge);
+
+    // The cached summary opens the editor before the refetch lands.
+    expect(
+      screen.getByRole("button", { name: "Save changes" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Edit user" })).toBeDisabled();
   });
 });
 
