@@ -10,6 +10,7 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import type { AdminV2StrandedAccountsResponse } from '@gogocash/contracts';
 
 import {
   ORDER_NUMBER_KEY_FIELDS,
@@ -296,6 +297,47 @@ function myCashbackThb(balance: unknown): string {
       amounts.push(amount);
   }
   return sumDecimals(amounts);
+}
+
+/** 24 hex characters: the stranded search reads them as an account id. */
+const STRANDED_ACCOUNT_ID = /^[0-9a-f]{24}$/i;
+
+/** The stranded search's phone: digits only, a leading "+66" read as "0". */
+function strandedPhoneDigits(value: string): string {
+  const text = value.trim();
+  const digits = text.replace(/\D/g, '');
+  return text.startsWith('+66') ? `0${digits.slice(2)}` : digits;
+}
+
+/**
+ * #4195 BE-29: whether `search` (trimmed, not blank) names this stranded
+ * account, as agreed in `packages/contracts/src/admin-v2-money-home.ts`.
+ * Exact matches only, never part of a value:
+ * - 24 hex characters: the account id, case ignored;
+ * - text with "@": the email, case ignored;
+ * - anything else: the buyer id exactly as stored, or the phone, both sides
+ *   read by `strandedPhoneDigits`.
+ */
+function strandedAccountMatches(
+  row: Record<string, unknown>,
+  search: string,
+): boolean {
+  if (STRANDED_ACCOUNT_ID.test(search)) {
+    return String(row._id).toLowerCase() === search.toLowerCase();
+  }
+  if (search.includes('@')) {
+    return (
+      typeof row.email === 'string' &&
+      row.email.toLowerCase() === search.toLowerCase()
+    );
+  }
+  if (typeof row.buyerId === 'string' && row.buyerId === search) return true;
+  const digits = strandedPhoneDigits(search);
+  return (
+    digits !== '' &&
+    typeof row.phoneNumber === 'string' &&
+    strandedPhoneDigits(row.phoneNumber) === digits
+  );
 }
 
 /**
@@ -620,9 +662,20 @@ export class AdminMoneyOperationsService {
   /**
    * Funded MyCashback accounts nobody holds a link to — where the stranded
    * money sits. Discovery only; ownership is decided per account in preview.
+   *
+   * #4195 BE-29: `q`, trimmed, keeps only the accounts it names exactly
+   * (`strandedAccountMatches`), before the 200-row cut, so `total`,
+   * `truncated` and `total_thb` count the matches; a blank `q` is no search.
+   * The answer echoes the search it applied as `q`, or null. The search stays
+   * in this process: Mongo never receives it. The controller logs a search as
+   * a personal-data read.
    */
-  async listStrandedMyCashbackAccounts(access: AdminGeoAccess) {
+  async listStrandedMyCashbackAccounts(
+    access: AdminGeoAccess,
+    q?: string,
+  ): Promise<AdminV2StrandedAccountsResponse> {
     this.assertHq(access);
+    const search = typeof q === 'string' ? q.trim() : '';
     const rows = (await this.myCashbackModel
       .aggregate([
         {
@@ -651,19 +704,23 @@ export class AdminMoneyOperationsService {
     const funded = rows
       .map((row) => ({ row, thb: myCashbackThb(row.balance) }))
       .filter(({ thb }) => !thb.startsWith('-') && thb !== '0');
-    const page = funded.slice(0, STRANDED_LIST_LIMIT);
+    const matches = search
+      ? funded.filter(({ row }) => strandedAccountMatches(row, search))
+      : funded;
+    const page = matches.slice(0, STRANDED_LIST_LIMIT);
 
     return {
       rows: page.map(({ row, thb }) => ({
         account_id: String(row._id),
-        buyer_id: row.buyerId ?? null,
+        buyer_id: (row.buyerId as string | undefined) ?? null,
         phone: maskTail(row.phoneNumber as string | undefined),
         email: maskEmail(row.email),
         balance_thb: thb,
       })),
-      total: funded.length,
-      truncated: funded.length > STRANDED_LIST_LIMIT,
-      total_thb: sumDecimals(funded.map(({ thb }) => thb)),
+      total: matches.length,
+      truncated: matches.length > STRANDED_LIST_LIMIT,
+      total_thb: sumDecimals(matches.map(({ thb }) => thb)),
+      q: search || null,
     };
   }
 

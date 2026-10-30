@@ -4,10 +4,12 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
+import { ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE } from '@gogocash/contracts';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { PERMISSIONS_KEY } from '../permissions.decorator';
 import { ROLES_KEY } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
@@ -36,6 +38,9 @@ describe('admin money operations HTTP boundary', () => {
     previewInvolveRefresh: jest.fn(async () => ({ preview_token: 't' })),
     applyInvolveRefresh: jest.fn(async () => ({ ingested: 0 })),
   };
+  const activity = {
+    appendRead: jest.fn(async (_input: unknown) => undefined),
+  };
 
   beforeAll(async () => {
     const allow = {
@@ -54,6 +59,7 @@ describe('admin money operations HTTP boundary', () => {
       providers: [
         Reflector,
         { provide: AdminMoneyOperationsService, useValue: service },
+        { provide: AdminActivityService, useValue: activity },
         {
           provide: AdminScopeService,
           useValue: { resolveFromRequest: async () => HQ_ACCESS },
@@ -214,6 +220,56 @@ describe('admin money operations HTTP boundary', () => {
       expect.objectContaining({ id: 'admin-1' }),
       HQ_ACCESS,
     );
+  });
+
+  const STRANDED = '/admin/money-operations/mycashback/stranded';
+
+  it('still lists with no query, and passes a search to the service as sent (#4195)', async () => {
+    await request(app.getHttpServer()).get(STRANDED).expect(200);
+    await request(app.getHttpServer())
+      .get(STRANDED)
+      .query({ q: ' 081-234-5678 ' })
+      .expect(200);
+    expect(service.listStrandedMyCashbackAccounts.mock.calls).toEqual([
+      [HQ_ACCESS, undefined],
+      [HQ_ACCESS, ' 081-234-5678 '],
+    ]);
+  });
+
+  it('takes a 254-character search and refuses 255, counted before trimming, in the contract words (#4195)', async () => {
+    await request(app.getHttpServer())
+      .get(STRANDED)
+      .query({ q: '4'.repeat(254) })
+      .expect(200);
+    for (const q of ['4'.repeat(255), ` ${'4'.repeat(254)}`]) {
+      const res = await request(app.getHttpServer())
+        .get(STRANDED)
+        .query({ q })
+        .expect(400);
+      expect(res.body.message).toEqual([
+        ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE,
+      ]);
+    }
+    expect(service.listStrandedMyCashbackAccounts).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a second q', 'q=0812345678&q=0899990000', 'q must be a string'],
+    ['an unknown key', 'search=0812345678', 'property search should not exist'],
+  ])(
+    'refuses a stranded search with %s, in the pipe words, before the service (#4195)',
+    async (_label, query, message) => {
+      const res = await request(app.getHttpServer())
+        .get(`${STRANDED}?${query}`)
+        .expect(400);
+      expect(res.body.message).toEqual(expect.arrayContaining([message]));
+      expect(service.listStrandedMyCashbackAccounts).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses an operator-shaped stranded query key before the service (#4195)', async () => {
+    await request(app.getHttpServer()).get(`${STRANDED}?q[$ne]=x`).expect(400);
+    expect(service.listStrandedMyCashbackAccounts).not.toHaveBeenCalled();
   });
 
   it('declares the tier for every route (reads viewer, writes above it)', () => {

@@ -200,6 +200,10 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('activity.exported')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the stranded MyCashback search (#4195)', () => {
+    expect(isAdminReadAction('mycashback.stranded_searched')).toBe(true);
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);

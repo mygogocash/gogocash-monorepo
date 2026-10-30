@@ -1,3 +1,7 @@
+import {
+  ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH,
+  type AdminV2StrandedAccountsQuery,
+} from '@gogocash/contracts';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -108,6 +112,23 @@ export class MyCashbackAdjudicationDto extends MoneyOperationConfirmDto {
   @IsString()
   @Matches(OBJECT_ID)
   user_id: string;
+}
+
+/**
+ * #4195 BE-29: `GET /admin/money-operations/mycashback/stranded` query. The
+ * pipe counts `q` before it is trimmed, as the contract says; the service
+ * trims it and reads a blank one as no search. Any other key is refused.
+ */
+export class StrandedListQueryDto implements AdminV2StrandedAccountsQuery {
+  @ApiPropertyOptional({
+    description:
+      'An account id (24 hex), an email, a buyer id or a phone number. Exact matches only.',
+    maxLength: ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH)
+  q?: string;
 }
 
 export class InvolveRefreshPreviewDto {

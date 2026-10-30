@@ -31,6 +31,8 @@ export const ADMIN_READ_ACTIONS = [
   'member.billing_viewed',
   // #3960: who exported Platform activity as CSV, and how many rows.
   'activity.exported',
+  // #4195 BE-29: a head-office search on the stranded MyCashback accounts.
+  'mycashback.stranded_searched',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
