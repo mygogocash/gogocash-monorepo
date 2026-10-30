@@ -17,6 +17,7 @@ import {
   mockBannerAllShopsPage,
   mockBannerProductDiscoveryPage,
   mockCategories,
+  mockCreatedCategories,
   mockCoupons,
   mockMyCashback,
   mockWithdrawDetail,
@@ -91,6 +92,7 @@ import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
+import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -962,7 +964,8 @@ type MockPolicyCategory = (typeof mockCategories)[number] & {
   lifecycle_status?: "active" | "retired" | "purging";
   revision?: number;
 };
-const createdCategories: MockPolicyCategory[] = [];
+// Kept in data.ts so the v2 Phase 3 category list (#4377) reads it too.
+const createdCategories: MockPolicyCategory[] = mockCreatedCategories;
 
 /**
  * Read state for the mock notification inbox. Module-level (not per-session) on
@@ -6620,6 +6623,10 @@ function requiredWritePermission(
   if (p0 === "admin" && p1 === "catalog") return "catalog:manage";
   if (p0 === "admin" && p1 === "commerce") return "orders:manage";
 
+  // #4377: the category order members see. The API is support +
+  // brands:manage, head office only, as update-category.
+  if (p0 === "admin" && p1 === "category-order") return "brands:manage";
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -7060,6 +7067,12 @@ export async function handleMockApiRequest(
   const adminV2SettingsInboxStoreHit =
     tryMockAdminV2SettingsInboxStoreRequest(input);
   if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
+
+  // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
+  // because it owns a route they also answer (the admin category list); it
+  // returns null for everything else and shares no route with Phases 1 and 2.
+  const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
+  if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

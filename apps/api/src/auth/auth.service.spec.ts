@@ -1362,6 +1362,67 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    describe('the payout wallet in the sign-in body (#4655)', () => {
+      const BODY_WALLET = `0x${'b'.repeat(40)}`;
+
+      it('signInFirebase > given an existing account and an address in the body > then it never writes that address', async () => {
+        const existing = makeUser({ id_firebase: 'fb-old' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-old',
+          email: 'member@gogocash.co',
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', {
+          address: BODY_WALLET,
+          referral_id: '',
+        } as any);
+
+        expect(userService.update).toHaveBeenCalledTimes(1);
+        // A Firebase sign-in still clears the column, as it does today for
+        // every first-party client (none sends an address).
+        expect(userService.update.mock.calls[0][1]).toMatchObject({
+          address: '',
+        });
+      });
+
+      it('signInFirebase > given a new account and an address in the register body > then the account starts with no payout wallet', async () => {
+        const created = makeUser({ id_firebase: 'fb-new' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(null),
+            createFromFirebase: jest.fn().mockResolvedValue(created),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-new',
+          email: 'new@gogocash.co',
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await service.signInFirebase(
+          'id-token',
+          {
+            address: BODY_WALLET,
+            referral_id: '',
+            age_attested: true,
+          } as any,
+          { allowPasswordRegistration: true },
+        );
+
+        expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+        expect(userService.createFromFirebase.mock.calls[0][0]).toMatchObject({
+          address: '',
+        });
+      });
+    });
+
     it('signInFirebase > given an unverified email identity > then it cannot relink an existing account by email', async () => {
       const attacker = makeUser({
         id_firebase: 'attacker-password-id',
@@ -3955,6 +4016,151 @@ describe('AuthService', () => {
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
+
+    // A raw `Error` for a disabled account only became a 401 by accident of
+    // the catch-all wrapper. It is now an explicit 401 matching the
+    // pre-update disabled check, so no token is ever minted for it.
+    it('signInTelegram > given the account is disabled during the login update > then it rejects with 401 and issues no token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const disabledAfterUpdate = makeUser({
+        id_telegram: '999',
+        provider: 'telegram',
+        disabled: true,
+      });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(disabledAfterUpdate),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      const rejection = service.signInTelegram(payload);
+      await expect(rejection).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 401,
+        message: 'Telegram login failed',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given registration returns a disabled account > then it rejects with 401 and issues no token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: makeUser({
+            id_telegram: '1',
+            provider: 'telegram',
+            disabled: true,
+          }),
+        }),
+      };
+      const { service, jwtService } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        age_attested: true,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).rejects.toMatchObject({
+        status: 401,
+        message: 'Telegram login failed',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+  });
+
+  // --- signInWithEmailOtp ---------------------------------------------------
+  // The whole body used to sit in a catch that rewrapped every failure as a
+  // raw `Error`, so disabled accounts and HTTP refusals all surfaced as 500s.
+  describe('signInWithEmailOtp', () => {
+    it('signInWithEmailOtp > given an existing disabled account > then it rejects with 403 and issues no token', async () => {
+      const existing = makeUser({ email: 'otp@gogocash.co' });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest
+            .fn()
+            .mockResolvedValue(
+              makeUser({ email: 'otp@gogocash.co', disabled: true }),
+            ),
+        },
+      });
+
+      const rejection = service.signInWithEmailOtp('otp@gogocash.co');
+      await expect(rejection).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 403,
+        message: 'This account is disabled. Contact support.',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given a new registration comes back disabled > then it rejects with 403', async () => {
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        () => undefined,
+      );
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: makeUser({ email: 'new@gogocash.co', disabled: true }),
+        }),
+      };
+      const { service, jwtService } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.signInWithEmailOtp('new@gogocash.co', true),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: 'This account is disabled. Contact support.',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given the email_otp registration source is off > then the 403 refusal passes through unchanged', async () => {
+      const { service, accountRegistration } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.signInWithEmailOtp('new@gogocash.co', true),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: expect.objectContaining({
+          code: 'REGISTRATION_SOURCE_DISABLED',
+        }),
+      });
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given an unexpected failure > then it is a 500 without the internal message', async () => {
+      const { service } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockRejectedValue(new Error('MongoServerError: connection reset')),
+        },
+      });
+
+      const rejection = service.signInWithEmailOtp('otp@gogocash.co');
+      await expect(rejection).rejects.toBeInstanceOf(
+        InternalServerErrorException,
+      );
+      await expect(rejection).rejects.toMatchObject({
+        status: 500,
+        message: 'Email OTP login failed',
+      });
+    });
   });
 
   // --- signInTelegramMiniApp ------------------------------------------------
@@ -6259,9 +6465,12 @@ describe('AuthService', () => {
       const { service, jwtService } = makeService();
       jwtService.verify.mockReturnValue({ type: 'access', email: 'x@y.co' });
 
-      await expect(service.verifyTempToken('temp')).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
+      const rejection = service.verifyTempToken('temp');
+      await expect(rejection).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 401,
+        message: 'Invalid or expired temporary token',
+      });
     });
 
     it('verifyTempToken > given verify throws (expired/forged) > then it throws UnauthorizedException', async () => {

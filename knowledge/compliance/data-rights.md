@@ -66,8 +66,9 @@ scope for this purge path.
 
 ## Sign-in identity purge (account deletion)
 
-`user_identities` holds the member's wallet, LINE, Telegram, Google and
-Facebook ids next to their account id. The anonymizing purge deletes every
+`user_identities` can hold the member's wallet, LINE, Telegram, Google and
+Facebook ids next to their account id. Today only MiniPay wallet rows are
+written there. The anonymizing purge deletes every
 row of the member, active and released (`UserIdentityService.purgeForUser`,
 #4644), before it blanks PII. A failed delete skips the anonymize so the next
 cron retries, and that night's `ops.account.erasure_incomplete` alert counts

@@ -820,12 +820,17 @@ describe('API route inventory', () => {
       //   F2): ShopOrdersWatchAdminController, GET
       //   /admin/shop-orders-watch/runs (`viewer`, HQ only). The saved daily
       //   shop orders watch runs. Read only.
-      total: 657,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4177): GET
+      //   /admin/rewards/summary, `viewer` and country scoped like GET
+      //   /admin/rewards. The Rewards and compensation totals: this Bangkok
+      //   month and year per currency and reward type. Read only, not
+      //   MCP-allowlisted; members are counted, never listed.
+      total: 658,
       controllers: 111,
-      paths: 568,
+      paths: 569,
       public: 97,
       authenticated: 148,
-      role_gated: 399,
+      role_gated: 400,
       partner_scoped: 1,
       internal: 12,
     });
@@ -856,6 +861,17 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['viewer'],
     });
+  });
+
+  // #4177: the Rewards and compensation totals are a viewer read, country
+  // scoped in the service like GET /admin/rewards.
+  it('classifies the rewards summary as a viewer read', () => {
+    expect(findRoute(inventory, 'GET', '/admin/rewards/summary')).toMatchObject(
+      {
+        classification: 'role-gated',
+        roles: ['viewer'],
+      },
+    );
   });
 
   // Security decision 05 (2026-10-25): the four pre-auth admin routes stay

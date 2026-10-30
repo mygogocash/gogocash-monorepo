@@ -1,0 +1,258 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * #4422 (from the #4420 review): the member page reads a deletion from the
+ * member summary (`anonymizedAt`, `deletionScheduledFor`) and the toast reads
+ * the answer's `status`. Before, the page checked a `fullName` the API never
+ * sends, so the Delete form stayed active after a deletion started, and every
+ * answer promised "removed in 30 days".
+ *
+ * Instants sit at 05:00 UTC (noon in Bangkok), the same calendar day in UTC
+ * and in Bangkok, so the dd/mm/yyyy strings hold on CI and on a Thai laptop.
+ */
+
+const mocks = vi.hoisted(() => ({
+  searchParams: new URLSearchParams("tab=deleteData"),
+  detail: {} as Record<string, unknown>,
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+  deleteWithdrawUserData: vi.fn(),
+  fetcherPost: vi.fn(async (args: string | [string, unknown]) => {
+    const url = Array.isArray(args) ? args[0] : args;
+    if (String(url).includes("list-check-admin")) {
+      return mocks.detail;
+    }
+    return {};
+  }),
+  fetcher: vi.fn(async () => []),
+}));
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "u-1" }),
+  useSearchParams: () => mocks.searchParams,
+}));
+
+vi.mock("@/lib/axios/client", () => ({
+  fetcher: mocks.fetcher,
+  fetcherPost: mocks.fetcherPost,
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getMembershipUsers: vi.fn(async () => ({ data: [] })),
+  getTrackingLinks: vi.fn(async () => ({ data: [] })),
+  resolveCashbackRequest: vi.fn(async () => ({})),
+}));
+
+// The real default export is a function that also carries `.success` and `.error`.
+vi.mock("react-hot-toast", () => ({ default: mocks.toast }));
+
+vi.mock("@/lib/api/withdrawUserContactApi", () => ({
+  deleteWithdrawUserData: mocks.deleteWithdrawUserData,
+  sendWithdrawUserContactOtp: vi.fn(async () => ({})),
+  updateWithdrawUserProfile: vi.fn(async () => undefined),
+  verifyWithdrawUserContactOtp: vi.fn(async () => undefined),
+}));
+
+vi.mock("./UserActiveBenefits", () => ({ default: () => null }));
+vi.mock("./MyCashbackProfileSection", () => ({ default: () => null }));
+vi.mock("./ModalWithdraw", () => ({ default: () => null }));
+vi.mock("./WithdrawDetailLazyGrids", () => ({ default: () => null }));
+vi.mock("./WithdrawUserContactEditor", () => ({ default: () => null }));
+vi.mock("./AdminMyCashbackLinkCard", () => ({ default: () => null }));
+vi.mock("@/components/wallet/UserWalletPanel", () => ({ default: () => null }));
+vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
+  default: () => null,
+}));
+
+// The Delete action is Super Admin only on the API (#4066).
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ apiRole: "superadmin", can: () => true }),
+}));
+
+import WithdrawDetail from "./WithdrawDetail";
+
+const SCHEDULED_TOAST =
+  "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.";
+
+function memberDetail(user: Record<string, unknown>) {
+  return {
+    user: { _id: "u-1", email: "member@example.com", ...user },
+    withdrawList: [],
+    withdrawMethods: [],
+    allConversions: [],
+  };
+}
+
+function renderDetail() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  // The summary is in the cache before the first render, so the tab's state
+  // is read from it, never from the moment before it loads.
+  queryClient.setQueryData(["getWithdrawDetail", "u-1"], mocks.detail);
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WithdrawDetail />
+    </QueryClientProvider>,
+  );
+}
+
+async function confirmDelete() {
+  fireEvent.change(await screen.findByPlaceholderText("DELETE"), {
+    target: { value: "DELETE" },
+  });
+  // The tab and the action share the label; the action comes last.
+  const buttons = screen.getAllByRole("button", { name: "Delete user data" });
+  fireEvent.click(buttons[buttons.length - 1]);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.searchParams = new URLSearchParams("tab=deleteData");
+  mocks.detail = memberDetail({
+    deletionRequestedAt: null,
+    deletionScheduledFor: null,
+    anonymizedAt: null,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("WithdrawDetail > Delete user data reads the member summary (#4422)", () => {
+  it("given a deletion is scheduled > then the tab gives its date and the Delete form is gone", async () => {
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-10-28T05:00:00.000Z",
+      deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByText(
+        "Deletion scheduled: this member's personal data is removed after 27/11/2026. Money records are kept.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("DELETE")).toBeNull();
+  });
+
+  it("given the data was removed > then the tab says when and the Delete form is gone", async () => {
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByText(
+        "This member's personal data was removed on 02/10/2026. Money records are kept.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("DELETE")).toBeNull();
+  });
+
+  it("given no deletion has started > then the Delete form is offered", async () => {
+    renderDetail();
+
+    expect(await screen.findByPlaceholderText("DELETE")).toBeInTheDocument();
+  });
+
+  it("given the data was removed > then Edit user is off", async () => {
+    mocks.searchParams = new URLSearchParams("tab=user");
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit user" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("WithdrawDetail > the Delete toast follows the answer's status (#4422)", () => {
+  it("given the answer is scheduled > then the success toast says 30 days", async () => {
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      status: "scheduled",
+      deletionScheduledFor: "2026-11-29T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(SCHEDULED_TOAST),
+    );
+    expect(mocks.deleteWithdrawUserData).toHaveBeenCalledWith({
+      userId: "u-1",
+    });
+  });
+
+  it("given a deletion was already scheduled sooner > then the toast gives that date, not 30 days", async () => {
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      status: "already_scheduled",
+      deletionScheduledFor: "2026-11-03T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        "Deletion already scheduled: this member's personal data is removed after 03/11/2026. Money records are kept.",
+      ),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("given the data is already gone > then the toast says when it was removed", async () => {
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      status: "already_deleted",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        "Already deleted: this member's personal data was removed on 02/10/2026. Money records are kept.",
+      ),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("given an answer with no known status > then the toast promises nothing", async () => {
+    // The classic admin mock still answers this shape (#4379 aligns it).
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      success: true,
+      message: "User data deleted",
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith("Deletion requested."),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+});

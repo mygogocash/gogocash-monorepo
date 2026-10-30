@@ -55,6 +55,51 @@ afterEach(() => {
 
 const money = (amount: number) => ({ amount, currency: "THB" });
 
+/** A rewards item as the API sends it: every total carries its item's currency (#4177). */
+function rewardsItem(
+  currency: string,
+  counts: Obj,
+  amounts: Record<string, number>,
+) {
+  return {
+    counts,
+    totals: Object.fromEntries(
+      Object.entries(amounts).map(([key, amount]) => [
+        key,
+        { amount, currency },
+      ]),
+    ),
+  };
+}
+
+const NO_REWARD_COUNTS = {
+  given_this_month: 0,
+  given_this_year: 0,
+  members_this_month: 0,
+  members_this_year: 0,
+  prize_this_month: 0,
+  giveaway_this_month: 0,
+  compensation_this_month: 0,
+  untyped_this_month: 0,
+  prize_this_year: 0,
+  giveaway_this_year: 0,
+  compensation_this_year: 0,
+  untyped_this_year: 0,
+};
+
+const NO_REWARD_AMOUNTS = {
+  given_this_month: 0,
+  given_this_year: 0,
+  prize_this_month: 0,
+  giveaway_this_month: 0,
+  compensation_this_month: 0,
+  untyped_this_month: 0,
+  prize_this_year: 0,
+  giveaway_this_year: 0,
+  compensation_this_year: 0,
+  untyped_this_year: 0,
+};
+
 type SummaryCase = {
   path: string;
   key: string;
@@ -209,6 +254,66 @@ const SUMMARY_CASES: SummaryCase[] = [
       },
     },
     empty: { counts: {}, totals: {}, items: {} },
+  },
+  {
+    // #4177: the approved canvas's October 2026 numbers plus one old untyped
+    // USD credit this year; empty keeps THB with zeros, as the API answers.
+    path: "admin/rewards/summary",
+    key: "rewards-summary",
+    success: {
+      counts: {},
+      totals: {},
+      items: {
+        THB: rewardsItem(
+          "THB",
+          {
+            given_this_month: 5,
+            given_this_year: 112,
+            members_this_month: 5,
+            members_this_year: 64,
+            prize_this_month: 3,
+            giveaway_this_month: 1,
+            compensation_this_month: 1,
+            untyped_this_month: 0,
+            prize_this_year: 66,
+            giveaway_this_year: 27,
+            compensation_this_year: 19,
+            untyped_this_year: 0,
+          },
+          {
+            given_this_month: 620,
+            given_this_year: 14870,
+            prize_this_month: 550,
+            giveaway_this_month: 30,
+            compensation_this_month: 40,
+            untyped_this_month: 0,
+            prize_this_year: 10450,
+            giveaway_this_year: 2960,
+            compensation_this_year: 1460,
+            untyped_this_year: 0,
+          },
+        ),
+        USD: rewardsItem(
+          "USD",
+          {
+            ...NO_REWARD_COUNTS,
+            given_this_year: 1,
+            members_this_year: 1,
+            untyped_this_year: 1,
+          },
+          {
+            ...NO_REWARD_AMOUNTS,
+            given_this_year: 25.5,
+            untyped_this_year: 25.5,
+          },
+        ),
+      },
+    },
+    empty: {
+      counts: {},
+      totals: {},
+      items: { THB: rewardsItem("THB", NO_REWARD_COUNTS, NO_REWARD_AMOUNTS) },
+    },
   },
 ];
 

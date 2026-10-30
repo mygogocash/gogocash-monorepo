@@ -43,8 +43,8 @@ function setup(input: {
     }),
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
+    // The #3118 flag read in the in-mint relink (involveProgrammeForbidsCashback).
     exists: jest.fn().mockResolvedValue(null),
-    distinct: jest.fn().mockResolvedValue([]),
   };
   const feedBaselines = {
     findOne: jest.fn(() => ({

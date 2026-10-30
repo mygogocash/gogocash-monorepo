@@ -1114,6 +1114,36 @@ describe('UserService', () => {
       expect(persisted).not.toHaveProperty('email_mcb');
     });
 
+    // #4655: `address` is the crypto payout wallet. While it was self-editable
+    // a session alone could point it at any wallet; only a MiniPay SIWE proof
+    // writes it now.
+    it('updateProfile > given address in the body > then it never reaches the document (#4655)', async () => {
+      await service.updateProfile(id, {
+        username: 'alice',
+        address: `0x${'b'.repeat(40)}`,
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ username: 'alice' });
+      expect(persisted).not.toHaveProperty('address');
+    });
+
+    it('updateProfile > given address in the legacy { data } envelope > then it never reaches the document (#4655)', async () => {
+      await service.updateProfile(id, {
+        data: { city: 'Bangkok', address: `0x${'b'.repeat(40)}` },
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ city: 'Bangkok' });
+      expect(persisted).not.toHaveProperty('address');
+    });
+
     it('updateProfile > given legitimate profile fields > then they are persisted', async () => {
       await service.updateProfile(id, {
         username: 'alice',

@@ -175,6 +175,21 @@ silently flip the primary read path.
 The canary lives in `apps/api/src/common/identity-read-flip.ts`
 (`isUserIdentitiesReadPrimary`).
 
+## Payout wallet (#4655)
+
+`POST /withdraw/signature` signs a payout authorization only for the wallet
+the account signs in with: `id_firebase` is `minipay:<wallet>`, and
+`User.address` still names that wallet (`apps/api/src/withdraw/payout-wallet.ts`).
+Any other case gets the usual 403. A wallet linked from Profile is never paid
+there: the link proves that whoever linked it controls the wallet, not that
+the account owner asked for it, and while `ADD_SIGN_IN_STEP_UP_ENABLED` is off
+linking needs only a session.
+
+No unproven request body writes `User.address`. `PUT /user/profile` and
+`PATCH /user/:id` drop it, and `POST /auth/log-in` and `POST /auth/register`
+ignore an `address` in the body (a Firebase sign-in still clears the column).
+MiniPay sign-in and linking set it; unlinking and erasure clear it.
+
 ## Related
 
 [auth-providers](./auth-providers.md),

@@ -21,6 +21,14 @@ import {
   isRewardKind,
   type RewardKind,
 } from './reward-record';
+import {
+  REWARD_SUMMARY_MAX_TIME_MS,
+  bangkokRewardPeriods,
+  rewardsSummaryFromFacet,
+  rewardsSummaryPipeline,
+  type RewardsSummaryFacet,
+  type RewardsSummaryResponse,
+} from './rewards-summary';
 
 /** `@Schema({ collection })` of Conversion and the default for User. */
 const CONVERSIONS_COLLECTION = 'conversions';
@@ -72,6 +80,27 @@ export class RewardsService {
     private readonly userModel: Model<User>,
     private readonly adminActivity: AdminActivityService,
   ) {}
+
+  /**
+   * #4177: `GET /admin/rewards/summary`, the totals above the list. One
+   * aggregate, bounded by `maxTimeMS`, over this Bangkok calendar year of the
+   * rows `listHistory` reads, in the same country scope (rewards-summary.ts).
+   */
+  async summary(
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<RewardsSummaryResponse> {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return rewardsSummaryFromFacet(undefined, now);
+    }
+    const [facet] = (await this.walletAdjustmentModel
+      .aggregate(
+        rewardsSummaryPipeline(bangkokRewardPeriods(now), access.countrySet),
+        { maxTimeMS: REWARD_SUMMARY_MAX_TIME_MS },
+      )
+      .exec()) as RewardsSummaryFacet[];
+    return rewardsSummaryFromFacet(facet, now);
+  }
 
   async listHistory(
     query: RewardHistoryQuery,

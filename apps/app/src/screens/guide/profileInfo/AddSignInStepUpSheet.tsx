@@ -4,7 +4,9 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
 import {
   STEP_UP_BODY_COPY,
+  STEP_UP_ELSEWHERE_COPY,
   STEP_UP_SUPPORT_COPY,
+  type StepUpElsewhereMethod,
   type StepUpMethod,
   type StepUpProofRequest,
 } from "@mobile/auth/addSignInProof";
@@ -58,7 +60,9 @@ type Pending =
   | "sendEmail"
   | "confirmEmail"
   | "sendPhone"
-  | "confirmPhone";
+  | "confirmPhone"
+  | "telegram"
+  | "minipay";
 
 /** Mirrors the server's send cooldown, as the change-email sheet does. */
 const RESEND_SECONDS = 60;
@@ -96,6 +100,10 @@ export function AddSignInStepUpSheet({
   const [loads, setLoads] = useState(0);
   const [methods, setMethods] = useState<StepUpMethod[]>([]);
   const [loadMessage, setLoadMessage] = useState("");
+  // #3670 s3a: the member's way that runs on another surface, when none runs here.
+  const [elsewhere, setElsewhere] = useState<StepUpElsewhereMethod | null>(
+    null,
+  );
   const [pending, setPending] = useState<Pending | null>(null);
   const [alert, setAlert] = useState<{
     message: string;
@@ -122,6 +130,9 @@ export function AddSignInStepUpSheet({
         return;
       }
       if (result.kind === "failed") setLoadMessage(result.message);
+      setElsewhere(
+        result.kind === "notHere" ? (result.elsewhere ?? null) : null,
+      );
       setStage(result.kind);
     });
     return () => {
@@ -201,6 +212,14 @@ export function AddSignInStepUpSheet({
       await attempt("facebook", () => flow.confirmWithFacebook());
       return;
     }
+    if (method === "telegram") {
+      await attempt("telegram", () => flow.confirmWithTelegram());
+      return;
+    }
+    if (method === "minipay") {
+      await attempt("minipay", () => flow.confirmWithMiniPay());
+      return;
+    }
     const isEmail = method === "email_code";
     const outcome = await attempt(isEmail ? "sendEmail" : "sendPhone", () =>
       isEmail ? flow.sendEmailCode() : flow.sendPhoneCode(),
@@ -234,14 +253,18 @@ export function AddSignInStepUpSheet({
   const methodLabel: Readonly<Record<StepUpMethod, string>> = {
     email_code: tc(COPY.emailChangeSendTo, { email: maskedEmail }),
     facebook: tc(COPY.stepUpFacebook),
+    minipay: tc(COPY.stepUpMiniPay),
     password: tc(COPY.stepUpUsePassword),
     phone_code: tc(COPY.emailChangeSendTo, { email: maskedPhone }),
+    telegram: tc(COPY.stepUpTelegram),
   };
   const methodPending: Readonly<Record<StepUpMethod, Pending | null>> = {
     email_code: "sendEmail",
     facebook: "facebook",
+    minipay: "minipay",
     password: null,
     phone_code: "sendPhone",
+    telegram: "telegram",
   };
   const otherWay =
     methods.length > 1 ? (
@@ -394,7 +417,21 @@ export function AddSignInStepUpSheet({
       {stage === "notHere" ? (
         <View style={styles.body} testID="step-up-not-here">
           <GText color={g.ink2} size={14}>
-            {tc(socialLinkFailureCopy.UNSUPPORTED_PLATFORM)}
+            {tc(
+              elsewhere
+                ? STEP_UP_ELSEWHERE_COPY[elsewhere]
+                : socialLinkFailureCopy.UNSUPPORTED_PLATFORM,
+            )}
+          </GText>
+          {/* #3670 s3a (D19): a member who cannot confirm here can still reach support. */}
+          <GuideButton
+            kind="outline"
+            label={tc(webContactSupport.title)}
+            onPress={() => void openExternalUrl(webLineOfficialFab.href)}
+            testID="step-up-not-here-support"
+          />
+          <GText color={g.ink3} size={12}>
+            {tc(webContactSupport.subtitle)}
           </GText>
         </View>
       ) : null}

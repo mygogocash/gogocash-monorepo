@@ -167,7 +167,6 @@ function withCanonicalCountry<T extends { country?: string | null }>(
  * from a user-facing request.
  */
 const SELF_EDITABLE_PROFILE_FIELDS = [
-  'address',
   'username',
   'country',
   'birthdate',
@@ -195,6 +194,18 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 // legacy migration data, stored values are untouched, and it is still returned
 // in the PDPA profile export. Reinstate a write path deliberately — with a link
 // flow, not an allowlist entry — if the product ever needs one.
+
+// `address` was removed from the list above (#4655). It is the crypto payout
+// wallet, and POST /withdraw/signature authorized payouts to it, so a session
+// alone could point a member's payout at any wallet. Only a MiniPay SIWE proof
+// sets it to a wallet now (AuthService.signInMiniPaySiwe and
+// linkMiniPayIdentity); other writes only clear or keep it, and
+// the signature is issued only for the account's MiniPay sign-in wallet
+// (withdraw/payout-wallet.ts). Like `email_mcb`, it is dropped rather than
+// rejected: UpdateUserDto still declares it, so an old client that sends it
+// does not 400 the whole save under `forbidNonWhitelisted`. No first-party
+// client sends it: Personal Information writes its street address as
+// `legal_address` (apps/app/src/account/profileUpdatePayload.ts).
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 

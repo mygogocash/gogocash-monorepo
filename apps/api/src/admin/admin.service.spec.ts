@@ -9064,6 +9064,66 @@ describe('AdminService', () => {
       });
     });
 
+    // A raw `Error` reaches the sanitised filter as a 500, which told admins
+    // the server broke when the category was simply gone or edited meanwhile.
+    it('updateCategory > before activation, given an unknown id > then it rejects with 404', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      categoryModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateCategory(categoryId, { name: 'Travel' }),
+      ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
+      expect(categoryModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given an unknown id > then it rejects with 404', async () => {
+      categoryModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateCategory(categoryId, { name: 'Travel' }),
+      ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
+      expect(
+        categoryIntegrity.updateLegacyCategoryMetadata,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given the category was archived before the media commit > then it rejects with 404', async () => {
+      categoryModel.findById.mockReturnValue(
+        makeQuery({ _id: categoryId, name: 'Travel', image: 'old.png' }),
+      );
+      categoryModel.findOne.mockReturnValue(makeQuery(null));
+      storedMediaService.upload.mockResolvedValue('new.png');
+
+      await expect(
+        service.updateCategory(categoryId, {
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        }),
+      ).rejects.toMatchObject({
+        status: 404,
+        message: 'Category not found or inactive',
+      });
+      expect(categoryModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given a concurrent edit bumped the revision > then it rejects with 409', async () => {
+      categoryModel.findById.mockReturnValue(
+        makeQuery({ _id: categoryId, name: 'Travel', image: 'old.png' }),
+      );
+      categoryModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+      storedMediaService.upload.mockResolvedValue('new.png');
+
+      await expect(
+        service.updateCategory(categoryId, {
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: 'Category changed; refresh and try again.',
+      });
+    });
+
     it('updateCategory > given a name > then it persists the rename', async () => {
       categoryModel.findById.mockReturnValue(
         makeQuery({ _id: categoryId, name: 'Old name', image: 'old.png' }),

@@ -351,9 +351,9 @@ function mainLineId(user: unknown): string {
  * and MiniPay sign-in finds the account by exactly that value, so this is
  * the one wallet that always signs in to it. A wallet linked from Profile
  * only sets `address` and a `user_identities` row, so it never matches.
- * Neither `address` (the member can edit it) nor `provider` (MiniPay sign-in
- * rewrites it) is read. MiniPay sign-in never writes `minipay:` into an
- * existing account's `id_firebase`, blank or not.
+ * Neither `address` (Profile links and sign-ins rewrite it) nor `provider`
+ * (MiniPay sign-in rewrites it) is read. MiniPay sign-in never writes
+ * `minipay:` into an existing account's `id_firebase`, blank or not.
  */
 function mainMiniPayAddress(user: unknown): string {
   const row = (user ?? {}) as Record<string, unknown>;
@@ -1100,10 +1100,10 @@ export class AuthService {
           id_twitter:
             verifiedPhoneUser?.id_twitter ||
             (data?.twitter ? data.twitter.id : ''),
-          address:
-            payload?.address && payload?.address !== 'undefined'
-              ? payload?.address
-              : '',
+          // #4655: never the body's `address`. It is the crypto payout wallet,
+          // and only a MiniPay SIWE proof sets it. A Firebase sign-in clears it,
+          // as it always has for every first-party client (none sends one).
+          address: '',
           id_firebase: preserveOriginalIdentity
             ? verifiedPhoneUser.id_firebase
             : data.uid,
@@ -1201,10 +1201,9 @@ export class AuthService {
 
       const termsAcceptance = await this.registrationTermsAcceptance(payload);
       const newUser = {
-        address:
-          payload?.address && payload?.address !== 'undefined'
-            ? payload?.address
-            : '',
+        // #4655: a new account starts with no payout wallet. Only a MiniPay
+        // SIWE proof sets one; the body's `address` is ignored.
+        address: '',
         id_crossmint: '',
         // SEC-4: omitted, not blank, when unproven — `email_1` is UNIQUE sparse.
         // A proven address is marked proven now: the guard's email fallback
@@ -1633,7 +1632,9 @@ export class AuthService {
         provider: userExist?.provider || 'telegram',
       });
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        // Same response as the pre-update disabled check above: the Telegram
+        // entry points only surface 401/400/428, so a 403 would be rewrapped.
+        throw new UnauthorizedException('Telegram login failed');
       }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
@@ -1672,7 +1673,7 @@ export class AuthService {
       })
     ).user as UserDocument;
     if (user?.disabled) {
-      throw new Error('Your account has been disabled');
+      throw new UnauthorizedException('Telegram login failed');
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
@@ -3507,10 +3508,10 @@ export class AuthService {
   /**
    * #4617: the wallets of the member's own active MiniPay `user_identities`
    * rows, found by account. `User.address` cannot say which wallets still
-   * sign in with the read canary on: a Firebase sign-in blanks it, the member
-   * can edit it, and linking a second wallet from Profile overwrites it while
-   * the first row stays active. A failed read is a 503, because the unlink
-   * could not tell what it would leave signing in.
+   * sign in with the read canary on: a Firebase sign-in blanks it, and linking
+   * a second wallet from Profile overwrites it while the first row stays
+   * active. A failed read is a 503, because the unlink could not tell what it
+   * would leave signing in.
    */
   private async ownMiniPayWallets(userId: Types.ObjectId): Promise<string[]> {
     if (!this.userIdentityService) return [];
@@ -4506,7 +4507,7 @@ export class AuthService {
       });
 
       if (decoded.type !== 'otp_verified') {
-        throw new Error('Invalid token type');
+        throw new UnauthorizedException('Invalid or expired temporary token');
       }
 
       return typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
@@ -4941,7 +4942,9 @@ export class AuthService {
         });
 
         if (user?.disabled) {
-          throw new Error('Your account has been disabled');
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
         }
 
         const tokens = await this.issueSessionTokens({
@@ -4984,7 +4987,9 @@ export class AuthService {
       ).user as UserDocument;
 
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        throw new ForbiddenException(
+          'This account is disabled. Contact support.',
+        );
       }
 
       const tokens = await this.issueSessionTokens({
@@ -4999,7 +5004,16 @@ export class AuthService {
         refresh_token: tokens.refresh_token,
       };
     } catch (error) {
-      throw new Error(error?.message || 'Email OTP login failed');
+      // Deliberate HTTP refusals (disabled account, registration source off,
+      // age attestation) keep their status; only unexpected failures become a
+      // 500, with the cause kept in the server log rather than the response.
+      if (error instanceof HttpException) throw error;
+      this.logger.error(
+        `Email OTP login failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new InternalServerErrorException('Email OTP login failed');
     }
   }
 }

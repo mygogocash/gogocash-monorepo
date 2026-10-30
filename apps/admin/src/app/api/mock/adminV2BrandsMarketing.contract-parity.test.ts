@@ -1,0 +1,238 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ADMIN_V2_PROGRAM_STATES } from "@gogocash/contracts";
+import { handleMockApiRequest } from "@/lib/mockApiCore";
+import { __resetMockAdminV2BrandsMarketingForTest } from "@/lib/mockAdminV2BrandsMarketing";
+
+/**
+ * #4377: the Phase 3 mock answers the contract in
+ * `packages/contracts/src/admin-v2-brands-marketing.ts` in its exact shape,
+ * so the Brands pages read the fields the API will send. The declared types
+ * are parsed from source, as the member activity check does (#3477); the
+ * sanity checks make a rename fail here instead of silently matching nothing.
+ */
+
+const REPO_ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../../..",
+);
+const contract = readFileSync(
+  resolve(REPO_ROOT, "packages/contracts/src/admin-v2-brands-marketing.ts"),
+  "utf8",
+);
+
+type Fields = { required: string[]; optional: string[] };
+
+function fields(name: string): Fields {
+  const block = contract.match(
+    new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`),
+  );
+  expect(block, `${name} not found in the contract`).toBeTruthy();
+  const required: string[] = [];
+  const optional: string[] = [];
+  for (const m of block![1].matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)) {
+    (m[2] ? optional : required).push(m[1]);
+  }
+  return { required: required.sort(), optional: optional.sort() };
+}
+
+function expectShape(value: unknown, shape: Fields, label: string) {
+  expect(
+    typeof value === "object" && value !== null && !Array.isArray(value),
+    label,
+  ).toBe(true);
+  const keys = Object.keys(value as object);
+  for (const key of shape.required) {
+    expect(keys, `${label} lacks ${key}`).toContain(key);
+  }
+  for (const key of keys) {
+    expect(
+      [...shape.required, ...shape.optional],
+      `${label} has extra ${key}`,
+    ).toContain(key);
+  }
+}
+
+function call(
+  method: string,
+  path: string,
+  body?: unknown,
+  query: Record<string, string> = {},
+  role = "super_admin",
+) {
+  return handleMockApiRequest({
+    method,
+    path: path.split("/"),
+    searchParams: new URLSearchParams(query),
+    body,
+    role,
+  });
+}
+
+// Every route this module owns, with a body where it takes one.
+const ROUTES: [string, string, unknown?][] = [
+  ["GET", "admin/brand-pages"],
+  ["GET", "admin/brand-pages/summary"],
+  ["GET", "offer/admin/category/list"],
+  ["PUT", "admin/category-order", { order: ["cat1"] }],
+];
+
+beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
+afterEach(() => vi.unstubAllEnvs());
+
+describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () => {
+  it("parses the contract's field lists", () => {
+    expect(fields("AdminV2BrandListRow").required).toContain("top_brand");
+    expect(fields("AdminV2BrandListCounts").required).toContain(
+      "programs_cashback_not_allowed",
+    );
+  });
+
+  it("pins the programme states, and the summary counts one key per state", () => {
+    // A literal, not the constant: a reordered or renamed state must fail here.
+    expect(ADMIN_V2_PROGRAM_STATES).toEqual([
+      "live",
+      "inactive",
+      "hidden_by_partner",
+      "pending_review",
+      "rejected",
+      "cashback_not_allowed",
+    ]);
+    expect(fields("AdminV2BrandListCounts")).toEqual({
+      required: [
+        "brands_inactive",
+        "brands_live",
+        ...ADMIN_V2_PROGRAM_STATES.map((state) => `programs_${state}`),
+      ].sort(),
+      optional: [],
+    });
+  });
+
+  it("brand list: the answer, every row, programme and main link have the contract's fields", async () => {
+    const { status, body } = await call("GET", "admin/brand-pages", undefined, {
+      country: "TH",
+    });
+    expect(status).toBe(200);
+    expectShape(body, fields("AdminV2BrandListResponse"), "list body");
+    const rows = (body as { data: Array<Record<string, unknown>> }).data;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.main_link === null)).toBe(true);
+    for (const row of rows) {
+      expectShape(
+        row,
+        fields("AdminV2BrandListRow"),
+        `row ${String(row.name)}`,
+      );
+      for (const programme of row.programmes as unknown[]) {
+        expectShape(programme, fields("AdminV2BrandListProgram"), "programme");
+      }
+      if (row.main_link !== null) {
+        expectShape(
+          row.main_link,
+          fields("AdminV2BrandListMainLink"),
+          "main link",
+        );
+      }
+    }
+  });
+
+  it("summary: { summary } with the contract's counts and items", async () => {
+    const { status, body } = await call(
+      "GET",
+      "admin/brand-pages/summary",
+      undefined,
+      { country: "TH" },
+    );
+    expect(status).toBe(200);
+    expect(Object.keys(body as object)).toEqual(["summary"]);
+    const summary = (
+      body as {
+        summary: {
+          counts: unknown;
+          items: Record<string, { counts: unknown }>;
+        };
+      }
+    ).summary;
+    expectShape(summary, fields("AdminV2BrandListSummary"), "summary");
+    expectShape(summary.counts, fields("AdminV2BrandListCounts"), "counts");
+    const items = Object.values(summary.items);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expectShape(item, fields("AdminV2BrandCountrySummaryItem"), "item");
+      expectShape(
+        item.counts,
+        fields("AdminV2BrandCountryCounts"),
+        "item counts",
+      );
+    }
+  });
+
+  it("category order: the write answers the contract's shape", async () => {
+    const shown = await call("GET", "offer/admin/category/list");
+    const ids = (shown.body as Array<{ _id: string }>).map(
+      (category) => category._id,
+    );
+    const { status, body } = await call("PUT", "admin/category-order", {
+      order: [...ids].reverse(),
+    });
+    expect(status).toBe(200);
+    expectShape(body, fields("AdminV2CategoryOrderResponse"), "order body");
+  });
+
+  it("the permission gate: a viewer and an accountant cannot save the order, an editor can", async () => {
+    const order = { order: ["cat1", "cat2", "cat3", "cat4", "cat5"] };
+    for (const role of ["viewer", "accountant"]) {
+      const refused = await call(
+        "PUT",
+        "admin/category-order",
+        order,
+        {},
+        role,
+      );
+      expect(refused.status, role).toBe(403);
+      expect(refused.body, role).toEqual({
+        message:
+          'Forbidden: this action requires the "brands:manage" permission.',
+      });
+    }
+    expect(
+      (await call("PUT", "admin/category-order", order, {}, "editor")).status,
+    ).toBe(200);
+  });
+
+  it("every one of the 4 routes refuses in the API's envelope: four keys, message as text", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    for (const [method, path, body] of ROUTES) {
+      const result = await call(method, path, body);
+      expect(result.status, `${method} ${path}`).toBe(403);
+      const envelope = result.body as Record<string, unknown>;
+      expect(Object.keys(envelope).sort(), `${method} ${path}`).toEqual([
+        "message",
+        "path",
+        "statusCode",
+        "timestamp",
+      ]);
+      expect(envelope.statusCode, `${method} ${path}`).toBe(403);
+      expect(typeof envelope.message, `${method} ${path}`).toBe("string");
+      expect(envelope.path, `${method} ${path}`).toBe(`/${path}`);
+    }
+  });
+
+  it("every one of the 4 routes answers the drawn error in the same envelope", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    for (const [method, path, body] of ROUTES) {
+      const result = await call(method, path, body);
+      expect(result.status, `${method} ${path}`).toBe(500);
+      expect(result.body, `${method} ${path}`).toEqual({
+        statusCode: 500,
+        message: "Internal server error",
+        timestamp: expect.any(String),
+        path: `/${path}`,
+      });
+    }
+  });
+});

@@ -1,0 +1,683 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+} from "@gogocash/contracts";
+import { mockCreatedCategories } from "@/app/api/mock/data";
+import { handleMockApiRequest, type MockApiResult } from "@/lib/mockApiCore";
+import {
+  __resetMockAdminV2BrandsMarketingForTest,
+  tryMockAdminV2BrandsMarketingRequest,
+} from "@/lib/mockAdminV2BrandsMarketing";
+
+const FORBIDDEN =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+const OUT_OF_MARKETS = "This record is outside your assigned markets.";
+const COUNTRY_TEAM = "Country teams cannot change worldwide brand settings.";
+const INTERNAL_MESSAGE = "Internal server error";
+const EMOJI = String.fromCodePoint(0x1f600);
+const LIST = "admin/brand-pages";
+const SUMMARY = "admin/brand-pages/summary";
+const CATEGORIES = "offer/admin/category/list";
+const ORDER = "admin/category-order";
+const FIXTURE_CATEGORIES = ["cat1", "cat2", "cat3", "cat4", "cat5"];
+const TH_A_TO_Z = [
+  "Adidas",
+  "Agoda",
+  "Banana IT",
+  "Central",
+  "Lazada",
+  "Shopee",
+  "Zalora",
+];
+const MISSING_COUNTRY =
+  "country must be shorter than or equal to 40 characters, country should not be empty, country must be a string";
+const OUTSIDE_THE_LISTS = [
+  "multi must be one of the following values: true, false",
+  "state must be one of the following values: live, inactive, hidden_by_partner, pending_review, rejected, cashback_not_allowed",
+  "partner must be one of the following values: involve, accesstrade, optimise, impact, manual",
+  "sort must be one of the following values: name, live_rate",
+].join(", ");
+const ZERO_COUNTS = {
+  brands_live: 0,
+  brands_inactive: 0,
+  programs_live: 0,
+  programs_inactive: 0,
+  programs_hidden_by_partner: 0,
+  programs_pending_review: 0,
+  programs_rejected: 0,
+  programs_cashback_not_allowed: 0,
+};
+
+type Row = Record<string, unknown> & { name: string };
+type ListBody = {
+  data: Row[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+type SummaryBlock = {
+  counts: Record<string, number>;
+  totals: unknown;
+  items: Record<string, { counts: { brands: number } }>;
+  asOf: string;
+};
+
+/** A fixture id: offers are 0001 to 0017, brands 1001 to 1006. */
+function id(n: string): string {
+  return `665f0c0ffee00000000b${n}`;
+}
+
+/** The API's error envelope (`SanitisedExceptionFilter`); there is no `error` key. */
+function apiError(statusCode: number, message: string, path: string) {
+  return { statusCode, message, timestamp: expect.any(String), path };
+}
+
+/** Calls the hook the way `handleMockApiRequest` does; `path` has slashes. */
+function call(
+  method: string,
+  path: string,
+  query: Record<string, string> = {},
+  body?: unknown,
+  role = "super_admin",
+): MockApiResult | null {
+  return tryMockAdminV2BrandsMarketingRequest({
+    method,
+    path: path.split("/"),
+    searchParams: new URLSearchParams(query),
+    body,
+    role,
+  });
+}
+
+function answer(result: MockApiResult | null): MockApiResult {
+  expect(result, "the mock owns this route").not.toBeNull();
+  return result!;
+}
+
+function list(query: Record<string, string>): ListBody {
+  const result = answer(call("GET", LIST, query));
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  return result.body as ListBody;
+}
+
+function names(query: Record<string, string>): string[] {
+  return list(query).data.map((row) => row.name);
+}
+
+function rowNamed(country: string, name: string): Row | undefined {
+  return list({ country }).data.find((row) => row.name === name);
+}
+
+function summary(country: string): SummaryBlock {
+  const result = answer(call("GET", SUMMARY, { country }));
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  return (result.body as { summary: SummaryBlock }).summary;
+}
+
+function categoryIds(query: Record<string, string> = {}): string[] {
+  const rows = answer(call("GET", CATEGORIES, query)).body as Array<{
+    _id: string;
+  }>;
+  return rows.map((category) => category._id);
+}
+
+function saveOrder(order: unknown, role = "super_admin"): MockApiResult {
+  return answer(call("PUT", ORDER, {}, { order }, role));
+}
+
+beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  // Categories created through mockApiCore live in the shared data.ts array.
+  mockCreatedCategories.length = 0;
+});
+
+describe("Brands list (#3971)", () => {
+  it("lists one country's rows A to Z with today's keys and the new Top brand flag", () => {
+    const body = list({ country: "TH" });
+    expect(body.data.map((row) => row.name)).toEqual(TH_A_TO_Z);
+    expect(body).toMatchObject({ page: 1, limit: 20, total: 7, totalPages: 1 });
+    expect(body.data.find((row) => row.name === "Shopee")).toEqual({
+      kind: "brand",
+      brand_id: id("1001"),
+      offer_id: null,
+      name: "Shopee",
+      category: "Marketplace",
+      logo: "",
+      programmes: [
+        {
+          offer_id: id("0001"),
+          name: "Shopee TH - CPS",
+          partner: "Involve Asia",
+          state: "live",
+        },
+        {
+          offer_id: id("0002"),
+          name: "Shopee TH - App",
+          partner: "Involve Asia",
+          state: "live",
+        },
+        {
+          offer_id: id("0004"),
+          name: "Shopee TH - KOL",
+          partner: "Involve Asia",
+          state: "inactive",
+        },
+        {
+          offer_id: id("0006"),
+          name: "Shopee TH - Coupons",
+          partner: "Optimise",
+          state: "cashback_not_allowed",
+        },
+        {
+          offer_id: id("0003"),
+          name: "Shopee TH - Mall",
+          partner: "AccessTrade",
+          state: "pending_review",
+        },
+        {
+          offer_id: id("0005"),
+          name: "Shopee TH - New",
+          partner: "Involve Asia",
+          state: "hidden_by_partner",
+        },
+      ],
+      main_link: { offer_id: id("0001"), name: "Shopee TH - CPS" },
+      customer_rate: 15,
+      status: "live",
+      worldwide: false,
+      top_brand: true,
+    });
+  });
+
+  it("a link with no brand, or the only link of its brand, is a programme row", () => {
+    expect(rowNamed("TH", "Banana IT")).toEqual({
+      kind: "programme",
+      brand_id: null,
+      offer_id: id("0011"),
+      name: "Banana IT",
+      category: "Electronics",
+      logo: "",
+      programmes: [
+        {
+          offer_id: id("0011"),
+          name: "Banana IT TH - CPS",
+          partner: "Involve Asia",
+          state: "inactive",
+        },
+      ],
+      main_link: null,
+      customer_rate: null,
+      status: "inactive",
+      worldwide: false,
+      top_brand: false,
+    });
+    expect(rowNamed("TH", "Adidas")).toEqual({
+      kind: "programme",
+      brand_id: id("1004"),
+      offer_id: id("0012"),
+      name: "Adidas",
+      category: "Fashion",
+      logo: "",
+      programmes: [
+        {
+          offer_id: id("0012"),
+          name: "Adidas TH - CPS",
+          partner: "Manual link",
+          state: "live",
+        },
+      ],
+      main_link: { offer_id: id("0012"), name: "Adidas TH - CPS" },
+      customer_rate: 7,
+      status: "live",
+      worldwide: false,
+      top_brand: true,
+    });
+  });
+
+  it("a live brand with two live programmes and no pick has no main link and no rate", () => {
+    expect(rowNamed("TH", "Zalora")).toMatchObject({
+      kind: "brand",
+      status: "live",
+      main_link: null,
+      customer_rate: null,
+      top_brand: false,
+      programmes: [
+        {
+          offer_id: id("0017"),
+          name: "Zalora TH - App",
+          partner: "AccessTrade",
+          state: "live",
+        },
+        {
+          offer_id: id("0016"),
+          name: "Zalora TH - CPS",
+          partner: "Involve Asia",
+          state: "live",
+        },
+      ],
+    });
+  });
+
+  it("a worldwide brand shows in every country with its picked link first", () => {
+    const agoda = {
+      kind: "brand",
+      brand_id: id("1003"),
+      offer_id: null,
+      name: "Agoda",
+      category: "Travel",
+      logo: "",
+      programmes: [
+        {
+          offer_id: id("0010"),
+          name: "Agoda - Hotels",
+          partner: "Impact",
+          state: "live",
+        },
+        {
+          offer_id: id("0009"),
+          name: "Agoda - CPS",
+          partner: "Optimise",
+          state: "live",
+        },
+      ],
+      main_link: { offer_id: id("0010"), name: "Agoda - Hotels" },
+      customer_rate: 6,
+      status: "live",
+      worldwide: true,
+      top_brand: false,
+    };
+    expect(rowNamed("TH", "Agoda")).toEqual(agoda);
+    expect(rowNamed("SG", "Agoda")).toEqual(agoda);
+    expect(names({ country: "GLOBAL" })).toEqual(["Agoda"]);
+    expect(names({ country: "international" })).toEqual(["Agoda"]);
+  });
+
+  it("the Top brand flag comes from any link of the brand, in any country", () => {
+    expect(names({ country: "SG" })).toEqual(["Agoda", "Shopee"]);
+    expect(rowNamed("SG", "Shopee")).toMatchObject({
+      programmes: [
+        {
+          offer_id: id("0015"),
+          name: "Shopee SG - CPS",
+          partner: "Involve Asia",
+          state: "live",
+        },
+      ],
+      main_link: { offer_id: id("0015"), name: "Shopee SG - CPS" },
+      customer_rate: 3.2,
+      top_brand: true,
+    });
+  });
+
+  it("reads a country in any case and refuses one it cannot read with the API's words", () => {
+    expect(names({ country: "th" })).toEqual(TH_A_TO_Z);
+    expect(answer(call("GET", LIST, { country: "XYZ" })).body).toEqual(
+      apiError(
+        400,
+        ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+        "/admin/brand-pages?country=[redacted]",
+      ),
+    );
+    expect(answer(call("GET", LIST, { country: "1x" })).status).toBe(400);
+  });
+
+  it("a missing or blank country answers the pipe's words in the order it reports them", () => {
+    expect(answer(call("GET", LIST)).body).toEqual(
+      apiError(400, MISSING_COUNTRY, "/admin/brand-pages"),
+    );
+    expect(answer(call("GET", LIST, { country: "" })).body).toEqual(
+      apiError(
+        400,
+        "country should not be empty",
+        "/admin/brand-pages?country=[redacted]",
+      ),
+    );
+  });
+
+  it("the Waiting for review and Paused frames keep rows with a programme in that state", () => {
+    expect(names({ country: "TH", state: "pending_review" })).toEqual([
+      "Central",
+      "Shopee",
+    ]);
+    expect(names({ country: "TH", state: "hidden_by_partner" })).toEqual([
+      "Central",
+      "Shopee",
+    ]);
+    expect(names({ country: "TH", state: "rejected" })).toEqual(["Lazada"]);
+    expect(names({ country: "TH", state: "cashback_not_allowed" })).toEqual([
+      "Shopee",
+    ]);
+  });
+
+  it("the partner filter keeps rows with a programme from that partner", () => {
+    expect(names({ country: "TH", partner: "optimise" })).toEqual([
+      "Agoda",
+      "Central",
+      "Shopee",
+    ]);
+    expect(names({ country: "TH", partner: "accesstrade" })).toEqual([
+      "Lazada",
+      "Shopee",
+      "Zalora",
+    ]);
+    expect(names({ country: "TH", partner: "manual" })).toEqual(["Adidas"]);
+    expect(names({ country: "TH", partner: "impact" })).toEqual(["Agoda"]);
+  });
+
+  it("each filter narrows on its own, beside today's filters", () => {
+    expect(
+      names({ country: "TH", status: "inactive", state: "pending_review" }),
+    ).toEqual(["Central"]);
+    expect(names({ country: "TH", multi: "true" })).toEqual([
+      "Agoda",
+      "Central",
+      "Lazada",
+      "Shopee",
+      "Zalora",
+    ]);
+    expect(names({ country: "TH", status: "inactive" })).toEqual([
+      "Banana IT",
+      "Central",
+    ]);
+    expect(names({ country: "TH", search: " AccessTrade " })).toEqual([
+      "Lazada",
+      "Shopee",
+      "Zalora",
+    ]);
+    expect(names({ country: "TH", search: "hotels" })).toEqual(["Agoda"]);
+  });
+
+  it("sort=live_rate puts live rows by the higher rate first, a live row with no rate next, then the rest A to Z", () => {
+    expect(names({ country: "TH", sort: "live_rate" })).toEqual([
+      "Shopee",
+      "Lazada",
+      "Adidas",
+      "Agoda",
+      "Zalora",
+      "Banana IT",
+      "Central",
+    ]);
+    expect(names({ country: "TH", sort: "name" })).toEqual(TH_A_TO_Z);
+  });
+
+  it("pages after the filters and the sort", () => {
+    const body = list({ country: "TH", limit: "2", page: "2" });
+    expect(body.data.map((row) => row.name)).toEqual(["Banana IT", "Central"]);
+    expect(body).toMatchObject({ page: 2, limit: 2, total: 7, totalPages: 4 });
+  });
+
+  it("refuses values outside the lists in the DTO's order, the new keys after today's", () => {
+    const query = {
+      country: "TH",
+      sort: "rate",
+      partner: "lazada",
+      state: "paused",
+      multi: "yes",
+    };
+    expect(answer(call("GET", LIST, query)).body).toEqual(
+      apiError(
+        400,
+        OUTSIDE_THE_LISTS,
+        "/admin/brand-pages?country=[redacted]&sort=[redacted]&partner=[redacted]&state=[redacted]&multi=[redacted]",
+      ),
+    );
+  });
+
+  it("page and limit follow the DTO's bounds, as the pipe reports them", () => {
+    const message = (query: Record<string, string>) =>
+      (
+        answer(call("GET", LIST, { country: "TH", ...query })).body as {
+          message: string;
+        }
+      ).message;
+    expect(message({ limit: "101" })).toBe(
+      "limit must not be greater than 100",
+    );
+    expect(message({ page: "0" })).toBe("page must not be less than 1");
+    expect(message({ limit: "2.5" })).toBe("limit must be an integer number");
+    expect(message({ page: "abc" })).toBe(
+      "page must not be greater than 100000, page must not be less than 1, page must be an integer number",
+    );
+  });
+
+  it("a search over 100 characters is refused, and 100 emoji are 100 characters", () => {
+    expect(
+      answer(call("GET", LIST, { country: "TH", search: "a".repeat(101) }))
+        .body,
+    ).toEqual(
+      apiError(
+        400,
+        "search must be shorter than or equal to 100 characters",
+        "/admin/brand-pages?country=[redacted]&search=[redacted]",
+      ),
+    );
+    expect(list({ country: "TH", search: EMOJI.repeat(100) }).total).toBe(0);
+  });
+});
+
+describe("Brands list summary (#3971)", () => {
+  it("counts every row and programme of one country, with a count per country tab", () => {
+    const result = answer(call("GET", SUMMARY, { country: "TH" }));
+    expect(result.status).toBe(200);
+    expect(Object.keys(result.body as object)).toEqual(["summary"]);
+    const block = summary("TH");
+    expect(block.counts).toEqual({
+      brands_live: 5,
+      brands_inactive: 2,
+      programs_live: 8,
+      programs_inactive: 2,
+      programs_hidden_by_partner: 2,
+      programs_pending_review: 2,
+      programs_rejected: 1,
+      programs_cashback_not_allowed: 1,
+    });
+    expect(block.totals).toEqual({});
+    expect(block.items).toEqual({
+      GLOBAL: { counts: { brands: 1 } },
+      SG: { counts: { brands: 2 } },
+      TH: { counts: { brands: 7 } },
+    });
+    expect(new Date(block.asOf).toISOString()).toBe(block.asOf);
+  });
+
+  it("Singapore and the worldwide tab count their own rows", () => {
+    expect(summary("SG").counts).toEqual({
+      ...ZERO_COUNTS,
+      brands_live: 2,
+      programs_live: 3,
+    });
+    expect(summary("GLOBAL").counts).toEqual({
+      ...ZERO_COUNTS,
+      brands_live: 1,
+      programs_live: 2,
+    });
+  });
+
+  it("each country's count is the list's total for that country", () => {
+    for (const [country, item] of Object.entries(summary("TH").items)) {
+      expect(list({ country }).total, country).toBe(item.counts.brands);
+    }
+  });
+
+  it("reads the country as the list does", () => {
+    expect(answer(call("GET", SUMMARY, { country: "XYZ" })).body).toEqual(
+      apiError(
+        400,
+        ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+        "/admin/brand-pages/summary?country=[redacted]",
+      ),
+    );
+    expect(answer(call("GET", SUMMARY)).body).toEqual(
+      apiError(400, MISSING_COUNTRY, "/admin/brand-pages/summary"),
+    );
+  });
+});
+
+describe("category order (BE-16, #4216)", () => {
+  it("lists the categories oldest first until an order is saved", () => {
+    expect(categoryIds()).toEqual(FIXTURE_CATEGORIES);
+  });
+
+  it("saves an order, and the admin list and its search follow it", () => {
+    const order = ["cat3", "cat1", "cat5", "cat2", "cat4"];
+    const saved = saveOrder(order);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ order });
+    expect(categoryIds()).toEqual(order);
+    expect(categoryIds({ search: "A" })).toEqual(["cat5", "cat2", "cat4"]);
+  });
+
+  it("a category created after the save follows the saved ones, and the next save must name it", async () => {
+    const order = ["cat5", "cat4", "cat3", "cat2", "cat1"];
+    expect(saveOrder(order).status).toBe(200);
+    const created = await handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "create-category"],
+      searchParams: new URLSearchParams(),
+      body: { name: "Pets" },
+      role: "super_admin",
+    });
+    expect(created.status).toBe(200);
+    const pets = (created.body as { _id: string })._id;
+    expect(categoryIds()).toEqual([...order, pets]);
+    expect(saveOrder(order).body).toEqual(
+      apiError(
+        409,
+        ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+        "/admin/category-order",
+      ),
+    );
+    expect(saveOrder([pets, ...order]).status).toBe(200);
+    expect(categoryIds()).toEqual([pets, ...order]);
+  });
+
+  it("refuses an order that is not exactly the categories shown, and saves nothing", () => {
+    const wrong = [
+      ["cat1", "cat1", "cat2", "cat3", "cat4"],
+      ["cat1", "cat2", "cat3", "cat4", "cat9"],
+      ["cat1", "cat2", "cat3", "cat4"],
+    ];
+    for (const order of wrong) {
+      expect(saveOrder(order).body, order.join(",")).toEqual(
+        apiError(
+          409,
+          ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+          "/admin/category-order",
+        ),
+      );
+    }
+    expect(categoryIds()).toEqual(FIXTURE_CATEGORIES);
+  });
+
+  it("a body without a list answers the pipe's words in the order it reports them", () => {
+    const refusal = (body: unknown) =>
+      answer(call("PUT", ORDER, {}, body)).body;
+    expect(refusal({})).toEqual(
+      apiError(
+        400,
+        "each value in order must be a string, order should not be empty, order must be an array",
+        "/admin/category-order",
+      ),
+    );
+    expect(refusal({ order: [] })).toEqual(
+      apiError(400, "order should not be empty", "/admin/category-order"),
+    );
+    expect(refusal({ order: "cat1" })).toEqual(
+      apiError(
+        400,
+        "order should not be empty, order must be an array",
+        "/admin/category-order",
+      ),
+    );
+    expect(refusal({ order: ["cat1", 2] })).toEqual(
+      apiError(
+        400,
+        "each value in order must be a string",
+        "/admin/category-order",
+      ),
+    );
+  });
+
+  it("only support and up save the order, as the API's @Roles", () => {
+    expect(saveOrder(FIXTURE_CATEGORIES, "viewer").body).toEqual(
+      apiError(403, FORBIDDEN, "/admin/category-order"),
+    );
+    expect(saveOrder(FIXTURE_CATEGORIES, "accountant").status).toBe(403);
+    expect(saveOrder(FIXTURE_CATEGORIES, "editor").status).toBe(200);
+  });
+
+  it("leaves the public category list to mockApiCore", () => {
+    expect(call("GET", "offer/get-category/list")).toBeNull();
+  });
+});
+
+describe("fixture switch (NEXT_PUBLIC_ADMIN_V2_MOCK)", () => {
+  it("empty: no rows, zero counts, no categories, and the order write ignores it", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:empty");
+    expect(list({ country: "TH" })).toEqual({
+      data: [],
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 0,
+    });
+    const block = summary("TH");
+    expect(block.counts).toEqual(ZERO_COUNTS);
+    expect(block.items).toEqual({});
+    expect(categoryIds()).toEqual([]);
+    expect(saveOrder(FIXTURE_CATEGORIES).status).toBe(200);
+  });
+
+  it("error: 500 in the API's envelope on every route", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    for (const [method, path] of [
+      ["GET", LIST],
+      ["GET", SUMMARY],
+      ["GET", CATEGORIES],
+      ["PUT", ORDER],
+    ]) {
+      expect(answer(call(method, path)).body, path).toEqual(
+        apiError(500, INTERNAL_MESSAGE, `/${path}`),
+      );
+    }
+  });
+
+  it("refused: each route answers its own words", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    expect(answer(call("GET", LIST)).body).toEqual(
+      apiError(403, OUT_OF_MARKETS, "/admin/brand-pages"),
+    );
+    expect(answer(call("GET", SUMMARY)).body).toEqual(
+      apiError(403, OUT_OF_MARKETS, "/admin/brand-pages/summary"),
+    );
+    expect(answer(call("GET", CATEGORIES)).body).toEqual(
+      apiError(403, FORBIDDEN, "/offer/admin/category/list"),
+    );
+    expect(
+      answer(call("PUT", ORDER, {}, { order: FIXTURE_CATEGORIES })).body,
+    ).toEqual(apiError(403, COUNTRY_TEAM, "/admin/category-order"));
+  });
+
+  it("an exact key wins over *, and an error path keeps only the query names", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error,brand-list:empty");
+    expect(list({ country: "TH", search: "x" }).total).toBe(0);
+    expect(answer(call("GET", SUMMARY, { country: "TH" })).body).toEqual(
+      apiError(
+        500,
+        INTERNAL_MESSAGE,
+        "/admin/brand-pages/summary?country=[redacted]",
+      ),
+    );
+  });
+
+  it("routes it does not own fall through", () => {
+    expect(call("GET", "admin/brand-pages/b1/TH")).toBeNull();
+    expect(call("PATCH", "admin/brand-pages/b1/TH", {}, {})).toBeNull();
+    expect(call("POST", ORDER, {}, { order: [] })).toBeNull();
+    expect(call("GET", "offer/admin/category/list/summary")).toBeNull();
+  });
+});

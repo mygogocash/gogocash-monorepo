@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -14,6 +15,7 @@ import {
   marketCodesOf,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
   ACCOUNT_DELETION_GRACE_DAYS,
@@ -58,10 +60,13 @@ function isoOrNull(value: Date | null | undefined): string | null {
  */
 @Injectable()
 export class AdminMemberErasureService {
+  private readonly logger = new Logger(AdminMemberErasureService.name);
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   async scheduleErasure(
@@ -114,6 +119,8 @@ export class AdminMemberErasureService {
     }
 
     if (outcome.scheduled) {
+      // #4422: after the commit, and only when this call started it.
+      this.captureDeletionRequested(userId.toHexString());
       return {
         status: 'scheduled',
         deletionScheduledFor: update.deletion_scheduled_for.toISOString(),
@@ -129,6 +136,30 @@ export class AdminMemberErasureService {
       );
     }
     return this.existingResult(after);
+  }
+
+  /**
+   * #4422: the `data_deletion_requested` event the member's own request sends
+   * (`UserService.requestAccountDeletion`), so the weekly PDPA deletion chart
+   * counts admin-started deletions too. Same shape as the member path: the
+   * member id and the scope, no contact or profile data. `userId` is what
+   * makes it the distinct id; without it the event is dropped. Fire-and-forget:
+   * analytics never fails the request.
+   */
+  private captureDeletionRequested(userId: string): void {
+    this.analytics
+      .capture(
+        'data_deletion_requested',
+        { userId, distinctId: userId, platform: 'api' },
+        { request_id: userId, scope: 'account' },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for data_deletion_requested: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   private readState(userId: Types.ObjectId): Promise<ErasureStateRow | null> {
