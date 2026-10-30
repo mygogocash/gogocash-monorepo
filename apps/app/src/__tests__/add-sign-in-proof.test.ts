@@ -403,6 +403,8 @@ describe("step 1: never logs, and every page wires it (#4417)", () => {
       // #4417 s3d: the Telegram link carries the proof and Telegram's confirmation.
       "account/useSocialLinks.ts",
       "auth/socialLinkClient.ts",
+      // #4417 s3d-2: the LINE return page carries the proof and the LIFF token.
+      "screens/CustomerLineAuthCallbackScreen.tsx",
     ]) {
       const source = read(file);
       expect(source, file).not.toMatch(/\bconsole\./);
