@@ -3,6 +3,10 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  ADMIN_V2_TRANSACTION_RANGES,
+  type AdminV2TransactionsResponse,
+} from '@gogocash/contracts';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -29,6 +33,7 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import { dashboardRange } from '../dashboard/dashboard-range';
 
 export interface UnifiedTransaction {
   _id: string;
@@ -61,6 +66,65 @@ function exportStatus(t: UnifiedTransaction): string {
   return t.status;
 }
 
+/**
+ * #4195 BE-31: the two filters on Transactions, as typed in
+ * `packages/contracts/src/admin-v2-money-home.ts`.
+ * - `range`: only rows dated inside the window of the dashboard preset with
+ *   the same name (`dashboardRange`): from now minus that many days of 24
+ *   hours, up to now, both included. Absent means all time and adds no date
+ *   clause, so no row is lost for want of a date.
+ * - `flagged`: "true" keeps the rows stored with `flagged: true`; absent
+ *   keeps every row.
+ */
+type TransactionNarrowing = {
+  window: { from: Date; to: Date } | null;
+  flaggedOnly: boolean;
+};
+
+/**
+ * Reads the two filters. The pipe already refuses any other value
+ * (`TransactionQueryDto`); this stops an internal caller's misspelt value
+ * from reading as another window or as every row.
+ */
+function transactionNarrowing(
+  query: { range?: string; flagged?: string },
+  now: Date,
+): TransactionNarrowing {
+  const range =
+    query.range === undefined
+      ? null
+      : requireOneOf(query.range, ADMIN_V2_TRANSACTION_RANGES, 'range filter');
+  if (query.flagged !== undefined) {
+    requireOneOf(query.flagged, ['true'] as const, 'flagged filter');
+  }
+  return {
+    window: range === null ? null : dashboardRange(range, now).current,
+    flaggedOnly: query.flagged === 'true',
+  };
+}
+
+/**
+ * The clauses the two filters add to one list's filter. Each list is dated
+ * by the field its rows show as `date`: a conversion by its purchase
+ * (`datetime_conversion`), a withdrawal by its request (`createdAt`).
+ */
+function narrowingClauses(
+  narrowing: TransactionNarrowing,
+  dateField: 'datetime_conversion' | 'createdAt',
+): Record<string, unknown> {
+  const clauses: Record<string, unknown> = {};
+  if (narrowing.window) {
+    clauses[dateField] = {
+      $gte: narrowing.window.from,
+      $lte: narrowing.window.to,
+    };
+  }
+  if (narrowing.flaggedOnly) {
+    clauses.flagged = true;
+  }
+  return clauses;
+}
+
 @Injectable()
 export class TransactionsService {
   constructor(
@@ -71,6 +135,12 @@ export class TransactionsService {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
+  /**
+   * #4195 BE-31: `range` and `flagged` narrow both lists before the count and
+   * the page, so `total` and `totalPages` count only the rows kept. They only
+   * narrow: a kept row is the row the unfiltered list shows, its amount and
+   * currency as stored.
+   */
   async findAll(
     query: {
       page?: string;
@@ -78,9 +148,13 @@ export class TransactionsService {
       search?: string;
       type?: string;
       status?: string;
+      range?: string;
+      flagged?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
-  ) {
+    now: Date = new Date(),
+  ): Promise<AdminV2TransactionsResponse> {
+    const narrowing = transactionNarrowing(query, now);
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
@@ -101,7 +175,10 @@ export class TransactionsService {
 
     if (queryOnlyConversion) {
       const conversionFilter = mergeMarketScope(
-        this.buildConversionFilter(query.search, query.status),
+        {
+          ...this.buildConversionFilter(query.search, query.status),
+          ...narrowingClauses(narrowing, 'datetime_conversion'),
+        },
         access.countrySet,
       );
       [conversions, conversionTotal] = await Promise.all([
@@ -122,7 +199,10 @@ export class TransactionsService {
 
     if (queryOnlyWithdrawal) {
       const withdrawFilter = mergeMarketScope(
-        this.buildWithdrawFilter(query.search, query.status),
+        {
+          ...this.buildWithdrawFilter(query.search, query.status),
+          ...narrowingClauses(narrowing, 'createdAt'),
+        },
         access.countrySet,
       );
       [withdrawals, withdrawalTotal] = await Promise.all([
@@ -182,13 +262,22 @@ export class TransactionsService {
     throw new NotFoundException(`Transaction ${id} not found`);
   }
 
+  /**
+   * #4195 BE-31: the export reads the list's filters, `range` and `flagged`
+   * included, through the same `findAll` at the same `now`. It still asks for
+   * 10000 rows, which `findAll` cuts to 100: left as it is, an owner decision
+   * on #4195.
+   */
   async exportCsv(
     query: {
       search?: string;
       type?: string;
       status?: string;
+      range?: string;
+      flagged?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
   ): Promise<string> {
     const result = await this.findAll(
       {
@@ -197,6 +286,7 @@ export class TransactionsService {
         limit: '10000',
       },
       access,
+      now,
     );
 
     const header =

@@ -1,0 +1,1033 @@
+import 'reflect-metadata';
+import {
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { Types } from 'mongoose';
+import request from 'supertest';
+
+import {
+  ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE,
+  ADMIN_V2_TRANSACTION_RANGE_MESSAGE,
+  ADMIN_V2_TRANSACTION_RANGES,
+  ADMIN_V2_TRANSACTION_TYPE_MESSAGE,
+} from '@gogocash/contracts';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+
+import { dashboardRange } from '../dashboard/dashboard-range';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { TransactionsController } from './transactions.controller';
+import { TransactionsService } from './transactions.service';
+
+/**
+ * #4195 BE-31: the date range and flagged-only filters on Transactions
+ * (`GET /admin/transactions` and `GET /admin/transactions/export`), as agreed
+ * in `packages/contracts/src/admin-v2-money-home.ts`. `range` keeps the rows
+ * whose `date` is inside the window of the dashboard preset with the same
+ * name: now minus 7, 30 or 90 days of 24 hours, up to now, both included.
+ * `flagged=true` keeps the rows stored as flagged. Both narrow each list
+ * before the count and the page, and only narrow: a kept row is the
+ * unfiltered row, its amount as stored. The export reads both through the
+ * same `findAll`.
+ *
+ * The rows are the admin mock's seed
+ * (`apps/admin/src/lib/mockAdminV2MoneyHome.ts`), stored as Mongo holds them,
+ * so the API answers the probes the mock answers. They also carry dates the
+ * page never shows: when a conversion was taken in (`createdAt`) and when a
+ * withdrawal last changed (`updatedAt`). Some differ from the row's date on
+ * purpose.
+ */
+
+type Doc = Record<string, unknown>;
+type Filter = Record<string, unknown>;
+type ListQuery = Parameters<TransactionsService['findAll']>[0];
+
+/** 09:00 in Bangkok, so a window cut on Bangkok days would differ. */
+const NOW = new Date('2026-10-30T02:00:00.000Z');
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+const at = (offsetMs: number) => new Date(NOW.getTime() + offsetMs);
+const daysAgo = (days: number) => at(-days * DAY);
+const iso = (date: Date) => date.toISOString();
+const id = (tail: string) => `665f0c0ffee0000000000${tail}`;
+const oid = (tail: string) => new Types.ObjectId(id(tail));
+const member = (n: number) => id(String(n).padStart(3, '0'));
+
+const TH_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+const EMPTY_PAGE = {
+  data: [],
+  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+};
+const HEADER =
+  '_id,type,user_id,amount,currency,status,date,offer_name,flagged';
+
+/** The mock's five conversions, as stored. */
+const CONVERSIONS: Doc[] = [
+  {
+    _id: oid('c01'),
+    user_id: oid('001'),
+    aff_sub1: member(1),
+    offer_name: 'Shopee TH',
+    payout: 64.52,
+    currency: 'THB',
+    conversion_status: 'approved',
+    datetime_conversion: daysAgo(1),
+    createdAt: daysAgo(1),
+    flagged: false,
+    market: 'TH',
+  },
+  {
+    _id: oid('c02'),
+    user_id: oid('002'),
+    aff_sub1: member(2),
+    offer_name: 'Lazada TH',
+    payout: 12.345,
+    currency: 'THB',
+    conversion_status: 'pending',
+    datetime_conversion: daysAgo(3),
+    createdAt: daysAgo(3),
+    flagged: true,
+    flag_reason: 'missing_merchant_id',
+    market: 'TH',
+  },
+  // Bought 12 days ago and taken in 2 days ago (a late partner report): it
+  // is dated by the purchase, so 7D leaves it out.
+  {
+    _id: oid('c03'),
+    user_id: oid('004'),
+    aff_sub1: member(4),
+    offer_name: 'Agoda',
+    payout: 3.2,
+    currency: 'USD',
+    conversion_status: 'rejected',
+    datetime_conversion: daysAgo(12),
+    createdAt: daysAgo(2),
+    flagged: false,
+    market: 'TH',
+  },
+  {
+    _id: oid('c04'),
+    user_id: oid('001'),
+    aff_sub1: member(1),
+    offer_name: 'Shopee TH',
+    payout: 40,
+    currency: 'THB',
+    conversion_status: 'approved',
+    datetime_conversion: daysAgo(45),
+    createdAt: daysAgo(44),
+    flagged: false,
+    market: 'TH',
+  },
+  // Stored as the legacy "paid" and before markets were written: it lists as
+  // approved, and a Thai admin sees it.
+  {
+    _id: oid('c05'),
+    user_id: oid('007'),
+    aff_sub1: member(7),
+    offer_name: 'Grab',
+    payout: 8.8,
+    currency: 'THB',
+    conversion_status: 'paid',
+    datetime_conversion: daysAgo(100),
+    createdAt: daysAgo(99),
+    flagged: true,
+  },
+];
+
+/** The mock's four withdrawals, as stored. */
+const WITHDRAWS: Doc[] = [
+  {
+    _id: oid('d01'),
+    user_id: oid('003'),
+    account_name: 'Krit Sombat',
+    bank_name: 'Kasikorn Bank',
+    amount_total: 500,
+    currency: 'THB',
+    status: 'pending',
+    createdAt: daysAgo(5),
+    updatedAt: daysAgo(5),
+    flagged: false,
+    market: 'TH',
+  },
+  // Requested 20 days ago and ended by the system 6 days ago.
+  {
+    _id: oid('d02'),
+    user_id: oid('005'),
+    account_name: 'Ploy Chai',
+    bank_name: 'SCB',
+    amount_total: 250.75,
+    currency: 'THB',
+    status: 'rejected',
+    rejection_code: 'payout_details_expired',
+    createdAt: daysAgo(20),
+    updatedAt: daysAgo(6),
+    flagged: true,
+    market: 'TH',
+  },
+  // Requested 60 days ago and paid yesterday: dated by the request, so 7D
+  // and 30D leave it out.
+  {
+    _id: oid('d03'),
+    user_id: oid('006'),
+    account_name: 'Beam Jaidee',
+    bank_name: 'Kasikorn Bank',
+    amount_total: 1000,
+    currency: 'THB',
+    status: 'paid',
+    createdAt: daysAgo(60),
+    updatedAt: daysAgo(1),
+    flagged: false,
+    market: 'TH',
+  },
+  {
+    _id: oid('d04'),
+    user_id: oid('008'),
+    account_name: 'Tor Nakorn',
+    bank_name: 'Wise',
+    amount_total: 30,
+    currency: 'USD',
+    status: 'approved',
+    createdAt: daysAgo(200),
+    updatedAt: daysAgo(199),
+    flagged: false,
+    market: 'TH',
+  },
+];
+
+/** Flagged rows in another market, for the scope tests. */
+const VN_CONVERSION: Doc = {
+  _id: oid('c06'),
+  user_id: oid('009'),
+  aff_sub1: member(9),
+  offer_name: 'Shopee VN',
+  payout: 0.42,
+  currency: 'USD',
+  conversion_status: 'pending',
+  datetime_conversion: daysAgo(2),
+  createdAt: daysAgo(2),
+  flagged: true,
+  market: 'VN',
+};
+const VN_WITHDRAWAL: Doc = {
+  _id: oid('d05'),
+  user_id: oid('010'),
+  account_name: 'Nguyen Van An',
+  bank_name: 'Vietcombank',
+  amount_total: 12,
+  currency: 'USD',
+  status: 'pending',
+  createdAt: daysAgo(4),
+  updatedAt: daysAgo(4),
+  flagged: true,
+  market: 'VN',
+};
+
+function storedConversion(tail: string, purchasedAt: Date): Doc {
+  return {
+    _id: oid(tail),
+    user_id: oid('001'),
+    payout: 1,
+    currency: 'THB',
+    conversion_status: 'pending',
+    datetime_conversion: purchasedAt,
+    createdAt: purchasedAt,
+    flagged: false,
+    market: 'TH',
+  };
+}
+
+function storedWithdrawal(tail: string, requestedAt: Date): Doc {
+  return {
+    _id: oid(tail),
+    user_id: oid('003'),
+    amount_total: 1,
+    currency: 'THB',
+    status: 'pending',
+    createdAt: requestedAt,
+    updatedAt: requestedAt,
+    flagged: false,
+    market: 'TH',
+  };
+}
+
+/** On the 7D window's edges: its start and 1 ms before it; now and 1 ms after. */
+const EDGE_CONVERSIONS: Doc[] = [
+  storedConversion('e01', at(-7 * DAY)),
+  storedConversion('e02', at(-7 * DAY - 1)),
+];
+const EDGE_WITHDRAWS: Doc[] = [
+  storedWithdrawal('e03', NOW),
+  storedWithdrawal('e04', at(1)),
+];
+
+/** 150 purchases from the last few hours: more than one export holds. */
+const MANY: Doc[] = Array.from({ length: 150 }, (_, i) => ({
+  ...storedConversion('c01', at(-(i + 1) * MINUTE)),
+  _id: new Types.ObjectId((i + 1).toString(16).padStart(24, '0')),
+}));
+
+const ROW_C01 = {
+  _id: id('c01'),
+  type: 'conversion',
+  user_id: member(1),
+  amount: 64.52,
+  currency: 'THB',
+  status: 'approved',
+  date: iso(daysAgo(1)),
+  offer_name: 'Shopee TH',
+  flagged: false,
+};
+const ROW_C02 = {
+  _id: id('c02'),
+  type: 'conversion',
+  user_id: member(2),
+  amount: 12.345,
+  currency: 'THB',
+  status: 'pending',
+  date: iso(daysAgo(3)),
+  offer_name: 'Lazada TH',
+  flagged: true,
+};
+const ROW_D01 = {
+  _id: id('d01'),
+  type: 'withdrawal',
+  user_id: member(3),
+  amount: 500,
+  currency: 'THB',
+  status: 'pending',
+  date: iso(daysAgo(5)),
+  flagged: false,
+};
+const ROW_C03 = {
+  _id: id('c03'),
+  type: 'conversion',
+  user_id: member(4),
+  amount: 3.2,
+  currency: 'USD',
+  status: 'rejected',
+  date: iso(daysAgo(12)),
+  offer_name: 'Agoda',
+  flagged: false,
+};
+const ROW_D02 = {
+  _id: id('d02'),
+  type: 'withdrawal',
+  user_id: member(5),
+  amount: 250.75,
+  currency: 'THB',
+  status: 'rejected',
+  date: iso(daysAgo(20)),
+  flagged: true,
+  rejection_code: 'payout_details_expired',
+};
+const ROW_C04 = {
+  _id: id('c04'),
+  type: 'conversion',
+  user_id: member(1),
+  amount: 40,
+  currency: 'THB',
+  status: 'approved',
+  date: iso(daysAgo(45)),
+  offer_name: 'Shopee TH',
+  flagged: false,
+};
+const ROW_D03 = {
+  _id: id('d03'),
+  type: 'withdrawal',
+  user_id: member(6),
+  amount: 1000,
+  currency: 'THB',
+  status: 'paid',
+  date: iso(daysAgo(60)),
+  flagged: false,
+};
+const ROW_C05 = {
+  _id: id('c05'),
+  type: 'conversion',
+  user_id: member(7),
+  amount: 8.8,
+  currency: 'THB',
+  status: 'approved',
+  date: iso(daysAgo(100)),
+  offer_name: 'Grab',
+  flagged: true,
+};
+const ROW_D04 = {
+  _id: id('d04'),
+  type: 'withdrawal',
+  user_id: member(8),
+  amount: 30,
+  currency: 'USD',
+  status: 'approved',
+  date: iso(daysAgo(200)),
+  flagged: false,
+};
+
+/** One field condition, as Mongo reads the filters `findAll` builds. */
+function fieldMatches(value: unknown, condition: unknown): boolean {
+  if (condition instanceof RegExp) {
+    return typeof value === 'string' && condition.test(value);
+  }
+  if (condition === null || typeof condition !== 'object') {
+    return value === condition;
+  }
+  const operators = condition as Record<string, unknown>;
+  return Object.entries(operators).every(([operator, operand]) => {
+    switch (operator) {
+      case '$in':
+        // `null` in `$in` also finds a document with no such field.
+        return (operand as unknown[]).some((option) =>
+          option === null
+            ? value === null || value === undefined
+            : fieldMatches(value, option),
+        );
+      case '$regex':
+        return (
+          typeof value === 'string' &&
+          new RegExp(String(operand), String(operators.$options ?? '')).test(
+            value,
+          )
+        );
+      case '$options':
+        return true;
+      case '$gte':
+      case '$gt':
+      case '$lte':
+      case '$lt': {
+        // Mongo compares a date only with a date.
+        if (!(value instanceof Date) || !(operand instanceof Date)) {
+          return false;
+        }
+        const diff = value.getTime() - operand.getTime();
+        if (operator === '$gte') return diff >= 0;
+        if (operator === '$gt') return diff > 0;
+        if (operator === '$lte') return diff <= 0;
+        return diff < 0;
+      }
+      default:
+        throw new Error(`The fake model does not read ${operator}`);
+    }
+  });
+}
+
+function matches(doc: Doc, filter: Filter): boolean {
+  return Object.entries(filter).every(([key, condition]) =>
+    key === '$or'
+      ? (condition as Filter[]).some((branch) => matches(doc, branch))
+      : fieldMatches(doc[key], condition),
+  );
+}
+
+const dateMs = (value: unknown) =>
+  value instanceof Date ? value.getTime() : Number.NEGATIVE_INFINITY;
+
+/**
+ * A model whose `find(filter).sort(spec).limit(n).lean().exec()` and
+ * `countDocuments(filter).exec()` answer as Mongoose does over these
+ * documents, and that records every filter and limit it was given.
+ */
+function modelOver(docs: readonly Doc[]) {
+  const finds: Filter[] = [];
+  const counts: Filter[] = [];
+  const limits: number[] = [];
+  const find = jest.fn((filter: Filter) => {
+    finds.push(filter);
+    let order: [string, number] | null = null;
+    let cap = Number.POSITIVE_INFINITY;
+    const query: Record<string, unknown> = {};
+    query.sort = (spec: Record<string, number>) => {
+      order = Object.entries(spec)[0];
+      return query;
+    };
+    query.limit = (n: number) => {
+      cap = n;
+      limits.push(n);
+      return query;
+    };
+    query.lean = () => query;
+    query.exec = async () => {
+      const kept = docs.filter((doc) => matches(doc, filter));
+      if (order) {
+        const [key, direction] = order;
+        kept.sort((a, b) => direction * (dateMs(a[key]) - dateMs(b[key])));
+      }
+      return kept.slice(0, cap);
+    };
+    return query;
+  });
+  const countDocuments = jest.fn((filter: Filter) => {
+    counts.push(filter);
+    return {
+      exec: async () => docs.filter((doc) => matches(doc, filter)).length,
+    };
+  });
+  return { find, countDocuments, finds, counts, limits };
+}
+
+function harness(
+  conversionDocs: readonly Doc[] = CONVERSIONS,
+  withdrawDocs: readonly Doc[] = WITHDRAWS,
+) {
+  const conversions = modelOver(conversionDocs);
+  const withdraws = modelOver(withdrawDocs);
+  const service = new TransactionsService(
+    conversions as never,
+    withdraws as never,
+    {} as never,
+  );
+  return { service, conversions, withdraws };
+}
+
+const list = (
+  query: ListQuery,
+  conversionDocs?: readonly Doc[],
+  withdrawDocs?: readonly Doc[],
+) =>
+  harness(conversionDocs, withdrawDocs).service.findAll(query, HQ_ACCESS, NOW);
+
+const ids = (answer: { data: { _id: string }[] }) =>
+  answer.data.map((row) => row._id);
+
+const csvIds = (csv: string) =>
+  csv
+    .split('\n')
+    .slice(1)
+    .map((line) => line.split(',')[0]);
+
+describe('Transactions range and flagged filters (#4195 BE-31)', () => {
+  it('with neither filter lists both kinds, newest first, as before', async () => {
+    await expect(list({})).resolves.toEqual({
+      data: [
+        ROW_C01,
+        ROW_C02,
+        ROW_D01,
+        ROW_C03,
+        ROW_D02,
+        ROW_C04,
+        ROW_D03,
+        ROW_C05,
+        ROW_D04,
+      ],
+      meta: { total: 9, page: 1, limit: 20, totalPages: 1 },
+    });
+  });
+
+  it.each([
+    ['7d', [ROW_C01, ROW_C02, ROW_D01]],
+    ['30d', [ROW_C01, ROW_C02, ROW_D01, ROW_C03, ROW_D02]],
+    ['90d', [ROW_C01, ROW_C02, ROW_D01, ROW_C03, ROW_D02, ROW_C04, ROW_D03]],
+  ])(
+    'with range %s keeps the rows dated in that window, and counts only them',
+    async (range, rows) => {
+      await expect(list({ range })).resolves.toEqual({
+        data: rows,
+        meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+      });
+    },
+  );
+
+  it('with flagged=true keeps the flagged rows of all time, and counts only them', async () => {
+    await expect(list({ flagged: 'true' })).resolves.toEqual({
+      data: [ROW_C02, ROW_D02, ROW_C05],
+      meta: { total: 3, page: 1, limit: 20, totalPages: 1 },
+    });
+  });
+
+  it('combines range, flagged and type: the flagged withdrawals of the last 30 days', async () => {
+    await expect(
+      list({ range: '30d', flagged: 'true', type: 'withdrawal' }),
+    ).resolves.toEqual({
+      data: [ROW_D02],
+      meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+    });
+  });
+
+  it('keeps a row at the window start and at now, and drops one 1 ms outside either end; all time keeps all four', async () => {
+    const edges = (query: ListQuery) =>
+      list(query, EDGE_CONVERSIONS, EDGE_WITHDRAWS).then(ids);
+    await expect(edges({ range: '7d' })).resolves.toEqual([
+      id('e03'),
+      id('e01'),
+    ]);
+    await expect(edges({})).resolves.toEqual([
+      id('e04'),
+      id('e03'),
+      id('e01'),
+      id('e02'),
+    ]);
+  });
+
+  it('only narrows: each kept row is the unfiltered row, unchanged, and total counts the kept rows', async () => {
+    const windows: [string | undefined, number | null][] = [
+      [undefined, null],
+      ['7d', 7],
+      ['30d', 30],
+      ['90d', 90],
+    ];
+    const inWindow = (date: string, days: number | null) =>
+      days === null ||
+      (Date.parse(date) >= NOW.getTime() - days * DAY &&
+        Date.parse(date) <= NOW.getTime());
+    for (const type of [undefined, 'conversion', 'withdrawal']) {
+      const all = (await list({ type })).data;
+      for (const [range, days] of windows) {
+        for (const flagged of [undefined, 'true']) {
+          const { data, meta } = await list({ type, range, flagged });
+          const kept = all.filter(
+            (row) =>
+              inWindow(row.date, days) &&
+              (flagged === undefined || row.flagged === true),
+          );
+          // The combination is part of the value, so a failure names it.
+          expect({ type, range, flagged, data }).toEqual({
+            type,
+            range,
+            flagged,
+            data: kept,
+          });
+          expect(meta.total).toBe(kept.length);
+        }
+      }
+    }
+  });
+
+  it('pages the narrowed list: page 2 of the flagged rows, two a page', async () => {
+    await expect(
+      list({ flagged: 'true', page: '2', limit: '2' }),
+    ).resolves.toEqual({
+      data: [ROW_C05],
+      meta: { total: 3, page: 2, limit: 2, totalPages: 2 },
+    });
+  });
+
+  it.each([
+    ['7d', 7],
+    ['30d', 30],
+    ['90d', 90],
+  ] as const)(
+    'sends Mongo the %s window of the dashboard preset, on the date each list shows, for the page and the count alike',
+    async (range, days) => {
+      const { service, conversions, withdraws } = harness();
+      await service.findAll({ range, flagged: 'true' }, HQ_ACCESS, NOW);
+      const window = { $gte: new Date(NOW.getTime() - days * DAY), $lte: NOW };
+      expect(dashboardRange(range, NOW).current).toEqual({
+        from: window.$gte,
+        to: window.$lte,
+      });
+      expect(conversions.finds).toEqual([
+        { datetime_conversion: window, flagged: true },
+      ]);
+      expect(conversions.counts).toEqual([
+        { datetime_conversion: window, flagged: true },
+      ]);
+      expect(withdraws.finds).toEqual([{ createdAt: window, flagged: true }]);
+      expect(withdraws.counts).toEqual([{ createdAt: window, flagged: true }]);
+    },
+  );
+
+  it('with neither filter sends Mongo no date and no flag clause', async () => {
+    const { service, conversions, withdraws } = harness();
+    await service.findAll({}, HQ_ACCESS, NOW);
+    expect(conversions.finds).toEqual([{}]);
+    expect(conversions.counts).toEqual([{}]);
+    expect(withdraws.finds).toEqual([{}]);
+    expect(withdraws.counts).toEqual([{}]);
+  });
+
+  it('joins the search, the status and the admin market clauses, never replacing them', async () => {
+    const { service, conversions, withdraws } = harness();
+    const answer = await service.findAll(
+      { search: 'Lazada', status: 'pending', range: '7d', flagged: 'true' },
+      TH_ACCESS,
+      NOW,
+    );
+    const window = { $gte: daysAgo(7), $lte: NOW };
+    const market = { $in: ['TH', null] };
+    const conversionFilter = {
+      conversion_status: 'pending',
+      $or: [
+        { offer_name: { $regex: 'Lazada', $options: 'i' } },
+        { aff_sub1: { $regex: 'Lazada', $options: 'i' } },
+      ],
+      datetime_conversion: window,
+      flagged: true,
+      market,
+    };
+    const withdrawFilter = {
+      status: 'pending',
+      $or: [
+        { account_name: { $regex: 'Lazada', $options: 'i' } },
+        { bank_name: { $regex: 'Lazada', $options: 'i' } },
+      ],
+      createdAt: window,
+      flagged: true,
+      market,
+    };
+    expect(conversions.finds).toEqual([conversionFilter]);
+    expect(conversions.counts).toEqual([conversionFilter]);
+    expect(withdraws.finds).toEqual([withdrawFilter]);
+    expect(withdraws.counts).toEqual([withdrawFilter]);
+    expect(ids(answer)).toEqual([id('c02')]);
+    expect(answer.meta.total).toBe(1);
+  });
+
+  it("a Thai admin's flagged rows: Thailand and rows stored with no market, never another market", async () => {
+    const conversionDocs = [...CONVERSIONS, VN_CONVERSION];
+    const withdrawDocs = [...WITHDRAWS, VN_WITHDRAWAL];
+    const asHq = await harness(conversionDocs, withdrawDocs).service.findAll(
+      { flagged: 'true' },
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(ids(asHq)).toEqual([
+      id('c06'),
+      id('c02'),
+      id('d05'),
+      id('d02'),
+      id('c05'),
+    ]);
+    const asTh = await harness(conversionDocs, withdrawDocs).service.findAll(
+      { flagged: 'true' },
+      TH_ACCESS,
+      NOW,
+    );
+    expect(ids(asTh)).toEqual([id('c02'), id('d02'), id('c05')]);
+  });
+
+  it.each([
+    [{ range: 'all' }, 'The range filter you provided is not valid.'],
+    [{ range: '7D' }, 'The range filter you provided is not valid.'],
+    [{ flagged: 'false' }, 'The flagged filter you provided is not valid.'],
+    [{ flagged: '' }, 'The flagged filter you provided is not valid.'],
+  ])(
+    'refuses %p from an internal caller, before any read',
+    async (query, message) => {
+      const { service, conversions, withdraws } = harness();
+      await expect(service.findAll(query, HQ_ACCESS, NOW)).rejects.toThrow(
+        new BadRequestException(message),
+      );
+      expect(conversions.find).not.toHaveBeenCalled();
+      expect(withdraws.find).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('Transactions export with range and flagged (#4195 BE-31)', () => {
+  it('takes range and flagged: the CSV holds the rows the list keeps, amounts as stored', async () => {
+    await expect(
+      harness().service.exportCsv(
+        { range: '30d', flagged: 'true' },
+        HQ_ACCESS,
+        NOW,
+      ),
+    ).resolves.toBe(
+      [
+        HEADER,
+        `${id('c02')},conversion,${member(2)},12.345,THB,pending,${iso(daysAgo(3))},Lazada TH,true`,
+        `${id('d02')},withdrawal,${member(5)},250.75,THB,Expired,${iso(daysAgo(20))},,true`,
+      ].join('\n'),
+    );
+  });
+
+  it('takes flagged alone: every flagged row of all time, the 100-day-old one included', async () => {
+    await expect(
+      harness().service.exportCsv({ flagged: 'true' }, HQ_ACCESS, NOW),
+    ).resolves.toBe(
+      [
+        HEADER,
+        `${id('c02')},conversion,${member(2)},12.345,THB,pending,${iso(daysAgo(3))},Lazada TH,true`,
+        `${id('d02')},withdrawal,${member(5)},250.75,THB,Expired,${iso(daysAgo(20))},,true`,
+        `${id('c05')},conversion,${member(7)},8.8,THB,approved,${iso(daysAgo(100))},Grab,true`,
+      ].join('\n'),
+    );
+  });
+
+  it('reads the window at the same now as the list: the edge rows of 7D', async () => {
+    const csv = await harness(
+      EDGE_CONVERSIONS,
+      EDGE_WITHDRAWS,
+    ).service.exportCsv({ range: '7d' }, HQ_ACCESS, NOW);
+    expect(csvIds(csv)).toEqual([id('e03'), id('e01')]);
+  });
+
+  it('still holds at most 100 rows: it asks for 10000 and findAll cuts to 100 (unchanged)', async () => {
+    const { service, conversions } = harness(MANY, []);
+    const csv = await service.exportCsv({}, HQ_ACCESS, NOW);
+    expect(csv.split('\n')).toHaveLength(101);
+    expect(conversions.limits).toEqual([100]);
+  });
+});
+
+describe('TransactionsController scope for the list and the export (#4195 BE-31)', () => {
+  const req = { user: { sub: 'ab'.repeat(12) } };
+
+  /**
+   * Answers for the request it is asked about, as the real service does: a
+   * request with no signed-in admin reads as head office.
+   */
+  const scopeAnswering = () => ({
+    resolveFromRequest: jest.fn(async (asked: unknown) =>
+      asked === req ? TH_ACCESS : HQ_ACCESS,
+    ),
+  });
+
+  it('the list reads the scope from this request and gives the service that scope and the query as sent', async () => {
+    const service = {
+      findAll: jest.fn(async (_query: unknown, _access: unknown) => EMPTY_PAGE),
+    };
+    const adminScope = scopeAnswering();
+    const controller = new TransactionsController(
+      service as never,
+      adminScope as never,
+    );
+    const query = { range: '7d', flagged: 'true' };
+    await controller.findAll(query as never, req as never);
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(adminScope.resolveFromRequest.mock.calls[0][0]).toBe(req);
+    expect(service.findAll).toHaveBeenCalledTimes(1);
+    expect(service.findAll.mock.calls[0][0]).toBe(query);
+    expect(service.findAll.mock.calls[0][1]).toBe(TH_ACCESS);
+  });
+
+  it('the export reads the scope from this request, gives the service that scope and the query as sent, and sends its CSV', async () => {
+    const service = {
+      exportCsv: jest.fn(
+        async (_query: unknown, _access: unknown) => 'csv-body',
+      ),
+    };
+    const adminScope = scopeAnswering();
+    const controller = new TransactionsController(
+      service as never,
+      adminScope as never,
+    );
+    const res = { setHeader: jest.fn(), send: jest.fn() };
+    const query = { range: '30d', flagged: 'true' };
+    await controller.exportCsv(query as never, res as never, req as never);
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(adminScope.resolveFromRequest.mock.calls[0][0]).toBe(req);
+    expect(service.exportCsv).toHaveBeenCalledTimes(1);
+    expect(service.exportCsv.mock.calls[0][0]).toBe(query);
+    expect(service.exportCsv.mock.calls[0][1]).toBe(TH_ACCESS);
+    expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv');
+    expect(res.send).toHaveBeenCalledWith('csv-body');
+  });
+
+  it("a real service behind the controller: a Thai admin's flagged list and export keep Thai rows and rows with no market", async () => {
+    const { service } = harness(
+      [...CONVERSIONS, VN_CONVERSION],
+      [...WITHDRAWS, VN_WITHDRAWAL],
+    );
+    const controller = new TransactionsController(
+      service,
+      scopeAnswering() as never,
+    );
+    const page = await controller.findAll(
+      { flagged: 'true' } as never,
+      req as never,
+    );
+    expect(ids(page)).toEqual([id('c02'), id('d02'), id('c05')]);
+    const res = { setHeader: jest.fn(), send: jest.fn() };
+    await controller.exportCsv(
+      { flagged: 'true' } as never,
+      res as never,
+      req as never,
+    );
+    expect(csvIds(String(res.send.mock.calls[0][0]))).toEqual([
+      id('c02'),
+      id('d02'),
+      id('c05'),
+    ]);
+  });
+});
+
+describe('GET /admin/transactions and /export HTTP boundary (#4195 BE-31)', () => {
+  const LIST = '/admin/transactions';
+  const EXPORT = '/admin/transactions/export';
+  let app: INestApplication;
+  const service = {
+    findAll: jest.fn(async (_query: unknown, _access: unknown) => EMPTY_PAGE),
+    exportCsv: jest.fn(async (_query: unknown, _access: unknown) => 'csv-body'),
+  };
+  // Answers by the signed-in admin on the request, as the real service does.
+  const scope = {
+    resolveFromRequest: jest.fn(async (asked: { user?: { sub?: string } }) =>
+      asked.user?.sub === 'admin-1' ? TH_ACCESS : HQ_ACCESS,
+    ),
+  };
+
+  beforeAll(async () => {
+    const allow = {
+      canActivate: (context: {
+        switchToHttp(): { getRequest(): Record<string, unknown> };
+      }) => {
+        context.switchToHttp().getRequest().user = {
+          sub: 'admin-1',
+          email: 'ops@gogocash.co',
+        };
+        return true;
+      },
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [TransactionsController],
+      providers: [
+        Reflector,
+        { provide: TransactionsService, useValue: service },
+        { provide: AdminScopeService, useValue: scope },
+      ],
+    })
+      .overrideGuard(AuthAdminGuard)
+      .useValue(allow)
+      .overrideGuard(RolesGuard)
+      .useValue(allow)
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("lists with neither filter, in the signed-in admin's scope", async () => {
+    await request(app.getHttpServer()).get(LIST).expect(200);
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(service.findAll).toHaveBeenCalledTimes(1);
+    const [query, access] = service.findAll.mock.calls[0];
+    expect(query).toEqual({});
+    expect(access).toEqual(TH_ACCESS);
+  });
+
+  it.each(ADMIN_V2_TRANSACTION_RANGES)(
+    "takes range=%s with flagged=true on the list, in the signed-in admin's scope",
+    async (range) => {
+      await request(app.getHttpServer())
+        .get(LIST)
+        .query({ range, flagged: 'true' })
+        .expect(200);
+      expect(service.findAll).toHaveBeenCalledWith(
+        expect.objectContaining({ range, flagged: 'true' }),
+        TH_ACCESS,
+      );
+    },
+  );
+
+  it("the export takes range and flagged too, in the signed-in admin's scope, and sends the CSV", async () => {
+    const res = await request(app.getHttpServer())
+      .get(EXPORT)
+      .query({ range: '30d', flagged: 'true' })
+      .expect(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.text).toBe('csv-body');
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(service.exportCsv).toHaveBeenCalledWith(
+      expect.objectContaining({ range: '30d', flagged: 'true' }),
+      TH_ACCESS,
+    );
+    expect(service.findAll).not.toHaveBeenCalled();
+  });
+
+  it('takes page, limit, search, type and status beside range and flagged', async () => {
+    const sent = {
+      page: '2',
+      limit: '5',
+      search: 'shopee',
+      type: 'conversion',
+      status: 'pending',
+      range: '90d',
+      flagged: 'true',
+    };
+    await request(app.getHttpServer()).get(LIST).query(sent).expect(200);
+    expect(service.findAll).toHaveBeenCalledWith(
+      expect.objectContaining(sent),
+      expect.anything(),
+    );
+  });
+
+  it.each(['all', '7D', ' 7d', '1y', ''])(
+    'refuses range=%p in the contract words, before the service',
+    async (range) => {
+      const res = await request(app.getHttpServer())
+        .get(LIST)
+        .query({ range })
+        .expect(400);
+      expect(res.body.message).toEqual([ADMIN_V2_TRANSACTION_RANGE_MESSAGE]);
+      expect(service.findAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['false', 'TRUE', '1', ''])(
+    'refuses flagged=%p in the contract words, before the service',
+    async (flagged) => {
+      const res = await request(app.getHttpServer())
+        .get(LIST)
+        .query({ flagged })
+        .expect(400);
+      expect(res.body.message).toEqual([ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE]);
+      expect(service.findAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['range', 'range=7d&range=30d', ADMIN_V2_TRANSACTION_RANGE_MESSAGE],
+    [
+      'flagged',
+      'flagged=true&flagged=true',
+      ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE,
+    ],
+  ])(
+    'refuses a repeated %s in the contract words',
+    async (_key, query, message) => {
+      const res = await request(app.getHttpServer())
+        .get(`${LIST}?${query}`)
+        .expect(400);
+      expect(res.body.message).toEqual([message]);
+      expect(service.findAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it('the export refuses a bad range and flagged in the same words, before the service', async () => {
+    const res = await request(app.getHttpServer())
+      .get(EXPORT)
+      .query({ range: 'all', flagged: 'false' })
+      .expect(400);
+    expect(res.body.message).toEqual([
+      ADMIN_V2_TRANSACTION_RANGE_MESSAGE,
+      ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE,
+    ]);
+    expect(service.exportCsv).not.toHaveBeenCalled();
+  });
+
+  it('lists the messages in the contract order: page, type, range, flagged', async () => {
+    const res = await request(app.getHttpServer())
+      .get(LIST)
+      .query({ page: 'x', type: 'refund', range: '1y', flagged: 'false' })
+      .expect(400);
+    expect(res.body.message).toEqual([
+      'page must be a number string',
+      ADMIN_V2_TRANSACTION_TYPE_MESSAGE,
+      ADMIN_V2_TRANSACTION_RANGE_MESSAGE,
+      ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE,
+    ]);
+  });
+
+  it("still refuses any other key, the dashboard's market included", async () => {
+    const res = await request(app.getHttpServer())
+      .get(LIST)
+      .query({ market: 'TH' })
+      .expect(400);
+    expect(res.body.message).toEqual(['property market should not exist']);
+    expect(service.findAll).not.toHaveBeenCalled();
+  });
+});
