@@ -50,8 +50,15 @@ import type { WithdrawPill } from "../withdraw/withdrawModel";
 
 import { questPointsText, type QuestPointsRead } from "./memberQuestPoints";
 
-/** The current page treats this fullName as "the record was wiped". */
-const DELETED_MEMBER_NAME = "User data deleted";
+/**
+ * #4066: erased once the nightly purge has anonymized the member
+ * (`anonymizedAt`, the member summary's own field). A scheduled deletion
+ * keeps every field, and the API still takes edits then. The API never
+ * sends a "User data deleted" name.
+ */
+function isErased(user: MemberUser | null | undefined): boolean {
+  return Boolean(user?.anonymizedAt);
+}
 
 const NOT_APPLICABLE = "Not applicable (MyCashback account)";
 
@@ -154,6 +161,8 @@ export type MemberUser = {
   subscriptionPlan?: string;
   emailVerified?: boolean;
   phoneVerified?: boolean;
+  /** #4066: when the nightly purge anonymized the member; null until then. */
+  anonymizedAt?: string | null;
   /** Sign-ins and the like, as today's page lists them. */
   userLog?: readonly { action?: string; at?: string; ip?: string }[];
 };
@@ -1068,7 +1077,7 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
     heading,
     initials: memberInitials(heading),
     subtitle,
-    deleted: user?.fullName === DELETED_MEMBER_NAME,
+    deleted: isErased(user),
     stats: headerStats(source, user),
     cards,
   };
@@ -1297,7 +1306,7 @@ export function buildMemberProfile(source: MemberSource): MemberProfileModel {
   return {
     heading: memberHeading(user),
     chip: memberChip(user),
-    deleted: user?.fullName === DELETED_MEMBER_NAME,
+    deleted: isErased(user),
     userId: user?._id?.trim() || source.routeUserId,
     wallet: user?.wallet?.trim() || null,
     emails: emailsOf(user).map((copy) => ({ display: copy, copy })),

@@ -835,3 +835,24 @@ describe("member links", () => {
     );
   });
 });
+
+describe("deleted member (#4066)", () => {
+  const base = source().user;
+
+  it("reads the purge's anonymizedAt", () => {
+    const gone = source({
+      user: { ...base, anonymizedAt: "2026-10-02T03:00:00.000Z" },
+    });
+    expect(buildMemberHub(gone).deleted).toBe(true);
+    expect(buildMemberProfile(gone).deleted).toBe(true);
+  });
+
+  it("the old name alone, or no purge yet, is not erased", () => {
+    const named = source({
+      user: { ...base, fullName: "User data deleted", anonymizedAt: null },
+    });
+    expect(buildMemberHub(named).deleted).toBe(false);
+    expect(buildMemberProfile(named).deleted).toBe(false);
+    expect(buildMemberHub(source()).deleted).toBe(false);
+  });
+});

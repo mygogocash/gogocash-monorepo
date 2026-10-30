@@ -16,14 +16,25 @@ import {
   ADMIN_V2_SIGN_INS_IP_MESSAGE,
   adminV2MembershipTierInUseMessage,
   bangkokDayKey,
+  ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
   type AdminV2MemberSignInsResponse,
   type AdminV2PointGrantResponse,
+  type AdminV2QuestPrizeResponse,
   type AdminV2ScoreHistoryResponse,
 } from "@gogocash/contracts";
 import { mockUsers } from "@/app/api/mock/data";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import {
   __resetMockAdminV2MembersQuestForTest,
+  mockAdminV2MemberDeletion,
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
 
@@ -755,5 +766,448 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
     for (const [method, path] of routes) {
       expect(call(method, path), `${method} ${path}`).toBeNull();
     }
+  });
+});
+
+describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
+  const at = (iso: string) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(iso));
+  };
+
+  describe("member deletion", () => {
+    const deletion = (
+      userId: unknown,
+      role = "super_admin",
+      extra: Record<string, unknown> = {},
+    ) =>
+      call("POST", "withdraw/delete-user-data", {}, { userId, ...extra }, role);
+    const none = {
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      anonymizedAt: null,
+    };
+
+    it("a member with none is scheduled 30 days out, and asking again never moves the date", () => {
+      at("2026-10-30T05:00:00.000Z");
+      const first = answer(deletion("u5"));
+      expect(first.status).toBe(201);
+      expect(first.body).toEqual({
+        status: "scheduled",
+        deletionScheduledFor: "2026-11-29T05:00:00.000Z",
+        anonymizedAt: null,
+      });
+      expect(mockAdminV2MemberDeletion("u5")).toEqual({
+        deletionRequestedAt: "2026-10-30T05:00:00.000Z",
+        deletionScheduledFor: "2026-11-29T05:00:00.000Z",
+        anonymizedAt: null,
+      });
+      at("2026-10-31T05:00:00.000Z");
+      const again = answer(deletion("u5"));
+      expect(again.status).toBe(201);
+      expect(again.body).toEqual({
+        status: "already_scheduled",
+        deletionScheduledFor: "2026-11-29T05:00:00.000Z",
+        anonymizedAt: null,
+      });
+      expect(mockAdminV2MemberDeletion("u5").deletionRequestedAt).toBe(
+        "2026-10-30T05:00:00.000Z",
+      );
+    });
+
+    it("the seeded members answer already_scheduled and already_deleted, and nothing is written", () => {
+      expect(answer(deletion("u3")).body).toEqual({
+        status: "already_scheduled",
+        deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+        anonymizedAt: null,
+      });
+      expect(answer(deletion("u82")).body).toEqual({
+        status: "already_deleted",
+        deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+        anonymizedAt: "2026-10-02T03:00:00.000Z",
+      });
+      expect(mockAdminV2MemberDeletion("u82")).toEqual({
+        deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+        deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+        anonymizedAt: "2026-10-02T03:00:00.000Z",
+      });
+      expect(mockAdminV2MemberDeletion("u5")).toEqual(none);
+    });
+
+    it("refuses like the pipe and the member lookup", () => {
+      expectRefusal(deletion(undefined), 400, "userId must be a mongodb id");
+      expectRefusal(deletion(5), 400, "userId must be a mongodb id");
+      expectRefusal(deletion("w5"), 400, "userId must be a mongodb id");
+      expectRefusal(
+        deletion("u5", "super_admin", { reason: "asked" }),
+        400,
+        "property reason should not exist",
+      );
+      expectRefusal(
+        deletion("665f0c0ffee0000000000001"),
+        404,
+        "User not found",
+      );
+      expectRefusal(deletion("u551"), 404, "User not found");
+      expect(mockAdminV2MemberDeletion("u5")).toEqual(none);
+    });
+
+    it("only a superadmin may delete, and the role check comes before the drawn state", () => {
+      for (const role of ["admin", "accountant", "editor", "viewer"]) {
+        expectRefusal(deletion("u5", role), 403, FORBIDDEN);
+      }
+      setState("member-deletion", "error");
+      expectRefusal(deletion("u5", "admin"), 403, FORBIDDEN);
+      expect(mockAdminV2MemberDeletion("u5")).toEqual(none);
+    });
+
+    it("states: error writes nothing, refused is 403, empty is ignored", () => {
+      setState("member-deletion", "error");
+      expectRefusal(deletion("u5"), 500, "Internal server error");
+      expect(mockAdminV2MemberDeletion("u5")).toEqual(none);
+      setState("member-deletion", "refused");
+      expectRefusal(deletion("u5"), 403, FORBIDDEN);
+      setState("member-deletion", "empty");
+      expect((answer(deletion("u5")).body as { status: string }).status).toBe(
+        "scheduled",
+      );
+    });
+
+    it("the reset puts the seeds back and forgets the rest", () => {
+      answer(deletion("u5"));
+      __resetMockAdminV2MembersQuestForTest();
+      expect(mockAdminV2MemberDeletion("u5")).toEqual(none);
+      expect(mockAdminV2MemberDeletion("u3").deletionScheduledFor).toBe(
+        "2026-11-27T05:00:00.000Z",
+      );
+    });
+
+    it("returns null for the withdraw routes it does not own", () => {
+      const routes: [string, string][] = [
+        ["GET", "withdraw/delete-user-data"],
+        ["PUT", "withdraw/delete-user-data"],
+        ["POST", "withdraw/delete-user-data/u5"],
+        ["GET", "withdraw/distribute-quest-rank"],
+        ["POST", "withdraw/create-conversion-reward"],
+        ["POST", "withdraw/update-withdraw-user"],
+        ["POST", "withdraw/list-check-admin/u5"],
+      ];
+      for (const [method, path] of routes) {
+        expect(call(method, path), `${method} ${path}`).toBeNull();
+      }
+    });
+  });
+
+  describe("quest prize credit", () => {
+    /** Ended 20 Oct 2026 in Bangkok (21 Oct 00:00 there); 7-day delay. */
+    const QUEST = {
+      _id: "q_test",
+      end_date: "2026-10-20T17:00:00.000Z",
+      reward_distribution_delay_days: 7,
+      reward_distribution_scheduled_at: null as string | null,
+      rewards: [
+        { rank: 1, reward: 1200, currency: "THB" },
+        { rank: 2, reward: 25.5, currency: "USD" },
+        { rank: 3, reward: 0, currency: "THB" },
+      ],
+    };
+    /** 09:00 Bangkok on 27 Oct: 20 Oct plus 7 days. */
+    const SETTLED = "2026-10-27T02:00:00.000Z";
+    const quests = (paid = new Set<string>(), quest = QUEST) => ({
+      quest: (id: string) => (id === quest._id ? quest : null),
+      paid,
+    });
+    const credit = (
+      fields: Record<string, unknown> = {},
+      role = "super_admin",
+      source = quests(),
+    ) =>
+      tryMockAdminV2MembersQuestRequest(
+        {
+          method: "POST",
+          path: ["withdraw", "distribute-quest-rank"],
+          searchParams: new URLSearchParams(),
+          body: {
+            quest_id: "q_test",
+            rank: 1,
+            user: "mcb1",
+            expected_amount: 1200,
+            expected_currency: "THB",
+            ...fields,
+          },
+          role,
+        },
+        source,
+      );
+
+    it("a settled rank is credited like the API: 201, its conversion row, and the leaderboard's paid key", () => {
+      at(SETTLED);
+      const paid = new Set<string>();
+      const result = answer(credit({}, "super_admin", quests(paid)));
+      expect(result.status).toBe(201);
+      expect(result.body).toEqual({
+        _id: "mock-payout-q_test:1:mcb1",
+        conversion_id: -1001,
+        offer_name: "reward_conversion_quest",
+        conversion_status: "approved",
+        quest_synthetic_reward: true,
+        payout: 1200,
+        currency: "THB",
+        user_id: "mcb1",
+        adv_sub3: "q_test",
+        adv_sub5: "1",
+      });
+      expect([...paid]).toEqual(["q_test:1:mcb1"]);
+    });
+
+    it("the same credit again answers the first one and writes nothing", () => {
+      at(SETTLED);
+      const paid = new Set<string>(["q_test:2:mcb2"]);
+      const result = answer(
+        credit(
+          {
+            rank: 2,
+            user: "mcb2",
+            expected_amount: 25.5,
+            expected_currency: "USD",
+          },
+          "super_admin",
+          quests(paid),
+        ),
+      );
+      expect(result.status).toBe(201);
+      expect((result.body as AdminV2QuestPrizeResponse).conversion_id).toBe(
+        -2002,
+      );
+      expect([...paid]).toEqual(["q_test:2:mcb2"]);
+    });
+
+    it("refuses until the round has ended and its winners have settled", () => {
+      at("2026-10-20T17:00:00.000Z");
+      expectRefusal(credit(), 409, ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE);
+      at("2026-10-27T01:59:59.999Z");
+      expectRefusal(credit(), 409, ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE);
+      at(SETTLED);
+      expect(answer(credit()).status).toBe(201);
+    });
+
+    it("a stored payout date wins, and a delay of 0 settles at the end", () => {
+      at("2026-10-30T05:00:00.000Z");
+      const stored = {
+        ...QUEST,
+        reward_distribution_scheduled_at: "2026-11-01T00:00:00.000Z",
+      };
+      expectRefusal(
+        credit({}, "super_admin", quests(new Set(), stored)),
+        409,
+        ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
+      );
+      at("2026-10-20T17:00:00.001Z");
+      const atOnce = { ...QUEST, reward_distribution_delay_days: 0 };
+      expect(
+        answer(credit({}, "super_admin", quests(new Set(), atOnce))).status,
+      ).toBe(201);
+    });
+
+    it("the board's refusals, in the API's order", () => {
+      at(SETTLED);
+      expectRefusal(
+        credit({ quest_id: "q_none" }),
+        404,
+        ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+      );
+      expectRefusal(
+        credit({ rank: 6, user: "mcb6" }),
+        409,
+        ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE,
+      );
+      // The holder check comes before the prize checks.
+      expectRefusal(
+        credit({ rank: 2, expected_amount: 1 }),
+        409,
+        ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
+      );
+      expectRefusal(
+        credit({ rank: 3, user: "mcb3", expected_amount: 1 }),
+        400,
+        ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE,
+      );
+      expectRefusal(
+        credit({ expected_amount: 1000 }),
+        409,
+        ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+      );
+      expectRefusal(
+        credit({ rank: 2, user: "mcb2", expected_amount: 25.5 }),
+        409,
+        ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+      );
+    });
+
+    it("an earlier credit of the rank to someone else, or of the member at another rank, is refused", () => {
+      at(SETTLED);
+      expectRefusal(
+        credit({}, "super_admin", quests(new Set(["q_test:1:mcb9"]))),
+        409,
+        ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
+      );
+      expectRefusal(
+        credit({}, "super_admin", quests(new Set(["q_test:2:mcb1"]))),
+        409,
+        ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
+      );
+      const others = new Set(["q_other:1:mcb9", "q_other:2:mcb1"]);
+      expect(answer(credit({}, "super_admin", quests(others))).status).toBe(
+        201,
+      );
+    });
+
+    it("gives the pipe's words, unknown keys first", () => {
+      at(SETTLED);
+      expectRefusal(
+        tryMockAdminV2MembersQuestRequest(
+          {
+            method: "POST",
+            path: ["withdraw", "distribute-quest-rank"],
+            searchParams: new URLSearchParams(),
+            body: { extra: 1 },
+            role: "super_admin",
+          },
+          quests(),
+        ),
+        400,
+        "property extra should not exist, quest_id must be a mongodb id, quest_id should not be empty, quest_id must be a string, rank must not be greater than 100, rank must not be less than 1, rank must be an integer number, user must be a mongodb id, user should not be empty, user must be a string, amount must have at most 6 decimal places, expected_amount must not be greater than 100000000, expected_amount must be a positive number, expected_amount must be a number conforming to the specified constraints, expected_currency must be one of the following values: THB, USD, expected_currency should not be empty, expected_currency must be a string",
+      );
+      expectRefusal(
+        credit({ rank: 101 }),
+        400,
+        "rank must not be greater than 100",
+      );
+      expectRefusal(credit({ rank: 0 }), 400, "rank must not be less than 1");
+      expectRefusal(
+        credit({ rank: 1.5 }),
+        400,
+        "rank must be an integer number",
+      );
+      expectRefusal(
+        credit({ expected_amount: 0.0000001 }),
+        400,
+        "amount must have at most 6 decimal places",
+      );
+      expectRefusal(
+        credit({ expected_amount: 100_000_001 }),
+        400,
+        "expected_amount must not be greater than 100000000",
+      );
+      expectRefusal(
+        credit({ expected_amount: -5 }),
+        400,
+        "expected_amount must be a positive number",
+      );
+      expectRefusal(
+        credit({ expected_currency: "thb" }),
+        400,
+        "expected_currency must be one of the following values: THB, USD",
+      );
+      expectRefusal(
+        credit({ quest_id: "nope" }),
+        400,
+        "quest_id must be a mongodb id",
+      );
+      expectRefusal(
+        credit({ user: "" }),
+        400,
+        "user must be a mongodb id, user should not be empty",
+      );
+      // Six places pass the pipe; the prize check answers instead.
+      expectRefusal(
+        credit({ expected_amount: 0.000001 }),
+        409,
+        ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+      );
+      expectRefusal(
+        credit({ quest_id: "665f0c0ffee0000000000001" }),
+        404,
+        ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+      );
+    });
+
+    it("takes a reason as the contract agrees (#4368), within its limits", () => {
+      at(SETTLED);
+      expect(
+        answer(credit({ reason: "Paid by hand after the board fix" })).status,
+      ).toBe(201);
+      expectRefusal(
+        credit({ reason: "   " }),
+        400,
+        "reason should not be empty",
+      );
+      expectRefusal(
+        credit({ reason: "x".repeat(501) }),
+        400,
+        "reason must be shorter than or equal to 500 characters",
+      );
+      expectRefusal(
+        credit({ reason: 5 }),
+        400,
+        "reason must be shorter than or equal to 500 characters, reason must be a string",
+      );
+      expect(
+        answer(
+          credit(
+            { reason: null },
+            "super_admin",
+            quests(new Set(["q_test:1:mcb1"])),
+          ),
+        ).status,
+      ).toBe(201);
+    });
+
+    it("a superadmin or the Accountant may credit, and the role check comes before the drawn state", () => {
+      at(SETTLED);
+      for (const role of ["admin", "editor", "viewer"]) {
+        expectRefusal(credit({}, role), 403, FORBIDDEN);
+      }
+      expect(answer(credit({}, "accountant")).status).toBe(201);
+      setState("quest-prize", "error");
+      expectRefusal(credit({}, "admin"), 403, FORBIDDEN);
+    });
+
+    it("states: error writes nothing, refused is 403, empty is ignored", () => {
+      at(SETTLED);
+      const paid = new Set<string>();
+      setState("quest-prize", "error");
+      expectRefusal(
+        credit({}, "super_admin", quests(paid)),
+        500,
+        "Internal server error",
+      );
+      expect(paid.size).toBe(0);
+      setState("quest-prize", "refused");
+      expectRefusal(credit({}, "super_admin", quests(paid)), 403, FORBIDDEN);
+      setState("quest-prize", "empty");
+      expect(answer(credit({}, "super_admin", quests(paid))).status).toBe(201);
+      expect(paid.size).toBe(1);
+    });
+
+    it("without a quest source every quest is unknown", () => {
+      at(SETTLED);
+      expectRefusal(
+        call(
+          "POST",
+          "withdraw/distribute-quest-rank",
+          {},
+          {
+            quest_id: "q_test",
+            rank: 1,
+            user: "mcb1",
+            expected_amount: 1200,
+            expected_currency: "THB",
+          },
+        ),
+        404,
+        ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+      );
+    });
   });
 });

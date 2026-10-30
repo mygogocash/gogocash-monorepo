@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
+  ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
+  ADMIN_V2_MEMBER_DELETION_STATUSES,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
@@ -13,11 +16,33 @@ import {
   ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE,
   ADMIN_V2_POINT_GRANT_RECIPIENT_MAX_LENGTH,
   ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_ACTOR_CODE,
+  ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER,
+  ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_AMOUNT_DECIMALS,
+  ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_CURRENCIES,
+  ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_HQ_ONLY_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_KEY_HEADER,
+  ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_MAX_AMOUNT,
+  ADMIN_V2_QUEST_PRIZE_MAX_RANK,
+  ADMIN_V2_QUEST_PRIZE_NOT_AUTHORITATIVE_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH,
+  ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
   ADMIN_V2_SIGN_IN_METHODS,
   ADMIN_V2_SIGN_INS_MAX_LIMIT,
   ADMIN_V2_SIGN_INS_MAX_PAGE,
   adminV2MembershipTierInUseMessage,
 } from "@gogocash/contracts";
+import { mockUsers } from "@/app/api/mock/data";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2MembersQuestForTest } from "@/lib/mockAdminV2MembersQuest";
 
@@ -331,6 +356,515 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
   it("every route answers the drawn error", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
     for (const [method, path, body] of ROUTES) {
+      const { status, body: answer } = await call(method, path, body);
+      expect(status, `${method} ${path}`).toBe(500);
+      expect(answer).toEqual({
+        statusCode: 500,
+        message: "Internal server error",
+        timestamp: expect.any(String),
+        path: `/${path}`,
+      });
+    }
+  });
+});
+
+/* ---------- slice 2: BE-34 member deletion, BE-33 quest prize credit ---------- */
+
+const PRIZE = {
+  quest_id: "q_open_2026_06",
+  rank: 1,
+  user: "mcb1",
+  expected_amount: 1200,
+  expected_currency: "THB",
+};
+const SLICE_2_ROUTES: [string, string, unknown][] = [
+  ["POST", "withdraw/delete-user-data", { userId: "u5" }],
+  ["POST", "withdraw/distribute-quest-rank", PRIZE],
+];
+const API_WITHDRAW_CONTROLLER = readSource(
+  "apps/api/src/withdraw/withdraw.controller.ts",
+);
+const API_ERASURE = readSource(
+  "apps/api/src/withdraw/admin-member-erasure.service.ts",
+);
+const API_SUMMARY = readSource("apps/api/src/withdraw/admin-user-summary.ts");
+const API_CONTACT_DTO = readSource(
+  "apps/api/src/withdraw/dto/user-contact-otp.dto.ts",
+);
+const API_DELETION_SCHEDULE = readSource(
+  "apps/api/src/user/account-deletion-schedule.ts",
+);
+const API_USERS = readSource("apps/api/src/user/user.service.ts");
+const API_WITHDRAWALS = readSource("apps/api/src/withdraw/withdraw.service.ts");
+const API_PRIZE_DTO = readSource(
+  "apps/api/src/user/dto/distribute-quest-rank.dto.ts",
+);
+const API_MONEY = readSource("apps/api/src/common/admin-money-amount.ts");
+const API_PIPE = readSource("apps/api/src/common/validation-pipe.options.ts");
+const API_SCOPE = readSource("apps/api/src/admin/scope/admin-geo-scope.ts");
+const API_FILTER = readSource(
+  "apps/api/src/common/sanitised-exception.filter.ts",
+);
+const API_FEATURE_CODES = readSource(
+  "apps/api/src/common/feature-error-codes.ts",
+);
+const API_REWARD_RECORD = readSource(
+  "apps/api/src/admin/rewards/reward-record.ts",
+);
+const CLASSIC_DELETE_CLIENT = readSource(
+  "apps/admin/src/lib/api/withdrawUserContactApi.ts",
+);
+const ADMIN_WITHDRAW_TYPES = readSource("apps/admin/src/types/withdraw.ts");
+
+const messageOf = (body: unknown) => (body as { message: string }).message;
+const keysOf = (block: string, pattern: RegExp) =>
+  [...block.matchAll(pattern)].map((m) => m[1]).sort();
+const summaryOf = async (id: string) =>
+  (
+    (await call("POST", `withdraw/list-check-admin/${id}`)).body as {
+      user: Record<string, unknown>;
+    }
+  ).user;
+
+describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
+  it("parses the slice 2 field lists", () => {
+    expect(fields(CONTRACT, "AdminV2MemberDeletionRequest")).toEqual({
+      required: ["userId"],
+      optional: [],
+    });
+    expect(fields(CONTRACT, "AdminV2MemberDeletionResponse").required).toEqual([
+      "anonymizedAt",
+      "deletionScheduledFor",
+      "status",
+    ]);
+    expect(fields(CONTRACT, "AdminV2MemberDeletionState").required).toEqual([
+      "anonymizedAt",
+      "deletionRequestedAt",
+      "deletionScheduledFor",
+    ]);
+    expect(fields(CONTRACT, "AdminV2QuestPrizeRequest")).toEqual({
+      required: [
+        "expected_amount",
+        "expected_currency",
+        "quest_id",
+        "rank",
+        "user",
+      ],
+      optional: ["reason"],
+    });
+    expect(fields(CONTRACT, "AdminV2QuestPrizeResponse").required).toEqual([
+      "_id",
+      "adv_sub3",
+      "adv_sub5",
+      "conversion_id",
+      "conversion_status",
+      "currency",
+      "offer_name",
+      "payout",
+      "quest_synthetic_reward",
+      "user_id",
+    ]);
+    expect(fields(CONTRACT, "AdminV2QuestPrizeErrorBody")).toEqual({
+      required: ["message", "path", "statusCode", "timestamp"],
+      optional: ["code"],
+    });
+  });
+
+  it("member deletion: the API's route, body, words and answer", async () => {
+    expect(API_WITHDRAW_CONTROLLER).toContain(
+      "  @Roles('superadmin')\n  @ApiSecurity('access-token')\n  @ApiBearerAuth()\n  @ApiBody({ type: DeleteWithdrawUserDataDto })\n  @Post('delete-user-data')",
+    );
+    const dto = API_CONTACT_DTO.match(
+      /export class DeleteWithdrawUserDataDto \{([\s\S]*?)\n\}/,
+    )![1];
+    expect(dto).toContain("@IsMongoId()\n  userId: string;");
+    expect(keysOf(dto, /^ {2}([a-zA-Z_]+)[?!]?: /gm)).toEqual(["userId"]);
+    expect(API_DELETION_SCHEDULE).toContain(
+      `export const ACCOUNT_DELETION_GRACE_DAYS = ${ADMIN_V2_MEMBER_DELETION_GRACE_DAYS};`,
+    );
+    expect(API_ERASURE).toContain(
+      `"${ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE}"`,
+    );
+    expect(API_ERASURE).toContain("new NotFoundException('User not found')");
+    const result = API_ERASURE.match(
+      /export type AdminErasureResult = \{([\s\S]*?)\n\};/,
+    )![1];
+    expect(result).toContain(
+      `status: ${ADMIN_V2_MEMBER_DELETION_STATUSES.map((s) => `'${s}'`).join(" | ")};`,
+    );
+    expect(keysOf(result, /^ {2}([a-zA-Z]+): /gm)).toEqual(
+      fields(CONTRACT, "AdminV2MemberDeletionResponse").required,
+    );
+    const scheduled = await call("POST", "withdraw/delete-user-data", {
+      userId: "u5",
+    });
+    expect(scheduled.status).toBe(201);
+    expectShape(
+      scheduled.body,
+      fields(CONTRACT, "AdminV2MemberDeletionResponse"),
+      "deletion",
+    );
+    expect((scheduled.body as { status: string }).status).toBe("scheduled");
+  });
+
+  it("every member summary carries the deletion fields, null when there is none", async () => {
+    const summaryType = API_SUMMARY.match(
+      /export type WithdrawUserSummary = \{([\s\S]*?)\n\};/,
+    )![1];
+    for (const key of fields(CONTRACT, "AdminV2MemberDeletionState").required) {
+      expect(summaryType).toContain(`  ${key}?: string | null;`);
+      expect(ADMIN_WITHDRAW_TYPES).toContain(`  ${key}?: string | null;`);
+    }
+    expect(API_SUMMARY).toContain(
+      "anonymizedAt: isoDate(user?.anonymized_at ?? undefined) ?? null,",
+    );
+    for (const id of ["u1", "u2"]) {
+      expect(await summaryOf(id), id).toMatchObject({
+        deletionRequestedAt: null,
+        deletionScheduledFor: null,
+        anonymizedAt: null,
+      });
+    }
+    // A scheduled member keeps every field until the purge.
+    expect(await summaryOf("u3")).toMatchObject({
+      username: mockUsers[2].username,
+      email: mockUsers[2].email,
+      deletionRequestedAt: "2026-10-28T05:00:00.000Z",
+      deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+    const scheduled = await call("POST", "withdraw/delete-user-data", {
+      userId: "u5",
+    });
+    const after = await summaryOf("u5");
+    expect(after.deletionScheduledFor).toBe(
+      (scheduled.body as { deletionScheduledFor: string }).deletionScheduledFor,
+    );
+    expect(after.anonymizedAt).toBeNull();
+    expect(after.username).toBe(mockUsers[4].username);
+    expect(after.fullName).not.toBe("User data deleted");
+  });
+
+  it("an anonymized member answers what the purged row answers, and keeps its money records", async () => {
+    const purge = API_USERS.match(
+      /\$set: \{\s*anonymized_at: now,([\s\S]*?)\{ strict: false \}/,
+    )![1];
+    const cleared: [string, string][] = [
+      ["email", "email"],
+      ["emailMcb", "email_mcb"],
+      ["mobile", "mobile"],
+      ["username", "username"],
+      ["wallet", "address"],
+      ["streetAddress", "legal_address"],
+      ["city", "city"],
+      ["zipCode", "zip"],
+      ["birthdate", "birthdate"],
+      ["gender", "gender"],
+    ];
+    for (const [field, column] of cleared) {
+      expect(API_SUMMARY).toContain(`${field}: text(user?.${column}),`);
+      expect(purge, column).toMatch(new RegExp(`\\n\\s+${column}: '',`));
+    }
+    expect(purge).toMatch(/\n\s+credit_score: 0,/);
+    expect(purge).toMatch(/\n\s+verified_phone_e164: '',/);
+    expect(purge).toMatch(/\n\s+mycashback_linked_ids: \[\],/);
+    for (const kept of [
+      "country",
+      "email_verified",
+      "createdAt",
+      "deletion_requested_at",
+      "deletion_scheduled_for",
+    ]) {
+      expect(purge, kept).not.toMatch(new RegExp(`\\n\\s+${kept}:`));
+    }
+    expect(API_USERS).toContain("await this.withdrawMethodModel.deleteMany({");
+    const { status, body } = await call(
+      "POST",
+      "withdraw/list-check-admin/u82",
+    );
+    expect(status).toBe(200);
+    const detail = body as {
+      user: Record<string, unknown>;
+      withdrawMethods: unknown[];
+      withdrawList: unknown[];
+      allConversions: unknown[];
+    };
+    expect(Object.keys(detail.user).sort()).toEqual([
+      "_id",
+      "anonymizedAt",
+      "country",
+      "createdAt",
+      "creditScore",
+      "deletionRequestedAt",
+      "deletionScheduledFor",
+      "emailVerified",
+      "hasLinkedMyCashback",
+      "phoneVerified",
+      "updatedAt",
+    ]);
+    expect(detail.user).toEqual({
+      _id: "u82",
+      country: mockUsers[81].country,
+      createdAt: mockUsers[81].createdAt,
+      creditScore: 0,
+      emailVerified: false,
+      phoneVerified: false,
+      hasLinkedMyCashback: false,
+      updatedAt: "2026-10-02T03:00:00.000Z",
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T03:00:00.000Z",
+    });
+    expect(detail.withdrawMethods).toEqual([]);
+    expect(detail.withdrawList.length).toBeGreaterThan(0);
+    expect(detail.allConversions.length).toBeGreaterThan(0);
+  });
+
+  it("quest prize credit: the API's body, roles, headers, words and answer", async () => {
+    const dto = API_PRIZE_DTO.match(
+      /export class RequestDistributeQuestRank \{([\s\S]*?)\n\}/,
+    )![1];
+    // #4368 adds `reason`. This fails on purpose when it lands: make `reason`
+    // required in the contract and update this pin in the same change.
+    expect(keysOf(dto, /^ {2}([a-z_]+)[?!]?: /gm)).toEqual(
+      fields(CONTRACT, "AdminV2QuestPrizeRequest").required,
+    );
+    expect(dto).toContain(`@Max(${ADMIN_V2_QUEST_PRIZE_MAX_RANK})`);
+    expect(dto).toContain(
+      `@IsIn([${ADMIN_V2_QUEST_PRIZE_CURRENCIES.map((c) => `'${c}'`).join(", ")}])`,
+    );
+    const limit = (source: string, pattern: RegExp) =>
+      Number(source.match(pattern)![1].replace(/_/g, ""));
+    expect(limit(API_MONEY, /MAX_ADMIN_MONEY_AMOUNT = ([\d_]+);/)).toBe(
+      ADMIN_V2_QUEST_PRIZE_MAX_AMOUNT,
+    );
+    expect(limit(API_MONEY, /MAX_ADMIN_MONEY_DECIMAL_PLACES = (\d+);/)).toBe(
+      ADMIN_V2_QUEST_PRIZE_AMOUNT_DECIMALS,
+    );
+    expect(limit(API_REWARD_RECORD, /REWARD_REASON_MAX = (\d+);/)).toBe(
+      ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH,
+    );
+    expect(API_PIPE).toContain("whitelist: true,");
+    expect(API_PIPE).toContain("forbidNonWhitelisted: true,");
+    expect(API_WITHDRAW_CONTROLLER).toContain(
+      "  @Roles('superadmin')\n  @MoneyApproval()\n  @Post('distribute-quest-rank')",
+    );
+    const route = API_WITHDRAW_CONTROLLER.match(
+      /@Post\('distribute-quest-rank'\)([\s\S]*?)async distributeQuestRank\(/,
+    )![1];
+    expect(route).toContain(
+      `name: '${ADMIN_V2_QUEST_PRIZE_KEY_HEADER}',\n    required: true,`,
+    );
+    expect(route).toContain(
+      `name: '${ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER}',\n    required: true,`,
+    );
+    expect(API_WITHDRAW_CONTROLLER).toContain(
+      `const ADMIN_ACTOR_PRECONDITION_FAILED = '${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}';`,
+    );
+    expect(API_WITHDRAW_CONTROLLER).toContain(
+      `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
+    );
+    expect(API_FEATURE_CODES).toContain(
+      `'${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}',`,
+    );
+    expect(API_SCOPE).toContain(`'${ADMIN_V2_QUEST_PRIZE_HQ_ONLY_MESSAGE}'`);
+    expect(API_WITHDRAWALS).toContain(`'${ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE}'`);
+    const method = API_WITHDRAWALS.match(
+      / {2}async distributeQuestRank\([\s\S]*?\n {2}\}\n/,
+    )![0];
+    for (const words of [
+      ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_NOT_AUTHORITATIVE_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
+      ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
+    ]) {
+      expect(method, words).toContain(`'${words}'`);
+    }
+    // Message only: no QUEST_* code this route throws is on the filter's
+    // allowlist (the filter spec pins the full list).
+    const questCodes = [
+      ...new Set(
+        [...method.matchAll(/code: '(QUEST_[A-Z_]+)'/g)].map((m) => m[1]),
+      ),
+    ].sort();
+    expect(questCodes).toEqual([
+      "QUEST_LEADERBOARD_NOT_AUTHORITATIVE",
+      "QUEST_RANK_ALREADY_PAID",
+      "QUEST_RANK_HOLDER_CHANGED",
+      "QUEST_RANK_NOT_FUNDED",
+      "QUEST_REWARD_MISMATCH",
+      "QUEST_USER_ALREADY_PAID",
+      "QUEST_WINNERS_NOT_FINAL",
+    ]);
+    for (const code of questCodes) {
+      expect(API_FILTER, code).not.toContain(`'${code}'`);
+      expect(API_FEATURE_CODES, code).not.toContain(`'${code}'`);
+    }
+    const credited = await call(
+      "POST",
+      "withdraw/distribute-quest-rank",
+      PRIZE,
+    );
+    expect(credited.status).toBe(201);
+    expectShape(
+      credited.body,
+      fields(CONTRACT, "AdminV2QuestPrizeResponse"),
+      "credit",
+    );
+    const row = API_WITHDRAWALS.match(
+      /const providerConversionId = rewardProviderConversionId\(idempotencyKey\);\s*const data = \{([\s\S]*?)\n {4}\};/,
+    )![1];
+    const rowKeys = keysOf(row, /^\s+([a-z_0-9]+): /gm);
+    for (const key of Object.keys(credited.body as object)) {
+      if (key !== "_id") expect(rowKeys, key).toContain(key);
+    }
+    expect(row).toContain("offer_name: 'reward_conversion_quest',");
+    expect(row).toContain("conversion_status: 'approved',");
+    expect(row).toContain("quest_synthetic_reward: true,");
+    expect(credited.body).toMatchObject({
+      offer_name: "reward_conversion_quest",
+      conversion_status: "approved",
+      quest_synthetic_reward: true,
+      payout: 1200,
+      currency: "THB",
+      user_id: "mcb1",
+      adv_sub3: "q_open_2026_06",
+      adv_sub5: "1",
+    });
+  });
+
+  it("a credited rank reads as paid on the classic leaderboard; ranks without a prize or a winner are refused", async () => {
+    type Row = {
+      rank: number;
+      user_id: string;
+      reward: number;
+      currency: string;
+      payout_status: string;
+      payout_conversion_id: string | null;
+      payout_conversion_number: number | null;
+    };
+    const board = async () =>
+      (
+        (await call("GET", "point/admin-quest/q_open_2026_06/leaderboard"))
+          .body as { data: Row[] }
+      ).data;
+    const before = await board();
+    const second = before.find((row) => row.rank === 2)!;
+    const credited = await call("POST", "withdraw/distribute-quest-rank", {
+      quest_id: "q_open_2026_06",
+      rank: 2,
+      user: second.user_id,
+      expected_amount: second.reward,
+      expected_currency: second.currency,
+    });
+    expect(credited.status).toBe(201);
+    const paid = (await board()).find((row) => row.rank === 2)!;
+    expect(paid.payout_status).toBe("paid");
+    expect(paid.payout_conversion_number).toBe(
+      (credited.body as { conversion_id: number }).conversion_id,
+    );
+    expect(paid.payout_conversion_id).toBe(
+      (credited.body as { _id: string })._id,
+    );
+    const fourth = before.find((row) => row.rank === 4)!;
+    expect(fourth.payout_status).toBe("not_funded");
+    const unfunded = await call("POST", "withdraw/distribute-quest-rank", {
+      ...PRIZE,
+      rank: 4,
+      user: fourth.user_id,
+    });
+    expect(unfunded.status).toBe(400);
+    expect(messageOf(unfunded.body)).toBe(
+      ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE,
+    );
+    const noWinner = await call("POST", "withdraw/distribute-quest-rank", {
+      ...PRIZE,
+      rank: 6,
+      user: "mcb6",
+    });
+    expect(noWinner.status).toBe(409);
+    expect(Object.keys(noWinner.body as object).sort()).toEqual([
+      "message",
+      "path",
+      "statusCode",
+      "timestamp",
+    ]);
+    expect(messageOf(noWinner.body)).toBe(
+      ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE,
+    );
+  });
+
+  it("the Accountant may credit a prize, as the API's money approval; an admin may not", async () => {
+    const accountant = await call(
+      "POST",
+      "withdraw/distribute-quest-rank",
+      { ...PRIZE, rank: 3, user: "mcb3", expected_amount: 500 },
+      {},
+      "accountant",
+    );
+    expect(accountant.status).toBe(201);
+    const admin = await call(
+      "POST",
+      "withdraw/distribute-quest-rank",
+      PRIZE,
+      {},
+      "admin",
+    );
+    expect(admin.status).toBe(403);
+    expect(messageOf(admin.body)).toBe(FORBIDDEN);
+  });
+
+  it("an editor and a viewer are refused by the module in the API's envelope, not by the classic write check", async () => {
+    for (const role of ["editor", "viewer"]) {
+      const refused = await call(
+        "POST",
+        "withdraw/distribute-quest-rank",
+        PRIZE,
+        {},
+        role,
+      );
+      expect(refused.status, role).toBe(403);
+      expect(refused.body, role).toEqual({
+        statusCode: 403,
+        message: FORBIDDEN,
+        timestamp: expect.any(String),
+        path: "/withdraw/distribute-quest-rank",
+      });
+    }
+  });
+
+  it("the classic Delete user data reader expects the contract's answer", () => {
+    const classic = CLASSIC_DELETE_CLIENT.match(
+      /export type DeleteWithdrawUserDataResult = \{([\s\S]*?)\n\};/,
+    )![1];
+    expect(keysOf(classic, /^ {2}([a-zA-Z]+): /gm)).toEqual(
+      fields(CONTRACT, "AdminV2MemberDeletionResponse").required,
+    );
+    expect(classic).toContain(
+      `status: ${ADMIN_V2_MEMBER_DELETION_STATUSES.map((s) => `"${s}"`).join(" | ")};`,
+    );
+  });
+
+  it("the slice 2 routes refuse, and answer the drawn error, in the API's envelope", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    for (const [method, path, body] of SLICE_2_ROUTES) {
+      const { status, body: answer } = await call(method, path, body);
+      expect(status, `${method} ${path}`).toBe(403);
+      expect(answer).toEqual({
+        statusCode: 403,
+        message: FORBIDDEN,
+        timestamp: expect.any(String),
+        path: `/${path}`,
+      });
+    }
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    for (const [method, path, body] of SLICE_2_ROUTES) {
       const { status, body: answer } = await call(method, path, body);
       expect(status, `${method} ${path}`).toBe(500);
       expect(answer).toEqual({

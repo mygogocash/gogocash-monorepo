@@ -87,7 +87,10 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
-import { tryMockAdminV2MembersQuestRequest } from "@/lib/mockAdminV2MembersQuest";
+import {
+  mockAdminV2MemberDeletion,
+  tryMockAdminV2MembersQuestRequest,
+} from "@/lib/mockAdminV2MembersQuest";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
@@ -1159,9 +1162,6 @@ function findMockMyCashback(
     (row) => mockPhoneMatchKey(String(row.phoneNumber ?? "")) === want,
   );
 }
-/** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
-const withdrawUserDataDeleted = new Set<string>();
-
 function fullNameFromUsername(username: string): string {
   const parts = username.split("_");
   const last = parts[parts.length - 1];
@@ -1205,14 +1205,18 @@ function namesFromUsername(username: string): {
 function buildWithdrawDetailUser(userId: string) {
   const edits = withdrawDetailUserEdits[userId];
   const linked = { hasLinkedMyCashback: mockUserHasLinkedMyCashback(userId) };
+  // #4379: the deletion fields come from the Phase 5 module, which owns
+  // POST /withdraw/delete-user-data. The API always sends all three.
+  const deletion = mockAdminV2MemberDeletion(userId);
+  if (deletion.anonymizedAt) return anonymizedWithdrawDetailUser(userId);
   // u1 keeps the canonical Alice fixture. Spreading it onto other users leaked
   // her name and legacy MyCashback email onto unlinked members (Bob as Alice).
   if (userId === "u1") {
-    return { ...mockWithdrawDetail.user, ...linked, ...edits };
+    return { ...mockWithdrawDetail.user, ...linked, ...deletion, ...edits };
   }
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { _id: userId, ...linked, ...edits };
+    return { _id: userId, ...linked, ...deletion, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
@@ -1233,46 +1237,41 @@ function buildWithdrawDetailUser(userId: string) {
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
     ...linked,
+    ...deletion,
     ...edits,
   };
 }
 
-function emptyWithdrawDetailForDeletedUser(userId: string) {
+/**
+ * #4066, #4379: the member summary once the nightly purge has anonymized the
+ * member, as `buildWithdrawUserSummary` (apps/api) sends it. The purge
+ * (`UserService.purgeDueAccountDeletions`) removes the email and mobile and
+ * blanks the username, wallet, postal address, city, zip code, birth date,
+ * gender and legacy MyCashback email, so the summary leaves them out; it sets
+ * the credit score to 0, drops the verified phone and releases the MyCashback
+ * link. `country`, `createdAt`, `email_verified` and both deletion dates stay;
+ * `updatedAt` moves to the purge. The mock-only extras (names, contact lists,
+ * plan, sign-in log) are personal data and go too, and stored edits are not
+ * shown: the API refuses edits to an erased member (#4422).
+ */
+function anonymizedWithdrawDetailUser(userId: string) {
+  const u = mockUsers.find((x) => x._id === userId);
+  const deletion = mockAdminV2MemberDeletion(userId);
   return {
-    totalsByStatusAndCurrency:
-      [] as typeof mockWithdrawDetail.totalsByStatusAndCurrency,
-    data: {
-      approved: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      pending: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      rejected: { count: 0, totalPayout: 0, items: [] as unknown[] },
-    },
-    fee: mockWithdrawDetail.fee,
-    withdrawList: [] as (typeof mockWithdrawDetail.withdrawList)[number][],
-    allConversions: [] as (typeof mockWithdrawDetail.allConversions)[number][],
-    user: {
-      _id: userId,
-      email: "",
-      mobile: "",
-      emails: [] as string[],
-      mobiles: [] as string[],
-      fullName: "User data deleted",
-      gender: "",
-      birthdate: "",
-      wallet: "",
-      gogopassActive: false,
-      totalCashback: 0,
-      totalCashbackCurrency: "THB",
-      userLog: [] as { action?: string; at?: string; ip?: string }[],
-    },
-    withdrawSumByCurrency:
-      {} as typeof mockWithdrawDetail.withdrawSumByCurrency,
+    _id: userId,
+    country: u?.country,
+    creditScore: 0,
+    // The purge keeps `email_verified`; the fixture member never verified one.
+    emailVerified: false,
+    phoneVerified: false,
+    createdAt: u?.createdAt,
+    updatedAt: deletion.anonymizedAt,
+    hasLinkedMyCashback: false,
+    ...deletion,
   };
 }
 
 function mockWithdrawDetailForUser(userId: string) {
-  if (withdrawUserDataDeleted.has(userId)) {
-    return emptyWithdrawDetailForDeletedUser(userId);
-  }
   const withdrawList = mockWithdraws
     .filter((w) => w.user_id._id === userId)
     .slice(0, 40)
@@ -1358,6 +1357,11 @@ function mockWithdrawDetailForUser(userId: string) {
 
   return {
     ...mockWithdrawDetail,
+    // #4379: the purge deletes an anonymized member's saved payout accounts
+    // and keeps the money records (the withdrawals and conversions above).
+    ...(mockAdminV2MemberDeletion(userId).anonymizedAt
+      ? { withdrawMethods: [] }
+      : {}),
     withdrawList,
     allConversions,
     user: buildWithdrawDetailUser(userId),
@@ -3492,20 +3496,6 @@ async function handleMockPOST(
       success: true,
       message: "User profile updated",
       user: buildWithdrawDetailUser(userId),
-    });
-  }
-
-  if (path[0] === "withdraw" && path[1] === "delete-user-data") {
-    const b = body as Record<string, unknown>;
-    const userId = String(b.userId ?? "").trim();
-    if (!userId) {
-      return jsonErr(400, { message: "userId is required" });
-    }
-    withdrawUserDataDeleted.add(userId);
-    delete withdrawDetailUserEdits[userId];
-    return ok({
-      success: true,
-      message: "User data deleted",
     });
   }
 
@@ -6502,6 +6492,11 @@ function requiredWritePermission(
     return "withdraw:manage";
   if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
+  // #4379: mockAdminV2MembersQuest checks the quest prize credit's roles with
+  // the API's words (a Super Admin, and the Accountant through
+  // `@MoneyApproval()`). Skipping the classic withdraw:manage check here keeps
+  // an editor or a viewer from getting the classic refusal body instead.
+  if (m === "POST" && joined === "withdraw/distribute-quest-rank") return null;
   if (p0 === "withdraw") return "withdraw:manage";
 
   // End-user data & lifecycle (incl. credit score, membership, subscription,
@@ -7058,10 +7053,15 @@ export async function handleMockApiRequest(
 
   // Admin redesign v2 Phase 5 contracts (#4379). Before the older modules,
   // because it owns routes they also answer (the classic credit-score detail
-  // matches the history path; the classic tier delete and points grant); it
-  // returns null for everything else and shares no routes with Phases 1, 2
-  // and 6, so their order does not matter.
-  const adminV2MembersQuestHit = tryMockAdminV2MembersQuestRequest(input);
+  // matches the history path; the classic tier delete, points grant and quest
+  // prize credit); it returns null for everything else and shares no routes
+  // with Phases 1, 2 and 6, so their order does not matter. The quest prize
+  // credit reads the quest fixture and marks the leaderboard's paid ranks
+  // through the source passed here, since the module cannot import this file.
+  const adminV2MembersQuestHit = tryMockAdminV2MembersQuestRequest(input, {
+    quest: (id) => mockQuestStore.find((quest) => quest._id === id) ?? null,
+    paid: mockQuestRankPayouts,
+  });
   if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
 
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,

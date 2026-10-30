@@ -1,16 +1,24 @@
 import client from "@/lib/axios/client";
 import {
+  ADMIN_V2_MEMBER_DELETION_PATH,
   ADMIN_V2_POINT_GRANT_PATH,
+  ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER,
+  ADMIN_V2_QUEST_PRIZE_KEY_HEADER,
+  ADMIN_V2_QUEST_PRIZE_PATH,
   adminV2MemberSignInsPath,
   adminV2MembershipTierPath,
   adminV2ScoreHistoryPath,
 } from "@gogocash/contracts";
 import type {
+  AdminV2MemberDeletionRequest,
+  AdminV2MemberDeletionResponse,
   AdminV2MemberSignInsQuery,
   AdminV2MemberSignInsResponse,
   AdminV2MembershipTierDeleteResponse,
   AdminV2PointGrantRequest,
   AdminV2PointGrantResponse,
+  AdminV2QuestPrizeRequest,
+  AdminV2QuestPrizeResponse,
   AdminV2ScoreHistoryQuery,
   AdminV2ScoreHistoryResponse,
 } from "@gogocash/contracts";
@@ -67,5 +75,42 @@ export async function grantPoints(
         ADMIN_V2_POINT_GRANT_PATH,
         body,
       );
+  return data;
+}
+
+/**
+ * Starts the member's own 30-day deletion (Super Admin only). Asking again
+ * never moves the date: read `status`, only `scheduled` started one.
+ */
+export async function deleteMemberPersonalData(
+  userId: string,
+): Promise<AdminV2MemberDeletionResponse> {
+  const body: AdminV2MemberDeletionRequest = { userId };
+  const { data } = await client.post<AdminV2MemberDeletionResponse>(
+    ADMIN_V2_MEMBER_DELETION_PATH,
+    body,
+  );
+  return data;
+}
+
+/**
+ * Credits a quest rank's prize to the winner's wallet. The API requires both
+ * headers: the key makes a retry answer the first credit, and the admin id
+ * must be the signed-in admin's.
+ */
+export async function creditQuestPrize(
+  body: AdminV2QuestPrizeRequest,
+  headers: { idempotencyKey: string; expectedAdminId: string },
+): Promise<AdminV2QuestPrizeResponse> {
+  const { data } = await client.post<AdminV2QuestPrizeResponse>(
+    ADMIN_V2_QUEST_PRIZE_PATH,
+    body,
+    {
+      headers: {
+        [ADMIN_V2_QUEST_PRIZE_KEY_HEADER]: headers.idempotencyKey,
+        [ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER]: headers.expectedAdminId,
+      },
+    },
+  );
   return data;
 }

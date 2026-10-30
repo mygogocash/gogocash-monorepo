@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import client from "@/lib/axios/client";
 import {
+  creditQuestPrize,
+  deleteMemberPersonalData,
   getMemberSignIns,
   getScoreHistory,
   grantPoints,
@@ -87,6 +89,56 @@ describe("admin v2 members and quest client (#4379)", () => {
     await grantPoints(body, "grant-1");
     expect(post).toHaveBeenLastCalledWith("/point/admin-create-point", body, {
       headers: { "Idempotency-Key": "grant-1" },
+    });
+  });
+});
+
+describe("admin v2 members and quest client, slice 2 (#4379)", () => {
+  it("deleteMemberPersonalData posts the member id and returns the answer", async () => {
+    const answer = {
+      status: "scheduled",
+      deletionScheduledFor: "2026-11-29T05:00:00.000Z",
+      anonymizedAt: null,
+    };
+    post.mockResolvedValue(reply(answer) as never);
+    await expect(deleteMemberPersonalData("u5")).resolves.toEqual(answer);
+    expect(post).toHaveBeenCalledWith("/withdraw/delete-user-data", {
+      userId: "u5",
+    });
+    expect(post.mock.calls[0]).toHaveLength(2);
+  });
+
+  it("creditQuestPrize posts the body with both required headers", async () => {
+    const key =
+      "legacy:quest:665f0c0ffee0000000000001:rank:1:user:665f0c0ffee0000000000002";
+    const body = {
+      quest_id: "665f0c0ffee0000000000001",
+      rank: 1,
+      user: "665f0c0ffee0000000000002",
+      expected_amount: 1200,
+      expected_currency: "THB" as const,
+    };
+    const answer = {
+      _id: "665f0c0ffee0000000000003",
+      conversion_id: 7001,
+      offer_name: "reward_conversion_quest",
+      conversion_status: "approved",
+      quest_synthetic_reward: true,
+      payout: 1200,
+      currency: "THB",
+      user_id: "665f0c0ffee0000000000002",
+      adv_sub3: "665f0c0ffee0000000000001",
+      adv_sub5: "1",
+    };
+    post.mockResolvedValue(reply(answer) as never);
+    await expect(
+      creditQuestPrize(body, {
+        idempotencyKey: key,
+        expectedAdminId: "admin-1",
+      }),
+    ).resolves.toEqual(answer);
+    expect(post).toHaveBeenCalledWith("/withdraw/distribute-quest-rank", body, {
+      headers: { "Idempotency-Key": key, "X-Expected-Admin-Id": "admin-1" },
     });
   });
 });
