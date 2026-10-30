@@ -1,0 +1,473 @@
+import { Types } from 'mongoose';
+
+import { AdminService } from './admin.service';
+import { HQ_ACCESS, type AdminGeoAccess } from './scope/admin-geo-scope';
+
+/*
+ * #4361 (BE-02, page 24): the Linked, Not linked and Banned counts beside the
+ * MyCashback users list. The fake collections evaluate the very filters the
+ * service sends (and throw on any other operator), so each test runs the real
+ * filter builder over stored accounts, for the rows and the counts alike.
+ */
+
+type Row = Record<string, unknown>;
+type Frame = 'linked' | 'unlinked' | 'banned';
+type ListQuery = {
+  search?: string;
+  status?: string;
+  banned?: string;
+  sort?: string;
+  page?: number;
+  limit?: number;
+};
+
+const NOW = new Date('2026-10-30T05:00:00.000Z');
+const ASOF = '2026-10-30T05:00:00.000Z';
+const FRAMES: Frame[] = ['linked', 'unlinked', 'banned'];
+const TH_ONLY: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+const TH_AND_VN: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH', 'VN'] },
+  countrySet: ['TH', 'VN'],
+};
+const EMPTY_ASSIGNMENT: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: [] },
+  countrySet: [],
+};
+// A region admin: a region scope resolves to its countries, never 'all'.
+const SEA_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN', 'MY', 'ID', 'PH', 'SG'],
+};
+
+const hex = (tail: string) => `66${'0'.repeat(20)}${tail}`;
+const oid = (value: string) => new Types.ObjectId(value);
+const [A1, A2, A3, A4, A5, A6] = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map(hex);
+const account = (id: string, fields: Row): Row => ({ _id: oid(id), ...fields });
+
+const ACCOUNTS: Row[] = [
+  account(A1, {
+    buyerId: 'B-1001',
+    email: 'ann@example.com',
+    phoneNumber: '0812345678',
+    firstName: 'Ann',
+    lastName: 'Lee',
+    banned: false,
+  }),
+  account(A2, {
+    buyerId: 'B-1002',
+    email: 'anna@example.com',
+    phoneNumber: '0822222222',
+    firstName: 'Anna',
+    lastName: 'Kim',
+    banned: true,
+  }),
+  account(A3, {
+    buyerId: 'B-1003',
+    email: 'bob@example.com',
+    phoneNumber: '0833333333',
+    firstName: 'Bob',
+    lastName: 'Ray',
+    banned: false,
+  }),
+  account(A4, {
+    buyerId: 'B-1004',
+    email: 'annie@example.com',
+    phoneNumber: '0844444444',
+    firstName: 'Annie',
+    lastName: 'Moe',
+    banned: true,
+  }),
+  // No `banned` key: legacy accounts, which the list reads as active.
+  account(A5, {
+    buyerId: 'B-1005',
+    email: 'zed@example.com',
+    phoneNumber: '0855555555',
+    firstName: 'Zed',
+    lastName: 'Hanna',
+  }),
+  account(A6, {
+    buyerId: 'B-1006',
+    email: 'kit@example.com',
+    phoneNumber: '0866666666',
+    firstName: 'Kit',
+    lastName: 'Po',
+  }),
+];
+
+// The GoGoCash side links A1, A2 and A5. The last user holds legacy values
+// that the linked-id read drops, as it does for the list.
+const USERS: Row[] = [
+  { mycashback_linked_ids: [oid(A1), oid(A2)] },
+  { mycashback_linked_ids: [oid(A5)] },
+  { mycashback_linked_ids: [] },
+  { mycashback_linked_ids: ['not-an-object-id', null] },
+];
+
+// As MongoDB: ids compare by value; a missing field equals nothing.
+const sameValue = (a: unknown, b: unknown): boolean =>
+  a instanceof Types.ObjectId || b instanceof Types.ObjectId
+    ? String(a) === String(b)
+    : a === b;
+
+function matches(row: Row, filter: Row): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$or') {
+      return (condition as Row[]).some((branch) => matches(row, branch));
+    }
+    const value = row[key];
+    if (
+      condition === null ||
+      typeof condition !== 'object' ||
+      condition instanceof Types.ObjectId
+    ) {
+      return sameValue(value, condition);
+    }
+    const operators = condition as Row;
+    return Object.entries(operators).every(([op, arg]) => {
+      switch (op) {
+        case '$in':
+          return (arg as unknown[]).some((item) => sameValue(value, item));
+        case '$nin':
+          return !(arg as unknown[]).some((item) => sameValue(value, item));
+        case '$ne':
+          return !sameValue(value, arg);
+        case '$regex':
+          return (
+            typeof value === 'string' &&
+            new RegExp(arg as string, String(operators.$options ?? '')).test(
+              value,
+            )
+          );
+        case '$options':
+          return true;
+        default:
+          throw new Error(`fake: unsupported operator ${op}`);
+      }
+    });
+  });
+}
+
+type Bounded<T> = {
+  bound?: number;
+  maxTimeMS: jest.Mock;
+  exec: () => Promise<T>;
+};
+
+// What a Mongoose query answers: maxTimeMS() records the bound and returns
+// the same query; exec() resolves the result.
+function bounded<T>(answer: () => Promise<T>): Bounded<T> {
+  const query: Bounded<T> = {
+    maxTimeMS: jest.fn((ms: number) => {
+      query.bound = ms;
+      return query;
+    }),
+    exec: answer,
+  };
+  return query;
+}
+
+function makeService(accounts: Row[] = ACCOUNTS, users: Row[] = USERS) {
+  const chainOf = (rows: Row[]) => {
+    const chain = {
+      select: () => chain,
+      sort: () => chain,
+      skip: () => chain,
+      limit: () => chain,
+      lean: () => chain,
+      exec: async () => rows,
+    };
+    return chain;
+  };
+  const linkedOf = (user: Row) =>
+    (user.mycashback_linked_ids as unknown[] | undefined) ?? [];
+  const userMyCashbackModel = {
+    find: jest.fn((filter: Row) =>
+      chainOf(accounts.filter((row) => matches(row, filter))),
+    ),
+    countDocuments: jest.fn((filter: Row) =>
+      bounded(
+        async () => accounts.filter((row) => matches(row, filter)).length,
+      ),
+    ),
+    aggregate: jest.fn(() => {
+      throw new Error('fake: unexpected aggregate');
+    }),
+  };
+  const userModel = {
+    // As MongoDB: every distinct value in the users' arrays, legacy nulls and
+    // strings included (the service drops what is not an id).
+    distinct: jest.fn((field: string) =>
+      bounded(async () => {
+        if (field !== 'mycashback_linked_ids') {
+          throw new Error(`fake: unexpected distinct ${field}`);
+        }
+        const seen = new Map<string, unknown>();
+        for (const user of users) {
+          for (const value of linkedOf(user)) seen.set(String(value), value);
+        }
+        return [...seen.values()];
+      }),
+    ),
+    // The list stamps each listed account with whether a user links to it.
+    find: jest.fn((filter: { mycashback_linked_ids?: { $in?: unknown[] } }) => {
+      const wanted = (filter.mycashback_linked_ids?.$in ?? []).map(String);
+      return chainOf(
+        users.filter((user) =>
+          linkedOf(user).some((id) => wanted.includes(String(id))),
+        ),
+      );
+    }),
+  };
+  const service = Object.create(AdminService.prototype) as AdminService;
+  Object.assign(service as unknown as Row, { userMyCashbackModel, userModel });
+  return { service, userMyCashbackModel, userModel };
+}
+
+const countsOf = async (
+  service: AdminService,
+  query: ListQuery,
+  access: AdminGeoAccess = HQ_ACCESS,
+) => (await service.myCashbackUsersSummary(query, access, NOW)).summary.counts;
+
+describe('AdminService.myCashbackUsersSummary (#4361)', () => {
+  it('answers one block: the Linked, Not linked and Banned counts of the whole list', async () => {
+    const { service } = makeService();
+    const answer = await service.myCashbackUsersSummary({}, HQ_ACCESS, NOW);
+    expect(answer).toEqual({
+      summary: {
+        counts: { linked: 3, unlinked: 3, banned: 2 },
+        totals: {},
+        items: {},
+        asOf: ASOF,
+      },
+    });
+    expect(Object.keys(answer.summary.counts)).toEqual(FRAMES);
+  });
+
+  it.each(['linked', 'unlinked', 'banned', 'active', ''])(
+    'drops only the status filter, so picking a frame (%p) never zeroes the others',
+    async (status) => {
+      const { service } = makeService();
+      await expect(
+        countsOf(service, { search: 'ann', status }),
+      ).resolves.toEqual({ linked: 3, unlinked: 1, banned: 2 });
+    },
+  );
+
+  it('ignores paging and sort, and reads no rows', async () => {
+    const { service, userMyCashbackModel } = makeService();
+    const query: ListQuery = {
+      search: 'ann',
+      sort: 'balance',
+      page: 3,
+      limit: 1,
+    };
+    await expect(countsOf(service, query)).resolves.toEqual({
+      linked: 3,
+      unlinked: 1,
+      banned: 2,
+    });
+    expect(userMyCashbackModel.find).not.toHaveBeenCalled();
+    expect(userMyCashbackModel.aggregate).not.toHaveBeenCalled();
+  });
+
+  const SCENARIOS: Array<
+    [string, AdminGeoAccess, ListQuery, Record<Frame, number>]
+  > = [
+    ['no filter', HQ_ACCESS, {}, { linked: 3, unlinked: 3, banned: 2 }],
+    [
+      'a search over email and name',
+      HQ_ACCESS,
+      { search: 'ann' },
+      { linked: 3, unlinked: 1, banned: 2 },
+    ],
+    [
+      'a phone search',
+      HQ_ACCESS,
+      { search: '0812' },
+      { linked: 1, unlinked: 0, banned: 0 },
+    ],
+    [
+      'an account ID search',
+      HQ_ACCESS,
+      { search: A3 },
+      { linked: 0, unlinked: 1, banned: 0 },
+    ],
+    [
+      'banned accounts only',
+      HQ_ACCESS,
+      { banned: 'banned' },
+      { linked: 1, unlinked: 1, banned: 2 },
+    ],
+    [
+      'active accounts only (the ban filter wins on Banned)',
+      HQ_ACCESS,
+      { banned: 'active' },
+      { linked: 2, unlinked: 2, banned: 4 },
+    ],
+    [
+      'a search and active only',
+      HQ_ACCESS,
+      { search: 'ann', banned: 'active' },
+      { linked: 2, unlinked: 0, banned: 2 },
+    ],
+    [
+      'a country admin',
+      TH_ONLY,
+      { search: 'ann' },
+      { linked: 0, unlinked: 0, banned: 0 },
+    ],
+    [
+      'a region admin',
+      SEA_REGION,
+      { search: 'ann' },
+      { linked: 0, unlinked: 0, banned: 0 },
+    ],
+    [
+      'a padded search, trimmed as the list trims it',
+      HQ_ACCESS,
+      { search: '  ann  ' },
+      { linked: 3, unlinked: 1, banned: 2 },
+    ],
+  ];
+
+  it.each(SCENARIOS)(
+    'every count equals the total of the list its frame opens (%s)',
+    async (_label, access, query, expected) => {
+      const { service } = makeService();
+      const counts = await countsOf(service, query, access);
+      expect(counts).toEqual(expected);
+      for (const frame of FRAMES) {
+        const rows = await service.listMyCashbackUsers(
+          { ...query, status: frame },
+          access,
+        );
+        expect([frame, rows.pagination.total]).toEqual([frame, counts[frame]]);
+      }
+      // Linked and Not linked split every account the list shows.
+      const all = await service.listMyCashbackUsers(query, access);
+      expect(counts.linked + counts.unlinked).toBe(all.pagination.total);
+    },
+  );
+
+  it("the list's ban filter wins over the Banned frame, as it does on the list", async () => {
+    const { service } = makeService();
+    const counts = await countsOf(service, { banned: 'active' });
+    const rows = await service.listMyCashbackUsers(
+      { status: 'banned', banned: 'active' },
+      HQ_ACCESS,
+    );
+    expect(counts.banned).toBe(4);
+    expect(rows.pagination.total).toBe(4);
+    expect(rows.data.every((row) => (row as Row).banned !== true)).toBe(true);
+  });
+
+  it('counts each frame with the very filter the list reads that frame with', async () => {
+    const query: ListQuery = { search: '  ANN  ', banned: 'active' };
+    const rows = makeService();
+    for (const status of FRAMES) {
+      await rows.service.listMyCashbackUsers({ ...query, status }, HQ_ACCESS);
+    }
+    const counts = makeService();
+    await counts.service.myCashbackUsersSummary(query, HQ_ACCESS, NOW);
+    const listed = rows.userMyCashbackModel.find.mock.calls.map(([f]) => f);
+    const counted = counts.userMyCashbackModel.countDocuments.mock.calls.map(
+      ([f]) => f,
+    );
+    expect(counted).toHaveLength(3);
+    expect(counted).toEqual(listed);
+  });
+
+  it('reads the linked ids once and each frame once, every read bounded at 5 s', async () => {
+    const { service, userMyCashbackModel, userModel } = makeService();
+    await service.myCashbackUsersSummary(
+      { search: 'ann', banned: 'active' },
+      HQ_ACCESS,
+      NOW,
+    );
+    const linked = [oid(A1), oid(A2), oid(A5)];
+    const search = [
+      'email',
+      'phoneNumber',
+      'buyerId',
+      'firstName',
+      'lastName',
+    ].map((field) => ({ [field]: { $regex: 'ann', $options: 'i' } }));
+    expect(userModel.distinct.mock.calls).toEqual([['mycashback_linked_ids']]);
+    expect(userModel.distinct.mock.results[0].value.bound).toBe(5_000);
+    expect(userMyCashbackModel.countDocuments.mock.calls).toEqual([
+      [{ $or: search, _id: { $in: linked }, banned: { $ne: true } }],
+      [{ $or: search, _id: { $nin: linked }, banned: { $ne: true } }],
+      [{ $or: search, banned: { $ne: true } }],
+    ]);
+    expect(
+      userMyCashbackModel.countDocuments.mock.results.map(
+        ({ value }) => value.bound,
+      ),
+    ).toEqual([5_000, 5_000, 5_000]);
+    expect(userMyCashbackModel.find).not.toHaveBeenCalled();
+    expect(userModel.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one country', TH_ONLY],
+    ['several countries', TH_AND_VN],
+    ['an empty assignment', EMPTY_ASSIGNMENT],
+    ['a region', SEA_REGION],
+  ])(
+    'head office only, like the list: %s counts nothing and reads nothing',
+    async (_label, access) => {
+      const { service, userMyCashbackModel, userModel } = makeService();
+      await expect(
+        service.myCashbackUsersSummary({ search: 'ann' }, access, NOW),
+      ).resolves.toEqual({
+        summary: {
+          counts: { linked: 0, unlinked: 0, banned: 0 },
+          totals: {},
+          items: {},
+          asOf: ASOF,
+        },
+      });
+      expect(userModel.distinct).not.toHaveBeenCalled();
+      expect(userMyCashbackModel.countDocuments).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['a frame count', 'the linked ids'])(
+    'a read that times out (%s) fails the summary instead of answering a zero',
+    async (which) => {
+      const { service, userMyCashbackModel, userModel } = makeService();
+      const timedOut = new Error('operation exceeded time limit');
+      const fail = () => bounded<never>(() => Promise.reject(timedOut));
+      if (which === 'the linked ids') {
+        userModel.distinct.mockImplementation(fail);
+      } else {
+        userMyCashbackModel.countDocuments.mockImplementation(fail);
+      }
+      await expect(
+        service.myCashbackUsersSummary({}, HQ_ACCESS, NOW),
+      ).rejects.toBe(timedOut);
+    },
+  );
+
+  it('cuts the search at 100 characters before building the filter, as the list does', async () => {
+    const { service, userMyCashbackModel } = makeService();
+    await service.myCashbackUsersSummary(
+      { search: 'a'.repeat(150) },
+      HQ_ACCESS,
+      NOW,
+    );
+    const filters = userMyCashbackModel.countDocuments.mock.calls.map(
+      ([filter]) => filter,
+    );
+    expect(filters).toHaveLength(3);
+    for (const filter of filters) {
+      expect(filter.$or).toContainEqual({
+        email: { $regex: 'a'.repeat(100), $options: 'i' },
+      });
+    }
+  });
+});

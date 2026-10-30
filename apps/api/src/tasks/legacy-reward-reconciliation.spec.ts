@@ -761,6 +761,89 @@ describe('legacy reward reconciliation', () => {
     );
   });
 
+  it.each<[string, number, Record<string, unknown>]>([
+    ['THB', 250.9, { legacy_point_amount: 250 }],
+    ['USD', 10, {}],
+  ])(
+    '#3100 slice 3b > given an unpaid %s purchase > then the plan stamps it ready and balance-only, so the nightly writer credits the balance and no leaderboard month',
+    (currency, saleAmount, frozen) => {
+      const snapshot = baseSnapshot();
+      snapshot.points = snapshot.points.filter(
+        (point) => point._id !== 'purchase-point',
+      );
+      snapshot.conversions[0].currency = currency;
+      snapshot.conversions[0].sale_amount = saleAmount;
+
+      const plan = buildLegacyRewardReconciliationPlan(snapshot);
+
+      expect(plan.operations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            collection: 'conversions',
+            id: 'purchase-conversion',
+            set: expect.objectContaining({
+              legacy_point_reconciliation_status: 'ready',
+              legacy_point_payout_key:
+                'legacy:purchase:conversion:involve:default:101',
+              legacy_point_balance_only: true,
+              ...frozen,
+            }),
+          }),
+        ]),
+      );
+    },
+  );
+
+  it('#3100 slice 3b > applying the plan writes the balance-only mark with the ready stamp, and rolling it back removes the mark with the stamp', async () => {
+    const snapshot = baseSnapshot();
+    snapshot.points = snapshot.points.filter(
+      (point) => point._id !== 'purchase-point',
+    );
+    const fixture = memoryStore(snapshot);
+    const purchase = async () =>
+      (await fixture.store.readSnapshot()).conversions.find(
+        (row) => row._id === 'purchase-conversion',
+      );
+
+    const applied = await runLegacyRewardReconciliation(fixture.store, {
+      mode: 'apply',
+      runId: 'apply-balance-only',
+    });
+
+    expect(await purchase()).toMatchObject({
+      legacy_point_reconciliation_status: 'ready',
+      legacy_point_balance_only: true,
+    });
+
+    await runLegacyRewardRollback(fixture.store, applied, {
+      runId: 'rollback-balance-only',
+    });
+
+    const restored = await purchase();
+    expect(restored?.legacy_point_reconciliation_status).toBeUndefined();
+    expect(restored?.legacy_point_balance_only).toBeUndefined();
+  });
+
+  it('#3100 slice 3b > leaves the balance-only mark off a purchase it completes from its existing credit', () => {
+    const snapshot = baseSnapshot();
+    snapshot.conversions[0].add_point = false;
+    snapshot.points[0].idempotency_key =
+      'legacy:purchase:conversion:involve:default:101';
+
+    const plan = buildLegacyRewardReconciliationPlan(snapshot);
+    const completion = plan.operations.find(
+      (operation) =>
+        operation.collection === 'conversions' &&
+        operation.id === 'purchase-conversion',
+    );
+
+    expect(completion?.set).toMatchObject({
+      legacy_point_reconciliation_status: 'completed',
+      add_point: true,
+    });
+    expect(completion?.set).not.toHaveProperty('legacy_point_balance_only');
+  });
+
   it('quarantines duplicate USD Point effects instead of selecting one', () => {
     const snapshot = baseSnapshot();
     snapshot.conversions[0].currency = 'USD';

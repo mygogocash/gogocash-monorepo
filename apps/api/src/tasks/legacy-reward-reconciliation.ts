@@ -89,6 +89,8 @@ export interface LegacyConversionEvidence {
   legacy_point_amount?: number;
   legacy_point_reconciled_at?: Date;
   legacy_point_completed_at?: Date;
+  /** #3100 slice 3: credit this purchase to the balance only (`purchase_balance_only`). */
+  legacy_point_balance_only?: boolean;
   [key: string]: unknown;
 }
 
@@ -927,6 +929,14 @@ export function buildLegacyRewardReconciliationPlan(
                 legacy_point_amount: Math.floor(Number(conversion.sale_amount)),
               }
             : {}),
+        /*
+         * #3100 slice 3b: a purchase this reconciliation makes payable is
+         * credited to the balance only, like one the nightly repair stamps
+         * (founder, 2 and 30 Oct 2026: closed leaderboard months stay frozen;
+         * points credit to balances only). Only the `ready` arm: a purchase
+         * completed from an existing credit is already paid.
+         */
+        ...(point ? {} : { legacy_point_balance_only: true }),
         ...(conversion.legacy_point_reconciled_at
           ? {}
           : { legacy_point_reconciled_at: now }),

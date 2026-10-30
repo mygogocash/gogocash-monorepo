@@ -41,8 +41,11 @@ report says approved purchases are still without their points.
   `awardReconciledPurchaseConversion` in `apps/api/src/tasks/legacy-purchase-writer.ts`.
   It runs in every mode, so a purchase stamped `ready` by any route is paid that
   night. Since slice 3 a purchase carrying that mark is credited under
-  `action: 'purchase_balance_only'`; a purchase stamped by any other route is
-  credited as `purchase`, as before.
+  `action: 'purchase_balance_only'`. Since slice 3b the hand-run legacy reward
+  reconciliation (`apps/api/scripts/reconcile-legacy-quest-rewards.ts`) writes
+  the mark with its own `ready` stamp too. Only a purchase stamped `ready` before
+  slice 3b without the mark is credited as `purchase`, which counts in its
+  purchase month on the legacy monthly leaderboard.
 - Reach: once the repair is on (`dry` or `apply`), both the repair and the award
   scan look back `PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS` (90) days from approval. The
   approval date is `lifecycle_occurred_at`, or the purchase date for a row with no
@@ -112,6 +115,10 @@ selected by the nightly award scan, so it is not a payment risk today.
    purchases: THB purchases and frozen amounts are summed; the `<u>` USD
    purchases are priced by the writer with that night's rate, so they are
    counted, not summed.
+   Before apply, read the audit's inside "stamped ready but still unpaid" count
+   (`inside.stamped_ready` in `--json`). It should be 0. If it is not, a developer
+   checks those rows for `legacy_point_balance_only: true` first: a row stamped
+   `ready` before slice 3b without the mark is credited as `purchase`.
 3. **Apply.** The founder sets `PURCHASE_PAYOUT_REPAIR=apply`. At the next midnight
    the repair stamps the rows `ready`, and the award loop pays them. It logs
    `Purchase payout award: paid=<n> points=<n> skipped=<reasons> failed=<n>`.
@@ -133,8 +140,16 @@ selected by the nightly award scan, so it is not a payment risk today.
      every purchase the repair stamps is credited under
      `action: 'purchase_balance_only'`. The balance adds it; the legacy monthly
      leaderboard leaves it out; the live quest scoring reads only `purchase`
-     rows. The member's own "Your points by month" chart places every credit on
-     the day it is credited, so the backpay shows in the window of the apply
+     rows. Only quest months on live scoring are unaffected: the quest's id is
+     in `QUEST_PROVISIONAL_SCORE_QUEST_IDS` and its `provisional_scoring.state`
+     is `live` or `frozen` (see
+     [the provisional-score rollout](../current-quest-provisional-score-rollout.md)),
+     and their boards score purchases from the orders. A quest month served by
+     the legacy monthly leaderboard shows none of these credits while `apply` is
+     on: an open month there shows no purchase points for its new approvals, and
+     its rank prizes read that same board. (task_v2 boards never counted purchase
+     credits.) The member's own "Your points by month" chart places every credit
+     on the day it is credited, so the backpay shows in the window of the apply
      night.
 5. **Verify:** re-run the audit. The inside "payable" count should be near 0, and
    "stamped ready but still unpaid" should be 0. A `failed=` count above 0 needs a
@@ -186,7 +201,10 @@ founder decision:
   3 built this credit for the nightly window (`legacy_point_balance_only` on the
   purchase, `action: 'purchase_balance_only'` on the credit), and the legacy reward
   reconciliation reads it as the purchase's points. A catch-up for approvals older
-  than 90 days is still not built.
+  than 90 days is still not built. Since slice 3b a hand-run reconciliation apply
+  marks every purchase it stamps `ready`, older approvals included. No payer
+  reaches those, so the mark pays nothing until a catch-up exists, and an
+  Option A catch-up would have to ignore it.
 
 The audit's purchase-month table gives the figures for that decision.
 

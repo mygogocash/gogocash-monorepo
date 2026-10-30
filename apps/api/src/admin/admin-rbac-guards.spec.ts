@@ -9,7 +9,7 @@ import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
-import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
@@ -623,6 +623,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'summary',
       'list',
     ],
+    [
+      'GET /admin/list-mycashback-users/summary',
+      AdminController,
+      'listMyCashbackUsersSummary',
+      'listMyCashbackUsersGet',
+    ],
   ];
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -648,6 +654,7 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
         GUARDS_METADATA,
         ADMIN_MCP_READ_KEY,
         ADMIN_MCP_WRITE_KEY,
+        RATE_LIMIT_KEY,
       ]) {
         expect(
           Reflect.getMetadata(key, handlerOf(controller, summary)),
@@ -710,6 +717,21 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
     for (const method of ['summary', 'findAll']) {
       expect(() =>
         run(CreditScoresController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the MyCashback users summary refuses a custom role, like the list', () => {
+    for (const method of [
+      'listMyCashbackUsersSummary',
+      'listMyCashbackUsersGet',
+    ]) {
+      expect(() =>
+        run(AdminController, method, {
           sub: 'custom-1',
           role: 'inbox_reader',
           permissions: ['inbox:view'],

@@ -1519,7 +1519,62 @@ describe('Point TasksService purchase payout repair', () => {
     expect(update.$set).toMatchObject({
       legacy_point_reconciliation_status: 'ready',
       legacy_point_reconciliation_version: 1,
+      // #3100 slice 3: the stamp carries the balance-only mark to the writer.
+      legacy_point_balance_only: true,
     });
+  });
+
+  it('#3100 slice 3b > given apply > then the purchase the repair stamps is paid that night under purchase_balance_only, from the row as the repair wrote it', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    const logged = silenceLogger('log');
+    const MEMBER = '507f1f77bcf86cd799439011';
+    const candidate = {
+      _id: 'c1',
+      conversion_id: 991,
+      source: 'involve',
+      provider_account: 'default',
+      user_id: MEMBER,
+      sale_amount: 250,
+      payout: 1000,
+    };
+    /*
+     * One stored row. Every conversion write lands on it, and the award scan
+     * reads it back after the repair has written, as the database would. So
+     * the mark has to travel through the repair's real write to reach the
+     * writer: a stamp that drops it, or a scan that loses it, fails here.
+     */
+    const stored: Record<string, unknown> = { ...candidate };
+    conversionModel.updateOne.mockImplementation(
+      async (_filter: unknown, update: { $set?: Record<string, unknown> }) => {
+        Object.assign(stored, update.$set ?? {});
+        return { matchedCount: 1, modifiedCount: 1 };
+      },
+    );
+    conversionModel.find
+      .mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([{ ...candidate }]),
+      })
+      .mockReturnValueOnce({ lean: jest.fn(async () => [{ ...stored }]) });
+
+    await expect(service.handleCron()).resolves.toBeUndefined();
+
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+      MEMBER,
+      250,
+      991,
+      'purchase_balance_only',
+      'legacy:purchase:conversion:involve:default:991',
+    );
+    expect(stored).toMatchObject({
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      legacy_point_amount: 250,
+      legacy_point_balance_only: true,
+    });
+    expect(logged).toHaveBeenCalledWith(
+      'Purchase payout award: paid=1 points=250 skipped=none failed=0',
+    );
   });
 
   describe('#3100: the repair refuses what the writer would refuse', () => {
@@ -1593,6 +1648,7 @@ describe('Point TasksService purchase payout repair', () => {
       expect(write.$set).toMatchObject({
         legacy_point_reconciliation_status: 'ready',
         legacy_point_reconciliation_version: 1,
+        legacy_point_balance_only: true,
       });
       expect(logged).toHaveBeenCalledWith(
         'Purchase payout repair (apply): made payable=1 skipped=legacy_point_exists=1 guest=1 no_conversion_identity=1',
