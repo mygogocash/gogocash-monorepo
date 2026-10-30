@@ -86,6 +86,7 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
+import { tryMockAdminV2MembersQuestRequest } from "@/lib/mockAdminV2MembersQuest";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
@@ -7039,6 +7040,14 @@ export async function handleMockApiRequest(
   // older modules also answer; it returns null for everything else.
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
+
+  // Admin redesign v2 Phase 5 contracts (#4379). Before the older modules,
+  // because it owns routes they also answer (the classic credit-score detail
+  // matches the history path; the classic tier delete and points grant); it
+  // returns null for everything else and shares no routes with Phases 1, 2
+  // and 6, so their order does not matter.
+  const adminV2MembersQuestHit = tryMockAdminV2MembersQuestRequest(input);
+  if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
 
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
