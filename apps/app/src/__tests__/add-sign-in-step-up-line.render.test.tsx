@@ -35,6 +35,7 @@ import {
   resolveStepUpMethodSupport,
   type StepUpMethodSupportContext,
 } from "@mobile/auth/addSignInProof";
+import { NativeLineNotConfiguredError } from "@mobile/auth/nativeLineAuth";
 import type { MobileSession } from "@mobile/auth/session";
 import {
   type AddSignInStepUpFlowDeps,
@@ -70,6 +71,49 @@ const MISMATCH =
 const NOT_AVAILABLE =
   "This way can't confirm it's you right now. Choose another way.";
 const TRY_LATER = "We couldn't finish that just now. Please try again.";
+
+/**
+ * #3670: LINE attempts a new tap cannot change. Where LINE is the member's
+ * only way they end on the support stage; a member with another way sees
+ * `words` and keeps the list.
+ */
+const LINE_DEAD_ENDS: ReadonlyArray<{
+  name: string;
+  overrides: () => Partial<AddSignInStepUpFlowDeps>;
+  replies: readonly Reply[];
+  words: string;
+}> = [
+  {
+    name: "LINE sends no ID token (openid not granted)",
+    overrides: () => ({
+      signInWithLine: vi.fn(async () => ({ idToken: "" })),
+    }),
+    replies: [],
+    words: NOT_AVAILABLE,
+  },
+  {
+    name: "this build cannot run LINE's SDK",
+    overrides: () => ({
+      signInWithLine: vi.fn(async () => {
+        throw new NativeLineNotConfiguredError();
+      }),
+    }),
+    replies: [],
+    words: TRY_LATER,
+  },
+  {
+    name: "the server will not take the token (FRESH_SIGN_IN_REQUIRED)",
+    overrides: () => ({}),
+    replies: [{ body: { code: "FRESH_SIGN_IN_REQUIRED" }, status: 400 }],
+    words: EXPIRED,
+  },
+  {
+    name: "LINE answers for another LINE account (SIGN_IN_MISMATCH)",
+    overrides: () => ({}),
+    replies: [{ body: { code: "SIGN_IN_MISMATCH" }, status: 400 }],
+    words: MISMATCH,
+  },
+];
 
 const listed = (...methods: string[]): Reply => ({
   body: { step_up_methods: methods },
@@ -124,6 +168,7 @@ function renderSheet(options: {
     signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
     signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
     signInWithLine: vi.fn(async () => ({ idToken: ID_TOKEN })),
+    releaseLine: vi.fn(async () => undefined),
     signInWithTelegram: vi.fn(notUsedHere),
     signWithMiniPay: vi.fn(notUsedHere),
     ...options.overrides,
@@ -185,37 +230,33 @@ describe("Confirm it's you with LINE, on the phone apps (#3670 s3b)", () => {
     expect(document.body.textContent).not.toContain("proof-1");
   });
 
-  it.each([
-    [400, "FRESH_SIGN_IN_REQUIRED", EXPIRED],
-    [400, "SIGN_IN_MISMATCH", MISMATCH],
-    [502, "", TRY_LATER],
-    [503, "", TRY_LATER],
-  ])(
-    "the server answers %i %s > its words, and LINE stays there to try again",
-    async (status, code, words) => {
-      const { onProven } = renderSheet({
+  it.each([502, 503])(
+    "PIN: the server answers %i > the try-again words, one LINE login and one request (never sent again), and LINE stays",
+    async (status) => {
+      const { api, deps, onProven } = renderSheet({
         routes: {
           "/auth/social-links": [listed("line")],
-          "/auth/reauth/add-sign-in": [
-            {
-              body: code ? { code, message: "words" } : { message: "down" },
-              status,
-            },
-          ],
+          "/auth/reauth/add-sign-in": [{ body: { message: "down" }, status }],
         },
       });
       await screen.findByTestId("step-up-method-line");
       await press("step-up-method-line");
-      expect(await screen.findByText(words)).toBeTruthy();
+      expect(await screen.findByText(TRY_LATER)).toBeTruthy();
       expect(screen.getByTestId("step-up-method-line")).toBeTruthy();
       expect(onProven).not.toHaveBeenCalled();
+      expect(deps.signInWithLine).toHaveBeenCalledTimes(1);
+      expect(
+        api.calls.filter((call) => call.path === "/auth/reauth/add-sign-in"),
+      ).toHaveLength(1);
     },
   );
 
-  it("an expired confirmation, then a second tap > a new LINE login, and the proof", async () => {
+  it("PIN: a member who also has the email code > an expired confirmation, then a second tap: a new LINE login, and the proof", async () => {
     const { api, deps, onProven } = renderSheet({
+      context: { hasEmail: true },
+      email: "somchai@example.com",
       routes: {
-        "/auth/social-links": [listed("line")],
+        "/auth/social-links": [listed("line", "email_code")],
         "/auth/reauth/add-sign-in": [
           { body: { code: "FRESH_SIGN_IN_REQUIRED" }, status: 400 },
           PROOF,
@@ -266,6 +307,23 @@ describe("Confirm it's you with LINE, on the phone apps (#3670 s3b)", () => {
     );
   });
 
+  it("PIN: LINE no longer counts and the server now lists no way > the support stage", async () => {
+    const { api } = renderSheet({
+      routes: {
+        "/auth/social-links": [listed("line"), listed()],
+        "/auth/reauth/add-sign-in": [
+          { body: { code: "PROOF_METHOD_NOT_AVAILABLE" }, status: 400 },
+        ],
+      },
+    });
+    await screen.findByTestId("step-up-method-line");
+    await press("step-up-method-line");
+    expect(await screen.findByTestId("step-up-support")).toBeTruthy();
+    expect(
+      api.calls.filter((call) => call.path === "/auth/social-links"),
+    ).toHaveLength(2);
+  });
+
   it("the member closes LINE's login > nothing said, nothing sent, LINE stays", async () => {
     const { api, deps, onProven } = renderSheet({
       overrides: {
@@ -287,18 +345,49 @@ describe("Confirm it's you with LINE, on the phone apps (#3670 s3b)", () => {
     expect(onProven).not.toHaveBeenCalled();
   });
 
-  it("LINE sends no ID token (openid not granted) > the words, nothing sent, LINE stays", async () => {
-    const { api, onProven } = renderSheet({
-      overrides: { signInWithLine: vi.fn(async () => ({ idToken: "" })) },
-      routes: { "/auth/social-links": [listed("line")] },
-    });
-    await screen.findByTestId("step-up-method-line");
-    await press("step-up-method-line");
-    expect(await screen.findByText(NOT_AVAILABLE)).toBeTruthy();
-    expect(api.calls.map((call) => call.path)).toEqual(["/auth/social-links"]);
-    expect(screen.getByTestId("step-up-method-line")).toBeTruthy();
-    expect(onProven).not.toHaveBeenCalled();
-  });
+  it.each(LINE_DEAD_ENDS)(
+    "LINE is the only way and $name > the support stage, as before #4742",
+    async ({ overrides, replies }) => {
+      const { api, deps, onProven } = renderSheet({
+        overrides: overrides(),
+        routes: {
+          "/auth/social-links": [listed("line")],
+          "/auth/reauth/add-sign-in": [...replies],
+        },
+      });
+      await screen.findByTestId("step-up-method-line");
+      await press("step-up-method-line");
+      expect(await screen.findByTestId("step-up-support")).toBeTruthy();
+      expect(screen.queryByTestId("step-up-method-line")).toBeNull();
+      expect(deps.signInWithLine).toHaveBeenCalledTimes(1);
+      expect(
+        api.calls.filter((call) => call.path === "/auth/reauth/add-sign-in"),
+      ).toHaveLength(replies.length);
+      expect(onProven).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(LINE_DEAD_ENDS)(
+    "PIN: a member who also has the email code and $name > the words, and both ways stay",
+    async ({ overrides, replies, words }) => {
+      const { onProven } = renderSheet({
+        context: { hasEmail: true },
+        email: "somchai@example.com",
+        overrides: overrides(),
+        routes: {
+          "/auth/social-links": [listed("line", "email_code")],
+          "/auth/reauth/add-sign-in": [...replies],
+        },
+      });
+      await screen.findByTestId("step-up-method-line");
+      await press("step-up-method-line");
+      expect(await screen.findByText(words)).toBeTruthy();
+      expect(screen.getByTestId("step-up-method-line")).toBeTruthy();
+      expect(screen.getByTestId("step-up-method-email_code")).toBeTruthy();
+      expect(screen.queryByTestId("step-up-support")).toBeNull();
+      expect(onProven).not.toHaveBeenCalled();
+    },
+  );
 
   it("LINE's login fails > the try-again words, nothing sent, LINE stays", async () => {
     const { api, onProven } = renderSheet({

@@ -75,6 +75,7 @@ function makeFlow(options: {
     signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
     signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
     signInWithLine: vi.fn(async () => ({ idToken: "line-id-token" })),
+    releaseLine: vi.fn(async () => undefined),
     signInWithTelegram: vi.fn(async () => ({
       auth_date: 1_761_800_000,
       first_name: "Somchai",
@@ -578,5 +579,93 @@ describe("step 1 flow: LINE on the phone apps (#3670 s3b)", () => {
     });
     expect(deps.signInWithLine).not.toHaveBeenCalled();
     expect(api.calls).toEqual([]);
+  });
+});
+
+describe("step 1 flow: LINE's own session goes once the proof request settled (#3670)", () => {
+  it("Confirm with LINE > the proof, and LINE's session is released once, after the proof request", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(deps.releaseLine).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(deps.releaseLine).mock.invocationCallOrder[0],
+    ).toBeGreaterThan(vi.mocked(api.fetchImpl).mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    {
+      name: "503",
+      reply: { body: { message: "down" }, status: 503 },
+      words: LINK_FAILED,
+    },
+    {
+      name: "400 FRESH_SIGN_IN_REQUIRED",
+      reply: { body: { code: "FRESH_SIGN_IN_REQUIRED" }, status: 400 },
+      words: "That sign-in has expired. Please confirm it's you again.",
+    },
+  ])(
+    "the server answers $name > its words, one LINE login and one request, then LINE's session is released once",
+    async ({ reply, words }) => {
+      const { api, deps, flow } = makeFlow({
+        routes: { "/auth/reauth/add-sign-in": [reply] },
+      });
+      await expect(flow.confirmWithLine()).resolves.toEqual({
+        message: words,
+        ok: false,
+      });
+      expect(deps.signInWithLine).toHaveBeenCalledTimes(1);
+      expect(api.calls.map((call) => call.path)).toEqual([
+        "/auth/reauth/add-sign-in",
+      ]);
+      expect(deps.releaseLine).toHaveBeenCalledTimes(1);
+      expect(
+        vi.mocked(deps.releaseLine).mock.invocationCallOrder[0],
+      ).toBeGreaterThan(vi.mocked(api.fetchImpl).mock.invocationCallOrder[0]);
+    },
+  );
+
+  it("LINE sends no ID token > nothing is sent, and LINE's session is released once", async () => {
+    const { api, deps, flow } = makeFlow({
+      overrides: { signInWithLine: vi.fn(async () => ({ idToken: "" })) },
+      routes: {},
+    });
+    await flow.confirmWithLine();
+    expect(api.calls).toEqual([]);
+    expect(deps.releaseLine).toHaveBeenCalledTimes(1);
+  });
+
+  it("the member closes LINE's login > nothing is sent, and LINE's session is still released once", async () => {
+    const { api, deps, flow } = makeFlow({
+      overrides: {
+        signInWithLine: vi.fn(async () => {
+          throw Object.assign(new Error("LINE Sign-In was cancelled"), {
+            code: "auth/user-cancelled",
+          });
+        }),
+      },
+      routes: {},
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      cancelled: true,
+      message: "",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+    expect(deps.releaseLine).toHaveBeenCalledTimes(1);
+  });
+
+  it("PIN: a stored session for another account > LINE never opens, and nothing is released", async () => {
+    const { deps, flow } = makeFlow({
+      routes: {},
+      session: { _id: "member-2", access_token: "other-jwt" },
+    });
+    await flow.confirmWithLine();
+    expect(deps.signInWithLine).not.toHaveBeenCalled();
+    expect(deps.releaseLine).not.toHaveBeenCalled();
   });
 });

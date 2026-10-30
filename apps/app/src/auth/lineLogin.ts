@@ -413,9 +413,16 @@ async function clearLineAuthStateOnce(): Promise<void> {
   // `typeof window` is NOT a platform check: React Native's setUpGlobals aliases
   // `global.window = global`, so the web branch below ran on device and threw on
   // the absent sessionStorage/localStorage, failing every native logout (#1307).
-  // iOS still has no LINE SDK (Guideline 4.8). Android revokes the native LINE
-  // session so the next tap cannot silently reuse the previous LINE account.
+  // Android and iOS revoke the native LINE session, so the next tap cannot
+  // silently reuse the previous LINE account and no LINE token stays on the
+  // device. iOS has the LINE SDK since 1.0.11, probed at run time (#4737).
   if (Platform.OS === "ios") {
+    const { isNativeLineModuleLinked, logoutNativeLineSdk } =
+      await import("@mobile/auth/nativeLineSdkClient");
+    // An iOS binary without LINE's module never made a LINE session.
+    if (isNativeLineModuleLinked()) {
+      await logoutNativeLineSdk();
+    }
     return;
   }
   if (Platform.OS === "android") {

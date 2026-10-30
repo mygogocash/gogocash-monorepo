@@ -134,6 +134,7 @@ function renderSheet(options: {
     signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
     signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
     signInWithLine: vi.fn(async () => ({ idToken: "line-id-token" })),
+    releaseLine: vi.fn(async () => undefined),
     signInWithTelegram: vi.fn(async () => TELEGRAM),
     signWithMiniPay: vi.fn(async () => SIGNED),
     ...options.overrides,

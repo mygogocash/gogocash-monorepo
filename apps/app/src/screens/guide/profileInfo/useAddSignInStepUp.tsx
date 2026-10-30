@@ -25,6 +25,7 @@ import {
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import {
   isNativeLineSignInEnabled,
+  logoutNativeLineAfterProof,
   requestNativeLineIdToken,
 } from "@mobile/auth/nativeLineAuth";
 import {
@@ -134,6 +135,9 @@ function stepUpActionsFor(
         signInWithLine: async () => ({
           idToken: await requestNativeLineIdToken(),
         }),
+        // #3670: that login's own LINE session goes once the proof request
+        // has settled; best effort, it never rejects.
+        releaseLine: () => logoutNativeLineAfterProof(),
       }),
   };
 }

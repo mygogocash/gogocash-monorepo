@@ -173,8 +173,10 @@ export async function loginNativeLineSdk(channelId: string): Promise<{
  * #3670 s3b: "Confirm it's you" with LINE. A LINE login made now that asks
  * for `openid` beside `profile` (the Android module refuses a login result
  * without a profile), and returns only that login's OpenID Connect ID token,
- * or "" when LINE sent none (`openid` not granted). The access token and the
- * profile are not kept. The ID token is never stored or logged here.
+ * or "" when LINE sent none (`openid` not granted). This adapter keeps and
+ * logs none of the access token, the profile or the ID token; LINE's SDK keeps
+ * its own copy of the session until logoutNativeLineSdk runs (after the proof
+ * request, #3670).
  */
 export async function loginNativeLineSdkForIdToken(
   channelId: string,

@@ -151,7 +151,7 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
     // setUpGlobals does `global.window = global`, so window EXISTS on device
     // and the web teardown ran there, threw on the absent
     // sessionStorage/localStorage, and failed every native logout (#1307).
-    // iOS still has no LINE SDK (Guideline 4.8).
+    // An iOS binary without LINE's module has no LINE session to revoke (#4737).
     platformState.OS = "ios";
     vi.stubGlobal("window", { navigator: { product: "ReactNative" } });
 
@@ -170,6 +170,36 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
 
     await expect(clearLine()).resolves.toBeUndefined();
     expect(logoutNativeLineSdk).toHaveBeenCalledOnce();
+  });
+
+  it("#4737: an iOS binary with LINE's module > GoGoCash logout revokes the LINE SDK session, as on Android", async () => {
+    platformState.OS = "ios";
+    const logoutNativeLineSdk = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("@mobile/auth/nativeLineSdkClient", () => ({
+      isNativeLineModuleLinked: () => true,
+      logoutNativeLineSdk: () => logoutNativeLineSdk(),
+    }));
+    vi.resetModules();
+    const { clearLineAuthState: clearLine } =
+      await import("@mobile/auth/lineLogin");
+
+    await expect(clearLine()).resolves.toBeUndefined();
+    expect(logoutNativeLineSdk).toHaveBeenCalledOnce();
+  });
+
+  it("PIN (#4737): an iOS binary without LINE's module > nothing to revoke, and logout still succeeds", async () => {
+    platformState.OS = "ios";
+    const logoutNativeLineSdk = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("@mobile/auth/nativeLineSdkClient", () => ({
+      isNativeLineModuleLinked: () => false,
+      logoutNativeLineSdk: () => logoutNativeLineSdk(),
+    }));
+    vi.resetModules();
+    const { clearLineAuthState: clearLine } =
+      await import("@mobile/auth/lineLogin");
+
+    await expect(clearLine()).resolves.toBeUndefined();
+    expect(logoutNativeLineSdk).not.toHaveBeenCalled();
   });
 
   it("still reports unusable web storage — the native skip is not a blanket catch", async () => {

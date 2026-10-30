@@ -54,6 +54,7 @@ const device = vi.hoisted(() => ({
   OS: "web" as "android" | "ios" | "web",
   nativeLine: false,
   requestNativeLineIdToken: vi.fn(),
+  logoutNativeLineAfterProof: vi.fn(async () => undefined),
 }));
 vi.mock("react-native", async () => {
   const actual =
@@ -68,6 +69,7 @@ vi.mock("react-native", async () => {
 vi.mock("@mobile/auth/nativeLineAuth", () => ({
   isNativeLineSignInEnabled: () => device.nativeLine,
   requestNativeLineIdToken: device.requestNativeLineIdToken,
+  logoutNativeLineAfterProof: device.logoutNativeLineAfterProof,
 }));
 
 import type { StepUpProofRequest } from "@mobile/auth/addSignInProof";
@@ -521,6 +523,7 @@ describe("useAddSignInStepUp: LINE on the phone apps (#3670 s3b)", () => {
       flowWith({ kind: "methods", methods: ["password"] }),
     );
     device.requestNativeLineIdToken.mockReset();
+    device.logoutNativeLineAfterProof.mockClear();
   });
 
   afterEach(() => {
@@ -556,5 +559,11 @@ describe("useAddSignInStepUp: LINE on the phone apps (#3670 s3b)", () => {
       idToken: "line-id-token",
     });
     expect(device.requestNativeLineIdToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("#3670: after the proof request, releaseLine logs LINE's own session out through nativeLineAuth", async () => {
+    const deps = await depsForAFirstPhone();
+    await expect(deps.releaseLine()).resolves.toBeUndefined();
+    expect(device.logoutNativeLineAfterProof).toHaveBeenCalledTimes(1);
   });
 });

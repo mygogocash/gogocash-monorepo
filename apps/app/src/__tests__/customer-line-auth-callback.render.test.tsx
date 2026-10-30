@@ -520,6 +520,39 @@ describe("CustomerLineAuthCallbackScreen", () => {
       );
     });
 
+    it("PIN (#4417 s3d-2 F1): the same account's token is refreshed during step 1 > round 1 sends the refreshed token with the proof", async () => {
+      socialLink.linkLine
+        .mockRejectedValueOnce(asked())
+        .mockResolvedValueOnce(LINKED);
+      stepUp.requestProof.mockImplementationOnce(async () => {
+        // The API client swapped in a new token for the same account while
+        // the sheet was open (an email or SMS code can take minutes).
+        sessionStore.getSession.mockResolvedValue({
+          _id: "user-a",
+          access_token: "refreshed-backend-token",
+          provider: "google",
+        });
+        return "proof-1";
+      });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(socialLink.linkLine.mock.calls).toEqual([
+        [FIRST],
+        [
+          {
+            ...FIRST,
+            backendAccessToken: "refreshed-backend-token",
+            reauthProof: "proof-1",
+          },
+        ],
+      ]);
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+    });
+
     it("the member closes step 1 > back to the profile with no words, one request, the owner mark cleared", async () => {
       socialLink.linkLine.mockRejectedValueOnce(asked());
       stepUp.requestProof.mockResolvedValueOnce(null);

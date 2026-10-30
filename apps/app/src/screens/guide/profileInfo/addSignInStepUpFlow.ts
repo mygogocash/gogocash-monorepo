@@ -28,6 +28,7 @@ import type {
   ConfirmPhoneOtpOptions,
   PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
+import { NativeLineNotConfiguredError } from "@mobile/auth/nativeLineAuth";
 import { PHONE_CHANGE_ERROR_COPY } from "@mobile/auth/phoneLink";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import {
@@ -132,6 +133,12 @@ export type AddSignInStepUpFlowDeps = {
    * SDK; `idToken` is "" when LINE sent none. Who is signed in never changes.
    */
   signInWithLine(): Promise<{ idToken: string }>;
+  /**
+   * #3670: logs out the session that LINE login left in LINE's SDK, once the
+   * proof request has settled (in the provider queue). Best effort: it never
+   * rejects.
+   */
+  releaseLine(): Promise<void>;
   sendSms: SendSms;
   /** Signs in to Firebase with the code just sent and returns that sign-in's ID token. */
   confirmSms(
@@ -157,6 +164,16 @@ const EMAIL_CODE_CODES: ReadonlySet<string> = new Set([
   "EMAIL_OTP_EXPIRED",
   "EMAIL_OTP_INVALID",
   "EMAIL_VERIFICATION_REQUIRED",
+]);
+/**
+ * #3670: LINE refusals a new LINE login cannot change: the server will not
+ * take this login's token (FRESH_SIGN_IN_REQUIRED: not fresh, already used,
+ * or for a channel the API does not allow, as when LINE_NATIVE_CHANNEL_ID is
+ * unset), or LINE answered for another LINE account (SIGN_IN_MISMATCH).
+ */
+const LINE_DEAD_END_CODES: ReadonlySet<string> = new Set([
+  "FRESH_SIGN_IN_REQUIRED",
+  "SIGN_IN_MISMATCH",
 ]);
 
 /** A step-1 refusal by its code, an email-code refusal by its code, else try again. */
@@ -204,6 +221,17 @@ export function createAddSignInStepUpFlow(
   let emailTempToken = "";
   let confirmation: PhoneOtpConfirmation | null = null;
   let phoneIdToken = "";
+  // #3670: LINE is the only way the sheet shows now (set by loadMethods).
+  let onlyLine = false;
+
+  /**
+   * #3670: where LINE is the member's only way, a LINE attempt that a new tap
+   * cannot change ends on the support path, which these members had before
+   * #4742. A member with another way keeps the words and the list.
+   */
+  function lineFailure(outcome: StepUpFailure): StepUpFailure {
+    return onlyLine ? { ...outcome, support: true } : outcome;
+  }
 
   /** The stored session's token, only while it is still the account this flow started for. */
   async function liveSession(): Promise<string> {
@@ -235,6 +263,7 @@ export function createAddSignInStepUpFlow(
 
   return {
     async loadMethods() {
+      onlyLine = false;
       try {
         const backendAccessToken = await liveSession();
         const listed = (
@@ -250,6 +279,7 @@ export function createAddSignInStepUpFlow(
         );
         if (listed.length === 0) return { kind: "support" };
         const here = listed.filter((method) => deps.isMethodSupported(method));
+        onlyLine = here.length === 1 && here[0] === "line";
         if (here.length > 0) return { kind: "methods", methods: here };
         // #3670 s3a: a member's way that runs on another surface says where.
         const elsewhere = listed.find(
@@ -387,23 +417,39 @@ export function createAddSignInStepUpFlow(
       try {
         // The account first: LINE's login never opens for another one.
         await liveSession();
-        const { idToken } = await deps.signInWithLine();
-        // LINE signed in but sent no ID token (`openid` not granted): this way
-        // cannot confirm it, and nothing is sent.
-        if (!idToken) {
-          return {
-            message: STEP_UP_ERROR_COPY.PROOF_METHOD_NOT_AVAILABLE,
-            ok: false,
-          };
+        try {
+          const { idToken } = await deps.signInWithLine();
+          // LINE signed in but sent no ID token (`openid` not granted): this
+          // way cannot confirm it, and nothing is sent.
+          if (!idToken) {
+            return lineFailure({
+              message: STEP_UP_ERROR_COPY.PROOF_METHOD_NOT_AVAILABLE,
+              ok: false,
+            });
+          }
+          // Fresh for five minutes from LINE's `iat` and burned on use: traded
+          // at once, kept nowhere.
+          return { ok: true, proof: await prove({ lineIdToken: idToken }) };
+        } finally {
+          // #3670: the session this login left in LINE's SDK is logged out
+          // once the proof request has settled, in the provider queue. Best
+          // effort: it never rejects, and the sheet does not wait for it.
+          void deps.releaseLine();
         }
-        // Fresh for five minutes from LINE's `iat` and burned on use: traded
-        // at once, kept nowhere.
-        return { ok: true, proof: await prove({ lineIdToken: idToken }) };
       } catch (error) {
-        if (error instanceof StepUpError) return failure(error);
+        if (error instanceof StepUpError) {
+          const outcome = failure(error);
+          return LINE_DEAD_END_CODES.has(error.code)
+            ? lineFailure(outcome)
+            : outcome;
+        }
         // The member closed LINE's login (`auth/user-cancelled`).
         if (toSocialLinkOutcome(error).status === "cancelled") {
           return { cancelled: true, message: "", ok: false };
+        }
+        // This build cannot run LINE's SDK after all.
+        if (error instanceof NativeLineNotConfiguredError) {
+          return lineFailure(failure(error));
         }
         return failure(error);
       }
