@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
+  ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
   ADMIN_V2_ROLE_BUILT_IN_MESSAGE,
   ADMIN_V2_ROLE_DESCRIPTION_MESSAGE,
@@ -457,7 +458,7 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect(rows.find((row) => row._id === e1)!.inventory_quantity).toBe(40);
   });
 
-  it("stock save: without expected_updated_at there is no check; variants replace the list", () => {
+  it("NEW (#4369 D1) stock save: without expected_updated_at there is no check; variants keep held stock and unsent fields", () => {
     const plain = answer(
       call(
         "PUT",
@@ -502,6 +503,34 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
       reserved_quantity: 1,
       title: "Blue",
     });
+  });
+
+  it("a save that drops GH-CASE-BLU (reserved 1) answers 409 and changes nothing", () => {
+    const before = answer(call("GET", "admin/catalog/products")).body;
+    const dropped = answer(
+      call(
+        "PUT",
+        `admin/catalog/products/${e3}`,
+        {},
+        {
+          inventory_quantity: 9,
+          variants: [
+            {
+              sku: "GH-CASE-RED",
+              price_amount: 25000,
+              currency: "THB",
+              inventory_quantity: 7,
+            },
+          ],
+        },
+      ),
+    );
+    expect(dropped.status).toBe(409);
+    expect((dropped.body as Body).message).toBe(
+      ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
+    );
+    expect((dropped.body as Body).code).toBeUndefined();
+    expect(answer(call("GET", "admin/catalog/products")).body).toEqual(before);
   });
 
   it("stock save: the stock numbers, the SKUs, the precondition and the id are checked", () => {
@@ -757,8 +786,8 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     for (const role of data) expect(typeof role.description).toBe("string");
   });
 
-  it("custom role permissions: 39 view and manage actions, none of the admin-only ones (D6 a)", () => {
-    expect(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS).toHaveLength(39);
+  it("custom role permissions: 36 view and manage actions, none of the admin-only or Super Admin ones (D6 a)", () => {
+    expect(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS).toHaveLength(36);
     expect(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS).toContain("inbox:manage");
     expect(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS).toContain("withdraw:manage");
     for (const permission of [
@@ -768,6 +797,9 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
       "legal:publish",
       "notification:approve",
       "adminUsers:manage",
+      "fee:manage",
+      "brands:manage",
+      "sponsor:manage",
     ]) {
       expect(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS, permission).not.toContain(
         permission,
@@ -862,6 +894,27 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     );
     expect(taken.status).toBe(409);
     expect((taken.body as Body).message).toBe(ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE);
+  });
+
+  it("role-create: a label whose id the API reserves is refused, and no role is listed", () => {
+    for (const label of ["Support", "Approver", "Superadmin"]) {
+      const refused = answer(
+        call("POST", "admin/roles", {}, { label, permissions: ["inbox:view"] }),
+      );
+      expect(refused.status, label).toBe(409);
+      expect((refused.body as Body).message, label).toBe(
+        ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE,
+      );
+    }
+    const data = (answer(call("GET", "admin/roles")).body as { data: Body[] })
+      .data;
+    expect(data.map((role) => role.id)).toEqual([
+      "super_admin",
+      "admin",
+      "accountant",
+      "editor",
+      "viewer",
+    ]);
   });
 
   it("role-create: only a super admin, or a custom role holding adminUsers:manage, may write roles", () => {
@@ -1009,6 +1062,36 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect(answer(call("GET", "admin/emails/catalog")).status).toBe(500);
     setState("email-catalog", "refused");
     expect(answer(call("GET", "admin/emails/catalog")).status).toBe(403);
+  });
+
+  it("reads: a custom role is refused the store and role reads; the message catalog needs notification:view", () => {
+    createRole({
+      label: "Store reader",
+      permissions: ["orders:view", "catalog:view", "adminUsers:view"],
+    });
+    const reads: [string, Record<string, string>][] = [
+      ["admin/commerce/orders", {}],
+      ["admin/catalog/products", {}],
+      ["admin/catalog/shops/slug-check", { slug: "gadgethub" }],
+      ["admin/roles", {}],
+    ];
+    for (const [path, query] of reads) {
+      const refused = answer(
+        call("GET", path, query, undefined, "store_reader"),
+      );
+      expect(refused.status, path).toBe(403);
+      expect((refused.body as Body).message, path).toBe(FORBIDDEN);
+    }
+    expect(
+      answer(call("GET", "admin/emails/catalog", {}, undefined, "store_reader"))
+        .status,
+    ).toBe(403);
+    createRole({ label: "Message reader", permissions: ["notification:view"] });
+    expect(
+      answer(
+        call("GET", "admin/emails/catalog", {}, undefined, "message_reader"),
+      ).status,
+    ).toBe(200);
   });
 
   it("returns null for routes it does not own", () => {

@@ -274,6 +274,12 @@ export type AdminV2CatalogProductStatus =
 export const ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE = "CATALOG_PRODUCT_CHANGED";
 export const ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE =
   "Someone changed this product's stock while you were editing. Check the new numbers, then save again.";
+/**
+ * NEW (#4369 D1): a stock save that drops a SKU with held stock answers 409
+ * with this message and no `code`.
+ */
+export const ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE =
+  "This size has stock held for open orders, so it cannot be removed yet. Save again once those orders are paid or released.";
 
 /** `GET /admin/catalog/products` query (today's `ListCatalogDto` keys the page uses). */
 export interface AdminV2CatalogProductsQuery {
@@ -354,6 +360,14 @@ export interface AdminV2CatalogProductVariantInput {
  */
 export interface AdminV2CatalogProductStockSave {
   inventory_quantity?: number;
+  /**
+   * Today the API rebuilds every variant from what is sent: `reserved_quantity`
+   * 0, unsent `title`, `attributes`, `image_url` dropped, `active` true. NEW
+   * (#4369 D1, owner decision open): the save keeps each stored SKU's
+   * `reserved_quantity` and every field not sent, and answers 409 rather than
+   * drop a SKU whose `reserved_quantity` is above 0. Pages must not send
+   * `variants` before that lands.
+   */
   variants?: AdminV2CatalogProductVariantInput[];
   expected_updated_at?: string;
 }
@@ -440,24 +454,61 @@ export const ADMIN_V2_ROLE_LABEL_MAX_LENGTH = 60;
 export const ADMIN_V2_ROLE_DESCRIPTION_MAX_LENGTH = 200;
 
 /**
+ * Permissions on Admin's list that a Super Admin route checks. Until #4262
+ * caps custom roles at the approver floor in RolesGuard, a custom role passes
+ * a `@Roles('superadmin')` route on its permission alone, so these stay out of
+ * `ADMIN_V2_CUSTOM_ROLE_PERMISSIONS`: `fee:manage` (PATCH
+ * /admin/update-fee-rate/:id), `brands:manage` (PATCH
+ * /admin/offer/:id/country-membership) and `sponsor:manage` (POST
+ * /admin/sponsors/invoices/:id/signoff). Drop an entry once #4262 lands
+ * (#4348 D6).
+ */
+const ADMIN_V2_SUPER_ADMIN_ROUTE_PERMISSIONS: readonly string[] = [
+  "fee:manage",
+  "brands:manage",
+  "sponsor:manage",
+];
+
+/**
  * D6 option (a), the recommended answer (#4348 has no answer yet): a custom
- * role holds only the view and manage permissions the built-in Admin holds.
- * So `withdraw:approve`, `payments:refund`, `partner:credentials`,
- * `legal:publish`, `notification:approve` and `adminUsers:manage` stay with
- * the built-in roles, and a custom role can never write roles itself. If the
- * founder answers (b), this list becomes every permission; no shape changes.
+ * role holds only the view and manage permissions the built-in Admin holds,
+ * less the Super Admin routes above. So `withdraw:approve`,
+ * `payments:refund`, `partner:credentials`, `legal:publish`,
+ * `notification:approve` and `adminUsers:manage` stay with the built-in roles,
+ * and a custom role can never write roles itself. If the founder answers (b),
+ * this list becomes every permission; no shape changes.
  */
 export const ADMIN_V2_CUSTOM_ROLE_PERMISSIONS: readonly string[] =
-  BUILT_IN_ADMIN_ROLE_PERMISSIONS.admin.filter((permission) =>
-    /:(view|manage)$/.test(permission),
+  BUILT_IN_ADMIN_ROLE_PERMISSIONS.admin.filter(
+    (permission) =>
+      /:(view|manage)$/.test(permission) &&
+      !ADMIN_V2_SUPER_ADMIN_ROUTE_PERMISSIONS.includes(permission),
   );
+
+/**
+ * Role ids a custom role cannot take: the five UI ids and the API's own
+ * vocabulary (`ROLE_RANK` in `user-admin.schema.ts`, `API_ROLE_TO_UI` in
+ * `built-in-admin-roles.ts`). A label whose id is one of these answers 409
+ * `ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE`, so a custom role named "Support",
+ * "Approver" or "Superadmin" cannot become a built-in tier in the API.
+ */
+export const ADMIN_V2_RESERVED_ROLE_IDS: readonly string[] = [
+  "super_admin",
+  "admin",
+  "accountant",
+  "editor",
+  "viewer",
+  "superadmin",
+  "approver",
+  "support",
+];
 
 export const ADMIN_V2_ROLE_LABEL_MESSAGE =
   "Enter a role name of 1 to 60 characters.";
 export const ADMIN_V2_ROLE_DESCRIPTION_MESSAGE =
   "Keep what the role is for to 200 characters or fewer.";
 export const ADMIN_V2_ROLE_PERMISSIONS_MESSAGE =
-  "Pick at least one action. A custom role can only see and change what an Admin can.";
+  "Pick at least one action. A custom role can only see and change what an Admin can, and never a Super Admin action.";
 export const ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE =
   "A role with this name already exists.";
 export const ADMIN_V2_ROLE_BUILT_IN_MESSAGE =
@@ -490,9 +541,10 @@ export interface AdminV2RolesResponse {
  * `description` at most 200 (400 `ADMIN_V2_ROLE_DESCRIPTION_MESSAGE`);
  * `permissions` at least one, each in `ADMIN_V2_CUSTOM_ROLE_PERMISSIONS`
  * (400 `ADMIN_V2_ROLE_PERMISSIONS_MESSAGE`); a label another role uses,
- * compared without case (409 `ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE`). The id is
- * the label in lower case with every run of other characters as "_" (`_2`,
- * `_3` when taken). Answers 201 with the role (`adminCount` 0).
+ * compared without case, or whose id is in `ADMIN_V2_RESERVED_ROLE_IDS` (409
+ * `ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE`). The id is the label in lower case with
+ * every run of other characters as "_" (`_2`, `_3` when taken). Answers 201
+ * with the role (`adminCount` 0).
  */
 export interface AdminV2RoleCreateRequest {
   label: string;

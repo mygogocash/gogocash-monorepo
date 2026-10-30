@@ -1,11 +1,13 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   ADMIN_V2_CATALOG_PRODUCT_STATUSES,
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_PAYMENT_STATUSES,
+  ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_RESERVED_ROLE_IDS,
 } from "@gogocash/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +41,12 @@ const API_PRODUCT_SCHEMA = read(
 const API_LEGAL_LOCALES = read("apps/api/src/legal-documents/legal-locales.ts");
 const API_EVENT_CATALOG = read(
   "apps/api/src/notification/notification-event.catalog.ts",
+);
+const API_USER_ADMIN_SCHEMA = read(
+  "apps/api/src/admin/user-admin/schemas/user-admin.schema.ts",
+);
+const API_BUILT_IN_ROLES = read(
+  "apps/api/src/admin/roles/built-in-admin-roles.ts",
 );
 
 type Fields = { required: string[]; optional: string[] };
@@ -92,6 +100,51 @@ function call(
     body,
     role: "super_admin",
   });
+}
+
+const API_SRC = resolve(REPO_ROOT, "apps/api/src");
+/** A method signature line: optional modifiers, a name, then "(". */
+const METHOD_START =
+  /^\s*(?:(?:public|private|protected|async|static)\s+)*[A-Za-z_$][\w$]*\s*\(/gm;
+
+/** The API's source files, recursively; spec and test files define no routes. */
+function apiSourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return apiSourceFiles(path);
+    const code =
+      entry.name.endsWith(".ts") && !/[.-](spec|test)\.ts$/.test(entry.name);
+    return code ? [path] : [];
+  });
+}
+
+/**
+ * The permissions `@RequirePermission` names on a handler that `@Roles` lists
+ * `superadmin` for. A handler's decorators sit between the method signature
+ * before them and its own signature.
+ */
+function superadminRoutePermissions(): string[] {
+  const found = new Set<string>();
+  for (const file of apiSourceFiles(API_SRC)) {
+    const source = readFileSync(file, "utf8");
+    const starts = [...source.matchAll(METHOD_START)].map((m) => m.index!);
+    for (const roles of source.matchAll(/^\s*@Roles\(([^)]*)\)/gm)) {
+      if (!/['"]superadmin['"]/.test(roles[1]!)) continue;
+      const at = roles.index!;
+      const from = Math.max(0, ...starts.filter((start) => start < at));
+      const to = Math.min(
+        source.length,
+        ...starts.filter((start) => start > at),
+      );
+      const block = source.slice(from, to);
+      for (const perm of block.matchAll(
+        /^\s*@RequirePermission\(\s*['"]([^'"]+)['"]\s*\)/gm,
+      )) {
+        found.add(perm[1]!);
+      }
+    }
+  }
+  return [...found].sort();
 }
 
 const ORDER = "665f0c0ffee00000000000d1";
@@ -396,6 +449,46 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
       expect(event.always_send, key).toBe(alwaysSend === "true");
       expect(event.label, key).toBe(label);
     }
+  });
+
+  it("reserved role ids cover the API's own role vocabulary", () => {
+    expect(
+      ADMIN_V2_RESERVED_ROLE_IDS,
+      "the contract exports ADMIN_V2_RESERVED_ROLE_IDS",
+    ).toBeDefined();
+    const keysOf = (source: string, declaration: RegExp) => {
+      const block = source.match(declaration);
+      expect(block, "declaration not found in the API source").toBeTruthy();
+      return [...block![1]!.matchAll(/^\s*([a-z_]+):/gm)].map((m) => m[1]!);
+    };
+    const ranked = keysOf(
+      API_USER_ADMIN_SCHEMA,
+      /const ROLE_RANK: Record<AdminRole, number> = \{([\s\S]*?)\};/,
+    );
+    const mapped = keysOf(
+      API_BUILT_IN_ROLES,
+      /const API_ROLE_TO_UI: Record<string, BuiltInAdminRoleId> = \{([\s\S]*?)\};/,
+    );
+    expect(ranked).toEqual(
+      expect.arrayContaining(["viewer", "support", "approver", "superadmin"]),
+    );
+    expect(mapped).toEqual(
+      expect.arrayContaining(["superadmin", "support", "approver", "viewer"]),
+    );
+    for (const id of [...ranked, ...mapped]) {
+      expect(ADMIN_V2_RESERVED_ROLE_IDS, id).toContain(id);
+    }
+  });
+
+  it("a custom role is never given a permission a Super Admin route checks (D6)", () => {
+    const checked = superadminRoutePermissions();
+    expect(checked).toEqual(
+      expect.arrayContaining(["brands:manage", "fee:manage", "sponsor:manage"]),
+    );
+    const exposed = checked.filter((permission) =>
+      ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.includes(permission),
+    );
+    expect(exposed).toEqual([]);
   });
 
   it("every one of the 11 routes refuses in the API's envelope", async () => {

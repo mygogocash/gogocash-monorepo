@@ -42,8 +42,9 @@
  * product save approver + catalog:manage, the role writes superadmin +
  * adminUsers:manage (mockApiCore refuses a missing permission first), and the
  * legal list support and up with no permission path, so a viewer, an
- * accountant and a custom role are refused. Reads at the viewer floor are
- * not checked.
+ * accountant and a custom role are refused. The orders, products, shop name
+ * and roles reads are viewer and up, so a custom role is refused them; the
+ * message catalog is viewer and up, or a custom role with notification:view.
  *
  * Fixture-only differences from the API: `brand_id` on the name check is not
  * checked as an ObjectId (the mock shops are cs1 and cs2); a product save
@@ -59,12 +60,14 @@ import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
   ADMIN_V2_CATALOG_PRODUCTS_DEFAULT_LIMIT,
   ADMIN_V2_CATALOG_PRODUCTS_MAX_LIMIT,
+  ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
   ADMIN_V2_COMMERCE_ORDER_ADMIN_STATUSES,
   ADMIN_V2_COMMERCE_ORDER_STATUSES,
   ADMIN_V2_COMMERCE_ORDERS_DEFAULT_LIMIT,
   ADMIN_V2_COMMERCE_ORDERS_MAX_LIMIT,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
   ADMIN_V2_ORDER_STEP_BY_STATUS,
+  ADMIN_V2_RESERVED_ROLE_IDS,
   ADMIN_V2_ROLE_BUILT_IN_MESSAGE,
   ADMIN_V2_ROLE_DESCRIPTION_MAX_LENGTH,
   ADMIN_V2_ROLE_DESCRIPTION_MESSAGE,
@@ -774,11 +777,30 @@ function saveProductStock(
       current_stock: currentStock(row),
     });
   }
+  // NEW (#4369 D1): a save that drops a SKU with held stock changes nothing.
+  // It answers the held-stock words, with no `code`.
+  if (Array.isArray(payload.variants)) {
+    const sent = new Set(
+      payload.variants.map((variant: unknown) =>
+        String(bodyObject(variant).sku),
+      ),
+    );
+    if (
+      row.variants.some(
+        (stored) => stored.reserved_quantity > 0 && !sent.has(stored.sku),
+      )
+    ) {
+      return apiError(409, ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE, path);
+    }
+  }
   if (payload.inventory_quantity !== undefined) {
     row.inventory_quantity = Number(payload.inventory_quantity);
   }
   if (Array.isArray(payload.variants)) {
-    // The API replaces `variants`; the stored reserved stock stays.
+    // NEW (#4369 D1, owner decision open): the save keeps each stored SKU's
+    // `reserved_quantity` and every field not sent, and answers 409 rather than
+    // drop a SKU whose `reserved_quantity` is above 0. Pages must not send
+    // `variants` before that lands.
     row.variants = payload.variants.map((variant: unknown) => {
       const sent = bodyObject(variant);
       const sku = String(sent.sku);
@@ -947,6 +969,16 @@ function rolesList(empty: boolean): AdminV2RolesResponse {
   return { data: [...builtIn, ...custom].map((role) => roleView(role, empty)) };
 }
 
+/** The id `createRole` derives from a label, before any `_2` suffix (roleStore's slugify). */
+function roleIdFor(label: string): string {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return slug || "role";
+}
+
 function labelTaken(label: string, exceptId?: string): boolean {
   const wanted = label.trim().toLowerCase();
   return listRoles().some(
@@ -1002,8 +1034,13 @@ function createCustomRole(body: unknown, path: string): MockApiResult {
   const problem = roleBodyProblem(payload, false);
   if (problem) return apiError(400, problem, path);
   const label = String(payload.label).trim();
-  if (labelTaken(label))
+  // A reserved id is taken too: a custom role cannot become a built-in tier.
+  if (
+    labelTaken(label) ||
+    ADMIN_V2_RESERVED_ROLE_IDS.includes(roleIdFor(label))
+  ) {
     return apiError(409, ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE, path);
+  }
   const created = createRole({
     label,
     description:
@@ -1264,7 +1301,10 @@ function routeKey(method: string, path: string[]): string | null {
   return null;
 }
 
-/** The API's guards for the writes and the one read above the viewer floor. */
+/**
+ * The API's guards: the writes, the legal list, and the reads a custom role
+ * is refused.
+ */
 function allowed(key: string, role: string): boolean {
   switch (key) {
     case "store-order-status":
@@ -1274,6 +1314,15 @@ function allowed(key: string, role: string): boolean {
     case "store-product-save":
       return meetsApiRoleFloor(role, "approver", () =>
         roleCan(role, "catalog:manage"),
+      );
+    case "store-orders":
+    case "store-products":
+    case "shop-slug-check":
+    case "roles":
+      return meetsApiRoleFloor(role, "viewer");
+    case "email-catalog":
+      return meetsApiRoleFloor(role, "viewer", () =>
+        roleCan(role, "notification:view"),
       );
     case "legal-documents":
       return meetsApiRoleFloor(role, "support");
