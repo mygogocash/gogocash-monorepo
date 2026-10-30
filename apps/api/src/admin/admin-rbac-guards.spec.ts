@@ -9,6 +9,7 @@ import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
+import { OfferController } from 'src/offer/offer.controller';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
@@ -716,6 +717,85 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           sub: 'custom-1',
           role: 'inbox_reader',
           permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4361 (BE-02 slice 6): the category summary takes the category list's
+ * guards. OfferController has no class guards, so the BE-02 table above
+ * (which pins class guards) cannot hold it: each handler carries
+ * AuthAdminGuard and RolesGuard itself, and this block pins the handler
+ * metadata, with the REAL RolesGuard.
+ */
+describe('BE-02 category summary carries the category list guards (#4361)', () => {
+  const summary = 'getAdminCategoryListSummary';
+  const list = 'getAdminCategoryList';
+  const handlerOf = (method: string) =>
+    (OfferController.prototype as unknown as Record<string, object>)[method];
+  const guard = new RolesGuard(new Reflector());
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => OfferController,
+    } as unknown as ExecutionContext);
+
+  it('declares the same roles, permission, guards, MCP keys and rate limit as the list', () => {
+    expect(handlerOf(summary)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(summary))).toEqual(
+        Reflect.getMetadata(key, handlerOf(list)),
+      );
+    }
+  });
+
+  it('is gated on its own handler: AuthAdminGuard and RolesGuard at viewer, MCP-readable', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, OfferController),
+    ).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf(summary))).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(summary))).toEqual([
+      'viewer',
+    ]);
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handlerOf(summary))).toBe(
+      true,
+    );
+  });
+
+  it('lets every built-in admin role read, like the list', () => {
+    for (const method of [summary, list]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, like the list', () => {
+    for (const method of [summary, list]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'brand_editor',
+          permissions: ['brands:view'],
         }),
       ).toThrow(ForbiddenException);
     }

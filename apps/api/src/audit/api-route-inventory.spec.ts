@@ -848,12 +848,17 @@ describe('API route inventory', () => {
       //   limit, head office only like GET /admin/list-mycashback-users, and
       //   access-logged as usermycashback.summary_viewed. Counts only, read
       //   only, not MCP-allowlisted.
-      total: 663,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 6): GET
+      //   /offer/admin/category/list/summary, `viewer` and MCP-readable like
+      //   GET /offer/admin/category/list, and global like it (no country
+      //   scope). Per listed category: its live brands and the live brands
+      //   on its terms. Read only, no read row.
+      total: 664,
       controllers: 112,
-      paths: 574,
+      paths: 575,
       public: 97,
       authenticated: 148,
-      role_gated: 405,
+      role_gated: 406,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2504,6 +2509,29 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       controller: 'AdminController',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 6): the category counts carry the category list's
+  // guards (on the handler; OfferController has no class guards) and are
+  // MCP-readable like it; global like the list, no country scope.
+  it('classifies the category summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/offer/admin/category/list');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/offer/admin/category/list/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/offer/admin/category/list/summary',
+      handler: 'getAdminCategoryListSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'OfferController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });

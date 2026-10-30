@@ -97,6 +97,15 @@ function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
   return Math.min(parsed, max);
 }
 
+/**
+ * #4361: how the admin category list reads `search`, shared by the list and
+ * its summary so the rows and the counts read the same text. Never trimmed,
+ * as the list has never trimmed it.
+ */
+function adminCategorySearch(request: Request): string {
+  return request.query.search ? request.query.search?.toString() : '';
+}
+
 @Controller('offer')
 @TermsAccess('current_required')
 export class OfferController {
@@ -521,8 +530,38 @@ export class OfferController {
   })
   @Get('admin/category/list')
   getAdminCategoryList(@Req() request: Request) {
-    const search = request.query.search ? request.query.search?.toString() : '';
-    return this.offerService.getAdminCategoryList(search);
+    return this.offerService.getAdminCategoryList(adminCategorySearch(request));
+  }
+
+  /**
+   * #4361 (BE-02, pages 33 and 38): per category the list above shows for the
+   * same search, its live brands and the live brands on its terms. It has the
+   * list's guards exactly (viewer, readable through the admin MCP, no
+   * permission, no rate limit) and the list's reading of `search`; every other
+   * query key is ignored, as on the list. Categories are global, like the
+   * list, so no country scope is read. No read row: the list writes none, and
+   * no member data is counted.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @AdminMcpRead()
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search Category name',
+  })
+  @ApiOperation({
+    summary:
+      'Admin: per listed category, its live brands and the live brands on its terms.',
+  })
+  @Get('admin/category/list/summary')
+  getAdminCategoryListSummary(@Req() request: Request) {
+    return this.offerService.getAdminCategoryListSummary(
+      adminCategorySearch(request),
+    );
   }
 
   @ApiQuery({
