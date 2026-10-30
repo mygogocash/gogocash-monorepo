@@ -372,4 +372,29 @@ describe("Profile Telegram link: how old a confirmation may be to go again (#441
       [sent(opensAgain ? second : first, "proof-1")],
     ]);
   });
+
+  it("the clock moves 41 seconds while step 1 is open > Telegram opens again, and the fresh confirmation goes with the proof", async () => {
+    const first = confirmation("hash-1");
+    harness.widget.mockResolvedValueOnce(first);
+    harness.link.mockRejectedValueOnce(asked()).mockResolvedValueOnce(LINKED);
+    const requestProof = vi.fn(async () => {
+      vi.setSystemTime(Date.now() + 41_000);
+      return "proof-1";
+    });
+    const requestTelegramAgain = vi.fn(async () => confirmation("hash-2"));
+    const { outcome } = await linkTelegram({
+      requestProof,
+      requestTelegramAgain,
+    });
+    expect(outcome).toEqual({ status: "linked" });
+    expect(requestTelegramAgain).toHaveBeenCalledTimes(1);
+    expect(harness.link.mock.calls).toEqual([
+      [sent(first)],
+      [sent(confirmation("hash-2"), "proof-1")],
+    ]);
+    // Signed at the moved clock, not at the first confirmation's clock.
+    expect(harness.link.mock.calls[1]?.[0].payload.auth_date).toBe(
+      Math.floor(Date.now() / 1000),
+    );
+  });
 });

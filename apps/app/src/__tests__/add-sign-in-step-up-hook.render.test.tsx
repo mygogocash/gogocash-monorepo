@@ -429,6 +429,8 @@ describe("useAddSignInStepUp: a Telegram link opens Telegram again in the member
       await expect(pending.answer).rejects.toMatchObject({
         code: "auth/popup-blocked",
       });
+      // The tap answers the step, so its sheet goes away with the answer.
+      expect(screen.queryByTestId("step-up-telegram-again-sheet")).toBeNull();
     } finally {
       open.mockRestore();
     }
@@ -463,6 +465,8 @@ describe("useAddSignInStepUp: a Telegram link opens Telegram again in the member
       expect(pending.settled).toBe(true);
       expect(await pending.answer).toBeNull();
       expect(open).not.toHaveBeenCalled();
+      // Closing the step takes its sheet away as well.
+      expect(screen.queryByTestId("step-up-telegram-again-sheet")).toBeNull();
     } finally {
       open.mockRestore();
     }
