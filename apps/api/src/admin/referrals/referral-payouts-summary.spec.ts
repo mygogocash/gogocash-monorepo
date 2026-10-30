@@ -29,6 +29,7 @@ type Read = {
   filter: Doc;
   fields: string[] | null;
   bound?: number;
+  lean?: boolean;
   sort?: Doc;
   skip: number;
   limit?: number;
@@ -51,6 +52,16 @@ const VN_ONLY: AdminGeoAccess = {
 const EMPTY_ASSIGNMENT: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: [] },
   countrySet: [],
+};
+// The boot-seeded SEA region, and a region an HQ admin could create without
+// Thailand. A region reads as the union of its countries.
+const SEA_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN', 'PH', 'LA'],
+};
+const REGION_WITHOUT_TH: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['mekong'] },
+  countrySet: ['VN', 'LA'],
 };
 const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
 
@@ -270,7 +281,10 @@ function collection(docs: readonly Doc[]) {
         read.limit = count;
         return query;
       },
-      lean: () => query,
+      lean: () => {
+        read.lean = true;
+        return query;
+      },
       maxTimeMS: (ms: number) => {
         read.bound = ms;
         return query;
@@ -368,6 +382,12 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
     [
       'a Thailand and Vietnam admin',
       TH_AND_VN,
+      {},
+      { paid: 5, not_paid: 4, amount: 56.89 },
+    ],
+    [
+      'a region that includes Thailand',
+      SEA_REGION,
       {},
       { paid: 5, not_paid: 4, amount: 56.89 },
     ],
@@ -512,6 +532,9 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
       ],
     ]);
     expect(payouts.reads[0].bound).toBe(5_000);
+    // A hydrated document loses `bonus_amount` in the state spread, which
+    // would make the paid total 0.00.
+    expect(payouts.reads[0].lean).toBe(true);
     expect(payouts.countDocuments).not.toHaveBeenCalled();
     expect(bonusRows.find.mock.calls).toEqual([
       [
@@ -525,6 +548,7 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
       ],
     ]);
     expect(bonusRows.reads[0].bound).toBe(5_000);
+    expect(bonusRows.reads[0].lean).toBe(true);
     expect(users.find).not.toHaveBeenCalled();
   });
 
@@ -542,6 +566,7 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
   it.each([
     ['an admin who cannot see Thailand', VN_ONLY],
     ['an admin with no countries assigned', EMPTY_ASSIGNMENT],
+    ['a region without Thailand', REGION_WITHOUT_TH],
   ])('refuses %s like the ledger, before any read', async (_label, access) => {
     const { service, payouts, bonusRows } = makeService();
     const refused = new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
