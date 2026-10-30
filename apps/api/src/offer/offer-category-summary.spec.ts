@@ -378,6 +378,15 @@ describe('OfferService.getAdminCategoryListSummary (#4361)', () => {
       offerModel.countDocuments.mock.results.map(({ value }) => value.bound),
     ).toEqual([5_000, 5_000]);
     expect(offerModel.find).not.toHaveBeenCalled();
+    // A cap on the category read or on a count would pass every other test:
+    // the fakes answer the full rows whatever the options.
+    for (const read of [
+      categoryRead,
+      ...offerModel.countDocuments.mock.results.map(({ value }) => value),
+    ]) {
+      expect(read.limit).not.toHaveBeenCalled();
+      expect(read.skip).not.toHaveBeenCalled();
+    }
   });
 
   const LIVE_CASES: Array<[string, Row, number]> = [
@@ -448,6 +457,18 @@ describe('OfferService.getAdminCategoryListSummary (#4361)', () => {
       'custom terms count under no category',
       { categories: 'Food', policy_category_id: 'custom' },
       0,
+      0,
+    ],
+    [
+      'no pick: a cleared label (stored as an empty string) falls back to the partner category',
+      { categories: 'Food', ...hiddenLabel('') },
+      1,
+      0,
+    ],
+    [
+      'a null pick is no pick',
+      { categories: 'Food', policy_category_id: null },
+      1,
       0,
     ],
     [

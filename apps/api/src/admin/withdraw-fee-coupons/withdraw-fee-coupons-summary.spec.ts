@@ -22,6 +22,7 @@ type Read = {
   sort?: Record<string, number>;
   skip?: number;
   limit?: number;
+  options?: Doc;
 };
 type Frames = {
   live: number;
@@ -203,7 +204,9 @@ const WITHDRAWALS: Doc[] = [
   }),
 ];
 
-// As MongoDB: ids compare by value; a missing field matches no value.
+// Ids compare by value after Mongoose casting: `_id` is cast, but `coupon_id`
+// is a Mixed path and is not, which the reads pin checks. A missing field
+// matches no value.
 const same = (value: unknown, wanted: unknown) =>
   value instanceof Types.ObjectId || wanted instanceof Types.ObjectId
     ? String(value) === String(wanted)
@@ -262,55 +265,57 @@ const projected = (doc: Doc, fields: string[] | null): Doc =>
 // awaits it); countDocuments(filter) is awaited the same way.
 function collection(docs: readonly Doc[]) {
   const reads: Read[] = [];
-  const find: jest.Mock = jest.fn((filter: Doc, projection?: string) => {
-    const read: Read = { filter, fields: fieldsOf(projection) };
-    reads.push(read);
-    const run = async () => {
-      const rows = docs.filter((doc) => matches(doc, filter));
-      for (const [key, direction] of Object.entries(read.sort ?? {})) {
-        rows.sort(
-          (x, y) =>
-            direction *
-            ((x[key] as Date).getTime() - (y[key] as Date).getTime()),
-        );
-      }
-      const start = read.skip ?? 0;
-      const end = read.limit === undefined ? undefined : start + read.limit;
-      return rows.slice(start, end).map((doc) => projected(doc, read.fields));
-    };
-    const query = {
-      select: (fields: string) => {
-        read.fields = fieldsOf(fields);
-        return query;
-      },
-      sort: (sort: Record<string, number>) => {
-        read.sort = sort;
-        return query;
-      },
-      skip: (count: number) => {
-        read.skip = count;
-        return query;
-      },
-      limit: (count: number) => {
-        read.limit = count;
-        return query;
-      },
-      lean: () => {
-        read.lean = true;
-        return query;
-      },
-      maxTimeMS: (ms: number) => {
-        read.bound = ms;
-        return query;
-      },
-      exec: run,
-      then: (
-        resolve: (rows: Doc[]) => unknown,
-        reject?: (error: unknown) => unknown,
-      ) => run().then(resolve, reject),
-    };
-    return query;
-  });
+  const find: jest.Mock = jest.fn(
+    (filter: Doc, projection?: string, options?: Doc) => {
+      const read: Read = { filter, fields: fieldsOf(projection), options };
+      reads.push(read);
+      const run = async () => {
+        const rows = docs.filter((doc) => matches(doc, filter));
+        for (const [key, direction] of Object.entries(read.sort ?? {})) {
+          rows.sort(
+            (x, y) =>
+              direction *
+              ((x[key] as Date).getTime() - (y[key] as Date).getTime()),
+          );
+        }
+        const start = read.skip ?? 0;
+        const end = read.limit === undefined ? undefined : start + read.limit;
+        return rows.slice(start, end).map((doc) => projected(doc, read.fields));
+      };
+      const query = {
+        select: (fields: string) => {
+          read.fields = fieldsOf(fields);
+          return query;
+        },
+        sort: (sort: Record<string, number>) => {
+          read.sort = sort;
+          return query;
+        },
+        skip: (count: number) => {
+          read.skip = count;
+          return query;
+        },
+        limit: (count: number) => {
+          read.limit = count;
+          return query;
+        },
+        lean: () => {
+          read.lean = true;
+          return query;
+        },
+        maxTimeMS: (ms: number) => {
+          read.bound = ms;
+          return query;
+        },
+        exec: run,
+        then: (
+          resolve: (rows: Doc[]) => unknown,
+          reject?: (error: unknown) => unknown,
+        ) => run().then(resolve, reject),
+      };
+      return query;
+    },
+  );
   const countDocuments: jest.Mock = jest.fn((filter: Doc) => {
     const run = async () => docs.filter((doc) => matches(doc, filter)).length;
     return {
@@ -633,6 +638,11 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
     expect(Object.keys(useFilter)).toEqual(['coupon_id']);
     expect(Object.keys(useFilter.coupon_id)).toEqual(['$in']);
     expect(useFilter.coupon_id.$in.map(String)).toEqual([1, 3, 4, 6].map(K));
+    // coupon_id is a Mixed path (audit/mixed-object-id-paths.ts): Mongoose
+    // never casts a string, and MongoDB never matches one to an ObjectId.
+    for (const value of useFilter.coupon_id.$in) {
+      expect(value).toBeInstanceOf(Types.ObjectId);
+    }
     expect(useFields).toBe('coupon_id withdraw_id discount_amount createdAt');
     expect(withdrawals.find).toHaveBeenCalledTimes(1);
     const [withdrawalFilter, withdrawalFields] = withdrawals.find.mock.calls[0];
@@ -649,6 +659,7 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       expect(model.reads[0].sort).toBeUndefined();
       expect(model.reads[0].skip).toBeUndefined();
       expect(model.reads[0].limit).toBeUndefined();
+      expect(model.reads[0].options).toBeUndefined();
       expect(model.countDocuments).not.toHaveBeenCalled();
     }
   });
