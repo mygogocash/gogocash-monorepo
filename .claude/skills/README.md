@@ -50,6 +50,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
+| `gogocash-founder-decisions` | Before asking the founder or acting on his behalf: what is already decided, what is always his, how to recommend and frame a Decision Brief, how to read his short replies |
 
 ## Do not duplicate
 
