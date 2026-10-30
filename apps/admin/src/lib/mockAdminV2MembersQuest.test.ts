@@ -711,10 +711,14 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       );
     });
 
-    it("only a superadmin may grant, and the role check comes before the drawn state", () => {
-      for (const role of ["admin", "editor", "accountant", "viewer"]) {
+    it("a superadmin or the Accountant may grant, and the role check comes before the drawn state", () => {
+      for (const role of ["admin", "editor", "viewer"]) {
         expectRefusal(grant({}, role), 403, FORBIDDEN);
       }
+      const granted = answer(
+        grant({ point_name: "Accountant top-up" }, "accountant"),
+      );
+      expect(granted.status).toBe(201);
       setState("point-grant", "error");
       expectRefusal(grant({}, "admin"), 403, FORBIDDEN);
     });

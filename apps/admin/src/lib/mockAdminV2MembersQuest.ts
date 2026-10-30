@@ -32,12 +32,16 @@
  * one `message` string, `timestamp` and `path` (the request path with each
  * query value redacted), and no `error` key.
  *
- * Roles, as the API: the tier delete and the grant are superadmin, so an
- * admin, an editor, a viewer and the Accountant are refused here (for the
- * tier delete mockApiCore refuses roles without users:manage first, with its
- * own body). The two reads are viewer and not checked. The grant's
- * `@MoneyApproval()` Accountant switch and the admin's country scope are API
- * concerns this mock does not model.
+ * Roles, as the API. The tier delete is superadmin, so an admin, an editor, a
+ * viewer and the Accountant are refused here (for the tier delete mockApiCore
+ * refuses roles without users:manage first, with its own body). The grant is
+ * superadmin with `@MoneyApproval()`: a Super Admin and the built-in
+ * Accountant pass, as with `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY` unset, and an
+ * admin, an editor and a viewer are refused. The mock models that switch-off
+ * state. With the variable set to `1` the API admits only `withdraw:approve`
+ * holders and refuses a Super Admin with the money-approval words; the mock
+ * does not model that. The two reads are viewer and not checked. The admin's
+ * country scope is an API concern this mock does not model.
  *
  * Fixture-only differences from the API:
  * - Member ids are the mock members' `u<n>` and tier ids the classic
@@ -740,9 +744,14 @@ export function tryMockAdminV2MembersQuestRequest(
   const key = routeKey(input.method.toUpperCase(), input.path);
   if (!key) return null;
   const path = apiPath(input);
+  const role = input.role ?? "viewer";
+  // The grant is also `@MoneyApproval()`: with the switch off, the API lets the
+  // built-in Accountant through (`roles.guard.ts`), so the mock does too.
+  const accountantMayGrant = key === "point-grant" && role === "accountant";
   if (
     WRITE_KEYS.has(key) &&
-    !meetsApiRoleFloor(input.role ?? "viewer", "superadmin")
+    !meetsApiRoleFloor(role, "superadmin") &&
+    !accountantMayGrant
   ) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }

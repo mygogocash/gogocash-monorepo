@@ -228,8 +228,12 @@ export interface AdminV2MembershipTierDeleteResponse {
 /* ---------- BE-13 (#4246): the points grant (page 63, Give now) ---------- */
 
 /**
- * Today's route, as it is: `superadmin` with `@MoneyApproval()`, head office
- * only (a country-scoped admin gets 403), 201 on success. Optional header
+ * Today's route, as it is: `superadmin` with `@MoneyApproval()`. A Super Admin
+ * or the Accountant may grant: the Accountant passes through `withdraw:approve`
+ * while `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY` is unset. With that variable set to
+ * `1`, only holders of `withdraw:approve` may, and a Super Admin gets 403 with
+ * the money-approval words. Head office only (a country-scoped admin gets 403),
+ * 201 on success. Optional header
  * `Idempotency-Key`: 1 to 128 of A-Z a-z 0-9 . _ : - (anything else is 400
  * "The Idempotency-Key header you provided is not valid."). Without it the
  * grant is keyed by its effect (member, point name, amount) and the same
