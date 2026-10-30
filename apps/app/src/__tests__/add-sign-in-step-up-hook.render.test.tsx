@@ -48,6 +48,27 @@ vi.mock("@mobile/auth/firebaseSocialLinkAuth", () => ({
 vi.mock("@mobile/screens/guide/profileInfo/addSignInStepUpFlow", () => ({
   createAddSignInStepUpFlow: harness.createFlow,
 }));
+// #3670 s3b: this device's platform and LINE's SDK, as the hook reads them.
+// The platform stays "web" (the render default) unless a test switches it.
+const device = vi.hoisted(() => ({
+  OS: "web" as "android" | "ios" | "web",
+  nativeLine: false,
+  requestNativeLineIdToken: vi.fn(),
+}));
+vi.mock("react-native", async () => {
+  const actual =
+    await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    get Platform() {
+      return { ...actual.Platform, OS: device.OS };
+    },
+  };
+});
+vi.mock("@mobile/auth/nativeLineAuth", () => ({
+  isNativeLineSignInEnabled: () => device.nativeLine,
+  requestNativeLineIdToken: device.requestNativeLineIdToken,
+}));
 
 import type { StepUpProofRequest } from "@mobile/auth/addSignInProof";
 import type {
@@ -75,6 +96,7 @@ function flowWith(
   return {
     confirmWithEmailCode: vi.fn(proven),
     confirmWithFacebook: vi.fn(proven),
+    confirmWithLine: vi.fn(proven),
     confirmWithMiniPay: vi.fn(proven),
     confirmWithPassword: vi.fn(proven),
     confirmWithPhoneCode: vi.fn(proven),
@@ -489,5 +511,50 @@ describe("useAddSignInStepUp: a Telegram link opens Telegram again in the member
     await settle();
     expect(pending.settled).toBe(true);
     expect(await pending.answer).toBeNull();
+  });
+});
+
+describe("useAddSignInStepUp: LINE on the phone apps (#3670 s3b)", () => {
+  beforeEach(() => {
+    harness.createFlow.mockReset();
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password"] }),
+    );
+    device.requestNativeLineIdToken.mockReset();
+  });
+
+  afterEach(() => {
+    device.OS = "web";
+    device.nativeLine = false;
+  });
+
+  async function depsForAFirstPhone(): Promise<AddSignInStepUpFlowDeps> {
+    const page = renderPage();
+    await ask(page, { ...LINK, purpose: "phone_add" });
+    expect(harness.createFlow).toHaveBeenCalledTimes(1);
+    return harness.createFlow.mock.calls[0]?.[0] as AddSignInStepUpFlowDeps;
+  }
+
+  it("a phone with LINE's SDK > LINE runs here; a phone without it, or the web, does not", async () => {
+    const deps = await depsForAFirstPhone();
+    device.nativeLine = true;
+    device.OS = "android";
+    expect(deps.isMethodSupported("line")).toBe(true);
+    device.OS = "ios";
+    expect(deps.isMethodSupported("line")).toBe(true);
+    device.nativeLine = false;
+    expect(deps.isMethodSupported("line")).toBe(false);
+    device.nativeLine = true;
+    device.OS = "web";
+    expect(deps.isMethodSupported("line")).toBe(false);
+  });
+
+  it("Confirm with LINE runs the proof-only LINE login and hands back only its ID token", async () => {
+    device.requestNativeLineIdToken.mockResolvedValue("line-id-token");
+    const deps = await depsForAFirstPhone();
+    await expect(deps.signInWithLine()).resolves.toEqual({
+      idToken: "line-id-token",
+    });
+    expect(device.requestNativeLineIdToken).toHaveBeenCalledTimes(1);
   });
 });

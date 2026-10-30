@@ -104,6 +104,8 @@ export const PROFILE_INFO_GUIDE_COPY = {
   // #3670 s3a: the Telegram and MiniPay ways.
   stepUpTelegram: "Confirm with Telegram",
   stepUpMiniPay: "Confirm with MiniPay",
+  // #3670 s3b: the LINE way on the phone apps.
+  stepUpLine: "Confirm with LINE",
   stepUpAgain: "Your last confirmation has expired. Confirm it's you again.",
   stepUpOtherWay: "Use another way",
   stepUpLoading: "Loading…",

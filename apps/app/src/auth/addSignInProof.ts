@@ -30,6 +30,7 @@ export type AddSignInPurpose =
 export type StepUpMethod =
   | "email_code"
   | "facebook"
+  | "line"
   | "minipay"
   | "password"
   | "phone_code"
@@ -107,6 +108,8 @@ const METHOD_ORDER: readonly StepUpMethod[] = [
   // #3670 s3a: the account's main Telegram login or main MiniPay wallet.
   "telegram",
   "minipay",
+  // #3670 s3b: the account's main LINE login, on the phone apps.
+  "line",
 ];
 
 export class StepUpError extends Error {
@@ -226,6 +229,8 @@ export type StepUpMethodSupportContext = {
   /** #3670 s3a: this page runs inside MiniPay (its injected wallet). */
   miniPayRuntime: boolean;
   nativeFacebookConfigured: boolean;
+  /** #3670 s3b: this build runs the native LINE login (nativeLineAuth). */
+  nativeLineConfigured: boolean;
   platform: string;
   purpose: AddSignInPurpose;
   restrictedInAppBrowser: boolean;
@@ -269,6 +274,13 @@ export function resolveStepUpMethodSupport(
     case "minipay":
       // #3670 s3a: only MiniPay's own browser holds the wallet that signs.
       return context.platform === "web" && context.miniPayRuntime;
+    case "line":
+      // #3670 s3b: a proof-only LINE login through the LINE SDK in the phone
+      // apps. The web has no fresh LINE ID token yet (a later slice).
+      return (
+        (context.platform === "android" || context.platform === "ios") &&
+        context.nativeLineConfigured
+      );
   }
 }
 
@@ -350,15 +362,17 @@ export async function fetchStepUpMethods(
  * The one credential step 1 trades for a proof: `idToken`, a Firebase sign-in
  * made moments ago; `tempToken`, POST /auth/email/verify-otp's token for a code
  * to the verified email; `telegram` (#3670 s3a), the Login Widget result of a
- * Telegram confirmation made now, exactly as Telegram gave it; or `miniPay`
+ * Telegram confirmation made now, exactly as Telegram gave it; `miniPay`
  * (#3670 s3a), a SIWE message and its signature by the MiniPay wallet over a
- * nonce from {@link requestMiniPayProofNonce}.
+ * nonce from {@link requestMiniPayProofNonce}; or `lineIdToken` (#3670 s3b),
+ * the ID token of a LINE login made now in the phone apps.
  */
 export type StepUpCredential =
   | { idToken: string }
   | { tempToken: string }
   | { telegram: TelegramAuthPayload }
-  | { miniPay: { message: string; signature: string } };
+  | { miniPay: { message: string; signature: string } }
+  | { lineIdToken: string };
 
 /** POST /auth/reauth/add-sign-in with one credential for this add's purpose. */
 export async function proveForSignInAdd(
@@ -372,6 +386,9 @@ export async function proveForSignInAdd(
   } else if ("telegram" in args) {
     // Every field is in Telegram's signature: sent unchanged, nothing added.
     body.telegram = args.telegram;
+  } else if ("lineIdToken" in args) {
+    // #3670 s3b: the raw ID token; the server has LINE check it, then burns it.
+    body.line_id_token = args.lineIdToken;
   } else {
     // The server takes the wallet from the account: these two fields only.
     body.minipay = {

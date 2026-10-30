@@ -24,6 +24,10 @@ import {
 } from "@mobile/auth/minipaySiwe";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import {
+  isNativeLineSignInEnabled,
+  requestNativeLineIdToken,
+} from "@mobile/auth/nativeLineAuth";
+import {
   resolveMobileSessionIdentity,
   type MobileSession,
 } from "@mobile/auth/session";
@@ -90,6 +94,8 @@ function stepUpActionsFor(
             hasPhone: toAccountPhoneE164(phone) !== "",
             miniPayRuntime: isMiniPayRuntime(),
             nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
+            // #3670 s3b: the same check as the native LINE sign-in button.
+            nativeLineConfigured: isNativeLineSignInEnabled(),
             platform: Platform.OS,
             purpose: request.purpose,
             restrictedInAppBrowser:
@@ -124,6 +130,10 @@ function stepUpActionsFor(
         signInWithTelegram: () => requestTelegramLogin(getTelegramBotId()),
         // #3670 s3a: MiniPay signs the proof nonce; nothing is kept.
         signWithMiniPay: (nonce) => signMiniPayReauthMessage(nonce),
+        // #3670 s3b: a proof-only LINE login; only its ID token comes back.
+        signInWithLine: async () => ({
+          idToken: await requestNativeLineIdToken(),
+        }),
       }),
   };
 }

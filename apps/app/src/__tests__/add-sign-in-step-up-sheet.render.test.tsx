@@ -56,6 +56,7 @@ function fakeFlow(
   const flow: AddSignInStepUpFlow = {
     confirmWithEmailCode: vi.fn(proven),
     confirmWithFacebook: vi.fn(proven),
+    confirmWithLine: vi.fn(proven),
     confirmWithMiniPay: vi.fn(proven),
     confirmWithPassword: vi.fn(proven),
     confirmWithPhoneCode: vi.fn(proven),

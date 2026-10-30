@@ -62,7 +62,8 @@ type Pending =
   | "sendPhone"
   | "confirmPhone"
   | "telegram"
-  | "minipay";
+  | "minipay"
+  | "line";
 
 /** Mirrors the server's send cooldown, as the change-email sheet does. */
 const RESEND_SECONDS = 60;
@@ -220,6 +221,10 @@ export function AddSignInStepUpSheet({
       await attempt("minipay", () => flow.confirmWithMiniPay());
       return;
     }
+    if (method === "line") {
+      await attempt("line", () => flow.confirmWithLine());
+      return;
+    }
     const isEmail = method === "email_code";
     const outcome = await attempt(isEmail ? "sendEmail" : "sendPhone", () =>
       isEmail ? flow.sendEmailCode() : flow.sendPhoneCode(),
@@ -253,6 +258,7 @@ export function AddSignInStepUpSheet({
   const methodLabel: Readonly<Record<StepUpMethod, string>> = {
     email_code: tc(COPY.emailChangeSendTo, { email: maskedEmail }),
     facebook: tc(COPY.stepUpFacebook),
+    line: tc(COPY.stepUpLine),
     minipay: tc(COPY.stepUpMiniPay),
     password: tc(COPY.stepUpUsePassword),
     phone_code: tc(COPY.emailChangeSendTo, { email: maskedPhone }),
@@ -261,6 +267,7 @@ export function AddSignInStepUpSheet({
   const methodPending: Readonly<Record<StepUpMethod, Pending | null>> = {
     email_code: "sendEmail",
     facebook: "facebook",
+    line: "line",
     minipay: "minipay",
     password: null,
     phone_code: "sendPhone",

@@ -280,6 +280,7 @@
   "mobileStepUpRequired": "เพื่อความปลอดภัย โปรดยืนยันตัวตนก่อน แล้วลองอีกครั้ง",
   "mobileStepUpTelegram": "ยืนยันด้วย Telegram",
   "mobileStepUpMiniPay": "ยืนยันด้วย MiniPay",
+  "mobileStepUpLine": "ยืนยันด้วย LINE",
   "mobileStepUpTelegramElsewhere": "หากต้องการยืนยันตัวตนด้วย Telegram โปรดเปิด GoGoCash ในเว็บเบราว์เซอร์ของคุณ",
   "mobileStepUpMiniPayElsewhere": "หากต้องการยืนยันตัวตนด้วย MiniPay โปรดเปิด GoGoCash ใน MiniPay",
   "mobileStepUpTelegramAgain": "ยืนยันตัวตนแล้ว โปรดเข้าสู่ระบบ Telegram อีกครั้งเพื่อเชื่อมบัญชีให้เสร็จ",

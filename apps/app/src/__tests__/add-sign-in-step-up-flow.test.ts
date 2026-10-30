@@ -74,6 +74,7 @@ function makeFlow(options: {
     sendSms: vi.fn(async () => confirmation),
     signInWithEmail: vi.fn(async () => ({ idToken: "pw-token" })),
     signInWithFacebook: vi.fn(async () => ({ idToken: "fb-token" })),
+    signInWithLine: vi.fn(async () => ({ idToken: "line-id-token" })),
     signInWithTelegram: vi.fn(async () => ({
       auth_date: 1_761_800_000,
       first_name: "Somchai",
@@ -484,6 +485,98 @@ describe("step 1 flow: Telegram and MiniPay (#3670 s3a)", () => {
     await expect(flow.confirmWithMiniPay()).resolves.toEqual(expired);
     expect(deps.signInWithTelegram).not.toHaveBeenCalled();
     expect(deps.signWithMiniPay).not.toHaveBeenCalled();
+    expect(api.calls).toEqual([]);
+  });
+});
+
+describe("step 1 flow: LINE on the phone apps (#3670 s3b)", () => {
+  it("PIN: LINE listed where it cannot run counts as no way: alone > support; with the email code > the code", async () => {
+    const alone = makeFlow({
+      routes: { "/auth/social-links": [methodsReply(["line"])] },
+      supported: (method) => method !== "line",
+    });
+    await expect(alone.flow.loadMethods()).resolves.toEqual({
+      kind: "support",
+    });
+    const withCode = makeFlow({
+      routes: { "/auth/social-links": [methodsReply(["line", "email_code"])] },
+      supported: (method) => method !== "line",
+    });
+    await expect(withCode.flow.loadMethods()).resolves.toEqual({
+      kind: "methods",
+      methods: ["email_code"],
+    });
+  });
+
+  it("LINE runs here > offered after the code", async () => {
+    const { flow } = makeFlow({
+      routes: { "/auth/social-links": [methodsReply(["line", "email_code"])] },
+    });
+    await expect(flow.loadMethods()).resolves.toEqual({
+      kind: "methods",
+      methods: ["email_code", "line"],
+    });
+  });
+
+  it("Confirm with LINE > its ID token goes once as line_id_token for this add, and the proof comes back", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+    expect(deps.signInWithLine).toHaveBeenCalledTimes(1);
+    expect(api.calls).toEqual([
+      {
+        authorization: "Bearer backend-jwt",
+        body: { line_id_token: "line-id-token", purpose: "social_link" },
+        path: "/auth/reauth/add-sign-in",
+      },
+    ]);
+  });
+
+  it("LINE sends no ID token > this way cannot confirm it, and nothing is sent", async () => {
+    const { api, flow } = makeFlow({
+      overrides: { signInWithLine: vi.fn(async () => ({ idToken: "" })) },
+      routes: {},
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      message: "This way can't confirm it's you right now. Choose another way.",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("the member closes LINE's login > the cancel outcome, and nothing is sent", async () => {
+    const { api, flow } = makeFlow({
+      overrides: {
+        signInWithLine: vi.fn(async () => {
+          throw Object.assign(new Error("LINE Sign-In was cancelled"), {
+            code: "auth/user-cancelled",
+          });
+        }),
+      },
+      routes: {},
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      cancelled: true,
+      message: "",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("a stored session for another account > LINE never opens, nothing is sent", async () => {
+    const { api, deps, flow } = makeFlow({
+      routes: {},
+      session: { _id: "member-2", access_token: "other-jwt" },
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      message: "Your session expired. Sign in again, then link your account.",
+      ok: false,
+    });
+    expect(deps.signInWithLine).not.toHaveBeenCalled();
     expect(api.calls).toEqual([]);
   });
 });

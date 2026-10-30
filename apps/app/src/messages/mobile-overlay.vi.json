@@ -251,6 +251,7 @@
   "mobileStepUpRequired": "Để bảo mật, hãy xác minh danh tính trước, rồi thử lại.",
   "mobileStepUpTelegram": "Xác minh bằng Telegram",
   "mobileStepUpMiniPay": "Xác minh bằng MiniPay",
+  "mobileStepUpLine": "Xác minh bằng LINE",
   "mobileStepUpTelegramElsewhere": "Để xác minh danh tính bằng Telegram, hãy mở GoGoCash trên trình duyệt web.",
   "mobileStepUpMiniPayElsewhere": "Để xác minh danh tính bằng MiniPay, hãy mở GoGoCash trong MiniPay.",
   "mobileStepUpTelegramAgain": "Đã xác minh danh tính. Hãy đăng nhập Telegram thêm một lần nữa để hoàn tất liên kết.",

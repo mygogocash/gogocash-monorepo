@@ -96,6 +96,8 @@ export type AddSignInStepUpFlow = {
   confirmWithTelegram(): Promise<StepUpOutcome>;
   /** #3670 s3a: a MiniPay signature over a fresh proof nonce. */
   confirmWithMiniPay(): Promise<StepUpOutcome>;
+  /** #3670 s3b: a LINE login made now on the phone apps, by its ID token. */
+  confirmWithLine(): Promise<StepUpOutcome>;
   sendPhoneCode(): Promise<StepUpOutcome>;
   confirmWithPhoneCode(code: string): Promise<StepUpOutcome>;
 };
@@ -125,6 +127,11 @@ export type AddSignInStepUpFlowDeps = {
   signWithMiniPay(
     nonce: string,
   ): Promise<{ message: string; signature: string }>;
+  /**
+   * #3670 s3b: a proof-only LINE login made now through the phone apps' LINE
+   * SDK; `idToken` is "" when LINE sent none. Who is signed in never changes.
+   */
+  signInWithLine(): Promise<{ idToken: string }>;
   sendSms: SendSms;
   /** Signs in to Firebase with the code just sent and returns that sign-in's ID token. */
   confirmSms(
@@ -233,8 +240,13 @@ export function createAddSignInStepUpFlow(
         const listed = (
           await fetchStepUpMethods({ ...api, backendAccessToken })
         ).filter(
-          // A first phone never proves with a phone (the API does not list it there either).
-          (method) => deps.purpose !== "phone_add" || method !== "phone_code",
+          (method) =>
+            // A first phone never proves with a phone (the API does not list it there either).
+            (deps.purpose !== "phone_add" || method !== "phone_code") &&
+            // #3670 s3b: LINE runs only through the phone apps' LINE SDK. Where
+            // it cannot run (the web, a build without the SDK) it counts as no
+            // way, so a LINE-only member keeps the support path, as before s3b.
+            (method !== "line" || deps.isMethodSupported("line")),
         );
         if (listed.length === 0) return { kind: "support" };
         const here = listed.filter((method) => deps.isMethodSupported(method));
@@ -365,6 +377,32 @@ export function createAddSignInStepUpFlow(
         if (error instanceof StepUpError) return failure(error);
         // EIP-1193 4001: the member declined in MiniPay; nothing was signed.
         if ((error as { code?: unknown } | null)?.code === 4001) {
+          return { cancelled: true, message: "", ok: false };
+        }
+        return failure(error);
+      }
+    },
+
+    async confirmWithLine() {
+      try {
+        // The account first: LINE's login never opens for another one.
+        await liveSession();
+        const { idToken } = await deps.signInWithLine();
+        // LINE signed in but sent no ID token (`openid` not granted): this way
+        // cannot confirm it, and nothing is sent.
+        if (!idToken) {
+          return {
+            message: STEP_UP_ERROR_COPY.PROOF_METHOD_NOT_AVAILABLE,
+            ok: false,
+          };
+        }
+        // Fresh for five minutes from LINE's `iat` and burned on use: traded
+        // at once, kept nowhere.
+        return { ok: true, proof: await prove({ lineIdToken: idToken }) };
+      } catch (error) {
+        if (error instanceof StepUpError) return failure(error);
+        // The member closed LINE's login (`auth/user-cancelled`).
+        if (toSocialLinkOutcome(error).status === "cancelled") {
           return { cancelled: true, message: "", ok: false };
         }
         return failure(error);

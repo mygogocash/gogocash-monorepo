@@ -280,6 +280,7 @@
   "mobileStepUpRequired": "For your security, confirm it's you first, then try again.",
   "mobileStepUpTelegram": "Confirm with Telegram",
   "mobileStepUpMiniPay": "Confirm with MiniPay",
+  "mobileStepUpLine": "Confirm with LINE",
   "mobileStepUpTelegramElsewhere": "To confirm it's you with Telegram, open GoGoCash in your web browser.",
   "mobileStepUpMiniPayElsewhere": "To confirm it's you with MiniPay, open GoGoCash in MiniPay.",
   "mobileStepUpTelegramAgain": "You're confirmed. Sign in to Telegram once more to finish linking.",

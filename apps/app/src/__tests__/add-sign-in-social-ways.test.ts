@@ -67,6 +67,7 @@ const WEB: StepUpMethodSupportContext = {
   hasPhone: false,
   miniPayRuntime: false,
   nativeFacebookConfigured: false,
+  nativeLineConfigured: false,
   platform: "web",
   purpose: "phone_add",
   restrictedInAppBrowser: false,
@@ -181,7 +182,7 @@ describe("the MiniPay proof nonce: POST /auth/reauth/minipay-nonce (#3670 s3a)",
 });
 
 describe("which ways this build runs, and where (#3670 s3a)", () => {
-  it("keeps Telegram and MiniPay after the others, and still drops LINE", async () => {
+  it("keeps Telegram and MiniPay after the others, and (#3670 s3b) LINE last", async () => {
     const api = fakeFetch([
       {
         body: {
@@ -192,7 +193,7 @@ describe("which ways this build runs, and where (#3670 s3a)", () => {
     ]);
     await expect(
       fetchStepUpMethods({ ...BASE, fetchImpl: api.fetchImpl }),
-    ).resolves.toEqual(["password", "telegram", "minipay"]);
+    ).resolves.toEqual(["password", "telegram", "minipay", "line"]);
   });
 
   it("Telegram: a web browser with the bot set; never inside Telegram's Mini App, an in-app browser or the phone apps", () => {
@@ -352,6 +353,74 @@ describe("the proof path never logs (#3670 s3a)", () => {
       "screens/guide/profileInfo/addSignInStepUpFlow.ts",
       "screens/guide/profileInfo/AddSignInStepUpSheet.tsx",
       "screens/guide/profileInfo/useAddSignInStepUp.tsx",
+    ]) {
+      const source = readFileSync(resolve(appSrc, file), "utf8");
+      expect(source, file).not.toMatch(/\bconsole\./);
+      expect(source, file).not.toMatch(
+        /captureHandledException|captureException|trackEvent|posthog/i,
+      );
+    }
+  });
+});
+
+describe("LINE on the phone apps (#3670 s3b, needs native review)", () => {
+  const ID_TOKEN = "line-header.line-payload.line-signature";
+  const PHONE: StepUpMethodSupportContext = {
+    ...WEB,
+    nativeLineConfigured: true,
+    platform: "android",
+  };
+  const appSrc = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+  it("a LINE confirmation > the purpose and the ID token as line_id_token, nothing else", async () => {
+    const api = fakeFetch([PROOF_REPLY]);
+    await expect(
+      proveForSignInAdd({
+        ...BASE,
+        fetchImpl: api.fetchImpl,
+        lineIdToken: ID_TOKEN,
+        purpose: "phone_add",
+      }),
+    ).resolves.toEqual({ reauthProof: "proof-1" });
+    expect(api.calls).toEqual([
+      {
+        authorization: "Bearer backend-jwt",
+        body: { line_id_token: ID_TOKEN, purpose: "phone_add" },
+        method: "POST",
+        url: "https://api.test/auth/reauth/add-sign-in",
+      },
+    ]);
+  });
+
+  it("LINE runs only through the phone apps' LINE SDK: Android or iOS with it, never the web or a build without it", () => {
+    expect(resolveStepUpMethodSupport("line", PHONE)).toBe(true);
+    expect(
+      resolveStepUpMethodSupport("line", { ...PHONE, platform: "ios" }),
+    ).toBe(true);
+    expect(
+      resolveStepUpMethodSupport("line", {
+        ...PHONE,
+        nativeLineConfigured: false,
+      }),
+    ).toBe(false);
+    expect(
+      resolveStepUpMethodSupport("line", { ...PHONE, platform: "web" }),
+    ).toBe(false);
+    expect(
+      resolveStepUpMethodSupport("line", { ...PHONE, platform: "windows" }),
+    ).toBe(false);
+  });
+
+  it("pins Confirm with LINE and its Thai and Vietnamese", () => {
+    expect(PROFILE_INFO_GUIDE_COPY.stepUpLine).toBe("Confirm with LINE");
+    expect(translateCopy("Confirm with LINE", "th")).toBe("ยืนยันด้วย LINE");
+    expect(translateCopy("Confirm with LINE", "vi")).toBe("Xác minh bằng LINE");
+  });
+
+  it("PIN: the native LINE files the proof runs through hold no console call and no error or analytics report", () => {
+    for (const file of [
+      "auth/nativeLineAuth.ts",
+      "auth/nativeLineSdkClient.ts",
     ]) {
       const source = readFileSync(resolve(appSrc, file), "utf8");
       expect(source, file).not.toMatch(/\bconsole\./);

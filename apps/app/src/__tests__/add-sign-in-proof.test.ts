@@ -182,7 +182,7 @@ describe("step 1: which ways count (GET /auth/social-links, #4417)", () => {
         status: 200,
       },
     ]);
-    // #3670 s3a: Telegram and MiniPay now run here; LINE waits for its slice.
+    // #3670 s3a: Telegram and MiniPay now run here; s3b: LINE too (the phone apps).
     await expect(
       fetchStepUpMethods({ ...BASE, fetchImpl: api.fetchImpl }),
     ).resolves.toEqual([
@@ -192,6 +192,7 @@ describe("step 1: which ways count (GET /auth/social-links, #4417)", () => {
       "phone_code",
       "telegram",
       "minipay",
+      "line",
     ]);
     expect(api.calls[0]).toMatchObject({
       authorization: "Bearer backend-jwt",
@@ -227,6 +228,7 @@ describe("which ways run on this device (#4417)", () => {
     hasPhone: true,
     miniPayRuntime: false,
     nativeFacebookConfigured: false,
+    nativeLineConfigured: false,
     platform: "web",
     purpose: "social_link",
     restrictedInAppBrowser: false,
