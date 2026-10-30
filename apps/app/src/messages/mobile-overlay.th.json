@@ -1358,7 +1358,7 @@
   "referralCardPointsSplitV2": "รับ {joined} คะแนนเมื่อเพื่อนสมัครและยืนยันเบอร์โทรศัพท์ และอีก {purchased} คะแนนเมื่อเงินคืนแรกของเพื่อนได้รับอนุมัติ",
   "referralCardPointsFullV2": "รับคะแนนเต็มจำนวนเมื่อเพื่อนสมัครและยืนยันเบอร์โทรศัพท์",
   "referralInviteePhonePromptTitle": "ช่วยให้เพื่อนได้รับรางวัล",
-  "referralInviteePhonePromptBody": "เพื่อนที่ชวนคุณจะได้รับแต้มเควสต์เมื่อคุณยืนยันเบอร์โทรศัพท์",
+  "referralInviteePhonePromptBody": "เพื่อนที่ชวนคุณอาจได้รับคะแนนเควสต์เมื่อคุณยืนยันเบอร์โทรศัพท์",
   "referralCardPointsCapWindowV2": "นับได้สูงสุด {max} คนในเควสต์นี้ เพื่อนมีเวลา {days} วันนับจากวันสมัครเพื่อช้อป",
   "referralCardPointsCapV2": "นับได้สูงสุด {max} คนในเควสต์นี้",
   "referralEarnSubtitleBoth": "มี 2 วิธีรับรางวัลเมื่อเพื่อนสมัครผ่านคุณ",

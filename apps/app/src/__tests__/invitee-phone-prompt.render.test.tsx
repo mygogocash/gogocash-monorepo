@@ -19,7 +19,9 @@ const live = vi.hoisted(() => ({
   platform: "web",
   profile: null as Record<string, unknown> | null,
   profileLoading: false,
+  profileReads: [] as Array<{ enabled?: boolean }>,
   push: vi.fn(),
+  questRowsReads: 0,
   rows: [] as unknown[],
 }));
 
@@ -57,6 +59,9 @@ vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
     useCustomerAccountResource: (
       options: Parameters<typeof actual.useCustomerAccountResource>[0],
     ) => {
+      if (options.resourceId === "profile") {
+        live.profileReads.push({ enabled: options.enabled });
+      }
       const real = actual.useCustomerAccountResource(options);
       if (options.resourceId !== "profile" || !live.profile) return real;
       if (live.profileLoading) {
@@ -73,12 +78,15 @@ vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
 });
 vi.mock("@mobile/quest/questTaskResource", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useQuestTaskRows: () => ({
-    error: null,
-    retry: () => undefined,
-    rows: live.rows,
-    status: "ready",
-  }),
+  useQuestTaskRows: () => {
+    live.questRowsReads += 1;
+    return {
+      error: null,
+      retry: () => undefined,
+      rows: live.rows,
+      status: "ready",
+    };
+  },
 }));
 vi.mock("@mobile/i18n/useCatalogCountry", () => ({
   useCatalogCountry: () => live.market,
@@ -148,6 +156,8 @@ beforeEach(() => {
   live.profile = { ...INVITED_WITHOUT_PHONE };
   live.rows = mapBackendQuestTasks(questProgress(), [], "en");
   live.push.mockClear();
+  live.profileReads = [];
+  live.questRowsReads = 0;
 });
 
 describe("InviteePhonePrompt (#2586 D18)", () => {
@@ -157,7 +167,7 @@ describe("InviteePhonePrompt (#2586 D18)", () => {
     expect(screen.getByText("Help your friend earn their reward")).toBeTruthy();
     expect(
       screen.getByText(
-        "The friend who invited you earns quest points when you verify your phone number.",
+        "The friend who invited you can earn quest points when you verify your phone number.",
       ),
     ).toBeTruthy();
     expect(screen.getByTestId("invitee-phone-prompt-verify").textContent).toBe(
@@ -218,6 +228,29 @@ describe("InviteePhonePrompt (#2586 D18)", () => {
     render(createElement(InviteePhonePrompt));
     await settle();
     expect(screen.queryByTestId("invitee-phone-prompt")).toBeNull();
+  });
+
+  it("given a member outside Thailand > then the profile is not read and no quest rows are read", async () => {
+    live.market = "VN";
+    render(createElement(InviteePhonePrompt));
+    await settle();
+    expect(screen.queryByTestId("invitee-phone-prompt")).toBeNull();
+    expect(live.profileReads.length).toBeGreaterThan(0);
+    expect(live.profileReads.every((read) => read.enabled === false)).toBe(
+      true,
+    );
+    expect(live.questRowsReads).toBe(0);
+  });
+
+  it("given a platform the add-phone flow does not run on > then the profile is not read and no quest rows are read", async () => {
+    live.platform = "windows";
+    render(createElement(InviteePhonePrompt));
+    await settle();
+    expect(screen.queryByTestId("invitee-phone-prompt")).toBeNull();
+    expect(live.profileReads.every((read) => read.enabled === false)).toBe(
+      true,
+    );
+    expect(live.questRowsReads).toBe(0);
   });
 
   it("given the profile still loading > then no card", async () => {

@@ -109,6 +109,22 @@ describe("inviteePhonePromptVisible (#2586 D18)", () => {
     );
   });
 
+  it("given mobile set and verified_phone_e164 blank > then the card still applies, because mobile is not a verified phone", () => {
+    const member = readInviteeMember({
+      ...PROFILE,
+      mobile: "0812345678",
+      verified_phone_e164: "   ",
+    });
+    expect(
+      inviteePhonePromptVisible({
+        member,
+        rows: [ROW],
+        snoozedUntilMs: null,
+        nowMs: NOW,
+      }),
+    ).toBe(true);
+  });
+
   const HIDDEN: Array<[string, Partial<VisibleInput>]> = [
     ["no member", { member: null }],
     ["the device memory not read yet", { snoozedUntilMs: undefined }],
@@ -249,6 +265,21 @@ describe("invitee phone prompt memory (#2586 D18)", () => {
     expect(await readInviteePhonePromptSnooze(ACCOUNT)).toBeNull();
   });
 
+  it("read > given a stored dismissal far in the future (a clock that ran ahead) > then it is capped at 7 days from now", async () => {
+    const { store, values } = memoryStore();
+    values.set(
+      KEY,
+      JSON.stringify({ until: Date.now() + 365 * 24 * 60 * 60 * 1000 }),
+    );
+    setInviteePhonePromptStoreForTests(store);
+    const before = Date.now();
+    const until = await readInviteePhonePromptSnooze(ACCOUNT);
+    const after = Date.now();
+    expect(until).not.toBeNull();
+    expect(until).toBeGreaterThanOrEqual(before + SEVEN_DAYS_MS);
+    expect(until).toBeLessThanOrEqual(after + SEVEN_DAYS_MS);
+  });
+
   it("given a store that throws > then the read answers null and a snooze still holds for this session", async () => {
     setInviteePhonePromptStoreForTests({
       getItem: () => {
@@ -274,9 +305,9 @@ describe("invitee phone prompt copy (#2586 D18)", () => {
       "Giúp bạn bè nhận phần thưởng",
     ],
     [
-      "The friend who invited you earns quest points when you verify your phone number.",
-      "เพื่อนที่ชวนคุณจะได้รับแต้มเควสต์เมื่อคุณยืนยันเบอร์โทรศัพท์",
-      "Người bạn đã mời bạn sẽ nhận điểm nhiệm vụ khi bạn xác minh số điện thoại.",
+      "The friend who invited you can earn quest points when you verify your phone number.",
+      "เพื่อนที่ชวนคุณอาจได้รับคะแนนเควสต์เมื่อคุณยืนยันเบอร์โทรศัพท์",
+      "Người bạn đã mời bạn có thể nhận điểm nhiệm vụ khi bạn xác minh số điện thoại.",
     ],
     // PIN: the two buttons reuse entries that already exist.
     ["Verify phone", "ยืนยันเบอร์โทร", "Xác minh số điện thoại"],

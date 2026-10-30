@@ -21,6 +21,7 @@ import {
 } from "./inviteePhonePromptRules";
 import {
   readInviteePhonePromptSnooze,
+  readInviteePhonePromptSnoozeSync,
   snoozeInviteePhonePrompt,
 } from "./inviteePhonePromptMemory";
 
@@ -30,7 +31,7 @@ import {
  */
 const COPY = {
   title: "Help your friend earn their reward",
-  body: "The friend who invited you earns quest points when you verify your phone number.",
+  body: "The friend who invited you can earn quest points when you verify your phone number.",
   verify: "Verify phone",
   notNow: "Not now",
 } as const;
@@ -50,16 +51,19 @@ const COPY = {
  * The quest rows are read only for an invited member with no verified phone.
  */
 export function InviteePhonePrompt() {
+  const market = useCatalogCountry();
+  // The profile is read only where the card can apply (the same gates here).
+  const applies = market === "TH" && isProfilePhoneLinkSupported(Platform.OS);
   const profile = useCustomerAccountResource({
+    enabled: applies,
     fixtureData: null,
     resourceId: "profile",
   });
-  const market = useCatalogCountry();
   const member =
-    profile.status === "ready" ? readInviteeMember(profile.data) : null;
-  if (!member || market !== "TH" || !isProfilePhoneLinkSupported(Platform.OS)) {
-    return null;
-  }
+    applies && profile.status === "ready"
+      ? readInviteeMember(profile.data)
+      : null;
+  if (!member) return null;
   return <InviteePhonePromptCard key={member.accountId} member={member} />;
 }
 
@@ -68,10 +72,10 @@ function InviteePhonePromptCard({ member }: { member: InviteeMember }) {
   const tc = useCopy();
   const router = useRouter();
   const { rows } = useQuestTaskRows();
-  // Undefined until the device memory is read, so nothing flashes.
+  // Read at once where the store is synchronous (web); undefined until then.
   const [snoozedUntilMs, setSnoozedUntilMs] = useState<
     number | null | undefined
-  >(undefined);
+  >(() => readInviteePhonePromptSnoozeSync(member.accountId));
 
   useEffect(() => {
     let active = true;

@@ -1358,7 +1358,7 @@
   "referralCardPointsSplitV2": "{joined} when they join and verify their phone, {purchased} more when their first cashback is approved.",
   "referralCardPointsFullV2": "Paid in full when they join and verify their phone.",
   "referralInviteePhonePromptTitle": "Help your friend earn their reward",
-  "referralInviteePhonePromptBody": "The friend who invited you earns quest points when you verify your phone number.",
+  "referralInviteePhonePromptBody": "The friend who invited you can earn quest points when you verify your phone number.",
   "referralCardPointsCapWindowV2": "Up to {max} friends count in this quest. They have {days} days from signing up to shop.",
   "referralCardPointsCapV2": "Up to {max} friends count in this quest.",
   "referralEarnSubtitleBoth": "Two ways to earn when a friend joins you.",

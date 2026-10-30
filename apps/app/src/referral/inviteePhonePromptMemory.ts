@@ -39,6 +39,21 @@ function parseUntil(raw: string | null | undefined): number | null {
 }
 
 /**
+ * A stored instant, but never later than 7 days from now: a dismissal saved
+ * while the device clock ran ahead must not hide the card for longer.
+ */
+function capToSnooze(until: number | null): number | null {
+  return until === null ? null : Math.min(until, Date.now() + SNOOZE_MS);
+}
+
+/** The later of this session's copy and the stored instant. */
+function withSession(accountId: string, stored: number | null): number | null {
+  const session = sessionSnoozes.get(accountId);
+  if (session === undefined) return stored;
+  return stored === null ? session : Math.max(session, stored);
+}
+
+/**
  * When (ms) the card may show again for this account, or null when it was
  * never dismissed. Never throws: an unreadable store answers with this
  * session's copy alone.
@@ -51,14 +66,32 @@ export async function readInviteePhonePromptSnooze(
   if (key) {
     try {
       const store = await resolveDeviceStore(storeOverride);
-      stored = parseUntil((await store?.getItem(key)) ?? null);
+      stored = capToSnooze(parseUntil((await store?.getItem(key)) ?? null));
     } catch {
       // Unreadable store: this session's copy below still answers.
     }
   }
-  const session = sessionSnoozes.get(accountId);
-  if (session === undefined) return stored;
-  return stored === null ? session : Math.max(session, stored);
+  return withSession(accountId, stored);
+}
+
+/**
+ * The same answer as readInviteePhonePromptSnooze, read at once where the
+ * device store is synchronous (web localStorage), so a dismissed card never
+ * mounts. Undefined elsewhere, and while a test store is set: the caller then
+ * waits for readInviteePhonePromptSnooze.
+ */
+export function readInviteePhonePromptSnoozeSync(
+  accountId: string,
+): number | null | undefined {
+  const key = accountStorageKey(STORAGE_KEY_PREFIX, accountId);
+  if (!key || storeOverride) return undefined;
+  try {
+    const web = globalThis.localStorage;
+    if (!web) return undefined;
+    return withSession(accountId, capToSnooze(parseUntil(web.getItem(key))));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
