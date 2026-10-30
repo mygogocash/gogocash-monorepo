@@ -494,6 +494,11 @@ describe('DashboardService response contract', () => {
     expect(pointFacet.summary[0]).toEqual({ $match: { type: 'add' } });
     expect(pointFacet.byCategory[0]).toEqual({ $match: { type: 'add' } });
     expect(pointFacet.revoked[0]).toEqual({ $match: { type: 'remove' } });
+    // #3100 slice 3: a balance-only purchase credit is still a purchase.
+    expect(
+      pointModel.aggregate.mock.calls[0][0][1].$project.category.$switch
+        .branches[0].case,
+    ).toEqual({ $in: ['$action', ['purchase', 'purchase_balance_only']] });
     const offerPipeline = JSON.stringify(offerModel.aggregate.mock.calls[0][0]);
     for (const field of [
       '"logo_desktop"',

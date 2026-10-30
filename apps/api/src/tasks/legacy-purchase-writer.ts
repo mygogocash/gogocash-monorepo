@@ -1,4 +1,5 @@
 import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
+import { PURCHASE_BALANCE_ONLY_ACTION } from 'src/point/purchase-balance-only';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
@@ -39,6 +40,8 @@ interface LegacyPurchaseConversion
   legacy_point_reconciliation_version?: number;
   legacy_point_payout_key?: string;
   legacy_point_amount?: number;
+  /** #3100 slice 3: set by the nightly repair's stamp; credit the balance only. */
+  legacy_point_balance_only?: boolean;
 }
 
 interface ConversionStateModel {
@@ -262,7 +265,13 @@ export async function awardReconciledPurchaseConversion(
     userId,
     Number(amount),
     conversion.conversion_id,
-    undefined,
+    // #3100 slice 3: a purchase the nightly repair stamped credits the balance
+    // only, under its own action, so no leaderboard month counts it (founder,
+    // 2 and 30 Oct 2026). Same payout key: a replay is a no-op, and a replay
+    // under the other action is refused by the ledger, never a second credit.
+    conversion.legacy_point_balance_only === true
+      ? PURCHASE_BALANCE_ONLY_ACTION
+      : undefined,
     payoutKey,
   );
   const completedAt = dependencies.now ?? new Date();

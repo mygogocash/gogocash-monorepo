@@ -17,6 +17,7 @@ import {
 } from './legacy-reward-manifest';
 import { legacyManifestResolutionCommandKey } from './legacy-reward-manifest-resolution';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
+import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
 
 type RewardModel = 'legacy_v1' | 'task_v2' | string | null | undefined;
 
@@ -607,8 +608,11 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
+  // #3100 slice 3: a balance-only credit is the purchase's points too.
   const purchasePoints = snapshot.points.filter(
-    (candidate) => candidate.type === 'add' && candidate.action === 'purchase',
+    (candidate) =>
+      candidate.type === 'add' &&
+      PURCHASE_CREDIT_ACTIONS.includes(candidate.action),
   );
   // A MyCashback purchase leaves quest scope ONLY when its buyer has no
   // GoGoCash account. A buyer who LINKED their MyCashback account keeps

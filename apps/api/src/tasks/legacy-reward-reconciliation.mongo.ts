@@ -5,6 +5,7 @@ import {
   LegacyRewardReconciliationSnapshot,
   LegacyRewardReconciliationStore,
 } from './legacy-reward-reconciliation';
+import { PURCHASE_CREDIT_ACTIONS } from '../point/purchase-balance-only';
 
 const COLLECTION_NAMES: Record<LegacyRewardCollection, string> = {
   quests: 'quests',
@@ -71,7 +72,7 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
         .find({
           type: 'add',
           $or: [
-            { action: 'purchase' },
+            { action: { $in: [...PURCHASE_CREDIT_ACTIONS] } },
             { action: 'referral' },
             { action: 'special_point_quest' },
             { action: { $regex: '^reward_quest_social:' } },

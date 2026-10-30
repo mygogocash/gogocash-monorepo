@@ -667,6 +667,17 @@ export class Conversion {
 
   @Prop({ type: Date, required: false })
   legacy_point_reversed_at?: Date;
+
+  /**
+   * #3100 slice 3: set by the nightly payout repair together with its `ready`
+   * stamp. The writer then credits this purchase's GGQ points under
+   * `purchase_balance_only`, which raises the balance and no leaderboard month.
+   * Declared because the schema is strict: without a @Prop the stamp would drop
+   * it silently and the purchase would be paid as a normal, leaderboard-counted
+   * credit.
+   */
+  @Prop({ type: Boolean, required: false })
+  legacy_point_balance_only?: boolean;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);

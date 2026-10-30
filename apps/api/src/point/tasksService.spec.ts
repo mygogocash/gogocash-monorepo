@@ -1613,6 +1613,43 @@ describe('Point TasksService purchase payout repair', () => {
       );
     });
 
+    it('#3100 slice 3 > given report mode > then a second repair line gives the points the stamped purchases would credit, and counts USD purchases priced at award time', async () => {
+      process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+      const logged = silenceLogger('log');
+      silenceLogger('warn');
+      pointService.hasOtherPurchaseCredit.mockImplementation(
+        async (_userId: string, conversionId: number) => conversionId === 1002,
+      );
+      const [clean, legacy] = fourCandidates();
+      conversionModel.find
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue([
+            clean,
+            legacy,
+            {
+              _id: 'usd',
+              conversion_id: 1005,
+              source: 'involve',
+              provider_account: 'default',
+              user_id: MEMBER,
+              currency: 'USD',
+              sale_amount: 10,
+              payout: 100,
+            },
+          ]),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+      await expect(service.handleCron()).resolves.toBeUndefined();
+
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (dry): made payable=2 skipped=legacy_point_exists=1',
+      );
+      expect(logged).toHaveBeenCalledWith(
+        'Purchase payout repair (dry): payable points=250 usd_unpriced=1 (balance only)',
+      );
+    });
+
     it('given apply and a ledger read that fails for one of two clean purchases > then the other is still stamped, the repair line counts error=1, and the pass fails at the end', async () => {
       process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
       const logged = silenceLogger('log');

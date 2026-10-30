@@ -130,6 +130,11 @@ export class TasksService {
   ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
+    // #3100 slice 3: what the stamped purchases would credit, for the founder's
+    // check before apply. A USD purchase with no frozen amount is priced by the
+    // writer with that night's rate, so it is counted, not summed.
+    let stampedPoints = 0;
+    let stampedUsdUnpriced = 0;
 
     try {
       const candidates = await this.conversionModel
@@ -177,6 +182,8 @@ export class TasksService {
             continue;
           }
           stamped += 1;
+          if (verdict.pointsDue === null) stampedUsdUnpriced += 1;
+          else stampedPoints += verdict.pointsDue;
           if (mode !== 'apply') continue;
 
           /*
@@ -206,6 +213,10 @@ export class TasksService {
       this.logger.log(
         `Purchase payout repair (${mode}): made payable=${stamped} ` +
           `skipped=${detail || 'none'}`,
+      );
+      this.logger.log(
+        `Purchase payout repair (${mode}): payable points=${stampedPoints} ` +
+          `usd_unpriced=${stampedUsdUnpriced} (balance only)`,
       );
       if (mode !== 'apply' && stamped > 0) {
         this.logger.warn(

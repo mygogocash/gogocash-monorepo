@@ -713,6 +713,54 @@ describe('legacy reward reconciliation', () => {
     );
   });
 
+  it('#3100 slice 3 > completes the conversion from its one balance-only credit, the same as from a purchase credit', () => {
+    const snapshot = baseSnapshot();
+    snapshot.conversions[0].currency = 'USD';
+    snapshot.conversions[0].sale_amount = 10;
+    snapshot.conversions[0].add_point = false;
+    snapshot.points[0].point = 360;
+    snapshot.points[0].action = 'purchase_balance_only';
+    snapshot.points[0].idempotency_key =
+      'legacy:purchase:conversion:involve:default:101';
+
+    const plan = buildLegacyRewardReconciliationPlan(snapshot);
+
+    expect(plan.operations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          collection: 'conversions',
+          id: 'purchase-conversion',
+          set: expect.objectContaining({
+            add_point: true,
+            legacy_point_amount: 360,
+            legacy_point_reconciliation_status: 'completed',
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it('#3100 slice 3 > never reads a paid purchase whose credit is balance-only as missing its points', () => {
+    const snapshot = baseSnapshot();
+    snapshot.conversions[0].add_point = true;
+    snapshot.points[0].action = 'purchase_balance_only';
+    snapshot.points[0].idempotency_key =
+      'legacy:purchase:conversion:involve:default:101';
+
+    const plan = buildLegacyRewardReconciliationPlan(snapshot);
+
+    expect(plan.quarantine).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'purchase_missing_effect' }),
+      ]),
+    );
+    expect(plan.quarantine).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reason: 'purchase_lineage_mismatch' }),
+      ]),
+    );
+  });
+
   it('quarantines duplicate USD Point effects instead of selecting one', () => {
     const snapshot = baseSnapshot();
     snapshot.conversions[0].currency = 'USD';

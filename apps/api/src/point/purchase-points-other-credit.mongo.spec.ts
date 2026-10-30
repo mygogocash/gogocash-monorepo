@@ -143,4 +143,24 @@ suite('PointService.hasOtherPurchaseCredit: real Mongo ledger (#3100)', () => {
       service.hasOtherPurchaseCredit(MEMBER.toHexString(), 123, 'k'),
     ).resolves.toBe(false);
   });
+
+  it('M5 (#3100 slice 3): given a balance-only purchase credit under another payout key > then it counts as another credit, and under this key it does not', async () => {
+    await pointModel.insertMany([
+      {
+        user_id: MEMBER,
+        point: 10,
+        conversion_id: 123,
+        type: 'add',
+        action: 'purchase_balance_only',
+        idempotency_key: 'k1',
+      },
+    ]);
+
+    await expect(
+      service.hasOtherPurchaseCredit(MEMBER.toHexString(), 123, 'k2'),
+    ).resolves.toBe(true);
+    await expect(
+      service.hasOtherPurchaseCredit(MEMBER.toHexString(), 123, 'k1'),
+    ).resolves.toBe(false);
+  });
 });

@@ -41,6 +41,7 @@ import {
   purchasePointsUnpaidFilter,
 } from '../src/point/purchase-payout-repair';
 import { conversionIdForms } from '../src/point/conversion-id-forms';
+import { PURCHASE_CREDIT_ACTIONS } from '../src/point/purchase-balance-only';
 import {
   classifyOwedPurchase,
   legacyPointLedgerKey,
@@ -303,13 +304,19 @@ async function legacyPointKeysFor(
     {
       user_id: { $in: memberIds },
       type: 'add',
-      action: 'purchase',
+      action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
       conversion_id: { $in: conversionIds },
     },
     { _id: 0, user_id: 1, conversion_id: 1, type: 1, action: 1 },
   );
   for await (const point of cursor) {
-    if (point.type !== 'add' || point.action !== 'purchase') continue;
+    // #3100 slice 3: a balance-only credit pays the purchase too.
+    if (
+      point.type !== 'add' ||
+      !PURCHASE_CREDIT_ACTIONS.includes(String(point.action))
+    ) {
+      continue;
+    }
     const key = legacyPointLedgerKey(point.conversion_id, String(point.user_id));
     if (key !== null) keys.add(key);
   }
