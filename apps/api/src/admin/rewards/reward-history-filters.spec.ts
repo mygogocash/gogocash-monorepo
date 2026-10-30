@@ -319,6 +319,27 @@ describe('RewardsService.listGivers (#4178)', () => {
     });
     expect(h.walletAdjustmentModel.aggregate).not.toHaveBeenCalled();
   });
+
+  it('scopes the Given by list on the rows and members GET /admin/rewards uses', async () => {
+    const h = buildHarness([]);
+    await h.service.listGivers(TH_ACCESS);
+    await h.service.listHistory({}, TH_ACCESS);
+    const [givers, history] = h.calls.map((call) => call.pipeline);
+    const scopeBlock = (stages: Stage[]) => {
+      const start = stages.findIndex((stage) => lookupFrom(stage) === 'users');
+      return stages.slice(start, start + 3);
+    };
+    expect(givers[0]).toEqual(history[0]);
+    expect((givers[1].$project as Stage).user_id).toBe(1);
+    expect((unionOf(givers).pipeline[1].$project as Stage).user_id).toBe(1);
+    expect(unionOf(givers).pipeline[0]).toEqual({
+      $match: {
+        ...matchOf(unionOf(history).pipeline[0]),
+        reward_idempotency_actor_id: { $type: 'string' },
+      },
+    });
+    expect(scopeBlock(givers)).toEqual(scopeBlock(history));
+  });
 });
 
 describe('RewardsController (#4178)', () => {
@@ -341,6 +362,22 @@ describe('RewardsController (#4178)', () => {
 
     expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
     expect(rewardsService.listGivers).toHaveBeenCalledWith(TH_ACCESS);
+  });
+
+  it('reads the history in the scope of the signed-in admin, so q searches inside it', async () => {
+    const rewardsService = { listHistory: jest.fn(async () => EMPTY_PAGE) };
+    const adminScope = { resolveFromRequest: jest.fn(async () => TH_ACCESS) };
+    const controller = new RewardsController(
+      rewardsService as never,
+      adminScope as never,
+    );
+    const req = { user: { sub: ADMIN_ID } };
+    const query = { q: 'arun' };
+
+    await controller.listHistory(query as never, req as never);
+
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(rewardsService.listHistory).toHaveBeenCalledWith(query, TH_ACCESS);
   });
 });
 
