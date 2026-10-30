@@ -1,7 +1,7 @@
 /**
  * Admin redesign v2, Phase 6 mock (#4380): answers the routes typed in
  * `packages/contracts/src/admin-v2-settings-inbox-store.ts`, so the
- * Settings and Store pages build against the mock while the API lands.
+ * Settings, Inbox and Store pages build against the mock while the API lands.
  * Fixture-only; `/api/backend` (real API) never reaches this module.
  *
  * Owned here:
@@ -16,6 +16,24 @@
  *   PUT    /admin/roles/:id                    key role-update
  *   DELETE /admin/roles/:id                    key role-delete
  *   GET    /admin/emails/catalog               key email-catalog
+ * Customer inbox (BE-08, #4273), under /admin/customer-inbox:
+ *   GET    ?paged=1                            key inbox-list
+ *   GET    /:threadId?paged=1                  key inbox-thread
+ *   POST   /:threadId/unread                   key inbox-unread
+ *   POST   /:threadId/following                key inbox-following
+ *   POST   /:threadId/alerts                   key inbox-alerts
+ *   POST   /:threadId/block                    key inbox-block
+ *   DELETE /:threadId/block                    key inbox-unblock
+ *   POST   /:threadId/read                     key inbox-read
+ *   POST   /:threadId/send                     key inbox-send
+ *   GET    /:threadId/attachments/:id          key inbox-photo
+ *   GET    /members/:userId/notes              key inbox-notes
+ *   POST   /members/:userId/notes              key inbox-note-add
+ *   DELETE /members/:userId/notes/:noteId      key inbox-note-delete
+ *   GET    /saved-replies                      key inbox-saved-replies
+ *   POST   /saved-replies                      key inbox-saved-reply-add
+ *   PUT    /saved-replies/:id                  key inbox-saved-reply-update
+ *   DELETE /saved-replies/:id                  key inbox-saved-reply-delete
  * The legal list reads the classic store in mockLegalDocuments.ts (its
  * writes stay there); the role routes read and write the shared role store
  * (rbac/roleStore.ts), so `roleCan` sees a custom role at once.
@@ -24,7 +42,8 @@
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it (no orders, products,
  *            documents or messages; the five built-in roles with no admins;
- *            a name check that finds every name free);
+ *            a name check that finds every name free; no chats, notes or
+ *            saved replies, and a chat or a photo answers 404);
  *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load" / "Could not save");
  *   refused  403, the API's envelope with the API's words.
@@ -53,6 +72,19 @@
  * document leaves the list (the API keeps it with `archivedAt`). A role is
  * deleted only when no admin holds it; the classic handler moved holders to
  * Viewer.
+ *
+ * The inbox (#4273) wraps the classic inbox store (mockCustomerInbox.ts): its
+ * chats, messages, read and send. The list and a chat without `paged=1`,
+ * `link`, `close` and `mute` stay with the classic handlers. Inbox reads are
+ * viewer and up, or a custom role with inbox:view; inbox writes support and
+ * up, or a custom role with inbox:manage, so a viewer and an accountant are
+ * refused. Unread, following, alerts and block are shared by the team.
+ * Fixture-only differences: `channel` and `status` values are not checked
+ * (the API answers 400); `systemVars` and `senderDisplayName` are null; the
+ * in-app chat switch is not modelled; the reply D10 sends to a linked
+ * member's in-app chat is answered but not stored, and not idempotent; notes
+ * take any member a chat is linked to (the API reads the members); one
+ * fixture photo.
  */
 
 import {
@@ -66,6 +98,22 @@ import {
   ADMIN_V2_COMMERCE_ORDERS_DEFAULT_LIMIT,
   ADMIN_V2_COMMERCE_ORDERS_MAX_LIMIT,
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
+  ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH,
+  ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
+  ADMIN_V2_INBOX_NOTE_MAX_LENGTH,
+  ADMIN_V2_INBOX_NOTE_MESSAGE,
+  ADMIN_V2_INBOX_PHOTO_URL_TTL_SECONDS,
+  ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH,
+  ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLIES_MAX,
+  ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH,
+  ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE,
+  ADMIN_V2_INBOX_SAVED_REPLY_TITLE_MAX_LENGTH,
+  ADMIN_V2_INBOX_SEARCH_MAX_LENGTH,
+  ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
   ADMIN_V2_ORDER_STEP_BY_STATUS,
   ADMIN_V2_RESERVED_ROLE_IDS,
   ADMIN_V2_ROLE_BUILT_IN_MESSAGE,
@@ -79,6 +127,8 @@ import {
   ADMIN_V2_ROLE_PERMISSIONS_MESSAGE,
   ADMIN_V2_SHOP_SLUG_MAX_LENGTH,
   adminV2MemberName,
+  SUPPORT_CHAT_PAGE_DEFAULT,
+  SUPPORT_CHAT_PAGE_MAX,
   type AdminV2CatalogProduct,
   type AdminV2CatalogProductCurrentStock,
   type AdminV2CommerceOrder,
@@ -91,6 +141,23 @@ import {
   type AdminV2EmailCategory,
   type AdminV2EmailChannel,
   type AdminV2EmailWords,
+  type AdminV2InboxAlertsResponse,
+  type AdminV2InboxAttachment,
+  type AdminV2InboxBlock,
+  type AdminV2InboxBlockResponse,
+  type AdminV2InboxFollowingResponse,
+  type AdminV2InboxMessage,
+  type AdminV2InboxNote,
+  type AdminV2InboxNotesResponse,
+  type AdminV2InboxOkResponse,
+  type AdminV2InboxPhotoLink,
+  type AdminV2InboxSavedRepliesResponse,
+  type AdminV2InboxSavedReply,
+  type AdminV2InboxSendResult,
+  type AdminV2InboxThread,
+  type AdminV2InboxThreadPage,
+  type AdminV2InboxThreadView,
+  type AdminV2InboxUnreadResponse,
   type AdminV2LegalDocumentDefinition,
   type AdminV2LegalDocumentsResponse,
   type AdminV2LegalRevision,
@@ -104,9 +171,21 @@ import {
   type AdminV2SettingsInboxStoreErrorBody,
   type AdminV2ShopSlugCheck,
   type LegalDocumentType,
+  type SupportDeliveryState,
   type UserLocale,
 } from "@gogocash/contracts";
 import { mockAdminUsers } from "@/app/api/mock/data";
+import type {
+  CustomerInboxMessage,
+  CustomerInboxThread,
+  CustomerInboxThreadDetail,
+} from "@/lib/customerInboxTypes";
+import {
+  __resetMockCustomerInboxForTest,
+  mockCustomerInboxList,
+  mockCustomerInboxThread,
+  mockCustomerInboxWrite,
+} from "@/lib/mockCustomerInbox";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import type { Permission } from "@/lib/rbac";
 import {
@@ -538,13 +617,98 @@ const SHOP_SLUGS: ReadonlyArray<{ id: string; slug: string }> = [
   { id: "cs2", slug: "stylemart" },
 ];
 
+/* ---------- Inbox fixtures (BE-08, #4273) ---------- */
+
+/** The members of the classic inbox fixture; "" = no username. */
+const INBOX_MEMBER_USERNAMES = new Map<string, string>([
+  ["66f6a1b2c3d4e5f6a7b8c9d1", "ploy.s"],
+  ["66f6a1b2c3d4e5f6a7b8c9d3", "krit.w"],
+  ["66f6a1b2c3d4e5f6a7b8c9d5", ""],
+]);
+
+/** The one fixture photo: a receipt the member sent in the in-app chat. */
+const RECEIPT: AdminV2InboxAttachment = {
+  id: "att_receipt_1",
+  width: 1080,
+  height: 1920,
+  contentType: "image/jpeg",
+};
+const RECEIPT_THREAD_ID = "66f6a1b2c3d4e5f6a7b8c9d0";
+const RECEIPT_MESSAGE: CustomerInboxMessage = {
+  id: "66f6a1b2c3d4e5f6a7b8ca99",
+  direction: "inbound",
+  body: "",
+  createdAt: "2026-09-27T03:09:00.000Z",
+  sentByAdminId: null,
+  kind: "text",
+  attachmentIds: [RECEIPT.id],
+};
+/** Every mock photo link opens this admin asset. */
+const RECEIPT_URL = "/images/merchant-logos/gadgethub-th.png";
+
+/** Per chat, shared by the team: Mark as unread, following, alerts, block. */
+type InboxFlags = {
+  markedUnread: boolean;
+  following: boolean;
+  alertsMuted: boolean;
+  block: AdminV2InboxBlock | null;
+};
+const NO_FLAGS: InboxFlags = {
+  markedUnread: false,
+  following: false,
+  alertsMuted: false,
+  block: null,
+};
+
+function seedInboxNotes(): AdminV2InboxNote[] {
+  return [
+    {
+      id: "note_1",
+      userId: "66f6a1b2c3d4e5f6a7b8c9d1",
+      text: "Asked about a missing Shopee order on 27 Sep.",
+      createdAt: "2026-09-27T03:20:00.000Z",
+      authorId: "a3",
+      authorLabel: "support@gogocash.co",
+    },
+  ];
+}
+
+/** Two replies, not in title order, so the list's sort shows. */
+function seedSavedReplies(): AdminV2InboxSavedReply[] {
+  return [
+    {
+      id: "reply_1",
+      title: "Withdrawal time",
+      body: "We are checking your withdrawal and will reply in this chat.",
+      updatedAt: "2026-10-01T02:00:00.000Z",
+      updatedByLabel: "support@gogocash.co",
+    },
+    {
+      id: "reply_2",
+      title: "Missing cashback",
+      body: "Send us the order number and the shop name, and we will check it.",
+      updatedAt: "2026-10-02T02:00:00.000Z",
+      updatedByLabel: "support@gogocash.co",
+    },
+  ];
+}
+
 // Module state: rebuilt at load and by the reset below.
 let orders = seedOrders(Date.now());
 let products = seedProducts();
+let inboxFlags = new Map<string, InboxFlags>();
+let inboxNotes = seedInboxNotes();
+let savedReplies = seedSavedReplies();
+let inboxSequence = 0;
 
 export function __resetMockAdminV2SettingsInboxStoreForTest(): void {
   orders = seedOrders(Date.now());
   products = seedProducts();
+  inboxFlags = new Map();
+  inboxNotes = seedInboxNotes();
+  savedReplies = seedSavedReplies();
+  inboxSequence = 0;
+  __resetMockCustomerInboxForTest();
 }
 
 /* ---------- Store (BE-20, #4369) ---------- */
@@ -1264,10 +1428,605 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
   ),
 ];
 
+/* ---------- Customer inbox (BE-08, #4273) ---------- */
+
+const PHOTO_NOT_FOUND_MESSAGE = "Photo not found.";
+const NOTE_NOT_FOUND_MESSAGE = "Note not found.";
+const SAVED_REPLY_NOT_FOUND_MESSAGE = "Saved reply not found.";
+const MEMBER_NOT_FOUND_MESSAGE = "User not found.";
+
+/** Today's chat and every message: the classic view without `paged=1`. */
+type ClassicView = {
+  thread: CustomerInboxThread;
+  messages: CustomerInboxMessage[];
+};
+type ClassicPage = {
+  items: CustomerInboxThread[];
+  next_cursor: string | null;
+};
+type ClassicSent = {
+  messageId: string;
+  deliveryState: SupportDeliveryState;
+  duplicate: boolean;
+};
+
+/** A path segment, decoded. */
+function segment(input: MockApiInput, index: number): string {
+  return decodeId(input.path[index] ?? "");
+}
+
+/** The classic chat with every message, or null when there is none. */
+function classicView(threadId: string): ClassicView | null {
+  const res = mockCustomerInboxThread(threadId, new URLSearchParams());
+  return res.status === 200 ? (res.body as ClassicView) : null;
+}
+
+/** A classic refusal in the API's envelope; an allowlisted `code` stays. */
+function classicError(
+  res: { status: number; body: unknown },
+  path: string,
+): MockApiResult {
+  const body = bodyObject(res.body);
+  const text = Array.isArray(body.message)
+    ? body.message.map(String)
+    : String(body.message ?? INTERNAL_MESSAGE);
+  const code = typeof body.code === "string" ? { code: body.code } : {};
+  return apiError(res.status, text, path, code);
+}
+
+function threadMissing(path: string): MockApiResult {
+  return apiError(404, ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE, path);
+}
+
+function flagsOf(threadId: string): InboxFlags {
+  return inboxFlags.get(threadId) ?? NO_FLAGS;
+}
+
+function setFlags(threadId: string, patch: Partial<InboxFlags>): void {
+  inboxFlags.set(threadId, { ...flagsOf(threadId), ...patch });
+}
+
+/** Every message of a chat, oldest first, with the fixture photo. */
+function inboxMessages(view: ClassicView): CustomerInboxMessage[] {
+  const extra = view.thread.id === RECEIPT_THREAD_ID ? [RECEIPT_MESSAGE] : [];
+  return [...view.messages, ...extra].sort(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  );
+}
+
+/** One message as `serializeMessage` sends it, plus its photos. */
+function inboxMessage(row: CustomerInboxMessage): AdminV2InboxMessage {
+  const attachmentIds = [...(row.attachmentIds ?? [])];
+  const context = row.context
+    ? {
+        type: row.context.type,
+        refId: row.context.refId,
+        snapshot: row.context.snapshot ? { ...row.context.snapshot } : null,
+      }
+    : null;
+  return {
+    id: row.id,
+    direction: row.direction,
+    body: row.body,
+    createdAt: row.createdAt,
+    sentByAdminId: row.sentByAdminId,
+    kind: row.kind ?? "text",
+    systemCode: row.systemCode ?? null,
+    systemVars: null,
+    topic: row.topic ?? null,
+    context,
+    outcome: row.outcome ?? null,
+    attachmentIds,
+    senderDisplayName: null,
+    deliveryKind: row.deliveryKind ?? null,
+    deliveryState: row.deliveryState ?? "sent",
+    attachments: attachmentIds.flatMap((id) =>
+      id === RECEIPT.id ? [{ ...RECEIPT }] : [],
+    ),
+  };
+}
+
+/** One chat as `serializeThread` sends it, plus the NEW keys. */
+function inboxThread(view: ClassicView): AdminV2InboxThread {
+  const row = view.thread;
+  const flags = flagsOf(row.id);
+  const messages = inboxMessages(view);
+  const last = messages[messages.length - 1];
+  const topics = messages.filter(
+    (item) => item.direction === "inbound" && item.kind === "topic",
+  );
+  const topic = topics[topics.length - 1]?.topic ?? null;
+  const staffLastReadAt = row.staffLastReadAt ?? null;
+  return {
+    id: row.id,
+    channel: row.channel,
+    channelUserId: row.channelUserId,
+    gogocashUserId: row.gogocashUserId,
+    linked: row.linked,
+    linkedHow: row.linkedHow,
+    status: row.status,
+    lastInboundAt: row.lastInboundAt,
+    messagingWindowEndsAt: row.messagingWindowEndsAt,
+    lastMessageAt: row.lastMessageAt ?? row.lastInboundAt,
+    memberLastReadAt: row.memberLastReadAt ?? null,
+    staffLastReadAt,
+    closedAt: row.closedAt ?? null,
+    resolvedVia: row.resolvedVia ?? null,
+    csat: row.csat ? { ...row.csat } : null,
+    supportBlockedUntil: row.supportBlockedUntil ?? null,
+    memberName: adminV2MemberName(
+      INBOX_MEMBER_USERNAMES.get(row.gogocashUserId ?? ""),
+    ),
+    lastMessage: last
+      ? {
+          direction: last.direction,
+          kind: last.kind ?? "text",
+          preview: last.body.slice(0, ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH),
+          hasPhotos: (last.attachmentIds ?? []).length > 0,
+          at: last.createdAt,
+        }
+      : null,
+    topic,
+    unread:
+      flags.markedUnread ||
+      staffLastReadAt === null ||
+      Date.parse(row.lastInboundAt) > Date.parse(staffLastReadAt),
+    following: flags.following,
+    alertsMuted: flags.alertsMuted,
+    block: flags.block ? { ...flags.block } : null,
+  };
+}
+
+/** Every chat the classic list holds for these filters, newest first. */
+function classicRows(query: URLSearchParams): CustomerInboxThread[] {
+  const rows: CustomerInboxThread[] = [];
+  let cursor: string | null = null;
+  do {
+    const ask = new URLSearchParams(query);
+    ask.set("limit", String(SUPPORT_CHAT_PAGE_MAX));
+    if (cursor) ask.set("cursor", cursor);
+    else ask.delete("cursor");
+    const page = mockCustomerInboxList(ask).body as ClassicPage;
+    rows.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
+}
+
+/** The API's search: name, User ID, LINE or Messenger ID, last message. */
+function matchesSearch(
+  view: ClassicView,
+  row: AdminV2InboxThread,
+  needle: string,
+): boolean {
+  const lastWords = inboxMessages(view).pop()?.body;
+  return [
+    row.memberName.displayName,
+    row.gogocashUserId,
+    row.channelUserId,
+    lastWords,
+  ].some((text) => (text ?? "").toLowerCase().includes(needle));
+}
+
+/**
+ * `GET /admin/customer-inbox?paged=1`: the classic filters and order, then
+ * the search before paging, as the API. The cursor is the classic offset.
+ */
+function inboxList(
+  searchParams: URLSearchParams,
+  empty: boolean,
+  path: string,
+): MockApiResult {
+  const search = searchParams.get("search");
+  const trimmed = search === null ? null : search.trim();
+  if (
+    trimmed !== null &&
+    (trimmed.length < 1 || trimmed.length > ADMIN_V2_INBOX_SEARCH_MAX_LENGTH)
+  ) {
+    return apiError(400, ADMIN_V2_INBOX_SEARCH_MESSAGE, path);
+  }
+  const query = new URLSearchParams(searchParams);
+  query.delete("search");
+  const checked = mockCustomerInboxList(query);
+  if (checked.status !== 200) return classicError(checked, path);
+  const needle = trimmed === null ? null : trimmed.toLowerCase();
+  const rows: AdminV2InboxThread[] = [];
+  for (const classic of empty ? [] : classicRows(query)) {
+    const view = classicView(classic.id);
+    if (!view) continue;
+    const row = inboxThread(view);
+    if (needle === null || matchesSearch(view, row, needle)) rows.push(row);
+  }
+  const limit = Number(query.get("limit") || SUPPORT_CHAT_PAGE_DEFAULT);
+  const offset = Number(query.get("cursor")?.slice(1) || 0);
+  const answer: AdminV2InboxThreadPage = {
+    items: rows.slice(offset, offset + limit),
+    next_cursor: offset + limit < rows.length ? `o${offset + limit}` : null,
+  };
+  return ok(answer);
+}
+
+/**
+ * `GET /admin/customer-inbox/:threadId?paged=1`: pages from the newest end,
+ * oldest first within a page, as the classic view; `before` is its offset.
+ */
+function inboxThreadView(
+  threadId: string,
+  searchParams: URLSearchParams,
+  empty: boolean,
+  path: string,
+): MockApiResult {
+  const view = empty ? null : classicView(threadId);
+  if (!view) return threadMissing(path);
+  const checked = mockCustomerInboxThread(threadId, searchParams);
+  if (checked.status !== 200) return classicError(checked, path);
+  const messages = inboxMessages(view);
+  const limit = Number(searchParams.get("limit") || SUPPORT_CHAT_PAGE_DEFAULT);
+  const skipped = Number(searchParams.get("before")?.slice(1) || 0);
+  const end = Math.max(0, messages.length - skipped);
+  const start = Math.max(0, end - limit);
+  const detail = checked.body as CustomerInboxThreadDetail;
+  const answer: AdminV2InboxThreadView = {
+    thread: inboxThread(view),
+    messages: messages.slice(start, end).map(inboxMessage),
+    snapshot: copy(detail.snapshot),
+    next_before: start > 0 ? `o${messages.length - start}` : null,
+  };
+  return ok(answer);
+}
+
+function markInboxUnread(threadId: string, path: string): MockApiResult {
+  if (!classicView(threadId)) return threadMissing(path);
+  setFlags(threadId, { markedUnread: true });
+  const answer: AdminV2InboxUnreadResponse = { ok: true, unread: true };
+  return ok(answer);
+}
+
+function setInboxFollowing(
+  threadId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const following = bodyObject(body).following;
+  if (typeof following !== "boolean") {
+    return apiError(400, "following must be a boolean value", path);
+  }
+  if (!classicView(threadId)) return threadMissing(path);
+  setFlags(threadId, { following });
+  const answer: AdminV2InboxFollowingResponse = { ok: true, following };
+  return ok(answer);
+}
+
+function setInboxAlerts(
+  threadId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const muted = bodyObject(body).muted;
+  if (typeof muted !== "boolean") {
+    return apiError(400, "muted must be a boolean value", path);
+  }
+  if (!classicView(threadId)) return threadMissing(path);
+  setFlags(threadId, { alertsMuted: muted });
+  const answer: AdminV2InboxAlertsResponse = { ok: true, alertsMuted: muted };
+  return ok(answer);
+}
+
+function blockForbidden(path: string): MockApiResult {
+  return apiError(409, ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE, path, {
+    code: ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE,
+  });
+}
+
+/** Block with a reason, or lift it (`reason` null): in-app chats only. */
+function setInboxBlock(
+  threadId: string,
+  reason: string | null,
+  path: string,
+): MockApiResult {
+  const view = classicView(threadId);
+  if (!view) return threadMissing(path);
+  if (view.thread.channel !== "in_app") return blockForbidden(path);
+  const block: AdminV2InboxBlock | null = reason
+    ? { reason, at: new Date().toISOString(), byLabel: MOCK_ADMIN_LABEL }
+    : null;
+  setFlags(threadId, { block });
+  const answer: AdminV2InboxBlockResponse = {
+    ok: true,
+    block: block ? { ...block } : null,
+  };
+  return ok(answer);
+}
+
+function blockInboxThread(
+  threadId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const raw = bodyObject(body).reason;
+  const reason = typeof raw === "string" ? raw.trim() : "";
+  if (
+    reason.length < 1 ||
+    reason.length > ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH
+  ) {
+    return apiError(400, ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE, path);
+  }
+  return setInboxBlock(threadId, reason, path);
+}
+
+/** Today's `read` (204, through the classic store); it ends Mark as unread. */
+function readInboxThread(segments: string[], path: string): MockApiResult {
+  const res = mockCustomerInboxWrite(segments, undefined);
+  if (res?.status !== 204) {
+    return res ? classicError(res, path) : threadMissing(path);
+  }
+  setFlags(decodeId(segments[2] ?? ""), { markedUnread: false });
+  return { status: 204, body: null };
+}
+
+/**
+ * Today's `send`, through the classic store (201, as the API's POST). D10: a
+ * Messenger chat past its reply window that is linked to a member answers as
+ * sent to the member's in-app chat; the mock does not store that reply.
+ */
+function sendInboxReply(
+  segments: string[],
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const threadId = decodeId(segments[2] ?? "");
+  const view = classicView(threadId);
+  if (!view) return threadMissing(path);
+  const res = mockCustomerInboxWrite(segments, body);
+  if (res?.status === 200) {
+    const sent = res.body as ClassicSent;
+    const requestId = bodyObject(body).client_request_id;
+    const claim =
+      typeof requestId === "string" && requestId ? requestId : sent.messageId;
+    const answer: AdminV2InboxSendResult = {
+      ok: true,
+      providerMessageId: `out:${threadId}:${claim}`,
+      messageId: sent.messageId,
+      deliveryState: sent.deliveryState,
+      duplicate: sent.duplicate,
+      deliveredVia: view.thread.channel,
+    };
+    return ok(answer, 201);
+  }
+  const late =
+    res?.status === 403 &&
+    view.thread.channel === "messenger" &&
+    view.thread.linked;
+  if (late) {
+    inboxSequence += 1;
+    const id = `mock-fallback-${inboxSequence}`;
+    const answer: AdminV2InboxSendResult = {
+      ok: true,
+      providerMessageId: id,
+      messageId: id,
+      deliveryState: "sent",
+      duplicate: false,
+      deliveredVia: "in_app",
+    };
+    return ok(answer, 201);
+  }
+  return res ? classicError(res, path) : threadMissing(path);
+}
+
+/** A short link to a photo shown in this chat (a personal-data read). */
+function inboxPhotoLink(
+  threadId: string,
+  attachmentId: string,
+  empty: boolean,
+  path: string,
+): MockApiResult {
+  const view = classicView(threadId);
+  if (!view) return threadMissing(path);
+  const ids = inboxMessages(view).flatMap((row) => row.attachmentIds ?? []);
+  if (empty || !ids.includes(attachmentId)) {
+    return apiError(404, PHOTO_NOT_FOUND_MESSAGE, path);
+  }
+  const ttl = ADMIN_V2_INBOX_PHOTO_URL_TTL_SECONDS * 1000;
+  const answer: AdminV2InboxPhotoLink = {
+    url: RECEIPT_URL,
+    expiresAt: new Date(Date.now() + ttl).toISOString(),
+  };
+  return ok(answer);
+}
+
+/** A member some chat is linked to (the API reads its members). */
+function inboxMemberKnown(userId: string): boolean {
+  const all = mockCustomerInboxList(new URLSearchParams());
+  const rows = all.body as CustomerInboxThread[];
+  return rows.some((row) => row.gogocashUserId === userId);
+}
+
+function listInboxNotes(
+  userId: string,
+  empty: boolean,
+  path: string,
+): MockApiResult {
+  if (!inboxMemberKnown(userId)) {
+    return apiError(404, MEMBER_NOT_FOUND_MESSAGE, path);
+  }
+  const notes = inboxNotes.filter((note) => note.userId === userId);
+  const answer: AdminV2InboxNotesResponse = {
+    items: empty ? [] : copy(notes).reverse(),
+  };
+  return ok(answer);
+}
+
+function addInboxNote(
+  userId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const raw = bodyObject(body).text;
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text.length < 1 || text.length > ADMIN_V2_INBOX_NOTE_MAX_LENGTH) {
+    return apiError(400, ADMIN_V2_INBOX_NOTE_MESSAGE, path);
+  }
+  if (!inboxMemberKnown(userId)) {
+    return apiError(404, MEMBER_NOT_FOUND_MESSAGE, path);
+  }
+  inboxSequence += 1;
+  const note: AdminV2InboxNote = {
+    id: `mock-note-${inboxSequence}`,
+    userId,
+    text,
+    createdAt: new Date().toISOString(),
+    authorId: MOCK_ADMIN_ID,
+    authorLabel: MOCK_ADMIN_LABEL,
+  };
+  inboxNotes.push(note);
+  return ok(copy(note), 201);
+}
+
+/** Any inbox:manage holder may delete a note, not only its author. */
+function deleteInboxNote(
+  userId: string,
+  noteId: string,
+  path: string,
+): MockApiResult {
+  if (!inboxMemberKnown(userId)) {
+    return apiError(404, MEMBER_NOT_FOUND_MESSAGE, path);
+  }
+  const index = inboxNotes.findIndex(
+    (note) => note.userId === userId && note.id === noteId,
+  );
+  if (index < 0) return apiError(404, NOTE_NOT_FOUND_MESSAGE, path);
+  inboxNotes.splice(index, 1);
+  const answer: AdminV2InboxOkResponse = { ok: true };
+  return ok(answer);
+}
+
+/** A saved reply's title and words, trimmed; null when out of bounds. */
+function savedReplyInput(
+  body: unknown,
+): { title: string; body: string } | null {
+  const payload = bodyObject(body);
+  const title = typeof payload.title === "string" ? payload.title.trim() : "";
+  const text = typeof payload.body === "string" ? payload.body.trim() : "";
+  const fits =
+    title.length >= 1 &&
+    title.length <= ADMIN_V2_INBOX_SAVED_REPLY_TITLE_MAX_LENGTH &&
+    text.length >= 1 &&
+    text.length <= ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH;
+  return fits ? { title, body: text } : null;
+}
+
+function sortedSavedReplies(): AdminV2InboxSavedReply[] {
+  return copy(savedReplies).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+function addSavedReply(body: unknown, path: string): MockApiResult {
+  const input = savedReplyInput(body);
+  if (!input) return apiError(400, ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE, path);
+  if (savedReplies.length >= ADMIN_V2_INBOX_SAVED_REPLIES_MAX) {
+    return apiError(409, ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE, path);
+  }
+  inboxSequence += 1;
+  const reply: AdminV2InboxSavedReply = {
+    id: `mock-reply-${inboxSequence}`,
+    ...input,
+    updatedAt: new Date().toISOString(),
+    updatedByLabel: MOCK_ADMIN_LABEL,
+  };
+  savedReplies.push(reply);
+  return ok(copy(reply), 201);
+}
+
+function updateSavedReply(
+  replyId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const input = savedReplyInput(body);
+  if (!input) return apiError(400, ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE, path);
+  const reply = savedReplies.find((row) => row.id === replyId);
+  if (!reply) return apiError(404, SAVED_REPLY_NOT_FOUND_MESSAGE, path);
+  Object.assign(reply, input, {
+    updatedAt: new Date().toISOString(),
+    updatedByLabel: MOCK_ADMIN_LABEL,
+  });
+  return ok(copy(reply));
+}
+
+function deleteSavedReply(replyId: string, path: string): MockApiResult {
+  const index = savedReplies.findIndex((row) => row.id === replyId);
+  if (index < 0) return apiError(404, SAVED_REPLY_NOT_FOUND_MESSAGE, path);
+  savedReplies.splice(index, 1);
+  const answer: AdminV2InboxOkResponse = { ok: true };
+  return ok(answer);
+}
+
+/** The `POST :threadId/<action>` routes this module answers (a Map: no inherited keys). */
+const INBOX_THREAD_POSTS = new Map<string, string>([
+  ["unread", "inbox-unread"],
+  ["following", "inbox-following"],
+  ["alerts", "inbox-alerts"],
+  ["block", "inbox-block"],
+  ["read", "inbox-read"],
+  ["send", "inbox-send"],
+]);
+
+/**
+ * The inbox keys. Static segments (`summary`, `saved-replies`, `members`)
+ * win over a thread id, as the API declares them first. The list and a chat
+ * without `paged=1`, `link`, `close` and `mute` stay with the classic handlers.
+ */
+function inboxRouteKey(
+  method: string,
+  path: string[],
+  searchParams: URLSearchParams,
+): string | null {
+  const [, , first, second, third] = path;
+  const paged = searchParams.get("paged") === "1";
+  if (path.length === 2) {
+    return method === "GET" && paged ? "inbox-list" : null;
+  }
+  if (!first || first === "summary") return null;
+  if (first === "saved-replies") {
+    if (path.length === 3 && method === "GET") return "inbox-saved-replies";
+    if (path.length === 3 && method === "POST") return "inbox-saved-reply-add";
+    if (path.length === 4 && method === "PUT") {
+      return "inbox-saved-reply-update";
+    }
+    if (path.length === 4 && method === "DELETE") {
+      return "inbox-saved-reply-delete";
+    }
+    return null;
+  }
+  if (first === "members") {
+    if (!second || third !== "notes") return null;
+    if (path.length === 5 && method === "GET") return "inbox-notes";
+    if (path.length === 5 && method === "POST") return "inbox-note-add";
+    if (path.length === 6 && method === "DELETE") return "inbox-note-delete";
+    return null;
+  }
+  if (path.length === 3) {
+    return method === "GET" && paged ? "inbox-thread" : null;
+  }
+  if (path.length === 4 && method === "POST") {
+    return INBOX_THREAD_POSTS.get(second ?? "") ?? null;
+  }
+  if (path.length === 4 && method === "DELETE" && second === "block") {
+    return "inbox-unblock";
+  }
+  if (path.length === 5 && method === "GET" && second === "attachments") {
+    return "inbox-photo";
+  }
+  return null;
+}
+
 /* ---------- Routing ---------- */
 
 /** The mock key of a route this module owns, or null for every other route. */
-function routeKey(method: string, path: string[]): string | null {
+function routeKey(
+  method: string,
+  path: string[],
+  searchParams: URLSearchParams,
+): string | null {
   if (path[0] !== "admin") return null;
   const [, area, second, third, fourth] = path;
   if (area === "commerce" && second === "orders") {
@@ -1297,6 +2056,9 @@ function routeKey(method: string, path: string[]): string | null {
   }
   if (area === "emails" && second === "catalog" && path.length === 3) {
     return method === "GET" ? "email-catalog" : null;
+  }
+  if (area === "customer-inbox") {
+    return inboxRouteKey(method, path, searchParams);
   }
   return null;
 }
@@ -1332,6 +2094,29 @@ function allowed(key: string, role: string): boolean {
       return meetsApiRoleFloor(role, "superadmin", () =>
         roleCan(role, "adminUsers:manage"),
       );
+    case "inbox-list":
+    case "inbox-thread":
+    case "inbox-photo":
+    case "inbox-notes":
+    case "inbox-saved-replies":
+      return meetsApiRoleFloor(role, "viewer", () =>
+        roleCan(role, "inbox:view"),
+      );
+    case "inbox-unread":
+    case "inbox-following":
+    case "inbox-alerts":
+    case "inbox-block":
+    case "inbox-unblock":
+    case "inbox-read":
+    case "inbox-send":
+    case "inbox-note-add":
+    case "inbox-note-delete":
+    case "inbox-saved-reply-add":
+    case "inbox-saved-reply-update":
+    case "inbox-saved-reply-delete":
+      return meetsApiRoleFloor(role, "support", () =>
+        roleCan(role, "inbox:manage"),
+      );
     default:
       return true;
   }
@@ -1346,7 +2131,7 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
   input: MockApiInput,
 ): MockApiResult | null {
   const method = input.method.toUpperCase();
-  const key = routeKey(method, input.path);
+  const key = routeKey(method, input.path, input.searchParams);
   if (!key) return null;
   const path = apiPath(input);
   if (!allowed(key, input.role ?? "viewer")) {
@@ -1384,6 +2169,44 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
       };
       return ok(answer);
     }
+    case "inbox-list":
+      return inboxList(searchParams, empty, path);
+    case "inbox-thread":
+      return inboxThreadView(segment(input, 2), searchParams, empty, path);
+    case "inbox-unread":
+      return markInboxUnread(segment(input, 2), path);
+    case "inbox-following":
+      return setInboxFollowing(segment(input, 2), body, path);
+    case "inbox-alerts":
+      return setInboxAlerts(segment(input, 2), body, path);
+    case "inbox-block":
+      return blockInboxThread(segment(input, 2), body, path);
+    case "inbox-unblock":
+      return setInboxBlock(segment(input, 2), null, path);
+    case "inbox-read":
+      return readInboxThread(input.path, path);
+    case "inbox-send":
+      return sendInboxReply(input.path, body, path);
+    case "inbox-photo":
+      return inboxPhotoLink(segment(input, 2), segment(input, 4), empty, path);
+    case "inbox-notes":
+      return listInboxNotes(segment(input, 3), empty, path);
+    case "inbox-note-add":
+      return addInboxNote(segment(input, 3), body, path);
+    case "inbox-note-delete":
+      return deleteInboxNote(segment(input, 3), segment(input, 5), path);
+    case "inbox-saved-replies": {
+      const answer: AdminV2InboxSavedRepliesResponse = {
+        items: empty ? [] : sortedSavedReplies(),
+      };
+      return ok(answer);
+    }
+    case "inbox-saved-reply-add":
+      return addSavedReply(body, path);
+    case "inbox-saved-reply-update":
+      return updateSavedReply(segment(input, 3), body, path);
+    case "inbox-saved-reply-delete":
+      return deleteSavedReply(segment(input, 3), path);
     default:
       return null;
   }

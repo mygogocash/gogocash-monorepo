@@ -11,7 +11,9 @@
  * - BE-32 (#4370): the country of each legal document.
  * - BE-11 (#4262): how many admins hold each role, and custom role writes.
  * - BE-21 (#4262): each transactional message's English and Thai words.
- * - BE-08 (#4273), the Customer inbox, is added by a second change.
+ * - BE-08 (#4273): the Customer inbox: names, the last message and the topic
+ *   in the list, search, unread, following, alerts off, block with a reason,
+ *   notes for admins, saved replies, photos, and late Messenger replies.
  *
  * Field case follows the API module each route lives in: commerce and
  * catalog answer in snake_case, roles and legal documents in camelCase. A new
@@ -25,6 +27,19 @@ import type {
   LegalDocumentNavigation,
   LegalDocumentType,
 } from "./legal-documents.ts";
+import type {
+  SupportChannel,
+  SupportContextType,
+  SupportCsatReason,
+  SupportCsatScore,
+  SupportDeliveryKind,
+  SupportDeliveryState,
+  SupportMessageKind,
+  SupportResolvedVia,
+  SupportSelfServeOutcome,
+  SupportThreadStatus,
+  SupportTopic,
+} from "./support-chat.ts";
 import type { UserLocale } from "./user-locale.ts";
 
 /* ---------- Errors (every route below) ---------- */
@@ -627,4 +642,349 @@ export interface AdminV2EmailCatalogEvent {
 /** `GET /admin/emails/catalog`: every message, in the API catalog's order. */
 export interface AdminV2EmailCatalogResponse {
   events: AdminV2EmailCatalogEvent[];
+}
+
+/* ---------- BE-08 (#4273): Customer inbox (page 12) ---------- */
+
+/**
+ * Today's routes: `apps/api/src/support-inbox/admin-support-inbox.controller.ts`.
+ * Reads are `viewer` + `inbox:view`, writes `support` + `inbox:manage`; every
+ * NEW route keeps those rules, logs each personal-data read like today's
+ * reads, and writes one Platform activity event per change with ids and
+ * lengths only, never message or note text. NEW paths are to confirm on
+ * #4273; declare the static `saved-replies` and `members` paths before
+ * `:threadId`. NEW thread actions answer 200 (`@HttpCode(200)`, as `mute`
+ * does); today's `send` answers 201 and `read` 204. Chats never close or
+ * time out (founder's rule): the v2 page calls neither `close` nor today's
+ * `mute`.
+ */
+export const ADMIN_V2_INBOX_PATH = "/admin/customer-inbox";
+
+export const ADMIN_V2_INBOX_THREAD_ACTIONS = [
+  "unread",
+  "following",
+  "alerts",
+  "block",
+] as const;
+export type AdminV2InboxThreadAction =
+  (typeof ADMIN_V2_INBOX_THREAD_ACTIONS)[number];
+
+export function adminV2InboxThreadPath(threadId: string): string {
+  return `/admin/customer-inbox/${encodeURIComponent(threadId)}`;
+}
+
+/** Today's `link`, `send`, `read`, and the NEW thread actions. */
+export function adminV2InboxThreadActionPath(
+  threadId: string,
+  action: AdminV2InboxThreadAction | "link" | "send" | "read",
+): string {
+  return `${adminV2InboxThreadPath(threadId)}/${action}`;
+}
+
+export function adminV2InboxPhotoPath(
+  threadId: string,
+  attachmentId: string,
+): string {
+  return `${adminV2InboxThreadPath(threadId)}/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
+export function adminV2InboxMemberNotesPath(userId: string): string {
+  return `/admin/customer-inbox/members/${encodeURIComponent(userId)}/notes`;
+}
+
+export function adminV2InboxMemberNotePath(
+  userId: string,
+  noteId: string,
+): string {
+  return `${adminV2InboxMemberNotesPath(userId)}/${encodeURIComponent(noteId)}`;
+}
+
+export const ADMIN_V2_INBOX_SAVED_REPLIES_PATH =
+  "/admin/customer-inbox/saved-replies";
+
+export function adminV2InboxSavedReplyPath(replyId: string): string {
+  return `${ADMIN_V2_INBOX_SAVED_REPLIES_PATH}/${encodeURIComponent(replyId)}`;
+}
+
+export const ADMIN_V2_INBOX_SEARCH_MAX_LENGTH = 100;
+export const ADMIN_V2_INBOX_PREVIEW_MAX_LENGTH = 120;
+export const ADMIN_V2_INBOX_BLOCK_REASON_MAX_LENGTH = 500;
+export const ADMIN_V2_INBOX_NOTE_MAX_LENGTH = 1000;
+export const ADMIN_V2_INBOX_SAVED_REPLY_TITLE_MAX_LENGTH = 60;
+/** The words of a saved reply: a staff reply's limit (`SUPPORT_STAFF_TEXT_MAX`). */
+export const ADMIN_V2_INBOX_SAVED_REPLY_BODY_MAX_LENGTH = 5000;
+export const ADMIN_V2_INBOX_SAVED_REPLIES_MAX = 100;
+/** How long a photo link works. */
+export const ADMIN_V2_INBOX_PHOTO_URL_TTL_SECONDS = 300;
+
+/** NEW error code; #4273 adds it to `SUPPORT_CHAT_ERROR_CODES`, which the filter allowlists. */
+export const ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE = "THREAD_BLOCK_FORBIDDEN";
+export const ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE =
+  "Only in-app chats can be blocked. LINE and Messenger messages always reach the inbox.";
+export const ADMIN_V2_INBOX_SEARCH_MESSAGE = "Search with 1 to 100 characters.";
+export const ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE =
+  "Give a reason of 1 to 500 characters.";
+export const ADMIN_V2_INBOX_NOTE_MESSAGE =
+  "Write a note of 1 to 1000 characters.";
+export const ADMIN_V2_INBOX_SAVED_REPLY_MESSAGE =
+  "Give the saved reply a title of 1 to 60 characters and words of 1 to 5000 characters.";
+export const ADMIN_V2_INBOX_SAVED_REPLIES_FULL_MESSAGE =
+  "There are 100 saved replies. Delete one to add another.";
+export const ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE =
+  "Support thread not found.";
+
+/** `GET /admin/customer-inbox?paged=1` query: today's keys plus NEW `search`. */
+export interface AdminV2InboxListQuery {
+  paged: "1";
+  channel?: SupportChannel;
+  status?: SupportThreadStatus;
+  unanswered?: "1";
+  cursor?: string;
+  limit?: number;
+  /**
+   * NEW. 1 to 100 characters after trimming (else 400
+   * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
+   * member's name, the User ID, the LINE or Messenger ID and the last
+   * message's words; applied before paging. Never logged.
+   */
+  search?: string;
+}
+
+export interface AdminV2InboxCsat {
+  score: SupportCsatScore;
+  reason: SupportCsatReason | null;
+  at: string;
+}
+
+/** NEW. The newest message, for the list row. */
+export interface AdminV2InboxLastMessage {
+  direction: "inbound" | "outbound";
+  kind: SupportMessageKind;
+  /** Text only, at most 120 characters; "" for a photo with no words. */
+  preview: string;
+  hasPhotos: boolean;
+  at: string;
+}
+
+/** NEW. A block: the member's new in-app messages are refused, with no end date. */
+export interface AdminV2InboxBlock {
+  reason: string;
+  at: string;
+  /** The admin who blocked, as Platform activity names admins. */
+  byLabel: string;
+}
+
+/** One chat (today's thread fields) plus NEW keys; list rows and the thread view carry them. */
+export interface AdminV2InboxThread {
+  id: string;
+  channel: SupportChannel;
+  channelUserId: string;
+  gogocashUserId: string | null;
+  linked: boolean;
+  linkedHow: string | null;
+  status: SupportThreadStatus;
+  lastInboundAt: string;
+  messagingWindowEndsAt: string | null;
+  lastMessageAt: string | null;
+  memberLastReadAt: string | null;
+  staffLastReadAt: string | null;
+  closedAt: string | null;
+  resolvedVia: SupportResolvedVia | null;
+  csat: AdminV2InboxCsat | null;
+  /** Today's pause (S14). The v2 page shows `block` instead. */
+  supportBlockedUntil: string | null;
+  /** NEW (#3667): null name for an unlinked chat. */
+  memberName: AdminV2MemberName;
+  /** NEW. */
+  lastMessage: AdminV2InboxLastMessage | null;
+  /** NEW. The last topic the member picked in the app; null otherwise. */
+  topic: SupportTopic | null;
+  /** NEW. A member message no admin has opened, or "Mark as unread". Opening the chat (today's `read`) clears it. */
+  unread: boolean;
+  /** NEW. "Mark as following", shared by the team. */
+  following: boolean;
+  /** NEW. Alerts off: no new-message alert; the member can still write and the chat stays in Waiting. */
+  alertsMuted: boolean;
+  /** NEW. In-app chats only; null when not blocked. */
+  block: AdminV2InboxBlock | null;
+}
+
+export interface AdminV2InboxThreadPage {
+  items: AdminV2InboxThread[];
+  next_cursor: string | null;
+}
+
+/** NEW on each message: its photos. */
+export interface AdminV2InboxAttachment {
+  id: string;
+  width: number;
+  height: number;
+  contentType: string;
+}
+
+export interface AdminV2InboxMessageContext {
+  type: SupportContextType;
+  refId: string;
+  snapshot: Record<string, unknown> | null;
+}
+
+/** One message (today's `serializeMessage`). NEW: `attachments`. */
+export interface AdminV2InboxMessage {
+  id: string;
+  direction: "inbound" | "outbound";
+  body: string;
+  createdAt: string;
+  sentByAdminId: string | null;
+  kind: SupportMessageKind;
+  systemCode: string | null;
+  systemVars: Record<string, unknown> | null;
+  topic: SupportTopic | null;
+  context: AdminV2InboxMessageContext | null;
+  outcome: SupportSelfServeOutcome | null;
+  attachmentIds: string[];
+  senderDisplayName: string | null;
+  deliveryKind: SupportDeliveryKind | null;
+  deliveryState: SupportDeliveryState;
+  attachments: AdminV2InboxAttachment[];
+}
+
+export interface AdminV2InboxLastConversion {
+  status: string;
+  at: string | null;
+}
+
+/** The member card (today's thread snapshot). */
+export interface AdminV2InboxSnapshot {
+  linked: boolean;
+  country: string | null;
+  lastConversion: AdminV2InboxLastConversion | null;
+  openMissingOrders: number;
+}
+
+/** `GET /admin/customer-inbox/:threadId?paged=1`. */
+export interface AdminV2InboxThreadView {
+  thread: AdminV2InboxThread;
+  messages: AdminV2InboxMessage[];
+  snapshot: AdminV2InboxSnapshot;
+  next_before: string | null;
+}
+
+/** Today's `send` body. */
+export interface AdminV2InboxSendRequest {
+  body: string;
+  client_request_id?: string;
+}
+
+/** Today's `send` answer (201) plus NEW `deliveredVia`. */
+export interface AdminV2InboxSendResult {
+  ok: true;
+  providerMessageId: string;
+  messageId: string;
+  deliveryState: SupportDeliveryState;
+  duplicate: boolean;
+  /**
+   * NEW. Where the reply went: the chat's own channel, or, for a Messenger
+   * chat past Meta's reply window that is linked to a member, the member's
+   * in-app chat (D10) while in-app chat is on (`SUPPORT_CHAT_ENABLED`). An
+   * unlinked chat past the window, or any chat past it while in-app chat is
+   * off, is still refused with today's 403.
+   */
+  deliveredVia: SupportChannel;
+}
+
+/** Today's `link` body. */
+export interface AdminV2InboxLinkRequest {
+  userId: string;
+}
+
+/** NEW `POST :threadId/unread`, no body, 200. */
+export interface AdminV2InboxUnreadResponse {
+  ok: true;
+  unread: true;
+}
+
+/** NEW `POST :threadId/following`, 200. */
+export interface AdminV2InboxFollowingRequest {
+  following: boolean;
+}
+
+export interface AdminV2InboxFollowingResponse {
+  ok: true;
+  following: boolean;
+}
+
+/** NEW `POST :threadId/alerts`, 200. */
+export interface AdminV2InboxAlertsRequest {
+  muted: boolean;
+}
+
+export interface AdminV2InboxAlertsResponse {
+  ok: true;
+  alertsMuted: boolean;
+}
+
+/**
+ * NEW `POST :threadId/block` (200) and `DELETE :threadId/block` (200, `block`
+ * null). In-app chats only: other channels answer 409
+ * `THREAD_BLOCK_FORBIDDEN`. Replaces today's `mute` on the v2 page.
+ */
+export interface AdminV2InboxBlockRequest {
+  reason: string;
+}
+
+export interface AdminV2InboxBlockResponse {
+  ok: true;
+  block: AdminV2InboxBlock | null;
+}
+
+/** NEW. A note for admins about a member, seen in all their chats. */
+export interface AdminV2InboxNote {
+  id: string;
+  userId: string;
+  text: string;
+  createdAt: string;
+  authorId: string;
+  /** The author as Platform activity names admins. */
+  authorLabel: string;
+}
+
+/** NEW `GET members/:userId/notes`, newest first; an unknown member answers 404 "User not found.". */
+export interface AdminV2InboxNotesResponse {
+  items: AdminV2InboxNote[];
+}
+
+/** NEW `POST members/:userId/notes` body (201 with the note); an unknown member answers 404 "User not found.". */
+export interface AdminV2InboxNoteRequest {
+  text: string;
+}
+
+/** NEW `DELETE members/:userId/notes/:noteId` and `DELETE saved-replies/:id` answer; an unknown id answers 404 "Note not found." or "Saved reply not found.". */
+export interface AdminV2InboxOkResponse {
+  ok: true;
+}
+
+/** NEW. A saved reply, shared by the team. */
+export interface AdminV2InboxSavedReply {
+  id: string;
+  title: string;
+  body: string;
+  updatedAt: string;
+  updatedByLabel: string;
+}
+
+/** NEW `GET saved-replies`, by title. */
+export interface AdminV2InboxSavedRepliesResponse {
+  items: AdminV2InboxSavedReply[];
+}
+
+/** NEW `POST saved-replies` (201) and `PUT saved-replies/:id` (200) body. */
+export interface AdminV2InboxSavedReplyRequest {
+  title: string;
+  body: string;
+}
+
+/** NEW `GET :threadId/attachments/:attachmentId`: a short-lived link, each view logged as a personal-data read; a photo not in that chat answers 404 "Photo not found.". */
+export interface AdminV2InboxPhotoLink {
+  url: string;
+  expiresAt: string;
 }
