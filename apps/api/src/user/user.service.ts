@@ -1941,6 +1941,33 @@ export class UserService {
   /** 30-day grace window before the anonymizing purge (Play soft-delete). */
   static readonly DELETION_GRACE_DAYS = ACCOUNT_DELETION_GRACE_DAYS;
 
+  /**
+   * #3113 decision 17 (founder, 30 Oct 2026): files the account-closure payout.
+   * Set at boot by AccountClosurePayoutService (WithdrawModule): this module
+   * cannot import WithdrawModule without a cycle (WithdrawModule > PointModule
+   * > PartnerModule > UserModule). Unset in tests that do not set it.
+   */
+  private accountClosurePayout?: (userId: string) => Promise<unknown>;
+
+  setAccountClosurePayout(handler: (userId: string) => Promise<unknown>): void {
+    this.accountClosurePayout = handler;
+  }
+
+  /** Never fails the deletion. The log names no member (PDPA). */
+  private async runAccountClosurePayout(userId: string): Promise<void> {
+    const handler = this.accountClosurePayout;
+    if (!handler) return;
+    try {
+      await handler(userId);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    }
+  }
+
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
@@ -1971,6 +1998,9 @@ export class UserService {
             ),
           );
       }
+      // #3113 decision 17: on closure, file the Confirmed balance as one
+      // fee-free bank withdrawal. After the schedule is written; never fails it.
+      await this.runAccountClosurePayout(id);
       return {
         deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
       };
@@ -1985,6 +2015,9 @@ export class UserService {
     if (!pending?.deletion_scheduled_for) {
       throw new UnauthorizedException('User not found');
     }
+    // A repeat request retries a payout that failed or was not filed yet; the
+    // payout itself files at most one per account.
+    await this.runAccountClosurePayout(id);
     return { deletionScheduledFor: pending.deletion_scheduled_for };
   }
 

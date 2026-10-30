@@ -288,6 +288,87 @@ describe('UserService account deletion', () => {
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
+  describe('the account-closure payout (#3113 decision 17)', () => {
+    const scheduled = new Date('2026-11-29T00:00:00Z');
+
+    it('requestAccountDeletion > given a first request > then runs the closure payout once for this member, after the schedule is written', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      const payout = jest.fn().mockResolvedValue({ kind: 'filed' });
+      service.setAccountClosurePayout(payout);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledTimes(1);
+      expect(payout).toHaveBeenCalledWith(userId);
+      expect(findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+        payout.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('requestAccountDeletion > given the closure payout throws > then the deletion is still scheduled and the log names no member', async () => {
+      const now = new Date('2026-10-30T00:00:00Z');
+      findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(userId),
+        deletion_requested_at: now,
+        deletion_scheduled_for: scheduled,
+      });
+      const payout = jest
+        .fn()
+        .mockRejectedValue(new Error(`payout failed for ${userId}`));
+      service.setAccountClosurePayout(payout);
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const result = await service.requestAccountDeletion(userId, now);
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(errors.mock.calls);
+      expect(logged).toContain('Account closure payout failed');
+      expect(logged).not.toContain(userId);
+      errors.mockRestore();
+    });
+
+    it('requestAccountDeletion > given a repeat request while the deletion is pending > then runs the payout again (it files at most one per account)', async () => {
+      findOneAndUpdate.mockResolvedValueOnce(null);
+      find.mockReturnValue({
+        limit: jest.fn().mockReturnThis(),
+        exec: jest
+          .fn()
+          .mockResolvedValue([{ deletion_scheduled_for: scheduled }]),
+      });
+      const payout = jest
+        .fn()
+        .mockResolvedValue({ kind: 'skipped', reason: 'already_filed' });
+      service.setAccountClosurePayout(payout);
+
+      const result = await service.requestAccountDeletion(
+        userId,
+        new Date('2026-11-01T00:00:00Z'),
+      );
+
+      expect(result.deletionScheduledFor).toEqual(scheduled);
+      expect(payout).toHaveBeenCalledWith(userId);
+    });
+
+    it('cancelAccountDeletion > never runs the payout, so a filed payout is left alone', async () => {
+      findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
+      const payout = jest.fn();
+      service.setAccountClosurePayout(payout);
+
+      await service.cancelAccountDeletion(userId);
+
+      expect(payout).not.toHaveBeenCalled();
+    });
+  });
+
   it('cancelAccountDeletion > given the grace window > then clears the scheduled purge', async () => {
     findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
 

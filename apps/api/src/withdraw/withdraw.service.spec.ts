@@ -4125,6 +4125,174 @@ describe('WithdrawService', () => {
     });
   });
 
+  // #3113 decision 17 (founder, 30 Oct 2026): the account-closure payout is a
+  // normal bank withdrawal with no fee. These pin what the closure option
+  // changes in createBankTransfer and what it leaves alone.
+  describe('account closure payout (#3113 decision 17)', () => {
+    const closureDto = {
+      account_name: 'Alice',
+      account_number: '0012345678',
+      bank_name: 'KBANK',
+      amount_net: 1234.56,
+      amount_total: 1234.56,
+      currency: 'THB',
+    };
+
+    function arrangeBankTransfer() {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+        email: 'alice@example.com',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 50,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 40, netAmountTHB: 1234.567 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockImplementation(
+        async (rows: Array<Record<string, unknown>>) => [
+          { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
+        ],
+      );
+    }
+
+    it('createBankTransfer > given the account-closure option > then files the whole amount with no fee, marked, and labelled by id only', async () => {
+      arrangeBankTransfer();
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        status: 'pending',
+        method: 'bank_transfer',
+        currency: 'THB',
+        account_name: 'Alice',
+        account_number: '0012345678',
+        bank_name: 'KBANK',
+        amount_net: 1234.56,
+        amount_total: 1234.56,
+        idempotency_key: 'account-closure:v1',
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 20,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+      expect(persisted).not.toHaveProperty('gogopass_fee_waiver');
+      expect(persisted).not.toHaveProperty('coupon_id');
+      // No GoGoPass waiver slot is spent on a payout that is already free.
+      expect(mocks.membershipModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.created',
+          actor_label: VALID_USER_ID,
+          summary: 'Account closure payout 1234.56 THB, no fee',
+          metadata: expect.objectContaining({
+            account_closure_payout: true,
+            withdraw_fee_final: 0,
+          }),
+        }),
+        expect.anything(),
+      );
+      // The accountant's alert shows the full amount: nothing is deducted.
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.requested',
+          vars: expect.objectContaining({ amount: '1234.56', currency: 'THB' }),
+        }),
+      );
+      expect(result.reused).toBe(false);
+    });
+
+    it('createBankTransfer > given the account-closure option and a coupon code > then the coupon is not looked up or spent', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(queryResult(null));
+
+      await mocks.service.createBankTransfer(
+        { ...closureDto, coupon_code: 'FREEWD12' } as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      expect(mocks.withdrawFeeCouponModel.findOne).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.create,
+      ).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create.mock.calls[0][0][0]).toMatchObject({
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+    });
+
+    it('createBankTransfer > given no closure option (every route) > then the normal 20 THB fee applies and the row is not marked', async () => {
+      arrangeBankTransfer();
+
+      await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'idem-normal-bank-transfer',
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 0,
+        withdraw_fee_final: 20,
+      });
+      expect(persisted).not.toHaveProperty('account_closure_payout');
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_label: 'alice',
+          summary: 'Bank transfer withdraw 1234.56 THB',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('createBankTransfer > given the closure command was already filed with the same effect > then it replays that row and writes nothing (a double tap files one payout)', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          status: 'pending',
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 1234.56,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+        }),
+      );
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(true);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch
   // market onto the row it writes. A lane that forgets does not fail loudly: it
   // writes an unmarked row that the admin market filter then buckets as TH, so

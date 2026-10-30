@@ -5551,6 +5551,9 @@ export class WithdrawService {
     createWithdrawDto: CreateWithdrawDto,
     id: string,
     idempotencyKeyRaw?: string,
+    // #3113 decision 17: set only by AccountClosurePayoutService, never by a
+    // route (the controller passes three arguments).
+    options: { accountClosure?: boolean } = {},
   ) {
     assertWithdrawalRequestsEnabled();
     // console.log(createWithdrawDto);
@@ -5618,7 +5621,10 @@ export class WithdrawService {
       160,
       'bank name',
     );
-    const couponCodeRaw = createWithdrawDto.coupon_code?.trim();
+    // An account-closure payout carries no coupon: its fee is already waived.
+    const couponCodeRaw = options.accountClosure
+      ? undefined
+      : createWithdrawDto.coupon_code?.trim();
     const couponCode = couponCodeRaw
       ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
       : null;
@@ -5807,15 +5813,17 @@ export class WithdrawService {
           );
         }
 
-        const gogopassBenefit = couponDoc
-          ? null
-          : await this.resolveGoGoPassWithdrawalBenefit({
-              userId: new Types.ObjectId(user._id),
-              baseFee: preview.base_fee,
-              currency,
-              now: new Date(),
-              session,
-            });
+        // A closure payout never spends one of the member's GoGoPass waivers.
+        const gogopassBenefit =
+          couponDoc || options.accountClosure
+            ? null
+            : await this.resolveGoGoPassWithdrawalBenefit({
+                userId: new Types.ObjectId(user._id),
+                baseFee: preview.base_fee,
+                currency,
+                now: new Date(),
+                session,
+              });
         if (gogopassBenefit) {
           preview = {
             ...preview,
@@ -5825,6 +5833,19 @@ export class WithdrawService {
               amountNet - gogopassBenefit.finalFee,
               currency,
             ),
+          };
+        }
+
+        // #3113 decision 17 (founder, 30 Oct 2026): no fee on an
+        // account-closure payout. The base fee is kept and fully discounted,
+        // so the row still says what the fee would have been, and
+        // `account_closure_payout` says why it was not charged.
+        if (options.accountClosure) {
+          preview = {
+            ...preview,
+            discount: preview.base_fee,
+            final_fee: 0,
+            you_will_receive: amountNet,
           };
         }
 
@@ -5893,6 +5914,9 @@ export class WithdrawService {
               withdraw_fee_base: preview.base_fee,
               withdraw_fee_discount: preview.discount,
               withdraw_fee_final: preview.final_fee,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
               ...(gogopassBenefit
                 ? {
                     gogopass_fee_waiver: gogopassBenefit.discount,
@@ -5969,7 +5993,11 @@ export class WithdrawService {
           companionAmount = companion.amount;
         }
 
-        const actorLabel = user.username || user.email || String(user._id);
+        // The closure payout's audit row names the member by id only: the
+        // account is about to be erased, and paying does not need the label.
+        const actorLabel = options.accountClosure
+          ? String(user._id)
+          : user.username || user.email || String(user._id);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'customer',
@@ -5978,7 +6006,9 @@ export class WithdrawService {
             action: 'withdraw.created',
             entity_type: 'withdraw',
             entity_id: String(record._id),
-            summary: `Bank transfer withdraw ${amountNet} ${currency}`,
+            summary: options.accountClosure
+              ? `Account closure payout ${amountNet} ${currency}, no fee`
+              : `Bank transfer withdraw ${amountNet} ${currency}`,
             metadata: {
               amount_net: amountNet,
               currency,
@@ -5987,6 +6017,9 @@ export class WithdrawService {
                 ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
             },
           },
           session,
