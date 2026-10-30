@@ -7,9 +7,12 @@ import { QUARANTINE_STATUS } from './postback-attribution';
  *
  * A reviewed release (`releaseQuarantinedAttribution`) writes `hold_release` on
  * the conversion, and so does the authoritative pull when it confirms a SEC-9
- * hold. Every decision that asks whether a hold was released reads that field,
- * except `leftReviewableHold`, which also accepts a releasable `flag_reason` on
- * a row released before the receipt existed (such a row has no receipt).
+ * hold. A release made before receipts existed gets its receipt once, rebuilt
+ * from its own audit entry, through `backfill:hold-release-receipts`
+ * (hold-release-receipt-backfill.ts, #3108 item 2). Every decision that asks
+ * whether a hold was released reads that field, except `leftReviewableHold`,
+ * which also accepts a releasable `flag_reason` on a row released before the
+ * receipt existed (such a row has no receipt until the backfill writes one).
  *
  * WHERE THE DECISION LIVES. `hold_release` is a top-level field, and
  * `INTERNAL_ATTRIBUTION_FIELDS` (conversion-ingest.service.ts) strips it from

@@ -15,6 +15,7 @@ import { MemberLookupController } from './member-lookup/member-lookup.controller
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
+import { ReferralsController } from './referrals/referrals.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
@@ -606,6 +607,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
   type Routed = { prototype: object };
   const SUMMARIES: Array<[string, Routed, string, string]> = [
     [
+      'GET /admin/referral-payouts/summary',
+      ReferralsController,
+      'listPayoutsSummary',
+      'listPayouts',
+    ],
+    [
       'GET /admin/credit-scores/summary',
       CreditScoresController,
       'summary',
@@ -675,6 +682,18 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       }
     },
   );
+
+  it('the referral payouts summary refuses a custom role, like the ledger', () => {
+    for (const method of ['listPayoutsSummary', 'listPayouts']) {
+      expect(() =>
+        run(ReferralsController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
 
   it('the inbox summary admits a custom role only with inbox:view, like the list', () => {
     for (const method of ['summary', 'list']) {
