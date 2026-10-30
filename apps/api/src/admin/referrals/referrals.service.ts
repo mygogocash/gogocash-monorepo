@@ -8,6 +8,12 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralUnpaidMeta,
+  type AdminV2ReferralUnpaidReason,
+  type AdminV2ReferralUnpaidResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
   requireOneOf,
@@ -227,6 +233,53 @@ function paidOrMintedWithin(
   };
 }
 
+/**
+ * #4195 BE-30: the "why not paid" filter as asked, or null for every owed
+ * bonus. The pipe already refuses any other value (`ReferralUnpaidQueryDto`);
+ * this stops an internal caller from reading a misspelt reason as "nothing
+ * owed".
+ */
+function unpaidReasonOf(
+  reason: string | undefined,
+): AdminV2ReferralUnpaidReason | null {
+  if (reason === undefined) return null;
+  return requireOneOf(
+    reason,
+    ADMIN_V2_REFERRAL_UNPAID_REASONS,
+    'reason filter',
+  );
+}
+
+/**
+ * #4195 BE-30: what is owed split by why, over every owed bonus whatever the
+ * filter asks for. Each reason adds whole satang and divides by 100 once, as
+ * `owedTotal` does, so the split and the total agree to the satang (adding
+ * satang / 100 per bonus left binary dust such as 1.3900000000000001). An
+ * unvalued bonus is counted and adds 0.
+ */
+function unpaidByReason(
+  owed: readonly {
+    reason: AdminV2ReferralUnpaidReason;
+    satang: number | null;
+  }[],
+): AdminV2ReferralUnpaidMeta['byReason'] {
+  const totals = new Map<
+    AdminV2ReferralUnpaidReason,
+    { satang: number; count: number }
+  >();
+  for (const o of owed) {
+    const at = totals.get(o.reason) ?? { satang: 0, count: 0 };
+    at.satang += o.satang ?? 0;
+    at.count += 1;
+    totals.set(o.reason, at);
+  }
+  const byReason: AdminV2ReferralUnpaidMeta['byReason'] = {};
+  for (const [reason, at] of totals) {
+    byReason[reason] = { owed: at.satang / 100, count: at.count };
+  }
+  return byReason;
+}
+
 @Injectable()
 export class ReferralsService {
   private readonly logger = new Logger(ReferralsService.name);
@@ -300,21 +353,34 @@ export class ReferralsService {
    *
    * Owed is decided by the same functions the nightly report uses, so this
    * screen and the 6am note can never disagree about what a purchase owes.
+   *
+   * #4195 BE-30: `reason` keeps only that reason's bonuses in `data`,
+   * `total`, `totalPages` and `owedTotal`, before the page is cut;
+   * `byReason` still splits every owed bonus. Both add whole satang and
+   * divide by 100 once.
    */
   async listUnpaid(
-    query: { page?: string; limit?: string } = {},
+    query: { page?: string; limit?: string; reason?: string } = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ) {
+  ): Promise<AdminV2ReferralUnpaidResponse> {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const reason = unpaidReasonOf(query.reason);
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
 
     if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
       return {
-        data: [] as unknown[],
-        meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+          owedTotal: 0,
+          byReason: {},
+        },
       };
     }
 
@@ -347,7 +413,7 @@ export class ReferralsService {
 
     const owed: {
       doc: Record<string, unknown>;
-      reason: string;
+      reason: AdminV2ReferralUnpaidReason;
       satang: number | null;
       /** The friend's cashback the bonus was valued on. */
       netCashback: number | undefined;
@@ -375,7 +441,8 @@ export class ReferralsService {
       }
       owed.push({
         doc,
-        reason: verdict.reason,
+        // `classifyBonusDebt` owes for gave_up, rounded_away or stuck only.
+        reason: verdict.reason as AdminV2ReferralUnpaidReason,
         satang,
         netCashback: row.netCashback,
       });
@@ -384,8 +451,14 @@ export class ReferralsService {
     // Largest first: the row that decides whether anybody acts goes on top.
     owed.sort((a, b) => (b.satang ?? 0) - (a.satang ?? 0));
 
-    const owedTotalSatang = owed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
-    const pageRows = owed.slice((page - 1) * limit, (page - 1) * limit + limit);
+    // #4195 BE-30: the filter keeps one reason's bonuses before the total
+    // and the page are taken. `byReason` below still reads `owed`.
+    const listed = reason ? owed.filter((o) => o.reason === reason) : owed;
+    const owedTotalSatang = listed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
+    const pageRows = listed.slice(
+      (page - 1) * limit,
+      (page - 1) * limit + limit,
+    );
 
     const friendIds = [
       ...new Set(
@@ -455,10 +528,10 @@ export class ReferralsService {
         };
       }),
       meta: {
-        total: owed.length,
+        total: listed.length,
         page,
         limit,
-        totalPages: Math.max(1, Math.ceil(owed.length / limit)),
+        totalPages: Math.max(1, Math.ceil(listed.length / limit)),
         // Everything matching, not the page on screen: finance opens this to
         // total it, and a page total is wrong in the quiet way that gets
         // believed.
@@ -469,15 +542,7 @@ export class ReferralsService {
          * rounding" and "฿12 that broke" are the same number and call for
          * completely different things.
          */
-        byReason: owed.reduce<Record<string, { owed: number; count: number }>>(
-          (acc, o) => {
-            const at = (acc[o.reason] ??= { owed: 0, count: 0 });
-            at.owed += (o.satang ?? 0) / 100;
-            at.count += 1;
-            return acc;
-          },
-          {},
-        ),
+        byReason: unpaidByReason(owed),
       },
     };
   }

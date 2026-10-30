@@ -7,6 +7,11 @@ import {
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralUnpaidQuery,
+  type AdminV2ReferralUnpaidReason,
+} from '@gogocash/contracts';
+import {
   FRIEND_CONVERSION_BANDS,
   type FriendConversionBand,
 } from '../referral-friend-earnings';
@@ -108,6 +113,29 @@ export class ReferralPayoutQueryDto {
   @IsOptional()
   @IsString()
   to?: string;
+}
+
+/**
+ * #4195 BE-30: the unpaid list's query, the payout ledger's plus `reason`,
+ * the "why not paid" filter typed in
+ * `packages/contracts/src/admin-v2-money-home.ts`. Only
+ * `GET /admin/referral-unpaid` takes it: `GET /admin/referral-payouts` keeps
+ * `ReferralPayoutQueryDto`, so the global pipe still refuses `reason` there.
+ * Another value is 400 in the IsIn words, which are
+ * `ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE`. The pipe reports this key
+ * before the inherited ones.
+ */
+export class ReferralUnpaidQueryDto
+  extends ReferralPayoutQueryDto
+  implements Pick<AdminV2ReferralUnpaidQuery, 'reason'>
+{
+  @ApiPropertyOptional({
+    description: 'Why the bonus is not paid: gave_up, rounded_away or stuck',
+    enum: ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  })
+  @IsOptional()
+  @IsIn(ADMIN_V2_REFERRAL_UNPAID_REASONS)
+  reason?: AdminV2ReferralUnpaidReason;
 }
 
 /**

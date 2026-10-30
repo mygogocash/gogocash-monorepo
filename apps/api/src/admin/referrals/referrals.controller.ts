@@ -21,6 +21,7 @@ import {
   ReferralInsightsQueryDto,
   ReferralPayoutQueryDto,
   ReferralQueryDto,
+  ReferralUnpaidQueryDto,
   ReferralUserQueryDto,
 } from './dto/referral.dto';
 import {
@@ -77,11 +78,15 @@ export class ReferralsController {
    *
    * Read-only, so `viewer` — the same bar as the paid side, and the same money.
    * Thailand-only, enforced in the service.
+   *
+   * #4195 BE-30: `reason` keeps one "why not paid" reason in the list and its
+   * totals (`ReferralUnpaidQueryDto`). `referral-payouts` above keeps its own
+   * DTO, so it still refuses `reason`.
    */
   @Roles('viewer')
   @Get('referral-unpaid')
   async listUnpaid(
-    @Query() query: ReferralPayoutQueryDto,
+    @Query() query: ReferralUnpaidQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.listUnpaid(
