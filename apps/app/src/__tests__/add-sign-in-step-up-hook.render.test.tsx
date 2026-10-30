@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
  * #4417 and #3670: the page's "Confirm it's you" hook. A proof answers only the
@@ -52,6 +52,7 @@ vi.mock("@mobile/screens/guide/profileInfo/addSignInStepUpFlow", () => ({
 import type { StepUpProofRequest } from "@mobile/auth/addSignInProof";
 import type {
   AddSignInStepUpFlow,
+  AddSignInStepUpFlowDeps,
   StepUpMethods,
   StepUpOutcome,
 } from "@mobile/screens/guide/profileInfo/addSignInStepUpFlow";
@@ -74,8 +75,10 @@ function flowWith(
   return {
     confirmWithEmailCode: vi.fn(proven),
     confirmWithFacebook: vi.fn(proven),
+    confirmWithMiniPay: vi.fn(proven),
     confirmWithPassword: vi.fn(proven),
     confirmWithPhoneCode: vi.fn(proven),
+    confirmWithTelegram: vi.fn(proven),
     loadMethods: vi.fn(async () => methods),
     sendEmailCode: vi.fn(sent),
     sendPhoneCode: vi.fn(sent),
@@ -293,5 +296,65 @@ describe("useAddSignInStepUp: a first phone, and a page that goes (#3670)", () =
     view.unmount();
     await settle();
     await expect(pending.answer).resolves.toBeNull();
+  });
+});
+
+describe("useAddSignInStepUp: the Telegram and MiniPay ways on this device (#3670 s3a)", () => {
+  const pageGlobals = window as unknown as {
+    ethereum?: unknown;
+    Telegram?: unknown;
+  };
+
+  beforeEach(() => {
+    harness.createFlow.mockReset();
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password"] }),
+    );
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "8471948428");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete pageGlobals.ethereum;
+    delete pageGlobals.Telegram;
+  });
+
+  async function depsForAFirstPhone(): Promise<AddSignInStepUpFlowDeps> {
+    const page = renderPage();
+    await ask(page, { ...LINK, purpose: "phone_add" });
+    expect(harness.createFlow).toHaveBeenCalledTimes(1);
+    return harness.createFlow.mock.calls[0]?.[0] as AddSignInStepUpFlowDeps;
+  }
+
+  it("a web browser > Telegram runs here, and MiniPay only once MiniPay's wallet is on the page", async () => {
+    const deps = await depsForAFirstPhone();
+    expect(deps.isMethodSupported("telegram")).toBe(true);
+    expect(deps.isMethodSupported("minipay")).toBe(false);
+    pageGlobals.ethereum = { isMiniPay: true, request: vi.fn() };
+    expect(deps.isMethodSupported("minipay")).toBe(true);
+  });
+
+  it("inside Telegram's Mini App > Telegram does not run here", async () => {
+    pageGlobals.Telegram = {
+      WebApp: { initData: "query_id=1&auth_date=1&hash=x" },
+    };
+    const deps = await depsForAFirstPhone();
+    expect(deps.isMethodSupported("telegram")).toBe(false);
+  });
+
+  it("the Telegram pop-up opens with the numeric bot id, as sign-in's does", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const deps = await depsForAFirstPhone();
+      await expect(deps.signInWithTelegram()).rejects.toMatchObject({
+        code: "auth/popup-blocked",
+      });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(String(open.mock.calls[0]?.[0])).toContain(
+        "https://oauth.telegram.org/auth?bot_id=8471948428",
+      );
+    } finally {
+      open.mockRestore();
+    }
   });
 });

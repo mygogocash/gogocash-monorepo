@@ -71,6 +71,7 @@ import { isDirty } from "@/lib/isDirty";
 import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
 import {
   deleteWithdrawUserData,
+  type DeleteWithdrawUserDataResult,
   updateWithdrawUserProfile,
 } from "@/lib/api/withdrawUserContactApi";
 import WithdrawUserContactEditor from "@/components/withdraw/WithdrawUserContactEditor";
@@ -131,6 +132,61 @@ type DetailTab =
   | "deleteData";
 
 const DELETE_USER_DATA_CONFIRM_PHRASE = "DELETE";
+
+/**
+ * #4422: what the Delete user data tab says once a deletion has started, read
+ * from the member summary's own fields (#4066). The API never sends
+ * `fullName`, so the old "User data deleted" check never matched and the form
+ * stayed active. Null while no deletion has started.
+ */
+function userDataDeletionNotice(
+  user: ResDataWithdrawsListByUser["user"] | undefined,
+): string | null {
+  if (user?.anonymizedAt) {
+    return `This member's personal data was removed on ${formatDate(user.anonymizedAt)}. Money records are kept.`;
+  }
+  if (user?.deletionScheduledFor) {
+    return `Deletion scheduled: this member's personal data is removed after ${formatDate(user.deletionScheduledFor)}. Money records are kept.`;
+  }
+  return null;
+}
+
+/**
+ * #4422: the toast after Delete user data, from the answer's `status`
+ * (AdminMemberErasureService). Only `scheduled` started a deletion here. The
+ * other answers wrote nothing, so they give the real date instead of
+ * promising 30 days.
+ */
+function userDataDeletionToast(
+  result: DeleteWithdrawUserDataResult | undefined,
+): { started: boolean; message: string } {
+  const scheduledFor = result?.deletionScheduledFor;
+  const anonymizedAt = result?.anonymizedAt;
+  switch (result?.status) {
+    case "scheduled":
+      return {
+        started: true,
+        message:
+          "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
+      };
+    case "already_scheduled":
+      return {
+        started: false,
+        message: scheduledFor
+          ? `Deletion already scheduled: this member's personal data is removed after ${formatDate(scheduledFor)}. Money records are kept.`
+          : "Deletion already scheduled for this member. Money records are kept.",
+      };
+    case "already_deleted":
+      return {
+        started: false,
+        message: anonymizedAt
+          ? `Already deleted: this member's personal data was removed on ${formatDate(anonymizedAt)}. Money records are kept.`
+          : "Already deleted: this member's personal data was removed. Money records are kept.",
+      };
+    default:
+      return { started: false, message: "Deletion requested." };
+  }
+}
 
 const TABS: { id: DetailTab; label: string }[] = [
   { id: "user", label: "User Info" },
@@ -1233,8 +1289,9 @@ const WithdrawDetail = () => {
     }
   };
 
-  const isUserDataDeleted =
-    withdrawDetail?.user?.fullName === "User data deleted";
+  // #4422: the deletion state comes from the member summary (#4066).
+  const isUserDataDeleted = Boolean(withdrawDetail?.user?.anonymizedAt);
+  const deletionNotice = userDataDeletionNotice(withdrawDetail?.user);
 
   const handleDeleteUserData = async () => {
     if (!withdrawUserId) return;
@@ -1242,10 +1299,13 @@ const WithdrawDetail = () => {
     setDeleteUserDataError(null);
     setDeleteUserDataLoading(true);
     try {
-      await deleteWithdrawUserData({ userId: withdrawUserId });
-      toast.success(
-        "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
-      );
+      const result = await deleteWithdrawUserData({ userId: withdrawUserId });
+      const notice = userDataDeletionToast(result);
+      if (notice.started) {
+        toast.success(notice.message);
+      } else {
+        toast(notice.message);
+      }
       setDeleteConfirmText("");
       await fetchWithdrawDetail();
       await fetchMCBDetail();
@@ -2264,10 +2324,9 @@ const WithdrawDetail = () => {
                 </p>
               </div>
 
-              {isUserDataDeleted ? (
+              {deletionNotice ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                  User data for this profile has already been removed. Lists and
-                  profile fields below are cleared in the mock environment.
+                  {deletionNotice}
                 </div>
               ) : (
                 <>

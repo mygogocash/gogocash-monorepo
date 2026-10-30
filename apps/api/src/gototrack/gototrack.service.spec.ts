@@ -2504,6 +2504,44 @@ describe('GototrackService activate: the partner does not allow cashback (#3118)
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
   });
 
+  it('activation > given a stored link whose programme is a relinked card wrapping a programme the partner refuses, while the merchant maps to a clean programme (#4414) > then it rejects before returning the link', async () => {
+    // The merchant maps to 101, which is clean and wraps nothing. The stored
+    // row tracks card 300: its own row says nothing, but it wraps 4635, and
+    // 4635 says No. Only the stored-activation check reads card 300.
+    const rows = [
+      { source: 'involve', offer_id: 101 },
+      {
+        source: 'involve',
+        offer_id: 300,
+        provider_offer_id: 4635,
+        provider_merchant_id: 94635,
+      },
+      { source: 'involve', offer_id: 4635, cashback_allowed: false },
+    ];
+    const { activationEventModel, involveService, offerModel, service } =
+      makeService();
+    offerModel.exists.mockImplementation(programmeRows(rows));
+    offerModel.distinct.mockImplementation(programmeDistinct(rows));
+    activationEventModel.findOne.mockReturnValueOnce(
+      storedActivation({ offer_id: 300 }),
+    );
+
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(422);
+    expect((error as HttpException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+    );
+    expect(offerModel.distinct).toHaveBeenCalledWith('provider_offer_id', {
+      offer_id: 300,
+      source: { $in: ['involve', null] },
+    });
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
   it('records the refusal as a failure, never as a success (#3118)', async () => {
     const recorder = { recordSuccess: jest.fn(), recordFailure: jest.fn() };
     const { offerModel, service } = makeService(recorder);

@@ -1364,6 +1364,10 @@ export async function getRewardHistory(
     kind?: RewardHistoryKind;
     from?: string;
     to?: string;
+    /** #4178: the admin ID from `getRewardGivers`. */
+    given_by?: string;
+    /** #4178: part of a username, member ID, reason or reference. */
+    q?: string;
   } = {},
 ) {
   const { data } = await client.get<{
@@ -1371,6 +1375,20 @@ export async function getRewardHistory(
     meta: { total: number; page: number; limit: number; totalPages: number };
   }>("/admin/rewards", { params });
   return data;
+}
+
+/**
+ * #4178: one admin in the Given by filter of `GET /admin/rewards`: an ID and a
+ * username, never an email.
+ */
+export type RewardGiver = { id: string; name: string };
+
+/** #4178: the admins who gave a reward this admin can see. */
+export async function getRewardGivers(): Promise<RewardGiver[]> {
+  const { data } = await client.get<{ data: RewardGiver[] }>(
+    "/admin/rewards/givers",
+  );
+  return dataArray<RewardGiver>(data);
 }
 
 export async function resolveCashbackRequest(

@@ -15,6 +15,7 @@ import {
   getProductAccessSummary,
   getQuestLiveScoring,
   getReferralPayoutsSummary,
+  getRewardsSummary,
   getSubscriptionsSummary,
   lookupMember,
 } from "@/lib/api/adminV2SharedApi";
@@ -94,6 +95,7 @@ const CASES: Case[] = [
     () => getMarketsSummary(),
     ["/admin/market-availability/summary"],
   ],
+  ["getRewardsSummary", () => getRewardsSummary(), ["/admin/rewards/summary"]],
   [
     "getPlatformActivity",
     () =>
@@ -117,8 +119,8 @@ const CASES: Case[] = [
 ];
 
 describe("admin v2 shared reads", () => {
-  it("covers the 15 typed calls", () => {
-    expect(CASES).toHaveLength(15);
+  it("covers the 16 typed calls", () => {
+    expect(CASES).toHaveLength(16);
   });
 
   it.each(CASES)(

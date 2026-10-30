@@ -28,6 +28,7 @@ export const THAI_UI_FONT_FAMILY = thaiInSystemFont
 
 let currentFamily = LATIN_UI_FONT_FAMILY;
 let version = 0;
+let pendingNotify = false;
 const listeners = new Set<() => void>();
 
 export function resolveUiFontFamily(locale: Locale): string {
@@ -42,16 +43,38 @@ export function getUiFontFamilyVersion(): number {
   return version;
 }
 
-export function syncUiFontFamily(locale: Locale): void {
+/**
+ * Render-safe half of the sync: records the family for `locale` so readers
+ * that render next (`typography.family`) get the right face on their first
+ * frame, but notifies nobody. Call `flushUiFontFamily` from an effect to
+ * re-render subscribers; notifying them during another component's render is
+ * the React "Cannot update a component while rendering" error.
+ */
+export function primeUiFontFamily(locale: Locale): void {
   const next = resolveUiFontFamily(locale);
   if (next === currentFamily) {
     return;
   }
   currentFamily = next;
   version += 1;
+  pendingNotify = true;
+}
+
+/** Effect half of the sync: re-renders subscribers after a prime changed the family. */
+export function flushUiFontFamily(): void {
+  if (!pendingNotify) {
+    return;
+  }
+  pendingNotify = false;
   for (const listener of listeners) {
     listener();
   }
+}
+
+/** Prime and flush at once. Never call it from a render body. */
+export function syncUiFontFamily(locale: Locale): void {
+  primeUiFontFamily(locale);
+  flushUiFontFamily();
 }
 
 function subscribe(listener: () => void): () => void {
