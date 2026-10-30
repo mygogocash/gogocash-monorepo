@@ -22,8 +22,9 @@ import { Deeplink } from './schemas/deeplink.schema';
  * stored while the programme is marked No is held; an order stored before the
  * flag keeps paying. The hold ships dark behind the opt-in
  * PROGRAMME_NO_CASHBACK_HOLD_ENABLED: every case runs with it set to `1`
- * except the H19 to H21 controls, which prove that unset and every other value
- * keep today's crediting. These cases run the ingest with the lifecycle left
+ * except the H19 to H21 controls and R5, which prove that unset and every
+ * other value keep today's crediting. These cases run the ingest with the
+ * lifecycle left
  * out, so the direct write at the end of storeConversion stores the row in a
  * fake store, except where a case says otherwise. With the lifecycle wired,
  * the forward-only rule refuses a write that turns a final row into a hold
@@ -423,6 +424,140 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
     );
 
     expect(stored).toMatchObject({ conversion_status: 'approved' });
+  });
+
+  /*
+   * #3118 (the #4715 review LOW 3): a write that keeps this hold never stores
+   * a release receipt. After an off-then-on cycle a held order can carry a
+   * postback-trust hold (here `predates_mint`, left by a backdated postback in
+   * the off window) beside the hold time. The pull that confirms that hold
+   * issues a receipt in the same write that keeps this hold; stored, it would
+   * lift this hold at the next write with no programme review.
+   */
+  it('R1: after an off-then-on cycle, the pull that confirms another hold on a held order stores no receipt, so the next write is held again', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+      programme_cashback_held_at: HELD_AT,
+    });
+    expect(stored).not.toHaveProperty('hold_release');
+    expect(warn).toHaveBeenCalledWith(
+      'programme_cashback_hold_receipt_dropped source=involve conversion_id=900031180',
+    );
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+    });
+    expect(stored).not.toHaveProperty('hold_release');
+  });
+
+  it('R2: a pull rejection that confirms another hold on a held order lands with no receipt, so a later approval is held again', async () => {
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'rejected' }),
+      'involve',
+    );
+    expect(stored).toMatchObject({
+      conversion_status: 'rejected',
+      programme_cashback_held_at: HELD_AT,
+    });
+    expect(stored).not.toHaveProperty('hold_release');
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+    });
+  });
+
+  it('R3: with the lifecycle wired, the kept hold reaches the lifecycle with no receipt', async () => {
+    await build({ lifecycle: true });
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    const written = lifecycle.ingest.mock.calls[0][0] as Row;
+    expect(written).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+    });
+    expect(written).not.toHaveProperty('hold_release');
+  });
+
+  it('R4 (PIN): with the switch on, the pull that confirms a hold on an order that never had the hold time still stores its receipt, as today', async () => {
+    const neverHeld = heldRow({ flag_reason: 'predates_mint' });
+    delete neverHeld.programme_cashback_held_at;
+    stored = neverHeld;
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    expect(stored).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+      hold_release: { by: 'authoritative_pull', reason: 'predates_mint' },
+    });
+    expect(offerExists).not.toHaveBeenCalled();
+  });
+
+  it('R5 (PIN): with the switch off, the pull that confirms another hold on a held order stores its receipt and credits it, as today', async () => {
+    delete process.env[SWITCH];
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    expect(stored).toMatchObject({
+      conversion_status: 'approved',
+      hold_release: { by: 'authoritative_pull', reason: 'predates_mint' },
+    });
+    expect(offerExists).not.toHaveBeenCalled();
+  });
+
+  it('R6 (PIN): a reviewed release of another hold on a held order writes its receipt, through the lifecycle and not the ingest write', async () => {
+    await build({ lifecycle: true });
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await expect(
+      service.releaseQuarantinedAttribution('900031180', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toMatchObject({ released: true, restored_status: 'pending' });
+
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    expect(lifecycle.ingest.mock.calls[0][0]).toMatchObject({
+      conversion_status: 'pending',
+      flagged: false,
+      hold_release: { by: 'ops@gogocash.co', reason: 'predates_mint' },
+    });
   });
 
   it("H13: reads the order's own network: an AccessTrade order on a campaign marked No is held, an Involve order with the same id is not", async () => {

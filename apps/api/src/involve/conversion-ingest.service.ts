@@ -1661,6 +1661,13 @@ export class ConversionIngestService {
    *   is held again. With the lifecycle wired, the forward-only rule refuses
    *   that held write on a rejected row, so the order stays Rejected: it is
    *   never credited either way.
+   * - A write that keeps the hold never stores a release receipt (#3118, the
+   *   #4715 review). The only receipt such a write can carry is the pull's
+   *   SEC-9 confirmation of another hold, which an off window can leave on a
+   *   held order. Stored beside the kept hold, it would lift the hold at the
+   *   next write with no programme review. A reviewed release writes through
+   *   the lifecycle, not through here, so its receipt is never dropped; once
+   *   it stands, the first rule applies.
    * - Otherwise only an order stored for the first time (`stored` is null) is
    *   read against the flag. An order stored before the flag, whatever its
    *   status, is left as it is: the decision never reaches back.
@@ -1679,7 +1686,15 @@ export class ConversionIngestService {
       this.logger.log(
         `programme_cashback_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
       );
-      return applyFlaggedProgrammeHold(row);
+      // Never a release receipt beside a kept hold (see above).
+      const kept = { ...row };
+      if (HOLD_RELEASE_FIELD in kept) {
+        delete kept[HOLD_RELEASE_FIELD];
+        this.logger.warn(
+          `programme_cashback_hold_receipt_dropped source=${source} conversion_id=${String(row.conversion_id)}`,
+        );
+      }
+      return applyFlaggedProgrammeHold(kept);
     }
     if (stored !== null || !this.flaggedProgrammes) return row;
     if (!(await this.flaggedProgrammes.forbidsCashback(source, row.offer_id))) {
