@@ -50,7 +50,7 @@ function useSignInRows() {
   const tc = useCopy();
   const toast = useToast();
   const stepUp = useAddSignInStepUp();
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof });
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof, requestTelegramAgain: stepUp.requestTelegramAgain });
   const rows: ProfileInfoSignInRow[] = SIGN_IN.map((entry) => ({
     ...entry,
     busy: busyProvider === entry.provider,

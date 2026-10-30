@@ -358,3 +358,132 @@ describe("useAddSignInStepUp: the Telegram and MiniPay ways on this device (#367
     }
   });
 });
+
+describe("useAddSignInStepUp: a Telegram link opens Telegram again in the member's tap (#4417 s3d)", () => {
+  type TelegramPage = Pick<
+    ReturnType<typeof useAddSignInStepUp>,
+    "requestProof" | "requestTelegramAgain"
+  >;
+
+  beforeEach(() => {
+    harness.createFlow.mockReset();
+    harness.createFlow.mockImplementation(() =>
+      flowWith({ kind: "methods", methods: ["password"] }),
+    );
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "8471948428");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function renderTelegramPage() {
+    const page = {} as TelegramPage;
+    function Page() {
+      const { requestProof, requestTelegramAgain, sheet } =
+        useAddSignInStepUp();
+      page.requestProof = requestProof;
+      page.requestTelegramAgain = requestTelegramAgain;
+      return sheet;
+    }
+    const view = render(createElement(Page));
+    return { page, view };
+  }
+
+  /** Opens the step as the link does; `settled` turns true once it answers. */
+  async function askTelegramAgain(page: TelegramPage) {
+    const box = { answer: null as Promise<unknown> | null, settled: false };
+    await act(async () => {
+      box.answer = page.requestTelegramAgain();
+      box.answer.then(
+        () => {
+          box.settled = true;
+        },
+        () => {
+          box.settled = true;
+        },
+      );
+    });
+    await settle();
+    return box as { answer: Promise<unknown>; settled: boolean };
+  }
+
+  it("its button opens Telegram's pop-up inside the tap, with the numeric bot id", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const { page } = renderTelegramPage();
+      const pending = await askTelegramAgain(page);
+      expect(screen.getByTestId("step-up-telegram-again-sheet")).toBeTruthy();
+      expect(open).not.toHaveBeenCalled();
+      await settle();
+      let openedInTap = false;
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("step-up-telegram-again-continue"));
+        openedInTap = open.mock.calls.length === 1;
+      });
+      expect(openedInTap).toBe(true);
+      expect(String(open.mock.calls[0]?.[0])).toContain(
+        "https://oauth.telegram.org/auth?bot_id=8471948428",
+      );
+      // The blocked pop-up reaches the link, which shows the in-app browser words.
+      await expect(pending.answer).rejects.toMatchObject({
+        code: "auth/popup-blocked",
+      });
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("a second tap in the same moment > Telegram opens once", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const { page } = renderTelegramPage();
+      const pending = await askTelegramAgain(page);
+      await settle();
+      const button = screen.getByTestId("step-up-telegram-again-continue");
+      await act(async () => {
+        fireEvent.click(button);
+        fireEvent.click(button);
+      });
+      expect(open).toHaveBeenCalledTimes(1);
+      await expect(pending.answer).rejects.toMatchObject({
+        code: "auth/popup-blocked",
+      });
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("the member closes the step > it answers null, and Telegram never opens", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const { page } = renderTelegramPage();
+      const pending = await askTelegramAgain(page);
+      await closeSheet();
+      expect(pending.settled).toBe(true);
+      expect(await pending.answer).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("a step 1 request while the step is open > the step answers null, and step 1 shows", async () => {
+    const { page } = renderTelegramPage();
+    const pending = await askTelegramAgain(page);
+    await ask(page, LINK);
+    expect(pending.settled).toBe(true);
+    expect(await pending.answer).toBeNull();
+    expect(screen.getByTestId("step-up-sheet")).toBeTruthy();
+    expect(screen.queryByTestId("step-up-telegram-again-sheet")).toBeNull();
+  });
+
+  it("the page goes while the step is open > it answers null", async () => {
+    const { page, view } = renderTelegramPage();
+    const pending = await askTelegramAgain(page);
+    view.unmount();
+    await settle();
+    expect(pending.settled).toBe(true);
+    expect(await pending.answer).toBeNull();
+  });
+});

@@ -93,8 +93,9 @@ function toSocialLinkError(
   const code =
     isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
 
-  // #4417: only the Google and Facebook link asks for step 1 or for support, and
-  // only while a server switch is on. The other links keep their words.
+  // #4417: the Google and Facebook link and (s3d) the Telegram link ask for
+  // step 1 or for support, only while a server switch is on. The LINE link
+  // keeps its words until its own step 1.
   const stepUp = stepUpRoute ? readAddRouteStepUp(status, payload) : null;
   if (stepUp) return new SocialLinkError(stepUp, status);
 
@@ -263,17 +264,26 @@ export async function linkLineAccount({
   );
 }
 
-/** Telegram — the signed Login Widget callback is forwarded unchanged. */
+/**
+ * Telegram: the signed Login Widget callback is forwarded unchanged.
+ * #4417 s3d: the `telegram_link` proof goes beside it as `reauth_proof`, only
+ * after the server asked; the server strips it before Telegram's HMAC.
+ */
 export async function linkTelegramAccount({
   payload,
+  reauthProof,
   ...args
-}: BaseArgs & { payload: TelegramAuthPayload }): Promise<SocialLinkState> {
+}: BaseArgs & {
+  payload: TelegramAuthPayload;
+  reauthProof?: string;
+}): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: payload,
+      body: reauthProof ? { ...payload, reauth_proof: reauthProof } : payload,
       method: "POST",
       path: "/auth/link/telegram",
+      stepUpRoute: true,
     }),
   );
 }

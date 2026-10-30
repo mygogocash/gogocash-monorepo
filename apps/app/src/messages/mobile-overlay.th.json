@@ -282,6 +282,7 @@
   "mobileStepUpMiniPay": "ยืนยันด้วย MiniPay",
   "mobileStepUpTelegramElsewhere": "หากต้องการยืนยันตัวตนด้วย Telegram โปรดเปิด GoGoCash ในเว็บเบราว์เซอร์ของคุณ",
   "mobileStepUpMiniPayElsewhere": "หากต้องการยืนยันตัวตนด้วย MiniPay โปรดเปิด GoGoCash ใน MiniPay",
+  "mobileStepUpTelegramAgain": "ยืนยันตัวตนแล้ว โปรดเข้าสู่ระบบ Telegram อีกครั้งเพื่อเชื่อมบัญชีให้เสร็จ",
   "guideProfileInfoEmailChangeTitle": "เปลี่ยนอีเมล",
   "guideProfileInfoEmailChangeStep1": "ขั้นที่ 1 จาก 3 · ยืนยันตัวตน",
   "guideProfileInfoEmailChangeStep2": "ขั้นที่ 2 จาก 3 · อีเมลใหม่",

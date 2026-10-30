@@ -282,6 +282,7 @@
   "mobileStepUpMiniPay": "Confirm with MiniPay",
   "mobileStepUpTelegramElsewhere": "To confirm it's you with Telegram, open GoGoCash in your web browser.",
   "mobileStepUpMiniPayElsewhere": "To confirm it's you with MiniPay, open GoGoCash in MiniPay.",
+  "mobileStepUpTelegramAgain": "You're confirmed. Sign in to Telegram once more to finish linking.",
   "guideProfileInfoEmailChangeTitle": "Change email",
   "guideProfileInfoEmailChangeStep1": "Step 1 of 3 · Confirm it's you",
   "guideProfileInfoEmailChangeStep2": "Step 2 of 3 · New email",

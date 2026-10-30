@@ -451,6 +451,42 @@ export function AddSignInStepUpSheet({
   );
 }
 
+/**
+ * #4417 s3d: after step 1, a Telegram link whose first Telegram confirmation
+ * has grown too old asks the member to sign in to Telegram once more. The
+ * button opens Telegram's pop-up in the same tap (useAddSignInStepUp); closing
+ * the sheet links nothing.
+ */
+export function TelegramAgainSheet({
+  onClose,
+  onContinue,
+}: {
+  onClose(): void;
+  onContinue(): void;
+}) {
+  const g = useGuide();
+  const tc = useCopy();
+  return (
+    <GuideSheet
+      onClose={onClose}
+      testID="step-up-telegram-again-sheet"
+      title={tc(COPY.stepUpTitle)}
+      visible
+    >
+      <GText color={g.ink2} size={14}>
+        {tc(COPY.stepUpTelegramAgain)}
+      </GText>
+      <View style={styles.body}>
+        <GuideButton
+          label={tc(COPY.stepUpLinkWithTelegram)}
+          onPress={onContinue}
+          testID="step-up-telegram-again-continue"
+        />
+      </View>
+    </GuideSheet>
+  );
+}
+
 const styles = StyleSheet.create({
   body: { gap: 12, marginTop: 12 },
   linkRow: { alignItems: "flex-start" },

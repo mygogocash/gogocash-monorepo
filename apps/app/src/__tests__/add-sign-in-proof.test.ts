@@ -373,6 +373,21 @@ describe("step-up words (#4417, needs native review)", () => {
       expect(translateCopy(english, "vi"), english).toBe(vietnamese);
     }
   });
+
+  it("pins the Telegram link's again line, and its button reuses a translated line (#4417 s3d)", () => {
+    const lines: ReadonlyArray<readonly [string, string, string]> = [
+      [
+        "You're confirmed. Sign in to Telegram once more to finish linking.",
+        "ยืนยันตัวตนแล้ว โปรดเข้าสู่ระบบ Telegram อีกครั้งเพื่อเชื่อมบัญชีให้เสร็จ",
+        "Đã xác minh danh tính. Hãy đăng nhập Telegram thêm một lần nữa để hoàn tất liên kết.",
+      ],
+      ["Link with Telegram", "เชื่อมกับ Telegram", "Liên kết với Telegram"],
+    ];
+    for (const [english, thai, vietnamese] of lines) {
+      expect(translateCopy(english, "th"), english).toBe(thai);
+      expect(translateCopy(english, "vi"), english).toBe(vietnamese);
+    }
+  });
 });
 
 describe("step 1: never logs, and every page wires it (#4417)", () => {
@@ -385,6 +400,9 @@ describe("step 1: never logs, and every page wires it (#4417)", () => {
       "screens/guide/profileInfo/addSignInStepUpFlow.ts",
       "screens/guide/profileInfo/AddSignInStepUpSheet.tsx",
       "screens/guide/profileInfo/useAddSignInStepUp.tsx",
+      // #4417 s3d: the Telegram link carries the proof and Telegram's confirmation.
+      "account/useSocialLinks.ts",
+      "auth/socialLinkClient.ts",
     ]) {
       const source = read(file);
       expect(source, file).not.toMatch(/\bconsole\./);
@@ -394,9 +412,9 @@ describe("step 1: never logs, and every page wires it (#4417)", () => {
     }
   });
 
-  it("PIN: both social-link pages and the link-email page pass the requester and render the sheet", () => {
+  it("both social-link pages pass the requester and (s3d) the Telegram step, the link-email page passes the requester, and all render the sheet", () => {
     const requester =
-      /useSocialLinks\(\{\s*requestProof:\s*stepUp\.requestProof\s*\}\)/;
+      /useSocialLinks\(\{\s*requestProof:\s*stepUp\.requestProof,\s*requestTelegramAgain:\s*stepUp\.requestTelegramAgain\s*\}\)/;
     const guide = read("screens/guide/profileInfo/ProfileInfoGuideRoute.tsx");
     expect(guide).toMatch(requester);
     expect(guide).toMatch(/\{signIn\.sheet\}/);

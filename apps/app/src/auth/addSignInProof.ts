@@ -58,6 +58,14 @@ export type RequestStepUpProof = (
   request: StepUpProofRequest,
 ) => Promise<string | null>;
 
+/**
+ * #4417 s3d: after step 1, when a Telegram link's first Telegram confirmation
+ * has grown too old to send again, asks the member to sign in to Telegram once
+ * more. Telegram's pop-up opens from their tap. Resolves with that new
+ * confirmation, or null when they close the step.
+ */
+export type RequestTelegramAgain = () => Promise<TelegramAuthPayload | null>;
+
 export type StepUpErrorCode =
   | "ADD_PHONE_PROOF_REQUIRED"
   | "ADD_SIGN_IN_PROOF_REQUIRED"

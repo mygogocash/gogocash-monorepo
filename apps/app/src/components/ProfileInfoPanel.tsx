@@ -557,7 +557,7 @@ function ProfileSocialLinkSection() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const stepUp = useAddSignInStepUp();
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof });
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof, requestTelegramAgain: stepUp.requestTelegramAgain });
 
   const handlePress = async (provider: SocialLinkProvider) => {
     if (!state.links[provider] && !isProviderSupported(provider)) {

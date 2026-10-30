@@ -108,4 +108,8 @@ export const PROFILE_INFO_GUIDE_COPY = {
   stepUpOtherWay: "Use another way",
   stepUpLoading: "Loading…",
   stepUpTryAgain: "Try again",
+  // #4417 s3d: a Telegram link's member signs in to Telegram once more after step 1.
+  stepUpTelegramAgain:
+    "You're confirmed. Sign in to Telegram once more to finish linking.",
+  stepUpLinkWithTelegram: "Link with Telegram",
 } as const;

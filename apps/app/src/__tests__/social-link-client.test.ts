@@ -111,6 +111,29 @@ describe("socialLinkClient", () => {
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual(payload);
   });
 
+  it("linkTelegramAccount > given a proof (s3d) > then it goes beside Telegram's fields, which stay as signed", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(LINKED_BODY, 201));
+    const payload = {
+      auth_date: 1_700_000_000,
+      first_name: "A",
+      hash: "abc",
+      id: 77,
+    };
+
+    await linkTelegramAccount({
+      apiUrl: API_URL,
+      backendAccessToken: TOKEN,
+      fetchImpl,
+      payload,
+      reauthProof: "proof-1",
+    });
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      ...payload,
+      reauth_proof: "proof-1",
+    });
+  });
+
   it("unlinkSocialAccount > given a provider > then it DELETEs that provider", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(LINKED_BODY));
 
@@ -194,8 +217,8 @@ describe("socialLinkClient", () => {
   });
 });
 
-// #4417: only the Google and Facebook link (/auth/link/social) can ask for step 1
-// or for support. LINE and Telegram keep the words they had until their step 1 exists.
+// #4417: the Google and Facebook link (/auth/link/social) and (s3d) the Telegram
+// link can ask for step 1 or for support. LINE keeps its words until its step 1 exists.
 describe("socialLinkClient step-up codes by route (#4417)", () => {
   const STEP_UP_CODES = [
     "ADD_SIGN_IN_PROOF_REQUIRED",
@@ -219,9 +242,12 @@ describe("socialLinkClient step-up codes by route (#4417)", () => {
     },
   );
 
-  it.each(STEP_UP_CODES)(
-    "given %s on the Telegram link > then it keeps LINK_FAILED",
-    async (code) => {
+  it.each([
+    ["ADD_SIGN_IN_PROOF_REQUIRED", "STEP_UP_REQUIRED"],
+    ["SUPPORT_REQUIRED", "SUPPORT_REQUIRED"],
+  ] as const)(
+    "given %s on the Telegram link (s3d) > then it asks for %s",
+    async (code, expected) => {
       const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ code }, 400));
 
       await expect(
@@ -236,7 +262,7 @@ describe("socialLinkClient step-up codes by route (#4417)", () => {
             id: 77,
           },
         }),
-      ).rejects.toMatchObject({ code: "LINK_FAILED", status: 400 });
+      ).rejects.toMatchObject({ code: expected, status: 400 });
     },
   );
 
