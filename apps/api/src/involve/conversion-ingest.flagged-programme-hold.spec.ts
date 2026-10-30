@@ -707,4 +707,40 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
     expect(stored).toMatchObject({ conversion_status: 'approved' });
     expect(offerExists).not.toHaveBeenCalled();
   });
+
+  it('H22 (PIN): every read of the stored row selects the hold time, so a held order keeps its hold', async () => {
+    // The shared double ignores projections, so H6 and H15 pass even if the
+    // select drops the hold time. Record what each read asks for instead, as
+    // conversion-quarantine-release.spec.ts does for `hold_release`.
+    const projections: string[] = [];
+    conversionModel.findOne.mockImplementation(() => {
+      const query = queryReturning(stored ? { ...stored } : null);
+      return {
+        ...query,
+        select: (fields: unknown) => {
+          projections.push(typeof fields === 'string' ? fields : '');
+          return query;
+        },
+      };
+    });
+    stored = heldRow();
+
+    await service.upsertFromAuthoritativePull(
+      ktcRow({ conversion_status: 'approved' }),
+      'involve',
+    );
+
+    // The pull's trust step and the write-time read the hold decides from.
+    const storedRowReads = projections.filter((fields) =>
+      fields.split(/\s+/).includes('hold_release'),
+    );
+    expect(storedRowReads).toHaveLength(2);
+    for (const fields of storedRowReads) {
+      expect(fields.split(/\s+/)).toContain('programme_cashback_held_at');
+    }
+    expect(stored).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: REASON,
+    });
+  });
 });

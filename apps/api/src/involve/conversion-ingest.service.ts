@@ -2179,8 +2179,9 @@ export class ConversionIngestService {
       );
       // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
       // must still leave conversion_status != approved: attribution alone keeps
-      // a matched mint through with flagged:true, which only the withdraw gate
-      // reads, and only while the #3108 item 4 switch is on; purchase points
+      // a matched mint through with flagged:true, which only the flag-aware
+      // readers read (see the receipt-lift comment in
+      // upsertWithAttributionReceipt); purchase points and the referral bonus
       // read the status.
       // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
       const guarded = withMemberClaimRecord(

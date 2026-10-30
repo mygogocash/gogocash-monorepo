@@ -139,8 +139,10 @@ function seed() {
     order(1023),
     order(1024, { flag_reason: 'amount_out_of_range' }),
     order(1025, { user_id: LEAVING }),
-    // A member id that is not an ObjectId cannot be looked up.
-    order(1026, { user_id: 'legacy-42' }),
+    // A member id that is not an ObjectId cannot be looked up, and an
+    // `aff_sub1` naming a live member does not stand in for it: the ingest
+    // takes any non-empty `user_id` as the member.
+    order(1026, { user_id: 'legacy-42', aff_sub1: `user_id:${MEMBER}` }),
     // The server computed a saved #3106 lock (a number at or above 0).
     order(1027, { saved_cashback_lock: true }),
     // Legacy paid is approved.
@@ -274,6 +276,8 @@ describe('runHoldReleaseBackfill (#3108 item 2)', () => {
 
     expect(applied.mode).toBe('apply');
     expect(applied.cases).toEqual(DRY_CASES);
+    // Read before any write: 0 here, beside written: 7 (the #4763 review L1).
+    expect(applied.receipts_dated_before_cutoff).toBe(0);
     expect(applied.writes).toEqual({
       written: 7,
       changed_since_read: 0,

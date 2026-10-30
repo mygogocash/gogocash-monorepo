@@ -248,6 +248,8 @@ suite(
       );
 
       expect(applied.cases).toEqual(DRY_CASES);
+      // Read before any write: 0 here, beside written: 5 (the #4763 review L1).
+      expect(applied.receipts_dated_before_cutoff).toBe(0);
       expect(applied.writes).toEqual({
         written: 5,
         changed_since_read: 0,
@@ -398,6 +400,27 @@ suite(
       expect(report.open_holds_with_backfilled_receipt).toBe(1);
       // The rollback filter would remove it too: the founder sees it first.
       expect(report.receipts_dated_before_cutoff).toBe(1);
+    });
+
+    it('given a live member stored with neither deletion field > then the dry run reads the account as live', async () => {
+      // An account stored before the fields existed and not rewritten since:
+      // neither `anonymized_at` nor `deletion_requested_at` is present.
+      const bare = new ObjectId();
+      await db.collection('users').insertOne({ _id: bare });
+      await db.collection('admin_activity_events').insertOne(entry('3037'));
+      await db
+        .collection('conversions')
+        .insertOne(order(3037, { user_id: bare }));
+
+      const report = await runHoldReleaseBackfill(
+        mongoHoldReleaseBackfillStore(db),
+        { apply: false },
+      );
+
+      expect(report.cases).toEqual({
+        ...DRY_CASES,
+        receipt_to_write: DRY_CASES.receipt_to_write + 1,
+      });
     });
 
     it('given an apply > then every command carries maxTimeMS and no read asks for an amount, raw or the audit before and after', async () => {

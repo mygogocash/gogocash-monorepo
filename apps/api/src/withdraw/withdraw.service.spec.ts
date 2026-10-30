@@ -4360,6 +4360,49 @@ describe('WithdrawService', () => {
       expect(onChain).not.toHaveBeenCalled();
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
+
+    // The #4740 review N2: every route judges the trimmed key. On the MiniPay
+    // lane a padded reserved key would otherwise be stored trimmed.
+    it('createManualWithdrawRequest > given the padded member key "  account-closure:v1  " > then 400 IDEMPOTENCY_KEY_RESERVED before user or balance work', async () => {
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 } as never,
+          VALID_USER_ID,
+          '  account-closure:v1  ',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('create > given the padded member key "  account-closure:v1  " > then 400 IDEMPOTENCY_KEY_RESERVED before any balance or chain work', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      const balance = jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1000, netAmountTHB: 30000 } as never);
+      const onChain = jest
+        .spyOn(mocks.service, 'createRecordOnChain')
+        .mockResolvedValue('0xrecord' as never);
+
+      await expect(
+        mocks.service.create(
+          { amount_net: 10, currency: 'USD', chain: 137 } as never,
+          VALID_USER_ID,
+          '  account-closure:v1  ',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(balance).not.toHaveBeenCalled();
+      expect(onChain).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
   });
 
   // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch

@@ -1558,6 +1558,10 @@ describe('Point TasksService purchase payout repair', () => {
 
     await expect(service.handleCron()).resolves.toBeUndefined();
 
+    // The award scan (the second find) reads the whole row: a projection that
+    // left out `legacy_point_balance_only` would pay this purchase as
+    // `purchase`, and the fake above would not notice (the #4731 review F3).
+    expect(conversionModel.find.mock.calls[1]).toHaveLength(1);
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
     expect(pointService.addPointsToUser).toHaveBeenCalledWith(
       MEMBER,

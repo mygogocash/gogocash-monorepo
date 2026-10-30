@@ -79,6 +79,11 @@ const rows: Array<{ name: string; row: Row; held: boolean }> = [
     held: false,
   },
   {
+    name: 'flagged, take-back marker null (no open line)',
+    row: { flagged: true, partner_reversal_open_at: null },
+    held: true,
+  },
+  {
     name: 'released (flag false)',
     row: { flagged: false, flag_reason: 'unmatched_attribution' },
     held: false,

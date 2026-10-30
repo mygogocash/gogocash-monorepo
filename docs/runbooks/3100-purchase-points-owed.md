@@ -46,6 +46,15 @@ report says approved purchases are still without their points.
   the mark with its own `ready` stamp too. Only a purchase stamped `ready` before
   slice 3b without the mark is credited as `purchase`, which counts in its
   purchase month on the legacy monthly leaderboard.
+- The hand-run reconciliation's `--apply` confirms the dry run's evidence
+  checksum, which covers the data only, not the code. A dry run from one
+  build and an apply from another both pass it, so an apply from a build
+  before slice 3b would still write `ready` stamps without the mark. Run
+  `--dry-run` and `--apply` from the same deployed build, at or after
+  `d86a7ec8d` (#3100 slice 3b). Before the apply, check that every
+  `purchase-state:` operation in the dry-run report that sets
+  `legacy_point_reconciliation_status: 'ready'` also sets
+  `legacy_point_balance_only: true`.
 - Reach: once the repair is on (`dry` or `apply`), both the repair and the award
   scan look back `PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS` (90) days from approval. The
   approval date is `lifecycle_occurred_at`, or the purchase date for a row with no
@@ -140,11 +149,14 @@ selected by the nightly award scan, so it is not a payment risk today.
      every purchase the repair stamps is credited under
      `action: 'purchase_balance_only'`. The balance adds it; the legacy monthly
      leaderboard leaves it out; the live quest scoring reads only `purchase`
-     rows. Only quest months on live scoring are unaffected: the quest's id is
-     in `QUEST_PROVISIONAL_SCORE_QUEST_IDS` and its `provisional_scoring.state`
+     rows. Only quest months on live scoring are unaffected: the API runs
+     `QUEST_PROVISIONAL_SCORE_MODE=live`, the quest's id is in
+     `QUEST_PROVISIONAL_SCORE_QUEST_IDS`, and its `provisional_scoring.state`
      is `live` or `frozen` (see
      [the provisional-score rollout](../current-quest-provisional-score-rollout.md)),
-     and their boards score purchases from the orders. A quest month served by
+     and their boards score purchases from the orders. With the mode at
+     `shadow` or `off` (`off` is the rollback value), the legacy monthly
+     leaderboard serves every quest month. A quest month served by
      the legacy monthly leaderboard shows none of these credits while `apply` is
      on: an open month there shows no purchase points for its new approvals, and
      its rank prizes read that same board. (task_v2 boards never counted purchase

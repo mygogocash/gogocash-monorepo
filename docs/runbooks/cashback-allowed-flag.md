@@ -197,6 +197,14 @@ founder's own go after the dry run's purchase counts (step 1) and, ideally,
 the admin Release for this hold (#3118 slice 2, owned by another machine).
 While it is off, orders keep crediting as before and nothing below happens.
 
+Switch `gogocash-worker` on first, or both services in one change, and
+never `gogocash-api` alone. With only the API on, postbacks hold new orders
+and the worker's nightly pull, still off, credits them: an order the partner
+reports approved becomes `approved`, a final status, and is never held
+again. A value staged with `--skip-deploys` goes live at that service's next
+deploy of any kind, so check that both services run the new value. Either
+order is fine for switching off.
+
 When it is on:
 
 - Held: an order first stored while the programme's own row says No (Involve
@@ -226,6 +234,18 @@ programme_cashback_not_allowed`, and `programme_cashback_held_at` records
   `programme_cashback_held_at`, so turning the switch on again holds it again
   at its next write while it is not final (an approved or rejected order is
   never moved back). Once on, leave it on; off is the emergency undo.
+- After a switch-off, only an order a partner still writes gets that next
+  write. The nightly re-reads cover the last 4 months, and a held order does
+  not by itself keep an older Involve month in the re-read, so an order held
+  for longer may get no next write. Run the admin page Conversions > Refresh
+  from partner (superadmin) for each older month that still has held Involve
+  orders. An older held AccessTrade, Optimise or Impact order is credited
+  only by that network's next notice for it.
+- A reviewed release made while the switch is off ends this hold on that
+  order for good: a row with a release receipt is never held for the flag
+  again, even after the switch goes back on. For example, a backdated
+  postback in the off window can hold the order as `predates_mint`, and a
+  Release of that hold then credits it.
 
 Count held orders by programme (read-only):
 
