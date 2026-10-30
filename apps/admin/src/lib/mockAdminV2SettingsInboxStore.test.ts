@@ -1502,6 +1502,10 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     const notV4 = [
       [LINE, "r1"],
       [LINE, "3f6c2a1e-5b7d-1c8e-9a0b-1c2d3e4f5a6b"],
+      // The variant nibble must be 8, 9, a or b, as the API's @IsUUID('4').
+      [LINE, "3f6c2a1e-5b7d-4c8e-ca0b-1c2d3e4f5a6b"],
+      // The whole value must be the UUID: no leading space.
+      [LINE, " 3f6c2a1e-5b7d-4c8e-9a0b-1c2d3e4f5a6b"],
       [UNKNOWN, "r1"],
     ];
     for (const [id, key] of notV4) {
@@ -1595,6 +1599,20 @@ describe("Admin v2 Phase 6 mock: the Customer inbox (#4380, #4273)", () => {
     expect(rowOf(SELF_SERVE).lastMessage).toMatchObject({
       preview: "a".repeat(120),
     });
+    // Upper case is a UUID v4 too: the API's check ignores case.
+    expect(
+      answer(
+        call(
+          "POST",
+          `${INBOX}/${IN_APP}/send`,
+          {},
+          {
+            body: "Hi",
+            client_request_id: "9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D",
+          },
+        ),
+      ).status,
+    ).toBe(201);
     __resetMockAdminV2SettingsInboxStoreForTest();
     expect(thread(LINE).messages).toHaveLength(1);
   });

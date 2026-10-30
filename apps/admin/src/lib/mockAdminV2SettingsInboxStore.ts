@@ -640,6 +640,8 @@ const INBOX_PHOTOS: readonly AdminV2InboxAttachment[] = [
  * The members' photo messages, by chat. The self-serve chat ends on its photo:
  * it has the time of the chat's last message and a larger id, so it sorts
  * last (the API orders by createdAt, then _id) and `lastMessageAt` stays true.
+ * Its `lastInboundAt` and status stay the classic row's; on the API a member
+ * message would also move them (the chat would be open and waiting).
  */
 const INBOX_PHOTO_MESSAGES = new Map<string, CustomerInboxMessage[]>([
   [
