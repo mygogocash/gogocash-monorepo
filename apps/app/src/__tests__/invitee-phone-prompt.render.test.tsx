@@ -253,6 +253,24 @@ describe("InviteePhonePrompt (#2586 D18)", () => {
     expect(live.questRowsReads).toBe(0);
   });
 
+  it("on web, given a live snooze stored on this device > then no card on the very first render", () => {
+    globalThis.localStorage.setItem(
+      KEY,
+      JSON.stringify({ until: Date.now() + 3 * 24 * 60 * 60 * 1000 }),
+    );
+    render(createElement(InviteePhonePrompt));
+    expect(screen.queryByTestId("invitee-phone-prompt")).toBeNull();
+  });
+
+  it("on web, given a snooze stored 365 days ahead > then the card shows on the very first render (it reads as no snooze)", () => {
+    globalThis.localStorage.setItem(
+      KEY,
+      JSON.stringify({ until: Date.now() + 365 * 24 * 60 * 60 * 1000 }),
+    );
+    render(createElement(InviteePhonePrompt));
+    expect(screen.getByTestId("invitee-phone-prompt")).toBeTruthy();
+  });
+
   it("given the profile still loading > then no card", async () => {
     live.profileLoading = true;
     render(createElement(InviteePhonePrompt));

@@ -39,11 +39,11 @@ function parseUntil(raw: string | null | undefined): number | null {
 }
 
 /**
- * A stored instant, but never later than 7 days from now: a dismissal saved
- * while the device clock ran ahead must not hide the card for longer.
+ * A stored time more than 7 days in the future is invalid and reads as no
+ * snooze (null), so the card can show. A time within 7 days is kept as stored.
  */
-function capToSnooze(until: number | null): number | null {
-  return until === null ? null : Math.min(until, Date.now() + SNOOZE_MS);
+function usableStoredSnooze(until: number | null): number | null {
+  return until === null || until - SNOOZE_MS > Date.now() ? null : until;
 }
 
 /** The later of this session's copy and the stored instant. */
@@ -66,7 +66,9 @@ export async function readInviteePhonePromptSnooze(
   if (key) {
     try {
       const store = await resolveDeviceStore(storeOverride);
-      stored = capToSnooze(parseUntil((await store?.getItem(key)) ?? null));
+      stored = usableStoredSnooze(
+        parseUntil((await store?.getItem(key)) ?? null),
+      );
     } catch {
       // Unreadable store: this session's copy below still answers.
     }
@@ -88,7 +90,10 @@ export function readInviteePhonePromptSnoozeSync(
   try {
     const web = globalThis.localStorage;
     if (!web) return undefined;
-    return withSession(accountId, capToSnooze(parseUntil(web.getItem(key))));
+    return withSession(
+      accountId,
+      usableStoredSnooze(parseUntil(web.getItem(key))),
+    );
   } catch {
     return undefined;
   }

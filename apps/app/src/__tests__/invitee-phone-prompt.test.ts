@@ -125,6 +125,18 @@ describe("inviteePhonePromptVisible (#2586 D18)", () => {
     ).toBe(true);
   });
 
+  it("given mobile set and verified_phone_e164 absent > then the card still applies, because mobile is not a verified phone", () => {
+    const member = readInviteeMember({ ...PROFILE, mobile: "0812345678" });
+    expect(
+      inviteePhonePromptVisible({
+        member,
+        rows: [ROW],
+        snoozedUntilMs: null,
+        nowMs: NOW,
+      }),
+    ).toBe(true);
+  });
+
   const HIDDEN: Array<[string, Partial<VisibleInput>]> = [
     ["no member", { member: null }],
     ["the device memory not read yet", { snoozedUntilMs: undefined }],
@@ -265,19 +277,22 @@ describe("invitee phone prompt memory (#2586 D18)", () => {
     expect(await readInviteePhonePromptSnooze(ACCOUNT)).toBeNull();
   });
 
-  it("read > given a stored dismissal far in the future (a clock that ran ahead) > then it is capped at 7 days from now", async () => {
+  it("read > given a stored time 365 days ahead > then it reads as no snooze (the card can show)", async () => {
     const { store, values } = memoryStore();
     values.set(
       KEY,
       JSON.stringify({ until: Date.now() + 365 * 24 * 60 * 60 * 1000 }),
     );
     setInviteePhonePromptStoreForTests(store);
-    const before = Date.now();
-    const until = await readInviteePhonePromptSnooze(ACCOUNT);
-    const after = Date.now();
-    expect(until).not.toBeNull();
-    expect(until).toBeGreaterThanOrEqual(before + SEVEN_DAYS_MS);
-    expect(until).toBeLessThanOrEqual(after + SEVEN_DAYS_MS);
+    expect(await readInviteePhonePromptSnooze(ACCOUNT)).toBeNull();
+  });
+
+  it("read > given a stored time 3 days ahead > then it still snoozes", async () => {
+    const { store, values } = memoryStore();
+    const until = Date.now() + 3 * 24 * 60 * 60 * 1000;
+    values.set(KEY, JSON.stringify({ until }));
+    setInviteePhonePromptStoreForTests(store);
+    expect(await readInviteePhonePromptSnooze(ACCOUNT)).toBe(until);
   });
 
   it("given a store that throws > then the read answers null and a snooze still holds for this session", async () => {
