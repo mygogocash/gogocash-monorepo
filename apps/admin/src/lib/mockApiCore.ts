@@ -881,6 +881,11 @@ function rewardDistributionScheduledAt(
 const nowIso = new Date().toISOString();
 const mockQuestRankPayouts = new Set<string>();
 
+/** Test only: forget every credited quest rank, so tests do not share paid ranks. */
+export function __resetQuestRankPayoutsForTest(): void {
+  mockQuestRankPayouts.clear();
+}
+
 const mockQuestStore: MockQuest[] = [
   {
     _id: "q_open_2026_06",
@@ -6492,6 +6497,9 @@ function requiredWritePermission(
     return "withdraw:manage";
   if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
+  // #4379: the deletion's roles are checked by mockAdminV2MembersQuest with the
+  // API's words (Super Admin only), as for the quest prize credit below.
+  if (m === "POST" && joined === "withdraw/delete-user-data") return null;
   // #4379: mockAdminV2MembersQuest checks the quest prize credit's roles with
   // the API's words (a Super Admin, and the Accountant through
   // `@MoneyApproval()`). Skipping the classic withdraw:manage check here keeps

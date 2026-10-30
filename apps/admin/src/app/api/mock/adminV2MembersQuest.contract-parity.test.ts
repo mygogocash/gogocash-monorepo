@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,7 +43,10 @@ import {
   adminV2MembershipTierInUseMessage,
 } from "@gogocash/contracts";
 import { mockUsers } from "@/app/api/mock/data";
-import { handleMockApiRequest } from "@/lib/mockApiCore";
+import {
+  __resetQuestRankPayoutsForTest,
+  handleMockApiRequest,
+} from "@/lib/mockApiCore";
 import { __resetMockAdminV2MembersQuestForTest } from "@/lib/mockAdminV2MembersQuest";
 
 /**
@@ -70,13 +73,13 @@ const CONTRACT = readSource(CONTRACT_PATH);
 type Fields = { required: string[]; optional: string[] };
 
 function fields(source: string, name: string, allRequired = false): Fields {
-  const block = source.match(
+  const block = captureOnce(
+    source,
     new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`),
   );
-  expect(block, `${name} not found in the contract`).toBeTruthy();
   const required: string[] = [];
   const optional: string[] = [];
-  for (const m of block![1].matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)) {
+  for (const m of block[1].matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)(\?)?:/gm)) {
     (m[2] && !allRequired ? optional : required).push(m[1]);
   }
   return { required: required.sort(), optional: optional.sort() };
@@ -149,7 +152,10 @@ const ROUTES: [string, string, unknown?][] = [
   ["POST", "point/admin-create-point", GRANT],
 ];
 
-beforeEach(() => __resetMockAdminV2MembersQuestForTest());
+beforeEach(() => {
+  __resetMockAdminV2MembersQuestForTest();
+  __resetQuestRankPayoutsForTest();
+});
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -319,9 +325,10 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
     expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE}'`);
     expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE}'`);
     expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE}'`);
-    const answerBlock = API_POINTS.match(
+    const answerBlock = captureOnce(
+      API_POINTS,
       /return \{\s*point_id: String\(granted\._id\),[\s\S]*?\n\s*\};/,
-    )![0];
+    )[0];
     const answerKeys = [...answerBlock.matchAll(/^\s+([a-z_]+): /gm)]
       .map((m) => m[1])
       .sort();
@@ -426,6 +433,31 @@ const summaryOf = async (id: string) =>
     }
   ).user;
 
+/** Exactly one match of the pattern, or a loud failure: a rename must not pass silently. */
+function captureOnce(source: string, pattern: RegExp): RegExpMatchArray {
+  const found = [...source.matchAll(new RegExp(pattern.source, "g"))];
+  expect(found, `${pattern.source} must match exactly once`).toHaveLength(1);
+  return found[0]!;
+}
+
+/** Regular-expression text that matches the literal text exactly. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Every non-spec, non-test `.ts` file under a directory, from the repo root. */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(resolve(REPO_ROOT, dir), {
+    withFileTypes: true,
+  }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return sourceFiles(path);
+    const isSource =
+      entry.name.endsWith(".ts") && !/\.(spec|test)\.ts$/.test(entry.name);
+    return isSource ? [path] : [];
+  });
+}
+
 describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
   it("parses the slice 2 field lists", () => {
     expect(fields(CONTRACT, "AdminV2MemberDeletionRequest")).toEqual({
@@ -474,9 +506,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(API_WITHDRAW_CONTROLLER).toContain(
       "  @Roles('superadmin')\n  @ApiSecurity('access-token')\n  @ApiBearerAuth()\n  @ApiBody({ type: DeleteWithdrawUserDataDto })\n  @Post('delete-user-data')",
     );
-    const dto = API_CONTACT_DTO.match(
+    const dto = captureOnce(
+      API_CONTACT_DTO,
       /export class DeleteWithdrawUserDataDto \{([\s\S]*?)\n\}/,
-    )![1];
+    )[1];
     expect(dto).toContain("@IsMongoId()\n  userId: string;");
     expect(keysOf(dto, /^ {2}([a-zA-Z_]+)[?!]?: /gm)).toEqual(["userId"]);
     expect(API_DELETION_SCHEDULE).toContain(
@@ -486,9 +519,18 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       `"${ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE}"`,
     );
     expect(API_ERASURE).toContain("new NotFoundException('User not found')");
-    const result = API_ERASURE.match(
+    // Each site, not just somewhere in the file: the first lookup's 404, and
+    // the 409 words inside the ConflictException.
+    expect(API_ERASURE).toContain(
+      "const before = await this.readState(userId);\n    if (!before) throw new NotFoundException('User not found');",
+    );
+    expect(API_ERASURE).toContain(
+      `throw new ConflictException(\n        "${ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE}",`,
+    );
+    const result = captureOnce(
+      API_ERASURE,
       /export type AdminErasureResult = \{([\s\S]*?)\n\};/,
-    )![1];
+    )[1];
     expect(result).toContain(
       `status: ${ADMIN_V2_MEMBER_DELETION_STATUSES.map((s) => `'${s}'`).join(" | ")};`,
     );
@@ -508,9 +550,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
   });
 
   it("every member summary carries the deletion fields, null when there is none", async () => {
-    const summaryType = API_SUMMARY.match(
+    const summaryType = captureOnce(
+      API_SUMMARY,
       /export type WithdrawUserSummary = \{([\s\S]*?)\n\};/,
-    )![1];
+    )[1];
     for (const key of fields(CONTRACT, "AdminV2MemberDeletionState").required) {
       expect(summaryType).toContain(`  ${key}?: string | null;`);
       expect(ADMIN_WITHDRAW_TYPES).toContain(`  ${key}?: string | null;`);
@@ -518,6 +561,18 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(API_SUMMARY).toContain(
       "anonymizedAt: isoDate(user?.anonymized_at ?? undefined) ?? null,",
     );
+    // Each deletion key reads its own column, and falls back to null.
+    for (const [key, column] of [
+      ["deletionRequestedAt", "deletion_requested_at"],
+      ["deletionScheduledFor", "deletion_scheduled_for"],
+      ["anonymizedAt", "anonymized_at"],
+    ] as const) {
+      expect(API_SUMMARY).toMatch(
+        new RegExp(
+          `${key}:\\s*isoDate\\(user\\?\\.${column} \\?\\? undefined\\) \\?\\? null,`,
+        ),
+      );
+    }
     for (const id of ["u1", "u2"]) {
       expect(await summaryOf(id), id).toMatchObject({
         deletionRequestedAt: null,
@@ -546,9 +601,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
   });
 
   it("an anonymized member answers what the purged row answers, and keeps its money records", async () => {
-    const purge = API_USERS.match(
+    const purge = captureOnce(
+      API_USERS,
       /\$set: \{\s*anonymized_at: now,([\s\S]*?)\{ strict: false \}/,
-    )![1];
+    )[1];
     const cleared: [string, string][] = [
       ["email", "email"],
       ["emailMcb", "email_mcb"],
@@ -621,9 +677,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
   });
 
   it("quest prize credit: the API's body, roles, headers, words and answer", async () => {
-    const dto = API_PRIZE_DTO.match(
+    const dto = captureOnce(
+      API_PRIZE_DTO,
       /export class RequestDistributeQuestRank \{([\s\S]*?)\n\}/,
-    )![1];
+    )[1];
     // #4368 adds `reason`. This fails on purpose when it lands: make `reason`
     // required in the contract and update this pin in the same change.
     expect(keysOf(dto, /^ {2}([a-z_]+)[?!]?: /gm)).toEqual(
@@ -633,6 +690,12 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(dto).toContain(
       `@IsIn([${ADMIN_V2_QUEST_PRIZE_CURRENCIES.map((c) => `'${c}'`).join(", ")}])`,
     );
+    // Item 5: the money cap and the decimal places on expected_amount, and the
+    // rank bounds, read from the DTO's own decorators.
+    expect(dto).toContain(
+      "@Max(MAX_ADMIN_MONEY_AMOUNT)\n  @HasAtMostDecimalPlaces(MAX_ADMIN_MONEY_DECIMAL_PLACES)\n  expected_amount: number;",
+    );
+    expect(dto).toContain("@Min(1)\n  @Max(100)\n  rank: number;");
     const limit = (source: string, pattern: RegExp) =>
       Number(source.match(pattern)![1].replace(/_/g, ""));
     expect(limit(API_MONEY, /MAX_ADMIN_MONEY_AMOUNT = ([\d_]+);/)).toBe(
@@ -649,9 +712,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(API_WITHDRAW_CONTROLLER).toContain(
       "  @Roles('superadmin')\n  @MoneyApproval()\n  @Post('distribute-quest-rank')",
     );
-    const route = API_WITHDRAW_CONTROLLER.match(
+    const route = captureOnce(
+      API_WITHDRAW_CONTROLLER,
       /@Post\('distribute-quest-rank'\)([\s\S]*?)async distributeQuestRank\(/,
-    )![1];
+    )[1];
     expect(route).toContain(
       `name: '${ADMIN_V2_QUEST_PRIZE_KEY_HEADER}',\n    required: true,`,
     );
@@ -664,15 +728,40 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(API_WITHDRAW_CONTROLLER).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE}'`,
     );
+    // Item 4: the handler checks the actor before the service call, and the
+    // helper refuses an id longer than 128 characters.
+    const handler = captureOnce(
+      API_WITHDRAW_CONTROLLER,
+      /async distributeQuestRank\([\s\S]*?\n {2}\}\n/,
+    )[0];
+    expect(handler).toMatch(
+      /assertExpectedAdminActor\(expectedAdminId, actor\.id\);\s*return this\.withdrawService\.distributeQuestRank\(/,
+    );
+    const actorCheck = captureOnce(
+      API_WITHDRAW_CONTROLLER,
+      /function assertExpectedAdminActor\([\s\S]*?\n\}\n/,
+    )[0];
+    expect(actorCheck).toContain("expectedActorId.length > 128");
     expect(API_FEATURE_CODES).toContain(
       `'${ADMIN_V2_QUEST_PRIZE_ACTOR_CODE}',`,
     );
     expect(API_SCOPE).toContain(`'${ADMIN_V2_QUEST_PRIZE_HQ_ONLY_MESSAGE}'`);
-    expect(API_WITHDRAWALS).toContain(`'${ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE}'`);
-    const method = API_WITHDRAWALS.match(
+    // Item 1: the key rule is read inside its own function, not anywhere in the
+    // file (the same words also guard the on-chain and MiniPay keys).
+    const keyCheck = captureOnce(
+      API_WITHDRAWALS,
+      /function requireRewardIdempotencyKey\([\s\S]*?\n\}\n/,
+    )[0];
+    expect(keyCheck).toContain(
+      "requireTrimmedString(value, 128, 'Idempotency-Key header')",
+    );
+    expect(keyCheck).toContain("if (!/^[A-Za-z0-9._:-]+$/.test(key)) {");
+    expect(keyCheck).toContain(`'${ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE}'`);
+    const method = captureOnce(
+      API_WITHDRAWALS,
       / {2}async distributeQuestRank\([\s\S]*?\n {2}\}\n/,
-    )![0];
-    for (const words of [
+    )[0];
+    const refusals = [
       ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
       ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
       ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
@@ -683,9 +772,47 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE,
       ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
       ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
-    ]) {
+    ];
+    for (const words of refusals) {
       expect(method, words).toContain(`'${words}'`);
     }
+    // Item 2: the index gate, the HQ check and the key check run first, then
+    // the ten refusals, each word once and in the contract's order.
+    const gates = [
+      "isRewardConversionIdempotencyIndexReady()",
+      "assertMintingIsHq(access);",
+      "requireRewardIdempotencyKey(idempotencyKeyRaw)",
+      ...refusals.map((words) => `'${words}'`),
+    ];
+    const at = gates.map((gate) => {
+      expect(method.split(gate), gate).toHaveLength(2);
+      return method.indexOf(gate);
+    });
+    for (const [i, position] of at.entries()) {
+      if (i > 0) expect(position, gates[i]).toBeGreaterThan(at[i - 1]!);
+    }
+    // Item 3: each refusal's exception class and code. NO_QUEST carries no code.
+    const classes: [string, string][] = [
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_NOT_AUTHORITATIVE_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_NO_WINNER_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE],
+      ["BadRequest", ADMIN_V2_QUEST_PRIZE_NOT_FUNDED_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_CHANGED_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE],
+      ["Conflict", ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE],
+    ];
+    for (const [cls, words] of classes) {
+      expect(method, words).toMatch(
+        new RegExp(
+          `new ${cls}Exception\\(\\{\\s*code: '[A-Z_]+',\\s*message:\\s*'${escapeRegExp(words)}'`,
+        ),
+      );
+    }
+    expect(method).toContain(
+      "new NotFoundException({ message: 'Quest not found' })",
+    );
     // Message only: no QUEST_* code this route throws is on the filter's
     // allowlist (the filter spec pins the full list).
     const questCodes = [
@@ -706,6 +833,24 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       expect(API_FILTER, code).not.toContain(`'${code}'`);
       expect(API_FEATURE_CODES, code).not.toContain(`'${code}'`);
     }
+    // Item 8: no other non-spec source carries these codes, so no allowlist
+    // (the filter's spreads included) can send them to the client.
+    const carriers = new Map<string, string[]>();
+    for (const path of [
+      ...sourceFiles("apps/api/src"),
+      ...sourceFiles("packages/contracts/src"),
+    ]) {
+      const text = readSource(path);
+      for (const code of questCodes) {
+        if (text.includes(`'${code}'`))
+          carriers.set(code, [...(carriers.get(code) ?? []), path]);
+      }
+    }
+    for (const code of questCodes) {
+      expect(carriers.get(code), code).toEqual([
+        "apps/api/src/withdraw/withdraw.service.ts",
+      ]);
+    }
     const credited = await call(
       "POST",
       "withdraw/distribute-quest-rank",
@@ -717,9 +862,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       fields(CONTRACT, "AdminV2QuestPrizeResponse"),
       "credit",
     );
-    const row = API_WITHDRAWALS.match(
+    const row = captureOnce(
+      API_WITHDRAWALS,
       /const providerConversionId = rewardProviderConversionId\(idempotencyKey\);\s*const data = \{([\s\S]*?)\n {4}\};/,
-    )![1];
+    )[1];
     const rowKeys = keysOf(row, /^\s+([a-z_0-9]+): /gm);
     for (const key of Object.keys(credited.body as object)) {
       if (key !== "_id") expect(rowKeys, key).toContain(key);
@@ -756,6 +902,8 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       ).data;
     const before = await board();
     const second = before.find((row) => row.rank === 2)!;
+    // The rank starts unpaid, now that the paid set is reset before each test.
+    expect(second.payout_status).toBe("unpaid");
     const credited = await call("POST", "withdraw/distribute-quest-rank", {
       quest_id: "q_open_2026_06",
       rank: 2,
@@ -839,10 +987,30 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     }
   });
 
+  it("an editor and a viewer are refused the member deletion by the module in the API's envelope, not by the classic write check", async () => {
+    for (const role of ["editor", "viewer"]) {
+      const refused = await call(
+        "POST",
+        "withdraw/delete-user-data",
+        { userId: "u5" },
+        {},
+        role,
+      );
+      expect(refused.status, role).toBe(403);
+      expect(refused.body, role).toEqual({
+        statusCode: 403,
+        message: FORBIDDEN,
+        timestamp: expect.any(String),
+        path: "/withdraw/delete-user-data",
+      });
+    }
+  });
+
   it("the classic Delete user data reader expects the contract's answer", () => {
-    const classic = CLASSIC_DELETE_CLIENT.match(
+    const classic = captureOnce(
+      CLASSIC_DELETE_CLIENT,
       /export type DeleteWithdrawUserDataResult = \{([\s\S]*?)\n\};/,
-    )![1];
+    )[1];
     expect(keysOf(classic, /^ {2}([a-zA-Z]+): /gm)).toEqual(
       fields(CONTRACT, "AdminV2MemberDeletionResponse").required,
     );
