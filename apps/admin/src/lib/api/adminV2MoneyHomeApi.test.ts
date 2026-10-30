@@ -49,6 +49,15 @@ describe("admin v2 Money client (#4378)", () => {
     ).rejects.toThrow(STRANDED_SEARCH_NOT_APPLIED_MESSAGE);
   });
 
+  it("refuses an answer whose q is not the trimmed search sent", async () => {
+    for (const q of [null, "0899990000", " 0812345678 "]) {
+      get.mockResolvedValue(reply({ ...NO_ROWS, q }));
+      await expect(
+        getStrandedMyCashbackAccounts({ q: " 0812345678 " }),
+      ).rejects.toThrow(STRANDED_SEARCH_NOT_APPLIED_MESSAGE);
+    }
+  });
+
   it("does not check a blank search", async () => {
     get.mockResolvedValue(reply(NO_ROWS));
     await expect(getStrandedMyCashbackAccounts({ q: "   " })).resolves.toEqual(

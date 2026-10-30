@@ -205,7 +205,22 @@ describe("BE-29 stranded MyCashback accounts", () => {
   });
 
   it("never answers a partial list: part of an email or phone finds nothing", () => {
-    for (const q of ["@example.com", "example.com", "5678", "somsak"]) {
+    for (const q of [
+      "@example.com",
+      "example.com",
+      "5678",
+      "somsak",
+      // prefixes (a missing "$" anchor or startsWith) find nothing
+      "somsak.k@",
+      "somsak.k@example",
+      "081234",
+      "+66 81 234",
+      "4410025",
+      // longer than a stored value finds nothing
+      "somsak.k@example.com.evil",
+      "08123456789",
+      "44100255120",
+    ]) {
       expect(accountIds({ q }), q).toEqual([]);
     }
   });
