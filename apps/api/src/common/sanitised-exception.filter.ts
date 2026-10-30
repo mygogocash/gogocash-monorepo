@@ -26,6 +26,10 @@ import {
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
 } from '../programme-rules/programme-rules.policy';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
+import {
+  CATALOG_PRODUCT_CHANGED,
+  safeCatalogProductCurrentStock,
+} from '../catalog/catalog-product-conflict';
 import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { FEATURE_ERROR_CODES } from './feature-error-codes';
 import { sanitiseLogUrl } from './sanitise-log-url';
@@ -373,6 +377,13 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         isMissingOrderTrackedStatus(rawTrackedStatus)
           ? rawTrackedStatus
           : undefined;
+      // #4369: the product's stock now, and only on the one code.
+      const currentStock =
+        code === CATALOG_PRODUCT_CHANGED
+          ? safeCatalogProductCurrentStock(
+              (body as { current_stock?: unknown }).current_stock,
+            )
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -382,6 +393,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         ...(bucket ? { bucket } : {}),
         ...(remediation ? { remediation } : {}),
         ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
+        ...(currentStock ? { current_stock: currentStock } : {}),
       };
     })();
 

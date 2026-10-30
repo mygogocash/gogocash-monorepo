@@ -151,6 +151,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'QUEST_TASK_CONFIG_FROZEN',
   'QUEST_CONFIG_REVISION_CONFLICT',
   'ADMIN_ACTOR_PRECONDITION_FAILED',
+  'CATALOG_PRODUCT_CHANGED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -796,6 +797,94 @@ describe('SanitisedExceptionFilter', () => {
     expect(FEATURE_ERROR_CODES.filter((code) => authFlow.has(code))).toEqual(
       [],
     );
+  });
+
+  describe('#4369 stale product save', () => {
+    const currentStock = {
+      inventory_quantity: 9,
+      variants: { 'TEE-L': 3 },
+      updated_at: '2026-10-30T01:00:01.000Z',
+    };
+
+    it('given CATALOG_PRODUCT_CHANGED > then the admin gets the code, the message and the stock now', () => {
+      const { status, body } = invoke(
+        new ConflictException({
+          code: 'CATALOG_PRODUCT_CHANGED',
+          message: 'Changed.',
+          current_stock: currentStock,
+          product_id: 'must-not-leak',
+        }),
+        '/admin/catalog/products/abc',
+      );
+
+      expect(status).toBe(409);
+      expect(body).toEqual({
+        statusCode: 409,
+        code: 'CATALOG_PRODUCT_CHANGED',
+        message: 'Changed.',
+        current_stock: currentStock,
+        timestamp: expect.any(String),
+        path: '/admin/catalog/products/abc',
+      });
+    });
+
+    it('given extra keys on current_stock > then only the counts and updated_at pass', () => {
+      const { body } = invoke(
+        new ConflictException({
+          code: 'CATALOG_PRODUCT_CHANGED',
+          message: 'Changed.',
+          current_stock: {
+            ...currentStock,
+            reserved_quantity: 2,
+            updated_by: 'ops@gogocash.co',
+          },
+        }),
+      );
+
+      expect(body.current_stock).toEqual(currentStock);
+    });
+
+    it.each([
+      [
+        'an updated_at that is not an ISO instant',
+        { ...currentStock, updated_at: 'yesterday' },
+      ],
+      [
+        'a stock count that is not a whole number',
+        { ...currentStock, inventory_quantity: '9' },
+      ],
+      [
+        'a size count that is not a whole number',
+        { ...currentStock, variants: { 'TEE-L': 3.5 } },
+      ],
+    ])(
+      'given %s > then keeps the code and drops current_stock',
+      (_label, tampered) => {
+        const { body } = invoke(
+          new ConflictException({
+            code: 'CATALOG_PRODUCT_CHANGED',
+            message: 'Changed.',
+            current_stock: tampered,
+          }),
+        );
+
+        expect(body.code).toBe('CATALOG_PRODUCT_CHANGED');
+        expect(body).not.toHaveProperty('current_stock');
+      },
+    );
+
+    it('given another allowlisted code carrying current_stock > then drops it', () => {
+      const { body } = invoke(
+        new ConflictException({
+          code: 'POLICY_CATEGORY_REVISION_CONFLICT',
+          message: 'Refused.',
+          current_stock: currentStock,
+        }),
+      );
+
+      expect(body.code).toBe('POLICY_CATEGORY_REVISION_CONFLICT');
+      expect(body).not.toHaveProperty('current_stock');
+    });
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(
