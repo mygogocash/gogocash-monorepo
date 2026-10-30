@@ -843,12 +843,17 @@ describe('API route inventory', () => {
       //   /admin/credit-scores) and GET /admin/customer-inbox/summary
       //   (`viewer` + inbox:view, country scoped like the inbox list). The
       //   BE-02 count summaries: counts only, read only, not MCP-allowlisted.
-      total: 662,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 4): GET
+      //   /admin/referral-payouts/summary, `viewer` and Thailand-only like GET
+      //   /admin/referral-payouts. The Paid and Not paid counts of the
+      //   ledger's rows and the paid total in THB. Read only, not
+      //   MCP-allowlisted.
+      total: 663,
       controllers: 112,
-      paths: 573,
+      paths: 574,
       public: 97,
       authenticated: 148,
-      role_gated: 404,
+      role_gated: 405,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2464,6 +2469,28 @@ describe('API route inventory', () => {
         ]),
       );
     }
+  });
+
+  // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
+  // guards; the service keeps them Thailand-only, like the ledger.
+  it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/referral-payouts');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/referral-payouts/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/referral-payouts/summary',
+      handler: 'listPayoutsSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'ReferralsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
