@@ -596,34 +596,48 @@ describe('legal document content boundary', () => {
 describe('admin legal documents name their country (#4370)', () => {
   const actor = { id: 'admin-1', label: 'Super Admin' };
 
-  /** The find().sort().lean() chain getAdminDocuments reads both lists with. */
+  /**
+   * The find().sort().lean() chain getAdminDocuments reads both lists with,
+   * shaped like a Mongoose query: each step returns the query, and awaiting
+   * it answers the rows. Steps the read does not take are recorded too, so a
+   * projection, a cap or an offset shows in the calls instead of passing.
+   */
   function sortedRows(rows: unknown[]) {
-    return {
-      find: jest.fn().mockReturnValue({
-        sort: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue(rows),
-        }),
-      }),
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maxTimeMS: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      then: (
+        onFulfilled?: (value: unknown[]) => unknown,
+        onRejected?: (reason: unknown) => unknown,
+      ) => Promise.resolve(rows).then(onFulfilled, onRejected),
     };
+    return { find: jest.fn().mockReturnValue(query), query };
   }
 
   function listService(documents: unknown[]) {
-    return new LegalDocumentService(
-      sortedRows(documents) as never,
-      sortedRows([]) as never,
+    const documentModel = sortedRows(documents);
+    const revisionModel = sortedRows([]);
+    const service = new LegalDocumentService(
+      documentModel as never,
+      revisionModel as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
     );
+    return { service, documentModel, revisionModel };
   }
 
   it('given two base documents and a Vietnam variant > then every document names its country, null (All countries) for a base document', async () => {
     const cookieId = new Types.ObjectId();
     // Lean rows as stored: createDocument and the baseline seed leave
     // `market` off a base document and stamp it on a variant.
-    const service = listService([
+    const { service } = listService([
       {
         _id: cookieId,
         slug: 'cookie-notice',
@@ -670,8 +684,8 @@ describe('admin legal documents name their country (#4370)', () => {
     });
   });
 
-  it('given a stored market in lower case and a null one > then the market is the upper-case code or null, never the stored text', async () => {
-    const service = listService([
+  it('given a stored market in lower case, a null one, a three-letter one and none under a -vn slug > then the market is the stored code upper-cased or null, never the stored text or the slug', async () => {
+    const { service, documentModel, revisionModel } = listService([
       {
         _id: new Types.ObjectId(),
         slug: 'terms-of-service-ph',
@@ -690,11 +704,49 @@ describe('admin legal documents name their country (#4370)', () => {
         revision: 2,
         archived_at: null,
       },
+      // A stored value that is not a two-letter code reads null, never the
+      // stored text, even under a launch-market slug.
+      {
+        _id: new Types.ObjectId(),
+        slug: 'cookie-notice-la',
+        type: 'general',
+        market: 'LAO',
+        revision: 0,
+        archived_at: null,
+      },
+      // Made before #1919, so no market is stored. The `-vn` slug must not
+      // stand in for one: the Markets readiness counts the stored field.
+      {
+        _id: new Types.ObjectId(),
+        slug: 'cookie-notice-vn',
+        type: 'general',
+        revision: 1,
+        archived_at: null,
+      },
     ]);
 
     const { documents } = await service.getAdminDocuments();
 
-    expect(documents.map((row) => row.market)).toEqual(['PH', null]);
+    expect(documents.map((row) => row.market)).toEqual([
+      'PH',
+      null,
+      null,
+      null,
+    ]);
+    // Both lists are whole reads that keep every stored field. The fake
+    // answers the same rows whatever the options, so a projection that drops
+    // `market`, a cap or an offset passes the rows above and fails here.
+    for (const { find, query } of [documentModel, revisionModel]) {
+      expect(find.mock.calls).toEqual([[]]);
+      expect(query.select).not.toHaveBeenCalled();
+      expect(query.lean).toHaveBeenCalledTimes(1);
+      expect(query.limit).not.toHaveBeenCalled();
+      expect(query.skip).not.toHaveBeenCalled();
+    }
+    expect(documentModel.query.sort.mock.calls).toEqual([[{ slug: 1 }]]);
+    expect(revisionModel.query.sort.mock.calls).toEqual([
+      [{ slug: 1, createdAt: -1 }],
+    ]);
   });
 
   it('given a Philippines variant is archived > then the archive answer names its market too', async () => {
