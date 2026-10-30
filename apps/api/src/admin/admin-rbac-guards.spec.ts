@@ -16,6 +16,7 @@ import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { ReferralsController } from './referrals/referrals.controller';
+import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
@@ -630,6 +631,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'listMyCashbackUsersSummary',
       'listMyCashbackUsersGet',
     ],
+    [
+      'GET /admin/withdraw-fee-coupons/summary',
+      WithdrawFeeCouponsController,
+      'summary',
+      'list',
+    ],
   ];
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -721,6 +728,18 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           sub: 'custom-1',
           role: 'inbox_reader',
           permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the fee coupons summary refuses a custom role, even one that manages coupons, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      expect(() =>
+        run(WithdrawFeeCouponsController, method, {
+          sub: 'custom-1',
+          role: 'coupon_manager',
+          permissions: ['coupon:manage'],
         }),
       ).toThrow(ForbiddenException);
     }

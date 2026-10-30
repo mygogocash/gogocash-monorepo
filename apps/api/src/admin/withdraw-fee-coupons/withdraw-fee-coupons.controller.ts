@@ -57,6 +57,21 @@ export class WithdrawFeeCouponsController {
     });
   }
 
+  /*
+   * #4361 (BE-02, page 49): the frames above this list for its own search
+   * (page, limit and any other key ignored, as on the list): coupons Live
+   * and Ended by the status word each row shows, the uses this Bangkok
+   * month and the THB fee they waived, and per coupon its uses this month
+   * and the THB fee it has waived. The list's guards exactly: `viewer`, no
+   * permission, no MCP read, no rate limit. Coupons are global, like the
+   * list, so no country scope is read; and like the list, no read row.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  summary(@Query('search') search?: string) {
+    return this.service.summary(search);
+  }
+
   @Post()
   @Roles('support')
   @RequirePermission('coupon:manage')

@@ -858,12 +858,17 @@ describe('API route inventory', () => {
       //   GET /offer/admin/category/list, and global like it (no country
       //   scope). Per listed category: its live brands and the live brands
       //   on its terms. Read only, no read row.
-      total: 665,
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 5): GET
+      //   /admin/withdraw-fee-coupons/summary, `viewer` like GET
+      //   /admin/withdraw-fee-coupons and global like it (no country scope).
+      //   Live and Ended coupons, the uses this Bangkok month and the THB
+      //   fee waived. Read only, no read row, not MCP-allowlisted.
+      total: 666,
       controllers: 112,
-      paths: 576,
+      paths: 577,
       public: 97,
       authenticated: 148,
-      role_gated: 407,
+      role_gated: 408,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2558,6 +2563,28 @@ describe('API route inventory', () => {
     expect(summary).toMatchObject({
       classification: 'role-gated',
       controller: 'OfferController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 5): the fee coupon frames carry the coupon list's
+  // guards; global like the list, no country scope.
+  it('classifies the fee coupons summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/withdraw-fee-coupons');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/withdraw-fee-coupons/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/withdraw-fee-coupons/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'WithdrawFeeCouponsController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });

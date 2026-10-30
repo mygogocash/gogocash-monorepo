@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
@@ -20,12 +21,86 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
+import type {
+  AdminV2FeeCouponSummaryItem,
+  AdminV2FeeCouponsCounts,
+  AdminV2FeeCouponsSummary,
+  AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import { cutMoneyToMinor } from 'src/withdraw/cut-money';
+import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { bangkokRewardPeriods } from '../rewards/rewards-summary';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  thbSummaryTotal,
+} from '../summary/admin-v2-summary';
 
 type CouponPrivilegeShape = {
   discount_mode: WithdrawFeeDiscountMode;
   discount_value: number;
   unlimited_quantity: boolean;
 };
+
+type FeeCouponListStatus =
+  'Disabled' | 'Scheduled' | 'Expired' | 'Exhausted' | 'Active';
+
+type FeeCouponStatusRow = {
+  disabled?: boolean;
+  start_at: Date;
+  end_at: Date;
+  quantity?: number;
+  quantity_used: number;
+  unlimited_quantity: boolean;
+};
+
+type FeeCouponUseRow = {
+  coupon_id: Types.ObjectId;
+  withdraw_id: Types.ObjectId;
+  discount_amount?: unknown;
+  createdAt: Date;
+};
+
+/**
+ * #4361: the status word the admin coupon list shows for a coupon
+ * (`getWithdrawFeeCouponStatus` in apps/admin WithdrawFeeCouponTable.tsx),
+ * with the same tests in the same order. The page 49 frames count Live as
+ * `Active` and Ended as `Expired`, so each frame is the rows that read so.
+ */
+export function feeCouponListStatus(
+  row: FeeCouponStatusRow,
+  now: Date,
+): FeeCouponListStatus {
+  if (row.disabled) return 'Disabled';
+  if (now.getTime() < new Date(row.start_at).getTime()) return 'Scheduled';
+  if (now.getTime() > new Date(row.end_at).getTime()) return 'Expired';
+  if (
+    !row.unlimited_quantity &&
+    row.quantity !== undefined &&
+    row.quantity_used >= row.quantity
+  ) {
+    return 'Exhausted';
+  }
+  return 'Active';
+}
+
+/**
+ * #4361: the coupon list's filter for its search, shared by the rows
+ * (`list`) and the frames (`summary`) so the two cannot drift: trimmed, cut
+ * at 100 characters, escaped, any case, in the code or the name.
+ */
+function couponListFilter(search?: string): Record<string, unknown> {
+  const filter: Record<string, unknown> = {};
+  if (search?.trim()) {
+    const q = escapeRegexLiteral(search.trim().slice(0, 100));
+    filter.$or = [
+      { code: { $regex: q, $options: 'i' } },
+      { name: { $regex: q, $options: 'i' } },
+    ];
+  }
+  return filter;
+}
 
 @Injectable()
 export class WithdrawFeeCouponsService {
@@ -35,20 +110,25 @@ export class WithdrawFeeCouponsService {
     private readonly adminActivity: AdminActivityService,
     @InjectConnection()
     private readonly connection: Connection,
+    /*
+     * #4361: the page 49 frames read the coupons' standing uses and their
+     * withdrawals' currency. Optional so the existing specs build the
+     * service as before; AdminModule registers both, and the summary
+     * refuses to answer without them.
+     */
+    @Optional()
+    @InjectModel(WithdrawFeeCouponRedemption.name)
+    private readonly redemptionModel?: Model<WithdrawFeeCouponRedemption>,
+    @Optional()
+    @InjectModel(Withdraw.name)
+    private readonly withdrawModel?: Model<Withdraw>,
   ) {}
 
   async list(params: { page?: number; limit?: number; search?: string }) {
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
     const skip = (page - 1) * limit;
-    const filter: Record<string, unknown> = {};
-    if (params.search?.trim()) {
-      const q = escapeRegexLiteral(params.search.trim().slice(0, 100));
-      filter.$or = [
-        { code: { $regex: q, $options: 'i' } },
-        { name: { $regex: q, $options: 'i' } },
-      ];
-    }
+    const filter = couponListFilter(params.search);
     const [data, total] = await Promise.all([
       this.couponModel
         .find(filter)
@@ -59,6 +139,117 @@ export class WithdrawFeeCouponsService {
       this.couponModel.countDocuments(filter),
     ]);
     return { data, total, page, limit };
+  }
+
+  /**
+   * #4361 (BE-02, page 49): `GET /admin/withdraw-fee-coupons/summary`, the
+   * frames above this list for its own search (paging ignored). Live and
+   * Ended count the listed coupons whose status word is Active or Expired.
+   * A use is a standing redemption: written with its withdrawal and deleted
+   * when that withdrawal is rejected or returned
+   * (`releaseWithdrawReservation`), so the uses are what the list's Used
+   * column counts. The month is the Bangkok calendar month of `now`. A THB
+   * use is cut to whole satang before it is added; a use whose withdrawal
+   * is in another currency, or cannot be read, counts but adds nothing to a
+   * THB total. Every read is bounded at 5 s, and a timeout fails the call.
+   */
+  async summary(
+    search?: string,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2FeeCouponsSummary>> {
+    const redemptionModel = this.redemptionModel;
+    const withdrawModel = this.withdrawModel;
+    if (!redemptionModel || !withdrawModel) {
+      throw new Error(
+        'The fee coupon uses cannot be read: a model is not injected.',
+      );
+    }
+    const coupons = (await this.couponModel
+      .find(
+        couponListFilter(search),
+        'disabled start_at end_at quantity quantity_used unlimited_quantity',
+      )
+      .lean()
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .exec()) as unknown as Array<
+      FeeCouponStatusRow & { _id: Types.ObjectId }
+    >;
+    const counts: AdminV2FeeCouponsCounts = {
+      live: 0,
+      ended: 0,
+      used_this_month: 0,
+    };
+    const usedThisMonth = new Map<string, number>();
+    const waivedSatang = new Map<string, number>();
+    for (const coupon of coupons) {
+      const status = feeCouponListStatus(coupon, now);
+      if (status === 'Active') counts.live += 1;
+      if (status === 'Expired') counts.ended += 1;
+      usedThisMonth.set(String(coupon._id), 0);
+      waivedSatang.set(String(coupon._id), 0);
+    }
+    const uses =
+      coupons.length === 0
+        ? []
+        : ((await redemptionModel
+            .find(
+              { coupon_id: { $in: coupons.map((coupon) => coupon._id) } },
+              'coupon_id withdraw_id discount_amount createdAt',
+            )
+            .lean()
+            .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+            .exec()) as unknown as FeeCouponUseRow[]);
+    const withdrawals =
+      uses.length === 0
+        ? []
+        : ((await withdrawModel
+            .find(
+              { _id: { $in: uses.map((use) => use.withdraw_id) } },
+              'currency',
+            )
+            .lean()
+            .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+            .exec()) as unknown as Array<{ _id: unknown; currency?: unknown }>);
+    const currencyOf = new Map(
+      withdrawals.map((row): [string, unknown] => [
+        String(row._id),
+        row.currency,
+      ]),
+    );
+    const { monthStart, nextMonthStart } = bangkokRewardPeriods(now);
+    let monthSatang = 0;
+    for (const use of uses) {
+      const couponId = String(use.coupon_id);
+      const time = new Date(use.createdAt).getTime();
+      const satang =
+        currencyOf.get(String(use.withdraw_id)) === 'THB' &&
+        typeof use.discount_amount === 'number'
+          ? cutMoneyToMinor(use.discount_amount)
+          : 0;
+      waivedSatang.set(couponId, (waivedSatang.get(couponId) ?? 0) + satang);
+      if (time >= monthStart.getTime() && time < nextMonthStart.getTime()) {
+        usedThisMonth.set(couponId, (usedThisMonth.get(couponId) ?? 0) + 1);
+        counts.used_this_month += 1;
+        monthSatang += satang;
+      }
+    }
+    const items: Record<string, AdminV2FeeCouponSummaryItem> = {};
+    for (const [couponId, used] of usedThisMonth) {
+      items[couponId] = {
+        counts: { used_this_month: used },
+        totals: {
+          waived: thbSummaryTotal((waivedSatang.get(couponId) ?? 0) / 100),
+        },
+      };
+    }
+    return adminV2SummaryBlock(
+      {
+        counts,
+        totals: { waived_this_month: thbSummaryTotal(monthSatang / 100) },
+        items,
+      },
+      now,
+    );
   }
 
   async create(dto: CreateWithdrawFeeCouponDto, actor: AdminActor) {
