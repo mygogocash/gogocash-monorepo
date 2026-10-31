@@ -7,6 +7,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
   bankTransferPayoutAmount,
   liveCompanionMongoFilter,
+  notSelfVoidedMongoFilter,
 } from 'src/withdraw/withdraw-dual-payout';
 import { withdrawSlaPausedBankDays } from 'src/withdraw/withdraw-sla-clock';
 import { canonicalWithdrawStatus } from 'src/withdraw/withdraw-status';
@@ -128,6 +129,9 @@ export class WithdrawSlaReminderService {
           { parent_withdraw_id: { $exists: false } },
           { parent_withdraw_id: null },
         ],
+        // #4809: a row whose own MyCashback void stamp is set (#810) is never
+        // paged. Left out in the read, so voided rows cannot fill the batch.
+        ...notSelfVoidedMongoFilter(),
       })
       .sort({ createdAt: 1 })
       .limit(MAX_BATCH)
