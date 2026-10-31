@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ADMIN_V2_PROGRAM_STATES } from "@gogocash/contracts";
+import {
+  ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_PROGRAM_STATES,
+} from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2BrandsMarketingForTest } from "@/lib/mockAdminV2BrandsMarketing";
 
@@ -176,11 +179,36 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     const ids = (shown.body as Array<{ _id: string }>).map(
       (category) => category._id,
     );
+    const order = [...ids].reverse();
     const { status, body } = await call("PUT", "admin/category-order", {
-      order: [...ids].reverse(),
+      order,
+      noise: 1,
     });
     expect(status).toBe(200);
+    // Exact body, not expectShape: mockApiCore echoes `{ ...body }` for an
+    // unknown admin/:id PUT, which would keep `noise` and not persist.
+    expect(body).toEqual({ order });
     expectShape(body, fields("AdminV2CategoryOrderResponse"), "order body");
+    const listed = await call("GET", "offer/admin/category/list");
+    expect(
+      (listed.body as Array<{ _id: string }>).map((category) => category._id),
+    ).toEqual(order);
+  });
+
+  it("the bad-country words are the API list's BadRequestException text", () => {
+    const apiSource = readFileSync(
+      resolve(
+        REPO_ROOT,
+        "apps/api/src/admin/brand-pages/brand-pages.service.ts",
+      ),
+      "utf8",
+    );
+    expect(ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE).toBe(
+      "Pick a country, e.g. TH.",
+    );
+    expect(apiSource).toContain(
+      "throw new BadRequestException('Pick a country, e.g. TH.');",
+    );
   });
 
   it("the permission gate: a viewer and an accountant cannot save the order, an editor can", async () => {
