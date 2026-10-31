@@ -27,7 +27,7 @@ import { DEFAULT_MARKET } from '../utils/market';
 type MarketCountGroup = { _id?: unknown; count?: unknown };
 
 /**
- * #4361 slice 7, owner question Q1 (answer pending; built on option B): who
+ * #4361 slice 7, owner question Q1 (option B, decided on 1 Nov 2026): who
  * may read the reach. Each product's figure covers every country where it is
  * on, so it goes only to an admin who sees all of those countries: head
  * office always, and a country or region admin (a region is the union of its
@@ -118,9 +118,9 @@ export class ProductAccessSummaryService {
    * countries where that product is on, whatever the product's mode is now.
    * GoGoCompare's "Everyone" also lets in visitors who are not signed in;
    * they cannot be counted and are not. Owner question Q2 (which accounts
-   * are members) is pending; this is option A. Two reads: the switches, as
-   * the admin panel reads them, then at most one member count bounded at
-   * 5 s; a timeout fails the call and never answers zeros.
+   * are members): option A, decided on 1 Nov 2026. Two reads: the
+   * switches, as the admin panel reads them, then at most one member count
+   * bounded at 5 s; a timeout fails the call and never answers zeros.
    */
   async summary(
     access: AdminGeoAccess,
