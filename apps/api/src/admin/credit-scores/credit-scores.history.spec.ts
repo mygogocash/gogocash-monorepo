@@ -641,11 +641,17 @@ describe('CreditScoresService.getScoreHistory (#3480)', () => {
         expect(SCORE_FIELDS).toContain(field);
       }
     }
-    expect(before?.filter.createdAt).toEqual({ $lt: new Date(from) });
-    expect(before?.sort && Object.values(before.sort)[0]).toBe(-1);
-    expect(before?.op === 'findOne' || before?.limit === 1).toBe(true);
-    expect((inRange?.filter.createdAt as Row).$gte).toEqual(new Date(from));
-    expect(inRange?.sort && Object.values(inRange.sort)[0]).toBe(1);
+    if (!before || !inRange) {
+      throw new Error('expected one read before the range and one from it');
+    }
+    // The newest row before 1 May, one row only.
+    expect(before.filter.createdAt).toEqual({ $lt: new Date(from) });
+    expect(Object.values(before.sort ?? {})[0]).toBe(-1);
+    expect(before.op === 'findOne' || before.limit === 1).toBe(true);
+    // The rows from 1 May on, oldest first. No upper bound: a range that ends
+    // before the first row still needs that row's previous score.
+    expect(inRange.filter.createdAt).toEqual({ $gte: new Date(from) });
+    expect(Object.values(inRange.sort ?? {})[0]).toBe(1);
   });
 
   it("never picks up another member's rows", async () => {
