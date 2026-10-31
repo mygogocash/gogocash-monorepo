@@ -641,8 +641,18 @@ describe("BrandCountryPageClient", () => {
   // #2890 slice 2: PATCH /admin/brand-pages/:brandId/:country and PUT
   // .../main-link are Super Admin only on the API, so only a Super Admin sees
   // Brand info Edit and "Make main link".
+  // #4487 leftover: include admin and a custom role id (ops_lead). Treating
+  // either as Super Admin still passed the old lists. Pin the Super Admin
+  // wording of the two notes.
   describe("who may change the brand page (#2890)", () => {
-    it.each([["approver"], ["support"], ["viewer"], [undefined]])(
+    it.each([
+      ["approver"],
+      ["support"],
+      ["viewer"],
+      ["admin"],
+      ["ops_lead"],
+      [undefined],
+    ])(
       "given the %s role > then Brand info has no Edit and says only a Super Admin can change it",
       async (role) => {
         mocks.apiRole = role;
@@ -657,7 +667,14 @@ describe("BrandCountryPageClient", () => {
       },
     );
 
-    it.each([["approver"], ["support"], ["viewer"], [undefined]])(
+    it.each([
+      ["approver"],
+      ["support"],
+      ["viewer"],
+      ["admin"],
+      ["ops_lead"],
+      [undefined],
+    ])(
       "given the %s role > then no programme offers Make main link, and the note says only a Super Admin can pick one",
       async (role) => {
         mocks.apiRole = role;
