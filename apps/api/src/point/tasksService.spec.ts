@@ -2067,4 +2067,32 @@ describe('the referral bonus settle step obeys the payouts hold (#3484)', () => 
 
     expect(bonusWrites()).toHaveLength(1);
   });
+
+  // T7 (PIN: passes on main)
+  it('given a purchase repair that could not be planned and a hold that cannot be read > then the run fails with the purchase error, and the settle step stays skipped', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    const errored = silenceLogger('error');
+    silenceLogger('warn');
+    silenceLogger('log');
+    // The repair's candidate query is the nightly pass's first read.
+    conversionModel.find.mockImplementationOnce(() => ({
+      lean: jest.fn().mockRejectedValue(new Error('candidate query failed')),
+    }));
+    const rewardSettings = jest
+      .fn()
+      .mockRejectedValue(new TypeError('programme read failed'));
+
+    // Both failures are owed tonight: the purchase one is thrown, and the hold
+    // one is still logged.
+    await expect(
+      serviceWith(programmeWith(rewardSettings)).handleCron(),
+    ).rejects.toThrow(
+      'Purchase payout: 0 purchase(s) failed and 1 could not be planned; see the log lines above.',
+    );
+    expect(bonusWrites()).toEqual([]);
+    expect(settleReads()).toEqual([]);
+    expect(settleLines(errored)).toEqual([
+      'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+  });
 });
