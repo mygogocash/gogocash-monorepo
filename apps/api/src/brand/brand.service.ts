@@ -3603,8 +3603,26 @@ export class BrandService {
           .find({ brand_id: brandId, disabled: { $ne: true } }, '_id', options)
           .lean()) as unknown as Array<{ _id: Types.ObjectId }>;
         record.offer_ids = (live ?? []).map((row) => row._id);
-        // The brand is claimed first, so two admins switching it off at once
-        // cannot both record a hidden set.
+        // The event first, as the forced delete does: before integrity v2
+        // there is no transaction, and a switch must never land unrecorded.
+        await this.adminActivity.appendRequired(
+          {
+            ...event,
+            action: 'brand.switched_off',
+            summary: `Switched the brand off: ${reason}`,
+            metadata: {
+              ...geo,
+              brand_name: brand.brand_name,
+              reason,
+              program_count: record.offer_ids.length,
+            },
+          },
+          session,
+        );
+        // Then the brand, with the record, before any program: two admins
+        // switching it off at once cannot both record a hidden set, and if
+        // hiding the programs fails the record still names every one of them
+        // (switching on and off again finishes it).
         const claimed = await this.brandModel
           .findOneAndUpdate(
             {
@@ -3628,20 +3646,6 @@ export class BrandService {
             options,
           );
         }
-        await this.adminActivity.appendRequired(
-          {
-            ...event,
-            action: 'brand.switched_off',
-            summary: `Switched the brand off: ${reason}`,
-            metadata: {
-              ...geo,
-              brand_name: brand.brand_name,
-              reason,
-              program_count: record.offer_ids.length,
-            },
-          },
-          session,
-        );
       };
       await this.categoryIntegrity.withNormalWrite({
         legacy: () => switchOff(),
@@ -3661,32 +3665,35 @@ export class BrandService {
     if (!brand.switched_off) {
       throw new ConflictException(brandNotSwitchedOffBody(name, brand));
     }
+    // DELETE /brand/:id leaves the record in place (it predates the switch),
+    // so a delete after the switch-off is read from what the delete records.
+    // Switching on must not bring a deleted brand back.
+    if (await this.deletedSince(brandId, brand.switched_off.at)) {
+      throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
+    }
     const switchOn = async (session?: ClientSession) => {
       const options = session ? { session } : {};
-      // Clears the record and hands back the one it cleared, so the programs
-      // shown again are exactly the ones that switch-off hid.
-      const before = (await this.brandModel
-        .findOneAndUpdate(
-          { _id: brandId, switched_off: { $exists: true } },
-          { $set: { disabled: false }, $unset: { switched_off: 1 } },
-          { returnDocument: 'before', ...options },
-        )
+      const current = (await this.brandModel
+        .findById(brandId, 'switched_off', options)
         .lean()) as SwitchTarget | null;
-      const cleared = before?.switched_off;
+      const cleared = current?.switched_off;
       if (!cleared) {
         throw new ConflictException(brandNotSwitchedOffBody(name, brand));
       }
+      // Exactly the programs the switch-off hid that are still this brand's
+      // and still off.
       const hidden = cleared.offer_ids ?? [];
-      const restored =
+      const restorable =
         hidden.length > 0
-          ? (
-              await this.offerModel.updateMany(
+          ? ((await this.offerModel
+              .find(
                 { _id: { $in: hidden }, brand_id: brandId, disabled: true },
-                { $set: { disabled: false } },
+                '_id',
                 options,
               )
-            ).modifiedCount
-          : 0;
+              .lean()) as unknown as Array<{ _id: Types.ObjectId }>)
+          : [];
+      const ids = (restorable ?? []).map((row) => row._id);
       await this.adminActivity.appendRequired(
         {
           ...event,
@@ -3698,7 +3705,7 @@ export class BrandService {
             ...geo,
             brand_name: brand.brand_name,
             ...(reason ? { reason } : {}),
-            program_count: restored,
+            program_count: ids.length,
             switched_off_program_count: hidden.length,
             switched_off_reason: cleared.reason,
             switched_off_by: cleared.by,
@@ -3707,7 +3714,26 @@ export class BrandService {
         },
         session,
       );
-      return restored;
+      // The programs before the record: if this fails part-way before
+      // integrity v2, the record is still there and a retry restores the rest.
+      if (ids.length > 0) {
+        await this.offerModel.updateMany(
+          { _id: { $in: ids }, brand_id: brandId, disabled: true },
+          { $set: { disabled: false } },
+          options,
+        );
+      }
+      const switchedOn = await this.brandModel
+        .findOneAndUpdate(
+          { _id: brandId, 'switched_off.at': cleared.at },
+          { $set: { disabled: false }, $unset: { switched_off: 1 } },
+          { returnDocument: 'after', ...options },
+        )
+        .lean();
+      if (!switchedOn) {
+        throw new ConflictException(brandNotSwitchedOffBody(name, brand));
+      }
+      return ids.length;
     };
     const programs = await this.categoryIntegrity.withNormalWrite({
       legacy: () => switchOn(),
@@ -3717,6 +3743,31 @@ export class BrandService {
         ),
     });
     return { id: String(brandId), on: true, programs, switched_off: null };
+  }
+
+  /**
+   * #3981: whether DELETE /brand/:id ran on this brand at or after `since`,
+   * read from the events `softDelete` records. Head office access: any delete
+   * counts, whatever the markets of the admin asking.
+   */
+  private async deletedSince(
+    brandId: Types.ObjectId,
+    since: Date,
+  ): Promise<boolean> {
+    for (const action of BRAND_DELETE_ACTIONS) {
+      const { total } = await this.adminActivity.list(
+        {
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          action,
+          from: new Date(since).toISOString(),
+          limit: 1,
+        },
+        HQ_ACCESS,
+      );
+      if (total > 0) return true;
+    }
+    return false;
   }
 
   /**
@@ -3883,6 +3934,16 @@ function adminBrandView<T extends { switched_off?: BrandSwitchedOff | null }>(
 ): Omit<T, 'switched_off'> & { switched_off?: AdminV2BrandSwitchedOff } {
   const { switched_off: record, ...rest } = brand;
   return record ? { ...rest, switched_off: switchedOffView(record) } : rest;
+}
+
+/** The actions `softDelete` records for a delete (#2875), forced or not. */
+const BRAND_DELETE_ACTIONS = ['brand.disabled.forced', 'brand.disabled'];
+
+function brandDeletedAfterSwitchOffBody(name: string) {
+  return {
+    code: 'BRAND_NOT_SWITCHED_OFF',
+    message: `${name} was deleted after it was switched off, so it cannot be switched on again here.`,
+  };
 }
 
 function brandAlreadyOffBody(name: string) {

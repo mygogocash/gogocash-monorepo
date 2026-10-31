@@ -261,3 +261,61 @@ describe("SwitchOffSection, while the brand is switched off", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 });
+
+describe("SwitchOffSection, for a brand deleted rather than switched off", () => {
+  it("says so and offers neither switch", () => {
+    renderSection({ switchedOff: null, deleted: true });
+    expect(
+      screen.getByRole("heading", { name: "Shopee TH is deleted" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "It was deleted, not switched off, so it cannot be switched on again here.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("SwitchOffSection after a refusal", () => {
+  it("asks the page to read the state again, and the open dialog keeps the switch it was opened for", async () => {
+    const onRefused = vi.fn();
+    const onSwitch = vi.fn().mockRejectedValue(
+      Object.assign(new Error("Shopee TH is already switched off."), {
+        status: 409,
+      }),
+    );
+    const props = {
+      brandName: "Shopee TH",
+      programCount: 7,
+      onSwitch,
+      onDone: vi.fn(),
+      onRefused,
+    };
+    const { rerender } = render(
+      <SwitchOffSection {...props} switchedOff={null} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off Shopee TH?",
+    });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Reason/ }), {
+      target: { value: REASON },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off Shopee TH" }),
+    );
+    await within(dialog).findByText("Shopee TH is already switched off.");
+    expect(onRefused).toHaveBeenCalledTimes(1);
+
+    // The page reads the state again: another admin had switched it off.
+    rerender(<SwitchOffSection {...props} switchedOff={OFF} />);
+    expect(
+      screen.getByRole("dialog", { name: "Switch off Shopee TH?" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.getByRole("heading", { name: "Shopee TH is switched off" }),
+    ).toBeInTheDocument();
+  });
+});

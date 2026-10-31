@@ -294,6 +294,10 @@ export default function BrandPage({
           switchedOff={
             switchState.data ? switchState.data.switched_off : undefined
           }
+          deleted={
+            switchState.data?.disabled === true &&
+            !switchState.data.switched_off
+          }
           stateError={
             switchState.isError
               ? `Could not check whether ${name} is switched off. ${getApiErrorMessage(switchState.error, "")}`.trim()
@@ -301,6 +305,11 @@ export default function BrandPage({
           }
           onSwitch={(input) => switchBrand(brandId, input)}
           onDone={switched}
+          onRefused={() =>
+            void queryClient.invalidateQueries({
+              queryKey: switchKey(brandId),
+            })
+          }
         />
       ) : null}
       <ChangeHistory

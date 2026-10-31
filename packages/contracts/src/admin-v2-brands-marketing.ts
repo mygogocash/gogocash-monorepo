@@ -279,9 +279,14 @@ export interface AdminV2CategoryOrderResponse {
  * Refusals: 400 `ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE`, 400 "reason
  * must be shorter than or equal to 500 characters", 400 "on must be a
  * boolean value"; 404 "Brand not found."; 409 "<brand> is already switched
- * off." (also for a deleted brand); 409 "<brand> is already on.", or
+ * off." (also for a deleted brand); 409 "<brand> is already on.",
  * "<brand> was deleted, not switched off, so there is no record of which
- * programs to switch back on.".
+ * programs to switch back on.", or "<brand> was deleted after it was switched
+ * off, so it cannot be switched on again here." (a `DELETE /brand/:id` after
+ * the switch-off, read from the delete's activity events).
+ *
+ * The activity event is written before the data; once integrity v2 is active
+ * the event and the writes are one transaction.
  */
 export function adminV2BrandSwitchPath(brandId: string): string {
   return `/brand/${encodeURIComponent(brandId)}/switch`;

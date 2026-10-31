@@ -35,17 +35,36 @@ function same(a: unknown, b: unknown): boolean {
   if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
     return a != null && b != null && String(a) === String(b);
   }
+  if (a instanceof Date || b instanceof Date) {
+    return (
+      a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+    );
+  }
   return a === b;
+}
+
+/** `row['a.b']` read as Mongo does: a path into embedded documents. */
+function valueAt(row: Row, key: string): unknown {
+  return key
+    .split('.')
+    .reduce<unknown>(
+      (value, part) =>
+        value !== null && typeof value === 'object'
+          ? (value as Record<string, unknown>)[part]
+          : undefined,
+      row,
+    );
 }
 
 function matches(row: Row | undefined, filter: Record<string, unknown>) {
   if (!row) return false;
   return Object.entries(filter).every(([key, condition]) => {
-    const value = row[key];
+    const value = valueAt(row, key);
     if (
       condition !== null &&
       typeof condition === 'object' &&
-      !(condition instanceof Types.ObjectId)
+      !(condition instanceof Types.ObjectId) &&
+      !(condition instanceof Date)
     ) {
       const operators = condition as Record<string, unknown>;
       return Object.entries(operators).every(([operator, operand]) => {
@@ -169,7 +188,8 @@ function makeStore(brands: Row[], offers: Row[]) {
   return { brandModel, offerModel, sessions };
 }
 
-const SESSION = { id: 'integrity-session' };
+/** Each integrity transaction gets its own session; this matches any of them. */
+const SESSION = expect.objectContaining({ id: 'integrity-session' });
 const ACTOR = { id: 'admin-7', label: 'nok.s@gogocash.co' };
 const VN_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['VN'] },
@@ -186,6 +206,16 @@ function setup({
   legacy?: boolean;
 }) {
   const store = makeStore(brands, offers);
+  // The audit trail, as far as the switch reads it: every event appended,
+  // and `list` filtered by entity, action and `from` like the real service.
+  // An event appended in a transaction that then throws is rolled back, as
+  // Mongo would; the fake store's data writes are not (no test needs it).
+  const events: Array<
+    Record<string, unknown> & { occurred_at: Date; session?: unknown }
+  > = [];
+  const record = async (input: Record<string, unknown>, session?: unknown) => {
+    events.push({ occurred_at: new Date(), ...input, session });
+  };
   const categoryIntegrity = {
     withNormalWrite: jest.fn(
       ({
@@ -197,12 +227,39 @@ function setup({
       }) => (legacy ? legacyWrite() : enforced()),
     ),
     withIntegrityMutation: jest.fn(
-      (writer: (session: unknown) => Promise<unknown>) => writer(SESSION),
+      async (writer: (session: unknown) => Promise<unknown>) => {
+        const session = { id: 'integrity-session' };
+        try {
+          return await writer(session);
+        } catch (error) {
+          for (let i = events.length - 1; i >= 0; i -= 1) {
+            if (events[i].session === session) events.splice(i, 1);
+          }
+          throw error;
+        }
+      },
     ),
   };
   const adminActivity = {
-    append: jest.fn().mockResolvedValue(undefined),
-    appendRequired: jest.fn().mockResolvedValue(undefined),
+    append: jest.fn(record),
+    appendRequired: jest.fn(record),
+    list: jest.fn(
+      async (query: {
+        entity_type?: string;
+        entity_id?: string;
+        action?: string;
+        from?: string;
+      }) => {
+        const data = events.filter(
+          (event) =>
+            (!query.entity_type || event.entity_type === query.entity_type) &&
+            (!query.entity_id || event.entity_id === query.entity_id) &&
+            (!query.action || event.action === query.action) &&
+            (!query.from || event.occurred_at >= new Date(query.from)),
+        );
+        return { data, total: data.length, page: 1, limit: 1 };
+      },
+    ),
   };
   const unused = {} as never;
   const brandRouteModel = {
@@ -226,7 +283,7 @@ function setup({
     unused, // BrandGrouping
     unused, // ProgrammeRulesService
   );
-  return { service, adminActivity, categoryIntegrity, ...store };
+  return { service, adminActivity, categoryIntegrity, events, ...store };
 }
 
 function brandRow(over: Record<string, unknown> = {}): Row {
@@ -407,9 +464,10 @@ describe('BrandService.switchBrand (#3981)', () => {
         },
         SESSION,
       );
-      // Every read and write ran in the integrity transaction.
+      // Every read and write ran in the one integrity transaction.
       expect(sessions.length).toBeGreaterThan(0);
-      expect(sessions.every((session) => session === SESSION)).toBe(true);
+      expect(new Set(sessions).size).toBe(1);
+      expect(adminActivity.appendRequired.mock.calls[0][1]).toBe(sessions[0]);
     });
 
     it('before activation > makes the same writes without a transaction and still records the event', async () => {
@@ -513,7 +571,7 @@ describe('BrandService.switchBrand (#3981)', () => {
 
     it('two admins switching it off at once > one wins, the other gets a 409, and the record still lists every program it hid', async () => {
       const fixture = shopee();
-      const { service, adminActivity } = setup(fixture);
+      const { service, events } = setup(fixture);
 
       // Both requests read the brand as on before either writes.
       const outcomes = await Promise.allSettled([
@@ -538,7 +596,10 @@ describe('BrandService.switchBrand (#3981)', () => {
       const refused = outcomes.find((o) => o.status === 'rejected') as
         PromiseRejectedResult | undefined;
       expect(refused?.reason).toBeInstanceOf(ConflictException);
-      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      // The loser's event rolled back with its transaction.
+      expect(
+        events.filter((event) => event.action === 'brand.switched_off'),
+      ).toHaveLength(1);
       expect(
         (fixture.brand.switched_off as { offer_ids: unknown[] }).offer_ids,
       ).toHaveLength(4);
@@ -688,6 +749,82 @@ describe('BrandService.switchBrand (#3981)', () => {
       expect(event.metadata).not.toHaveProperty('reason');
     });
 
+    it.each(['brand.disabled.forced', 'brand.disabled'])(
+      'when the brand was deleted after it was switched off (%s) > refuses with a 409 and writes nothing',
+      async (action) => {
+        const { fixture, service, adminActivity, offerModel, events } =
+          await switchedOff();
+        // What DELETE /brand/:id leaves: every program off, its event recorded.
+        for (const offer of fixture.offers) {
+          if (String(offer.brand_id) === String(fixture.brand._id)) {
+            offer.disabled = true;
+          }
+        }
+        events.push({
+          occurred_at: new Date(Date.now() + 1000),
+          action,
+          entity_type: 'brand',
+          entity_id: String(fixture.brand._id),
+        });
+        const before = copy(fixture);
+
+        const error = await service
+          .switchBrand(
+            String(fixture.brand._id),
+            { on: true },
+            HQ_ACCESS,
+            ACTOR,
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'BRAND_NOT_SWITCHED_OFF',
+          message:
+            'Shopee was deleted after it was switched off, so it cannot be switched on again here.',
+        });
+        expect(fixture.brands).toEqual(before.brands);
+        expect(fixture.offers).toEqual(before.offers);
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+        // The check reads the whole trail, not the admin's markets.
+        expect(adminActivity.list).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entity_type: 'brand',
+            entity_id: String(fixture.brand._id),
+            action,
+          }),
+          HQ_ACCESS,
+        );
+      },
+    );
+
+    it('a delete recorded before the switch-off does not stop switching on', async () => {
+      const fixture = shopee();
+      const ctx = setup(fixture);
+      ctx.events.push({
+        occurred_at: new Date(Date.now() - 60_000),
+        action: 'brand.disabled',
+        entity_type: 'brand',
+        entity_id: String(fixture.brand._id),
+      });
+      await ctx.service.switchBrand(
+        String(fixture.brand._id),
+        { on: false, reason: REASON },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      await expect(
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).resolves.toMatchObject({ on: true, programs: 4 });
+    });
+
     it('when it is on > refuses with a 409 and writes nothing', async () => {
       const fixture = shopee();
       const { service, offerModel, adminActivity } = setup(fixture);
@@ -819,6 +956,115 @@ describe('BrandService.switchBrand (#3981)', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a failure part-way (before integrity v2: no transaction)', () => {
+    it.each([false, true])(
+      'the event is written before any data (on: %s), so a failed event changes nothing',
+      async (on) => {
+        const fixture = shopee();
+        const ctx = setup({ ...fixture, legacy: true });
+        if (on) {
+          await ctx.service.switchBrand(
+            String(fixture.brand._id),
+            { on: false, reason: REASON },
+            HQ_ACCESS,
+            ACTOR,
+          );
+        }
+        const before = copy(fixture);
+        ctx.adminActivity.appendRequired.mockRejectedValueOnce(
+          new Error('activity write failed'),
+        );
+
+        await expect(
+          ctx.service.switchBrand(
+            String(fixture.brand._id),
+            { on, reason: REASON },
+            HQ_ACCESS,
+            ACTOR,
+          ),
+        ).rejects.toThrow('activity write failed');
+        expect(fixture.brands).toEqual(before.brands);
+        expect(fixture.offers).toEqual(before.offers);
+      },
+    );
+
+    it('switching on: if the programs cannot be switched back on, the record is kept and a retry restores them all', async () => {
+      const fixture = shopee();
+      const original = copy(fixture);
+      const ctx = setup({ ...fixture, legacy: true });
+      await ctx.service.switchBrand(
+        String(fixture.brand._id),
+        { on: false, reason: REASON },
+        HQ_ACCESS,
+        ACTOR,
+      );
+      const record = copy(fixture.brand.switched_off);
+      ctx.offerModel.updateMany.mockRejectedValueOnce(
+        new Error('offers write failed'),
+      );
+
+      await expect(
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow('offers write failed');
+      expect(fixture.brand.disabled).toBe(true);
+      expect(fixture.brand.switched_off).toEqual(record);
+
+      await expect(
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).resolves.toMatchObject({ on: true, programs: 4 });
+      expect(fixture.offers).toEqual(original.offers);
+      expect(fixture.brands).toEqual(original.brands);
+    });
+
+    it('switching off: if the programs cannot be switched off, the record still lists them, and switching on then off again finishes it', async () => {
+      const fixture = shopee();
+      const ctx = setup({ ...fixture, legacy: true });
+      ctx.offerModel.updateMany.mockRejectedValueOnce(
+        new Error('offers write failed'),
+      );
+
+      await expect(
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: REASON },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toThrow('offers write failed');
+      // Nothing is lost: the record names every program that was on.
+      expect(
+        (fixture.brand.switched_off as { offer_ids: unknown[] }).offer_ids,
+      ).toHaveLength(4);
+
+      await ctx.service.switchBrand(
+        String(fixture.brand._id),
+        { on: true },
+        HQ_ACCESS,
+        ACTOR,
+      );
+      await expect(
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: REASON },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).resolves.toMatchObject({ on: false, programs: 4 });
+      expect(fixture.cps.disabled).toBe(true);
+      expect(fixture.kol.disabled).toBe(true);
     });
   });
 

@@ -678,6 +678,48 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
   });
 
+  it("reads the switch state again after a refusal", async () => {
+    mocks.switchBrand.mockRejectedValue(
+      Object.assign(new Error("Shopee TH is already switched off."), {
+        status: 409,
+      }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "Switch off Shopee TH" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Switch off brand" }),
+      ).toBeEnabled(),
+    );
+    expect(mocks.getBrandSwitchState).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Reason/ }), {
+      target: { value: "Paused" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch off Shopee TH" }),
+    );
+    await within(dialog).findByText("Shopee TH is already switched off.");
+    await waitFor(() =>
+      expect(mocks.getBrandSwitchState).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("says a deleted brand is deleted, and offers no switch", async () => {
+    mocks.getBrandSwitchState.mockResolvedValue({
+      disabled: true,
+      switched_off: null,
+    });
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Shopee TH is deleted" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch off brand" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("reads the switch state only for an admin who may switch", async () => {
     mocks.perms = new Set();
     renderPage();
