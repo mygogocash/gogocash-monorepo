@@ -1492,7 +1492,8 @@ export class AdminController {
    * by each frame). The list's guards and rate limit; head office only, like
    * the list. A search makes a count an existence check over email, phone,
    * buyer ID and name, so every view writes a read row like the list's: the
-   * kind and length of the search and the accounts counted, never the search.
+   * kind and length of the search, the accounts counted and, for a search,
+   * the accounts it matched (owner call, 31 Oct 2026), never the search.
    * The scope service is required here, so a wiring mistake fails closed.
    */
   @ApiSecurity('access-token')
@@ -1507,18 +1508,24 @@ export class AdminController {
   ) {
     requireAdminActor(req);
     const access = await this.adminScope.resolveFromRequest(req);
-    const result = await this.adminService.myCashbackUsersSummary(
-      query ?? {},
-      access,
-    );
+    // Either read failing fails the view, so no row is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.adminService.myCashbackUsersSummary(query ?? {}, access),
+      this.adminService.myCashbackUsersMatchedIds(query ?? {}, access),
+    ]);
     const { linked, unlinked } = result.summary.counts;
     await recordAdminRead(this.adminActivity, req, {
       action: 'usermycashback.summary_viewed',
       entity_type: 'usermycashback',
       summary: 'Viewed MyCashback user counts',
       search: query?.search,
-      // Linked and Not linked split every account the counts cover.
-      result: { pagination: { total: linked + unlinked } },
+      // As the list's row: the accounts the search matched (at most the
+      // list's largest page) and every account counted (Linked and Not
+      // linked split them), so a row naming fewer than it counted is capped.
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: { total: linked + unlinked },
+      },
     });
     return result;
   }

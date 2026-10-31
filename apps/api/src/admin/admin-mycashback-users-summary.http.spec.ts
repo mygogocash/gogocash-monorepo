@@ -60,6 +60,9 @@ const LIST = {
   pagination: { page: 1, limit: 12, total: 0, totalPages: 0 },
 };
 
+// Two accounts a search matched, as the service answers them.
+const MATCHED = ['6600000000000000000000a1', '6600000000000000000000a2'];
+
 const readSink = () => ({
   appendRead: jest.fn(async (input: { action: string }) => {
     if (!isAdminReadAction(input.action)) {
@@ -91,6 +94,7 @@ describe('GET /admin/list-mycashback-users/summary over HTTP (#4361)', () => {
   const service = {
     listMyCashbackUsers: jest.fn(async (_q: unknown, _a: unknown) => LIST),
     myCashbackUsersSummary: jest.fn(async (_q: unknown, _a: unknown) => ANSWER),
+    myCashbackUsersMatchedIds: jest.fn(async (_q: unknown, _a: unknown) => []),
   };
   // Answers by the request it is given, like the real service: this admin's
   // token resolves to TH; a request with no admin resolves to head office.
@@ -276,6 +280,53 @@ describe('GET /admin/list-mycashback-users/summary over HTTP (#4361)', () => {
     expect(res.status).toBe(500);
     expect(res.body.summary).toBeUndefined();
   });
+
+  it("a searched view's row names the accounts the search matched, as the list's row does, beside every account counted", async () => {
+    // The stub answers as head office would; the service owns the scope.
+    service.myCashbackUsersMatchedIds.mockResolvedValueOnce(MATCHED);
+    const res = await request(app.getHttpServer())
+      .get(PATH)
+      .query({ search: 'ann@example.com', banned: 'active' })
+      .expect(200);
+    // The ids go to the row only, never to the page.
+    expect(res.body).toEqual(ANSWER);
+    expect(service.myCashbackUsersMatchedIds).toHaveBeenCalledTimes(1);
+    expect(service.myCashbackUsersMatchedIds).toHaveBeenCalledWith(
+      expect.objectContaining({ search: 'ann@example.com', banned: 'active' }),
+      TH_ONLY,
+    );
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
+    expect(activity.appendRead).toHaveBeenCalledWith({
+      actor_id: 'th-admin',
+      actor_label: 'th.ops@gogocash.co',
+      action: 'usermycashback.summary_viewed',
+      entity_type: 'usermycashback',
+      entity_id: undefined,
+      summary: 'Viewed MyCashback user counts',
+      // Two accounts named beside the four counted (3 + 1).
+      metadata: {
+        result_count: 4,
+        query_kind: 'email',
+        query_len: 15,
+        subject_ids: MATCHED,
+      },
+    });
+    expect(JSON.stringify(activity.appendRead.mock.calls)).not.toContain(
+      'ann@example.com',
+    );
+  });
+
+  it('a failed read of the matched accounts fails the view: no counts leave and no row is written', async () => {
+    service.myCashbackUsersMatchedIds.mockRejectedValueOnce(
+      new Error('operation exceeded time limit'),
+    );
+    const res = await request(app.getHttpServer())
+      .get(PATH)
+      .query({ search: 'ann' });
+    expect(res.status).toBe(500);
+    expect(res.body.summary).toBeUndefined();
+    expect(activity.appendRead).not.toHaveBeenCalled();
+  });
 });
 
 describe('AdminController.listMyCashbackUsersSummary (#4361)', () => {
@@ -300,6 +351,9 @@ describe('AdminController.listMyCashbackUsersSummary (#4361)', () => {
     const service = {
       myCashbackUsersSummary: jest.fn(
         async (_q: unknown, _a: unknown) => ANSWER,
+      ),
+      myCashbackUsersMatchedIds: jest.fn(
+        async (_q: unknown, _a: unknown) => [],
       ),
     };
     // Answers by the request object it is given; any other object (an empty
@@ -348,12 +402,49 @@ describe('AdminController.listMyCashbackUsersSummary (#4361)', () => {
     expect(service.myCashbackUsersSummary).not.toHaveBeenCalled();
     expect(activity.appendRead).not.toHaveBeenCalled();
   });
+
+  it('reads the matched accounts in the scope this request resolves to, and names them in the row', async () => {
+    const req = { user: { ...ADMIN } };
+    const service = {
+      myCashbackUsersSummary: jest.fn(
+        async (_q: unknown, _a: unknown) => ANSWER,
+      ),
+      myCashbackUsersMatchedIds: jest.fn(
+        async (_q: unknown, _a: unknown) => MATCHED,
+      ),
+    };
+    const scope = {
+      resolveFromRequest: jest.fn(async (r: unknown) =>
+        r === req ? TH_ONLY : HQ_ACCESS,
+      ),
+    };
+    const activity = readSink();
+    const controller = controllerWith(service, scope, activity);
+    const query = { search: 'ann', banned: 'active' };
+    await expect(
+      controller.listMyCashbackUsersSummary(query as never, req as never),
+    ).resolves.toBe(ANSWER);
+    expect(service.myCashbackUsersMatchedIds).toHaveBeenCalledTimes(1);
+    expect(service.myCashbackUsersMatchedIds).toHaveBeenCalledWith(
+      query,
+      TH_ONLY,
+    );
+    expect(activity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          result_count: 4,
+          subject_ids: MATCHED,
+        }),
+      }),
+    );
+  });
 });
 
 describe('GET /admin/list-mycashback-users/summary with the real AdminScopeService (#4361)', () => {
   let app: INestApplication;
   const service = {
     myCashbackUsersSummary: jest.fn(async (_q: unknown, _a: unknown) => ANSWER),
+    myCashbackUsersMatchedIds: jest.fn(async (_q: unknown, _a: unknown) => []),
   };
   const activity = readSink();
   // The admin_regions store behind the real AdminScopeService: the boot seed
@@ -415,5 +506,16 @@ describe('GET /admin/list-mycashback-users/summary with the real AdminScopeServi
       expect.objectContaining({ countrySet: ['TH'] }),
     );
     expect(activity.appendRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the matched accounts in that same scope', async () => {
+    await request(app.getHttpServer())
+      .get(PATH)
+      .query({ search: 'ann' })
+      .expect(200);
+    expect(service.myCashbackUsersMatchedIds).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'ann' }),
+      expect.objectContaining({ countrySet: ['TH'] }),
+    );
   });
 });

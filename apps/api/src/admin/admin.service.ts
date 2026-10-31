@@ -4352,6 +4352,33 @@ export class AdminService {
   }
 
   /**
+   * #4361: the accounts a searched view of the counts matched, for its read
+   * row, as the list's row names the accounts it showed. Every frame's
+   * accounts are the list's rows for the same search and ban filter (its
+   * `status` dropped), read in the list's newest-first order with the id
+   * breaking ties, and capped at the list's largest page, which is also the
+   * most ids a read row keeps. No search after the trim, or any scope but
+   * head office, reads nothing; the scope has no head-office default. A
+   * read that times out fails the view.
+   */
+  async myCashbackUsersMatchedIds(
+    query: { search?: string; status?: string; banned?: string },
+    access: AdminGeoAccess,
+  ): Promise<string[]> {
+    const { search, bannedFilter } = this.myCashbackUsersFilterInput(query);
+    if (!search || !isHqCountrySet(access.countrySet)) return [];
+    const rows = await this.userMyCashbackModel
+      .find(this.buildMyCashbackUsersQuery(search, '', undefined, bannedFilter))
+      .select('_id')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(MYCASHBACK_USERS_MAX_LIMIT)
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean()
+      .exec();
+    return rows.map((row) => String(row._id));
+  }
+
+  /**
    * #4361: the list's query as its filter reads it, shared by the rows
    * (`listMyCashbackUsers`) and the frame counts (`myCashbackUsersSummary`)
    * so the two cannot drift. The search is trimmed and cut to 100

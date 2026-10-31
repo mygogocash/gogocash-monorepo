@@ -232,6 +232,106 @@ const countsOf = async (
   access: AdminGeoAccess = HQ_ACCESS,
 ) => (await service.myCashbackUsersSummary(query, access, NOW)).summary.counts;
 
+// One read through `find`, with every option the service chained on it.
+type Read = {
+  filter: Row;
+  select?: unknown;
+  sort?: Record<string, 1 | -1>;
+  skip?: number;
+  limit?: number;
+  lean?: boolean;
+  maxTimeMS?: number;
+};
+
+// As MongoDB orders: a missing value sorts below any value, a date by its
+// time and an id by its hex.
+const sortable = (value: unknown): string =>
+  value instanceof Date
+    ? value.toISOString()
+    : value === undefined || value === null
+      ? ''
+      : String(value);
+
+// The accounts' `find` as MongoDB answers it: every option is recorded, and
+// those that decide which rows come back (the order, the skip, the cap and
+// an `_id` projection) are applied, so a read that loses its cap or its
+// order fails here. With `fail`, the read times out.
+function recordFinds(
+  model: { find: jest.Mock },
+  accounts: Row[],
+  fail?: Error,
+): Read[] {
+  const reads: Read[] = [];
+  model.find.mockImplementation((filter: Row) => {
+    const read: Read = { filter };
+    reads.push(read);
+    const chain = {
+      select: (fields: unknown) => {
+        read.select = fields;
+        return chain;
+      },
+      sort: (order: Record<string, 1 | -1>) => {
+        read.sort = order;
+        return chain;
+      },
+      skip: (count: number) => {
+        read.skip = count;
+        return chain;
+      },
+      limit: (count: number) => {
+        read.limit = count;
+        return chain;
+      },
+      lean: () => {
+        read.lean = true;
+        return chain;
+      },
+      maxTimeMS: (ms: number) => {
+        read.maxTimeMS = ms;
+        return chain;
+      },
+      exec: async () => {
+        if (fail) throw fail;
+        const order = Object.entries(read.sort ?? {});
+        const rows = accounts
+          .filter((row) => matches(row, filter))
+          .sort((a, b) => {
+            for (const [key, direction] of order) {
+              const [x, y] = [sortable(a[key]), sortable(b[key])];
+              if (x !== y) return x < y ? -direction : direction;
+            }
+            return 0;
+          });
+        const from = read.skip ?? 0;
+        const shown = rows.slice(
+          from,
+          read.limit === undefined ? undefined : from + read.limit,
+        );
+        return read.select === '_id'
+          ? shown.map(({ _id }) => ({ _id }))
+          : shown;
+      },
+    };
+    return chain;
+  });
+  return reads;
+}
+
+// 105 accounts a search for "member" matches, stored oldest first a minute
+// apart, except that the two newest were made in the same minute.
+const MANY_IDS = Array.from({ length: 105 }, (_, n) =>
+  hex(n.toString(16).padStart(2, '0')),
+);
+const MANY: Row[] = MANY_IDS.map((id, n) =>
+  account(id, {
+    buyerId: `B-2${String(n).padStart(3, '0')}`,
+    email: `member${n}@example.com`,
+    firstName: 'Member',
+    lastName: `No ${n}`,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, Math.min(n, 103))),
+  }),
+);
+
 describe('AdminService.myCashbackUsersSummary (#4361)', () => {
   it('answers one block: the Linked, Not linked and Banned counts of the whole list', async () => {
     const { service } = makeService();
@@ -469,5 +569,109 @@ describe('AdminService.myCashbackUsersSummary (#4361)', () => {
         email: { $regex: 'a'.repeat(100), $options: 'i' },
       });
     }
+  });
+});
+
+/*
+ * #4361, owner call of 31 Oct 2026: a searched view of the counts names the
+ * accounts it matched in its read row, as the list's row names the accounts
+ * it showed.
+ */
+describe('AdminService.myCashbackUsersMatchedIds (#4361)', () => {
+  it.each(['linked', 'unlinked', 'banned', 'active', ''])(
+    "names every frame's accounts whatever the status (%p): the list's rows for that search and ban filter",
+    async (status) => {
+      const { service, userMyCashbackModel } = makeService();
+      recordFinds(userMyCashbackModel, ACCOUNTS);
+      const query: ListQuery = { search: '  ANN  ', banned: 'active' };
+      const ids = await service.myCashbackUsersMatchedIds(
+        { ...query, status },
+        HQ_ACCESS,
+      );
+      const listed = await service.listMyCashbackUsers(
+        { ...query, limit: 100 },
+        HQ_ACCESS,
+      );
+      const listedIds = listed.data.map((row) => String((row as Row)._id));
+      expect([...ids].sort()).toEqual([A1, A5]);
+      expect(listedIds.sort()).toEqual([A1, A5]);
+    },
+  );
+
+  it('names at most the 100 newest, the largest list page and the most a read row keeps, the id breaking a tie', async () => {
+    const { service, userMyCashbackModel } = makeService(MANY);
+    recordFinds(userMyCashbackModel, MANY);
+    await expect(
+      service.myCashbackUsersMatchedIds({ search: 'member' }, HQ_ACCESS),
+    ).resolves.toEqual(MANY_IDS.slice(5).reverse());
+  });
+
+  it('reads ids only, lean, newest first, at most 100 and bounded at 5 s, and nothing else', async () => {
+    const { service, userMyCashbackModel, userModel } = makeService();
+    const reads = recordFinds(userMyCashbackModel, ACCOUNTS);
+    await service.myCashbackUsersMatchedIds(
+      { search: 'ann', banned: 'active' },
+      HQ_ACCESS,
+    );
+    const search = [
+      'email',
+      'phoneNumber',
+      'buyerId',
+      'firstName',
+      'lastName',
+    ].map((field) => ({ [field]: { $regex: 'ann', $options: 'i' } }));
+    // No `skip`: always the first matches, never a later page.
+    expect(reads).toEqual([
+      {
+        filter: { $or: search, banned: { $ne: true } },
+        select: '_id',
+        sort: { createdAt: -1, _id: -1 },
+        limit: 100,
+        lean: true,
+        maxTimeMS: 5_000,
+      },
+    ]);
+    expect(userMyCashbackModel.countDocuments).not.toHaveBeenCalled();
+    expect(userModel.distinct).not.toHaveBeenCalled();
+    expect(userModel.find).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, ListQuery]>([
+    ['no search', {}],
+    ['a blank search, trimmed as the list trims it', { search: '   ' }],
+    ['a ban filter alone', { banned: 'banned' }],
+  ])('%s names nobody and reads nothing', async (_label, query) => {
+    const { service, userMyCashbackModel } = makeService();
+    recordFinds(userMyCashbackModel, ACCOUNTS);
+    await expect(
+      service.myCashbackUsersMatchedIds(query, HQ_ACCESS),
+    ).resolves.toEqual([]);
+    expect(userMyCashbackModel.find).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one country', TH_ONLY],
+    ['several countries', TH_AND_VN],
+    ['an empty assignment', EMPTY_ASSIGNMENT],
+    ['a region', SEA_REGION],
+  ])(
+    'head office only, like the list: %s names nobody and reads nothing',
+    async (_label, access) => {
+      const { service, userMyCashbackModel } = makeService();
+      recordFinds(userMyCashbackModel, ACCOUNTS);
+      await expect(
+        service.myCashbackUsersMatchedIds({ search: 'ann' }, access),
+      ).resolves.toEqual([]);
+      expect(userMyCashbackModel.find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a read that times out fails the view instead of naming nobody', async () => {
+    const { service, userMyCashbackModel } = makeService();
+    const timedOut = new Error('operation exceeded time limit');
+    recordFinds(userMyCashbackModel, ACCOUNTS, timedOut);
+    await expect(
+      service.myCashbackUsersMatchedIds({ search: 'ann' }, HQ_ACCESS),
+    ).rejects.toBe(timedOut);
   });
 });
