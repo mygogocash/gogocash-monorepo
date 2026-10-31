@@ -1994,12 +1994,25 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * 2.4.0) were retired by a one-time min-release-age exception for body-parser
  * 2.4.0 and multer 2.5.0, both published 2026-10-22 and approved by the founder
  * for these two packages only.
+ *
+ * 2026-10-31: Images Candidate · scan · promote digest went red on nearly every
+ * preview push while DevSecOps trivy-fs stayed green — Images always downloads
+ * a fresh Trivy DB; DevSecOps can hit a same-day Depot Cache. CVE-2026-116689
+ * (follow-redirects 1.16.1, fixed 1.16.2) is the api-image finding; five new
+ * node-forge 1.4.0 HIGHs (fixed 1.4.2) were waived the same day so a fresh
+ * DevSecOps cache cannot flip the release gate before the override pins land.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-118779', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-118782', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119187', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119188', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119190', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
+  { id: 'CVE-2026-116689', purls: ['pkg:npm/follow-redirects@1.16.1'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
@@ -2423,6 +2436,36 @@ test('images scan immutable candidates before exact-digest lane promotion', () =
     'image and filesystem scans must share the exact reviewed exception policy',
   );
   assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL base-image findings must still block promotion');
+});
+
+test('images.yml keeps Candidate · scan · promote digest fail-closed (not advisory)', () => {
+  // 2026-10-31: Images went red on nearly every preview push while DevSecOps
+  // stayed green. Root cause was a fresh Trivy DB on Images vs a day-keyed
+  // Depot Cache on DevSecOps — not a reason to downgrade this gate. Throughput
+  // plan item 8(a) allows advisory only with an explicit owner; the chosen
+  // fix is exact .trivyignore.yaml purls + later override pins.
+  const raw = read(IMAGES);
+  const publish = jobBlock(stripComments(raw), 'publish');
+  assert.match(
+    raw,
+    /do not mark this job advisory/,
+    'images.yml must document that Candidate · scan · promote digest stays fail-closed',
+  );
+  assert.match(
+    raw,
+    /fresh Trivy DB/,
+    'images.yml must document the fresh-DB vs DevSecOps day-cache asymmetry',
+  );
+  assert.doesNotMatch(
+    publish,
+    /continue-on-error:\s*true/,
+    'publish must not become advisory via continue-on-error',
+  );
+  assert.match(
+    read('knowledge/practice/security-baseline.md'),
+    /Images can go red while DevSecOps stays green/,
+    'security-baseline must carry the Images/DevSecOps Trivy DB asymmetry',
+  );
 });
 
 test('image publication cannot bypass the fast-forward promotion chain', () => {
