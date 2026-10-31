@@ -3,8 +3,13 @@ import {
   getWalletDetail,
   getWalletFreezeLog,
 } from "@/lib/api/adminModulesApi";
-import { fetcherPost } from "@/lib/axios/client";
+import client, { fetcherPost } from "@/lib/axios/client";
 import type { ResDataWithdrawsListByUser } from "@/types/withdraw";
+
+import {
+  readMemberBillingPayload,
+  type MemberBillingRead,
+} from "./memberBenefits";
 
 /**
  * Reads the member record and the section pages share, under the classic
@@ -35,6 +40,25 @@ export const memberClaimsQuery = (userId: string, statuses: string) => ({
   queryKey: ["admin", "mo", "member", userId, statuses],
   queryFn: () =>
     getMissingOrders({ userId, status: statuses, page: 1, limit: 50 }),
+  enabled: Boolean(userId),
+});
+
+/**
+ * One member's GoGoPass billing page (#4069). `page=1&limit=100` is the
+ * admin read's contract: newest first, at most one hundred rows.
+ */
+export async function getMemberBilling(
+  userId: string,
+): Promise<MemberBillingRead> {
+  const { data } = await client.get<unknown>(
+    `/admin/members/${encodeURIComponent(userId)}/billing?page=1&limit=100`,
+  );
+  return readMemberBillingPayload(data);
+}
+
+export const memberBillingQuery = (userId: string) => ({
+  queryKey: ["admin", "member-billing", userId] as const,
+  queryFn: () => getMemberBilling(userId),
   enabled: Boolean(userId),
 });
 

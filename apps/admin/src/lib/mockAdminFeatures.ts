@@ -1070,6 +1070,24 @@ export function tryMockAdminFeaturesRequest(
     return ok(mockMemberActivity(searchParams));
   }
 
+  /* ---------- Member GoGoPass billing (#4069) ---------- */
+  // Mock mode has no ledger. The empty page is what the API returns while
+  // recording is off: no rows, trial unknown, never an invented payment.
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "billing" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok({
+      data: [],
+      meta: { total: 0, page: 1, limit: 100, totalPages: 0 },
+      trial: { status: "unknown", first_event_at: null },
+      recording: false,
+    });
+  }
+
   /* ---------- Tracking liveness ---------- */
   if (path[1] === "tracking-liveness") {
     return mockTrackingLiveness(m, path, searchParams, body, page, limit);
