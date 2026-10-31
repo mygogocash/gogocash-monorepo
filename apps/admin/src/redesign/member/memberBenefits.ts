@@ -113,7 +113,7 @@ export function membershipCard(
  * `unknown`: the ledger starts the day it is switched on, so absence is not
  * proof the member never trialled.
  */
-export function trialLineValue(
+function trialLineValue(
   trialDays: number | null | undefined,
   status: unknown,
 ): string {

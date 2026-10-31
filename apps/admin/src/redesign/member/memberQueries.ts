@@ -47,9 +47,7 @@ export const memberClaimsQuery = (userId: string, statuses: string) => ({
  * One member's GoGoPass billing page (#4069). `page=1&limit=100` is the
  * admin read's contract: newest first, at most one hundred rows.
  */
-export async function getMemberBilling(
-  userId: string,
-): Promise<MemberBillingRead> {
+async function getMemberBilling(userId: string): Promise<MemberBillingRead> {
   const { data } = await client.get<unknown>(
     `/admin/members/${encodeURIComponent(userId)}/billing?page=1&limit=100`,
   );
