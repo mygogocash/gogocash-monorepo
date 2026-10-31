@@ -1324,7 +1324,7 @@ function message(
   };
 }
 
-/** The API catalog's 15 messages in its order, with a 1,290.00 THB sample. */
+/** The API catalog's 17 messages in its order, with a 1,290.00 THB sample. */
 const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
   message(
     "cashback.tracked",
@@ -1442,6 +1442,24 @@ const EMAIL_EVENTS: AdminV2EmailCatalogEvent[] = [
     false,
     "Your referral earned you 1,290.00 THB cashback",
     "การแนะนำเพื่อนทำให้คุณได้รับเงินคืน 1,290.00 THB",
+  ),
+  message(
+    "referral.bonus_taken_back",
+    "Referral bonus taken back",
+    "money",
+    EMAIL_PUSH_AND_LINE,
+    false,
+    "Your 1,290.00 THB Referral bonus was taken back",
+    "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณถูกเรียกคืน",
+  ),
+  message(
+    "referral.bonus_restored",
+    "Referral bonus given back",
+    "money",
+    EMAIL_PUSH_AND_LINE,
+    false,
+    "Your 1,290.00 THB Referral bonus was given back",
+    "โบนัสแนะนำเพื่อน 1,290.00 THB ของคุณได้รับคืนแล้ว",
   ),
   message(
     "security.email_changed",

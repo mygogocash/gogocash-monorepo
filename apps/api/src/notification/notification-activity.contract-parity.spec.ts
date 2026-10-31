@@ -49,6 +49,16 @@ describe('notification activity contract parity', () => {
     );
   });
 
+  it('given a Referral bonus taken back or given back > then it opens the wallet, where the balance moved', () => {
+    // 18B (#4812): the push and the Activity row land on the same page.
+    expect(resolveNotificationActivityPath('referral.bonus_taken_back')).toBe(
+      '/wallet',
+    );
+    expect(resolveNotificationActivityPath('referral.bonus_restored')).toBe(
+      '/wallet',
+    );
+  });
+
   it('given a security event > then it opens Account Settings, not the wallet', () => {
     // A member reading "your email was changed" needs the screen where they can
     // act on it. `/language` is the route Account Settings lives at.
