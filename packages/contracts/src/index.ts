@@ -848,8 +848,6 @@ export type {
   AdminV2RewardsSummary,
   AdminV2RewardsSummaryItem,
   AdminV2SharedErrorBody,
-  AdminV2SubscriptionsCounts,
-  AdminV2SubscriptionsSummary,
   AdminV2SummaryNone,
   AdminV2SummaryQuery,
   AdminV2SummaryResponse,

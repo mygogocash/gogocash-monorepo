@@ -196,13 +196,6 @@ const SUMMARY_CASES: SummaryCase[] = [
     },
   },
   {
-    path: "admin/subscription/subscriptions/summary",
-    key: "subscriptions-summary",
-    superadmin: true,
-    success: { counts: { free_trial: 12 }, totals: {}, items: {} },
-    empty: { counts: { free_trial: 0 }, totals: {}, items: {} },
-  },
-  {
     path: "admin/product-access/summary",
     key: "product-access-summary",
     success: {
@@ -888,6 +881,16 @@ describe("routes it does not own", () => {
     ["GET", "point/admin-quest/q1/score-status"],
   ])("%s %s is left to the other handlers", (method, path) => {
     expect(rawCall(method, path)).toBeNull();
+  });
+});
+
+describe("GET admin/subscription/subscriptions/summary: page 27 has no summary (#4361)", () => {
+  it("page 27 is left to the other handlers: as super_admin, as admin, and with every route drawn refused", () => {
+    const path = "admin/subscription/subscriptions/summary";
+    expect(call(path)).toBeNull();
+    expect(call(path, {}, "admin")).toBeNull();
+    draw("*:refused");
+    expect(call(path)).toBeNull();
   });
 });
 

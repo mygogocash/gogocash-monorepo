@@ -16,7 +16,6 @@ import {
   getQuestLiveScoring,
   getReferralPayoutsSummary,
   getRewardsSummary,
-  getSubscriptionsSummary,
   lookupMember,
 } from "@/lib/api/adminV2SharedApi";
 
@@ -68,14 +67,6 @@ const CASES: Case[] = [
     ["/admin/membership/users/summary", { params: { market: "TH" } }],
   ],
   [
-    "getSubscriptionsSummary",
-    () => getSubscriptionsSummary({ status: "active" }),
-    [
-      "/admin/subscription/subscriptions/summary",
-      { params: { status: "active" } },
-    ],
-  ],
-  [
     "getProductAccessSummary",
     () => getProductAccessSummary(),
     ["/admin/product-access/summary"],
@@ -119,8 +110,14 @@ const CASES: Case[] = [
 ];
 
 describe("admin v2 shared reads", () => {
-  it("covers the 16 typed calls", () => {
-    expect(CASES).toHaveLength(16);
+  it("covers the 15 typed calls", () => {
+    expect(CASES).toHaveLength(15);
+  });
+
+  it("exports exactly those calls: none for page 27, whose free-trial frame shows Not available (#4361)", async () => {
+    const api = await import("@/lib/api/adminV2SharedApi");
+    expect(Object.keys(api)).not.toContain("getSubscriptionsSummary");
+    expect(Object.keys(api).sort()).toEqual(CASES.map(([name]) => name).sort());
   });
 
   it.each(CASES)(
