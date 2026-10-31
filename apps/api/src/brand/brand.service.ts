@@ -1061,15 +1061,11 @@ export class BrandService {
     // The pre-pagination ID filter guarantees this has no empty groups in
     // country mode; retain the guard as protection from concurrent deletes.
     // Offer-less parents intentionally have zero variants — do not drop them.
-    const deletedAfterSwitchOff = await this.deletedAfterSwitchOff(
-      brandsRaw as SwitchRead[],
-    );
+    // The list never holds a disabled brand, so no row here was deleted
+    // after a switch-off.
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
-        ...adminBrandView(
-          projectBrandPresentation(b as BrandLean),
-          deletedAfterSwitchOff.has(String(b._id)),
-        ),
+        ...adminBrandView(projectBrandPresentation(b as BrandLean)),
         variants: (variantsByBrand.get(String(b._id)) ?? []).map((variant) =>
           projectIntegrationWithBrandPresentation(
             b as BrandLean,
@@ -3771,9 +3767,8 @@ export class BrandService {
   /**
    * #3981: the brands among `rows` deleted after they were switched off. They
    * still carry the record (DELETE predates the switch), but an admin read
-   * must show them as deleted, not as switched off. Only switched-off rows
-   * that are disabled are checked, so a page of brands costs nothing extra
-   * unless one is.
+   * must show them as deleted, not as switched off. Only a disabled row with
+   * a record is checked.
    */
   private async deletedAfterSwitchOff(
     rows: readonly SwitchRead[],
