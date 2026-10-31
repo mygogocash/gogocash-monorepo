@@ -531,9 +531,10 @@ export const ADMIN_V2_MEMBER_STATUSES = ["active", "disabled"] as const;
 export type AdminV2MemberStatus = (typeof ADMIN_V2_MEMBER_STATUSES)[number];
 
 /**
- * `q`: a 24-hex member id, an email (has "@"; compared without case), or a
- * phone number (spaces, dashes and brackets ignored; compared with the stored
- * number). Empty or longer than 254 characters: 400 with
+ * `q`: a 24-hex member id (case ignored), an email (has "@"; matched as typed
+ * or in lower case), or a phone number (spaces, dashes and brackets ignored;
+ * a Thai mobile is also tried in its other stored form, +66 or 0; compared
+ * with the stored number). Empty or longer than 254 characters: 400 with
  * `ADMIN_V2_MEMBER_LOOKUP_INVALID_MESSAGE`.
  */
 export interface AdminV2MemberLookupQuery {

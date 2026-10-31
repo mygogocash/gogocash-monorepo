@@ -91,7 +91,7 @@ const id = (suffix: string) => `665f0c0ffee00000000000${suffix}`;
 const oid = (suffix: string) => new Types.ObjectId(id(suffix));
 
 const SEED: Doc[] = [
-  // The admin mock's members (mockAdminV2Shared.ts:751-797), stored as the API stores them.
+  // The admin mock's members (mockAdminV2Shared.ts:751-799), stored as the API stores them.
   {
     _id: oid('a1'),
     username: 'somchai.k',
@@ -195,6 +195,13 @@ const SEED: Doc[] = [
     market: 'TH',
   },
   { _id: oid('ae'), username: 'short.dirty', mobile: '0812', market: 'TH' },
+  // Stored with punctuation, as some older rows are.
+  {
+    _id: oid('af'),
+    username: 'dashed.mobile',
+    mobile: '081-555-6666',
+    market: 'TH',
+  },
 ];
 
 const TH_ONLY: AdminGeoAccess = {
@@ -271,6 +278,17 @@ describe('MemberLookupService (#4363, BE-05)', () => {
     expect((await answer('+66 83 333 4444')).member?.userId).toBe(id('ac'));
   });
 
+  it('does not find a mobile stored with punctuation, however it is typed: only the universal search, which also tries the value as typed, finds it (known limit)', async () => {
+    const { service, calls } = setup();
+    for (const q of ['081-555-6666', '0815556666', '+66 81 555 6666']) {
+      await expect(service.lookup(q, HQ_ACCESS)).resolves.toEqual({
+        response: NONE,
+        matchedIds: [],
+      });
+    }
+    expect(calls).toHaveLength(3);
+  });
+
   it('finds a member by ID with case ignored; a disabled account with no username has no name', async () => {
     const { answer } = setup();
     const noName = {
@@ -335,6 +353,7 @@ describe('MemberLookupService (#4363, BE-05)', () => {
       '+6681234',
       '1234567890123456',
       `${id('a1')}x`,
+      `x${id('a1')}`,
     ]) {
       await expect(service.lookup(q, HQ_ACCESS)).resolves.toEqual({
         response: NONE,

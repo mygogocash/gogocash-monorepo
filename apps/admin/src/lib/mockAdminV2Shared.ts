@@ -776,35 +776,47 @@ const MEMBER_ROWS: MemberRow[] = [
     walletFrozen: false,
     walletFrozenAt: null,
   },
+  // The API's email index is unique, so two accounts hold one address only in two cases.
   {
     userId: "665f0c0ffee00000000000a4",
     username: "twin.a",
-    email: "twin@example.com",
+    email: "Twin@Example.com",
     phone: "+66855555555",
     disabled: false,
     walletFrozen: false,
     walletFrozenAt: null,
   },
+  // An older account: the phone in the national form.
   {
     userId: "665f0c0ffee00000000000a5",
     username: "twin.b",
     email: "twin@example.com",
-    phone: "+66866666666",
+    phone: "0866666666",
     disabled: false,
     walletFrozen: false,
     walletFrozenAt: null,
   },
 ];
 
-const compactPhone = (value: string) => value.replace(/[\s\-()]/g, "");
+/** A typed phone in the forms the API reads: compact, and a Thai mobile also as +66 or 0. */
+function phoneForms(q: string): string[] {
+  const phone = q.replace(/[\s\-()]/g, "");
+  if (/^0\d{9}$/.test(phone)) return [phone, `+66${phone.slice(1)}`];
+  if (/^\+66\d{9}$/.test(phone)) return [phone, `0${phone.slice(3)}`];
+  return [phone];
+}
 
-/** How a row matches `q`, or null: 24 hex is a member ID, "@" an email, anything else a phone. */
+/**
+ * How a row matches `q`, or null, as the API reads it: 24 hex is a member ID,
+ * "@" an email as typed or in lower case, anything else a phone against the
+ * stored number.
+ */
 function matchOf(row: MemberRow, q: string): AdminV2MemberLookupMatch | null {
   if (/^[0-9a-f]{24}$/i.test(q))
     return q.toLowerCase() === row.userId ? "user_id" : null;
   if (q.includes("@"))
-    return q.toLowerCase() === row.email.toLowerCase() ? "email" : null;
-  return compactPhone(row.phone) === compactPhone(q) ? "phone" : null;
+    return row.email === q || row.email === q.toLowerCase() ? "email" : null;
+  return phoneForms(q).includes(row.phone) ? "phone" : null;
 }
 
 function memberOf(

@@ -677,7 +677,7 @@ describe("GET admin/members/lookup", () => {
     matchedBy: "user_id",
   };
 
-  it("matches an email, ignoring case", () => {
+  it("matches an email as typed or in lower case", () => {
     expect(answer(lookup("somchai@example.com"))).toEqual({
       member: SOMCHAI,
       ambiguous: false,
@@ -695,6 +695,17 @@ describe("GET admin/members/lookup", () => {
     });
   });
 
+  it("matches a Thai mobile typed in its other stored form, +66 or 0, as the API does", () => {
+    expect(answer(lookup("(089) 876-5432"))).toEqual({
+      member: NOK,
+      ambiguous: false,
+    });
+    expect(answer(lookup("+66 86 666 6666"))?.member).toMatchObject({
+      userId: "665f0c0ffee00000000000a5",
+      matchedBy: "phone",
+    });
+  });
+
   it("matches a member ID, and a disabled account has no name", () => {
     expect(answer(lookup("665f0c0ffee00000000000a3"))).toEqual({
       member: DISABLED,
@@ -702,10 +713,20 @@ describe("GET admin/members/lookup", () => {
     });
   });
 
-  it("says ambiguous, with no member, when two accounts share an email", () => {
-    expect(answer(lookup("twin@example.com"))).toEqual({
+  it("says ambiguous, with no member, when two accounts hold the email in two cases", () => {
+    expect(answer(lookup("Twin@Example.com"))).toEqual({
       member: null,
       ambiguous: true,
+    });
+  });
+
+  it("finds the lower-case twin alone from a lower-case search, as the API does (email case is an open owner call)", () => {
+    expect(answer(lookup("twin@example.com"))).toEqual({
+      member: expect.objectContaining({
+        userId: "665f0c0ffee00000000000a5",
+        matchedBy: "email",
+      }),
+      ambiguous: false,
     });
   });
 
