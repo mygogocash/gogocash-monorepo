@@ -190,6 +190,12 @@ No unproven request body writes `User.address`. `PUT /user/profile` and
 ignore an `address` in the body (a Firebase sign-in still clears the column).
 MiniPay sign-in and linking set it; unlinking and erasure clear it.
 
+`POST /withdraw/request-manual` follows the same rule for a MiniPay sign-up
+(#4661): another wallet is refused while `ADD_SIGN_IN_STEP_UP_ENABLED` is
+off; while it is on, it needs a `payout_wallet` proof and waits 72 hours
+before an admin can mark it paid. An account that does not sign in with a
+MiniPay wallet keeps the paste-any-wallet lane, flagged to the admin.
+
 ## Related
 
 [auth-providers](./auth-providers.md),
