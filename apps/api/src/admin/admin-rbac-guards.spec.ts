@@ -10,6 +10,7 @@ import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
+import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
@@ -632,6 +633,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'listMyCashbackUsersGet',
     ],
     [
+      'GET /admin/product-access/summary',
+      AdminProductAccessController,
+      'summary',
+      'list',
+    ],
+    [
       'GET /admin/withdraw-fee-coupons/summary',
       WithdrawFeeCouponsController,
       'summary',
@@ -730,6 +737,26 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           permissions: ['inbox:view'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the product access summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      expect(() =>
+        run(AdminProductAccessController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the product access summary is not readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      const handler = handlerOf(AdminProductAccessController, method);
+      expect(handler).toBeDefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
     }
   });
 

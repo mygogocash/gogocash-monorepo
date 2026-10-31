@@ -872,12 +872,18 @@ describe('API route inventory', () => {
       //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
-      total: 667,
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7b): GET
+      //   /admin/product-access/summary, `viewer` like GET
+      //   /admin/product-access, not MCP-allowlisted. Per product: the
+      //   members in the countries where it is on, only for an admin who sees
+      //   every one of those countries (403 otherwise). Read only, no read
+      //   row.
+      total: 668,
       controllers: 113,
-      paths: 578,
+      paths: 579,
       public: 97,
       authenticated: 149,
-      role_gated: 408,
+      role_gated: 409,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2588,6 +2594,29 @@ describe('API route inventory', () => {
     expect(summary).toMatchObject({
       classification: 'role-gated',
       controller: 'OfferController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 7b): the product reach carries the Product access
+  // list's guards and, like it, is not MCP-readable; the service decides
+  // which admin may read it, not a guard.
+  it('classifies the product access summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/product-access');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/product-access/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/product-access/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminProductAccessController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
