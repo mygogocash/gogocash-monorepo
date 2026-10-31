@@ -154,7 +154,6 @@ export type AdminRoleKey = keyof typeof ADMIN_ROLE_WORDS;
  */
 export function personRoleLabel(role: string, username: string): string {
   const word =
-    ADMIN_ROLE_WORDS[role as AdminRoleKey] ??
-    (role.trim() ? role : "Admin");
+    ADMIN_ROLE_WORDS[role as AdminRoleKey] ?? (role.trim() ? role : "Admin");
   return `${word} · ${username}`;
 }

@@ -160,12 +160,12 @@ describe("FilterBar", () => {
         height={40}
       />,
     );
-    expect(screen.getByRole("combobox", { name: "Status" }).className).toContain(
+    expect(
+      screen.getByRole("combobox", { name: "Status" }).className,
+    ).toContain("h-9");
+    expect(screen.getByRole("searchbox").parentElement?.className).toContain(
       "h-9",
     );
-    expect(
-      screen.getByRole("searchbox").parentElement?.className,
-    ).toContain("h-9");
   });
 
   it("no card around it, and no divider unless asked for", () => {
