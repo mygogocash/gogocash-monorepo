@@ -209,6 +209,13 @@ describe('RewardsService.listHistory filters (#4178)', () => {
     expect(h.calls[0].pipeline).toContainEqual(searchStage('x'.repeat(100)));
   });
 
+  it('searches a q with a space inside, which is not a control character', async () => {
+    const h = buildHarness();
+    await h.service.listHistory({ q: 'a b' });
+
+    expect(h.calls[0].pipeline).toContainEqual(searchStage('a b'));
+  });
+
   it.each([
     ['given_by that is not an ID', { given_by: 'not-an-admin-id' }],
     ['given_by of 25 characters', { given_by: `${ADMIN_ID}0` }],
@@ -216,6 +223,9 @@ describe('RewardsService.listHistory filters (#4178)', () => {
     ['q over 100 characters', { q: 'x'.repeat(101) }],
     ['q that is not text', { q: ['a', 'b'] }],
     ['q with a control character', { q: 'a\u0000b' }],
+    ['q with U+001F, the last C0 control', { q: 'a\u001fb' }],
+    ['q with DEL, U+007F', { q: 'a\u007fb' }],
+    ['q with U+009F, the last C1 control', { q: 'a\u009fb' }],
   ])('returns 400 for %s, before any read', async (_label, query) => {
     const h = buildHarness();
     await expect(h.service.listHistory(query as never)).rejects.toThrow(
@@ -343,6 +353,73 @@ describe('RewardsService.listGivers (#4178)', () => {
     });
     expect(scopeBlock(givers)).toEqual(scopeBlock(history));
   });
+
+  it('reads the head-office Given by list with exactly these stages', async () => {
+    const h = buildHarness([]);
+    await h.service.listGivers(HQ_ACCESS);
+
+    const [{ pipeline }] = h.calls;
+    expect(pipeline).toEqual([
+      { $match: { type: 'credit', partner_reversal: { $exists: false } } },
+      { $project: { _id: 0, user_id: 1, giver_id: '$admin_id' } },
+      {
+        $unionWith: {
+          coll: 'conversions',
+          pipeline: [
+            {
+              $match: {
+                offer_name: 'reward_conversion_quest',
+                conversion_status: { $ne: 'quarantined' },
+                reward_idempotency_actor_id: { $type: 'string' },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                user_id: 1,
+                giver_id: '$reward_idempotency_actor_id',
+              },
+            },
+          ],
+        },
+      },
+      { $group: { _id: '$giver_id' } },
+      { $match: { _id: { $regex: '^[a-f0-9]{24}$', $options: 'i' } } },
+      {
+        $lookup: {
+          from: 'useradmins',
+          let: {
+            giver: {
+              $convert: {
+                input: '$_id',
+                to: 'objectId',
+                onError: null,
+                onNull: null,
+              },
+            },
+          },
+          pipeline: [
+            { $match: { $expr: { $eq: ['$_id', '$$giver'] } } },
+            { $project: { _id: 0, username: 1 } },
+          ],
+          as: 'admin',
+        },
+      },
+      { $unwind: '$admin' },
+      {
+        $project: {
+          _id: 0,
+          id: { $toLower: '$_id' },
+          username: '$admin.username',
+        },
+      },
+      { $sort: { username: 1, id: 1 } },
+      { $limit: 200 },
+    ]);
+    // toEqual ignores key order, and $sort orders by its first key first.
+    const sort = pipeline.find((stage) => '$sort' in stage)?.$sort as Stage;
+    expect(Object.keys(sort)).toEqual(['username', 'id']);
+  });
 });
 
 describe('RewardsController (#4178)', () => {
@@ -403,6 +480,13 @@ describe('RewardHistoryQueryDto (#4178)', () => {
       }),
     ).resolves.toMatchObject({ given_by: ADMIN_ID, q: 'Shopee #EXAMPLE123' });
   });
+
+  it.each([[{}], [{ page: '2', limit: '20' }]])(
+    'accepts %p without given_by or q, as every request before #4178 did',
+    async (query) => {
+      await expect(transform(query)).resolves.toEqual(query);
+    },
+  );
 
   it.each([
     [

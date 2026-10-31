@@ -37,6 +37,8 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
   const adminB = new Types.ObjectId();
   const adminC = new Types.ObjectId();
   const adminD = new Types.ObjectId();
+  // Has no useradmins row: an admin whose account was deleted.
+  const goneAdmin = new Types.ObjectId();
   const GIVEN_AT = new Date('2026-10-14T03:00:00.000Z');
   let connection: Connection;
   let service: RewardsService;
@@ -80,6 +82,27 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
         reason: 'Giveaway',
         admin_id: adminC.toHexString(),
         admin_name: 'thu.n',
+      }),
+      // Regex characters in a reason match themselves (#4178 review L5).
+      credit({
+        user_id: thMember,
+        reason: 'Promo (A+B)',
+        admin_id: adminA.toHexString(),
+        admin_name: 'ploy.k',
+      }),
+      // Rewards from a deleted admin and from an actor that is not an admin
+      // ID: listed, but never in the Given by list (#4178 review L5).
+      credit({
+        user_id: thMember,
+        reason: 'Credit by a deleted admin',
+        admin_id: goneAdmin.toHexString(),
+        admin_name: 'gone.a',
+      }),
+      credit({
+        user_id: thMember,
+        reason: 'Imported credit',
+        admin_id: 'system:import',
+        admin_name: 'Import',
       }),
       // Not rewards: a debit and a partner restore line.
       {
@@ -172,7 +195,10 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
     result.data.map((row) => row.reason).sort();
   const TH_REASONS = [
     '2026-08-01 - 2026-08-31',
+    'Credit by a deleted admin',
+    'Imported credit',
     'Order not tracked',
+    'Promo (A+B)',
     'Quest 202609 winner',
   ];
 
@@ -191,9 +217,11 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
   });
 
   it('treats regex characters as text', async () => {
-    await expect(service.listHistory({ q: '(' })).resolves.toMatchObject({
-      data: [],
-    });
+    // Each one matches itself, ignoring case (#4178 review L5).
+    const byParen = await service.listHistory({ q: '(' });
+    const byGroup = await service.listHistory({ q: '(a+b)' });
+    expect(reasons(byParen)).toEqual(['Promo (A+B)']);
+    expect(reasons(byGroup)).toEqual(['Promo (A+B)']);
     await expect(service.listHistory({ q: '.*' })).resolves.toMatchObject({
       data: [],
     });
@@ -219,11 +247,14 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
 
   it('leaves out a reward-named conversion the postback guard quarantined (#4177 review L1)', async () => {
     const all = await service.listHistory({});
-    expect(all.meta.total).toBe(5);
+    expect(all.meta.total).toBe(8);
     expect(reasons(all)).toEqual([
       '2026-08-01 - 2026-08-31',
+      'Credit by a deleted admin',
       'Giveaway',
+      'Imported credit',
       'Order not tracked',
+      'Promo (A+B)',
       'Quest 202609 winner',
       'Quest VN winner',
     ]);
@@ -252,5 +283,15 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
         { id: adminC.toHexString(), name: 'thu.n' },
       ],
     });
+  });
+
+  it('never lists a deleted admin or an actor that is not an admin ID as a giver', async () => {
+    const hq = await service.listGivers();
+    const th = await service.listGivers(TH_ACCESS);
+    for (const { data } of [hq, th]) {
+      const ids = data.map((giver) => giver.id);
+      expect(ids).not.toContain(goneAdmin.toHexString());
+      expect(ids).not.toContain('system:import');
+    }
   });
 });
