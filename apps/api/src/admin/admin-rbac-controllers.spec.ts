@@ -95,7 +95,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
     PartnerListsController,
-    // #3483, #4177: the Rewards and compensation history and its totals.
+    // #3483, #4177 and #4178: the Rewards history, its totals and the Given by list.
     RewardsController,
   ];
 
@@ -267,9 +267,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 
-  // #3483 and #4177: the Rewards and compensation history and its totals are
-  // reads at `viewer` with no permission; the service applies the country
-  // scope.
+  // #3483, #4177 and #4178: the Rewards history, its totals and the Given by
+  // list are reads at `viewer` with no permission; the service applies the
+  // country scope.
   it('rewards history, totals and Given by list are viewer reads', () => {
     const C = RewardsController;
     for (const method of ['listHistory', 'summary', 'listGivers']) {

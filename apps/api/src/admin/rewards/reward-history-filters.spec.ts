@@ -467,6 +467,25 @@ describe('RewardsController (#4178)', () => {
     expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
     expect(rewardsService.listHistory).toHaveBeenCalledWith(query, TH_ACCESS);
   });
+
+  it('answers head office for the history when AdminScopeService is not wired (#4178 review L9)', async () => {
+    const rewardsService = { listHistory: jest.fn(async () => EMPTY_PAGE) };
+    const controller = new RewardsController(rewardsService as never);
+    const query = { q: 'arun' };
+
+    await controller.listHistory(query as never);
+
+    expect(rewardsService.listHistory).toHaveBeenCalledWith(query, HQ_ACCESS);
+  });
+
+  it('answers head office for the Given by list when AdminScopeService is not wired (#4178 review L9)', async () => {
+    const rewardsService = { listGivers: jest.fn(async () => ({ data: [] })) };
+    const controller = new RewardsController(rewardsService as never);
+
+    await controller.listGivers();
+
+    expect(rewardsService.listGivers).toHaveBeenCalledWith(HQ_ACCESS);
+  });
 });
 
 describe('RewardHistoryQueryDto (#4178)', () => {

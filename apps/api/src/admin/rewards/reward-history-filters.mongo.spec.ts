@@ -39,6 +39,7 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
   const adminD = new Types.ObjectId();
   // Has no useradmins row: an admin whose account was deleted.
   const goneAdmin = new Types.ObjectId();
+  const adminE = new Types.ObjectId();
   const GIVEN_AT = new Date('2026-10-14T03:00:00.000Z');
   let connection: Connection;
   let service: RewardsService;
@@ -60,6 +61,7 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
       { _id: adminB, username: 'somchai', email: 'somchai@example.test' },
       { _id: adminC, username: 'thu.n', email: 'thu.n@example.test' },
       { _id: adminD, username: 'mai.v', email: 'mai.v@example.test' },
+      { _id: adminE, username: 'niran', email: 'niran@example.test' },
     ]);
     const credit = (fields: Record<string, unknown>) => ({
       type: 'credit',
@@ -153,6 +155,16 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
         datetime_conversion: new Date('2026-09-06T00:00:00.000Z'),
         reward_idempotency_actor_id: adminD.toHexString(),
       },
+      // An old Create Reward kept no member (#4178 review L5).
+      {
+        offer_name: 'reward_conversion_quest',
+        adv_sub1: 'Orphan prize',
+        adv_sub3: '',
+        payout: 1,
+        currency: 'THB',
+        datetime_conversion: new Date('2026-09-08T00:00:00.000Z'),
+        reward_idempotency_actor_id: adminE.toHexString(),
+      },
       // A postback that names the reward is quarantined and keeps the name:
       // never listed (#4177 review L1).
       applyPostbackIntegrityQuarantine({
@@ -245,27 +257,45 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
     expect(reasons(byA)).toEqual(['Order not tracked']);
   });
 
+  it('keeps a reward with no member in head office and TH, and leaves it out of VN (#4178 review L5)', async () => {
+    const hq = await service.listHistory({ q: 'orphan' });
+    const th = await service.listHistory({ q: 'orphan' }, TH_ACCESS);
+    const vn = await service.listHistory({ q: 'orphan' }, VN_ACCESS);
+    expect(reasons(hq)).toEqual(['Orphan prize']);
+    expect(reasons(th)).toEqual(['Orphan prize']);
+    expect(vn).toMatchObject({ data: [], meta: { total: 0 } });
+    const byE = await service.listHistory({
+      given_by: adminE.toHexString(),
+    });
+    expect(reasons(byE)).toEqual(['Orphan prize']);
+    await expect(
+      service.listHistory({ given_by: adminE.toHexString() }, VN_ACCESS),
+    ).resolves.toMatchObject({ data: [], meta: { total: 0 } });
+  });
+
   it('leaves out a reward-named conversion the postback guard quarantined (#4177 review L1)', async () => {
     const all = await service.listHistory({});
-    expect(all.meta.total).toBe(8);
+    expect(all.meta.total).toBe(9);
     expect(reasons(all)).toEqual([
       '2026-08-01 - 2026-08-31',
       'Credit by a deleted admin',
       'Giveaway',
       'Imported credit',
       'Order not tracked',
+      'Orphan prize',
       'Promo (A+B)',
       'Quest 202609 winner',
       'Quest VN winner',
     ]);
     const th = await service.listHistory({}, TH_ACCESS);
-    expect(reasons(th)).toEqual(TH_REASONS);
+    expect(reasons(th)).toEqual([...TH_REASONS, 'Orphan prize'].sort());
   });
 
   it('lists the admins who gave rewards by username, never an email, in scope', async () => {
     await expect(service.listGivers()).resolves.toEqual({
       data: [
         { id: adminD.toHexString(), name: 'mai.v' },
+        { id: adminE.toHexString(), name: 'niran' },
         { id: adminA.toHexString(), name: 'ploy.k' },
         { id: adminB.toHexString(), name: 'somchai' },
         { id: adminC.toHexString(), name: 'thu.n' },
@@ -273,6 +303,7 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
     });
     await expect(service.listGivers(TH_ACCESS)).resolves.toEqual({
       data: [
+        { id: adminE.toHexString(), name: 'niran' },
         { id: adminA.toHexString(), name: 'ploy.k' },
         { id: adminB.toHexString(), name: 'somchai' },
       ],
