@@ -50,12 +50,13 @@
  * holders and refuses a Super Admin with the money-approval words; the mock
  * does not model that. The two reads are viewer and not checked. The admin's
  * country scope is an API concern this mock does not model.
- * The member deletion is superadmin: an admin is refused here (mockApiCore
- * refuses roles without withdraw:manage first, with its own body). The quest
- * prize credit is superadmin with `@MoneyApproval()`, as the grant: a Super
- * Admin and the built-in Accountant pass (mockApiCore lets this one withdraw
- * write through its own check), and an admin, an editor and a viewer are
- * refused.
+ * The member deletion is superadmin: an admin, an editor, a viewer and the
+ * Accountant are refused here. mockApiCore skips its withdraw:manage check
+ * for this POST, so they get this module's envelope, not the classic body.
+ * The quest prize credit is superadmin with `@MoneyApproval()`, as the grant:
+ * a Super Admin and the built-in Accountant pass, and an admin, an editor
+ * and a viewer are refused here. mockApiCore skips its withdraw:manage check
+ * for that write too.
  *
  * Fixture-only differences from the API:
  * - Member ids are the mock members' `u<n>` and tier ids the classic
