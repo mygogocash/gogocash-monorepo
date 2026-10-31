@@ -1694,7 +1694,7 @@ export interface OfferTermsHistoryEntry {
   after: OfferTerms;
 }
 
-/** `GET /admin/offer/:id/terms-history`: the newest 50, newest first. */
+/** `GET /admin/offer/:id/terms-history`: the newest 50 listed changes, newest first. */
 export interface OfferTermsHistoryResponse {
   data: OfferTermsHistoryEntry[];
   total: number;

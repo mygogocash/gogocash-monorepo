@@ -71,8 +71,8 @@ describe('listOfferTermsHistory (#3106)', () => {
     };
     expect(model.find).toHaveBeenCalledWith(key);
     expect(chain.sort).toHaveBeenCalledWith({ effective_from: -1, _id: -1 });
-    expect(chain.limit).toHaveBeenCalledWith(50);
-    expect(model.countDocuments).toHaveBeenCalledWith(key);
+    expect(chain.limit).not.toHaveBeenCalled();
+    expect(model.countDocuments).not.toHaveBeenCalled();
   });
 
   it('listOfferTermsHistory > given an offer stored without a source > then it reads the involve key, as a save records it', async () => {
@@ -167,9 +167,9 @@ describe('listOfferTermsHistory (#3106)', () => {
         offer_ref: before._id,
       };
       expect(model.find).toHaveBeenCalledWith(key);
-      expect(model.countDocuments).toHaveBeenCalledWith(key);
+      expect(model.countDocuments).not.toHaveBeenCalled();
       expect(chain.sort).toHaveBeenCalledWith({ effective_from: -1, _id: -1 });
-      expect(chain.limit).toHaveBeenCalledWith(50);
+      expect(chain.limit).not.toHaveBeenCalled();
       expect(result).toEqual({
         total: 1,
         data: [
@@ -263,7 +263,7 @@ describe('listOfferTermsHistory (#3106)', () => {
           offer_id: 5031,
         },
       ],
-      3,
+      1,
     );
     const result = await listOfferTermsHistory(model as never, {
       _id: new Types.ObjectId(),
@@ -271,7 +271,7 @@ describe('listOfferTermsHistory (#3106)', () => {
       offer_id: 5031,
     });
     expect(result).toEqual({
-      total: 3,
+      total: 1,
       data: [
         {
           id: id.toHexString(),
@@ -291,7 +291,7 @@ describe('listOfferTermsHistory (#3106)', () => {
         _id: id,
         effective_from: 'not a date',
         before: { max_cap: '10', member_rate: Number.NaN },
-        after: null,
+        after: { max_cap: 10, member_rate: 7 },
         actor_id: null,
         actor_label: '',
       },
@@ -307,8 +307,120 @@ describe('listOfferTermsHistory (#3106)', () => {
         effective_from: null,
         actor: { id: null, label: null, role: null },
         before: { max_cap: null, member_rate: null },
-        after: { max_cap: null, member_rate: null },
+        after: { max_cap: 10, member_rate: 7 },
       },
     ]);
+  });
+
+  function listedOffer() {
+    return {
+      _id: new Types.ObjectId(),
+      source: 'involve',
+      offer_id: 5031,
+    };
+  }
+
+  function versionRow(
+    id: Types.ObjectId,
+    before: { max_cap: number | null; member_rate: number | null },
+    after: { max_cap: number | null; member_rate: number | null },
+  ) {
+    return {
+      _id: id,
+      effective_from: new Date('2026-10-28T03:15:00.000Z'),
+      before,
+      after,
+      actor_id: 'admin-7',
+      actor_label: 'ploy.k',
+      actor_role: 'superadmin',
+    };
+  }
+
+  it('listOfferTermsHistory > given a none-to-0 Max cap among a real change > then only the listed change is in data and total (#4554)', async () => {
+    const shownId = new Types.ObjectId();
+    const hiddenId = new Types.ObjectId();
+    const { model, chain } = fakeModel(
+      [
+        versionRow(
+          shownId,
+          { max_cap: null, member_rate: 7 },
+          { max_cap: 10, member_rate: 7 },
+        ),
+        versionRow(
+          hiddenId,
+          { max_cap: null, member_rate: 7 },
+          { max_cap: 0, member_rate: 7 },
+        ),
+      ],
+      2,
+    );
+
+    const result = await listOfferTermsHistory(model as never, listedOffer());
+
+    expect(result.total).toBe(1);
+    expect(result.data.map((entry) => entry.id)).toEqual([
+      shownId.toHexString(),
+    ]);
+    expect(chain.limit).not.toHaveBeenCalled();
+    expect(model.countDocuments).not.toHaveBeenCalled();
+  });
+
+  it('listOfferTermsHistory > given only a none-to-0 member rate > then data is empty and total is 0 (#4554)', async () => {
+    const { model } = fakeModel([
+      versionRow(
+        new Types.ObjectId(),
+        { max_cap: 10, member_rate: null },
+        { max_cap: 10, member_rate: 0 },
+      ),
+    ]);
+
+    const result = await listOfferTermsHistory(model as never, listedOffer());
+
+    expect(result).toEqual({ data: [], total: 0 });
+  });
+
+  it('listOfferTermsHistory > given a Max cap that only moved past 2 decimals > then it is not listed (#4554)', async () => {
+    const { model } = fakeModel([
+      versionRow(
+        new Types.ObjectId(),
+        { max_cap: 10, member_rate: 7 },
+        { max_cap: 10.004, member_rate: 7 },
+      ),
+    ]);
+
+    const result = await listOfferTermsHistory(model as never, listedOffer());
+
+    expect(result).toEqual({ data: [], total: 0 });
+  });
+
+  it('listOfferTermsHistory > given 51 listed changes and 2 hidden none-to-0 rows > then data is the newest 50 listed and total is 51 (#4554)', async () => {
+    const shown = Array.from({ length: 51 }, (_, index) =>
+      versionRow(
+        new Types.ObjectId(),
+        { max_cap: 10 + index, member_rate: 7 },
+        { max_cap: 11 + index, member_rate: 7 },
+      ),
+    );
+    const hidden = [
+      versionRow(
+        new Types.ObjectId(),
+        { max_cap: null, member_rate: 7 },
+        { max_cap: 0, member_rate: 7 },
+      ),
+      versionRow(
+        new Types.ObjectId(),
+        { max_cap: 10, member_rate: null },
+        { max_cap: 10, member_rate: 0 },
+      ),
+    ];
+    const { model } = fakeModel([...shown, ...hidden], 53);
+
+    const result = await listOfferTermsHistory(model as never, listedOffer());
+
+    expect(result.total).toBe(51);
+    expect(result.data).toHaveLength(50);
+    expect(result.data.map((entry) => entry.id)).toEqual(
+      shown.slice(0, 50).map((row) => row._id.toHexString()),
+    );
   });
 });

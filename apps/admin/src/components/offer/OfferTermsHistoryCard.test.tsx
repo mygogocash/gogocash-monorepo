@@ -168,6 +168,28 @@ describe("OfferTermsHistoryCard (#3106)", () => {
     ).toBeTruthy();
   });
 
+  it("given a hidden none-to-0 row among fetched versions > then the footer counts listed rows, not the hidden one (#4554)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        version(),
+        {
+          ...version(),
+          id: "v-hidden",
+          before: { max_cap: null, member_rate: null },
+          after: { max_cap: 0, member_rate: 0 },
+        },
+      ],
+      total: 51,
+    });
+    render(card(BASE, newClient()));
+    expect(
+      await screen.findByText("Showing the newest 1 of 51 changes."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Showing the newest 2 of 51 changes."),
+    ).toBeNull();
+  });
+
   it("given a save that moves the Max cap or the member rate > then the history is read again", async () => {
     mocks.getOfferTermsHistory.mockResolvedValue({ data: [], total: 0 });
     const client = newClient();

@@ -4,13 +4,16 @@ import {
   offerTermsOf,
   type OfferTerms,
 } from '../withdraw/brand-terms-versions';
+import { cutMoney2 } from '../withdraw/cut-money';
 import type { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
 
 /**
  * #3106: one brand's terms history for the admin brand page: every save that
- * moved its Max cap or member rate (`brand_terms_versions`, scope `offer`),
- * newest first, with when it took effect, the values before and after, and
- * who saved it. Read only.
+ * moved its Max cap or member rate (`brand_terms_versions`, scope `offer`) in
+ * a way the card shows, newest first, with when it took effect, the values
+ * before and after, and who saved it. A recorded none-to-0 (or cut-same)
+ * version stays in the collection for the purchase stamp and is left out of
+ * this list and its `total` (#4554). Read only.
  *
  * The read matches the key the purchase stamp joins on
  * (`loadTermsReplacedAfter`): the offer's `source ?? 'involve'` and its
@@ -25,7 +28,7 @@ import type { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.
  * document and writes null, so the read takes both keys.
  */
 
-/** The newest versions one page lists; `total` says how many there are. */
+/** Page size for listed changes; `total` is how many listed versions exist. */
 const OFFER_TERMS_HISTORY_LIMIT = 50;
 
 export interface OfferTermsHistoryEntry {
@@ -39,7 +42,7 @@ export interface OfferTermsHistoryEntry {
 
 export interface OfferTermsHistory {
   data: OfferTermsHistoryEntry[];
-  /** Every version recorded for the offer; `data` holds the newest 50. */
+  /** Listed changes for the offer (not hidden none-to-0); `data` is the newest 50. */
   total: number;
 }
 
@@ -101,12 +104,49 @@ function offerIdKeyOf(
 }
 
 /**
- * The offer's versions, newest first (ties newest `_id` first), at most 50,
- * and how many there are. The `offer_id` keys are the ones `offerIdKeyOf`
- * gives for the stored id, and the offer's `_id` is the `offer_ref`.
+ * How the brand card reads a Max cap: above 0 is On, cut to 2 decimals;
+ * 0, below 0, or none is Off (#4110).
+ */
+function listedMaxCap(value: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? cutMoney2(value)
+    : null;
+}
+
+/**
+ * How the brand card reads a member rate: above 0 is set, cut to 2 decimals;
+ * 0, below 0, or none is Not set (#3129).
+ */
+function listedMemberRate(value: number | null): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? cutMoney2(value)
+    : null;
+}
+
+/**
+ * Whether the card would list this version: at least one term reads
+ * differently before and after. A none-to-0 Max cap or member rate, or a
+ * move that only lives past 2 decimals, does not list.
+ */
+function offerTermsHistoryShows(
+  before: OfferTerms,
+  after: OfferTerms,
+): boolean {
+  return (
+    listedMaxCap(before.max_cap) !== listedMaxCap(after.max_cap) ||
+    listedMemberRate(before.member_rate) !== listedMemberRate(after.member_rate)
+  );
+}
+
+/**
+ * The offer's listed versions, newest first (ties newest `_id` first), at
+ * most 50, and how many listed versions there are. Reads one offer's history
+ * without a pre-filter limit so a hidden none-to-0 row cannot fill the page
+ * or the total. The `offer_id` keys are the ones `offerIdKeyOf` gives for
+ * the stored id, and the offer's `_id` is the `offer_ref`.
  */
 export async function listOfferTermsHistory(
-  model: Pick<Model<BrandTermsVersion>, 'find' | 'countDocuments'>,
+  model: Pick<Model<BrandTermsVersion>, 'find'>,
   offer: { _id: Types.ObjectId; source?: unknown; offer_id?: unknown },
 ): Promise<OfferTermsHistory> {
   const filter = {
@@ -115,18 +155,15 @@ export async function listOfferTermsHistory(
     offer_id: offerIdKeyOf(offer.offer_id),
     offer_ref: offer._id,
   };
-  const [rows, total] = await Promise.all([
-    model
-      .find(filter)
-      .sort({ effective_from: -1, _id: -1 })
-      .limit(OFFER_TERMS_HISTORY_LIMIT)
-      .lean(),
-    model.countDocuments(filter),
-  ]);
+  const rows = await model
+    .find(filter)
+    .sort({ effective_from: -1, _id: -1 })
+    .lean();
+  const shown = (rows as unknown as Record<string, unknown>[])
+    .map(toOfferTermsHistoryEntry)
+    .filter((entry) => offerTermsHistoryShows(entry.before, entry.after));
   return {
-    data: (rows as unknown as Record<string, unknown>[]).map(
-      toOfferTermsHistoryEntry,
-    ),
-    total,
+    data: shown.slice(0, OFFER_TERMS_HISTORY_LIMIT),
+    total: shown.length,
   };
 }
