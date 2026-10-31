@@ -328,21 +328,31 @@ describe('GET /admin/list-mycashback-users/summary over HTTP (#4361)', () => {
     expect(activity.appendRead).not.toHaveBeenCalled();
   });
 
-  it('names every matched account the service hands over, up to 100, in its order', async () => {
-    // The most a row keeps, in falling order: a cut or a sort in the
-    // controller fails here.
+  it('names every matched account the service hands over, up to 100, in its order, whatever page the request asks for', async () => {
+    // The most a row keeps, in falling order, with the list's paging sent: a
+    // cut, a sort or a cut to the request's page in the controller fails here.
     const hundred = Array.from(
       { length: 100 },
       (_, n) => `66${'0'.repeat(19)}${(99 - n).toString(16).padStart(3, '0')}`,
     );
+    // A hundred accounts named beside the hundred counted (60 + 40).
+    service.myCashbackUsersSummary.mockResolvedValueOnce({
+      summary: {
+        ...ANSWER.summary,
+        counts: { linked: 60, unlinked: 40, banned: 0 },
+      },
+    });
     service.myCashbackUsersMatchedIds.mockResolvedValueOnce(hundred);
     await request(app.getHttpServer())
       .get(PATH)
-      .query({ search: 'member' })
+      .query({ search: 'member', page: '2', limit: '12' })
       .expect(200);
     expect(activity.appendRead).toHaveBeenCalledWith(
       expect.objectContaining({
-        metadata: expect.objectContaining({ subject_ids: hundred }),
+        metadata: expect.objectContaining({
+          result_count: 100,
+          subject_ids: hundred,
+        }),
       }),
     );
   });

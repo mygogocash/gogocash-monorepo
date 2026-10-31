@@ -621,22 +621,23 @@ describe('AdminService.myCashbackUsersMatchedIds (#4361)', () => {
   });
 
   it('names the 100 newest by createdAt, not the 100 highest ids', async () => {
-    // The id order and the date order disagree here: the highest id was made
-    // first, so it is the 101st newest and must not be named.
+    // The id order and the date order disagree throughout: a higher id was
+    // made earlier and the highest id first, so it is the 101st newest and
+    // must not be named, and newest first is rising ids.
     const ids = Array.from({ length: 101 }, (_, n) =>
       hex(n.toString(16).padStart(2, '0')),
     );
     const rows = ids.map((id, n) =>
       account(id, {
         email: `member${n}@example.com`,
-        createdAt: new Date(Date.UTC(2026, 0, 1, 0, n === 100 ? 0 : n + 1)),
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, n === 100 ? 0 : 101 - n)),
       }),
     );
     const { service, userMyCashbackModel } = makeService(rows);
     recordFinds(userMyCashbackModel, rows);
     await expect(
       service.myCashbackUsersMatchedIds({ search: 'member' }, HQ_ACCESS),
-    ).resolves.toEqual(ids.slice(0, 100).reverse());
+    ).resolves.toEqual(ids.slice(0, 100));
   });
 
   it('reads ids only, lean, newest first, at most 100 and bounded at 5 s, and nothing else', async () => {

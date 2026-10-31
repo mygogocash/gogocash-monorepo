@@ -547,5 +547,50 @@ describe('WithdrawFeeCouponsService', () => {
         expect(appendRequired).not.toHaveBeenCalled();
       },
     );
+
+    it.each<[string, AdminGeoAccess, string]>([
+      ['a country admin with Thailand', TH_ONLY, COUNTRY_TEAMS],
+      [
+        'a region admin whose region lacks Thailand',
+        REGION_WITHOUT_TH,
+        ADMIN_GEO_OUT_OF_SCOPE,
+      ],
+    ])(
+      'refuses %s by scope first: before the role, the input and the id checks',
+      async (_label, access, message) => {
+        const service = await buildService();
+        const refused = new ForbiddenException(message);
+        await expect(
+          service.create(
+            { ...boundedCreateDto(), discount_value: -1 },
+            supportActor,
+            access,
+          ),
+        ).rejects.toThrow(refused);
+        await expect(
+          service.update('not-an-id', {}, supportActor, access),
+        ).rejects.toThrow(refused);
+        expect(startSession).not.toHaveBeenCalled();
+      },
+    );
+
+    it('requires the scope on list, summary, create and update (type-level)', () => {
+      // #4361 (#4794 LOW-3). The directives are the assertion: `tsc --noEmit`
+      // covers spec files and fails on an unused '@ts-expect-error' the day any
+      // of these takes a default again. Never called.
+      function omitTheScope(service: WithdrawFeeCouponsService) {
+        return [
+          // @ts-expect-error the scope is required
+          service.list({}),
+          // @ts-expect-error the scope is required
+          service.summary(undefined, new Date()),
+          // @ts-expect-error the scope is required
+          service.create(boundedCreateDto(), approverActor),
+          // @ts-expect-error the scope is required
+          service.update('id', {}, approverActor),
+        ];
+      }
+      expect(omitTheScope).toEqual(expect.any(Function));
+    });
   });
 });
