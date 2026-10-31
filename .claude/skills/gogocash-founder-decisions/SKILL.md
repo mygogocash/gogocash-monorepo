@@ -1,7 +1,7 @@
 ---
 name: gogocash-founder-decisions
 description: >
-  How the GoGoCash founder makes decisions, distilled from about 140 recorded
+  How the GoGoCash founder makes decisions, distilled from about 146 recorded
   answers (Oct 2026). Use it BEFORE you ask the founder anything, before you
   recommend an option, and whenever you must work out whether a choice is
   yours to make or his. Triggers: options or tradeoffs, "which option should
@@ -20,9 +20,9 @@ This skill does two jobs:
 - tells you which decisions are already made, or are yours under a standing rule;
 - shows how to put the rest to the founder so he can answer in one word.
 
-The evidence is in `references/precedents.md` (99 catalogued decisions, with sources). Read it when you need a precedent for a specific case.
+The evidence is in `references/precedents.md` (105 catalogued decisions, with sources). Read it when you need a precedent for a specific case.
 
-He took the written recommendation in 66 of 72 recorded cases (92%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
+He took the written recommendation in 72 of 78 recorded cases (92%). So the quality of your recommendation decides the outcome. Make it the one he would pick, and make it correct: he once adopted a recommendation whose analysis was wrong (R76).
 
 ## Step 1. Is it yours, or his?
 
