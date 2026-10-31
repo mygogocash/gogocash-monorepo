@@ -41,6 +41,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Clients and CS triage on `code`; a bare message looks like an unclassified 500/race.
 - Source: #4556, #4564; see [guard-ordering](../../knowledge/identity/guard-ordering.md)
 
+### 2026-10-31 — Notice delivery finality is the stored line
+- Lesson: After a crash mid-notice, read finality from the stored delivery line; idempotent delivery claims use a unique index that is never released.
+- Why: Retrying as if the claim were free re-sends or races the unique index; the stored line is the source of truth.
+- Source: #4887
+
 ## app
 
 ### 2026-10-31 — Cloud VM Node and Mongo caveats before local proof
@@ -65,6 +70,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Currency mix and float drift; `scripts/lint-money-arithmetic.mjs` ratchets new hits while grandfathering the baseline.
 - Source: #4889
 
+### 2026-10-31 — Never sum money across currencies
+- Lesson: THB totals only THB rows; other currencies stay separate A–Z and are never converted into THB; unreadable currency is its own bucket; when every row is THB the bytes stay identical to the prior all-THB path; normalise with `$toUpper` before grouping.
+- Why: Mixed-currency sums invent money; case drift (`thb`/`THB`) double-counts or splits the same unit. Guardrail candidate: money-arithmetic lint / `MinorUnits` (open #4889).
+- Source: #4798, #4822, #4826, #4839, #4859, #4844 (for #4361/#4378); #4831 (case)
+
+### 2026-10-31 — Voided MyCashback companion is not live
+- Lesson: Companion queries must use shared `liveCompanionMongoFilter` (`mycashback_voided_at: null`). Voided halves never appear in details, return, approve, paid, or paged lists.
+- Why: Voided companions still look like live money without the filter. Guardrail candidate: shared test helper / lint for withdrawal-companion queries missing the live-companion filter.
+- Source: #4810, #4852, #4807, #4882, #4891 (for #4809)
+
+### 2026-10-31 — Add satang once at line level
+- Lesson: Convert or add satang once per line; do not re-add satang after a field has already been summed in minor units.
+- Why: Double satang scaling inflates totals after aggregation.
+- Source: #4859
+
 ## CI
 
 ### 2026-10-31 — Images Depot scan can fail while DevSecOps is green
@@ -77,9 +97,29 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: Pre-built VM snapshots drift from the lockfile; pre-push knip then fails for the wrong reason.
 - Source: #4881; W44 lanes brief
 
+### 2026-10-31 — Closing keywords: say Part of, not Do not close
+- Lesson: Write `Part of #N` (or omit closing language). Never write `Do not close #N` — GitHub still parses it as a closer. Before marking a PR ready, `gh pr view --json closingIssuesReferences` must be `[]` unless closing is intentional.
+- Why: #4882 auto-closed #4809 from negated closing prose.
+- Source: #4882
+
+### 2026-10-31 — Gradle heap via gradle.properties, not ORG_GRADLE_PROJECT_
+- Lesson: On Depot, raise daemon heap in `~/.gradle/gradle.properties`. `ORG_GRADLE_PROJECT_org.gradle.jvmargs` does not raise daemon heap. On EAS, pass heap through platform `GRADLE_OPTS`.
+- Why: The `ORG_GRADLE_PROJECT_*` env form is a project property, not daemon JVM args — OOM persists while looking "configured".
+- Source: #4788
+
 ## testing
 
 ### 2026-10-31 — RED must fail the intended behaviour
 - Lesson: Prove the new test fails for the missing behaviour on main (or a mutant), not for missing deps, syntax, or unrelated breakage — then make it green.
 - Why: False-red tests ship as theatre and hide real regressions.
 - Source: #938; see [lock-in-loop](../../knowledge/practice/lock-in-loop.md), CLAUDE.md §7
+
+### 2026-10-31 — Mongo session fakes only rerun labelled MongoError
+- Lesson: Test fakes must follow the real driver: a Mongo session fake reruns only errors labelled `MongoError`; pin that with a mutation-check test.
+- Why: Rerunning every throw hides real non-Mongo failures and green-washes retry logic.
+- Source: #4753, #4849, #4805
+
+### 2026-10-31 — E2E writers only on loopback throwaway Mongo
+- Lesson: Specs that write may use only loopback `QA_LOCAL_MONGO_URI` against a throwaway DB — never the API process `MONGO_URI`.
+- Why: Writing through the shared API URI can mutate preview/staging/production-shaped data from a "test".
+- Source: #4805
