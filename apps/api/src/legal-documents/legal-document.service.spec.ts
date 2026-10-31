@@ -747,6 +747,11 @@ describe('admin legal documents name their country (#4370)', () => {
     expect(revisionModel.query.sort.mock.calls).toEqual([
       [{ slug: 1, createdAt: -1 }],
     ]);
+    // `toEqual` ignores key order, and MongoDB sorts by the first key first.
+    expect(Object.keys(revisionModel.query.sort.mock.calls[0][0])).toEqual([
+      'slug',
+      'createdAt',
+    ]);
   });
 
   it('given a Philippines variant is archived > then the archive answer names its market too', async () => {
