@@ -3938,6 +3938,19 @@ describe('AdminService', () => {
       );
     });
 
+    it('given a pending row > then a pending save is not refused (#4809 LOW 2)', async () => {
+      const { id, stored } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it.each(unvoided)(
       'given the same row with the stamp %s > then the ask still goes through',
       async (_label, stamp) => {
