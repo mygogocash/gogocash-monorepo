@@ -27,6 +27,22 @@ const line = (
   payout: number,
 ) => ({ currency, conversions, gmv, payout });
 
+/** A Top brands or By partner row: `gmv` and `payout` are the THB line, or 0. */
+function expectThbOnlyRow(
+  row: {
+    currency: string;
+    gmv: number;
+    payout: number;
+    moneyByCurrency: { currency: string; gmv: number; payout: number }[];
+  },
+  label: string,
+) {
+  expect(row.currency, label).toBe("THB");
+  const thb = row.moneyByCurrency.find((entry) => entry.currency === "THB");
+  expect(row.gmv, label).toBe(thb?.gmv ?? 0);
+  expect(row.payout, label).toBe(thb?.payout ?? 0);
+}
+
 /** The API's error envelope: four keys, no `error`. */
 function apiError(statusCode: number, message: string, path: string) {
   return { statusCode, message, timestamp: expect.any(String), path };
@@ -173,6 +189,8 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       networkId: "involve",
       providerAccount: "net-ph",
       logoUrl: null,
+      gmv: 0,
+      payout: 0,
       moneyByCurrency: [line("USD", 1, 20, 1)],
     });
   });
@@ -352,13 +370,20 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       expect(body.kpis.current.conversionTotalPayout, label).toBe(
         thb?.payout ?? 0,
       );
-      if (body.priorCurrencyBreakdown !== null) {
-        const priorThb = body.priorCurrencyBreakdown.find(
-          (row) => row.currency === "THB",
-        );
-        expect(body.kpis.prior?.conversionCount, label).toBe(
-          count(body.priorCurrencyBreakdown),
-        );
+      body.topOffers.forEach((row, index) =>
+        expectThbOnlyRow(row, `${label} topOffers[${index}]`),
+      );
+      body.networkBreakdown.forEach((row, index) =>
+        expectThbOnlyRow(row, `${label} networkBreakdown[${index}]`),
+      );
+      if (query.range === "all") {
+        expect(body.priorCurrencyBreakdown, label).toBeNull();
+        expect(body.kpis.prior, label).toBeNull();
+      } else {
+        expect(body.priorCurrencyBreakdown, label).not.toBeNull();
+        const priorLines = body.priorCurrencyBreakdown!;
+        const priorThb = priorLines.find((row) => row.currency === "THB");
+        expect(body.kpis.prior?.conversionCount, label).toBe(count(priorLines));
         expect(body.kpis.prior?.conversionTotalSaleAmount, label).toBe(
           priorThb?.gmv ?? 0,
         );
@@ -678,7 +703,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       conversionTotalSaleAmount: 0,
       conversionTotalPayout: 0,
     });
-    expect(insights({ range: "all" }).priorCurrencyBreakdown).toBeNull();
+    const emptyAll = insights({ range: "all" });
+    expect(emptyAll.priorCurrencyBreakdown).toBeNull();
+    expect(emptyAll.kpis.prior).toBeNull();
     expect(answer(call({ market: "VNM" })).status).toBe(400);
     setState("refused");
     expect(answer(call({ market: "VN" })).body).toEqual(

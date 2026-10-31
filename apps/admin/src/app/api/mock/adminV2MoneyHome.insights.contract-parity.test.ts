@@ -276,9 +276,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
         answerKeys().filter((key) => key !== "growth_truth"),
       );
       expect(answer.currency, range).toBe("THB");
+      const prior = answer.priorCurrencyBreakdown;
+      if (range === "all") {
+        expect(prior, range).toBeNull();
+      } else {
+        expect(prior, range).not.toBeNull();
+      }
       const lines = [
         ...(answer.currencyBreakdown as unknown[]),
-        ...((answer.priorCurrencyBreakdown as unknown[] | null) ?? []),
+        ...(range === "all" ? [] : (prior as unknown[])),
       ];
       expect(lines.length, range).toBeGreaterThan(0);
       for (const line of lines) {
@@ -300,9 +306,13 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
         }
       }
     }
-    expect((await call({ range: "all" })).body).toMatchObject({
-      priorCurrencyBreakdown: null,
-    });
+    expect(
+      (
+        (await call({ range: "all" })).body as {
+          priorCurrencyBreakdown: unknown;
+        }
+      ).priorCurrencyBreakdown,
+    ).toBeNull();
   });
 
   it("pins the request words and limits as literals", () => {
