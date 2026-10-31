@@ -3,7 +3,7 @@ import 'reflect-metadata';
 import { applyPostbackIntegrityQuarantine } from 'src/involve/postback-attribution';
 import { cutMoneyToMinorExpression } from 'src/withdraw/cut-money';
 import { ROLES_KEY } from '../roles.decorator';
-import type { AdminGeoAccess } from '../scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   REWARD_SUMMARY_MAX_TIME_MS,
   bangkokRewardPeriods,
@@ -171,6 +171,7 @@ describe('rewardsSummaryPipeline (#4177)', () => {
       {
         $set: {
           kind: { $ifNull: ['$reward_kind', 'untyped'] },
+          currency: { $toUpper: '$currency' },
           in_month: {
             $and: [
               { $gte: ['$given_at', OCTOBER.monthStart] },
@@ -238,6 +239,12 @@ describe('rewardsSummaryPipeline (#4177)', () => {
     // The member lookup and the member sets read this projected user_id.
     expect(projectOf(pipeline[1]).user_id).toBe(1);
     expect(projectOf(unionOf(pipeline).pipeline[1]).user_id).toBe(1);
+  });
+
+  it('uppercases the stored currency before grouping members (#4177 review L2)', () => {
+    const pipeline = pipelineFor('all');
+    const set = stageOf(pipeline, '$set')[0].$set as Stage;
+    expect(set.currency).toEqual({ $toUpper: '$currency' });
   });
 });
 
@@ -515,5 +522,13 @@ describe('RewardsController.summary (#4177)', () => {
     await expect(controller.summary(req)).resolves.toBe('totals');
     expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
     expect(rewardsService.summary).toHaveBeenCalledWith(TH_ACCESS);
+  });
+
+  it('answers head office when AdminScopeService is not wired (#4177 review L5)', async () => {
+    const rewardsService = { summary: jest.fn(async () => 'totals') };
+    const controller = new RewardsController(rewardsService as never);
+
+    await expect(controller.summary()).resolves.toBe('totals');
+    expect(rewardsService.summary).toHaveBeenCalledWith(HQ_ACCESS);
   });
 });

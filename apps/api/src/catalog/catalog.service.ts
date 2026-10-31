@@ -35,6 +35,10 @@ import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
 import { catalogProductChanged } from './catalog-product-conflict';
 import {
+  assertNoHeldVariantDropped,
+  mergeCatalogProductVariants,
+} from './catalog-product-held-variants';
+import {
   toPublicCatalogBanner,
   toPublicCatalogProduct,
 } from './public-catalog';
@@ -332,6 +336,19 @@ export class CatalogService {
     if (dto.slug) await this.assertSlugAvailable(dto.slug, id);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
 
+    // #4369 D1: keep each stored size's held stock and unsent fields; refuse
+    // dropping a SKU whose reserved_quantity is above 0.
+    if (dto.variants !== undefined) {
+      assertNoHeldVariantDropped(existing.variants ?? [], dto.variants);
+    }
+    const fields = this.buildProductSetFields(dto, actor);
+    if (dto.variants !== undefined) {
+      fields.variants = mergeCatalogProductVariants(
+        existing.variants ?? [],
+        dto.variants,
+      );
+    }
+
     // #4369: a save made against a version lands only while the product is
     // still at that version. The check rides in the update's own filter, so
     // no other write can land between the check and the save.
@@ -341,7 +358,7 @@ export class CatalogService {
           _id: requireObjectId(id),
           ...(loadedVersion ? { updatedAt: loadedVersion } : {}),
         }),
-        mongoSetUpdate(this.buildProductSetFields(dto, actor)),
+        mongoSetUpdate(fields),
         { returnDocument: 'after' },
       )
       .lean()
@@ -563,7 +580,12 @@ export class CatalogService {
 
   /** #4369: the version a save was made against, or none. */
   private loadedProductVersion(value?: string | null): Date | undefined {
-    if (value === undefined || value === null) return undefined;
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
     const version = new Date(value);
     if (Number.isNaN(version.getTime())) {
       throw new BadRequestException(

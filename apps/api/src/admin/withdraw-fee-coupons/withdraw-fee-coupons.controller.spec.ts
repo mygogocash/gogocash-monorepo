@@ -7,6 +7,7 @@ import { RolesGuard } from '../roles.guard';
 import { CreateWithdrawFeeCouponDto } from './dto/withdraw-fee-coupon.dto';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 
 const GUARDS_METADATA = '__guards__';
 const controllerPrototype =
@@ -62,9 +63,12 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
 
   it('passes the guard-populated role to the service and ignores a body role', async () => {
     const create = jest.fn();
-    const controller = new WithdrawFeeCouponsController({
-      create,
-    } as unknown as WithdrawFeeCouponsService);
+    // #4361: a write resolves the scope of its own request; head office here.
+    const scope = { resolveFromRequest: jest.fn(async () => HQ_ACCESS) };
+    const controller = new WithdrawFeeCouponsController(
+      { create } as unknown as WithdrawFeeCouponsService,
+      scope as never,
+    );
     const dto = {
       code: 'SAVE10',
       name: 'Save ten',
@@ -93,6 +97,7 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
         label: 'support@gogocash.co',
         role: 'support',
       }),
+      HQ_ACCESS,
     );
   });
 });

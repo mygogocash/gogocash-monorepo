@@ -17,6 +17,7 @@ import {
   REFERRAL_TILE_VALUE,
 } from "@/components/referral/referralTableStyle";
 import { getReferralInsights } from "@/lib/api/adminModulesApi";
+import type { ReferralInsights } from "@/types/adminModules";
 import type { DashboardInsightRangeValue } from "@/types/api";
 
 /**
@@ -50,6 +51,9 @@ const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
 /** Where the money tile goes. */
 const PAYOUT_LEDGER_HREF = "/referral-payouts";
 
+/** #4361: a line under a tile's figure, in the foot's role and colour. */
+const TILE_NOTE = "text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400";
+
 /**
  * A figure, its heading and the sentence that stops it being misread.
  *
@@ -60,11 +64,14 @@ const PAYOUT_LEDGER_HREF = "/referral-payouts";
 function Tile({
   label,
   value,
+  notes = [],
   foot,
   href,
 }: {
   label: string;
   value: string;
+  /** #4361: lines under the figure, such as money it leaves out. */
+  notes?: readonly string[];
   foot: string;
   href?: string;
 }) {
@@ -72,6 +79,11 @@ function Tile({
     <>
       <p className={REFERRAL_TILE_LABEL}>{label}</p>
       <p className={REFERRAL_TILE_VALUE}>{value}</p>
+      {notes.map((note) => (
+        <p key={note} className={TILE_NOTE}>
+          {note}
+        </p>
+      ))}
       <p className={REFERRAL_TILE_FOOT}>{foot}</p>
     </>
   );
@@ -84,6 +96,25 @@ function Tile({
       {body}
     </Link>
   );
+}
+
+/**
+ * #4361: the paid bonuses Bonus paid (THB only) leaves out, one line each:
+ * each other currency in its own money, as the API sends them (A to Z),
+ * never added to THB and never converted; then how many have a currency
+ * that cannot be read.
+ */
+function paidApart(data: ReferralInsights | undefined): string[] {
+  const lines = (data?.bonusPaidOtherCurrencies ?? []).map(
+    (other) => `Also ${other.amount.toLocaleString()} ${other.currency}`,
+  );
+  const unknown = data?.bonusPaidCurrencyUnknown ?? 0;
+  if (unknown > 0) {
+    lines.push(
+      `${unknown.toLocaleString()} ${unknown === 1 ? "bonus" : "bonuses"} in an unknown currency`,
+    );
+  }
+  return lines;
 }
 
 export default function ReferralInsightsPanel() {
@@ -156,6 +187,7 @@ export default function ReferralInsightsPanel() {
           <Tile
             label="Paid bonus"
             value={count(data?.bonusPaid)}
+            notes={paidApart(data)}
             foot={`${data?.currency ?? "THB"} · opens the payouts list`}
             href={PAYOUT_LEDGER_HREF}
           />

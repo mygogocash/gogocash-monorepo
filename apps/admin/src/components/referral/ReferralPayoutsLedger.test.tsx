@@ -67,6 +67,7 @@ const ROW = {
   friendId: "u1",
   friendName: "alice_smith_1",
   bonus: 32,
+  bonusCurrency: "THB" as string | null,
 };
 
 function page(rows: (typeof ROW)[] = [ROW]) {
@@ -156,6 +157,42 @@ describe("ReferralPayoutsLedger layout", () => {
     expect(within(row).getByText("4419023")).toBeInTheDocument();
     expect(within(row).getByText("32")).toBeInTheDocument();
     expect(within(row).getByText("THB")).toBeInTheDocument();
+  });
+
+  /*
+   * #4361: a row prints the currency its bonus was credited in, from its bonus
+   * row. One whose currency cannot be read says so, and is never shown as THB.
+   */
+  it("given a bonus credited in USD > then its row prints USD, never THB", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, bonus: 1.5, bonusCurrency: "USD" }]),
+    );
+    renderLedger();
+    const row = await screen.findByRole("row", { name: /charlie_lee_3/ });
+    expect(within(row).getByText("USD")).toBeInTheDocument();
+    expect(within(row).queryByText("THB")).not.toBeInTheDocument();
+  });
+
+  it("given a bonus whose currency cannot be read > then its row says so, never THB", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, bonusCurrency: null }]),
+    );
+    renderLedger();
+    const row = await screen.findByRole("row", { name: /charlie_lee_3/ });
+    expect(within(row).getByText("currency unknown")).toBeInTheDocument();
+    expect(within(row).queryByText("THB")).not.toBeInTheDocument();
+  });
+
+  it("given a phone width > then each card prints its bonus in its own currency", async () => {
+    setViewport(800);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, bonus: 1.5, bonusCurrency: "USD" }]),
+    );
+    renderLedger();
+    const card = await screen.findByRole("article");
+    expect(within(card).getByText("1.5 USD")).toBeInTheDocument();
   });
 
   /*
@@ -309,8 +346,8 @@ describe("ReferralPayoutsLedger CSV export", () => {
     ];
     expect(filename).toBe("referral-payouts.csv");
     expect(csv.split("\r\n")).toEqual([
-      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus_THB,status",
-      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid',
+      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency",
+      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid,THB',
     ]);
   });
 
@@ -334,7 +371,36 @@ describe("ReferralPayoutsLedger CSV export", () => {
     });
     const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
     expect(csv.split("\r\n")[1]).toBe(
-      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending",
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB",
     );
+  });
+
+  /*
+   * #4361: the bonus column no longer claims THB for every row. Each row names
+   * its own currency in a last column, so every column before it keeps its
+   * place, and one that cannot be read says unknown.
+   */
+  it("given bonuses in USD and in a currency that cannot be read > then the export names each row's currency", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([
+        { ...ROW, id: "p4", bonus: 1.5, bonusCurrency: "USD" },
+        { ...ROW, id: "p5", bonusCurrency: null },
+      ]),
+    );
+    csvDownload.downloadCsv.mockClear();
+    renderLedger();
+    await screen.findAllByText("charlie_lee_3");
+
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => {
+      expect(csvDownload.downloadCsv).toHaveBeenCalledTimes(1);
+    });
+    const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
+    expect(csv.split("\r\n").slice(1)).toEqual([
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,1.5,paid,USD",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,unknown",
+    ]);
   });
 });

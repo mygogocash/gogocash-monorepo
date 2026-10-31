@@ -113,9 +113,9 @@ export default function OfferTermsHistoryCard({
         it.
       </CardDescription>
       {body}
-      {total > versions.length ? (
+      {total > shown.length ? (
         <p className="text-head-sm-desc mt-0.5 text-gray-600 dark:text-gray-400">
-          {`Showing the newest ${versions.length} of ${total} changes.`}
+          {`Showing the newest ${shown.length} of ${total} changes.`}
         </p>
       ) : null}
     </section>

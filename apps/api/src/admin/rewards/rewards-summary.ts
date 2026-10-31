@@ -185,6 +185,8 @@ export function rewardsSummaryPipeline(
     {
       $set: {
         kind: { $ifNull: ['$reward_kind', 'untyped'] },
+        // #4177 review L2: group members per ISO code, not per stored spelling.
+        currency: { $toUpper: '$currency' },
         in_month: {
           $and: [
             { $gte: ['$given_at', periods.monthStart] },

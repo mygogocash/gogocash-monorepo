@@ -123,7 +123,9 @@ export interface AdminV2MoneyTotal {
   /**
    * ISO 4217, upper case; "THB" on every v2 total except an item in another
    * currency, which carries its own code: a rewards summary item (#4177) or
-   * a referral payouts item (#4361).
+   * a referral payouts item (#4361). A referral payouts code is checked by
+   * its shape only (three letters A to Z, as stored), never against the
+   * ISO 4217 list.
    */
   currency: string;
 }
@@ -152,6 +154,10 @@ export interface AdminV2CustomerInboxSummary {
 
 /** Page 13: the Paid and Not paid frames for the list's period. `viewer`. */
 export interface AdminV2ReferralPayoutsCounts {
+  /**
+   * Every paid row, whatever its currency: the THB rows of `totals.paid`,
+   * plus each item's `counts.paid`, plus `paid_currency_unknown`.
+   */
   paid: number;
   /**
    * The ledger's waiting-or-voided rows (waiting for the partner, or
@@ -194,8 +200,10 @@ export interface AdminV2ReferralPayoutsSummary {
   counts: AdminV2ReferralPayoutsCounts;
   totals: AdminV2ReferralPayoutsTotals;
   /**
-   * Keyed by currency (ISO 4217, upper case), A to Z: each currency other
-   * than THB a paid bonus was credited in. `{}` when every paid bonus is THB.
+   * Keyed by currency, A to Z: each currency other than THB a paid bonus was
+   * credited in, upper-cased as stored and three letters A to Z (the ISO 4217
+   * shape, not checked against the list). `{}` when no paid bonus reads as
+   * another currency: every one is THB, or the rest cannot be read.
    */
   items: Record<string, AdminV2ReferralPayoutsSummaryItem>;
   asOf: string;

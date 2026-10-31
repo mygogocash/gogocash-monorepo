@@ -26,7 +26,7 @@ import { referralDispatchErrorKind } from './referral-bonus-sweep';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 
 /**
- * 18B (#4812, founder decisions 31 Oct 2026, precedent R106): the nightly
+ * 18B (#4812, founder decisions 31 Oct 2026, precedent R111): the nightly
  * referral bonus clawback, right after the settle step. A paid (approved) bonus
  * is taken back when the friend's order that earned it ends rejected or carries
  * an open partner reversal (#3107 D3-B), and given back when that reversal is

@@ -18,11 +18,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
-import {
-  HQ_ACCESS,
-  assertCanMutateGlobal,
-  type AdminGeoAccess,
-} from '../scope/admin-geo-scope';
+import type { AdminGeoAccess } from '../scope/admin-geo-scope';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
 import {
   CreateWithdrawFeeCouponDto,
@@ -41,22 +37,15 @@ export class WithdrawFeeCouponsController {
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
-  private async requireGlobalWrite(req?: Request): Promise<void> {
-    const access = this.adminScope
-      ? await this.adminScope.resolveFromRequest(req ?? {})
-      : HQ_ACCESS;
-    assertCanMutateGlobal(access);
-  }
-
   /*
-   * #4361: the coupon list and its frames are Thailand only, refused in the
-   * service like the referral payout ledger: head office, TH and a region
-   * that includes TH read them. A session with no admin identity is refused
-   * first, and without the scope service nothing is read as head office.
+   * #4361: the scope of every fee coupon route. A session with no admin
+   * identity is refused first. Without the scope service, or when the scope
+   * cannot be read, the call fails: nothing is read or written as head
+   * office. The service refuses by this scope before any read: the list and
+   * its frames are Thailand only, and create, edit and switch off are for
+   * head office and a region that includes TH, never a country team.
    */
-  private async requireFeeCouponReadAccess(
-    req?: Request,
-  ): Promise<AdminGeoAccess> {
+  private async requireFeeCouponAccess(req?: Request): Promise<AdminGeoAccess> {
     requireAdminActor(req);
     if (!this.adminScope) {
       throw new ForbiddenException(
@@ -74,7 +63,7 @@ export class WithdrawFeeCouponsController {
     @Query('search') search?: string,
     @Req() req?: Request,
   ) {
-    const access = await this.requireFeeCouponReadAccess(req);
+    const access = await this.requireFeeCouponAccess(req);
     return this.service.list(
       {
         page: page ? Number(page) : undefined,
@@ -97,7 +86,7 @@ export class WithdrawFeeCouponsController {
   @Roles('viewer')
   @Get('summary')
   async summary(@Query('search') search?: string, @Req() req?: Request) {
-    const access = await this.requireFeeCouponReadAccess(req);
+    const access = await this.requireFeeCouponAccess(req);
     return this.service.summary(search, new Date(), access);
   }
 
@@ -105,8 +94,8 @@ export class WithdrawFeeCouponsController {
   @Roles('support')
   @RequirePermission('coupon:manage')
   async create(@Body() dto: CreateWithdrawFeeCouponDto, @Req() req: Request) {
-    await this.requireGlobalWrite(req);
-    return this.service.create(dto, requireAdminActor(req));
+    const access = await this.requireFeeCouponAccess(req);
+    return this.service.create(dto, requireAdminActor(req), access);
   }
 
   @Patch(':id')
@@ -117,7 +106,7 @@ export class WithdrawFeeCouponsController {
     @Body() dto: UpdateWithdrawFeeCouponDto,
     @Req() req: Request,
   ) {
-    await this.requireGlobalWrite(req);
-    return this.service.update(id, dto, requireAdminActor(req));
+    const access = await this.requireFeeCouponAccess(req);
+    return this.service.update(id, dto, requireAdminActor(req), access);
   }
 }

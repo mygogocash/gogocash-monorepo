@@ -111,9 +111,9 @@ export default function CashbackTermsHistory({
           })}
         </ol>
       )}
-      {total > versions.length ? (
+      {total > shown.length ? (
         <p className="text-ggc-caption text-ggc-ink-faint m-0">
-          {`Showing the newest ${versions.length} of ${total} changes.`}
+          {`Showing the newest ${shown.length} of ${total} changes.`}
         </p>
       ) : null}
     </section>

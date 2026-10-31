@@ -105,12 +105,13 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
       }),
     ]);
     await connection.collection('conversions').insertMany([
-      // A quest prize this month.
+      // A quest prize this month. A real grant after #1114 stores approved.
       {
         offer_name: 'reward_conversion_quest',
         adv_sub3: 'quest-1',
         payout: 300,
         currency: 'THB',
+        conversion_status: 'approved',
         user_id: thMember,
         datetime_conversion: new Date('2026-10-06T07:00:00.000Z'),
       },
@@ -251,5 +252,42 @@ describeLocalMongo('rewardsSummaryPipeline (local Mongo, #4177)', () => {
       amount: 50,
       currency: 'THB',
     });
+  });
+
+  it('counts one member once when its rows spell the currency in different case (#4177 review L2)', async () => {
+    const mixed = new Types.ObjectId();
+    const credit = (fields: Record<string, unknown>) => ({
+      type: 'credit',
+      reason: 'Note',
+      ...fields,
+    });
+    await connection
+      .collection('users')
+      .insertOne({ _id: mixed, market: 'TH' });
+    await connection.collection('walletadjustments').insertMany([
+      credit({
+        user_id: mixed,
+        amount: 1,
+        reward_kind: 'prize',
+        currency: 'THB',
+        createdAt: new Date('2026-10-16T00:00:00.000Z'),
+      }),
+      credit({
+        user_id: mixed,
+        amount: 1,
+        reward_kind: 'prize',
+        currency: 'thb',
+        createdAt: new Date('2026-10-16T00:00:00.000Z'),
+      }),
+    ]);
+    try {
+      const items = await itemsFor('all');
+      expect(items.THB.counts.members_this_month).toBe(3);
+    } finally {
+      await connection.collection('walletadjustments').deleteMany({
+        user_id: mixed,
+      });
+      await connection.collection('users').deleteOne({ _id: mixed });
+    }
   });
 });

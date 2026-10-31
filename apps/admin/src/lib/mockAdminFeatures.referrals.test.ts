@@ -69,6 +69,25 @@ describe("the referral payout and receipt fixtures (#3484 S2b L6)", () => {
     );
   });
 
+  /*
+   * #4361: the API names each row's bonus currency, and the ledger prints it.
+   * Every mock bonus is THB, as production's would be; the ledger's own tests
+   * draw the other cases.
+   */
+  it("given the payout ledger > then every row names the currency its bonus was credited in", () => {
+    const result = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referral-payouts"],
+      searchParams: new URLSearchParams({ page: "1", limit: "1000" }),
+      body: undefined,
+    });
+    const body = result?.body as { data: { bonus_currency?: unknown }[] };
+    const rows = body.data;
+
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.bonus_currency === "THB")).toBe(true);
+  });
+
   it("given a friend's receipt > then every line says where its bonus stands, and the totals carry the slots", () => {
     const friendId = payoutRows()[0]!.friend._id;
     const result = tryMockAdminFeaturesRequest({

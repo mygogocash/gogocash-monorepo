@@ -36,6 +36,7 @@ import {
   postWalletAdjust,
   putMissingOrderSubmit,
   getReferralClaims,
+  getReferralInsights,
   getReferralPayouts,
   getReferrals,
   getUserReferralSummary,
@@ -776,6 +777,69 @@ describe("adminModulesApi", () => {
     const result = await getReferralPayouts({});
 
     expect(result.data.map((row) => row.state)).toEqual(["pending", "pending"]);
+  });
+
+  /* #4361: each row keeps the currency the API read; an unknown one stays unknown, never THB. */
+  it("getReferralPayouts__given_bonus_currencies__then_keeps_each_and_never_reads_an_unknown_one_as_THB", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { _id: "p1", state: "paid", bonus: 1.5, bonus_currency: "USD" },
+          { _id: "p2", state: "paid", bonus: 30.5, bonus_currency: null },
+          { _id: "p3", state: "paid", bonus: 32, bonus_currency: "THB" },
+          { _id: "p4", state: "paid", bonus: 4 },
+        ],
+        meta: { total: 4 },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.bonusCurrency)).toEqual([
+      "USD",
+      null,
+      "THB",
+      null,
+    ]);
+  });
+
+  /* #4361: Bonus paid stays THB; other currencies and the unknown count are kept apart, never added. */
+  it("getReferralInsights__given_bonuses_in_other_currencies__then_keeps_them_apart_from_bonusPaid", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "all",
+        currency: "THB",
+        bonus_paid: 36.05,
+        bonus_paid_other_currencies: [
+          { currency: "EUR", count: 1, amount: 1.5 },
+          { currency: "USD", count: 2, amount: 19.34 },
+        ],
+        bonus_paid_currency_unknown: 1,
+      },
+    });
+
+    const result = await getReferralInsights({ range: "all" });
+
+    expect(result).toMatchObject({
+      bonusPaid: 36.05,
+      bonusPaidOtherCurrencies: [
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34 },
+      ],
+      bonusPaidCurrencyUnknown: 1,
+    });
+  });
+
+  it("getReferralInsights__given_an_all_THB_answer__then_lists_nothing_apart", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: { range: "30d", currency: "THB", bonus_paid: 56.89 },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(result.bonusPaid).toBe(56.89);
+    expect(result.bonusPaidOtherCurrencies).toEqual([]);
+    expect(result.bonusPaidCurrencyUnknown).toBe(0);
   });
 
   it("decideReferralClaim__given_a_friend_found_by_hand__then_posts_friend_id", async () => {

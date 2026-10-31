@@ -875,12 +875,32 @@ describe('SanitisedExceptionFilter', () => {
         { ...currentStock, updated_at: 'yesterday' },
       ],
       [
+        'an updated_at wrapped around the ISO instant',
+        { ...currentStock, updated_at: 'x2026-10-30T01:00:01.000Zy' },
+      ],
+      ['a null updated_at', { ...currentStock, updated_at: null }],
+      [
         'a stock count that is not a whole number',
         { ...currentStock, inventory_quantity: '9' },
       ],
+      ['a negative stock count', { ...currentStock, inventory_quantity: -1 }],
       [
         'a size count that is not a whole number',
         { ...currentStock, variants: { 'TEE-L': 3.5 } },
+      ],
+      ['an empty SKU', { ...currentStock, variants: { '': 3 } }],
+      [
+        'a SKU longer than 120 characters',
+        { ...currentStock, variants: { ['T'.repeat(121)]: 3 } },
+      ],
+      [
+        'more than 50 sizes',
+        {
+          ...currentStock,
+          variants: Object.fromEntries(
+            Array.from({ length: 51 }, (_, index) => [`SKU-${index}`, 1]),
+          ),
+        },
       ],
     ])(
       'given %s > then keeps the code and drops current_stock',
@@ -897,6 +917,28 @@ describe('SanitisedExceptionFilter', () => {
         expect(body).not.toHaveProperty('current_stock');
       },
     );
+
+    it('given 50 sizes, a 120-character SKU and a zero count > then current_stock passes (#4369 pins)', () => {
+      const sku = 'T'.repeat(120);
+      const variants = Object.fromEntries(
+        Array.from({ length: 49 }, (_, index) => [`SKU-${index}`, 1]),
+      );
+      variants[sku] = 0;
+      const stock = {
+        inventory_quantity: 0,
+        variants,
+        updated_at: currentStock.updated_at,
+      };
+      const { body } = invoke(
+        new ConflictException({
+          code: 'CATALOG_PRODUCT_CHANGED',
+          message: 'Changed.',
+          current_stock: stock,
+        }),
+      );
+
+      expect(body.current_stock).toEqual(stock);
+    });
 
     it('given another allowlisted code carrying current_stock > then drops it', () => {
       const { body } = invoke(

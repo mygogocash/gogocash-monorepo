@@ -172,6 +172,28 @@ describe("CashbackTermsHistory (#3106)", () => {
     ).toBeTruthy();
   });
 
+  it("given a hidden none-to-0 row among fetched versions > then the footer counts listed rows, not the hidden one (#4554)", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        version(),
+        {
+          ...version(),
+          id: "v-hidden",
+          before: { max_cap: null, member_rate: null },
+          after: { max_cap: 0, member_rate: 0 },
+        },
+      ],
+      total: 51,
+    });
+    render(section(BASE, newClient()));
+    expect(
+      await screen.findByText("Showing the newest 1 of 51 changes."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Showing the newest 2 of 51 changes."),
+    ).toBeNull();
+  });
+
   it("given the app's query defaults and the Max cap goes 10 -> 20 -> 10 > then the history is read again and lists both changes", async () => {
     const raised: OfferTermsHistoryEntry = {
       id: "v-raise",
