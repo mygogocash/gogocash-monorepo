@@ -730,6 +730,8 @@ export async function getReferralPayouts(params: {
       inviter?: { _id?: string; username?: string };
       friend?: { _id?: string; username?: string };
       bonus?: number;
+      /** #4361: the bonus row's currency; null when it cannot be read. */
+      bonus_currency?: string | null;
     }[];
     meta?: {
       page?: number;
@@ -754,6 +756,8 @@ export async function getReferralPayouts(params: {
       friendId: row.friend?._id ?? "",
       friendName: row.friend?.username ?? "",
       bonus: num(row.bonus),
+      // #4361: null, never THB, when the API cannot read the currency.
+      bonusCurrency: row.bonus_currency || null,
     })),
     page: meta.page ?? params.page ?? 1,
     limit: meta.limit ?? params.limit ?? 20,
@@ -846,6 +850,12 @@ export async function getReferralInsights(params: {
     friends_shopped?: number;
     join_to_shop_percent?: number | null;
     bonus_paid?: number;
+    bonus_paid_other_currencies?: {
+      currency?: string;
+      count?: number;
+      amount?: number;
+    }[];
+    bonus_paid_currency_unknown?: number;
   }>("/admin/referral-insights", { params: qp(params) });
 
   return {
@@ -859,6 +869,16 @@ export async function getReferralInsights(params: {
         ? data.join_to_shop_percent
         : null,
     bonusPaid: num(data?.bonus_paid),
+    // #4361: what Bonus paid (THB only) leaves out. Each other currency keeps
+    // its own code and money; nothing is converted or added to THB.
+    bonusPaidOtherCurrencies: (data?.bonus_paid_other_currencies ?? []).map(
+      (other) => ({
+        currency: other.currency ?? "",
+        count: num(other.count),
+        amount: num(other.amount),
+      }),
+    ),
+    bonusPaidCurrencyUnknown: num(data?.bonus_paid_currency_unknown),
   };
 }
 

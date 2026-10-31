@@ -467,6 +467,8 @@ type PayoutRow = {
   inviter: { _id: string; username: string };
   friend: { _id: string; username: string };
   bonus: number;
+  /** #4361: the currency its bonus row was credited in; null if unreadable. */
+  bonus_currency: string | null;
 };
 
 /** The day a row is filtered and ordered by: its paid day when it is paid (M1). */
@@ -497,6 +499,8 @@ function payoutLedger(): PayoutRow[] {
         },
         friend: { _id: friend._id, username: friend.username },
         bonus: 32,
+        // #4361: every mock bonus is THB, as production's would be.
+        bonus_currency: "THB",
       });
     }
   }
@@ -519,6 +523,7 @@ function payoutLedger(): PayoutRow[] {
         inviter,
         friend,
         bonus: 32,
+        bonus_currency: "THB",
       },
       {
         _id: "pay_voided_1",
@@ -529,6 +534,7 @@ function payoutLedger(): PayoutRow[] {
         inviter,
         friend,
         bonus: 32,
+        bonus_currency: "THB",
       },
     );
   }

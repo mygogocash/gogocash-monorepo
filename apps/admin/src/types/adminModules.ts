@@ -207,8 +207,14 @@ export interface ReferralPayoutRow {
   inviterName: string;
   friendId: string;
   friendName: string;
-  /** Money credited to the inviter, in the market's own currency. */
+  /** Money credited to the inviter, in `bonusCurrency`. */
   bonus: number;
+  /**
+   * #4361: the currency the bonus was credited in, from its bonus row (the
+   * payout row stores none). Null when it cannot be read: no bonus row, or a
+   * code that is not three letters. Never assumed to be THB.
+   */
+  bonusCurrency: string | null;
 }
 
 export type ReferralPayoutPage = Paginated<ReferralPayoutRow>;
@@ -271,8 +277,20 @@ export interface ReferralInsights {
   friendsShopped: number;
   /** `friendsShopped` over `friendsJoined`. Null when nobody joined. */
   joinToShopPercent: number | null;
-  /** Bonus credited to inviters in the window, in `currency`. */
+  /** Bonus credited to inviters in the window, in `currency` (THB) only. */
   bonusPaid: number;
+  /**
+   * #4361: bonuses paid in the window in another currency, A to Z, each in
+   * its own money: never added to `bonusPaid` and never converted. Empty
+   * when there are none.
+   */
+  bonusPaidOtherCurrencies: {
+    currency: string;
+    count: number;
+    amount: number;
+  }[];
+  /** #4361: paid bonuses whose currency cannot be read; in no total. */
+  bonusPaidCurrencyUnknown: number;
 }
 
 /**
