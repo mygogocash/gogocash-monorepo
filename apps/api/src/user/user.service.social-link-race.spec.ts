@@ -44,14 +44,16 @@ describe('claimSocialIdentity duplicate-key race (#4542)', () => {
   const id = new Types.ObjectId();
 
   it('given E11000 on link > then the loser returns code SOCIAL_LINK_IDENTITY_TAKEN', async () => {
-    const findByIdAndUpdate = jest.fn().mockRejectedValue(
-      Object.assign(
-        new Error(
-          'E11000 duplicate key error collection: gogocash.users index: id_google_1 dup key: { id_google: "google-uid-secret" }',
+    const findByIdAndUpdate = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(
+          new Error(
+            'E11000 duplicate key error collection: gogocash.users index: id_google_1 dup key: { id_google: "google-uid-secret" }',
+          ),
+          { code: 11000, keyValue: { id_google: 'google-uid-secret' } },
         ),
-        { code: 11000, keyValue: { id_google: 'google-uid-secret' } },
-      ),
-    );
+      );
     const service = serviceWith(findByIdAndUpdate);
 
     const error = await service
