@@ -1223,5 +1223,68 @@ describe('postback trust quarantine (SEC-9)', () => {
         ],
       ]);
     });
+
+    it('given an Involve postback the lifecycle refuses as a backwards move > then the notice log still says saved, not partner_reversal_refused', async () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          noteInvolveNotice: (input: unknown) => void;
+        },
+        'noteInvolveNotice',
+      );
+      noteSpy = spy;
+      existingRow = { conversion_status: 'pending' };
+      lifecycle.ingest.mockResolvedValueOnce({
+        outcome: 'ignored_regression',
+        transition_version: 1,
+      });
+
+      await expect(involvePostback({ status: 'pending' })).resolves.toBe(
+        'upserted',
+      );
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls).toEqual([
+        [
+          {
+            outcome: 'saved',
+            reason: 'pending',
+            conversion_id: 9101,
+            offer_id: 10,
+            conversion_status: 'pending',
+          },
+        ],
+      ]);
+    });
+
+    it('given an AccessTrade postback the lifecycle refuses as a backwards move > then the notice log still says saved, not partner_reversal_refused', async () => {
+      const spy = jest.spyOn(
+        ConversionIngestService.prototype as unknown as {
+          notePartnerNotice: (partner: unknown, input: unknown) => void;
+        },
+        'notePartnerNotice',
+      );
+      noteSpy = spy;
+      existingRow = { conversion_status: 'pending', source: 'accesstrade' };
+      lifecycle.ingest.mockResolvedValueOnce({
+        outcome: 'ignored_regression',
+        transition_version: 1,
+      });
+
+      await networkPostback('accesstrade', { conversion_status: 'pending' });
+
+      expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls).toEqual([
+        [
+          'accesstrade',
+          {
+            outcome: 'saved',
+            reason: 'pending',
+            conversion_id: 'accesstrade-1',
+            offer_id: 10,
+            conversion_status: 'pending',
+          },
+        ],
+      ]);
+    });
   });
 });
