@@ -127,7 +127,10 @@ import { UniversalSearchController } from './universal-search/universal-search.c
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -301,6 +304,7 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
 
 @Module({
   imports: [
@@ -452,6 +456,8 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     PartnerListsModule,
     // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
     TrackingTestOrdersModule,
+    // #4069: the member page's GoGoPass billing read (MemberActivityService).
+    GoGoPassBillingLedgerDataModule,
   ],
   controllers: [
     AdminController,
@@ -482,9 +488,15 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3477: one member's activity timeline (read-only, country-scoped,
     // access-logged).
     MemberActivityController,
+    // #4363: the member lookup the v2 pages share (exact email, phone or
+    // member ID; read-only, country-scoped, rate limited, access-logged).
+    MemberLookupController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop orders watch runs, head office only. The
+    // service comes from OpsAlertModule, which also runs the watch.
+    ShopOrdersWatchAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
@@ -528,6 +540,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     AdminMoneyOperationsService,
     UniversalSearchService,
     MemberActivityService,
+    MemberLookupService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

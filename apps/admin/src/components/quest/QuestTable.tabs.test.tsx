@@ -1299,7 +1299,8 @@ describe("QuestTable management tabs", () => {
       },
     ]);
     questQueries.saveQuestTasks.mockRejectedValueOnce({
-      response: { data: { message: apiMessage } },
+      status: 400,
+      data: { message: apiMessage },
     });
     renderQuestTable();
     await waitForEffectiveCatalog();
@@ -1400,11 +1401,10 @@ describe("QuestTable management tabs", () => {
       },
     });
     questQueries.saveQuestTasks.mockRejectedValueOnce({
-      response: {
-        data: {
-          code: "QUEST_TASK_CONFIG_FROZEN",
-          message: "Quest task economics are frozen.",
-        },
+      status: 409,
+      data: {
+        code: "QUEST_TASK_CONFIG_FROZEN",
+        message: "Quest task economics are frozen.",
       },
     });
     renderQuestTable();
@@ -1428,11 +1428,10 @@ describe("QuestTable management tabs", () => {
   it("shows actionable copy when the API rejects a frozen task configuration", async () => {
     const user = userEvent.setup();
     questQueries.saveQuestTasks.mockRejectedValueOnce({
-      response: {
-        data: {
-          code: "QUEST_TASK_CONFIG_FROZEN",
-          message: "Quest task economics are frozen.",
-        },
+      status: 409,
+      data: {
+        code: "QUEST_TASK_CONFIG_FROZEN",
+        message: "Quest task economics are frozen.",
       },
     });
     renderQuestTable();
@@ -1457,7 +1456,8 @@ describe("QuestTable management tabs", () => {
     const apiMessage =
       "Task 2 needs a valid brand before this quest can be saved.";
     questQueries.saveQuestTasks.mockRejectedValueOnce({
-      response: { data: { message: apiMessage } },
+      status: 400,
+      data: { message: apiMessage },
     });
     renderQuestTable();
     await waitForEffectiveCatalog();
@@ -2077,11 +2077,10 @@ describe("QuestTable management tabs", () => {
     const user = userEvent.setup();
     questQueries.saveQuestCampaign.mockResolvedValue(newQuest);
     questQueries.saveQuestTasks.mockRejectedValue({
-      response: {
-        data: {
-          code: "QUEST_TASK_V2_UNAVAILABLE",
-          message: "Task-v2 engine is unavailable.",
-        },
+      status: 503,
+      data: {
+        code: "QUEST_TASK_V2_UNAVAILABLE",
+        message: "Task-v2 engine is unavailable.",
       },
     });
     renderQuestTable("create");

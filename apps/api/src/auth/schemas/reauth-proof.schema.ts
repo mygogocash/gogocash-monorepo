@@ -21,6 +21,10 @@ export const REAUTH_PROOF_TTL_MS = 10 * 60_000;
  * - `social_link` (#4417): link a Google or Facebook login (POST /auth/link/social).
  * - `email_password_link` (#4417): link an email and password
  *   (POST /auth/link/email-password).
+ * - `line_link` (#4417): link a LINE login (POST /auth/link/line).
+ * - `telegram_link` (#4417): link a Telegram login (POST /auth/link/telegram).
+ * - `minipay_link` (#4417): link a MiniPay wallet
+ *   (POST /auth/identities/minipay/link).
  */
 export const REAUTH_PROOF_PURPOSES = [
   'phone_change',
@@ -28,6 +32,9 @@ export const REAUTH_PROOF_PURPOSES = [
   'phone_add',
   'social_link',
   'email_password_link',
+  'line_link',
+  'telegram_link',
+  'minipay_link',
 ] as const;
 export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
 
@@ -40,6 +47,9 @@ export const ADD_SIGN_IN_PURPOSES = [
   'phone_add',
   'social_link',
   'email_password_link',
+  'line_link',
+  'telegram_link',
+  'minipay_link',
 ] as const satisfies readonly ReauthProofPurpose[];
 export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
 
@@ -52,6 +62,12 @@ export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
  * - `google` (#3670): a fresh Firebase sign-in with one of the account's own
  *   Google logins.
  * - `facebook` (#3670): the same with one of its own Facebook logins.
+ * - `telegram` (#3670 slice 2a): a fresh Telegram Login Widget confirmation
+ *   through the account's main Telegram login.
+ * - `line` (#3670 slice 2b): a fresh LINE sign-in (an ID token) through the
+ *   account's main LINE login.
+ * - `minipay` (#3670 slice 2c): a fresh SIWE signature by the account's main
+ *   MiniPay wallet over a member- and purpose-bound nonce.
  */
 export const REAUTH_PROOF_METHODS = [
   'phone_code',
@@ -59,6 +75,9 @@ export const REAUTH_PROOF_METHODS = [
   'password',
   'google',
   'facebook',
+  'telegram',
+  'line',
+  'minipay',
 ] as const;
 export type ReauthProofMethod = (typeof REAUTH_PROOF_METHODS)[number];
 

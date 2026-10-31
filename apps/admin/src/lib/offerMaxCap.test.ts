@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatMaxCap,
   isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
@@ -99,6 +100,24 @@ describe("offerMaxCap (#2849)", () => {
   });
 
   it("copy > the comma refusal says to use a dot", () => {
-    expect(MAX_CAP_USE_DOT_MESSAGE).toBe("Use a dot for decimals.");
+    expect(MAX_CAP_USE_DOT_MESSAGE).toBe(
+      "Use a dot for decimals and no thousands separator, for example 7.5 or 1000.",
+    );
+  });
+});
+
+describe("formatMaxCap (#2849)", () => {
+  it.each([0, -1, null, undefined, Number.NaN, Number.POSITIVE_INFINITY])(
+    "given %p > then the cap is Off, whatever the currency",
+    (value) => {
+      expect(formatMaxCap(value, "THB")).toBe("Off");
+      expect(formatMaxCap(value, "USD")).toBe("Off");
+    },
+  );
+
+  it("given an amount above 0 > then it is cut to 2 decimals in the cap's currency", () => {
+    expect(formatMaxCap(7.5, "THB")).toBe("7.50 THB");
+    expect(formatMaxCap(1000, "USD")).toBe("1,000.00 USD");
+    expect(formatMaxCap(7.999, "THB")).toBe("7.99 THB");
   });
 });

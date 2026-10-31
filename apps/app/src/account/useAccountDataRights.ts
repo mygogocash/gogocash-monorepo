@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
@@ -58,6 +59,8 @@ export function useAccountDataRights(words?: DataRightsWords) {
   const { locale } = useLocale();
   const toast = useToast();
   const { logout } = useMobileLogout();
+  // #3113 decision 17: the balance step's read; today's page runs the same hook.
+  const { read: readClosurePayout, reset: resetClosurePayout, state: closurePayoutState } = useAccountClosurePayoutStep();
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
   const [deletionBillingCheck, setDeletionBillingCheck] = useState<DeletionBillingCheck>("idle");
   const [deletionManageLink, setDeletionManageLink] = useState<GoGoPassManageLink>({ kind: "none" });
@@ -112,8 +115,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManageLink({ kind: "none" });
+      resetClosurePayout();
     }
-  }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
+  }, [confirmingDeletion, resetClosurePayout, sessionSnapshot, snapshotIdentity]);
 
   // Read the pending-deletion state so the grace window is visible and
   // cancellable. Best-effort: a failed profile read must not block the export or
@@ -209,6 +213,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
           toast.show(tc(toastErrorMessages.submitRequestFailed));
           return;
         }
+        // #3113 decision 17: the balance read runs beside the GoGoPass check and is
+        // never awaited, so it can neither block nor slow a deletion.
+        void readClosurePayout(ownerIdentity);
         let billingCheck: "active" | "inactive" | "unknown" = "unknown";
         let manageLink: GoGoPassManageLink = { kind: "none" };
         try {
@@ -231,6 +238,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
         setDeletionManageLink(manageLink);
         setConfirmingDeletion(true);
       } catch {
+        resetClosurePayout();
         toast.show(tc(toastErrorMessages.submitRequestFailed));
       } finally {
         setDeletionCheckPending(false);
@@ -284,6 +292,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
       setDeletionManageLink({ kind: "none" });
+      resetClosurePayout();
     }
   };
 
@@ -297,6 +306,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
     setDeletionConfirmText("");
     setDeletionBillingCheck("idle");
     setDeletionManageLink({ kind: "none" });
+    resetClosurePayout();
   };
 
   const cancelScheduledDeletion = async () => {
@@ -334,6 +344,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
     cancelPending,
     cancelScheduledDeletion,
     closeDeletion,
+    closurePayout: closurePayoutState,
     confirmingDeletion,
     deletionBillingCheck,
     deletionCheckPending,

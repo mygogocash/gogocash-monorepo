@@ -238,6 +238,31 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(screen.getByText("1 change")).toBeTruthy();
   });
 
+  it("audit > the stored admin id under the name and role (#4070)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Audit" });
+    await waitFor(() =>
+      expect(within(table).getByText("nok.s · Approver")).toBeTruthy(),
+    );
+    expect(within(table).getByText("admin-7")).toBeTruthy();
+  });
+
+  it("credit score > a member the API never scored shows the tier None, not a crash (#4070)", async () => {
+    api.getCreditScoreDetail.mockResolvedValue({
+      userId: "u1",
+      userName: "",
+      email: "",
+      currentScore: 0,
+      tier: "none",
+      lastUpdated: "",
+      history: [],
+      factors: [],
+    });
+    renderPage();
+    expect(await screen.findByText("None")).toBeTruthy();
+    expect(screen.queryByText(/is undefined to undefined/)).toBeNull();
+  });
+
   it("scoring configuration > the button opens the read-only weights and bands", async () => {
     renderPage();
     expect(screen.queryByText("Scoring weights (%)")).toBeNull();

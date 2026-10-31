@@ -300,6 +300,7 @@ function build(
     conversionIngest as never,
     jobService,
     adminActivity as never,
+    {} as never,
   );
 
   return {

@@ -33,6 +33,7 @@ import {
   LineAuthDto,
   LinkEmailPasswordDto,
   LinkLineDto,
+  MiniPayReauthNonceDto,
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
@@ -586,8 +587,12 @@ export class AuthController {
 
   /**
    * #3670 (D19) step 1 of adding a first phone: prove it is you by how you
-   * sign in (a fresh password or main Facebook sign-in, or a code to the
-   * account's email; a Google member uses the code). Returns a single-use
+   * sign in (a fresh password or main Facebook sign-in, a fresh Telegram
+   * confirmation through the main Telegram login, a fresh LINE sign-in
+   * through the main LINE login, a fresh signature by the main MiniPay
+   * wallet over a nonce from POST /auth/reauth/minipay-nonce, or a code to
+   * the account's
+   * email; a Google member uses the code). Returns a single-use
    * `reauth_proof` (10 minutes) for POST /auth/firebase, which needs it only
    * while PHONE_ADD_STEP_UP_ENABLED=1 or ADD_SIGN_IN_STEP_UP_ENABLED=1. The
    * proof is never logged, and only its hash is stored.
@@ -616,17 +621,24 @@ export class AuthController {
       userId: id,
       tempToken: body.temp_token,
       firebaseIdToken: body.idToken,
+      telegram: body.telegram,
+      lineIdToken: body.line_id_token,
+      miniPay: body.minipay,
     });
   }
 
   /**
    * #4417 step 1 of adding any sign-in method: prove it is you by how you
-   * sign in (a fresh password, main Facebook or phone sign-up sign-in, or a
+   * sign in (a fresh password, main Facebook or phone sign-up sign-in, a
+   * fresh Telegram confirmation through the main Telegram login, a fresh
+   * LINE sign-in through the main LINE login, a fresh signature by the main
+   * MiniPay wallet, or a
    * code to the account's verified email; a Google member uses the code).
    * Returns a single-use `reauth_proof` (10 minutes) for the one add route
    * named by `purpose`: `phone_add` for POST /auth/firebase, `social_link` for
    * POST /auth/link/social, `email_password_link` for POST
-   * /auth/link/email-password. Those routes need it while
+   * /auth/link/email-password, and `line_link`, `telegram_link` and
+   * `minipay_link` for the LINE, Telegram and MiniPay links. Those routes need it while
    * ADD_SIGN_IN_STEP_UP_ENABLED=1 (a first phone also while
    * PHONE_ADD_STEP_UP_ENABLED=1). The proof is never logged, and only its
    * hash is stored.
@@ -657,6 +669,45 @@ export class AuthController {
       purpose: body.purpose,
       tempToken: body.temp_token,
       firebaseIdToken: body.idToken,
+      telegram: body.telegram,
+      lineIdToken: body.line_id_token,
+      miniPay: body.minipay,
+    });
+  }
+
+  /**
+   * #3670 slice 2c: step 1a of a MiniPay "prove it's you": a single-use SIWE
+   * nonce bound to the member, the account's main MiniPay wallet and one add
+   * purpose, for the `minipay` body of POST /auth/reauth/add-phone
+   * (`phone_add`) or POST /auth/reauth/add-sign-in. It lasts five minutes,
+   * is issued only while PHONE_ADD_STEP_UP_ENABLED=1 or
+   * ADD_SIGN_IN_STEP_UP_ENABLED=1 and only for a member whose main login is
+   * a MiniPay wallet, and MiniPay sign-in never accepts it.
+   */
+  @Post('reauth/minipay-nonce')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 5,
+    authenticatedPrincipal: { maxPerClient: 30 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: MiniPayReauthNonceDto })
+  @ApiOperation({
+    summary:
+      "Get a MiniPay sign-in nonce to prove it's you before adding a sign-in method",
+  })
+  @ApiResponse({ status: 201, description: 'Nonce issued' })
+  async issueMiniPayReauthNonce(
+    @Req() req: Request,
+    @Body() body: MiniPayReauthNonceDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.issueMiniPayReauthNonce({
+      userId: id,
+      purpose: body.purpose,
     });
   }
 
@@ -854,6 +905,7 @@ export class AuthController {
       accessToken: lineAccessToken?.trim() || undefined,
       idLine: body.id_line,
       userId: id,
+      reauthProof: body.reauth_proof,
     });
   }
 
@@ -868,7 +920,11 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Identity linked' })
   async linkTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
-    return this.auth.linkTelegramIdentity({ telegram: body, userId: id });
+    return this.auth.linkTelegramIdentity({
+      telegram: body,
+      userId: id,
+      reauthProof: body.reauth_proof,
+    });
   }
 
   @Delete('link/:provider')

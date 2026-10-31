@@ -219,6 +219,41 @@ describe('ConversionIngestService locks the cashback at Confirmed (#3106)', () =
     });
   });
 
+  it('waits for the before_write lock, however slow its read, before it writes the partner change', async () => {
+    stored = {
+      _id: 'row-1',
+      ...providerRow({ conversion_status: 'approved', payout: 40 }),
+      terms_fee_percent: 30,
+      terms_max_cap: 50,
+      createdAt: PURCHASED,
+    };
+    const read = conversionModel.findOne.getMockImplementation()!;
+    conversionModel.findOne.mockImplementation(
+      (filter: unknown, projection?: Record<string, unknown>) => {
+        const query = read(filter, projection);
+        if (!projection || !('locked_cashback' in projection)) return query;
+        // The lock's read answers a macrotask later, as a real store can.
+        return {
+          ...query,
+          lean: async () => {
+            await new Promise((resolve) => setImmediate(resolve));
+            return query.lean();
+          },
+        };
+      },
+    );
+
+    await service.upsertConversion(
+      providerRow({ conversion_status: 'approved', payout: 30 }),
+    );
+
+    expect(stored).toMatchObject({
+      payout: 30,
+      locked_cashback: 28,
+      locked_payout: 40,
+    });
+  });
+
   it('leaves a Pending order to follow the partner', async () => {
     await service.upsertConversion(
       providerRow({ conversion_status: 'pending', payout: 40 }),

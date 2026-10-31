@@ -11,8 +11,10 @@ import {
 import ModalWithdraw from "./ModalWithdraw";
 import PayoutAccountNameCopy from "./PayoutAccountNameCopy";
 import WithdrawAmountCell from "./WithdrawAmountCell";
-import { sumPendingTransfersByCurrency } from "./withdrawAmountBreakdown";
-import { formatMoney } from "@/lib/currencyFormat";
+import {
+  formatWithdrawAmount,
+  sumPendingTransfersByCurrency,
+} from "./withdrawAmountBreakdown";
 import { formatPrice } from "@/utils/helper";
 import { useRouter, useSearchParams } from "next/navigation";
 import CopyButton from "@/components/ui/CopyButton";
@@ -803,7 +805,7 @@ export default function WithdrawTable() {
                           .map(({ currency, amount }) =>
                             currency === "UNKNOWN"
                               ? formatPrice(amount)
-                              : formatMoney(amount, currency, { decimals: 2 }),
+                              : `${formatWithdrawAmount(amount, currency)} ${currency}`,
                           )
                           .join(" + ")}
                       </span>

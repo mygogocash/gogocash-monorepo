@@ -276,18 +276,28 @@ describe('writer parity', () => {
     });
   }
 
-  it.each<[string, Record<string, unknown>]>([
-    ['a THB purchase', owed()],
-    ['a lowercase currency', owed({ currency: 'thb' })],
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ['a THB purchase', owed(), 'purchase_balance_only'],
+    [
+      'a lowercase currency',
+      owed({ currency: 'thb' }),
+      'purchase_balance_only',
+    ],
     [
       'a frozen amount that beats the sale',
       owed({ legacy_point_amount: 80, sale_amount: 999 }),
+      'purchase_balance_only',
     ],
     [
       'a USD purchase with a rate',
       owed({ currency: 'USD', sale_amount: 10.9 }),
+      'purchase_balance_only',
     ],
-    ['a member named only by aff_sub1', owed({ user_id: undefined })],
+    [
+      'a member named only by aff_sub1',
+      owed({ user_id: undefined }),
+      'purchase_balance_only',
+    ],
     [
       'a row already stamped ready with the right key',
       owed({
@@ -295,10 +305,11 @@ describe('writer parity', () => {
         legacy_point_reconciliation_version: 1,
         legacy_point_payout_key: RIGHT_KEY,
       }),
+      undefined,
     ],
   ])(
     'given %s > then the writer pays what the classifier says',
-    async (_label, row) => {
+    async (_label, row, expectedAction) => {
       const verdict = payable(classifyOwedPurchase(row, { thbPerUsd: RATE }));
       const pointService = {
         addPointsToUser: jest.fn(async () => undefined),
@@ -313,7 +324,7 @@ describe('writer parity', () => {
         verdict.memberUserId,
         verdict.pointsDue,
         row.conversion_id,
-        undefined,
+        expectedAction,
         verdict.payoutKey,
       );
     },

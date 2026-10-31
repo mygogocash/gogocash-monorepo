@@ -95,3 +95,28 @@ export function passwordSignInRetired(
     : [];
   return retired.some((value) => text(value) === login);
 }
+
+/**
+ * #3664: the account's current password login, the uid an email-and-password
+ * sign-in reaches it through: `id_password` when set, else a password
+ * sign-up's main login (`id_firebase`) unless an email change retired it.
+ * '' when there is none. Same rule as `isOwnFirebaseLogin(…, 'password', …)`.
+ */
+export function currentPasswordLoginOf(
+  user:
+    | {
+        id_firebase?: unknown;
+        id_password?: unknown;
+        provider?: unknown;
+        retired_password_uids?: unknown;
+      }
+    | null
+    | undefined,
+): string {
+  if (!user) return '';
+  const linked = text(user.id_password);
+  if (linked) return linked;
+  const main = text(user.id_firebase);
+  if (!main || text(user.provider).toLowerCase() !== 'password') return '';
+  return passwordSignInRetired(user, main, 'password') ? '' : main;
+}

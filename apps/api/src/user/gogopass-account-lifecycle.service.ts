@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { gogopassBillingMemberRowsFilter } from 'src/customer-billing/gogopass-billing-ledger.contract';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 
@@ -103,10 +104,13 @@ export class GoGoPassAccountLifecycleService {
     );
     // #4069: billing rows stay as records; the member link and the RevenueCat
     // id they carry go, whether or not a member link was ever written for them.
+    // Member reads select with the same filter, return nothing once the
+    // account is anonymized and drop rows linked to another account
+    // (GoGoPassBillingMemberDataService). So no read shows a row this leaves
+    // behind, nor one a webhook links after it while a cancelled deletion
+    // races the purge.
     await this.billingLedgerModel.updateMany(
-      revenueCatAppUserId
-        ? { $or: [{ user_id: userId }, { app_user_id: revenueCatAppUserId }] }
-        : { $or: [{ user_id: userId }] },
+      gogopassBillingMemberRowsFilter(userId, revenueCatAppUserId),
       { $unset: { app_user_id: '', user_id: '' } },
     );
   }

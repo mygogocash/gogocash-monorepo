@@ -33,6 +33,16 @@ describe('UpdateUserDto', () => {
     },
   );
 
+  it('accepts address so an old client does not 400 the profile save (#4655: the service drops it)', async () => {
+    const transformed = (await pipe.transform(
+      { username: 'alice', address: `0x${'b'.repeat(40)}` },
+      metadata,
+    )) as UpdateUserDto;
+
+    expect(transformed.username).toBe('alice');
+    expect(transformed).toHaveProperty('address', `0x${'b'.repeat(40)}`);
+  });
+
   it('still 400s a genuinely unknown property', async () => {
     await expect(
       pipe.transform({ username: 'alice', privilege: 'premium' }, metadata),

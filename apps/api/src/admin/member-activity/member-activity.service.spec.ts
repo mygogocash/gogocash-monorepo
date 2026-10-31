@@ -241,6 +241,14 @@ const MCB_UNLINKED = new Types.ObjectId('665f0c0ffee0000000000009');
 
 const at = (iso: string) => new Date(iso);
 
+/** What the billing reader answers in these tests; the service passes it on. */
+const BILLING_PAGE = {
+  data: [],
+  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+  trial: { status: 'unknown', first_event_at: null },
+  recording: false,
+};
+
 function fixtures() {
   const users = new FakeModel([
     {
@@ -449,6 +457,9 @@ function fixtures() {
     },
   ]);
   const feeRates = new FakeModel([{ _id: 'fee', system: 30, max_cap: 500 }]);
+  const billingData = {
+    pageForMember: jest.fn().mockResolvedValue(BILLING_PAGE),
+  };
   const service = new MemberActivityService(
     users as never,
     myCashback as never,
@@ -457,6 +468,7 @@ function fixtures() {
     adjustments as never,
     points as never,
     feeRates as never,
+    billingData as never,
   );
   return {
     service,
@@ -467,6 +479,7 @@ function fixtures() {
     adjustments,
     points,
     feeRates,
+    billingData,
   };
 }
 
@@ -915,5 +928,58 @@ describe('MemberActivityService (#3477)', () => {
       ['cashback_tracked', null],
       ['cashback_tracked', null],
     ]);
+  });
+});
+
+describe('MemberActivityService.billing (#4069)', () => {
+  it('reads the billing page of the member the timeline resolves, with the page asked for', async () => {
+    const { service, billingData } = fixtures();
+
+    await expect(
+      service.billing(MEMBER.toHexString(), { page: 2, limit: 50 }, HQ_ACCESS),
+    ).resolves.toBe(BILLING_PAGE);
+
+    expect(billingData.pageForMember).toHaveBeenCalledTimes(1);
+    const [memberId, page, limit] = billingData.pageForMember.mock.calls[0];
+    expect(String(memberId)).toBe(MEMBER.toHexString());
+    expect([page, limit]).toEqual([2, 50]);
+  });
+
+  it('reads a linked MyCashback id as the member who holds the link', async () => {
+    const { service, users, billingData } = fixtures();
+    users.docs[0].mycashback_linked_ids = MCB_UNLINKED;
+
+    await service.billing(MCB_UNLINKED.toHexString(), {}, HQ_ACCESS);
+
+    expect(String(billingData.pageForMember.mock.calls[0][0])).toBe(
+      MEMBER.toHexString(),
+    );
+  });
+
+  it('gives an unlinked MyCashback id the empty page and names no account', async () => {
+    const { service, billingData } = fixtures();
+
+    await service.billing(
+      MCB_UNLINKED.toHexString(),
+      { page: 1, limit: 10 },
+      HQ_ACCESS,
+    );
+
+    expect(billingData.pageForMember).toHaveBeenCalledWith(null, 1, 10);
+  });
+
+  it('refuses an admin outside the member market, an unknown member and a malformed id before any billing read', async () => {
+    const { service, billingData } = fixtures();
+
+    await expect(
+      service.billing(MEMBER.toHexString(), {}, COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.billing('665f0c0ffee00000000000ff', {}, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.billing('nope', {}, HQ_ACCESS)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(billingData.pageForMember).not.toHaveBeenCalled();
   });
 });

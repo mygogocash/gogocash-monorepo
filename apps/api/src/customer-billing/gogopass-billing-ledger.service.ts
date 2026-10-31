@@ -17,7 +17,7 @@ export type GoGoPassBillingLedgerWriteOutcome =
 const READINESS_CACHE_MS = 5 * 60 * 1_000;
 
 /** #4069: the billing ledger records nothing unless this is exactly `1`. */
-function isGoGoPassBillingLedgerEnabled(
+export function isGoGoPassBillingLedgerEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   return env.GOGOPASS_BILLING_LEDGER_ENABLED === '1';
@@ -77,9 +77,8 @@ export class GoGoPassBillingLedgerService {
       try {
         await this.ledgerModel.create({
           ...parsed.row,
-          ...(member
-            ? { app_user_id: member.appUserId, user_id: member.userId }
-            : {}),
+          ...(member ? { app_user_id: member.appUserId } : {}),
+          ...(member?.userId ? { user_id: member.userId } : {}),
         });
         return 'recorded';
       } catch (error) {
@@ -111,14 +110,20 @@ export class GoGoPassBillingLedgerService {
     return ready;
   }
 
-  /** The member only when exactly one account holds one of the event's ids. */
+  /**
+   * The one account that holds one of the event's ids, or null when none or
+   * several do. The row then carries that account's own RevenueCat id, even
+   * when the event named it only through an alias. The member link
+   * (`userId`) stays off while the account is pending deletion, and an erased
+   * account gets neither. A member who cancels the deletion still reads those
+   * rows by their RevenueCat id, and the erasure clears them by the same id
+   * (gogopassBillingMemberRowsFilter).
+   */
   private async resolveMember(
     appUserIds: readonly string[],
-  ): Promise<{ appUserId: string; userId: Types.ObjectId } | null> {
+  ): Promise<{ appUserId: string; userId: Types.ObjectId | null } | null> {
     if (appUserIds.length === 0) return null;
     // Exactly one account must hold one of the event's ids, deletion or not.
-    // While that account is pending deletion or erased, the event's row is
-    // still written, only without the member link.
     const users = (await this.userModel
       .find({ revenuecat_app_user_id: { $in: [...appUserIds] } })
       .select('_id revenuecat_app_user_id deletion_requested_at anonymized_at')
@@ -132,7 +137,7 @@ export class GoGoPassBillingLedgerService {
     }>;
     if (users.length !== 1) return null;
     const [user] = users;
-    if (user.deletion_requested_at || user.anonymized_at) return null;
+    if (user.anonymized_at) return null;
     if (
       !isValidObjectId(user._id) ||
       typeof user.revenuecat_app_user_id !== 'string' ||
@@ -142,7 +147,9 @@ export class GoGoPassBillingLedgerService {
     }
     return {
       appUserId: user.revenuecat_app_user_id,
-      userId: new Types.ObjectId(String(user._id)),
+      userId: user.deletion_requested_at
+        ? null
+        : new Types.ObjectId(String(user._id)),
     };
   }
 }

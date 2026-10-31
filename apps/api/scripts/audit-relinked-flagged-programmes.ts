@@ -12,13 +12,18 @@
  * src/offer/cashback-allowed.ts). This lists the live cards that rule
  * refuses, so the owner sees what members lose before and after it ships.
  *
- * WHAT IT REPORTS: every Involve card (source `involve` or no source) whose
- * `provider_offer_id` names another programme whose own Involve row has
- * `cashback_allowed: false`, the same rule as the mint check:
- *   - live cards (`isActiveOffer`), one line each;
- *   - how many hidden ones there are (Live off, rejected, pending review,
- *     partner unavailable, or flagged themselves); they are refused if
- *     switched back on.
+ * WHAT IT REPORTS, by the rule the mint check applies: a card is every Involve
+ * row (source `involve` or no source) under one catalogue `offer_id`, and it
+ * is refused when any of those rows stores, in `provider_offer_id`, another
+ * programme whose own Involve row has `cashback_allowed: false`. The id is
+ * read as the mint reads it (`Number()`), so the text '4635' wraps 4635.
+ *   - live cards: one line per live row (`isActiveOffer`), because the mint
+ *     loads any live row under the card's id (#4414);
+ *   - how many hidden cards there are (no live row: Live off, rejected,
+ *     pending review, partner unavailable, or flagged themselves); they are
+ *     refused if switched back on.
+ * The mint can also load a row its own failure circuit hid, for a half-open
+ * trial. Such a row counts as hidden here: it is out of browse.
  * Every id is masked to its last 4 characters. Names are catalogue data and
  * are printed in full. No member data is read.
  *
@@ -51,6 +56,7 @@ export type RelinkAuditOfferRow = {
   cashback_allowed?: unknown;
 };
 
+/** One live row of a card the mint refuses: the row to flag (#4414). */
 export type RelinkedFlaggedCard = {
   row: string;
   offer_id: string;
@@ -99,32 +105,57 @@ export function summariseRelinkedFlagged(input: {
     }
     if (!programmes.has(id)) programmes.set(id, row);
   }
+  // #4414: a card is every Involve row under one offer id, read the way the
+  // mint reads it. The card check refuses it when any of those rows wraps a
+  // flagged programme, and the mint's live lookup loads any live row under
+  // the id. So each live row of such a card is listed (each is a row to
+  // flag), and a card with no live row counts once as hidden.
+  const rowsByCard = new Map<number, RelinkAuditOfferRow[]>();
+  for (const row of input.cards) {
+    const cardId = positiveId(row.offer_id);
+    if (cardId === null || !isInvolveRow(row)) continue;
+    rowsByCard.set(cardId, [...(rowsByCard.get(cardId) ?? []), row]);
+  }
   const live: RelinkedFlaggedCard[] = [];
   let hidden = 0;
-  for (const card of input.cards) {
-    if (!isInvolveRow(card)) continue;
-    const programmeId = positiveId(card.provider_offer_id);
-    if (programmeId === null || programmeId === positiveId(card.offer_id)) {
-      continue;
-    }
-    const programme = programmes.get(programmeId);
-    if (!programme) continue;
-    if (!isActiveOffer(card)) {
+  for (const [cardId, rows] of rowsByCard) {
+    const programmeId = wrappedFlaggedProgramme(rows, cardId, programmes);
+    if (programmeId === null) continue;
+    const liveRows = rows.filter((row) => isActiveOffer(row));
+    if (liveRows.length === 0) {
       hidden += 1;
       continue;
     }
-    live.push({
-      row: maskLast4(card._id),
-      offer_id: maskLast4(card.offer_id),
-      programme_id: maskLast4(programmeId),
-      name: nameOf(card) || '(unnamed)',
-      programme_name: nameOf(programme) || '(unnamed)',
-    });
+    const programme = programmes.get(programmeId) ?? {};
+    for (const row of liveRows) {
+      live.push({
+        row: maskLast4(row._id),
+        offer_id: maskLast4(cardId),
+        programme_id: maskLast4(programmeId),
+        name: nameOf(row) || '(unnamed)',
+        programme_name: nameOf(programme) || '(unnamed)',
+      });
+    }
   }
   live.sort(
     (a, b) => a.name.localeCompare(b.name) || a.row.localeCompare(b.row),
   );
   return { flagged_programmes: programmes.size, live, hidden };
+}
+
+/** The lowest flagged programme any of a card's rows wraps, or null. */
+function wrappedFlaggedProgramme(
+  rows: readonly RelinkAuditOfferRow[],
+  cardId: number,
+  programmes: ReadonlyMap<number, RelinkAuditOfferRow>,
+): number | null {
+  let lowest: number | null = null;
+  for (const row of rows) {
+    const id = positiveId(row.provider_offer_id);
+    if (id === null || id === cardId || !programmes.has(id)) continue;
+    if (lowest === null || id < lowest) lowest = id;
+  }
+  return lowest;
 }
 
 export function formatRelinkedFlaggedReport(
@@ -134,7 +165,7 @@ export function formatRelinkedFlaggedReport(
     'Relinked Involve cards that wrap a programme marked "Partner allows cashback: No" (#3118) - read-only dry run',
     '',
     `  Flagged Involve programmes: ${summary.flagged_programmes}`,
-    `  Live cards the mint refuses under the #3118 follow-up: ${summary.live.length}`,
+    `  Live card rows the mint refuses under the #3118 follow-up: ${summary.live.length}`,
     ...summary.live.map(
       (card) =>
         `    row ${card.row} card ${card.offer_id} ${card.name} -> programme ${card.programme_id} ${card.programme_name}`,
@@ -177,22 +208,45 @@ export async function runRelinkedFlaggedAudit(
       FLAGGED_PROJECTION,
     )
     .toArray();
-  const programmeIds = [
-    ...new Set(
-      flagged
-        .map((row) => positiveId(row.offer_id))
-        .filter((id): id is number => id !== null),
-    ),
-  ];
-  if (programmeIds.length === 0) {
+  const programmeIds = new Set(
+    flagged
+      .map((row) => positiveId(row.offer_id))
+      .filter((id): id is number => id !== null),
+  );
+  if (programmeIds.size === 0) {
     return summariseRelinkedFlagged({ flagged, cards: [] });
   }
+  // #4414: every Involve row that stores a wrapped programme, in any form. The
+  // mint reads provider_offer_id with Number(), so the text '4635' wraps 4635,
+  // while a Mongo match on the number 4635 never returns that row.
+  const wrapping = await offers
+    .find(
+      { source: { $in: ['involve', null] }, provider_offer_id: { $ne: null } },
+      CARD_PROJECTION,
+    )
+    .toArray();
+  const cardIds = [
+    ...new Set(
+      wrapping.flatMap((row) => {
+        const cardId = positiveId(row.offer_id);
+        const programmeId = positiveId(row.provider_offer_id);
+        return cardId !== null &&
+          programmeId !== null &&
+          programmeId !== cardId &&
+          programmeIds.has(programmeId)
+          ? [cardId]
+          : [];
+      }),
+    ),
+  ];
+  if (cardIds.length === 0) {
+    return summariseRelinkedFlagged({ flagged, cards: [] });
+  }
+  // #4414: every Involve row of those cards, so a card is judged live the way
+  // the mint judges it: by any live row under its offer id.
   const cards = await offers
     .find(
-      {
-        source: { $in: ['involve', null] },
-        provider_offer_id: { $in: programmeIds },
-      },
+      { source: { $in: ['involve', null] }, offer_id: { $in: cardIds } },
       CARD_PROJECTION,
     )
     .toArray();
@@ -201,10 +255,11 @@ export async function runRelinkedFlaggedAudit(
 
 const USAGE = `Usage: npm run audit:relinked-flagged-programmes -- [--json]
 
-Read-only dry run for #3118. Lists the live Involve cards that were relinked
-in place onto a programme marked "Partner allows cashback: No" (the mint
-refuses them under the #3118 follow-up) and counts the hidden ones. Ids are
-masked to their last 4 characters. Never writes.
+Read-only dry run for #3118. Lists the live rows of Involve cards relinked in
+place onto a programme marked "Partner allows cashback: No" (the mint refuses
+them under the #3118 follow-up) and counts the hidden cards. A wrapped
+programme id stored as text counts, as in the mint. Ids are masked to their
+last 4 characters. Never writes.
 
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;

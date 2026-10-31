@@ -59,6 +59,10 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
+import {
+  memberPartnerReversalLines,
+  partnerReversalStillOwedThb,
+} from './partner-reversal-wallet';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -68,6 +72,7 @@ import {
   assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
+import { provenPayoutWallet } from './payout-wallet';
 import {
   findManualStablecoinChain,
   resolveManualPayoutChain,
@@ -110,10 +115,12 @@ import {
   writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
+import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
   applyWithdrawFeeCouponDiscount,
+  formatWithdrawableBalance,
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawAmount,
@@ -180,6 +187,12 @@ import {
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
+import {
+  recordPayoutAfterWrite,
+  recordPayoutSource,
+  resolvePayoutRecordDualWrite,
+  type PayoutDualWriteDb,
+} from './payout-record-dual-write';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -1160,11 +1173,14 @@ export class WithdrawService {
         message: 'Your wallet is frozen. Contact support before withdrawing.',
       });
     }
+    // #4655: sign only for the wallet this account signs in with (see
+    // payout-wallet.ts). An address typed into the profile, sent with a
+    // sign-in, or linked from Profile never receives a payout authorization.
+    const payoutWallet = provenPayoutWallet(user);
     if (
-      !user.address ||
-      !ethers.isAddress(user.address) ||
+      !payoutWallet ||
       !ethers.isAddress(msg.userAddress) ||
-      ethers.getAddress(user.address) !== ethers.getAddress(msg.userAddress)
+      ethers.getAddress(payoutWallet) !== ethers.getAddress(msg.userAddress)
     ) {
       throw new ForbiddenException(
         'The payout address does not match the wallet linked to this account.',
@@ -1202,7 +1218,7 @@ export class WithdrawService {
     // Validate signing configuration before committing a reservation. A crash
     // after commit is still safe: an exact retry reuses the durable command.
     const wallet = new ethers.Wallet(process.env.PRIVATE_KEY_WITHDRAW);
-    const normalizedAddress = ethers.getAddress(user.address);
+    const normalizedAddress = ethers.getAddress(payoutWallet);
     const authorizationEffectHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -2233,6 +2249,14 @@ export class WithdrawService {
       : netTotalThb > 0
         ? netTotalThb
         : 0;
+    // #3107 D3-B follow-up 1: when a partner take-back is bigger than the
+    // balance, how much of it is still owed, so the wallet can say so
+    // instead of a bare 0. Read only; the key is absent unless above 0.
+    const amountStillOwedTHB = partnerReversalStillOwedThb(
+      netTotalThb,
+      walletAdjustments,
+      adjustmentInTHB,
+    );
 
     return {
       MCBCashback,
@@ -2244,6 +2268,7 @@ export class WithdrawService {
       totalPayoutUSD,
       walletAdjustmentTHB,
       walletAdjustmentUSD,
+      ...(amountStillOwedTHB > 0 ? { amountStillOwedTHB } : {}),
       netAmountTHB,
       netAmount,
       feeAmountTHB: fee.fee_withdraw_thb,
@@ -2936,6 +2961,14 @@ export class WithdrawService {
         }),
       ),
     ]);
+    // #3107 D3-B follow-up 1: member route only (`memberStatusWords` is set
+    // by `list-check` alone). Each partner take-back and restore line as its
+    // own wallet row. The key is absent when there is none, so the answer is
+    // unchanged for every other member and on the admin route. Display only:
+    // the lines are already in walletAdjustmentSumThb.
+    const partnerReversalLines = options.memberStatusWords
+      ? memberPartnerReversalLines(walletAdjustments)
+      : [];
     return {
       totalsByStatusAndCurrency,
       data: groupedByStatus,
@@ -2978,6 +3011,7 @@ export class WithdrawService {
         netAmount: adjustmentInTHB.reduce((sum, amount) => sum + amount, 0),
         count: adjustmentAmounts.filter(({ amount }) => amount !== 0).length,
       },
+      ...(partnerReversalLines.length > 0 ? { partnerReversalLines } : {}),
     };
   }
 
@@ -3806,8 +3840,8 @@ export class WithdrawService {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-        `Requested amount exceeds available balance (${cutMoney2(available).toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
+        // #3106: the text prints the most the gate allows, at the lane's precision.
+        `Requested amount exceeds available balance (${formatWithdrawableBalance(available, normalizedCurrency ?? 'USD')} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
@@ -3878,6 +3912,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     const normalizedConversionIds = [
       ...new Set(createWithdrawDto.conversion_ids ?? []),
     ].sort((left, right) => left - right);
@@ -4671,6 +4707,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     // M1 — the payout chain must be allowlisted and carry the requested
     // asset. Absent means CELO, the lane's historical default. Non-default
     // chains must additionally be env-configured BEFORE a balance is
@@ -4760,8 +4798,8 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-              `Requested amount exceeds available balance (${cutMoney2(availableUsd).toFixed(2)} USD)`,
+              // #3106: the text prints the most the gate allows, at six decimals.
+              `Requested amount exceeds available balance (${formatWithdrawableBalance(availableUsd, currency)} USD)`,
             );
           }
 
@@ -5518,6 +5556,9 @@ export class WithdrawService {
     createWithdrawDto: CreateWithdrawDto,
     id: string,
     idempotencyKeyRaw?: string,
+    // #3113 decision 17: set only by AccountClosurePayoutService, never by a
+    // route (the controller passes three arguments).
+    options: { accountClosure?: boolean } = {},
   ) {
     assertWithdrawalRequestsEnabled();
     // console.log(createWithdrawDto);
@@ -5554,6 +5595,12 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's. Only the
+    // closure payout itself (options.accountClosure, never set by a route)
+    // files under it.
+    if (!options.accountClosure) {
+      assertMemberIdempotencyKeyAllowed(idempotencyKey);
+    }
     const currency = requireOneOf(
       String(createWithdrawDto.currency || 'THB')
         .trim()
@@ -5585,7 +5632,10 @@ export class WithdrawService {
       160,
       'bank name',
     );
-    const couponCodeRaw = createWithdrawDto.coupon_code?.trim();
+    // An account-closure payout carries no coupon: its fee is already waived.
+    const couponCodeRaw = options.accountClosure
+      ? undefined
+      : createWithdrawDto.coupon_code?.trim();
     const couponCode = couponCodeRaw
       ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
       : null;
@@ -5774,15 +5824,17 @@ export class WithdrawService {
           );
         }
 
-        const gogopassBenefit = couponDoc
-          ? null
-          : await this.resolveGoGoPassWithdrawalBenefit({
-              userId: new Types.ObjectId(user._id),
-              baseFee: preview.base_fee,
-              currency,
-              now: new Date(),
-              session,
-            });
+        // A closure payout never spends one of the member's GoGoPass waivers.
+        const gogopassBenefit =
+          couponDoc || options.accountClosure
+            ? null
+            : await this.resolveGoGoPassWithdrawalBenefit({
+                userId: new Types.ObjectId(user._id),
+                baseFee: preview.base_fee,
+                currency,
+                now: new Date(),
+                session,
+              });
         if (gogopassBenefit) {
           preview = {
             ...preview,
@@ -5792,6 +5844,19 @@ export class WithdrawService {
               amountNet - gogopassBenefit.finalFee,
               currency,
             ),
+          };
+        }
+
+        // #3113 decision 17 (founder, 30 Oct 2026): no fee on an
+        // account-closure payout. The base fee is kept and fully discounted,
+        // so the row still says what the fee would have been, and
+        // `account_closure_payout` says why it was not charged.
+        if (options.accountClosure) {
+          preview = {
+            ...preview,
+            discount: preview.base_fee,
+            final_fee: 0,
+            you_will_receive: amountNet,
           };
         }
 
@@ -5860,6 +5925,9 @@ export class WithdrawService {
               withdraw_fee_base: preview.base_fee,
               withdraw_fee_discount: preview.discount,
               withdraw_fee_final: preview.final_fee,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
               ...(gogopassBenefit
                 ? {
                     gogopass_fee_waiver: gogopassBenefit.discount,
@@ -5936,7 +6004,11 @@ export class WithdrawService {
           companionAmount = companion.amount;
         }
 
-        const actorLabel = user.username || user.email || String(user._id);
+        // The closure payout's audit row names the member by id only: the
+        // account is about to be erased, and paying does not need the label.
+        const actorLabel = options.accountClosure
+          ? String(user._id)
+          : user.username || user.email || String(user._id);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'customer',
@@ -5945,7 +6017,9 @@ export class WithdrawService {
             action: 'withdraw.created',
             entity_type: 'withdraw',
             entity_id: String(record._id),
-            summary: `Bank transfer withdraw ${amountNet} ${currency}`,
+            summary: options.accountClosure
+              ? `Account closure payout ${amountNet} ${currency}, no fee`
+              : `Bank transfer withdraw ${amountNet} ${currency}`,
             metadata: {
               amount_net: amountNet,
               currency,
@@ -5954,6 +6028,9 @@ export class WithdrawService {
                 ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
             },
           },
           session,
@@ -6970,6 +7047,11 @@ export class WithdrawService {
           currency: String(user.currency || 'THB'),
         });
       }
+      // #3114 S2b: the prize's payout record, after its write; never throws.
+      await recordPayoutAfterWrite(
+        this.connection.db as unknown as PayoutDualWriteDb,
+        { origin: 'conversions', match: { quest_payout_key: payoutKey } },
+      );
       list.push(data);
     }
     const manifestCompletion = await manifestCollection.updateOne(
@@ -7106,10 +7188,17 @@ export class WithdrawService {
         expected,
       );
     }
+    // #3114 S2b: the payout record joins the grant's transaction. The mode is
+    // decided before it starts, so reading the index can never abort a grant.
+    const payoutRecordsDb = this.connection.db as unknown as PayoutDualWriteDb;
+    const payoutRecordMode =
+      await resolvePayoutRecordDualWrite(payoutRecordsDb);
+    let createdConversionId: Types.ObjectId | undefined;
     const session = await this.connection.startSession();
     let conversion: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
+        createdConversionId = undefined;
         const existing = (await this.conversionModel
           .findOne({ reward_idempotency_key: idempotencyKey })
           .session(session)
@@ -7169,8 +7258,17 @@ export class WithdrawService {
           },
           session,
         );
+        createdConversionId = conversion._id as Types.ObjectId;
+        if (payoutRecordMode === 'apply') {
+          await recordPayoutSource(
+            payoutRecordsDb,
+            { origin: 'conversions', match: { _id: createdConversionId } },
+            { mode: 'apply', now: new Date(), session },
+          );
+        }
       });
     } catch (error) {
+      createdConversionId = undefined;
       if (!isMongoDuplicateKeyError(error)) throw error;
       const winner = (await this.conversionModel
         .findOne(
@@ -7214,6 +7312,14 @@ export class WithdrawService {
 
     if (!conversion) {
       throw new ConflictException('Reward grant was not committed');
+    }
+    // #3114 S2b: the dry run logs after the commit, outside the session.
+    if (createdConversionId && payoutRecordMode === 'dry-run') {
+      await recordPayoutAfterWrite(
+        payoutRecordsDb,
+        { origin: 'conversions', match: { _id: createdConversionId } },
+        'dry-run',
+      );
     }
     return conversion;
   }

@@ -11,7 +11,11 @@
  * when any one element matches. So is a stored value that is neither an array,
  * a string, an ObjectId nor null, such as the number 42: the second branch of
  * the `$or` takes it, since an array path cannot cast it. An array holding only
- * strings, ObjectIds or nulls is not other, and neither is an empty array. It
+ * strings, ObjectIds or nulls is not other, and neither is an empty array
+ * (`$size: 0` keeps it out). On a path through an array of sub-documents
+ * (`subdocumentArray` on its row), string and ObjectId count the documents in
+ * which any sub-document's id has that type, and other also tests each
+ * sub-document with `$elemMatch`, so one non-id beside real ids is counted. It
  * never reads a document, so the report carries counts only: no id, name or
  * value. A listed collection the database does not have is reported as not
  * found, never as zero, so a wrong collection name cannot pass as "no strings".
@@ -83,10 +87,17 @@ function isTimeLimit(error: unknown): boolean {
  * any one element matches, so an array path tests each element with
  * `$elemMatch`. The second branch takes a stored value that is neither an array,
  * a string, an ObjectId nor null (a number, say); naming `array` in its `$type`
- * list keeps every array out of it. A scalar path takes any stored array too.
+ * list keeps every array out of it, and `$size: 0` keeps an empty array out
+ * too, whether or not a server matches `[]` to `$type: 'array'`. A scalar path
+ * takes any stored array too. A path through an array of sub-documents keeps
+ * the scalar branches, which still read a parent stored as one sub-document,
+ * and adds `$elemMatch` on each sub-document: a `$not` on a dotted path through
+ * an array holds only when no element matches, so an array with one id and one
+ * non-id would count 0 without it.
  */
-function otherFilter(path: string, array: boolean): Record<string, unknown> {
-  if (array) {
+function otherFilter(row: MixedObjectIdPath): Record<string, unknown> {
+  const { path } = row;
+  if (row.array === true) {
     return {
       $or: [
         {
@@ -99,19 +110,35 @@ function otherFilter(path: string, array: boolean): Record<string, unknown> {
             $exists: true,
             $not: { $type: ['array', 'string', 'objectId', 'null'] },
           },
+          $nor: [{ [path]: { $size: 0 } }],
         },
       ],
     };
   }
+  const scalar = [
+    {
+      [path]: {
+        $exists: true,
+        $not: { $type: ['string', 'objectId', 'null'] },
+      },
+    },
+    { [path]: { $type: 'array' } },
+  ];
+  if (!row.subdocumentArray) return { $or: scalar };
+  const leaf = path.slice(row.subdocumentArray.length + 1);
   return {
     $or: [
+      ...scalar,
       {
-        [path]: {
-          $exists: true,
-          $not: { $type: ['string', 'objectId', 'null'] },
+        [row.subdocumentArray]: {
+          $elemMatch: {
+            [leaf]: {
+              $exists: true,
+              $not: { $type: ['string', 'objectId', 'null'] },
+            },
+          },
         },
       },
-      { [path]: { $type: 'array' } },
     ],
   };
 }
@@ -164,9 +191,7 @@ export async function countMixedObjectIdStrings(
         type: 'string' | 'objectId' | 'other',
       ): Promise<number | 'timeout'> => {
         const filter =
-          type === 'other'
-            ? otherFilter(row.path, row.array === true)
-            : { [row.path]: { $type: type } };
+          type === 'other' ? otherFilter(row) : { [row.path]: { $type: type } };
         try {
           return await collection.countDocuments(filter, {
             maxTimeMS: options.maxTimeMS,

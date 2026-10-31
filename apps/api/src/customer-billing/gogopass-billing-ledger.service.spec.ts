@@ -2,7 +2,10 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
-import { GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES } from './gogopass-billing-ledger.contract';
+import {
+  GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES,
+  GOGOPASS_BILLING_MONEY_EVENT_TYPES,
+} from './gogopass-billing-ledger.contract';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassBillingEventSchema } from './schemas/gogopass-billing-ledger.schema';
 
@@ -307,6 +310,99 @@ describe('GoGoPassBillingLedgerService', () => {
     expect(create.mock.calls[0][0]).not.toHaveProperty('user_id');
   });
 
+  it.each<[string, Row[]]>([
+    [
+      'one account pending deletion and one other account',
+      [
+        {
+          _id: new Types.ObjectId(),
+          revenuecat_app_user_id: 'rc-1',
+          deletion_requested_at: new Date('2026-10-28T00:00:00.000Z'),
+        },
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-2' },
+      ],
+    ],
+    [
+      'two active accounts',
+      [
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-1' },
+        { _id: new Types.ObjectId(), revenuecat_app_user_id: 'rc-2' },
+      ],
+    ],
+  ])(
+    'given the event matches %s and its own id is neither > then the row keeps the event id and gets no member link',
+    async (_label, users) => {
+      const { service, create } = setup(users);
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-two', 'RENEWAL', {
+            app_user_id: '$RCAnonymousID:abc',
+            aliases: ['$RCAnonymousID:abc', 'rc-1', 'rc-2'],
+          }),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      expect(create).toHaveBeenCalledTimes(1);
+      const row = create.mock.calls[0][0] as Row;
+      expect(row.app_user_id).toBe('$RCAnonymousID:abc');
+      expect(row).not.toHaveProperty('user_id');
+    },
+  );
+
+  it.each<[string, Row]>([
+    ['aliases', { aliases: ['$RCAnonymousID:abc', 'rc-1'] }],
+    ['original_app_user_id', { original_app_user_id: 'rc-1' }],
+    ['transferred_to', { transferred_to: ['rc-1'] }],
+  ])(
+    'given the only matching account is pending deletion and the event names it only in %s > then the row carries that account id and no member link',
+    async (_field, ids) => {
+      const { service, create } = setup([
+        {
+          _id: new Types.ObjectId(),
+          revenuecat_app_user_id: 'rc-1',
+          deletion_requested_at: new Date('2026-10-28T00:00:00.000Z'),
+        },
+      ]);
+      await expect(
+        service.recordWebhookEvent(
+          eventFor('evt-alias', 'RENEWAL', {
+            app_user_id: '$RCAnonymousID:abc',
+            ...ids,
+          }),
+          receivedAt,
+          ENABLED,
+        ),
+      ).resolves.toBe('recorded');
+      const row = create.mock.calls[0][0] as Row;
+      expect(row.app_user_id).toBe('rc-1');
+      expect(row).not.toHaveProperty('user_id');
+    },
+  );
+
+  it('given the only matching account is erased > then the row keeps the event id and gets no member link', async () => {
+    const { service, create } = setup([
+      {
+        _id: new Types.ObjectId(),
+        revenuecat_app_user_id: 'rc-1',
+        anonymized_at: new Date('2026-10-28T00:00:00.000Z'),
+      },
+    ]);
+    await expect(
+      service.recordWebhookEvent(
+        eventFor('evt-erased', 'RENEWAL', {
+          app_user_id: '$RCAnonymousID:abc',
+          aliases: ['$RCAnonymousID:abc', 'rc-1'],
+        }),
+        receivedAt,
+        ENABLED,
+      ),
+    ).resolves.toBe('recorded');
+    const row = create.mock.calls[0][0] as Row;
+    expect(row.app_user_id).toBe('$RCAnonymousID:abc');
+    expect(row).not.toHaveProperty('user_id');
+  });
+
   it.each<[string, Row]>([
     ['CANCELLATION', { cancel_reason: 'UNSUBSCRIBE' }],
     ['PRODUCT_CHANGE', { new_product_id: 'gogopass_annual_thb_v2' }],
@@ -427,6 +523,26 @@ describe('GoGoPassBillingEventSchema', () => {
         },
       }),
     ]);
+  });
+
+  it('fences exactly the money event types, so adding one forces a reviewed index rebuild (#4069)', () => {
+    // A failure means the money list and the frozen fence differ. Changing
+    // the fence changes a production unique index: the migration reports the
+    // built index as a conflict and never rewrites it, so readiness stays
+    // not_ready and every webhook answers 503 until a reviewed manual drop
+    // and rebuild. Plan that rebuild, or keep the new type out of the list.
+    const money = [...GOGOPASS_BILLING_MONEY_EVENT_TYPES].sort();
+    const fenceName = 'uniq_gogopass_billing_store_transaction_event';
+    const fencedTypes = (filter: unknown) =>
+      [...(filter as { event_type: { $in: string[] } }).event_type.$in].sort();
+    const contract = GOGOPASS_BILLING_LEDGER_REQUIRED_INDEXES.find(
+      (index) => index.name === fenceName,
+    );
+    const built = GoGoPassBillingEventSchema.indexes().find(
+      ([, options]) => options.name === fenceName,
+    );
+    expect(fencedTypes(contract?.partialFilterExpression)).toEqual(money);
+    expect(fencedTypes(built?.[1].partialFilterExpression)).toEqual(money);
   });
 
   it('keeps the fence filter a frozen literal, not read from the money list (#4069)', () => {

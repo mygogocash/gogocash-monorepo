@@ -27,6 +27,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
+import { ProgrammeAutoLiveService } from './programme-auto-live.service';
 
 /**
  * The affiliate provider seam.
@@ -92,6 +93,8 @@ import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
     // #3112 S2 auto-return and S3 daily 05:00 catalogue run.
     CatalogueAutoReturnService,
     CatalogueDailyRunCron,
+    // #3884 slice 2: the auto-live step (dry-run only in this build).
+    ProgrammeAutoLiveService,
     JwtService,
     RateLimitGuard,
   ],

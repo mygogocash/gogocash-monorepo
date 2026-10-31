@@ -1,7 +1,10 @@
-import { Types } from 'mongoose';
+import { model, Types } from 'mongoose';
 
+import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { offerTermsVersionRecord } from '../withdraw/brand-terms-versions';
 import { listOfferTermsHistory } from './offer-terms-history';
+
+const OfferModel = model(Offer.name, OfferSchema);
 
 function fakeModel(rows: Record<string, unknown>[], total = rows.length) {
   const chain = {
@@ -15,6 +18,39 @@ function fakeModel(rows: Record<string, unknown>[], total = rows.length) {
       find: jest.fn().mockReturnValue(chain),
       countDocuments: jest.fn().mockResolvedValue(total),
     },
+  };
+}
+
+/**
+ * Stands in for the collection the saves write to. `find` and `countDocuments`
+ * answer with the stored rows that match the filter the way Mongo matches the
+ * keys the history reads: equality, `null` for a null or missing field, and `$in`.
+ */
+function storedVersions(rows: Record<string, unknown>[]) {
+  const sameValue = (stored: unknown, wanted: unknown): boolean =>
+    stored === null || wanted === null || typeof stored !== 'object'
+      ? stored === wanted
+      : String(stored) === String(wanted);
+  const matching = (filter: Record<string, unknown>) =>
+    rows.filter((row) =>
+      Object.entries(filter).every(([field, wanted]) => {
+        const stored = row[field] ?? null;
+        return wanted !== null && typeof wanted === 'object' && '$in' in wanted
+          ? (wanted as { $in: unknown[] }).$in.some((value) =>
+              sameValue(stored, value),
+            )
+          : sameValue(stored, wanted);
+      }),
+    );
+  return {
+    find: jest.fn((filter: Record<string, unknown>) => ({
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(matching(filter)),
+    })),
+    countDocuments: jest.fn(
+      async (filter: Record<string, unknown>) => matching(filter).length,
+    ),
   };
 }
 
@@ -79,17 +115,135 @@ describe('listOfferTermsHistory (#3106)', () => {
     });
   });
 
-  it('listOfferTermsHistory > given an offer whose offer id is not a number > then it lists nothing and reads nothing', async () => {
-    const { model } = fakeModel([]);
-    const result = await listOfferTermsHistory(model as never, {
-      _id: new Types.ObjectId(),
-      source: 'involve',
-      offer_id: '5031',
-    });
-    expect(result).toEqual({ data: [], total: 0 });
-    expect(model.find).not.toHaveBeenCalled();
-    expect(model.countDocuments).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['an empty string', ''],
+    ['a string that is not a number', 'abc'],
+    ['not a finite number', Number.NaN],
+    ['missing', undefined],
+    ['null', null],
+  ])(
+    'listOfferTermsHistory > given an offer whose offer id is %s > then it reads the versions a save records for it, under a null offer id and its own _id',
+    async (_label, offerId) => {
+      const before = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: offerId as unknown,
+        max_cap: 0,
+        commission_store: 5,
+      };
+      const record = offerTermsVersionRecord({
+        before,
+        after: { max_cap: 0, commission_store: 7 },
+        effectiveFrom: new Date('2026-10-28T03:15:00.000Z'),
+      });
+      expect(record).toMatchObject({
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: null,
+        offer_ref: before._id,
+      });
+      const versionId = new Types.ObjectId();
+      const { model, chain } = fakeModel(
+        [
+          {
+            _id: versionId,
+            effective_from: new Date('2026-10-28T03:15:00.000Z'),
+            before: { max_cap: 0, member_rate: 5 },
+            after: { max_cap: 0, member_rate: 7 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+          },
+        ],
+        1,
+      );
+
+      const result = await listOfferTermsHistory(model as never, before);
+
+      const key = {
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: null,
+        offer_ref: before._id,
+      };
+      expect(model.find).toHaveBeenCalledWith(key);
+      expect(model.countDocuments).toHaveBeenCalledWith(key);
+      expect(chain.sort).toHaveBeenCalledWith({ effective_from: -1, _id: -1 });
+      expect(chain.limit).toHaveBeenCalledWith(50);
+      expect(result).toEqual({
+        total: 1,
+        data: [
+          {
+            id: versionId.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: 0, member_rate: 5 },
+            after: { max_cap: 0, member_rate: 7 },
+          },
+        ],
+      });
+    },
+  );
+
+  it.each(['5031', ' 5031 '])(
+    'listOfferTermsHistory > given an offer whose stored offer_id is the numeric string %j > then it reads the version an admin save wrote (as the number) and the one a brand save wrote (as null), and no version of another offer',
+    async (storedOfferId) => {
+      const _id = new Types.ObjectId();
+      const effectiveFrom = new Date('2026-10-28T03:15:00.000Z');
+      // The admin save reads the document through the Offer schema, which casts the id to a number.
+      const adminVersion = offerTermsVersionRecord({
+        before: OfferModel.hydrate({
+          _id,
+          source: 'involve',
+          offer_id: storedOfferId,
+          max_cap: 0,
+          commission_store: 5,
+        }),
+        after: { max_cap: 0, commission_store: 7 },
+        effectiveFrom,
+      }) as Record<string, unknown>;
+      // The brand save reads the raw document, where the id is still a string, so it records null.
+      const brandVersion = offerTermsVersionRecord({
+        before: {
+          _id,
+          source: 'involve',
+          offer_id: storedOfferId,
+          max_cap: 0,
+          commission_store: 5,
+        },
+        after: { max_cap: 0, commission_store: 9 },
+        effectiveFrom,
+      }) as Record<string, unknown>;
+      const otherOfferVersion = offerTermsVersionRecord({
+        before: {
+          _id: new Types.ObjectId(),
+          source: 'involve',
+          offer_id: 5031,
+          max_cap: 0,
+          commission_store: 5,
+        },
+        after: { max_cap: 0, commission_store: 11 },
+        effectiveFrom,
+      }) as Record<string, unknown>;
+      expect(adminVersion).toMatchObject({ offer_id: 5031, offer_ref: _id });
+      expect(brandVersion).toMatchObject({ offer_id: null, offer_ref: _id });
+
+      const result = await listOfferTermsHistory(
+        storedVersions([
+          adminVersion,
+          brandVersion,
+          otherOfferVersion,
+        ]) as never,
+        { _id, source: 'involve', offer_id: storedOfferId },
+      );
+
+      expect(result.total).toBe(2);
+      expect(result.data).toHaveLength(2);
+      expect(result.data.map((entry) => entry.after.member_rate)).toEqual(
+        expect.arrayContaining([7, 9]),
+      );
+    },
+  );
 
   it('listOfferTermsHistory > given stored versions > then each reads as when it took effect, who saved it, and the terms before and after', async () => {
     const id = new Types.ObjectId();

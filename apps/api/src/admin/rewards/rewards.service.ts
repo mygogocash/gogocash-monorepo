@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
 import { Types } from 'mongoose';
 
+import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -16,11 +17,28 @@ import {
 } from '../scope/admin-geo-scope';
 import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import {
+  REWARDS_READ_MAX_TIME_MS,
+  optionalGiverId,
+  optionalSearchPattern,
+  rewardGiverStages,
+  rewardGiversFrom,
+  rewardSearchStage,
+  type RewardGiver,
+} from './reward-history-filters';
+import {
   REWARD_CONVERSION_OFFER_NAME,
   REWARD_KINDS,
   isRewardKind,
   type RewardKind,
 } from './reward-record';
+import {
+  REWARD_SUMMARY_MAX_TIME_MS,
+  bangkokRewardPeriods,
+  rewardsSummaryFromFacet,
+  rewardsSummaryPipeline,
+  type RewardsSummaryFacet,
+  type RewardsSummaryResponse,
+} from './rewards-summary';
 
 /** `@Schema({ collection })` of Conversion and the default for User. */
 const CONVERSIONS_COLLECTION = 'conversions';
@@ -36,6 +54,10 @@ export type RewardHistoryQuery = {
   kind?: string;
   from?: string;
   to?: string;
+  /** #4178: the 24-character ID of the admin who gave it. */
+  given_by?: string;
+  /** #4178: part of a username, member ID, reason or reference. */
+  q?: string;
 };
 
 export type RewardHistoryRow = {
@@ -73,6 +95,27 @@ export class RewardsService {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
+  /**
+   * #4177: `GET /admin/rewards/summary`, the totals above the list. One
+   * aggregate, bounded by `maxTimeMS`, over this Bangkok calendar year of the
+   * rows `listHistory` reads, in the same country scope (rewards-summary.ts).
+   */
+  async summary(
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<RewardsSummaryResponse> {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return rewardsSummaryFromFacet(undefined, now);
+    }
+    const [facet] = (await this.walletAdjustmentModel
+      .aggregate(
+        rewardsSummaryPipeline(bangkokRewardPeriods(now), access.countrySet),
+        { maxTimeMS: REWARD_SUMMARY_MAX_TIME_MS },
+      )
+      .exec()) as RewardsSummaryFacet[];
+    return rewardsSummaryFromFacet(facet, now);
+  }
+
   async listHistory(
     query: RewardHistoryQuery,
     access: AdminGeoAccess = HQ_ACCESS,
@@ -82,6 +125,8 @@ export class RewardsService {
     const kind = optionalKind(query?.kind);
     const userId = optionalMemberId(query?.user);
     const range = optionalRange(query?.from, query?.to);
+    const giverId = optionalGiverId(query?.given_by);
+    const search = optionalSearchPattern(query?.q);
 
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
@@ -101,10 +146,19 @@ export class RewardsService {
     };
     const conversionMatch: Record<string, unknown> = {
       offer_name: REWARD_CONVERSION_OFFER_NAME,
+      // #4177 review L1: a postback that names the reward is quarantined and
+      // keeps the name (postback-attribution.ts). Held money is not a reward.
+      conversion_status: { $ne: QUARANTINE_STATUS },
     };
     if (userId) {
       adjustmentMatch.user_id = new Types.ObjectId(userId);
       conversionMatch.user_id = new Types.ObjectId(userId);
+    }
+    // #4178: each shape's own admin ID. Old conversions that kept none never
+    // match; their Given by is not recorded either.
+    if (giverId) {
+      adjustmentMatch.admin_id = giverId;
+      conversionMatch.reward_idempotency_actor_id = giverId;
     }
     if (range) {
       adjustmentMatch.createdAt = range;
@@ -190,6 +244,9 @@ export class RewardsService {
       // Same market rule as every scoped list (`mergeMarketScope`), applied to
       // the member: the home market also matches members with no market.
       ...(scope ? [{ $match: { 'member.market': scope.market } }] : []),
+      // #4178: after the geo scope, so a search never finds a member outside
+      // the admin's markets, not even by a whole member ID.
+      ...(search ? [rewardSearchStage(search)] : []),
       { $sort: { given_at: -1, _id: -1 } },
       {
         $facet: {
@@ -200,7 +257,7 @@ export class RewardsService {
     ];
 
     const [facet] = (await this.walletAdjustmentModel
-      .aggregate(pipeline)
+      .aggregate(pipeline, { maxTimeMS: REWARDS_READ_MAX_TIME_MS })
       .exec()) as Array<{
       rows?: Array<Record<string, unknown>>;
       total?: Array<{ n?: number }>;
@@ -249,6 +306,63 @@ export class RewardsService {
       data,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * #4178: `GET /admin/rewards/givers`, the Given by list of `listHistory`:
+   * the admins who gave a reward this admin can see, from the same two record
+   * shapes in the same geo scope. Old conversions that kept no admin ID are
+   * not in it; `given_by` can never match them either.
+   */
+  async listGivers(
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{ data: RewardGiver[] }> {
+    if (isEmptyCountryAssignment(access.countrySet)) return { data: [] };
+    const giverScope = marketScopeFilter(access.countrySet);
+    const giverPipeline: PipelineStage[] = [
+      { $match: { type: 'credit', partner_reversal: { $exists: false } } },
+      { $project: { _id: 0, user_id: 1, giver_id: '$admin_id' } },
+      {
+        $unionWith: {
+          coll: CONVERSIONS_COLLECTION,
+          pipeline: [
+            {
+              $match: {
+                offer_name: REWARD_CONVERSION_OFFER_NAME,
+                conversion_status: { $ne: QUARANTINE_STATUS },
+                reward_idempotency_actor_id: { $type: 'string' },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                user_id: 1,
+                giver_id: '$reward_idempotency_actor_id',
+              },
+            },
+          ],
+        },
+      },
+      ...(giverScope
+        ? [
+            {
+              $lookup: {
+                from: USERS_COLLECTION,
+                localField: 'user_id',
+                foreignField: '_id',
+                as: 'member',
+              },
+            },
+            { $unwind: { path: '$member', preserveNullAndEmptyArrays: true } },
+            { $match: { 'member.market': giverScope.market } },
+          ]
+        : []),
+      ...rewardGiverStages(),
+    ];
+    const rows = (await this.walletAdjustmentModel
+      .aggregate(giverPipeline, { maxTimeMS: REWARDS_READ_MAX_TIME_MS })
+      .exec()) as Array<{ id?: unknown; username?: unknown }>;
+    return { data: rewardGiversFrom(rows) };
   }
 }
 

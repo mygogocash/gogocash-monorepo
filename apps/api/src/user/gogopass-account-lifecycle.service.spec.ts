@@ -173,6 +173,45 @@ describe('GoGoPassAccountLifecycleService', () => {
     );
   });
 
+  it('then a blank RevenueCat id adds no clause to the ledger unlink', async () => {
+    const membershipModel = {
+      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    const permitModel = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    };
+    const billingLedgerModel = {
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        GoGoPassAccountLifecycleService,
+        { provide: getModelToken(Membership.name), useValue: membershipModel },
+        {
+          provide: getModelToken(GoGoPassEnrollmentPermit.name),
+          useValue: permitModel,
+        },
+        {
+          provide: getModelToken(GoGoPassBillingEvent.name),
+          useValue: billingLedgerModel,
+        },
+      ],
+    }).compile();
+    const service = module.get(GoGoPassAccountLifecycleService);
+    const userId = new Types.ObjectId();
+
+    await service.prepareAnonymization(
+      userId,
+      new Date('2026-08-10T00:00:00.000Z'),
+      '   ',
+    );
+
+    expect(billingLedgerModel.updateMany).toHaveBeenCalledWith(
+      { $or: [{ user_id: userId }] },
+      { $unset: { app_user_id: '', user_id: '' } },
+    );
+  });
+
   it('then an unlinked ledger row that carries the RevenueCat id loses it too', async () => {
     const userId = new Types.ObjectId();
     const otherUserId = new Types.ObjectId();

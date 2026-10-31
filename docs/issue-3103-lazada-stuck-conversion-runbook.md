@@ -52,6 +52,16 @@ release and keep.
   a `reason`, for example `already_has_member`, `already_attached_other_user`,
   `already_paid`, `not_quarantined`, `wrong_flag_reason`, `fx_pending`,
   `original_status_not_releasable`, `integrity_hold`, `user_disabled`.
+- The claim fence (#3108 slice 3) runs at preview and again at apply, before
+  any write. It refuses five ways: `no_order_number` (the row names no order
+  number), `order_number_not_on_order` (the typed number is not one of the
+  order's numbers), `claims_unreadable` (the missing-order claims could not be
+  read, or there are more than 5,000 of them; this fails closed),
+  `claims_conflict` (two or more members claimed the order) and
+  `claimed_by_other_member` (another member claimed it). A rejected claim never
+  counts. An attach with no claim at all stays allowed (#3095 step 2b). A
+  preview refusal comes back as `summary.refusal` with no token; an apply
+  refusal is audited as `conversion.claim_attach_refused`, with the claim ids.
 - The audit row `conversion.claim_attach` records the actor, before, after,
   reason, order and idempotency key (`conversion.claim_attach_refused` for a
   refusal). The conversion's `raw` carries a copy (`claim_attached_*`,

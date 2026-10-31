@@ -10,6 +10,7 @@ import {
   isNativeLineModuleLinked,
   isNativeLineUserCancelError,
   loginNativeLineSdk,
+  loginNativeLineSdkForIdToken,
   logoutNativeLineSdk,
   NATIVE_LINE_SDK_UNAVAILABLE_MESSAGE,
 } from "@mobile/auth/nativeLineSdkClient";
@@ -97,6 +98,47 @@ async function signInWithNativeLineOnce(): Promise<{
     if (error instanceof NativeLineSignInCancelledError) {
       throw error;
     }
+    if (isNativeLineUserCancelError(error)) {
+      throw new NativeLineSignInCancelledError();
+    }
+    if (
+      error instanceof Error &&
+      error.message === NATIVE_LINE_SDK_UNAVAILABLE_MESSAGE
+    ) {
+      throw new NativeLineNotConfiguredError(
+        "Native LINE Sign-In requires a store build with the LINE SDK.",
+      );
+    }
+    throw error;
+  }
+}
+
+/**
+ * #3670 s3b: "Confirm it's you" with LINE on the phone apps, a proof-only
+ * login. A LINE login made now through the LINE SDK in this binary, asking
+ * for `openid`; it resolves with that login's ID token, or "" when LINE sent
+ * none. It never calls the sign-in exchange and never writes a session, so
+ * who is signed in does not change. Unlike sign-in it never logs LINE out:
+ * the new LINE session replaces the SDK's stored one, and the cleanup mark,
+ * set before LINE opens as for sign-in, makes GoGoCash's logout revoke it.
+ * A closed LINE login rejects with NativeLineSignInCancelledError. The ID
+ * token is never stored or logged.
+ */
+export function requestNativeLineIdToken(): Promise<string> {
+  return runAuthProviderLifecycle(requestNativeLineIdTokenOnce);
+}
+
+async function requestNativeLineIdTokenOnce(): Promise<string> {
+  const channelId = readLineChannelId();
+  if (!isNativeLineSignInEnabled() || !channelId) {
+    throw new NativeLineNotConfiguredError();
+  }
+
+  await markNativeLineCleanupPending();
+
+  try {
+    return await loginNativeLineSdkForIdToken(channelId);
+  } catch (error) {
     if (isNativeLineUserCancelError(error)) {
       throw new NativeLineSignInCancelledError();
     }

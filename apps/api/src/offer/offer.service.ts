@@ -51,6 +51,8 @@ import {
   shouldAppendPublicCmsCountryQuery,
 } from '@gogocash/contracts';
 import type {
+  AdminV2CategoriesSummary,
+  AdminV2SummaryResponse,
   MissingOrderBrandOption,
   MissingOrderTrackedStatus,
 } from '@gogocash/contracts';
@@ -96,6 +98,16 @@ import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
+import {
+  liveBrandsInCategoryFilter,
+  offerCategoryClause,
+  termsBrandsOfCategoryFilter,
+} from './offer-category-filters';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from 'src/admin/summary/admin-v2-summary';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   countriesToIso2Tokens,
@@ -1060,19 +1072,7 @@ export class OfferService implements OnApplicationBootstrap {
       // #438 — match partner feed `categories` OR an enabled admin brand-category
       // display override. Admin-assigned Electronics brands were invisible in
       // customer category browse when only the display tag was set.
-      const safeCategory = escapeRegexLiteral(categories);
-      const categoryClause = {
-        $or: [
-          { categories: { $regex: safeCategory, $options: 'i' } },
-          {
-            'offer_display_tags.brand_category_enabled': true,
-            'offer_display_tags.brand_category_label': {
-              $regex: safeCategory,
-              $options: 'i',
-            },
-          },
-        ],
-      };
+      const categoryClause = offerCategoryClause(categories);
       if (!Array.isArray(filter.$and)) {
         filter.$and = [];
       }
@@ -2139,7 +2139,65 @@ export class OfferService implements OnApplicationBootstrap {
     }));
   }
 
+  /**
+   * #4361 (BE-02, pages 33 and 38): `GET /offer/admin/category/list/summary`.
+   * One item per category the admin list shows for the same search, keyed by
+   * category id; a category with no brands is listed with zeros.
+   * - `brands` (page 33): the live brands the customer browse lists for the
+   *   category with no country, through the browse's own category rule.
+   * - `terms_brands` (page 38): the live brands whose terms are the
+   *   category's terms, picked as "Category template" or by their own
+   *   category, as the admin's Terms editor resolves them.
+   * Categories are global, like the list, so no country scope applies. Every
+   * read is bounded, and a read that times out fails the request.
+   */
+  async getAdminCategoryListSummary(
+    search: string,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CategoriesSummary>> {
+    const categories: Array<{ _id: unknown; name?: unknown }> =
+      await this.categoryModel
+        .find(this.activeCategoryFilter(search))
+        .select('_id name')
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .lean()
+        .exec();
+    const count = (filter: Record<string, unknown>) =>
+      this.offerModel
+        .countDocuments(filter as never)
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .exec();
+    const items = await Promise.all(
+      categories.map(async (category) => {
+        const id = String(category._id);
+        const name = String(category.name ?? '');
+        const [brands, termsBrands] = await Promise.all([
+          count(liveBrandsInCategoryFilter(name)),
+          count(termsBrandsOfCategoryFilter({ id, name })),
+        ]);
+        return [id, { counts: { brands, terms_brands: termsBrands } }] as const;
+      }),
+    );
+    return adminV2SummaryBlock(
+      {
+        counts: noSummaryPart(),
+        totals: noSummaryPart(),
+        items: Object.fromEntries(items),
+      },
+      now,
+    );
+  }
+
   private async findActiveCategories(search: string) {
+    return this.categoryModel.find(this.activeCategoryFilter(search)).lean();
+  }
+
+  /**
+   * The category lists' one filter (#2842), shared with the summary (#4361)
+   * so its items are the list's rows: active or legacy categories, and a
+   * search as an escaped, case-insensitive part of the name, never trimmed.
+   */
+  private activeCategoryFilter(search: string): Record<string, unknown> {
     const filter: Record<string, unknown> = {
       $or: [
         { lifecycle_status: 'active' },
@@ -2152,7 +2210,7 @@ export class OfferService implements OnApplicationBootstrap {
         $options: 'i',
       };
     }
-    return this.categoryModel.find(filter).lean();
+    return filter;
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {
@@ -2169,8 +2227,11 @@ export class OfferService implements OnApplicationBootstrap {
       MY_OFFERS_MAX_LIMIT,
       Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
     );
+    // `_id` desc gives newest-first paging a stable order; without a sort,
+    // skip/limit pages over natural order and can repeat or drop rows.
     const list = await this.deeplinkModel
       .find({ user_id: user._id })
+      .sort({ _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();

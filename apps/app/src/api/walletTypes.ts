@@ -42,6 +42,12 @@ export type CheckWithdrawResponse = {
    * older servers, and a server with PAID_ONLY_WITHDRAW_FROM unset, omit it.
    */
   paidOnlyWithdrawFrom?: string;
+  /**
+   * #3107 D3-B: how much of a partner take-back the balance could not cover,
+   * in THB, cut to 2 decimals by the server. Sent only when above 0; older
+   * servers omit it.
+   */
+  amountStillOwedTHB?: number;
 };
 
 function readWalletAmount(value: unknown): number | null {
@@ -120,6 +126,7 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
 
   const feeAmountTHB = readWalletAmount(candidate.feeAmountTHB);
   const paidOnlyWithdrawFrom = readIsoInstant(candidate.paidOnlyWithdrawFrom);
+  const amountStillOwedTHB = readWalletAmount(candidate.amountStillOwedTHB);
   const feeRaw =
     typeof candidate.fee === "object" && candidate.fee !== null
       ? (candidate.fee as Record<string, unknown>)
@@ -157,6 +164,9 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
         }
       : {}),
     ...(paidOnlyWithdrawFrom ? { paidOnlyWithdrawFrom } : {}),
+    ...(amountStillOwedTHB !== null && amountStillOwedTHB > 0
+      ? { amountStillOwedTHB }
+      : {}),
   };
 }
 

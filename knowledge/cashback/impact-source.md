@@ -80,9 +80,11 @@ A member rate that cuts to 0, or a payout with no percent (fixed amounts),
 seeds no member rate either. Of the 160 seeded rows, 153 carry a partner rate
 and 139 a member rate. Where no member rate is seeded, an admin sets one from
 the Impact terms before go-live. Rates are written on insert only: a re-run
-never replaces a rate an admin has reviewed. The dry run and `--write-seed`
-read no database and use the 30% default fee; `--apply` reads Fee Structure
-first and logs the fee it used.
+never replaces a rate an admin has reviewed. A re-run does set
+`sync_mode: 'managed'` on every programme it lists, including one an admin
+attached by hand as manual sync, which brings that row into the catalogue
+refresh below. The dry run and `--write-seed` read no database and use the
+30% default fee; `--apply` reads Fee Structure first and logs the fee it used.
 
 ## Catalogue refresh (#3111)
 
@@ -97,6 +99,15 @@ Terms are rebuilt only from one ACTIVE contract whose events are each a plain
 percent from 1 to 100 or a plain amount; anything else keeps the stored terms
 and is counted in the `impact_catalogue_refresh` log line. Run it in dry-run
 first: Impact does not document whether a rate reads `5` or `0.05`.
+
+Before setting `1`, and after any later seed apply, run the read-only count with
+`railway ssh --environment production --service gogocash-worker -- 'node -r ./scripts/register-swc-runtime.cjs scripts/count-impact-refresh-admin-rows.ts --confirm-target=<hosts>/<database>'`
+(npm is removed from that image; the container starts in `/app/apps/api`; production migrations used `mongodb.railway.internal:27017/gogocash`, see `docs/mongo-index-baseline.md`). On a local checkout: `npm run audit:impact-refresh-admin-rows -w gogocash-api -- --confirm-target=<hosts>/<database>`.
+`admin_attached` counts the rows an admin attached from a pasted Impact click
+URL (`commission_tracking: 'impact'`, born manual sync) that a seed apply has
+since set to managed: the refresh would replace any partner terms already stored on them.
+It must be 0 (see the `IMPACT_CATALOGUE_REFRESH_ENABLED` row in
+[kill-switches](../delivery/kill-switches.md)).
 
 ## Order intake (#3111)
 

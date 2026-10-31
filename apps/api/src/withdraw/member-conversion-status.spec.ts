@@ -262,11 +262,13 @@ describe('memberConversionStatusWord (#3107, #3095)', () => {
 });
 
 describe('member fact projections (#3095, #3107)', () => {
-  it('memberHoldFactsProjection > reads the three hold facts', () => {
+  it('memberHoldFactsProjection > reads the three hold facts and the two held-order facts (#3108 item 4)', () => {
     expect(memberHoldFactsProjection()).toEqual({
       flag_reason: '$flag_reason',
       release_refused_reason: '$raw.release_refused_reason',
       hold_release: '$hold_release',
+      flagged: '$flagged',
+      partner_reversal_open_at: '$partner_reversal_open_at',
     });
   });
 
@@ -289,5 +291,141 @@ describe('member fact projections (#3095, #3107)', () => {
     expect(memberPaidOnlyFactsProjection()).not.toBe(
       memberPaidOnlyFactsProjection(),
     );
+  });
+});
+
+describe('memberConversionStatusWord: held (flagged) orders (#3108 item 4)', () => {
+  const OPEN_AT = new Date('2026-10-20T03:00:00.000Z');
+  let previousSwitch: string | undefined;
+
+  beforeEach(() => {
+    previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+    // The rule is opt-in: these cases turn it on unless they say otherwise.
+    process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    if (previousSwitch === undefined) {
+      delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+    } else {
+      process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+    }
+  });
+
+  it('given the switch on and an approved or legacy paid order with the flag set > then it reads quarantined (On hold), with or without the cut-over', () => {
+    for (const status of ['approved', 'paid', ' Paid ']) {
+      for (const from of [null, FROM]) {
+        expect(
+          memberConversionStatusWord(
+            { conversion_status: status },
+            { flagged: true, flag_reason: 'missing_merchant_id' },
+            { ...WAITING, partner_paid_at: AFTER },
+            from,
+          ),
+        ).toBe('quarantined');
+      }
+    }
+  });
+
+  it('given the switch on and a flagged order with an open take-back line > then it keeps its Confirmed word', () => {
+    expect(
+      memberConversionStatusWord(
+        { conversion_status: 'approved' },
+        { flagged: true, partner_reversal_open_at: OPEN_AT },
+        undefined,
+        null,
+      ),
+    ).toBe('approved');
+  });
+
+  it('given the switch on and a released order, no flag, or a flag that is not exactly true > then an approved order reads approved', () => {
+    for (const facts of [
+      { flagged: false, flag_reason: 'unmatched_attribution' },
+      {},
+      undefined,
+      null,
+      { flagged: 'true' },
+      { flagged: null },
+    ]) {
+      expect(
+        memberConversionStatusWord(
+          { conversion_status: 'approved' },
+          facts,
+          undefined,
+          null,
+        ),
+      ).toBe('approved');
+    }
+  });
+
+  it('given the switch on and a flagged pending, rejected or releasable quarantined order > then its word is unchanged', () => {
+    expect(
+      memberConversionStatusWord(
+        { conversion_status: 'pending' },
+        { flagged: true },
+        undefined,
+        null,
+      ),
+    ).toBe('pending');
+    expect(
+      memberConversionStatusWord(
+        { conversion_status: 'rejected' },
+        { flagged: true },
+        undefined,
+        null,
+      ),
+    ).toBe('rejected');
+    expect(
+      memberConversionStatusWord(
+        {
+          conversion_status: 'quarantined',
+          original_conversion_status: 'approved',
+        },
+        { flagged: true, flag_reason: 'unmatched_attribution' },
+        undefined,
+        null,
+      ),
+    ).toBe('pending');
+  });
+
+  it('given the switch unset or false, or heldOrdersExcluded false > then a flagged approved order reads approved, as before', () => {
+    for (const value of [undefined, 'false']) {
+      if (value === undefined) {
+        delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+      } else {
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+      }
+      expect(
+        memberConversionStatusWord(
+          { conversion_status: 'approved' },
+          { flagged: true },
+          undefined,
+          null,
+        ),
+      ).toBe('approved');
+    }
+    process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+    expect(
+      memberConversionStatusWord(
+        { conversion_status: 'approved' },
+        { flagged: true },
+        undefined,
+        null,
+        false,
+      ),
+    ).toBe('approved');
+  });
+
+  it('given heldOrdersExcluded true with the switch unset > then the argument wins and the order reads quarantined', () => {
+    delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+    expect(
+      memberConversionStatusWord(
+        { conversion_status: 'approved' },
+        { flagged: true },
+        undefined,
+        null,
+        true,
+      ),
+    ).toBe('quarantined');
   });
 });

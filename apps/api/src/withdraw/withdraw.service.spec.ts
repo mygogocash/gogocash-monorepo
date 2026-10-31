@@ -17,6 +17,7 @@ import { ethers } from 'ethers';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { fakePayoutRecordsDb } from '../test-support/payout-records-fake-db';
 import { WithdrawService } from './withdraw.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
@@ -366,6 +367,7 @@ async function buildService(): Promise<Mocks> {
 const VALID_USER_ID = new Types.ObjectId().toString();
 const VALID_WITHDRAW_ID = new Types.ObjectId().toString();
 const VALID_ADDRESS = '0x' + 'a'.repeat(40);
+const SIGN_IN_WALLET_ID = 'minipay:' + VALID_ADDRESS;
 const VALID_TX_HASH = '0x' + 'b'.repeat(64);
 const adminActor = (id: string) => ({ id, label: `${id}@gogocash.co` });
 const effectHash = (value: Record<string, unknown>) =>
@@ -657,6 +659,57 @@ describe('WithdrawService', () => {
       ),
     ).resolves.toMatchObject({ discount: 0, final_fee: 30 });
     expect(mocks.gogopassIndexReadiness.assertReady).not.toHaveBeenCalled();
+  });
+
+  it('previewWithdrawFee > given a 33.334% coupon on a 30 THB fee > then the quote charges the fee cut, 19.99 (#3106 owner call 1)', async () => {
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+      queryResult({
+        _id: new Types.ObjectId(),
+        applies_to: ['bank_transfer'],
+        code: 'CUT33334',
+        currency: 'THB',
+        disabled: false,
+        discount_mode: 'percent',
+        discount_value: 33.334,
+        end_at: new Date(Date.now() + 86_400_000),
+        name: 'Cut test',
+        quantity_used: 0,
+        start_at: new Date(Date.now() - 86_400_000),
+        unlimited_quantity: true,
+        usage_per_user: 5,
+      }),
+    );
+    mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+      queryResult(0),
+    );
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        {
+          amount: 500,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon_code: 'cut33334',
+        },
+        VALID_USER_ID,
+      ),
+    ).resolves.toMatchObject({
+      base_fee: 30,
+      discount: 10.01,
+      final_fee: 19.99,
+      you_will_receive: 480.01,
+    });
   });
 
   describe('lookupWithdrawFeeCoupon', () => {
@@ -966,10 +1019,130 @@ describe('WithdrawService', () => {
       expect(mocks.conversionModel.find).not.toHaveBeenCalled();
     });
 
+    describe('the payout wallet is the MiniPay sign-in wallet (#4655)', () => {
+      const OTHER_WALLET = `0x${'b'.repeat(40)}`;
+      const entitled = () => {
+        jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+          netAmount: '12.50',
+          data: [{ conversion_id: 7 }, { conversion_id: 9 }],
+        } as never);
+        jest
+          .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
+          .mockResolvedValue([]);
+      };
+      const member = (fields: Record<string, unknown>) => {
+        mocks.userModel.findById.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          wallet_frozen: false,
+          ...fields,
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          ...fields,
+        });
+      };
+
+      it('getSign > given an address the session wrote on a Firebase account > then it refuses and reserves or signs nothing', async () => {
+        // The redirect on main: PUT /user/profile (or a POST /auth/log-in
+        // body) stored this wallet, and getSign signed a payout to it.
+        member({ id_firebase: 'firebase-uid-1', address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: OTHER_WALLET },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('getSign > given a MiniPay sign-up whose stored address now names another wallet > then it refuses', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: OTHER_WALLET },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('getSign > given a wallet linked from Profile on a Firebase account > then it refuses (only the sign-in wallet is paid)', async () => {
+        member({ id_firebase: 'firebase-uid-1', address: VALID_ADDRESS });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('PIN: getSign > given the MiniPay sign-in wallet stored in checksum case > then it signs for that wallet', async () => {
+        const checksummed = ethers.getAddress(VALID_ADDRESS);
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: checksummed });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: checksummed },
+            VALID_USER_ID,
+          ),
+        ).resolves.toMatch(/^0x[0-9a-f]+$/i);
+        expect(mocks.withdrawModel.create).toHaveBeenCalledWith(
+          [expect.objectContaining({ address: checksummed })],
+          expect.anything(),
+        );
+      });
+
+      it('PIN: getSign > given a MiniPay sign-up asking for its sign-in wallet while the stored address names another > then it refuses', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: OTHER_WALLET });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it('PIN: getSign > given the sign-in wallet that a sign-in or erasure clears before the lock > then it answers 409 and reserves nothing', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: VALID_ADDRESS });
+        // The locked read sees the write that landed in between: a Firebase
+        // sign-in or an erasure blanks `address` in the same update that moves
+        // `id_firebase` off the sign-in wallet.
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+          id_firebase: 'firebase-uid-1',
+          address: '',
+        });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(signDto(), VALID_USER_ID),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+
+      it('PIN: getSign > given the sign-in wallet but a request for another wallet > then it refuses and reserves nothing', async () => {
+        member({ id_firebase: SIGN_IN_WALLET_ID, address: VALID_ADDRESS });
+        entitled();
+
+        await expect(
+          mocks.service.getSign(
+            { ...signDto(), userAddress: `0x${'3'.repeat(40)}` },
+            VALID_USER_ID,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      });
+    });
+
     it('signs only the server-derived amount and conversion set', async () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const entitlement = jest
@@ -1002,6 +1175,7 @@ describe('WithdrawService', () => {
         mocks.userModel.findById.mockResolvedValue({
           _id: new Types.ObjectId(VALID_USER_ID),
           address: VALID_ADDRESS,
+          id_firebase: SIGN_IN_WALLET_ID,
           wallet_frozen: false,
           market: 'VN',
         });
@@ -1079,6 +1253,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
@@ -1112,6 +1287,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const authoritativeLedger = jest
@@ -1153,6 +1329,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       mocks.userModel.findOneAndUpdate.mockResolvedValue({
@@ -1213,6 +1390,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const storedSignature = `0x${'3'.repeat(130)}`;
@@ -1253,6 +1431,7 @@ describe('WithdrawService', () => {
       mocks.userModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
+        id_firebase: SIGN_IN_WALLET_ID,
         wallet_frozen: false,
       });
       const dto = { ...signDto(), expireAt: String(1_784_376_060) };
@@ -3946,6 +4125,286 @@ describe('WithdrawService', () => {
     });
   });
 
+  // #3113 decision 17 (founder, 30 Oct 2026): the account-closure payout is a
+  // normal bank withdrawal with no fee. These pin what the closure option
+  // changes in createBankTransfer and what it leaves alone.
+  describe('account closure payout (#3113 decision 17)', () => {
+    const closureDto = {
+      account_name: 'Alice',
+      account_number: '0012345678',
+      bank_name: 'KBANK',
+      amount_net: 1234.56,
+      amount_total: 1234.56,
+      currency: 'THB',
+    };
+
+    function arrangeBankTransfer() {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+        email: 'alice@example.com',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 50,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 40, netAmountTHB: 1234.567 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockImplementation(
+        async (rows: Array<Record<string, unknown>>) => [
+          { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
+        ],
+      );
+    }
+
+    it('createBankTransfer > given the account-closure option > then files the whole amount with no fee, marked, and labelled by id only', async () => {
+      arrangeBankTransfer();
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        status: 'pending',
+        method: 'bank_transfer',
+        currency: 'THB',
+        account_name: 'Alice',
+        account_number: '0012345678',
+        bank_name: 'KBANK',
+        amount_net: 1234.56,
+        amount_total: 1234.56,
+        idempotency_key: 'account-closure:v1',
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 20,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+      expect(persisted).not.toHaveProperty('gogopass_fee_waiver');
+      expect(persisted).not.toHaveProperty('coupon_id');
+      // No GoGoPass waiver slot is spent on a payout that is already free.
+      expect(mocks.membershipModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.created',
+          actor_label: VALID_USER_ID,
+          summary: 'Account closure payout 1234.56 THB, no fee',
+          metadata: expect.objectContaining({
+            account_closure_payout: true,
+            withdraw_fee_final: 0,
+          }),
+        }),
+        expect.anything(),
+      );
+      // The accountant's alert shows the full amount: nothing is deducted.
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.requested',
+          vars: expect.objectContaining({ amount: '1234.56', currency: 'THB' }),
+        }),
+      );
+      expect(result.reused).toBe(false);
+    });
+
+    it('createBankTransfer > given the account-closure option and a coupon code > then the coupon is not looked up or spent', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(queryResult(null));
+
+      await mocks.service.createBankTransfer(
+        { ...closureDto, coupon_code: 'FREEWD12' } as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      expect(mocks.withdrawFeeCouponModel.findOne).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.create,
+      ).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create.mock.calls[0][0][0]).toMatchObject({
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+    });
+
+    it('createBankTransfer > given no closure option (every route) > then the normal 20 THB fee applies and the row is not marked', async () => {
+      arrangeBankTransfer();
+
+      await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'idem-normal-bank-transfer',
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        withdraw_fee_base: 20,
+        withdraw_fee_discount: 0,
+        withdraw_fee_final: 20,
+      });
+      expect(persisted).not.toHaveProperty('account_closure_payout');
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_label: 'alice',
+          summary: 'Bank transfer withdraw 1234.56 THB',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('createBankTransfer > given the closure command was already filed with the same effect > then it replays that row and writes nothing (a double tap files one payout)', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          status: 'pending',
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 1234.56,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+        }),
+      );
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(true);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    // #3113 slice 2 (slice 1 review LOW 2): the account-closure: key space is
+    // the server's. A member key there would file an ordinary, fee-paying row
+    // under the closure key and use up the member's one closure payout.
+    it.each([
+      'account-closure:v1',
+      'account-closure:v2',
+      'ACCOUNT-CLOSURE:v1',
+      '  account-closure:v1  ',
+    ])(
+      'createBankTransfer > given the member key %p > then 400 IDEMPOTENCY_KEY_RESERVED, before the balance read, and no row',
+      async (key) => {
+        arrangeBankTransfer();
+
+        await expect(
+          mocks.service.createBankTransfer(
+            closureDto as never,
+            VALID_USER_ID,
+            key,
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+        });
+        expect(mocks.service.checkWithdraw).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createManualWithdrawRequest > given the member key account-closure:v1 > then 400 IDEMPOTENCY_KEY_RESERVED before user or balance work', async () => {
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 } as never,
+          VALID_USER_ID,
+          'account-closure:v1',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('create > given the member key account-closure:v1 > then 400 IDEMPOTENCY_KEY_RESERVED before any balance or chain work', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      const balance = jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1000, netAmountTHB: 30000 } as never);
+      const onChain = jest
+        .spyOn(mocks.service, 'createRecordOnChain')
+        .mockResolvedValue('0xrecord' as never);
+
+      await expect(
+        mocks.service.create(
+          { amount_net: 10, currency: 'USD', chain: 137 } as never,
+          VALID_USER_ID,
+          'account-closure:v1',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(balance).not.toHaveBeenCalled();
+      expect(onChain).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    // The #4740 review N2: every route judges the trimmed key. On the MiniPay
+    // lane a padded reserved key would otherwise be stored trimmed.
+    it('createManualWithdrawRequest > given the padded member key "  account-closure:v1  " > then 400 IDEMPOTENCY_KEY_RESERVED before user or balance work', async () => {
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 } as never,
+          VALID_USER_ID,
+          '  account-closure:v1  ',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('create > given the padded member key "  account-closure:v1  " > then 400 IDEMPOTENCY_KEY_RESERVED before any balance or chain work', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      const balance = jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1000, netAmountTHB: 30000 } as never);
+      const onChain = jest
+        .spyOn(mocks.service, 'createRecordOnChain')
+        .mockResolvedValue('0xrecord' as never);
+
+      await expect(
+        mocks.service.create(
+          { amount_net: 10, currency: 'USD', chain: 137 } as never,
+          VALID_USER_ID,
+          '  account-closure:v1  ',
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'IDEMPOTENCY_KEY_RESERVED' },
+      });
+      expect(balance).not.toHaveBeenCalled();
+      expect(onChain).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+  });
+
   // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch
   // market onto the row it writes. A lane that forgets does not fail loudly: it
   // writes an unmarked row that the admin market filter then buckets as TH, so
@@ -4820,6 +5279,47 @@ describe('WithdrawService', () => {
           'idem-bank-conflict',
         ),
       ).rejects.toMatchObject({ status: 409 });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given a settled command replayed under its key > then refuses with the settled code (#4558)', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(),
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 500,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+          status: 'completed',
+        }),
+      );
+
+      const refusal: unknown = await mocks.service
+        .createBankTransfer(
+          {
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 500,
+            bank_name: 'KBANK',
+            currency: 'THB',
+          } as never,
+          VALID_USER_ID,
+          'idem-bank-settled',
+        )
+        .catch((caught: unknown) => caught);
+
+      expect(refusal).toBeInstanceOf(ConflictException);
+      expect(refusal).toMatchObject({
+        status: 409,
+        response: { code: 'IDEMPOTENCY_KEY_ALREADY_SETTLED' },
+      });
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
@@ -8039,6 +8539,83 @@ describe('WithdrawService', () => {
       expect(payoutKeys).toContain(legacyRankPayoutKey(questId, winnerId, 1));
     });
 
+    it('adminAddRewardConversionForQuest > given the payout record switch at 1 > then each prize is recorded by its payout key after its write (#3114 S2b)', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      mocks.questModel.findOne.mockResolvedValue(
+        reconciledRankQuest(questId, [{ rank: 1, reward: 5000 }]),
+      );
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 5000 }]);
+      const rows: Array<Record<string, unknown>> = [];
+      mocks.conversionModel.updateOne.mockImplementation(
+        async (
+          _filter: unknown,
+          update: { $setOnInsert: Record<string, unknown> },
+        ) => {
+          rows.push({ _id: new Types.ObjectId(), ...update.$setOnInsert });
+          return { upsertedCount: 1, matchedCount: 0 };
+        },
+      );
+      const fake = fakePayoutRecordsDb({ conversions: rows });
+      (
+        mocks.service as unknown as { connection: { db?: unknown } }
+      ).connection.db = fake.db;
+      process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
+      try {
+        await mocks.service.adminAddRewardConversionForQuest();
+      } finally {
+        delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+      }
+
+      expect(fake.records).toEqual([
+        expect.objectContaining({
+          record_type: 'payout_point_cash',
+          kind: 'quest_rank_prize',
+          status: 'approved',
+          origin_id: rows[0]._id,
+          origin_key: legacyRankPayoutKey(questId, winnerId, 1),
+        }),
+      ]);
+    });
+
+    it('adminAddRewardConversionForQuest > given a payout record write that fails > then the prize is still paid and the quest completed (#3114 S2b)', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      mocks.questModel.findOne.mockResolvedValue(
+        reconciledRankQuest(questId, [{ rank: 1, reward: 5000 }]),
+      );
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 5000 }]);
+      const rows: Array<Record<string, unknown>> = [];
+      mocks.conversionModel.updateOne.mockImplementation(
+        async (
+          _filter: unknown,
+          update: { $setOnInsert: Record<string, unknown> },
+        ) => {
+          rows.push({ _id: new Types.ObjectId(), ...update.$setOnInsert });
+          return { upsertedCount: 1, matchedCount: 0 };
+        },
+      );
+      const fake = fakePayoutRecordsDb({ conversions: rows, failWrites: true });
+      (
+        mocks.service as unknown as { connection: { db?: unknown } }
+      ).connection.db = fake.db;
+      process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
+      let paid: unknown;
+      try {
+        paid = await mocks.service.adminAddRewardConversionForQuest();
+      } finally {
+        delete process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED;
+      }
+
+      expect(paid).toBeTruthy();
+      expect(rows).toHaveLength(1);
+      expect(fake.records).toEqual([]);
+      expect(mocks.legacyManifestCollection.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ status: { $in: ['ready', 'completed'] } }),
+        { $set: { status: 'completed', completed_at: expect.any(Date) } },
+      );
+    });
+
     it('adminAddRewardConversionForQuest > given quest-level rewards > then it uses them instead of the legacy global reward list', async () => {
       const questId = new Types.ObjectId();
       mocks.questModel.findOne.mockResolvedValue(
@@ -9482,7 +10059,7 @@ describe('WithdrawService notification dispatch', () => {
       expect(amounts).toEqual(['24.95', '0.30', '97.87']);
     });
 
-    it('assertWithinBalance (create / bank transfer) > given a request above a balance past 2 decimals > then the error prints the balance cut', async () => {
+    it('assertWithinBalance (create / bank transfer) > given a request above a balance past 2 decimals > then THB prints cut and a token lane prints its six-decimal maximum (#3106 owner call 3)', async () => {
       jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
         netAmount: 10.559,
         netAmountTHB: 24.958,
@@ -9506,7 +10083,7 @@ describe('WithdrawService notification dispatch', () => {
         message: 'Requested amount exceeds available balance (24.95 THB)',
       });
       expect(messageOf(usd)).toEqual({
-        message: 'Requested amount exceeds available balance (10.55 USD)',
+        message: 'Requested amount exceeds available balance (10.559 USD)',
       });
     });
 
@@ -9538,7 +10115,7 @@ describe('WithdrawService notification dispatch', () => {
       });
     });
 
-    it('createManualWithdrawRequest > given a request above a USD balance past 2 decimals > then the error prints the balance cut', async () => {
+    it('createManualWithdrawRequest > given a request above a USD balance past 2 decimals > then the error prints the six-decimal maximum (#3106 owner call 3)', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
         email: 'member@gogocash.co',
@@ -9556,7 +10133,7 @@ describe('WithdrawService notification dispatch', () => {
         .catch((caught: unknown) => caught);
 
       expect(messageOf(error)).toEqual({
-        message: 'Requested amount exceeds available balance (10.55 USD)',
+        message: 'Requested amount exceeds available balance (10.559 USD)',
       });
     });
   });

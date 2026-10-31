@@ -291,6 +291,12 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
                           <span>{a.adminLabel || a.adminId}</span>
+                          {/* #4070: the stored admin id beside the name, since an admin can change their display name. */}
+                          {a.adminLabel && a.adminId ? (
+                            <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                              {a.adminId}
+                            </span>
+                          ) : null}
                           {/* #4070: the role of the admin who made the change, as stored on the row, not the viewer's own role. */}
                           {a.adminRole ? (
                             <span

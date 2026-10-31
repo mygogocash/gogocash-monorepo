@@ -32,6 +32,8 @@ export type ProfileInfoEmailChangeActions = {
   start(): EmailChangeFlow;
   /** The change landed: tell the member (the sheet then closes). */
   onChanged(): void;
+  /** The device's email was out of date and is now the account's: say so (the sheet then closes). */
+  onRefreshed(): void;
 };
 
 /** Mirrors the server's send cooldown, as the link-email page does. */
@@ -101,6 +103,11 @@ export function ProfileInfoEmailChangeSheet({
       return outcome;
     }
     playHaptic("saveFailed");
+    if (outcome.refreshed) {
+      actions.onRefreshed();
+      onClose();
+      return outcome;
+    }
     setAlert({
       message: outcome.message,
       wrongPassword: outcome.wrongPassword === true,

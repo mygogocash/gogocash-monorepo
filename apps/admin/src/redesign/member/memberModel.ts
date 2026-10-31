@@ -12,6 +12,10 @@ import { cutMoney2 } from "@gogocash/contracts";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
 import {
+  formatWithdrawAmount,
+  hasSixDecimals,
+} from "@/components/withdraw/withdrawAmountBreakdown";
+import {
   ggcWithdrawableDisplay,
   mcbWalletDisplay,
   totalEarnedCashback,
@@ -46,8 +50,15 @@ import type { WithdrawPill } from "../withdraw/withdrawModel";
 
 import { questPointsText, type QuestPointsRead } from "./memberQuestPoints";
 
-/** The current page treats this fullName as "the record was wiped". */
-const DELETED_MEMBER_NAME = "User data deleted";
+/**
+ * #4066: erased once the nightly purge has anonymized the member
+ * (`anonymizedAt`, the member summary's own field). A scheduled deletion
+ * keeps every field, and the API still takes edits then. The API never
+ * sends a "User data deleted" name.
+ */
+function isErased(user: MemberUser | null | undefined): boolean {
+  return Boolean(user?.anonymizedAt);
+}
 
 const NOT_APPLICABLE = "Not applicable (MyCashback account)";
 
@@ -66,6 +77,8 @@ export type MemberWithdrawal = {
   createdAt: string | Date;
   amountNet: number | null;
   amountTotal: number | null;
+  /** The request's currency (#3106 owner call 3): a token row prints at six decimals. Absent means baht. */
+  currency?: string | null;
   wallet: "GGC" | "MCB";
   destination: string;
 };
@@ -148,6 +161,8 @@ export type MemberUser = {
   subscriptionPlan?: string;
   emailVerified?: boolean;
   phoneVerified?: boolean;
+  /** #4066: when the nightly purge anonymized the member; null until then. */
+  anonymizedAt?: string | null;
   /** Sign-ins and the like, as today's page lists them. */
   userLog?: readonly { action?: string; at?: string; ip?: string }[];
 };
@@ -395,6 +410,21 @@ function memberMoneyCode(
     return EMPTY_VALUE;
   const code = currency?.trim() || "THB";
   return formatMoney(cutMoney2(amount).toFixed(2), code);
+}
+
+/**
+ * A withdrawal's own amount in its own currency: a baht figure is cut to
+ * satang and a token figure keeps its six decimals, both cut, never rounded
+ * (#3106 owner call 3). A row with no currency is baht.
+ */
+function withdrawalMoney(
+  amount: number | null | undefined,
+  currency: string | null | undefined,
+): string {
+  if (typeof amount !== "number" || !Number.isFinite(amount))
+    return EMPTY_VALUE;
+  const code = currency?.trim() || "THB";
+  return `${formatWithdrawAmount(amount, code)} ${code}`;
 }
 
 /**
@@ -806,11 +836,11 @@ function withdrawalRow(row: MemberWithdrawal): HubRow {
   const destination = row.destination.trim();
   const asked =
     typeof row.amountTotal === "number"
-      ? `asked ${memberMoney(row.amountTotal)}`
+      ? `asked ${withdrawalMoney(row.amountTotal, row.currency)}`
       : "";
   return {
     label: formatDateTimeLine(row.createdAt),
-    value: memberMoney(row.amountNet),
+    value: withdrawalMoney(row.amountNet, row.currency),
     // The board sets only the request still waiting in bold.
     strong: isOpenRequest(row.status),
     pill: withdrawBoardPill(
@@ -850,6 +880,11 @@ function activityAmount(event: MemberActivityEvent): string | null {
     return null;
   }
   if (event.currency === "POINTS") return `${event.amount} points`;
+  // A token event keeps its six decimals, cut, as its withdrawal row does
+  // (#3106 owner call 3). Baht and any other currency stay at satang.
+  if (hasSixDecimals(event.currency)) {
+    return withdrawalMoney(event.amount, event.currency);
+  }
   return memberMoneyCode(event.amount, event.currency);
 }
 
@@ -954,7 +989,7 @@ function attentionItems(rows: readonly MemberWithdrawal[]): AttentionItem[] {
     .map((row) => {
       const asked =
         typeof row.amountTotal === "number"
-          ? memberMoney(row.amountTotal)
+          ? withdrawalMoney(row.amountTotal, row.currency)
           : EMPTY_VALUE;
       const destination = row.destination.trim();
       const to = destination ? ` to ${destination}` : "";
@@ -966,7 +1001,7 @@ function attentionItems(rows: readonly MemberWithdrawal[]): AttentionItem[] {
           ? "Withdrawal waiting for payout details"
           : "Withdrawal waiting for review",
         sub: `Asked ${asked} on ${formatDateTimeLine(row.createdAt)} · ${row.wallet} wallet${to}`,
-        amount: `${memberMoney(row.amountNet)} to send`,
+        amount: `${withdrawalMoney(row.amountNet, row.currency)} to send`,
       };
     });
 }
@@ -1042,7 +1077,7 @@ export function buildMemberHub(source: MemberSource): MemberHubModel {
     heading,
     initials: memberInitials(heading),
     subtitle,
-    deleted: user?.fullName === DELETED_MEMBER_NAME,
+    deleted: isErased(user),
     stats: headerStats(source, user),
     cards,
   };
@@ -1271,7 +1306,7 @@ export function buildMemberProfile(source: MemberSource): MemberProfileModel {
   return {
     heading: memberHeading(user),
     chip: memberChip(user),
-    deleted: user?.fullName === DELETED_MEMBER_NAME,
+    deleted: isErased(user),
     userId: user?._id?.trim() || source.routeUserId,
     wallet: user?.wallet?.trim() || null,
     emails: emailsOf(user).map((copy) => ({ display: copy, copy })),

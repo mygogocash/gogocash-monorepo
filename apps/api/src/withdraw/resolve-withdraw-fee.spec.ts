@@ -1,5 +1,6 @@
 import {
   applyWithdrawFeeCouponDiscount,
+  formatWithdrawableBalance,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawFeeCouponCode,
   remainingWithdrawFeeCouponUses,
@@ -472,6 +473,18 @@ describe('applyWithdrawFeeCouponDiscount', () => {
     expect(result).toMatchObject({ ok: true, discount: 10, finalFee: 10 });
   });
 
+  it('applyWithdrawFeeCouponDiscount > given a base fee past 2 decimals > then cuts the base fee, never rounds it up (#3106 owner call 1)', () => {
+    const result = applyWithdrawFeeCouponDiscount({
+      baseFee: 20.006,
+      currency: 'THB',
+      method: 'bank_transfer',
+      coupon: coupon({ discount_mode: 'percent', discount_value: 50 }),
+      userRedemptionCount: 0,
+      now,
+    });
+    expect(result).toMatchObject({ ok: true, discount: 10, finalFee: 10 });
+  });
+
   it('applyWithdrawFeeCouponDiscount > given waive > then zeroes fee', () => {
     const result = applyWithdrawFeeCouponDiscount({
       baseFee: 20,
@@ -582,6 +595,132 @@ describe('applyWithdrawFeeCouponDiscount', () => {
       now,
     });
     expect(result).toEqual({ ok: false, reason: 'coupon_method_mismatch' });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given 33.32% off a 20 THB fee > then the member pays the fee cut, 13.33, and the discount reads 6.67 (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 20,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ discount_mode: 'percent', discount_value: 33.32 }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 6.67, finalFee: 13.33 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given 33.3% off a 15 THB fee > then the 10.005 left is cut to 10.00 and the discount reads 5.00 (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 15,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ discount_mode: 'percent', discount_value: 33.3 }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 5, finalFee: 10 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given 33.334% off a 30 THB fee > then 19.99, never the rounded 20.00 (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 30,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ discount_mode: 'percent', discount_value: 33.334 }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 10.01, finalFee: 19.99 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given a fixed coupon past 2 decimals > then the fee left is cut (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 20,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ discount_mode: 'fixed', discount_value: 3.333 }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 3.34, finalFee: 16.66 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given 33.33333% off a 1 USD fee > then the micro-USD fee is cut, 0.666666 (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 1,
+        currency: 'USD',
+        method: 'bank_transfer',
+        coupon: coupon({
+          currency: 'USD',
+          discount_mode: 'percent',
+          discount_value: 33.33333,
+        }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 0.333334, finalFee: 0.666666 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given 3% off a 10 THB fee > then 9.70, float noise never costs a satang (#3106 owner call 1)', () => {
+    expect(
+      applyWithdrawFeeCouponDiscount({
+        baseFee: 10,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ discount_mode: 'percent', discount_value: 3 }),
+        userRedemptionCount: 0,
+        now,
+      }),
+    ).toMatchObject({ ok: true, discount: 0.3, finalFee: 9.7 });
+  });
+
+  it('applyWithdrawFeeCouponDiscount > given any percent coupon > then discount + fee is the base fee and the fee is never above the exact fee (#3106 owner call 1)', () => {
+    const percents = [
+      ...Array.from({ length: 99 }, (_, index) => index + 1),
+      12.5,
+      33.32,
+      33.33,
+      66.67,
+      33.334,
+    ];
+    for (const baseFee of [10, 15, 20, 25, 30, 12.5]) {
+      for (const percent of percents) {
+        const r = applyWithdrawFeeCouponDiscount({
+          baseFee,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon: coupon({ discount_mode: 'percent', discount_value: percent }),
+          userRedemptionCount: 0,
+          now,
+        });
+        if (!r.ok) throw new Error(`refused ${baseFee} ${percent}`);
+        const exact = baseFee - (baseFee * percent) / 100;
+        expect({
+          base: baseFee,
+          percent,
+          sumMinor: Math.round((r.discount + r.finalFee) * 100),
+        }).toEqual({
+          base: baseFee,
+          percent,
+          sumMinor: Math.round(baseFee * 100),
+        });
+        expect({
+          base: baseFee,
+          percent,
+          overExact: r.finalFee > exact + 1e-9,
+        }).toEqual({ base: baseFee, percent, overExact: false });
+        expect({
+          base: baseFee,
+          percent,
+          underByASatang: exact - r.finalFee >= 0.01 - 1e-9,
+        }).toEqual({ base: baseFee, percent, underByASatang: false });
+      }
+    }
   });
 });
 
@@ -838,5 +977,45 @@ describe('the balance gate cuts the available balance (#3106)', () => {
       you_will_receive: 50.55,
       remaining_cashback: 0,
     });
+  });
+});
+
+describe('formatWithdrawableBalance: the refusal text prints what the gate allows (#3106 owner call 3)', () => {
+  it('formatWithdrawableBalance > given a THB balance past 2 decimals > then prints it cut', () => {
+    expect(formatWithdrawableBalance(24.958, 'THB')).toBe('24.95');
+    expect(formatWithdrawableBalance(0.1 + 0.2, 'THB')).toBe('0.30');
+    expect(formatWithdrawableBalance(1234.5, 'THB')).toBe('1234.50');
+  });
+
+  it('formatWithdrawableBalance > given a token balance past 2 decimals > then prints the six-decimal maximum', () => {
+    expect(formatWithdrawableBalance(10.559, 'USD')).toBe('10.559');
+    expect(formatWithdrawableBalance(10.559, 'USDT')).toBe('10.559');
+    expect(formatWithdrawableBalance(45, 'USDC')).toBe('45.00');
+    expect(formatWithdrawableBalance(0.000001, 'cUSD')).toBe('0.000001');
+    expect(formatWithdrawableBalance(1234.567891, 'USDT')).toBe('1234.567891');
+  });
+
+  it('formatWithdrawableBalance > given a token balance > then the printed amount is allowed and one micro-unit more is refused', () => {
+    const balance = 10.5555555;
+    const text = formatWithdrawableBalance(balance, 'USDC');
+    expect({
+      text,
+      allowed: !isWithdrawAmountAboveAvailableBalance({
+        amount: Number(text),
+        availableBalance: balance,
+        currency: 'USDC',
+      }),
+      oneMore: isWithdrawAmountAboveAvailableBalance({
+        amount: Number(text) + 0.000001,
+        availableBalance: balance,
+        currency: 'USDC',
+      }),
+    }).toEqual({ text: '10.555556', allowed: true, oneMore: true });
+  });
+
+  it('formatWithdrawableBalance > given a balance that is not a finite number or a tiny negative > then prints 0.00', () => {
+    expect(formatWithdrawableBalance(Number.NaN, 'THB')).toBe('0.00');
+    expect(formatWithdrawableBalance(Number.NaN, 'USD')).toBe('0.00');
+    expect(formatWithdrawableBalance(-0.0000001, 'USD')).toBe('0.00');
   });
 });

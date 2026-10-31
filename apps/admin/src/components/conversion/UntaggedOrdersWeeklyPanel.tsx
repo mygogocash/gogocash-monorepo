@@ -26,8 +26,8 @@ function trendLabel(row: UntaggedShopWeek): string {
  * Read only. Orders the partner reported with no member tag, counted per shop
  * for each Bangkok ISO week, with the trend against the week before. Counts
  * and shop names only: no order number and no member id, by design. Orders
- * held for review stay on the Held list, which this page links to rather than
- * repeating.
+ * held for review stay on the Unclaimed list (#3108), which this page links to
+ * rather than repeating.
  */
 export default function UntaggedOrdersWeeklyPanel() {
   const { isHq } = usePermissions();
@@ -59,10 +59,10 @@ export default function UntaggedOrdersWeeklyPanel() {
           time. A member recovers their own order with a missing-order claim,
           and a recovered order still counts here; orders held for review are on{" "}
           <Link
-            href="/conversion/held"
+            href="/conversion/unclaimed"
             className="text-brand-500 dark:text-brand-400 underline"
           >
-            Held conversions
+            Unclaimed orders
           </Link>
           .
         </p>

@@ -46,6 +46,7 @@ import {
 import {
   referralBonusSettleMode,
   settleReferralBonuses,
+  type ReferralBonusSettleMode,
 } from './referral-bonus-settle';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
@@ -129,6 +130,11 @@ export class TasksService {
   ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
+    // #3100 slice 3: what the stamped purchases would credit, for the founder's
+    // check before apply. A USD purchase with no frozen amount is priced by the
+    // writer with that night's rate, so it is counted, not summed.
+    let stampedPoints = 0;
+    let stampedUsdUnpriced = 0;
 
     try {
       const candidates = await this.conversionModel
@@ -176,6 +182,8 @@ export class TasksService {
             continue;
           }
           stamped += 1;
+          if (verdict.pointsDue === null) stampedUsdUnpriced += 1;
+          else stampedPoints += verdict.pointsDue;
           if (mode !== 'apply') continue;
 
           /*
@@ -205,6 +213,10 @@ export class TasksService {
       this.logger.log(
         `Purchase payout repair (${mode}): made payable=${stamped} ` +
           `skipped=${detail || 'none'}`,
+      );
+      this.logger.log(
+        `Purchase payout repair (${mode}): payable points=${stampedPoints} ` +
+          `usd_unpriced=${stampedUsdUnpriced} (balance only)`,
       );
       if (mode !== 'apply' && stamped > 0) {
         this.logger.warn(
@@ -389,11 +401,22 @@ export class TasksService {
      * stack owns the crons and REFERRAL_BONUS_SETTLE_ENABLED is set (see
      * referral-bonus-settle.ts). A failed bonus is loud, like a failed purchase,
      * and only after every other bonus has been settled.
+     *
+     * #3484: the admin Payouts hold (`referral_bonus_paused`) holds this step
+     * too, because a promotion is the moment a bonus is paid. While the hold is
+     * on, or when it cannot be read, the step runs as off: it reads and writes
+     * nothing, and every pending bonus waits for the first run after the hold
+     * is released. The hold is read only when the step would run.
      */
-    const settleMode = referralBonusSettleMode({
+    const configuredSettleMode = referralBonusSettleMode({
       cronEnabled: isLegacyCronEnabled(),
       setting: process.env.REFERRAL_BONUS_SETTLE_ENABLED,
     });
+    const settleHold =
+      configuredSettleMode === 'off'
+        ? 'clear'
+        : await this.referralBonusSettleHold(configuredSettleMode);
+    const settleMode = settleHold === 'clear' ? configuredSettleMode : 'off';
     const settle = await settleReferralBonuses(
       {
         conversionModel: this.conversionModel,
@@ -416,11 +439,47 @@ export class TasksService {
         `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
       );
     }
+    if (settleHold === 'unreadable') {
+      // Fail closed and loud: nothing was settled tonight, and the run says so.
+      throw new Error(
+        'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.',
+      );
+    }
     if (settle.failed > 0) {
       throw new Error(
         `Referral bonus settle: ${settle.failed} bonus(es) could not be settled; see the log lines above.`,
       );
     }
+  }
+
+  /**
+   * #3484: whether the admin Payouts hold (`referral_bonus_paused`) lets the
+   * referral bonus settle step run tonight. Read exactly as the mint reads it
+   * in `buildReferralBonusHook`: only a stored `true` holds, and a composition
+   * without the programme service reads as running.
+   *
+   * A hold that cannot be read fails closed: the step is skipped, only the
+   * error's kind is logged (its text can carry member data), and `handleCron`
+   * fails the run after everything else in it has run.
+   */
+  private async referralBonusSettleHold(
+    mode: Exclude<ReferralBonusSettleMode, 'off'>,
+  ): Promise<'clear' | 'held' | 'unreadable'> {
+    const programme = this.referralProgramme;
+    let settings: { referral_bonus_paused?: unknown } | undefined;
+    try {
+      settings = await programme?.rewardSettings();
+    } catch (error) {
+      this.logger.error(
+        `Referral bonus settle (${mode}) skipped: the payouts hold could not be read (${referralDispatchErrorKind(error)}).`,
+      );
+      return 'unreadable';
+    }
+    if (settings?.referral_bonus_paused !== true) return 'clear';
+    this.logger.warn(
+      `Referral bonus settle (${mode}) skipped: payouts are on hold.`,
+    );
+    return 'held';
   }
 
   /**

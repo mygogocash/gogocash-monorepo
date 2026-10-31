@@ -183,6 +183,7 @@ describe("Personal Information · change phone (#3665)", () => {
         canUsePassword: false,
         currentEmail: "somchai@example.com",
         onChanged: vi.fn(),
+        onRefreshed: vi.fn(),
         start: emailStart,
       },
       phoneChange: phone,

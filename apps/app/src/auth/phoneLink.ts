@@ -6,7 +6,11 @@ export type PhoneLinkErrorCode =
   | "PHONE_ALREADY_LINKED"
   | "PHONE_LINK_FAILED"
   | "PHONE_VERIFICATION_REQUIRED"
-  | "SESSION_REAUTH_REQUIRED";
+  | "SESSION_REAUTH_REQUIRED"
+  /** #3670: the server asks "confirm it's you" before a first phone. */
+  | "ADD_PHONE_PROOF_REQUIRED"
+  /** #3670: no proof counts for this member; support confirms it is them. */
+  | "SUPPORT_REQUIRED";
 
 const PHONE_LINK_ERROR_MESSAGES: Record<PhoneLinkErrorCode, string> = {
   AUTH_SERVICE_UNAVAILABLE: "Phone verification service is unavailable.",
@@ -20,6 +24,10 @@ const PHONE_LINK_ERROR_MESSAGES: Record<PhoneLinkErrorCode, string> = {
   PHONE_VERIFICATION_REQUIRED: "A fresh phone verification code is required.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session is required to link this phone number.",
+  ADD_PHONE_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a phone number.",
 };
 
 export class PhoneLinkError extends Error {
@@ -164,6 +172,16 @@ export async function linkVerifiedPhone({
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
+      // #3670: a first phone asks for step 1 or for support (only while a
+      // server switch is on). Read here, not through addSignInProof, which
+      // imports this file.
+      const code = getResponseCode(payload);
+      if (response.status === 400 && code === "ADD_PHONE_PROOF_REQUIRED") {
+        throw new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", response.status);
+      }
+      if (response.status === 400 && code === "SUPPORT_REQUIRED") {
+        throw new PhoneLinkError("SUPPORT_REQUIRED", response.status);
+      }
       if (getResponseCode(payload) === "CURRENT_PHONE_PROOF_REQUIRED") {
         throw new PhoneLinkError(
           "CURRENT_PHONE_PROOF_REQUIRED",
@@ -321,4 +339,8 @@ export const PHONE_CHANGE_ERROR_COPY: Record<PhoneLinkErrorCode, string> = {
     "That code is invalid or expired. Check the code or request a new one.",
   SESSION_REAUTH_REQUIRED:
     "Your sign-in session expired. Sign in again, then change your phone number.",
+  ADD_PHONE_PROOF_REQUIRED:
+    "For your security, confirm it's you first, then try again.",
+  SUPPORT_REQUIRED:
+    "For your safety, our support team will confirm it's you before you add a phone number.",
 };

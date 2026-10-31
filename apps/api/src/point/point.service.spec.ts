@@ -817,7 +817,7 @@ describe('PointService', () => {
         {
           user_id: new Types.ObjectId(MEMBER),
           type: 'add',
-          action: 'purchase',
+          action: { $in: ['purchase', 'purchase_balance_only'] },
           conversion_id: { $in: [123, '123', 123] },
           idempotency_key: { $ne: 'key-1' },
         },
@@ -4296,6 +4296,76 @@ describe('PointService', () => {
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].point).toBe(200);
+    });
+
+    it('#3100 slice 3 > legacy_v1 > then the monthly aggregation leaves out balance-only purchase credits, so they move no month', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // referral sidecar
+        .mockResolvedValueOnce([]) // purchase points
+        .mockResolvedValueOnce([]); // social sidecar
+
+      await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate.mock.calls[1][0][0]).toEqual({
+        $match: {
+          type: 'add',
+          conversion_id: { $ne: null },
+          action: { $ne: 'purchase_balance_only' },
+        },
+      });
+    });
+
+    it('#3100 slice 3 > legacy_v1 > given one member > then the member aggregation leaves them out too', async () => {
+      const member = new Types.ObjectId().toHexString();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await service.getQuestRankListOfPoint(startDate, endDate, member);
+
+      expect(pointModel.aggregate.mock.calls[1][0][0]).toEqual({
+        $match: {
+          user_id: new Types.ObjectId(member),
+          type: 'add',
+          conversion_id: { $ne: null },
+          action: { $ne: 'purchase_balance_only' },
+        },
+      });
     });
 
     it('legacy_v1 > given equal points returned in different Mongo orders > then user-id tie ordering and the frozen snapshot checksum stay identical', async () => {

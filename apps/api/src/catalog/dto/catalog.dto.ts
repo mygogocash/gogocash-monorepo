@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsISO8601,
   IsInt,
   IsMongoId,
   IsNumber,
@@ -276,6 +277,16 @@ export class UpdateCatalogProductDto extends CreateCatalogProductDto {
 
   @IsOptional()
   inventory_quantity!: number;
+
+  /**
+   * #4369: the product's `updatedAt` as the page read it. When sent, the save
+   * lands only while the product is still at that version; otherwise it is
+   * refused with 409 `CATALOG_PRODUCT_CHANGED` and `current_stock`. Optional,
+   * so a save without it (and archive) works as before.
+   */
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expected_updated_at?: string;
 }
 
 export class UpdateShopDto {

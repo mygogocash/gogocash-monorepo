@@ -10,6 +10,7 @@ const phoneFlowMocks = vi.hoisted(() => ({
   confirmPhoneOtp: vi.fn(),
   getSession: vi.fn(),
   linkVerifiedPhone: vi.fn(),
+  requestProof: vi.fn(),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   sendPhoneOtpWithRecaptcha: vi.fn(),
@@ -106,6 +107,13 @@ vi.mock("@mobile/config/env", () => ({
   }),
 }));
 
+vi.mock("@mobile/screens/guide/profileInfo/useAddSignInStepUp", () => ({
+  useAddSignInStepUp: () => ({
+    requestProof: phoneFlowMocks.requestProof,
+    sheet: null,
+  }),
+}));
+
 import { CustomerProfilePhoneScreen } from "@mobile/screens/CustomerProfilePhoneScreen";
 import {
   clearProfilePhoneAttempt,
@@ -154,6 +162,7 @@ describe("CustomerProfilePhoneScreen (render)", () => {
     phoneFlowMocks.confirmPhoneOtp.mockReset();
     phoneFlowMocks.getSession.mockReset();
     phoneFlowMocks.linkVerifiedPhone.mockReset();
+    phoneFlowMocks.requestProof.mockReset();
     phoneFlowMocks.routerPush.mockReset();
     phoneFlowMocks.routerReplace.mockReset();
     phoneFlowMocks.sendPhoneOtpWithRecaptcha.mockReset();
@@ -624,5 +633,123 @@ describe("CustomerProfilePhoneScreen — Wave B foundations adopted (source sign
     // shorter than 44px; hitSlop expands the tappable area.
     const hitSlopCount = (phoneSource.match(/hitSlop=\{/g) ?? []).length;
     expect(hitSlopCount).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("CustomerProfilePhoneScreen: a first phone and step 1 (#3670)", () => {
+  const FIRST = {
+    apiUrl: "https://api-staging.gogocash.co",
+    backendAccessToken: "stored-backend-jwt",
+    firebaseIdToken: "firebase-phone-token",
+  };
+  const STEP_UP_WORDS =
+    "For your security, confirm it's you first, then try again.";
+
+  async function submitCode() {
+    setProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      phoneE164: "+66631234567",
+    });
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await waitFor(() =>
+      expect(phoneFlowMocks.linkVerifiedPhone).toHaveBeenCalled(),
+    );
+  }
+
+  beforeEach(() => {
+    clearProfilePhoneAttempt();
+    platformState.OS = "web";
+    phoneFlowMocks.sessionSnapshot = {
+      _id: "user-1",
+      access_token: "stored-backend-jwt",
+    };
+    phoneFlowMocks.linkVerifiedPhone.mockReset();
+    phoneFlowMocks.requestProof.mockReset();
+    phoneFlowMocks.routerReplace.mockReset();
+    phoneFlowMocks.confirmPhoneOtp.mockResolvedValue({
+      idToken: "firebase-phone-token",
+    });
+    phoneFlowMocks.getSession.mockResolvedValue({
+      _id: "user-1",
+      access_token: "stored-backend-jwt",
+      provider: "line",
+      session_realm: "normal",
+    });
+    phoneFlowMocks.updateSessionIfAccessTokenMatches.mockResolvedValue(true);
+  });
+
+  it("the server asks > step 1 for phone_add, then the same phone sign-in again with the proof", async () => {
+    phoneFlowMocks.linkVerifiedPhone
+      .mockRejectedValueOnce(
+        new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+      )
+      .mockResolvedValueOnce({ mobile: "+66631234567" });
+    phoneFlowMocks.requestProof.mockResolvedValueOnce("proof-1");
+    await submitCode();
+    await waitFor(() =>
+      expect(phoneFlowMocks.routerReplace).toHaveBeenCalledWith(
+        "/profile/info",
+      ),
+    );
+    expect(phoneFlowMocks.requestProof).toHaveBeenCalledWith({
+      again: false,
+      purpose: "phone_add",
+      support: false,
+    });
+    expect(phoneFlowMocks.linkVerifiedPhone.mock.calls).toEqual([
+      [FIRST],
+      [{ ...FIRST, reauthProof: "proof-1" }],
+    ]);
+  });
+
+  it("the member closes step 1 > nothing linked, no error", async () => {
+    phoneFlowMocks.linkVerifiedPhone.mockRejectedValueOnce(
+      new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+    );
+    phoneFlowMocks.requestProof.mockResolvedValueOnce(null);
+    await submitCode();
+    await waitFor(() =>
+      expect(phoneFlowMocks.requestProof).toHaveBeenCalledTimes(1),
+    );
+    expect(phoneFlowMocks.linkVerifiedPhone).toHaveBeenCalledTimes(1);
+    expect(phoneFlowMocks.routerReplace).not.toHaveBeenCalled();
+    expect(screen.queryByText(STEP_UP_WORDS)).toBeNull();
+  });
+
+  it("the server says support > the sheet opens on support", async () => {
+    phoneFlowMocks.linkVerifiedPhone.mockRejectedValueOnce(
+      new PhoneLinkError("SUPPORT_REQUIRED", 400),
+    );
+    phoneFlowMocks.requestProof.mockResolvedValueOnce(null);
+    await submitCode();
+    await waitFor(() =>
+      expect(phoneFlowMocks.requestProof).toHaveBeenCalledWith({
+        again: false,
+        purpose: "phone_add",
+        support: true,
+      }),
+    );
+  });
+
+  it("the proof is refused twice > the step-up words", async () => {
+    phoneFlowMocks.linkVerifiedPhone.mockRejectedValue(
+      new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+    );
+    phoneFlowMocks.requestProof
+      .mockResolvedValueOnce("proof-1")
+      .mockResolvedValueOnce("proof-2");
+    await submitCode();
+    await waitFor(() => expect(screen.getByText(STEP_UP_WORDS)).toBeTruthy());
+    expect(phoneFlowMocks.linkVerifiedPhone).toHaveBeenCalledTimes(3);
+    expect(phoneFlowMocks.requestProof).toHaveBeenLastCalledWith({
+      again: true,
+      purpose: "phone_add",
+      support: false,
+    });
   });
 });

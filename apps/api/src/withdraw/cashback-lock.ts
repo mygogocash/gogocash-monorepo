@@ -1,3 +1,4 @@
+import type { Logger } from '@nestjs/common';
 import {
   isConfirmedConversion,
   resolvePaidOnlyWithdrawFrom,
@@ -25,8 +26,10 @@ import {
  * (`isConfirmedConversion`).
  *
  * The ingest calls `lockConfirmedCashback` before it writes a partner notice
- * and again as its last write, and a reviewed hold release and a claim attach
- * call it right after they approve an order. An order it reads as Confirmed,
+ * and again as its last write; a reviewed hold release and a claim attach call
+ * it right after they approve an order; and the task-v2 reconciliation calls it
+ * right after it applies or replays a provider-verified quarantine payload. An
+ * order it reads as Confirmed,
  * with saved purchase-time terms and no lock yet, gets `locked_cashback`: the
  * amount every reader already shows for it (`purchaseTermsNet`, cut to 2
  * decimals), with the partner payout it came from (`locked_payout`) and the
@@ -172,4 +175,58 @@ export async function lockConfirmedCashback(
     },
   )) as { modifiedCount?: number } | null;
   return (result?.modifiedCount ?? 0) > 0 ? 'locked' : 'raced';
+}
+
+/** Where a lock attempt ran; the `cashback_*` log lines name it (#3106). */
+export type CashbackLockStage =
+  | 'before_write'
+  | 'after_write'
+  | 'after_release'
+  | 'after_claim_attach'
+  | 'after_reconciliation';
+
+/**
+ * `lockConfirmedCashback` with the log lines the rollout watches, shared by
+ * every caller so each stage logs the same way. Never throws: a store error is
+ * warned as `cashback_lock_failed` and swallowed, so the write that called it
+ * goes ahead and the order keeps today's computation until a later call locks
+ * it.
+ *
+ * A stored payout of 0 (`payout_zero`) is expected, because the mappers store 0
+ * for a missing commission, and repeats on every re-read of an order that stays
+ * at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
+ * `fee_limit_unreadable` are warnings. Every other outcome is silent.
+ */
+export async function lockConfirmedCashbackAndLog(
+  deps: Parameters<typeof lockConfirmedCashback>[0],
+  conversion: Record<string, unknown>,
+  stage: CashbackLockStage,
+  logger: Pick<Logger, 'log' | 'warn'>,
+): Promise<void> {
+  try {
+    const outcome = await lockConfirmedCashback(deps, conversion);
+    if (outcome === 'locked') {
+      logger.log(
+        `cashback_locked conversion_id=${String(conversion.conversion_id)} stage=${stage}`,
+      );
+    } else if (outcome === 'payout_zero') {
+      logger.log(
+        `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+      );
+    } else if (
+      outcome === 'raced' ||
+      outcome === 'payout_unreadable' ||
+      outcome === 'fee_limit_unreadable'
+    ) {
+      logger.warn(
+        `cashback_not_locked conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${outcome}`,
+      );
+    }
+  } catch (error) {
+    logger.warn(
+      `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=${stage} reason=${
+        error instanceof Error ? error.name : 'UnknownError'
+      }`,
+    );
+  }
 }

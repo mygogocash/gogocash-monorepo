@@ -16,6 +16,10 @@ import { User } from 'src/user/schemas/user.schema';
 import { ClientSession, Model, Types } from 'mongoose';
 import { Point } from './schemas/point.schema';
 import { conversionIdForms } from './conversion-id-forms';
+import {
+  PURCHASE_BALANCE_ONLY_ACTION,
+  PURCHASE_CREDIT_ACTIONS,
+} from './purchase-balance-only';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
@@ -483,7 +487,8 @@ export class PointService {
    * credited purchases with no idempotency key, so the writer's own fence cannot
    * see those rows, and paying again would credit the purchase twice. A credit
    * that carries this payout's key is the writer's own earlier attempt and does
-   * not count.
+   * not count. A balance-only purchase credit (#3100 slice 3) counts like a
+   * purchase credit: it pays the same purchase.
    */
   async hasOtherPurchaseCredit(
     userId: string,
@@ -496,7 +501,7 @@ export class PointService {
       {
         user_id: new Types.ObjectId(userId),
         type: 'add',
-        action: 'purchase',
+        action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
         conversion_id: { $in: conversionIdForms(conversionId) },
         // `$ne` also matches a row with no idempotency_key: the retired job's row.
         idempotency_key: { $ne: payoutKey },
@@ -1485,17 +1490,27 @@ export class PointService {
       );
     }
 
+    /*
+     * #3100 slice 3: a balance-only purchase credit raises the balance and no
+     * leaderboard month (founder: closed months stay frozen). It keeps the
+     * purchase's conversion_id, so this exclusion is what keeps it off the month
+     * the purchase was made. Load-bearing: do not drop it. No row carried this
+     * action before slice 3, so every existing board and frozen manifest reads
+     * exactly as before.
+     */
     let filter = {};
     if (userId) {
       filter = {
         user_id: new Types.ObjectId(userId),
         type: 'add',
         conversion_id: { $ne: null },
+        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
       };
     } else {
       filter = {
         type: 'add',
         conversion_id: { $ne: null },
+        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
       };
     }
     const extraOffer = await this.getQuestExtraPointTasksForRange(

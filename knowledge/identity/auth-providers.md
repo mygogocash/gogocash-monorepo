@@ -57,6 +57,12 @@ another account" 409 for email-password (#2804).
   or password sign-in. `firebase_phone_uids` is not searched: it is history,
   and a phone login moves with its number (#2803). Pairs linked before #2804
   may also still exist until cleaned.
+- Once `RETIRED_PASSWORD_UIDS_INDEX_READY` is exactly `true`, registration and
+  the link check also refuse a uid that another account keeps only in
+  `retired_password_uids`. The linking account's own list does not block a
+  re-link. That lookup is a separate query hinted to
+  `user_retired_password_uids_v1`. Until the flag is exactly `true`, neither
+  check asks the list. A failed hinted lookup refuses the link or registration.
 
 ## Unproven emails and old Firebase logins (SEC-4, SEC-7)
 
@@ -98,9 +104,12 @@ Three steps, all with the GoGoCash session in `Authorization`:
 
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
-one instead. Known gaps: the old password login stays at Firebase (not tracked
-for erasure), and for a password sign-up the old address still signs in through
-`id_firebase`, the same open founder decision as the old phone number in #3665.
+one instead. Since #4400 the API no longer signs in the old address's password
+login: it is queued for removal at Firebase, or retired when it is the password
+sign-up's main login (`retired_password_uids`). Since #3664, tokens from log-in,
+register and refresh carry `passwordLoginId` (`''` = none), recomputed from the
+account; the app offers Change password when this device's Firebase password user
+is that login or `firebaseId`. The API never reads the claim.
 
 ## Providers offered
 

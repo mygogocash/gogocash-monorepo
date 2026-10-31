@@ -190,6 +190,8 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
 
   it('#3884 > a programme born with an answer writes one system activity row; a refresh writes none', async () => {
     process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+    // Pinned so the seeded market is TH whatever the shell's INVOLVE_MARKET is.
+    process.env.INVOLVE_MARKET = 'TH';
     const { service, offerModel, adminActivity } = setup({
       baseline: null,
       feed: FEED,
@@ -216,17 +218,56 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
         actor_id: 'catalogue-sync:involve',
         action: 'offer.cashback_allowed.updated',
         entity_id: 'oid-1',
-        metadata: expect.objectContaining({ cashback_allowed: true }),
+        metadata: expect.objectContaining({
+          cashback_allowed: true,
+          market: ['TH'],
+        }),
       }),
       expect.objectContaining({
         entity_id: 'oid-2',
-        metadata: expect.objectContaining({ cashback_allowed: false }),
+        metadata: expect.objectContaining({
+          cashback_allowed: false,
+          market: ['TH'],
+        }),
       }),
     ]);
 
     adminActivity.appendRequired.mockClear();
     await service.findAll();
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('#4419 > a programme seeded with no countries writes its activity row with no market key', async () => {
+    process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
+    const { service, offerModel, adminActivity } = setup({
+      baseline: null,
+      feed: [
+        {
+          offer_id: 4,
+          merchant_id: 44,
+          offer_name: 'Untagged Shop',
+          description: 'Allowed Promotion Methods: Cashback',
+          // Non-empty, but no country token: seedInsertCountries seeds nothing.
+          countries: ',,,',
+        },
+      ],
+    });
+    offerModel.updateOne.mockImplementation(
+      async (_filter: Row, _update: unknown, options?: { upsert?: boolean }) =>
+        options?.upsert ? { upsertedId: 'oid-4' } : {},
+    );
+
+    await service.findAll();
+
+    const [row] = adminActivity.appendRequired.mock.calls.map(
+      ([activity]) => activity as Row,
+    );
+    expect(row.entity_id).toBe('oid-4');
+    expect(row.metadata).toEqual({
+      cashback_allowed_before: null,
+      cashback_allowed: true,
+    });
+    expect(row.metadata).not.toHaveProperty('market');
   });
 
   it('#3884 > on the transactional path the insert and its activity row share one session', async () => {

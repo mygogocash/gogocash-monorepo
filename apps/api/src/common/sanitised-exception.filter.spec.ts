@@ -126,19 +126,32 @@ const PINNED_AUTH_FLOW_ERROR_CODES = [
   'SIGN_IN_MISMATCH',
   'PROOF_METHOD_NOT_AVAILABLE',
   'ADD_SIGN_IN_PROOF_REQUIRED',
+  'LINE_ACCOUNT_CONFLICT',
 ] as const;
 
 /**
- * #4558: the click-out, policy and quest-referral codes, pinned as a literal:
+ * #4558: the app-authored feature codes a client branches on, pinned as a literal:
  * adding or dropping one in feature-error-codes.ts fails until this list
  * changes in the same commit.
  */
 const PINNED_FEATURE_ERROR_CODES = [
   'MINT_IDENTITY_INVALID',
   'OFFER_NOT_ACTIVE',
+  'OFFER_NOT_AVAILABLE',
+  'OFFER_MANUAL_NO_PROVIDER',
+  'AFFILIATE_DESTINATION_UNVERIFIED',
+  'INVOLVE_MINT_QUOTA_RATIONED',
+  'GOTOTRACK_DISABLED',
+  'IDEMPOTENCY_KEY_ALREADY_SETTLED',
+  'BANK_LINK_UNAVAILABLE',
+  'IN_FLIGHT',
   'POLICY_CATEGORY_REVISION_CONFLICT',
   'QUEST_REFERRAL_CAP_REQUIRED',
   'QUEST_REFERRAL_TASK_DUPLICATE',
+  'QUEST_TASK_CONFIG_FROZEN',
+  'QUEST_CONFIG_REVISION_CONFLICT',
+  'ADMIN_ACTOR_PRECONDITION_FAILED',
+  'CATALOG_PRODUCT_CHANGED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -153,6 +166,22 @@ function listApiSourceFiles(dir: string): string[] {
     }
   }
   return out;
+}
+
+/**
+ * Names declared as `const NAME = 'VALUE'` in the API source, keyed by VALUE, so
+ * a code sent as `code: NAME` counts as thrown (#4558).
+ */
+function apiCodeConstantNames(): Map<string, string[]> {
+  const namesByValue = new Map<string, string[]>();
+  for (const filePath of listApiSourceFiles(API_SRC)) {
+    const text = readFileSync(filePath, 'utf8');
+    for (const match of text.matchAll(/\bconst\s+(\w+)\s*=\s*'(\w+)'/g)) {
+      const names = namesByValue.get(match[2]) ?? [];
+      namesByValue.set(match[2], [...names, match[1]]);
+    }
+  }
+  return namesByValue;
 }
 
 describe('SanitisedExceptionFilter', () => {
@@ -714,7 +743,7 @@ describe('SanitisedExceptionFilter', () => {
     expect([...thrown]).toEqual([]);
   });
 
-  // #4558: click-out, policy and quest-referral codes (feature-error-codes.ts).
+  // #4558: app-authored feature codes a client branches on (feature-error-codes.ts).
   it.each(FEATURE_ERROR_CODES)(
     'given the feature code %s > then reaches the client as code',
     (code) => {
@@ -725,6 +754,21 @@ describe('SanitisedExceptionFilter', () => {
     },
   );
 
+  it('given a feature refusal with extra fields > then the body keeps only the envelope keys (#4558)', () => {
+    const { body } = invoke(
+      new ConflictException({
+        code: 'POLICY_CATEGORY_REVISION_CONFLICT',
+        message: 'Refused.',
+        reference_counts: { unique_offers: 1 },
+        id: 'must-not-leak',
+      }),
+    );
+    expect(body.code).toBe('POLICY_CATEGORY_REVISION_CONFLICT');
+    expect(Object.keys(body).sort()).toEqual(
+      ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+    );
+  });
+
   it('given the feature code list > then it equals the pinned literal, so a deleted code fails (#4558)', () => {
     expect([...FEATURE_ERROR_CODES].sort()).toEqual(
       [...PINNED_FEATURE_ERROR_CODES].sort(),
@@ -732,11 +776,16 @@ describe('SanitisedExceptionFilter', () => {
   });
 
   it('given the feature code list > then the API source throws each code (#4558)', () => {
+    const constantNames = apiCodeConstantNames();
     const thrown = new Set<string>();
     for (const filePath of listApiSourceFiles(API_SRC)) {
       const text = readFileSync(filePath, 'utf8');
       for (const code of FEATURE_ERROR_CODES) {
-        if (new RegExp(`\\bcode:\\s*'${code}'`).test(text)) thrown.add(code);
+        const names = constantNames.get(code) ?? [];
+        const sent = [`'${code}'`, ...names].join('|');
+        if (new RegExp(`\\bcode:\\s*(?:${sent})(?!\\w)`).test(text)) {
+          thrown.add(code);
+        }
       }
     }
     const unthrown = FEATURE_ERROR_CODES.filter((code) => !thrown.has(code));
@@ -748,6 +797,94 @@ describe('SanitisedExceptionFilter', () => {
     expect(FEATURE_ERROR_CODES.filter((code) => authFlow.has(code))).toEqual(
       [],
     );
+  });
+
+  describe('#4369 stale product save', () => {
+    const currentStock = {
+      inventory_quantity: 9,
+      variants: { 'TEE-L': 3 },
+      updated_at: '2026-10-30T01:00:01.000Z',
+    };
+
+    it('given CATALOG_PRODUCT_CHANGED > then the admin gets the code, the message and the stock now', () => {
+      const { status, body } = invoke(
+        new ConflictException({
+          code: 'CATALOG_PRODUCT_CHANGED',
+          message: 'Changed.',
+          current_stock: currentStock,
+          product_id: 'must-not-leak',
+        }),
+        '/admin/catalog/products/abc',
+      );
+
+      expect(status).toBe(409);
+      expect(body).toEqual({
+        statusCode: 409,
+        code: 'CATALOG_PRODUCT_CHANGED',
+        message: 'Changed.',
+        current_stock: currentStock,
+        timestamp: expect.any(String),
+        path: '/admin/catalog/products/abc',
+      });
+    });
+
+    it('given extra keys on current_stock > then only the counts and updated_at pass', () => {
+      const { body } = invoke(
+        new ConflictException({
+          code: 'CATALOG_PRODUCT_CHANGED',
+          message: 'Changed.',
+          current_stock: {
+            ...currentStock,
+            reserved_quantity: 2,
+            updated_by: 'ops@gogocash.co',
+          },
+        }),
+      );
+
+      expect(body.current_stock).toEqual(currentStock);
+    });
+
+    it.each([
+      [
+        'an updated_at that is not an ISO instant',
+        { ...currentStock, updated_at: 'yesterday' },
+      ],
+      [
+        'a stock count that is not a whole number',
+        { ...currentStock, inventory_quantity: '9' },
+      ],
+      [
+        'a size count that is not a whole number',
+        { ...currentStock, variants: { 'TEE-L': 3.5 } },
+      ],
+    ])(
+      'given %s > then keeps the code and drops current_stock',
+      (_label, tampered) => {
+        const { body } = invoke(
+          new ConflictException({
+            code: 'CATALOG_PRODUCT_CHANGED',
+            message: 'Changed.',
+            current_stock: tampered,
+          }),
+        );
+
+        expect(body.code).toBe('CATALOG_PRODUCT_CHANGED');
+        expect(body).not.toHaveProperty('current_stock');
+      },
+    );
+
+    it('given another allowlisted code carrying current_stock > then drops it', () => {
+      const { body } = invoke(
+        new ConflictException({
+          code: 'POLICY_CATEGORY_REVISION_CONFLICT',
+          message: 'Refused.',
+          current_stock: currentStock,
+        }),
+      );
+
+      expect(body.code).toBe('POLICY_CATEGORY_REVISION_CONFLICT');
+      expect(body).not.toHaveProperty('current_stock');
+    });
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(

@@ -6,6 +6,7 @@ import {
   purchasePayoutRepairMode,
   purchasePointsUnpaidFilter,
 } from './purchase-payout-repair';
+import { ConversionSchema } from '../withdraw/schemas/conversion.schema';
 
 /**
  * The nightly purchase payout — the scan that grants a member's cashback
@@ -115,6 +116,19 @@ describe('planPurchasePayoutStamp', () => {
       legacy_point_reconciliation_version: 1,
       legacy_point_payout_key: planned.payoutKey,
     });
+  });
+
+  it('#3100 slice 3 > given an unstamped purchase > then the stamp marks it balance-only, so the writer credits the balance and no leaderboard month', () => {
+    const planned = planPurchasePayoutStamp(conversion, NOW);
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.update.legacy_point_balance_only).toBe(true);
+  });
+
+  it('#3100 slice 3 > the Conversion schema declares the balance-only mark, because the strict schema would drop an undeclared field from the stamp', () => {
+    expect(ConversionSchema.path('legacy_point_balance_only')?.instance).toBe(
+      'Boolean',
+    );
   });
 
   it('given a purchase already paid > then it is refused, so nothing is paid twice', () => {

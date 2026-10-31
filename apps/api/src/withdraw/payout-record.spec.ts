@@ -4,6 +4,10 @@ import {
   DecimalSum,
   payoutRecordFromConversion,
   payoutRecordFromWalletAdjustment,
+  payoutRecordInsert,
+  payoutRecordKindMove,
+  payoutRecordStatusMove,
+  planPayoutRecord,
   type PayoutMapping,
   type PayoutRecordDraft,
 } from './payout-record';
@@ -275,5 +279,136 @@ describe('the payout_records schema', () => {
         last_synced_at: now,
       }).validateSync(),
     ).toBeUndefined();
+  });
+});
+
+describe('the shared record plan (#3114 S2b)', () => {
+  const NOW = new Date('2026-10-29T00:00:00Z');
+  const mappedOf = (overrides: Record<string, unknown> = {}) =>
+    payoutRecordFromConversion(conversionRow(overrides));
+  const draft = (overrides: Record<string, unknown> = {}) =>
+    draftOf(mappedOf(overrides)) as PayoutRecordDraft;
+  const recordOf = (overrides: Record<string, unknown> = {}) => ({
+    ...draft(),
+    first_synced_at: NOW,
+    last_synced_at: NOW,
+    ...overrides,
+  });
+
+  it('given no record > inserts the draft', () => {
+    const mapped = mappedOf();
+    expect(planPayoutRecord(mapped, null)).toEqual({
+      action: 'insert',
+      draft: draftOf(mapped),
+    });
+  });
+
+  it('given the same money facts, status and kind > unchanged', () => {
+    const row = conversionRow();
+    const record = {
+      ...draftOf(payoutRecordFromConversion(row)),
+      first_synced_at: NOW,
+      last_synced_at: NOW,
+    };
+    expect(planPayoutRecord(payoutRecordFromConversion(row), record)).toEqual({
+      action: 'unchanged',
+    });
+  });
+
+  it('given a status and a kind the source moved > moves both from what the record holds', () => {
+    const row = conversionRow();
+    const record = {
+      ...draftOf(payoutRecordFromConversion(row)),
+      status: 'pending',
+      kind: 'legacy_reward',
+    };
+    expect(planPayoutRecord(payoutRecordFromConversion(row), record)).toEqual({
+      action: 'move',
+      status: { from: 'pending', to: 'approved' },
+      kind: { from: 'legacy_reward', to: 'create_reward' },
+    });
+  });
+
+  it.each([
+    ['amount', Types.Decimal128.fromString('150.51')],
+    ['user_id', new Types.ObjectId()],
+    ['currency', 'USD'],
+    ['record_type', 'referral_bonus'],
+    ['occurred_at', new Date('2026-10-02T00:00:00Z')],
+  ])(
+    'given a record whose %s differs > a conflict, never a move',
+    (field, value) => {
+      const row = conversionRow();
+      const record = {
+        ...draftOf(payoutRecordFromConversion(row)),
+        status: 'pending',
+        [field]: value,
+      };
+      expect(planPayoutRecord(payoutRecordFromConversion(row), record)).toEqual(
+        {
+          action: 'conflict',
+        },
+      );
+    },
+  );
+
+  it('given a source ingest holds > moves an existing record to quarantined, leaves a quarantined one, never inserts', () => {
+    const held = mappedOf({ conversion_status: 'quarantined' });
+    expect(planPayoutRecord(held, recordOf({ status: 'approved' }))).toEqual({
+      action: 'move',
+      status: { from: 'approved', to: 'quarantined' },
+      kind: null,
+    });
+    expect(planPayoutRecord(held, recordOf({ status: 'quarantined' }))).toEqual(
+      { action: 'none', reason: 'quarantined' },
+    );
+    expect(planPayoutRecord(held, null)).toEqual({
+      action: 'none',
+      reason: 'quarantined',
+    });
+  });
+
+  it('given any other skip > writes nothing, with its reason', () => {
+    expect(planPayoutRecord(mappedOf({ currency: 'BAHT' }), null)).toEqual({
+      action: 'none',
+      reason: 'bad_currency',
+    });
+    expect(
+      planPayoutRecord(
+        payoutRecordFromWalletAdjustment({
+          _id: new Types.ObjectId(),
+          type: 'credit',
+          user_id: MEMBER,
+          amount: 5,
+          currency: 'THB',
+          createdAt: PAID_ON,
+        }),
+        null,
+      ),
+    ).toEqual({ action: 'none', reason: 'no_reward_kind' });
+  });
+
+  it('writes in the S2a shapes: an upsert of the money facts once, and compare-and-set moves', () => {
+    const d = draft();
+    const origin = {
+      origin_collection: d.origin_collection,
+      origin_id: d.origin_id,
+    };
+    expect(payoutRecordInsert(d, NOW)).toEqual({
+      filter: origin,
+      update: {
+        $setOnInsert: { ...d, first_synced_at: NOW, last_synced_at: NOW },
+      },
+    });
+    expect(payoutRecordStatusMove(origin, 'pending', 'approved', NOW)).toEqual({
+      filter: { ...origin, status: 'pending' },
+      update: { $set: { status: 'approved', last_synced_at: NOW } },
+    });
+    expect(
+      payoutRecordKindMove(origin, 'legacy_reward', 'quest_rank_prize', NOW),
+    ).toEqual({
+      filter: { ...origin, kind: 'legacy_reward' },
+      update: { $set: { kind: 'quest_rank_prize', last_synced_at: NOW } },
+    });
   });
 });

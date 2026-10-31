@@ -113,7 +113,7 @@ export class PartnerCredentialService {
     }
 
     const { credentialId, plaintextSecret } = generateCredentialIdAndSecret();
-    const { secretHash, secretSalt } = hashSecret(plaintextSecret);
+    const { secretHash, secretSalt } = await hashSecret(plaintextSecret);
     const doc = await this.credentialModel.create({
       partner_key: key,
       credential_id: credentialId,

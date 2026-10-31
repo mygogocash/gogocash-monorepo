@@ -112,6 +112,7 @@ const SUMMARY_ROUTES: SummaryRoute[] = [
   ["categories", "AdminV2CategoriesSummary", null],
   ["feeCoupons", "AdminV2FeeCouponsSummary", "AdminV2FeeCouponsCounts"],
   ["markets", "AdminV2MarketsSummary", null],
+  ["rewards", "AdminV2RewardsSummary", null],
 ];
 
 afterEach(() => {
@@ -129,6 +130,12 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     expect(fields(CONTRACT, "AdminV2SummaryResponse").required).toEqual([
       "summary",
     ]);
+    expect(fields(CONTRACT, "AdminV2RewardsItemCounts").required).toContain(
+      "members_this_month",
+    );
+    expect(fields(CONTRACT, "AdminV2RewardsItemTotals").required).toContain(
+      "untyped_this_year",
+    );
   });
 
   it.each(SUMMARY_ROUTES)(
@@ -157,7 +164,8 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
       } else if (
         route === "productAccess" ||
         route === "categories" ||
-        route === "markets"
+        route === "markets" ||
+        route === "rewards"
       ) {
         expect(counts, `${route} counts`).toEqual({});
       } else {
@@ -261,6 +269,36 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
             `${route} item.counts`,
           );
         }
+      } else if (route === "rewards") {
+        // #4177: one item per currency, THB always; each total in its item's currency.
+        expect(Object.keys(items)).toContain("THB");
+        for (const [currency, item] of Object.entries(items)) {
+          expectShape(
+            item,
+            fields(CONTRACT, "AdminV2RewardsSummaryItem"),
+            `${route} item`,
+          );
+          expectShape(
+            item.counts,
+            fields(CONTRACT, "AdminV2RewardsItemCounts"),
+            `${route} item.counts`,
+          );
+          expectShape(
+            item.totals,
+            fields(CONTRACT, "AdminV2RewardsItemTotals"),
+            `${route} item.totals`,
+          );
+          for (const [key, total] of Object.entries(item.totals as Obj)) {
+            expectShape(
+              total,
+              fields(CONTRACT, "AdminV2MoneyTotal"),
+              `${route} item.totals.${key}`,
+            );
+            expect((total as Obj).currency, `${route} ${currency} ${key}`).toBe(
+              currency,
+            );
+          }
+        }
       } else {
         expect(items, `${route} items`).toEqual({});
       }
@@ -342,7 +380,7 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     );
   });
 
-  describe("error bodies on all 15 routes", () => {
+  describe("error bodies on all 16 routes", () => {
     const ROUTES: { path: string; query?: Record<string, string> }[] = [
       ...Object.values(ADMIN_V2_SUMMARY_PATHS).map((path) => ({ path })),
       { path: ADMIN_V2_ACTIVITY_PATH },
@@ -352,7 +390,7 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     ];
 
     it("every route refuses with a 403 body in the contract's shape", async () => {
-      expect(ROUTES).toHaveLength(15);
+      expect(ROUTES).toHaveLength(16);
       vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
       for (const route of ROUTES) {
         const r = await call(route.path, route.query);

@@ -8,6 +8,15 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutsCounts,
+  type AdminV2ReferralPayoutsSummary,
+  type AdminV2ReferralUnpaidMeta,
+  type AdminV2ReferralUnpaidReason,
+  type AdminV2ReferralUnpaidResponse,
+  type AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
   requireOneOf,
@@ -89,6 +98,12 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+  thbSummaryTotal,
+} from '../summary/admin-v2-summary';
 
 /**
  * The one market the Referrals table reads. Tied to the THB label the table
@@ -227,6 +242,73 @@ function paidOrMintedWithin(
   };
 }
 
+/**
+ * #4195 BE-30: the "why not paid" filter as asked, or null for every owed
+ * bonus. The pipe already refuses any other value (`ReferralUnpaidQueryDto`);
+ * this stops an internal caller from reading a misspelt reason as "nothing
+ * owed".
+ */
+function unpaidReasonOf(
+  reason: string | undefined,
+): AdminV2ReferralUnpaidReason | null {
+  if (reason === undefined) return null;
+  return requireOneOf(
+    reason,
+    ADMIN_V2_REFERRAL_UNPAID_REASONS,
+    'reason filter',
+  );
+}
+
+/**
+ * #4195 BE-30: what is owed split by why, over every owed bonus whatever the
+ * filter asks for. Each reason adds whole satang and divides by 100 once, as
+ * `owedTotal` does, so the split and the total agree to the satang (adding
+ * satang / 100 per bonus left binary dust such as 1.3900000000000001). An
+ * unvalued bonus is counted and adds 0.
+ */
+function unpaidByReason(
+  owed: readonly {
+    reason: AdminV2ReferralUnpaidReason;
+    satang: number | null;
+  }[],
+): AdminV2ReferralUnpaidMeta['byReason'] {
+  const totals = new Map<
+    AdminV2ReferralUnpaidReason,
+    { satang: number; count: number }
+  >();
+  for (const o of owed) {
+    const at = totals.get(o.reason) ?? { satang: 0, count: 0 };
+    at.satang += o.satang ?? 0;
+    at.count += 1;
+    totals.set(o.reason, at);
+  }
+  const byReason: AdminV2ReferralUnpaidMeta['byReason'] = {};
+  for (const [reason, at] of totals) {
+    byReason[reason] = { owed: at.satang / 100, count: at.count };
+  }
+  return byReason;
+}
+
+/**
+ * #3484 S2b (M3): the paid bonuses among payouts read with their states, in
+ * whole satang. Each bonus is cut before it is added, and only a bonus that
+ * reads as paid counts. The insights' Bonus paid and the #4361 Paid frame
+ * total through this one rule.
+ */
+function paidSatangOf(
+  rows: readonly { state: ReferralBonusState; bonus_amount?: unknown }[],
+): number {
+  let total = 0;
+  for (const row of rows) {
+    if (row.state !== 'paid') continue;
+    total +=
+      typeof row.bonus_amount === 'number'
+        ? cutMoneyToMinor(row.bonus_amount)
+        : 0;
+  }
+  return total;
+}
+
 @Injectable()
 export class ReferralsService {
   private readonly logger = new Logger(ReferralsService.name);
@@ -300,21 +382,34 @@ export class ReferralsService {
    *
    * Owed is decided by the same functions the nightly report uses, so this
    * screen and the 6am note can never disagree about what a purchase owes.
+   *
+   * #4195 BE-30: `reason` keeps only that reason's bonuses in `data`,
+   * `total`, `totalPages` and `owedTotal`, before the page is cut;
+   * `byReason` still splits every owed bonus. Both add whole satang and
+   * divide by 100 once.
    */
   async listUnpaid(
-    query: { page?: string; limit?: string } = {},
+    query: { page?: string; limit?: string; reason?: string } = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ) {
+  ): Promise<AdminV2ReferralUnpaidResponse> {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const reason = unpaidReasonOf(query.reason);
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
 
     if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
       return {
-        data: [] as unknown[],
-        meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+          owedTotal: 0,
+          byReason: {},
+        },
       };
     }
 
@@ -347,7 +442,7 @@ export class ReferralsService {
 
     const owed: {
       doc: Record<string, unknown>;
-      reason: string;
+      reason: AdminV2ReferralUnpaidReason;
       satang: number | null;
       /** The friend's cashback the bonus was valued on. */
       netCashback: number | undefined;
@@ -375,7 +470,8 @@ export class ReferralsService {
       }
       owed.push({
         doc,
-        reason: verdict.reason,
+        // `classifyBonusDebt` owes for gave_up, rounded_away or stuck only.
+        reason: verdict.reason as AdminV2ReferralUnpaidReason,
         satang,
         netCashback: row.netCashback,
       });
@@ -384,8 +480,14 @@ export class ReferralsService {
     // Largest first: the row that decides whether anybody acts goes on top.
     owed.sort((a, b) => (b.satang ?? 0) - (a.satang ?? 0));
 
-    const owedTotalSatang = owed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
-    const pageRows = owed.slice((page - 1) * limit, (page - 1) * limit + limit);
+    // #4195 BE-30: the filter keeps one reason's bonuses before the total
+    // and the page are taken. `byReason` below still reads `owed`.
+    const listed = reason ? owed.filter((o) => o.reason === reason) : owed;
+    const owedTotalSatang = listed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
+    const pageRows = listed.slice(
+      (page - 1) * limit,
+      (page - 1) * limit + limit,
+    );
 
     const friendIds = [
       ...new Set(
@@ -455,10 +557,10 @@ export class ReferralsService {
         };
       }),
       meta: {
-        total: owed.length,
+        total: listed.length,
         page,
         limit,
-        totalPages: Math.max(1, Math.ceil(owed.length / limit)),
+        totalPages: Math.max(1, Math.ceil(listed.length / limit)),
         // Everything matching, not the page on screen: finance opens this to
         // total it, and a page total is wrong in the quiet way that gets
         // believed.
@@ -469,15 +571,7 @@ export class ReferralsService {
          * rounding" and "฿12 that broke" are the same number and call for
          * completely different things.
          */
-        byReason: owed.reduce<Record<string, { owed: number; count: number }>>(
-          (acc, o) => {
-            const at = (acc[o.reason] ??= { owed: 0, count: 0 });
-            at.owed += (o.satang ?? 0) / 100;
-            at.count += 1;
-            return acc;
-          },
-          {},
-        ),
+        byReason: unpaidByReason(owed),
       },
     };
   }
@@ -1485,40 +1579,8 @@ export class ReferralsService {
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter: Record<string, any> = {};
-
-    const search = query.search?.trim() ?? '';
-    if (search) {
-      if (/^\d+$/.test(search)) {
-        filter.source_conversion_id = Number(search);
-      } else if (Types.ObjectId.isValid(search)) {
-        // Either side of the payment. Support is handed a user id without being
-        // told whether that person invited or was invited.
-        const id = new Types.ObjectId(search);
-        filter.$or = [{ referrer_id: id }, { referee_id: id }];
-      } else {
-        /*
-         * Neither an order number nor an id. Answer with nothing rather than
-         * dropping the clause: a narrow question answered with the whole ledger
-         * reads as "these are the matches".
-         */
-        return this.emptyPayoutPage(page, limit);
-      }
-    }
-
-    const from = this.dayStart(query.from);
-    const to = this.dayEnd(query.to);
-    if (from || to) {
-      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
-      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
-      filter.$and = [
-        ...(filter.$and ?? []),
-        paidOrMintedWithin({
-          ...(from ? { $gte: from } : {}),
-          ...(to ? { $lte: to } : {}),
-        }),
-      ];
-    }
+    const filter = this.payoutLedgerFilter(query);
+    if (!filter) return this.emptyPayoutPage(page, limit);
 
     const [rows, total] = await Promise.all([
       this.referralPayoutModel
@@ -1596,6 +1658,96 @@ export class ReferralsService {
   }
 
   /**
+   * #4361 (BE-02, page 13): `GET /admin/referral-payouts/summary`, the Paid
+   * and Not paid frames above the payout ledger. Both count the ledger's own
+   * rows for the same search and period (paging ignored), by the state each
+   * row shows: Paid, or Not paid (waiting for the partner, or voided), so the
+   * two add up to the ledger's total. The paid total adds each paid bonus
+   * cut to whole satang, by the rule the insights' Bonus paid uses. Thailand
+   * only and refused like the ledger; every read is bounded.
+   */
+  async referralPayoutsSummary(
+    query: { search?: string; from?: string; to?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary>> {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const counts: AdminV2ReferralPayoutsCounts = { paid: 0, not_paid: 0 };
+    let paidSatang = 0;
+    const filter = this.payoutLedgerFilter(query);
+    if (filter) {
+      const payouts = (await this.referralPayoutModel
+        .find(filter, 'idempotency_key bonus_amount voided_at createdAt')
+        .lean()
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .exec()) as unknown as Record<string, unknown>[];
+      const rows = await this.payoutsWithStates(
+        payouts,
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      counts.paid = rows.filter((row) => row.state === 'paid').length;
+      counts.not_paid = rows.length - counts.paid;
+      paidSatang = paidSatangOf(rows);
+    }
+    return adminV2SummaryBlock(
+      {
+        counts,
+        totals: { paid: thbSummaryTotal(paidSatang / 100) },
+        items: noSummaryPart(),
+      },
+      now,
+    );
+  }
+
+  /**
+   * #4361: the payout ledger's filter for its search and period, shared by
+   * the rows (`listPayouts`) and the Paid and Not paid frames
+   * (`referralPayoutsSummary`) so the two cannot drift. Null is the ledger's
+   * answer for a search that is neither an order number nor an id: nothing.
+   */
+  private payoutLedgerFilter(query: {
+    search?: string;
+    from?: string;
+    to?: string;
+  }): Record<string, any> | null {
+    const filter: Record<string, any> = {};
+
+    const search = query.search?.trim() ?? '';
+    if (search) {
+      if (/^\d+$/.test(search)) {
+        filter.source_conversion_id = Number(search);
+      } else if (Types.ObjectId.isValid(search)) {
+        // Either side of the payment. Support is handed a user id without being
+        // told whether that person invited or was invited.
+        const id = new Types.ObjectId(search);
+        filter.$or = [{ referrer_id: id }, { referee_id: id }];
+      } else {
+        /*
+         * Neither an order number nor an id. Answer with nothing rather than
+         * dropping the clause: a narrow question answered with the whole ledger
+         * reads as "these are the matches".
+         */
+        return null;
+      }
+    }
+
+    const from = this.dayStart(query.from);
+    const to = this.dayEnd(query.to);
+    if (from || to) {
+      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
+      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
+      filter.$and = [
+        ...(filter.$and ?? []),
+        paidOrMintedWithin({
+          ...(from ? { $gte: from } : {}),
+          ...(to ? { $lte: to } : {}),
+        }),
+      ];
+    }
+    return filter;
+  }
+
+  /**
    * #3484 S2b: the bonus rows behind a set of payouts, keyed by payout key. A
    * payout's key is its bonus row's `referral_bonus_payout_key`, so one `$in`
    * reads them all. Without the conversion model no bonus row is found, and each
@@ -1603,6 +1755,7 @@ export class ReferralsService {
    */
   private async bonusRowsByPayoutKey(
     keys: readonly string[],
+    maxTimeMS?: number,
   ): Promise<Map<string, Record<string, unknown>>> {
     const unique = [...new Set(keys.filter((key) => key !== ''))];
     if (unique.length === 0) return new Map();
@@ -1614,13 +1767,15 @@ export class ReferralsService {
         'The referral bonus rows cannot be read: the Conversion model is not injected.',
       );
     }
-    const rows = (await this.conversionModel
+    const read = this.conversionModel
       .find(
         { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
         'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
       )
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+      .lean();
+    // #4361: the summary bounds this read; every other caller reads unbounded.
+    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
+    const rows = (await read.exec()) as unknown as Record<string, unknown>[];
     return new Map(
       rows.map((row) => [String(row.referral_bonus_payout_key), row]),
     );
@@ -1632,9 +1787,11 @@ export class ReferralsService {
    */
   private async payoutsWithStates(
     rows: Record<string, unknown>[],
+    maxTimeMS?: number,
   ): Promise<(Record<string, unknown> & { state: ReferralBonusState })[]> {
     const bonusByKey = await this.bonusRowsByPayoutKey(
       rows.map((row) => String(row.idempotency_key ?? '')),
+      maxTimeMS,
     );
     let unbacked = 0;
     const withStates = rows.map((row) => {
@@ -1659,16 +1816,7 @@ export class ReferralsService {
   private async paidBonusSatang(
     payouts: Record<string, unknown>[],
   ): Promise<number> {
-    const withStates = await this.payoutsWithStates(payouts);
-    let total = 0;
-    for (const row of withStates) {
-      if (row.state !== 'paid') continue;
-      total +=
-        typeof row.bonus_amount === 'number'
-          ? cutMoneyToMinor(row.bonus_amount)
-          : 0;
-    }
-    return total;
+    return paidSatangOf(await this.payoutsWithStates(payouts));
   }
 
   private emptyPayoutPage(page: number, limit: number) {

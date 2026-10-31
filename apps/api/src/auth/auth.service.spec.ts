@@ -72,7 +72,9 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
-import { AuthService } from './auth.service';
+import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
+import { UserService } from 'src/user/user.service';
+import { rowMatches } from 'src/test-support/row-matches';
 import {
   getAdminAuth,
   getSecondaryAdminAuth,
@@ -127,6 +129,7 @@ function makeService(
     legalDocumentService?: {
       registrationTermsAcceptance: jest.Mock;
     };
+    reauthProofs?: { issue: jest.Mock; consume: jest.Mock };
   } = {},
 ) {
   const userService = {
@@ -252,6 +255,7 @@ function makeService(
     accountRegistration as any,
     legalDocumentService as any,
     userIdentityService as any,
+    overrides.reauthProofs as any,
   );
 
   return {
@@ -1091,6 +1095,82 @@ describe('AuthService', () => {
             'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
         });
       });
+
+      // An email change retired the old address's password on a uid that was
+      // also the member's Google login; unlinking Google then removed only
+      // `id_google`, so the uid is left only in `retired_password_uids`.
+      describe('a uid left only in retired_password_uids', () => {
+        const READY = 'RETIRED_PASSWORD_UIDS_INDEX_READY';
+        const priorReady = process.env[READY];
+
+        afterEach(() => {
+          if (priorReady === undefined) delete process.env[READY];
+          else process.env[READY] = priorReady;
+        });
+
+        const UNLINKED_MEMBER = {
+          id_firebase: 'line_U6',
+          provider: 'line',
+          email: 'new.address@gogocash.co',
+          email_verified: true,
+          id_password: 'pw-new',
+          retired_password_uids: ['shared-uid'],
+        };
+
+        /**
+         * `world`, with registration's held-login check run by the real
+         * UserService code over the same rows, so the test follows the whole
+         * path from the token to the refusal.
+         */
+        function worldWithRealLookup(member: Record<string, unknown>) {
+          const made = world(member);
+          const userModel = {
+            exists: (filter: Record<string, unknown>) => {
+              const row = made.rows.find((candidate) =>
+                rowMatches(candidate, filter),
+              );
+              const result = Promise.resolve(row ? { _id: row._id } : null);
+              return Object.assign(result, { hint: () => result });
+            },
+          };
+          made.userService.firebaseLoginHeldByAnyAccount.mockImplementation(
+            (uid: string) =>
+              UserService.prototype.firebaseLoginHeldByAnyAccount.call(
+                {
+                  userModel,
+                  logger: { error: jest.fn() },
+                } as unknown as UserService,
+                uid,
+              ),
+          );
+          return made;
+        }
+
+        it("signInFirebase > given the old address's password token and the retired-uid index attested ready > then registration is refused like an unlinked address, and no account is made", async () => {
+          process.env[READY] = 'true';
+          const { service, accountRegistration, jwtService, rows } =
+            worldWithRealLookup(UNLINKED_MEMBER);
+          verifyIdTokenMock.mockResolvedValue(oldPasswordToken);
+
+          const error = await service
+            .signInFirebase(
+              'id-token',
+              { country: 'TH', age_attested: true } as any,
+              { allowPasswordRegistration: true },
+            )
+            .catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(UnauthorizedException);
+          expect((error as UnauthorizedException).getResponse()).toEqual({
+            code: 'EMAIL_LINK_REQUIRED',
+            message:
+              'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+          });
+          expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+          expect(jwtService.sign).not.toHaveBeenCalled();
+          expect(rows).toHaveLength(1);
+        });
+      });
     });
 
     it('signInFirebase > given an account with no email signing in with an unverified-email token > then the email is not filled in (SEC-4)', async () => {
@@ -1280,6 +1360,67 @@ describe('AuthService', () => {
       expect(result.auth_flow).toBe('login');
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    describe('the payout wallet in the sign-in body (#4655)', () => {
+      const BODY_WALLET = `0x${'b'.repeat(40)}`;
+
+      it('signInFirebase > given an existing account and an address in the body > then it never writes that address', async () => {
+        const existing = makeUser({ id_firebase: 'fb-old' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-old',
+          email: 'member@gogocash.co',
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', {
+          address: BODY_WALLET,
+          referral_id: '',
+        } as any);
+
+        expect(userService.update).toHaveBeenCalledTimes(1);
+        // A Firebase sign-in still clears the column, as it does today for
+        // every first-party client (none sends an address).
+        expect(userService.update.mock.calls[0][1]).toMatchObject({
+          address: '',
+        });
+      });
+
+      it('signInFirebase > given a new account and an address in the register body > then the account starts with no payout wallet', async () => {
+        const created = makeUser({ id_firebase: 'fb-new' });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(null),
+            createFromFirebase: jest.fn().mockResolvedValue(created),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'fb-new',
+          email: 'new@gogocash.co',
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await service.signInFirebase(
+          'id-token',
+          {
+            address: BODY_WALLET,
+            referral_id: '',
+            age_attested: true,
+          } as any,
+          { allowPasswordRegistration: true },
+        );
+
+        expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+        expect(userService.createFromFirebase.mock.calls[0][0]).toMatchObject({
+          address: '',
+        });
+      });
     });
 
     it('signInFirebase > given an unverified email identity > then it cannot relink an existing account by email', async () => {
@@ -1605,6 +1746,38 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
 
+    it('signInFirebase > given a new password sign-up > then both tokens carry its password login as passwordLoginId (#3664)', async () => {
+      const created = makeUser({ id_firebase: 'fb-new', provider: 'password' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-new',
+        email: 'new@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { address: '', age_attested: true } as any,
+        { allowPasswordRegistration: true },
+      );
+
+      expect(result.is_new_user).toBe(true);
+      expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toMatchObject({
+          firebaseId: 'fb-new',
+          passwordLoginId: 'fb-new',
+        });
+      }
+    });
+
     it('signInFirebase > given a new user and referral_id is not a valid ObjectId > then it registers without attempting referral credit', async () => {
       const created = makeUser({ id_firebase: 'fb-new' });
       const { service, userService } = makeService({
@@ -1757,6 +1930,91 @@ describe('AuthService', () => {
         expect(userService.findOne).toHaveBeenNthCalledWith(2, {
           id_password: 'pw-new',
         });
+      });
+
+      it('signInFirebase > given the new address password login > then both tokens carry the current password login (#3664)', async () => {
+        const account = changed();
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null)
+              .mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-new',
+          email: 'new.address@gogocash.co',
+          email_verified: false,
+          firebase: { sign_in_provider: 'password' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toMatchObject({
+            firebaseId: 'pw-old',
+            passwordLoginId: 'pw-new',
+            userId: USER_ID,
+          });
+        }
+      });
+
+      it('signInFirebase > given a Google sign-in on the retired uid > then the tokens still carry the current password login (#3664)', async () => {
+        const account = changed();
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'pw-old',
+          email: 'old.address@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toMatchObject({
+            firebaseId: 'pw-old',
+            passwordLoginId: 'pw-new',
+          });
+        }
+      });
+
+      it('signInFirebase > given a Google-only account > then the tokens carry an empty passwordLoginId (#3664)', async () => {
+        const account = makeUser({
+          id_firebase: 'g-1',
+          provider: 'google.com',
+        });
+        const { service, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValueOnce(account),
+            update: jest.fn().mockResolvedValue(account),
+          },
+        });
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'g-1',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          firebase: { sign_in_provider: 'google.com' },
+        });
+
+        await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+        const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+        expect(claims).toHaveLength(2);
+        for (const claim of claims) {
+          expect(claim).toHaveProperty('passwordLoginId', '');
+        }
       });
 
       it('signInFirebase > given a retired uid that is the account password login again > then signs in', async () => {
@@ -2893,6 +3151,289 @@ describe('AuthService', () => {
         id_line: payload.id_line,
       });
     });
+
+    // --- #4417: a code proves one address, never another ---------------------
+    // The sign-in never stores the address the code proved, so only that same
+    // stored address may become verified (security fix, any switch state).
+    it('signInLine > given an id_line link whose stored email differs from the code > then the stored email stays unverified (#4417 security fix)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'typo.address@gogocash.co',
+        email_verified: false,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: false }),
+      );
+    });
+
+    it('signInLine > given an id_line link with no stored email > then a code for any address marks nothing verified (#4417 security fix)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: undefined,
+        email_verified: undefined,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update.mock.calls[0][1].email_verified).not.toBe(true);
+    });
+
+    it('PIN: signInLine > given a code for the stored address > then it still marks that address verified', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'Member@GoGoCash.co',
+        email_verified: false,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'member@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    it('PIN: signInLine > given a stored verified email and a sign-in with no email > then the stored email stays verified (#4417)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(payload, 'token');
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    it('PIN: signInLine > given a stored verified email and a code for another address > then the stored email stays verified (#4417)', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'other.address@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(
+        { ...payload, email: 'other.address@gogocash.co' },
+        'token',
+        'temp-token',
+      );
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    describe('while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+      let previous: string | undefined;
+
+      beforeEach(() => {
+        previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        } else {
+          process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+        }
+      });
+
+      it('signInLine > given a verified-email match > then it attaches no LINE login, writes nothing and mints no session (#4417)', async () => {
+        const existing = makeUser({
+          id_firebase: 'fb-original',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          provider: 'google.com',
+          id_line: 'U-other',
+        });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null) // by id_line
+              .mockResolvedValueOnce(existing), // by email
+            update: jest.fn(),
+          },
+        });
+        jwtService.verify.mockReturnValue({
+          type: 'otp_verified',
+          email: 'member@gogocash.co',
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        const error = await service
+          .signInLine(
+            { ...payload, email: 'member@gogocash.co' },
+            'token',
+            'temp-token',
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'LINE_ACCOUNT_CONFLICT',
+        });
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(userService.createFromFirebase).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('PIN: signInLine > given a verified-email match with no LINE login > then it refuses with LINE_ACCOUNT_CONFLICT and writes nothing (#4417)', async () => {
+        // No id_line: the member never linked LINE, so this is still a new
+        // sign-in method and the door must refuse it.
+        const existing = makeUser({
+          id_firebase: 'fb-original',
+          email: 'member@gogocash.co',
+          email_verified: true,
+          provider: 'google.com',
+        });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest
+              .fn()
+              .mockResolvedValueOnce(null) // by id_line
+              .mockResolvedValueOnce(existing), // by email
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        jwtService.verify.mockReturnValue({
+          type: 'otp_verified',
+          email: 'member@gogocash.co',
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        const error = await service
+          .signInLine(
+            { ...payload, email: 'member@gogocash.co' },
+            'token',
+            'temp-token',
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'LINE_ACCOUNT_CONFLICT',
+        });
+        expect(userService.update).not.toHaveBeenCalled();
+        expect(userService.createFromFirebase).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      });
+
+      it('PIN: signInLine > given an existing id_line link > then it still signs in (#4417)', async () => {
+        const existing = makeUser({
+          id_line: payload.id_line,
+          provider: 'line',
+        });
+        const { service, userService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+        (axios.get as jest.Mock)
+          .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+          .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+        await expect(
+          service.signInLine(payload, 'token'),
+        ).resolves.toMatchObject({ is_new_user: false, auth_flow: 'login' });
+        expect(userService.update).toHaveBeenCalledWith(
+          existing._id,
+          expect.objectContaining({ id_line: payload.id_line }),
+        );
+      });
+    });
   });
 
   // --- signInTelegram -------------------------------------------------------
@@ -3139,6 +3680,74 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    it('signInTelegram > given a payload already redeemed, then its upper-cased hash > then the second redemption is refused', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      // Same HMAC and same signed bytes, a different string. Its upper-cased
+      // form decoded to the same 32 bytes and burned under a new key.
+      await expect(
+        service.signInTelegram({
+          ...payload,
+          hash: payload.hash.toUpperCase(),
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    // A genuine payload has one canonical hash string. These variants used to
+    // pass the HMAC compare, and a 64-character non-hex hash threw a RangeError.
+    // Each must be refused as a bad signature, before any account lookup.
+    it.each([
+      ['upper-cased', (hash: string) => hash.toUpperCase()],
+      ["with 'zz' appended", (hash: string) => `${hash}zz`],
+      ["with '0' appended", (hash: string) => `${hash}0`],
+      ['64 non-hex characters', () => 'z'.repeat(64)],
+    ] as Array<[string, (hash: string) => string]>)(
+      'signInTelegram > given a hash %s > then it is refused as an invalid signature',
+      async (_label, mutate) => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+        const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+        const { service, userService, jwtService } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+            countBy: jest.fn().mockResolvedValue(1),
+          },
+        });
+        const genuine = signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: Math.floor(Date.now() / 1000),
+        });
+        const attempt = service.signInTelegram({
+          ...genuine,
+          hash: mutate(genuine.hash),
+        });
+
+        await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+        await expect(attempt).rejects.toThrow('Invalid Telegram signature');
+        expect(userService.findOne).not.toHaveBeenCalled();
+        expect(jwtService.sign).not.toHaveBeenCalled();
+      },
+    );
+
     it('signInTelegram > given a fresh signature after an earlier login > then it still succeeds', async () => {
       // The burn must key on the payload, not the user: a genuine second login
       // (new auth_date → new hash) has to keep working.
@@ -3214,6 +3823,37 @@ describe('AuthService', () => {
       // scoped digest of it is persisted.
       const digest = (filter as { signature_digest: string }).signature_digest;
       expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('signInTelegram > given a successful Widget sign-in > then it burns the payload under the widget digest and no other scope', async () => {
+      // The Widget burn is namespaced 'widget:', so the Mini App scope can never
+      // stand in for it. telegram-reauth-proof.spec.ts pins the same digest for
+      // the add-sign-in proof.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter] = telegramAuthReplayModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        signature_digest: createHash('sha256')
+          .update(`widget:${payload.hash}`)
+          .digest('hex'),
+      });
     });
 
     it('signInTelegram > given a concurrent duplicate-key insert > then this request loses and no session is minted', async () => {
@@ -3375,6 +4015,151 @@ describe('AuthService', () => {
         }),
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // A raw `Error` for a disabled account only became a 401 by accident of
+    // the catch-all wrapper. It is now an explicit 401 matching the
+    // pre-update disabled check, so no token is ever minted for it.
+    it('signInTelegram > given the account is disabled during the login update > then it rejects with 401 and issues no token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const disabledAfterUpdate = makeUser({
+        id_telegram: '999',
+        provider: 'telegram',
+        disabled: true,
+      });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(disabledAfterUpdate),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      const rejection = service.signInTelegram(payload);
+      await expect(rejection).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 401,
+        message: 'Telegram login failed',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given registration returns a disabled account > then it rejects with 401 and issues no token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: makeUser({
+            id_telegram: '1',
+            provider: 'telegram',
+            disabled: true,
+          }),
+        }),
+      };
+      const { service, jwtService } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        age_attested: true,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).rejects.toMatchObject({
+        status: 401,
+        message: 'Telegram login failed',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+  });
+
+  // --- signInWithEmailOtp ---------------------------------------------------
+  // The whole body used to sit in a catch that rewrapped every failure as a
+  // raw `Error`, so disabled accounts and HTTP refusals all surfaced as 500s.
+  describe('signInWithEmailOtp', () => {
+    it('signInWithEmailOtp > given an existing disabled account > then it rejects with 403 and issues no token', async () => {
+      const existing = makeUser({ email: 'otp@gogocash.co' });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest
+            .fn()
+            .mockResolvedValue(
+              makeUser({ email: 'otp@gogocash.co', disabled: true }),
+            ),
+        },
+      });
+
+      const rejection = service.signInWithEmailOtp('otp@gogocash.co');
+      await expect(rejection).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 403,
+        message: 'This account is disabled. Contact support.',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given a new registration comes back disabled > then it rejects with 403', async () => {
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        () => undefined,
+      );
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: makeUser({ email: 'new@gogocash.co', disabled: true }),
+        }),
+      };
+      const { service, jwtService } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.signInWithEmailOtp('new@gogocash.co', true),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: 'This account is disabled. Contact support.',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given the email_otp registration source is off > then the 403 refusal passes through unchanged', async () => {
+      const { service, accountRegistration } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+
+      await expect(
+        service.signInWithEmailOtp('new@gogocash.co', true),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: expect.objectContaining({
+          code: 'REGISTRATION_SOURCE_DISABLED',
+        }),
+      });
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInWithEmailOtp > given an unexpected failure > then it is a 500 without the internal message', async () => {
+      const { service } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockRejectedValue(new Error('MongoServerError: connection reset')),
+        },
+      });
+
+      const rejection = service.signInWithEmailOtp('otp@gogocash.co');
+      await expect(rejection).rejects.toBeInstanceOf(
+        InternalServerErrorException,
+      );
+      await expect(rejection).rejects.toMatchObject({
+        status: 500,
+        message: 'Email OTP login failed',
+      });
     });
   });
 
@@ -3751,6 +4536,41 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    it('signInTelegramMiniApp > given the same initData replayed with zz appended to its hash > then the padded replay is refused', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const initData = freshMiniAppInitData();
+      const genuineHash = new URLSearchParams(initData).get('hash') ?? '';
+      const padded = new URLSearchParams(initData);
+      padded.set('hash', `${genuineHash}zz`);
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      // The padded hash decodes to the genuine 32 bytes, so it passed the
+      // compare and burned under a new key.
+      await expect(
+        service.signInTelegramMiniApp(padded.toString()),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
     it('signInTelegramMiniApp > given a Mini App launch after a widget login > then the scopes do not collide', async () => {
       // The two paths key their HMAC differently, so the same hex could in
       // principle appear on both. Namespacing the digest keeps one from burning
@@ -4040,6 +4860,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
       const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
         createdAt: { $gte: Date };
@@ -4083,6 +4904,7 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
         address: ADDRESS_B.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
+        purpose: { $exists: false },
       });
     });
 
@@ -4673,6 +5495,157 @@ describe('AuthService', () => {
         }),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
+
+    describe('while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+      let previous: string | undefined;
+
+      beforeEach(() => {
+        previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+        } else {
+          process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+        }
+      });
+
+      function walletHarness(
+        options: {
+          consumeResult?: unknown;
+          ownedByCaller?: boolean;
+          ownedByOther?: boolean;
+        } = {},
+      ) {
+        // A Google member with a verified email: it can prove it is them.
+        const user = makeUser({
+          id_firebase: 'real-uid',
+          provider: 'google.com',
+          email_verified: true,
+        });
+        // The wallet's identity row: held by the caller, by another member, or by nobody.
+        const callerHolds = options.ownedByCaller
+          ? { user_id: user._id }
+          : null;
+        const otherMemberHolds = options.ownedByOther
+          ? { user_id: 'other-user-id-42' }
+          : null;
+        const link = jest.fn().mockResolvedValue({});
+        const reauthProofs = {
+          issue: jest.fn(),
+          consume: jest
+            .fn()
+            .mockResolvedValue(
+              options.consumeResult ?? { ok: true, method: 'email_code' },
+            ),
+        };
+        const harness = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(user),
+            update: jest
+              .fn()
+              .mockResolvedValue({ ...user, address: ADDRESS.toLowerCase() }),
+          },
+          userIdentityService: {
+            findByProviderExternal: jest
+              .fn()
+              .mockResolvedValue(callerHolds ?? otherMemberHolds),
+            link,
+          },
+          reauthProofs,
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        harness.siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'linknonce',
+        });
+        return { ...harness, link, reauthProofs };
+      }
+
+      const siwe = () => ({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      it('linkMiniPayIdentity > given no proof > then it refuses and writes no identity (#4417)', async () => {
+        const { service, link } = walletHarness();
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, siwe())
+          .catch((caught: unknown) => caught);
+
+        expect((error as BadRequestException).getResponse()).toMatchObject({
+          code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+        });
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('linkMiniPayIdentity > given a minipay_link proof > then it spends it and links (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness();
+
+        await expect(
+          service.linkMiniPayIdentity(USER_ID, {
+            ...siwe(),
+            reauth_proof: 'proof-m',
+          }),
+        ).resolves.toMatchObject({ already_linked: false });
+        expect(reauthProofs.consume).toHaveBeenCalledWith(
+          expect.objectContaining({
+            proof: 'proof-m',
+            purpose: 'minipay_link',
+            userId: USER_ID,
+            subject: USER_ID,
+          }),
+        );
+        expect(link).toHaveBeenCalledTimes(1);
+      });
+
+      it('linkMiniPayIdentity > given a proof the store rejects > then it refuses and writes no identity (#4417)', async () => {
+        const { service, link } = walletHarness({
+          consumeResult: { ok: false, reason: 'PROOF_INVALID' },
+        });
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, { ...siwe(), reauth_proof: 'proof-x' })
+          .catch((caught: unknown) => caught);
+
+        expect((error as BadRequestException).getResponse()).toMatchObject({
+          code: 'ADD_SIGN_IN_PROOF_REQUIRED',
+        });
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('PIN: linkMiniPayIdentity > given the caller already owns the wallet > then it needs no proof (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness({
+          ownedByCaller: true,
+        });
+
+        await expect(
+          service.linkMiniPayIdentity(USER_ID, siwe()),
+        ).resolves.toMatchObject({ already_linked: true });
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(link).not.toHaveBeenCalled();
+      });
+
+      it('PIN: linkMiniPayIdentity > given a valid minipay_link proof and a wallet another member owns > then it refuses with PARTNER_IDENTITY_TAKEN and spends no proof (#4417)', async () => {
+        const { service, link, reauthProofs } = walletHarness({
+          ownedByOther: true,
+        });
+
+        const error = await service
+          .linkMiniPayIdentity(USER_ID, { ...siwe(), reauth_proof: 'proof-m' })
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          code: 'PARTNER_IDENTITY_TAKEN',
+        });
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(link).not.toHaveBeenCalled();
+      });
+    });
   });
 
   // --- unlinkMiniPayIdentity (#1060 Phase 11) -------------------------------
@@ -4701,8 +5674,9 @@ describe('AuthService', () => {
     });
 
     // Lockout guard: a MiniPay-registered user with no other sign-in method
-    // MUST NOT be able to strip their wallet — the wallet IS their credential.
-    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_LAST_METHOD', async () => {
+    // MUST NOT be able to strip their wallet. #4617: it is refused as the main
+    // login, like every MiniPay-primary account.
+    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_PRIMARY_METHOD', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
@@ -4726,7 +5700,7 @@ describe('AuthService', () => {
         service.unlinkMiniPayIdentity(USER_ID),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
-          code: 'PARTNER_UNLINK_LAST_METHOD',
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
       });
       // Guard runs BEFORE we touch state — no release, no address clear.
@@ -4734,20 +5708,20 @@ describe('AuthService', () => {
       expect(userService.update).not.toHaveBeenCalled();
     });
 
-    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it releases the registry and clears the address column', async () => {
+    // #4617: MiniPay sign-in finds this account by its id_firebase, which
+    // unlink never changes, so "unlinked" would be false. Refused, untouched.
+    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it refuses with PARTNER_UNLINK_PRIMARY_METHOD and touches nothing', async () => {
       const user = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         provider: 'minipay',
         address: ADDRESS.toLowerCase(),
-        // A linked google identity survives the unlink, so the lockout guard
-        // does not trip.
         id_google: 'g-uid',
       } as any);
       const release = jest.fn().mockResolvedValue(undefined);
       const { service, userService } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(user),
-          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+          update: jest.fn(),
         },
         userIdentityService: {
           findByProviderExternal: jest
@@ -4757,19 +5731,15 @@ describe('AuthService', () => {
         },
       });
 
-      const result = await service.unlinkMiniPayIdentity(USER_ID);
-
-      expect(result).toMatchObject({ unlinked: true, linked: false });
-      expect(release).toHaveBeenCalledWith(
-        expect.objectContaining({
-          provider: 'minipay',
-          external_user_id: ADDRESS.toLowerCase(),
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_PRIMARY_METHOD',
         }),
-      );
-      expect(userService.update).toHaveBeenCalledWith(
-        user._id,
-        expect.objectContaining({ address: '' }),
-      );
+      });
+      expect(release).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
     });
 
     it('unlinkMiniPayIdentity > given a firebase-primary account with a linked wallet > then unlink succeeds', async () => {
@@ -4788,6 +5758,15 @@ describe('AuthService', () => {
           findByProviderExternal: jest
             .fn()
             .mockResolvedValue({ user_id: user._id }),
+          // #4617: the unlink finds the member's own rows by account.
+          listForUser: jest.fn().mockResolvedValue([
+            {
+              user_id: user._id,
+              provider: 'minipay',
+              external_user_id: ADDRESS.toLowerCase(),
+              released: false,
+            },
+          ]),
           release,
         },
       });
@@ -4798,7 +5777,11 @@ describe('AuthService', () => {
         unlinked: true,
         linked: false,
       });
-      expect(release).toHaveBeenCalled();
+      expect(release).toHaveBeenCalledWith({
+        user_id: user._id,
+        provider: 'minipay',
+        external_user_id: ADDRESS.toLowerCase(),
+      });
     });
   });
 
@@ -5407,6 +6390,60 @@ describe('AuthService', () => {
         service.refreshSession('refresh.for.disabled'),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
+
+    it('refreshSession > given an account whose password login moved on an email change > then the new pair carries the current password login (#3664)', async () => {
+      const existing = makeUser({
+        id_firebase: 'pw-old',
+        provider: 'password',
+        id_password: 'pw-new',
+        retired_password_uids: ['pw-old'],
+      });
+      const { service, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(existing) },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'pw-old',
+        passwordLoginId: 'pw-stale',
+        typ: 'refresh',
+      });
+
+      await service.refreshSession('old.refresh');
+
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toMatchObject({
+          firebaseId: 'pw-old',
+          passwordLoginId: 'pw-new',
+        });
+      }
+    });
+
+    it('refreshSession > given a retired password login with no replacement (#3664) > then the new pair carries an empty passwordLoginId', async () => {
+      const existing = makeUser({
+        id_firebase: 'pw-old',
+        provider: 'password',
+        retired_password_uids: ['pw-old'],
+      });
+      const { service, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(existing) },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'pw-old',
+        passwordLoginId: 'pw-stale',
+        typ: 'refresh',
+      });
+
+      await service.refreshSession('old.refresh');
+
+      const claims = jwtService.sign.mock.calls.map(([payload]) => payload);
+      expect(claims).toHaveLength(2);
+      for (const claim of claims) {
+        expect(claim).toHaveProperty('passwordLoginId', '');
+      }
+    });
   });
 
   describe('verifyTempToken', () => {
@@ -5428,9 +6465,12 @@ describe('AuthService', () => {
       const { service, jwtService } = makeService();
       jwtService.verify.mockReturnValue({ type: 'access', email: 'x@y.co' });
 
-      await expect(service.verifyTempToken('temp')).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
+      const rejection = service.verifyTempToken('temp');
+      await expect(rejection).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(rejection).rejects.toMatchObject({
+        status: 401,
+        message: 'Invalid or expired temporary token',
+      });
     });
 
     it('verifyTempToken > given verify throws (expired/forged) > then it throws UnauthorizedException', async () => {

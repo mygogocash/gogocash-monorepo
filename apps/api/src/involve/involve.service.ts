@@ -3432,14 +3432,25 @@ export class InvolveService implements OnModuleInit {
     // #3118: never move a card onto a programme the partner forbids cashback
     // on. Returning null makes the caller answer with the partner's own
     // refusal, exactly as when no replacement is found.
-    if (
-      await involveProgrammeForbidsCashback(
+    // #4414: a failed read of that flag returns null too. The partner has
+    // already refused this mint for certain, so null keeps that refusal
+    // definite: the caller fences it and the member gets the partner's own
+    // answer. A read error that escaped would look like an uncertain partner
+    // failure instead, leaving the reservation provider_started and the
+    // member a 502. A flag that was not read never relinks or mints.
+    let replacementForbidsCashback: boolean;
+    try {
+      replacementForbidsCashback = await involveProgrammeForbidsCashback(
         this.offerModel,
         built.provider_offer_id,
-      )
-    ) {
-      return null;
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the cashback flag of replacement programme ${built.provider_offer_id} could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      replacementForbidsCashback = true;
     }
+    if (replacementForbidsCashback) return null;
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
@@ -3898,9 +3909,10 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
+      const intakeUpdate = withIntakeAnswer(update, intake);
       const written = await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        withIntakeAnswer(update, intake),
+        intakeUpdate,
         { upsert: intake.insert, ...writeOptions },
       );
       // #3884: an answer the sync seeded on a NEW programme gets a system row,
@@ -3914,6 +3926,9 @@ export class InvolveService implements OnModuleInit {
         written.upsertedId != null
       ) {
         const actor = catalogueSyncActor('involve');
+        // #4419: the market this insert seeded (seedInsertCountries), so an admin
+        // scoped to a country sees the row. A global row has no market key.
+        const seededMarket = intakeUpdate.$setOnInsert.countries_iso;
         await this.adminActivity?.appendRequired(
           {
             occurred_at: now,
@@ -3927,6 +3942,9 @@ export class InvolveService implements OnModuleInit {
             metadata: {
               cashback_allowed_before: null,
               cashback_allowed: intake.cashbackAllowed,
+              ...(Array.isArray(seededMarket) && seededMarket.length > 0
+                ? { market: seededMarket }
+                : {}),
             },
           },
           session,
@@ -4068,11 +4086,11 @@ export class InvolveService implements OnModuleInit {
     allowAuthRetry = true,
   ) {
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const id_user = user._id.toString();
     let token = await this.cacheManager.get('access_token_involve');
@@ -4308,11 +4326,11 @@ export class InvolveService implements OnModuleInit {
       payload = payload.data as RequestGetConversion;
     }
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {

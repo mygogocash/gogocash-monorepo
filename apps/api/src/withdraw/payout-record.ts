@@ -5,8 +5,10 @@
  * Today these payouts live in `conversions` (offer names in
  * synthetic-payout-conversion.ts) and, for wallet rewards, in
  * `walletadjustments`. This file says which source rows are payouts and how
- * each becomes a record. Nothing reads `payout_records` yet: the founder-run
- * sync (scripts/sync-payout-records.ts) is its only writer until S2b.
+ * each becomes a record. Nothing reads `payout_records` yet. Two writers decide
+ * through planPayoutRecord below: the founder-run sync
+ * (scripts/sync-payout-records.ts) and, behind PAYOUT_RECORD_DUAL_WRITE_ENABLED,
+ * each payout write path (payout-record-dual-write.ts, #3114 S2b).
  */
 import { Types } from 'mongoose';
 
@@ -157,7 +159,7 @@ function validDate(value: unknown): Date | null {
  * never recorded. A literal, not an import from involve/, as conversion-status.ts
  * does for its quarantine lists.
  */
-export const HELD_CONVERSION_STATUS = 'quarantined';
+const HELD_CONVERSION_STATUS = 'quarantined';
 
 export function payoutRecordFromConversion(row: Row): PayoutMapping {
   const referral = row.offer_name === REFERRAL_BONUS_OFFER_NAME;
@@ -254,6 +256,124 @@ export function payoutRecordFromWalletAdjustment(row: Row): PayoutMapping {
       origin_collection: 'walletadjustments',
       origin_id: originId,
     },
+  };
+}
+
+/** Money facts only. Kind and status move by their own compare-and-set. */
+function sameMoneyFacts(draft: PayoutRecordDraft, record: Row): boolean {
+  return (
+    String(record.record_type) === draft.record_type &&
+    String(record.currency) === draft.currency &&
+    String(record.user_id) === draft.user_id.toHexString() &&
+    String(record.amount) === draft.amount.toString() &&
+    record.occurred_at instanceof Date &&
+    record.occurred_at.getTime() === draft.occurred_at.getTime()
+  );
+}
+
+/**
+ * #3114 S2b: what one source row asks of its record. The S2a sync and the S2b
+ * dual-write both decide here, so the two can never disagree. A payout with no
+ * record is inserted; a record whose money facts differ is a conflict, reported
+ * and never overwritten; otherwise its status and kind follow the source, each
+ * by compare-and-set. A source ingest holds moves an existing record to
+ * quarantined and is never inserted. Any other skip writes nothing.
+ */
+export type PayoutRecordPlan =
+  | { action: 'insert'; draft: PayoutRecordDraft }
+  | { action: 'conflict' }
+  | {
+      action: 'move';
+      status: { from: string; to: string } | null;
+      kind: { from: string; to: PayoutRecordKind } | null;
+    }
+  | { action: 'unchanged' }
+  | { action: 'none'; reason: PayoutSkipReason };
+
+export function planPayoutRecord(
+  mapped: PayoutMapping,
+  record: Row | null | undefined,
+): PayoutRecordPlan {
+  if (mapped.ok === false) {
+    if (
+      mapped.reason === 'quarantined' &&
+      record &&
+      String(record.status) !== HELD_CONVERSION_STATUS
+    ) {
+      return {
+        action: 'move',
+        status: { from: String(record.status), to: HELD_CONVERSION_STATUS },
+        kind: null,
+      };
+    }
+    return { action: 'none', reason: mapped.reason };
+  }
+  const { draft } = mapped;
+  if (!record) return { action: 'insert', draft };
+  if (!sameMoneyFacts(draft, record)) return { action: 'conflict' };
+  const status =
+    String(record.status) === draft.status
+      ? null
+      : { from: String(record.status), to: draft.status };
+  const kind =
+    String(record.kind) === draft.kind
+      ? null
+      : { from: String(record.kind), to: draft.kind };
+  return status || kind
+    ? { action: 'move', status, kind }
+    : { action: 'unchanged' };
+}
+
+/** The record a move targets: its source collection and source row id. */
+export type PayoutRecordOriginRef = {
+  origin_collection: unknown;
+  origin_id: unknown;
+};
+
+/** The insert: an upsert on the origin that writes the money facts once. */
+export function payoutRecordInsert(draft: PayoutRecordDraft, now: Date) {
+  return {
+    filter: {
+      origin_collection: draft.origin_collection,
+      origin_id: draft.origin_id,
+    },
+    update: {
+      $setOnInsert: { ...draft, first_synced_at: now, last_synced_at: now },
+    },
+  };
+}
+
+/** A status move: a compare-and-set on the status the record was read with. */
+export function payoutRecordStatusMove(
+  origin: PayoutRecordOriginRef,
+  from: string,
+  to: string,
+  now: Date,
+) {
+  return {
+    filter: {
+      origin_collection: origin.origin_collection,
+      origin_id: origin.origin_id,
+      status: from,
+    },
+    update: { $set: { status: to, last_synced_at: now } },
+  };
+}
+
+/** A kind move: a compare-and-set on the kind the record was read with. */
+export function payoutRecordKindMove(
+  origin: PayoutRecordOriginRef,
+  from: string,
+  to: PayoutRecordKind,
+  now: Date,
+) {
+  return {
+    filter: {
+      origin_collection: origin.origin_collection,
+      origin_id: origin.origin_id,
+      kind: from,
+    },
+    update: { $set: { kind: to, last_synced_at: now } },
   };
 }
 

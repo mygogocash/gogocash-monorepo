@@ -642,6 +642,48 @@ describe('TasksService', () => {
       );
     });
 
+    // The #4731 review F3: GET /tasks/update-points/:id runs this pass. A
+    // purchase stamped `ready` with the balance-only mark is read whole and
+    // credited to the balance only, never as `purchase`.
+    it('given a ready purchase with the balance-only mark > then the scan reads the whole row and credits purchase_balance_only', async () => {
+      const { service, mocks } = await buildService();
+      const userId = new Types.ObjectId();
+      mocks.conversionModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: 'conversion-row',
+            conversion_id: 701,
+            provider_conversion_id: 'provider/701',
+            source: 'involve',
+            network_account: 'publisher-th',
+            user_id: userId,
+            currency: 'THB',
+            sale_amount: 250.9,
+            payout: 20,
+            legacy_point_reconciliation_status: 'ready',
+            legacy_point_reconciliation_version: 1,
+            legacy_point_payout_key:
+              'legacy:purchase:conversion:involve:publisher-th:provider%2F701',
+            legacy_point_amount: 250,
+            legacy_point_balance_only: true,
+          },
+        ]),
+      });
+
+      await service.awardApprovedConversionPoints(
+        new Date('2026-07-17T00:00:00.000Z'),
+      );
+
+      expect(mocks.conversionModel.find.mock.calls[0]).toHaveLength(1);
+      expect(mocks.pointService.addPointsToUser).toHaveBeenCalledWith(
+        userId.toString(),
+        250,
+        701,
+        'purchase_balance_only',
+        'legacy:purchase:conversion:involve:publisher-th:provider%2F701',
+      );
+    });
+
     // #2847: the inviter's share is taken from the friend's capped cashback,
     // so the pass reads the partner shops' live Max cap — once per batch.
     it('reads the partner shops in one offers query for the whole batch', async () => {

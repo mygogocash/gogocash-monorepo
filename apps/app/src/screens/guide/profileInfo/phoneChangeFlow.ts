@@ -103,7 +103,7 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 const FRESH: ConfirmPhoneOtpOptions = { freshSignIn: true };
 
 /** The account's number as E.164: as it is, or a Thai number saved in its national form. */
-function toAccountPhoneE164(value: string): string {
+export function toAccountPhoneE164(value: string): string {
   const trimmed = value.trim();
   if (E164.test(trimmed)) return trimmed;
   return toValidPhoneE164("TH", trimmed.replace(/\D/g, "")) ?? "";

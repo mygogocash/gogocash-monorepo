@@ -20,7 +20,8 @@ type NativeLineProfile = {
 };
 
 type NativeLineLoginResult = {
-  accessToken?: { accessToken?: string };
+  // #3670 s3b: `idToken` comes only when `openid` is asked; Android sends null.
+  accessToken?: { accessToken?: string; idToken?: string | null };
   userProfile?: NativeLineProfile;
 };
 
@@ -166,6 +167,22 @@ export async function loginNativeLineSdk(channelId: string): Promise<{
       ...(profile?.pictureUrl ? { pictureUrl: profile.pictureUrl } : {}),
     },
   };
+}
+
+/**
+ * #3670 s3b: "Confirm it's you" with LINE. A LINE login made now that asks
+ * for `openid` beside `profile` (the Android module refuses a login result
+ * without a profile), and returns only that login's OpenID Connect ID token,
+ * or "" when LINE sent none (`openid` not granted). The access token and the
+ * profile are not kept. The ID token is never stored or logged here.
+ */
+export async function loginNativeLineSdkForIdToken(
+  channelId: string,
+): Promise<string> {
+  const Line = await ensureNativeLineSdkSetup(channelId);
+  const result = await Line.login({ scopes: ["profile", "openid"] });
+  const idToken = result.accessToken?.idToken;
+  return typeof idToken === "string" ? idToken.trim() : "";
 }
 
 /**

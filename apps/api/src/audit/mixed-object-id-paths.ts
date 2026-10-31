@@ -22,6 +22,12 @@ export type MixedObjectIdPath = {
   collection: string;
   /** The path is an array of ids (`[Types.ObjectId]`), so its `other` count tests each element. */
   array?: boolean;
+  /**
+   * The array of sub-documents the path runs through (`[SubSchema]`), such as
+   * `recipients` for `recipients.user_id`, so its `other` count also tests each
+   * sub-document on its own (`$elemMatch`).
+   */
+  subdocumentArray?: string;
 };
 
 export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
@@ -38,6 +44,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'MembershipSchema',
     path: 'provider_entitlement_periods.tier_id',
     collection: 'memberships',
+    subdocumentArray: 'provider_entitlement_periods',
   },
   {
     file: 'admin/membership/schemas/membership.schema.ts',
@@ -556,6 +563,7 @@ export const MIXED_OBJECT_ID_PATHS: readonly MixedObjectIdPath[] = [
     schema: 'LegacyRewardManifestSchema',
     path: 'recipients.user_id',
     collection: 'legacyrewardmanifests',
+    subdocumentArray: 'recipients',
   },
   {
     file: 'tasks/schemas/legacy-reward-manifest.schema.ts',

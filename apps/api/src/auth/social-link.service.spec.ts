@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
@@ -32,7 +33,7 @@ jest.mock('./firebase-admin.provider', () => ({
 }));
 
 import axios from 'axios';
-import { AuthService } from './auth.service';
+import { ADD_SIGN_IN_STEP_UP_ENABLED_ENV, AuthService } from './auth.service';
 import { TelegramAuthDto } from './dto/auth.dto';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 
@@ -58,6 +59,7 @@ function makeService(
   overrides: {
     userService?: Partial<Record<string, jest.Mock>>;
     config?: Record<string, string>;
+    reauthProofs?: { issue: jest.Mock; consume: jest.Mock };
   } = {},
 ) {
   const userService = {
@@ -119,6 +121,8 @@ function makeService(
         effectiveAt: '2026-08-02T00:00:00.000Z',
       }),
     } as any,
+    undefined,
+    overrides.reauthProofs as any,
   );
 
   return { service, userService, telegramAuthReplayModel };
@@ -608,8 +612,9 @@ describe('AuthService social linking', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
-    // One captured callback must not be redeemable twice — as a login and then
-    // again as a link, or as two links.
+    // One captured callback must not be redeemable twice, as a login and then
+    // again as a link, or as two links. The member releases the id between the
+    // two calls, so the second link is not already linked and reaches the burn.
     it('given the same signature twice > then the second is refused', async () => {
       process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
       const user = makeUser({
@@ -623,6 +628,7 @@ describe('AuthService social linking', () => {
         ...user,
         id_telegram: '77',
       });
+      userService.releaseSocialIdentity.mockResolvedValue(user);
       const payload = signedTelegramAuthDto('bot-secret');
 
       await service.linkTelegramIdentity({
@@ -630,10 +636,54 @@ describe('AuthService social linking', () => {
         userId: USER_ID,
       });
 
+      // The unlink reads the member as linked. Every later read shows the id
+      // free again, as the database does after a release.
+      userService.findOne.mockResolvedValueOnce({ ...user, id_telegram: '77' });
+      await service.unlinkSocialIdentity(USER_ID, 'telegram');
+      expect(userService.releaseSocialIdentity).toHaveBeenCalledWith(
+        USER_ID,
+        'id_telegram',
+      );
+
       await expect(
         service.linkTelegramIdentity({ telegram: payload, userId: USER_ID }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
+
+    // Same canonical-hash rule as sign-in. A variant of a genuine signature is
+    // refused as a bad signature (401), never as a RangeError (500), and claims
+    // nothing.
+    it.each([
+      ['upper-cased', (hash: string) => hash.toUpperCase()],
+      ["with 'zz' appended", (hash: string) => `${hash}zz`],
+      ["with '0' appended", (hash: string) => `${hash}0`],
+      ['64 non-hex characters', () => 'z'.repeat(64)],
+    ] as Array<[string, (hash: string) => string]>)(
+      'linkTelegramIdentity > given a hash %s > then it refuses with 401 and claims nothing',
+      async (_label, mutate) => {
+        process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
+        const user = makeUser({
+          id_firebase: 'real-uid',
+          provider: 'password',
+          id_line: '',
+        });
+        const { service, userService } = makeService();
+        userService.findOne.mockResolvedValue(user);
+        userService.claimSocialIdentity.mockResolvedValue({
+          ...user,
+          id_telegram: '77',
+        });
+        const genuine = signedTelegramAuthDto('bot-secret');
+
+        await expect(
+          service.linkTelegramIdentity({
+            telegram: { ...genuine, hash: mutate(genuine.hash) },
+            userId: USER_ID,
+          }),
+        ).rejects.toBeInstanceOf(UnauthorizedException);
+        expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('unlinkSocialIdentity', () => {
@@ -719,6 +769,7 @@ describe('AuthService social linking', () => {
           telegram: true,
         },
         sign_in_methods: ['line', 'telegram'],
+        step_up_methods: [],
       });
     });
 
@@ -808,6 +859,429 @@ describe('AuthService social linking', () => {
           provider: 'google.com',
         }),
       );
+    });
+  });
+});
+
+async function refusalCode(promise: Promise<unknown>) {
+  const error = await promise.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(HttpException);
+  return ((error as HttpException).getResponse() as { code?: string }).code;
+}
+
+describe('LINE and Telegram links spend their own proof while ADD_SIGN_IN_STEP_UP_ENABLED=1 (#4417)', () => {
+  let previous: string | undefined;
+
+  beforeEach(() => {
+    previous = process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = '1';
+    process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
+  });
+
+  afterEach(() => {
+    if (previous === undefined)
+      delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    else process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] = previous;
+  });
+
+  // A password sign-up: it can prove it is them, so a missing proof is not
+  // SUPPORT_REQUIRED.
+  const member = () =>
+    makeUser({ id_firebase: 'real-uid', provider: 'password', id_line: '' });
+
+  function withProofs(
+    consumeResult: unknown = { ok: true, method: 'password' },
+  ) {
+    const reauthProofs = {
+      issue: jest.fn(),
+      consume: jest.fn().mockResolvedValue(consumeResult),
+    };
+    const harness = makeService({ reauthProofs });
+    harness.userService.findOne.mockResolvedValue(member());
+    harness.userService.claimSocialIdentity.mockImplementation(
+      async (_id: unknown, field: string, value: string) => ({
+        ...member(),
+        [field]: value,
+      }),
+    );
+    return { ...harness, reauthProofs };
+  }
+
+  it('refuses a LINE link without a proof and claims nothing', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    expect(
+      await refusalCode(
+        service.linkLineIdentity({
+          accessToken: 'line-token',
+          idLine: 'U999',
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('links LINE with a line_link proof and spends it for this member', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    await service.linkLineIdentity({
+      accessToken: 'line-token',
+      idLine: 'U999',
+      userId: USER_ID,
+      reauthProof: 'proof-l',
+    });
+
+    expect(reauthProofs.consume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proof: 'proof-l',
+        userId: USER_ID,
+        purpose: 'line_link',
+        subject: USER_ID,
+      }),
+    );
+    expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+      USER_ID,
+      'id_line',
+      'U999',
+    );
+  });
+
+  it('refuses a LINE link whose proof the store rejects', async () => {
+    const { service, userService } = withProofs({
+      ok: false,
+      reason: 'PROOF_INVALID',
+    });
+    mockLineHttp();
+
+    expect(
+      await refusalCode(
+        service.linkLineIdentity({
+          accessToken: 'line-token',
+          idLine: 'U999',
+          userId: USER_ID,
+          reauthProof: 'proof-other-route',
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Telegram link without a proof and claims nothing', async () => {
+    const { service, userService } = withProofs();
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('links Telegram with reauth_proof in the body: the widget signature still verifies', async () => {
+    const { service, userService, reauthProofs } = withProofs();
+    const telegram = {
+      ...signedTelegramAuthDto('bot-secret'),
+      reauth_proof: 'proof-t',
+    };
+
+    await service.linkTelegramIdentity({
+      telegram,
+      userId: USER_ID,
+      reauthProof: 'proof-t',
+    });
+
+    expect(reauthProofs.consume).toHaveBeenCalledWith(
+      expect.objectContaining({ proof: 'proof-t', purpose: 'telegram_link' }),
+    );
+    expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+      USER_ID,
+      'id_telegram',
+      '77',
+    );
+  });
+
+  it('tells a member with no proof that counts to contact support', async () => {
+    const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+    const { service, userService } = makeService({ reauthProofs });
+    // A legacy LINE row with no LINE id on file: no email, phone or password,
+    // and no main LINE, Telegram or MiniPay login (#3670 slices 2b and 2c
+    // gave LINE- and MiniPay-only members a proof).
+    userService.findOne.mockResolvedValue(
+      makeUser({ id_firebase: 'line_Ulegacy', id_line: '' }),
+    );
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('SUPPORT_REQUIRED');
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('asks a MiniPay-only member for a proof instead of sending them to support (#3670 slice 2c)', async () => {
+    const previousMiniPay = process.env.MINIPAY_ENABLED;
+    process.env.MINIPAY_ENABLED = 'true';
+    try {
+      const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+      const { service, userService } = makeService({ reauthProofs });
+      // MiniPay only, created with MiniPay: its wallet can now prove it is them.
+      userService.findOne.mockResolvedValue(
+        makeUser({
+          id_firebase: `minipay:0x${'a'.repeat(40)}`,
+          provider: 'minipay',
+          id_line: '',
+        }),
+      );
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({
+            telegram: signedTelegramAuthDto('bot-secret'),
+            userId: USER_ID,
+          }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    } finally {
+      if (previousMiniPay === undefined) delete process.env.MINIPAY_ENABLED;
+      else process.env.MINIPAY_ENABLED = previousMiniPay;
+    }
+  });
+
+  it('asks a LINE-only member for a proof instead of sending them to support (#3670 slice 2b)', async () => {
+    const reauthProofs = { issue: jest.fn(), consume: jest.fn() };
+    const { service, userService } = makeService({ reauthProofs });
+    // LINE only, created with LINE: its LINE login can now prove it is them.
+    userService.findOne.mockResolvedValue(makeUser());
+
+    expect(
+      await refusalCode(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ),
+    ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
+    expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+  });
+
+  it('PIN: with the switch off, a LINE link needs no proof, as today', async () => {
+    delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+    const { service, userService, reauthProofs } = withProofs();
+    mockLineHttp();
+
+    await service.linkLineIdentity({
+      accessToken: 'line-token',
+      idLine: 'U999',
+      userId: USER_ID,
+    });
+
+    expect(reauthProofs.consume).not.toHaveBeenCalled();
+    expect(userService.claimSocialIdentity).toHaveBeenCalled();
+  });
+
+  describe('the Telegram burn comes after every refusal and the proof (#4417)', () => {
+    it('given no proof > then it refuses without burning the payload', async () => {
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({
+            telegram: signedTelegramAuthDto('bot-secret'),
+            userId: USER_ID,
+          }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    // A refused link must leave its payload usable for the retry with a proof.
+    it('given the same payload retried with a proof > then it links and burns once', async () => {
+      const { service, userService, telegramAuthReplayModel } = withProofs();
+      const telegram = signedTelegramAuthDto('bot-secret');
+
+      expect(
+        await refusalCode(
+          service.linkTelegramIdentity({ telegram, userId: USER_ID }),
+        ),
+      ).toBe('ADD_SIGN_IN_PROOF_REQUIRED');
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram,
+          userId: USER_ID,
+          reauthProof: 'proof-t',
+        }),
+      ).resolves.toMatchObject({ provider: 'telegram' });
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          signature_digest: createHash('sha256')
+            .update(`widget:${telegram.hash}`)
+            .digest('hex'),
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(userService.claimSocialIdentity).toHaveBeenCalledTimes(1);
+      expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+        USER_ID,
+        'id_telegram',
+        '77',
+      );
+    });
+
+    it.each([
+      [
+        'a different Telegram is already linked',
+        { id_telegram: '99' },
+        0,
+        'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+      ],
+      [
+        'the identity is held by another member',
+        {},
+        1,
+        'SOCIAL_LINK_IDENTITY_TAKEN',
+      ],
+    ])(
+      'given %s > then it refuses without burning the payload or spending the proof',
+      async (_label, overrides, holders, code) => {
+        const { service, userService, telegramAuthReplayModel, reauthProofs } =
+          withProofs();
+        userService.findOne.mockResolvedValue({ ...member(), ...overrides });
+        userService.countBy.mockResolvedValue(holders);
+
+        expect(
+          await refusalCode(
+            service.linkTelegramIdentity({
+              telegram: signedTelegramAuthDto('bot-secret'),
+              userId: USER_ID,
+              reauthProof: 'proof-t',
+            }),
+          ),
+        ).toBe(code);
+        expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(reauthProofs.consume).not.toHaveBeenCalled();
+        expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given a Telegram link that already landed > then a re-tap burns nothing and spends no proof', async () => {
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+      const linked = { ...member(), id_telegram: '77' };
+      userService.findOne.mockResolvedValue(linked);
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ).resolves.toMatchObject({ already_linked: true });
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    // The burn gates the write: a payload already burned must not write.
+    it('given a valid proof and a payload already burned > then it writes nothing', async () => {
+      const { service, userService, telegramAuthReplayModel } = withProofs();
+      telegramAuthReplayModel.findOneAndUpdate.mockResolvedValueOnce({
+        signature_digest: 'burned-earlier',
+      });
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+          reauthProof: 'proof-t',
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    it('PIN: with the switch off, a Telegram link burns the payload once and writes once', async () => {
+      delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
+      const { service, userService, telegramAuthReplayModel, reauthProofs } =
+        withProofs();
+
+      await service.linkTelegramIdentity({
+        telegram: signedTelegramAuthDto('bot-secret'),
+        userId: USER_ID,
+      });
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(reauthProofs.consume).not.toHaveBeenCalled();
+      expect(userService.claimSocialIdentity).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('GET /auth/social-links: step_up_methods (#4417)', () => {
+  it('lists the proofs that count: email code and own password for a password sign-up', async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        id_firebase: 'pw-uid',
+        provider: 'password',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        id_line: undefined,
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: ['email_code', 'password'],
+    });
+  });
+
+  it("lists a phone sign-up's own phone login", async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        id_firebase: 'phone-uid',
+        provider: 'phone',
+        verified_phone_e164: '+66844444444',
+        id_line: undefined,
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: ['phone_code'],
+    });
+  });
+
+  it('lists nothing for an email the session linked an hour ago', async () => {
+    const { service, userService } = makeService();
+    userService.findOne.mockResolvedValue(
+      makeUser({
+        email: 'member@gogocash.co',
+        email_verified: true,
+        email_linked_at: new Date(Date.now() - 60 * 60_000),
+      }),
+    );
+
+    await expect(service.getSocialLinks(USER_ID)).resolves.toMatchObject({
+      step_up_methods: [],
     });
   });
 });

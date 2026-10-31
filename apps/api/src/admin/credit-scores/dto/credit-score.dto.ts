@@ -1,6 +1,7 @@
 import {
   IsOptional,
   IsString,
+  IsNotEmpty,
   IsNumber,
   IsNumberString,
   IsArray,
@@ -8,7 +9,7 @@ import {
   Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export class CreditScoreQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
@@ -132,7 +133,13 @@ export class OverrideCreditScoreDto {
   @Min(0)
   newScore: number;
 
+  /**
+   * #4070: a blank or whitespace-only reason is refused with 400 here, before
+   * the service reads or writes anything. The accepted reason is trimmed.
+   */
   @ApiProperty({ description: 'Reason for the override' })
   @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty()
   reason: string;
 }

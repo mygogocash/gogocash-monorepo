@@ -49,6 +49,15 @@ function fail(reason: string): TelegramInitDataResult {
 }
 
 /**
+ * Telegram sends the HMAC-SHA-256 as lower-case hex, and a strict form makes
+ * the raw string a canonical burn key. Buffer.from(hex) would also accept upper
+ * case and trailing junk, so several strings could redeem one payload.
+ */
+export function isTelegramHash(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+/**
  * Verify a raw Telegram Mini App initData query string.
  *
  * @param initData Raw query string, e.g. "user=%7B...%7D&auth_date=...&hash=...".
@@ -98,6 +107,11 @@ export function verifyTelegramInitData(
       .createHmac('sha256', secretKey)
       .update(dataCheckString)
       .digest('hex');
+
+    // Strict form before decoding (see isTelegramHash).
+    if (!isTelegramHash(hash)) {
+      return fail('bad_hash');
+    }
 
     // Constant-time compare (length-guard first — timingSafeEqual throws on
     // mismatched buffer lengths).

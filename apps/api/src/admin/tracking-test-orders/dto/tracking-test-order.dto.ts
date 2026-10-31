@@ -74,10 +74,11 @@ export class UpdateTrackingTestOrderResultDto {
   @IsIn([...TRACKING_TEST_ORDER_RESULTS])
   result: TrackingTestOrderResult;
 
+  /** A partner record id to link, or `null` to clear the link (#3133). */
   @IsOptional()
   @IsString()
   @Matches(CONVERSION_ID_PATTERN)
-  conversion_id?: string;
+  conversion_id?: string | null;
 
   @IsOptional()
   @IsString()

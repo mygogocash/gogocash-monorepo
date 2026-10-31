@@ -58,8 +58,9 @@ const queryPipe = new ValidationPipe({
  *
  * S14 (T3): every route is limited to the admin's markets (a thread outside
  * them is a 404, and unlinked LINE/Messenger threads are HQ-only), and every
- * read is written to the admin access log with the members it showed as
+ * read that shows members is written to the admin access log with them as
  * `subject_ids` (coalesced while the inbox polls; see SupportReadAuditWindow).
+ * The side-menu counts show none and write none.
  */
 @ApiTags('Admin Customer Inbox')
 @Controller('admin/customer-inbox')
@@ -114,6 +115,30 @@ export class AdminSupportInboxController {
       threads: rows,
     });
     return rows;
+  }
+
+  /**
+   * #4361 (BE-02, page 12): the side menu counts for the list's own filters
+   * (paging ignored), with the list's tier, permission and market scope.
+   * Declared above `:threadId`, which would otherwise take `summary` as a
+   * thread id. Counts only, so no read row: no member and no message text.
+   */
+  @Get('summary')
+  @Roles('viewer')
+  @RequirePermission('inbox:view')
+  async summary(
+    @Query(queryPipe) query: ListSupportThreadsQueryDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    return this.inbox.summarizeThreads(
+      {
+        channel: query.channel,
+        status: query.status,
+        unanswered: query.unanswered === '1',
+      },
+      await this.access(req),
+    );
   }
 
   @Get(':threadId')

@@ -20,7 +20,7 @@ describe("social account linking — copy coverage", () => {
   it("failure copy > given every failure code > then each resolves to Thai", () => {
     const values = Object.values(socialLinkFailureCopy);
     // Guards against a code being added to the union without copy for it.
-    expect(values).toHaveLength(12);
+    expect(values).toHaveLength(14);
     expectTranslatedToThai(values);
   });
 

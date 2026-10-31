@@ -23,6 +23,9 @@ import {
 } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { AccountClosurePayoutService } from './account-closure-payout.service';
+import { AccountClosurePayoutController } from './account-closure-payout.controller';
+import { UserModule } from 'src/user/user.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
@@ -120,6 +123,9 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     EmailModule,
     NotificationModule,
     OpsAlertModule,
+    // #3113 decision 17: AccountClosurePayoutService hands the closure payout
+    // to UserService. No cycle: UserModule's imports never reach this module.
+    UserModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -160,12 +166,13 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
       { name: Membership.name, schema: MembershipSchema },
     ]),
   ],
-  controllers: [WithdrawController],
+  controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
     StablecoinWithdrawFeeSeed,
     UserContactOtpService,
     AdminMemberErasureService,
+    AccountClosurePayoutService,
     JwtService,
     TasksService,
     JobService,

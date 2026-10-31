@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type {
+  AdminV2CreditScoresSummary,
+  AdminV2SummaryResponse,
+} from '@gogocash/contracts';
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -42,6 +46,11 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../summary/admin-v2-summary';
 
 export interface ScoreBreakdown {
   conversion_count: number;
@@ -66,6 +75,17 @@ function manualOverrideHolds(latest: unknown, storedScore: number): boolean {
   const row = latest as { change_type?: unknown; new_score?: unknown };
   return row.change_type === 'manual_override' && row.new_score === storedScore;
 }
+
+/** The list's filters: `CreditScoreQueryDto` without paging. */
+export type CreditScoreListFilters = {
+  search?: string;
+  tier?: string;
+  minScore?: string;
+  maxScore?: string;
+};
+
+/** The tier a member with no stored tier shows as (`findAll` rows). */
+const NO_CREDIT_TIER = 'none';
 
 @Injectable()
 export class CreditScoresService {
@@ -106,35 +126,7 @@ export class CreditScoresService {
       };
     }
 
-    const filter: Record<string, any> = {};
-
-    if (query.search) {
-      const searchRegex = mongoCaseInsensitiveRegex(query.search);
-      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
-    }
-
-    if (query.tier) {
-      filter.credit_tier = mongoEq(query.tier.trim());
-    }
-
-    const minScore =
-      query.minScore !== undefined && query.minScore !== ''
-        ? requireFiniteNumber(query.minScore, 'min score')
-        : undefined;
-    const maxScore =
-      query.maxScore !== undefined && query.maxScore !== ''
-        ? requireFiniteNumber(query.maxScore, 'max score')
-        : undefined;
-
-    if (minScore !== undefined && maxScore !== undefined) {
-      filter.credit_score = { $gte: minScore, $lte: maxScore };
-    } else if (minScore !== undefined) {
-      filter.credit_score = { $gte: minScore };
-    } else if (maxScore !== undefined) {
-      filter.credit_score = { $lte: maxScore };
-    }
-
-    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+    const scopedFilter = this.listFilter(query, access);
 
     const [users, total] = await Promise.all([
       this.userModel
@@ -166,6 +158,96 @@ export class CreditScoresService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  /**
+   * #4361: the list's filter and market scope, built in one place for the
+   * rows (`findAll`) and the tier counts (`summary`), so the two cannot
+   * drift. A member with no stored tier shows as `none`, so `tier=none` also
+   * matches a missing or null tier. An unreadable score bound is a 400
+   * before any read.
+   */
+  private listFilter(
+    query: CreditScoreListFilters,
+    access: AdminGeoAccess,
+  ): Record<string, any> {
+    const filter: Record<string, any> = {};
+
+    if (query.search) {
+      const searchRegex = mongoCaseInsensitiveRegex(query.search);
+      filter.$or = [{ email: searchRegex }, { username: searchRegex }];
+    }
+
+    if (query.tier) {
+      const tier = query.tier.trim();
+      filter.credit_tier =
+        tier === NO_CREDIT_TIER
+          ? { $in: [NO_CREDIT_TIER, null] }
+          : mongoEq(tier);
+    }
+
+    const minScore =
+      query.minScore !== undefined && query.minScore !== ''
+        ? requireFiniteNumber(query.minScore, 'min score')
+        : undefined;
+    const maxScore =
+      query.maxScore !== undefined && query.maxScore !== ''
+        ? requireFiniteNumber(query.maxScore, 'max score')
+        : undefined;
+
+    if (minScore !== undefined && maxScore !== undefined) {
+      filter.credit_score = { $gte: minScore, $lte: maxScore };
+    } else if (minScore !== undefined) {
+      filter.credit_score = { $gte: minScore };
+    } else if (maxScore !== undefined) {
+      filter.credit_score = { $lte: maxScore };
+    }
+
+    return mergeMarketScope(filter, access.countrySet);
+  }
+
+  /**
+   * #4361 (BE-02, page 25): `GET /admin/credit-scores/summary`, members per
+   * credit tier for the list's filters except `tier` (each tier frame sets
+   * it), in the same market scope. Keys are the stored tier, case as
+   * stored; a member with no stored tier counts under `none`, as the list
+   * shows them. One bounded aggregate; an empty country assignment counts
+   * nothing without reading.
+   */
+  async summary(
+    query: CreditScoreListFilters,
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CreditScoresSummary>> {
+    // Superadmin-editable tier names: `constructor` must count as an own key.
+    const counted = new Map<string, number>();
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const filter = this.listFilter({ ...query, tier: undefined }, access);
+      const groups = (await this.userModel
+        .aggregate(
+          [
+            { $match: mongoFilter(filter) },
+            { $group: { _id: '$credit_tier', count: { $sum: 1 } } },
+          ],
+          { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
+        )
+        .exec()) as Array<{ _id?: unknown; count?: unknown }>;
+      for (const group of groups) {
+        const tier = group._id == null ? NO_CREDIT_TIER : String(group._id);
+        counted.set(
+          tier,
+          (counted.get(tier) ?? 0) + Math.trunc(Number(group.count) || 0),
+        );
+      }
+    }
+    return adminV2SummaryBlock(
+      {
+        counts: Object.fromEntries(counted),
+        totals: noSummaryPart(),
+        items: noSummaryPart(),
+      },
+      now,
+    );
   }
 
   /**
@@ -548,6 +630,13 @@ export class CreditScoresService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userObjectId = requireObjectId(userId, 'user id');
+    // #4070: refuse a blank reason before anything is read or written. The
+    // score used to be written first, so an empty reason changed it and then
+    // failed on the audit row's required reason, leaving no row.
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!trimmedReason) {
+      throw new BadRequestException('reason should not be empty');
+    }
 
     const user = await this.userModel.findById(userObjectId).lean().exec();
     if (!user) {
@@ -576,7 +665,7 @@ export class CreditScoresService {
       previous_tier: previousTier,
       new_tier: newTier,
       change_type: 'manual_override',
-      reason,
+      reason: trimmedReason,
       admin_id: actor.id,
       // #4070: AuthAdminGuard reads both from the admin's own record on every
       // request, so neither comes from the request body.
@@ -598,7 +687,7 @@ export class CreditScoresService {
         new_score: newScore,
         previous_tier: previousTier,
         new_tier: newTier,
-        reason,
+        reason: trimmedReason,
       },
     });
 
@@ -610,7 +699,8 @@ export class CreditScoresService {
    * persist credit_score / credit_tier when they change, return UI payload.
    * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
    * While an admin's manual override of the stored score stands, the stored
-   * score and tier are returned and nothing is written (#4070).
+   * score and tier are returned and nothing is written (#4070). Any write is a
+   * compare-and-set on the score and tier this read loaded.
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -660,32 +750,53 @@ export class CreditScoresService {
       .lean()
       .exec();
     const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
-    const score = overrideHolds ? previousScore : rating.effectiveScore;
-    const tier = overrideHolds
+    let score = overrideHolds ? previousScore : rating.effectiveScore;
+    let tier = overrideHolds
       ? previousTier
       : this.determineTier(score, config.tiers);
 
     if (score !== previousScore || tier !== previousTier) {
-      await this.userModel
-        .findByIdAndUpdate(userObjectId, {
-          $set: { credit_score: score, credit_tier: tier },
-        })
+      // #4070: compare-and-set. Write only while the account still holds the
+      // score and tier this read loaded, so an admin override that lands after
+      // the read makes the filter miss and stands. `?? null` also matches an
+      // account that never stored the fields.
+      const written = await this.userModel
+        .updateOne(
+          {
+            _id: userObjectId,
+            credit_score: user.credit_score ?? null,
+            credit_tier: user.credit_tier ?? null,
+          },
+          { $set: { credit_score: score, credit_tier: tier } },
+        )
         .exec();
 
-      await this.creditScoreAuditModel.create({
-        user_id: userObjectId,
-        previous_score: previousScore,
-        new_score: score,
-        previous_tier: previousTier,
-        new_tier: tier,
-        change_type: 'calculated',
-        reason: 'auto_recompute_on_read',
-        admin_id: null,
-        score_breakdown: effectiveBreakdown as unknown as Record<
-          string,
-          unknown
-        >,
-      });
+      if (written.matchedCount === 1) {
+        await this.creditScoreAuditModel.create({
+          user_id: userObjectId,
+          previous_score: previousScore,
+          new_score: score,
+          previous_tier: previousTier,
+          new_tier: tier,
+          change_type: 'calculated',
+          reason: 'auto_recompute_on_read',
+          admin_id: null,
+          score_breakdown: effectiveBreakdown as unknown as Record<
+            string,
+            unknown
+          >,
+        });
+      } else {
+        // The score changed after this read loaded it (an admin override, or
+        // a concurrent read that wrote first). Keep what is stored, add no
+        // automatic row, and answer with the stored score and tier.
+        const current = await this.userModel
+          .findById(userObjectId)
+          .lean()
+          .exec();
+        score = current?.credit_score ?? 0;
+        tier = current?.credit_tier ?? 'none';
+      }
     }
 
     const sortedTiers = [...config.tiers].sort(

@@ -33,6 +33,7 @@ import {
 import { CatalogBanner } from './schemas/catalog-banner.schema';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
+import { catalogProductChanged } from './catalog-product-conflict';
 import {
   toPublicCatalogBanner,
   toPublicCatalogProduct,
@@ -317,6 +318,7 @@ export class CatalogService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     this.assertObjectId(id);
+    const loadedVersion = this.loadedProductVersion(dto.expected_updated_at);
     const existing = await this.productModel
       .findById(requireObjectId(id))
       .lean()
@@ -330,15 +332,27 @@ export class CatalogService {
     if (dto.slug) await this.assertSlugAvailable(dto.slug, id);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
 
+    // #4369: a save made against a version lands only while the product is
+    // still at that version. The check rides in the update's own filter, so
+    // no other write can land between the check and the save.
     const updated = await this.productModel
-      .findByIdAndUpdate(
-        requireObjectId(id),
+      .findOneAndUpdate(
+        mongoFilter({
+          _id: requireObjectId(id),
+          ...(loadedVersion ? { updatedAt: loadedVersion } : {}),
+        }),
         mongoSetUpdate(this.buildProductSetFields(dto, actor)),
         { returnDocument: 'after' },
       )
       .lean()
       .exec();
-    if (!updated) throw new NotFoundException('Product not found');
+    if (!updated) {
+      const current = loadedVersion
+        ? await this.productModel.findById(requireObjectId(id)).lean().exec()
+        : null;
+      if (current) throw catalogProductChanged(current);
+      throw new NotFoundException('Product not found');
+    }
     await this.recordCatalogWriteActivity(
       actor,
       'catalog.product.updated',
@@ -545,6 +559,18 @@ export class CatalogService {
     if (session) existingQuery = existingQuery.session(session);
     const existing = await existingQuery.lean().exec();
     if (existing) throw new ConflictException('Product slug already exists');
+  }
+
+  /** #4369: the version a save was made against, or none. */
+  private loadedProductVersion(value?: string | null): Date | undefined {
+    if (value === undefined || value === null) return undefined;
+    const version = new Date(value);
+    if (Number.isNaN(version.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
+    return version;
   }
 
   private normalizeSlug(slug: string) {

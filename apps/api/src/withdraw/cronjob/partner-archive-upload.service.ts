@@ -60,10 +60,11 @@ class PartnerArchiveFailure extends Error {
 
 /**
  * #3110 slice 2: stores last month's orders archive in the private archive
- * bucket once, and checks every day that it reads back. Off unless
- * PARTNER_ARCHIVE_UPLOAD_ENABLED is exactly `1` on the cron owner. A month
- * already stored is never overwritten. Logs carry the month, counts and a
- * closed reason only; a failure emails super admins at most once a day.
+ * bucket once, and checks each day, while it is still the previous month,
+ * that it reads back. Off unless PARTNER_ARCHIVE_UPLOAD_ENABLED is exactly
+ * `1` on the cron owner. A month already stored is never overwritten. Logs
+ * carry the month, counts and a closed reason only; a failure emails super
+ * admins at most once a day.
  */
 @Injectable()
 export class PartnerArchiveUploadService {

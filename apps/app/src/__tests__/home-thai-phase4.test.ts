@@ -46,7 +46,8 @@ describe("home + Thai typography Phase 4 (#1148)", () => {
 
   it("LocaleProvider > syncs UI font family when locale resolves", () => {
     const localeProvider = read("src/i18n/LocaleProvider.tsx");
-    expect(localeProvider).toContain("syncUiFontFamily");
+    expect(localeProvider).toContain("primeUiFontFamily");
+    expect(localeProvider).toContain("flushUiFontFamily");
   });
 
   it("useThemedStyles > rematerializes when UI font family version changes", () => {

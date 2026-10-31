@@ -90,6 +90,28 @@ describe("socialLinkClient", () => {
     expect(JSON.parse(init.body)).toEqual({ id_line: "U999" });
   });
 
+  it("linkLineAccount > given a proof (s3d-2) > then it goes in the body beside id_line, and the LIFF token stays in its header", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(LINKED_BODY, 201));
+
+    await linkLineAccount({
+      apiUrl: API_URL,
+      backendAccessToken: TOKEN,
+      fetchImpl,
+      idLine: "U999",
+      lineAccessToken: "line.access.token",
+      reauthProof: "proof-1",
+    });
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("https://api.gogocash.test/auth/link/line");
+    expect(init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(init.headers["x-line-access-token"]).toBe("line.access.token");
+    expect(JSON.parse(init.body)).toEqual({
+      id_line: "U999",
+      reauth_proof: "proof-1",
+    });
+  });
+
   it("linkTelegramAccount > given a widget payload > then it is forwarded unchanged", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(LINKED_BODY, 201));
     const payload = {
@@ -109,6 +131,29 @@ describe("socialLinkClient", () => {
     // Telegram signs the complete payload; appending anything would break the
     // server's HMAC recomputation.
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual(payload);
+  });
+
+  it("linkTelegramAccount > given a proof (s3d) > then it goes beside Telegram's fields, which stay as signed", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(LINKED_BODY, 201));
+    const payload = {
+      auth_date: 1_700_000_000,
+      first_name: "A",
+      hash: "abc",
+      id: 77,
+    };
+
+    await linkTelegramAccount({
+      apiUrl: API_URL,
+      backendAccessToken: TOKEN,
+      fetchImpl,
+      payload,
+      reauthProof: "proof-1",
+    });
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      ...payload,
+      reauth_proof: "proof-1",
+    });
   });
 
   it("unlinkSocialAccount > given a provider > then it DELETEs that provider", async () => {
@@ -191,5 +236,101 @@ describe("socialLinkClient", () => {
       fetchSocialLinkState({ apiUrl: API_URL, backendAccessToken: "  ", fetchImpl }),
     ).rejects.toMatchObject({ code: "SESSION_REAUTH_REQUIRED" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+// #4417: the Google and Facebook link (/auth/link/social), (s3d) the Telegram
+// link and (s3d-2) the LINE link can ask for step 1 or for support.
+describe("socialLinkClient step-up codes by route (#4417)", () => {
+  it.each([
+    ["ADD_SIGN_IN_PROOF_REQUIRED", "STEP_UP_REQUIRED"],
+    ["SUPPORT_REQUIRED", "SUPPORT_REQUIRED"],
+  ] as const)(
+    "given %s on the LINE link (s3d-2) > then it asks for %s",
+    async (code, expected) => {
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ code }, 400));
+
+      await expect(
+        linkLineAccount({
+          apiUrl: API_URL,
+          backendAccessToken: TOKEN,
+          fetchImpl,
+          idLine: "U999",
+          lineAccessToken: "line.access.token",
+        }),
+      ).rejects.toMatchObject({ code: expected, status: 400 });
+    },
+  );
+
+  it("PIN: a 400 with another code on the LINE link > then it keeps LINK_FAILED", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ code: "SOMETHING_ELSE" }, 400));
+
+    await expect(
+      linkLineAccount({
+        apiUrl: API_URL,
+        backendAccessToken: TOKEN,
+        fetchImpl,
+        idLine: "U999",
+        lineAccessToken: "line.access.token",
+      }),
+    ).rejects.toMatchObject({ code: "LINK_FAILED", status: 400 });
+  });
+
+  it.each([
+    ["ADD_SIGN_IN_PROOF_REQUIRED", "STEP_UP_REQUIRED"],
+    ["SUPPORT_REQUIRED", "SUPPORT_REQUIRED"],
+  ] as const)(
+    "given %s on the Telegram link (s3d) > then it asks for %s",
+    async (code, expected) => {
+      const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ code }, 400));
+
+      await expect(
+        linkTelegramAccount({
+          apiUrl: API_URL,
+          backendAccessToken: TOKEN,
+          fetchImpl,
+          payload: {
+            auth_date: 1_700_000_000,
+            first_name: "A",
+            hash: "abc",
+            id: 77,
+          },
+        }),
+      ).rejects.toMatchObject({ code: expected, status: 400 });
+    },
+  );
+
+  it("given ADD_SIGN_IN_PROOF_REQUIRED on the Google or Facebook link > then it asks for step 1", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ code: "ADD_SIGN_IN_PROOF_REQUIRED" }, 400),
+      );
+
+    await expect(
+      linkFirebaseSocialAccount({
+        apiUrl: API_URL,
+        backendAccessToken: TOKEN,
+        fetchImpl,
+        idToken: "firebase.id.token",
+      }),
+    ).rejects.toMatchObject({ code: "STEP_UP_REQUIRED", status: 400 });
+  });
+
+  it("given SUPPORT_REQUIRED on the Google or Facebook link > then it shows the support path", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ code: "SUPPORT_REQUIRED" }, 400));
+
+    await expect(
+      linkFirebaseSocialAccount({
+        apiUrl: API_URL,
+        backendAccessToken: TOKEN,
+        fetchImpl,
+        idToken: "firebase.id.token",
+      }),
+    ).rejects.toMatchObject({ code: "SUPPORT_REQUIRED", status: 400 });
   });
 });

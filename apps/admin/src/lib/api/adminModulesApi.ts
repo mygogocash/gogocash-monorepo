@@ -314,13 +314,42 @@ export async function putCreditScoreConfig(body: ScoringConfig) {
   return data;
 }
 
+/**
+ * #4070: `GET /admin/credit-scores/:userId` answers `{ user: { _id, email,
+ * username, credit_score, credit_tier, createdAt }, breakdown }`
+ * (credit-scores.service.ts `getUserDetail`), not the `CreditScore` names.
+ * Read as a `CreditScore`, every field was undefined, so the live card showed
+ * 0 and the tier fell back to Bronze. The API sends no time the score last
+ * changed (`createdAt` is when the account was opened), so `lastUpdated`
+ * stays empty; `history` and `factors` are read only when the answer carries
+ * them.
+ */
+function creditScoreDetailFromApi(value: unknown): CreditScore | null {
+  if (!isRecord(value) || !isRecord(value.user)) return null;
+  const user = value.user;
+  return {
+    userId: String(user._id ?? ""),
+    userName: String(user.username ?? ""),
+    email: String(user.email ?? ""),
+    currentScore: numberOrDefault(user.credit_score, 0),
+    tier: creditTierFromApi(user.credit_tier),
+    lastUpdated: "",
+    history: Array.isArray(value.history)
+      ? (value.history as CreditScore["history"])
+      : [],
+    factors: Array.isArray(value.factors)
+      ? (value.factors as CreditScore["factors"])
+      : [],
+  };
+}
+
 export async function getCreditScoreDetail(userId: string) {
   if (!userId) return null;
   try {
-    const { data } = await client.get<CreditScore | null>(
+    const { data } = await client.get<unknown>(
       `/admin/credit-scores/${userId}`,
     );
-    return isRecord(data) ? (data as CreditScore) : null;
+    return creditScoreDetailFromApi(data);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -340,9 +369,9 @@ type CreditScoreAuditRow = {
 
 /**
  * The API answers its stored `creditscoreaudits` rows (`admin_id`,
- * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`); the
- * sample data answers the camelCase names. Read both, so the Audit is not blank
- * on the live API (#4070).
+ * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`), and
+ * the mock serves the same shape (#4070). The camelCase names are still read
+ * for older fixtures.
  */
 function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
   const row = isRecord(value) ? value : {};
@@ -1335,6 +1364,10 @@ export async function getRewardHistory(
     kind?: RewardHistoryKind;
     from?: string;
     to?: string;
+    /** #4178: the admin ID from `getRewardGivers`. */
+    given_by?: string;
+    /** #4178: part of a username, member ID, reason or reference. */
+    q?: string;
   } = {},
 ) {
   const { data } = await client.get<{
@@ -1342,6 +1375,20 @@ export async function getRewardHistory(
     meta: { total: number; page: number; limit: number; totalPages: number };
   }>("/admin/rewards", { params });
   return data;
+}
+
+/**
+ * #4178: one admin in the Given by filter of `GET /admin/rewards`: an ID and a
+ * username, never an email.
+ */
+export type RewardGiver = { id: string; name: string };
+
+/** #4178: the admins who gave a reward this admin can see. */
+export async function getRewardGivers(): Promise<RewardGiver[]> {
+  const { data } = await client.get<{ data: RewardGiver[] }>(
+    "/admin/rewards/givers",
+  );
+  return dataArray<RewardGiver>(data);
 }
 
 export async function resolveCashbackRequest(

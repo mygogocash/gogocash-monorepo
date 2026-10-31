@@ -22,6 +22,7 @@ import {
 } from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import { PURCHASE_CREDIT_ACTIONS } from 'src/point/purchase-balance-only';
 import { BANGKOK_TIMEZONE, MS_DAY, dashboardRange } from './dashboard-range';
 import {
   GROWTH_TRUTH_CACHE_KEY,
@@ -1711,7 +1712,8 @@ export class DashboardService {
               $switch: {
                 branches: [
                   {
-                    case: { $eq: ['$action', 'purchase'] },
+                    // #3100 slice 3: a balance-only purchase credit is still a purchase.
+                    case: { $in: ['$action', [...PURCHASE_CREDIT_ACTIONS]] },
                     then: 'purchase',
                   },
                   {

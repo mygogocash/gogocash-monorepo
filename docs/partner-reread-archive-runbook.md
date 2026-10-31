@@ -62,21 +62,69 @@ owner), the worker stores the archive itself:
 - **Read-back check:** after the upload the worker downloads the object and
   checks it: allowlisted fields only, the right month, the same SHA-256 and the
   same counts as the file it built.
-- **Daily re-check:** a month already stored is downloaded and checked again
-  each day, and is not rebuilt. A stored month that fails the check is reported,
-  never overwritten.
+- **Daily re-check, while it is the previous month:** each run handles only the
+  previous calendar month (UTC). While a month is that month, its stored copy is
+  downloaded and checked again each morning and is never rebuilt; a copy that
+  fails the check is reported, never overwritten. The 05:15 run on the 1st is
+  still the last day of the month before in UTC, so October is first stored at
+  05:15 Bangkok on 2 November and checked each morning up to and including
+  1 December. From 2 December the job reads November and never reads October
+  again; to check an older month, download it and run the restore check
+  (section 3).
+- **Already stored during the run (412):** the upload is sent with
+  `If-None-Match: *`, so storage refuses it with 412 (Precondition Failed) when
+  the month was stored after this run looked for it, for example by a second
+  worker or by a copy uploaded by hand at that moment. The job then writes
+  nothing, checks the stored copy and reports the month as present
+  (`partner_archive_present` or `partner_archive_present_unverified`), not as
+  uploaded. A 412 is not retried and does not alert by itself; the check of the
+  stored copy still can.
 - **Alert:** a failed or unconfigured run emails super admins
   (`ops.archive.partner_orders_failed`), at most once a day per month. The worker
   log carries the month, the counts and a reason word only, never a member id, a
   file body, a key or an address. A good morning shows
   `partner_archive_uploaded month=YYYY-MM` (or `partner_archive_present`) and no
   `partner_archive_failed`.
+- **Log lines:**
+  - `partner_archive_uploaded`: stored, downloaded and checked this run.
+  - `partner_archive_present`: already stored; it reads back and matches the
+    SHA-256 recorded when the job stored it.
+  - `partner_archive_present_unverified`: already stored and its rows pass the
+    check, but the copy carries no recorded SHA-256, so the job cannot tell
+    whether it changed after it was stored. A copy uploaded by hand ("If the job
+    is off") looks like this. It does not alert, and it repeats each morning
+    while that month is the previous month. Confirm it once: download it and
+    run the restore check (section 3); its counts should match the ones printed
+    when that copy was written.
+  - `partner_archive_skipped`: switched on, but the settings are missing,
+    invalid or name a refused bucket (the line names the settings, never their
+    values). It alerts as not configured.
+  - `partner_archive_failed`: the run failed with the reason word shown. It
+    alerts.
+- **A `stored_file_invalid` alert every morning:** the stored copy fails the
+  check (a row of another month, an unknown field, a missing record id, or text
+  that no longer matches the recorded SHA-256). The job never overwrites a
+  stored month, so the alert repeats each morning while that month is the
+  previous month. To clear it:
+  1. Download the stored object and run the restore check (section 3) on it.
+     Each problem names the line and the field, never the value. Keep the
+     download private and delete it afterwards.
+  2. While the month is still the previous month: the founder deletes the
+     object in the Cloudflare dashboard. The next 05:15 run builds the month
+     again from the database (as the database holds it that morning), stores
+     it, reads it back and logs `partner_archive_uploaded`.
+  3. Once the month is older: the job no longer reads it, so the alert stops.
+     Delete the object, then store a good copy by hand (sections 2 and 3, then
+     "If the job is off").
 - **Off or misconfigured:** nothing is read or stored. Missing or invalid
   settings are reported as not configured, and so is an archive bucket whose
   name, ignoring case and surrounding spaces, equals the value of `R2_BUCKET` or
   `MONGO_BACKUP_R2_BUCKET`, or is one of `gogocash-catalog-production`,
   `gogocash-catalog-staging` or `gogocash-mongo-backups`. Those three names are
-  refused even when the env settings are unset.
+  refused even when the env settings are unset. The two media names come from
+  the shared list in `apps/api/src/media/media-buckets.ts`, which the preview
+  isolation check reads too, so a media bucket added there is refused here as
+  well.
 
 ### Founder setup (names only, values never in chat or on a command line)
 

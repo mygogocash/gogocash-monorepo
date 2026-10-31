@@ -10,6 +10,7 @@
  * - BE-04 (#4362): six more switches on `GET /admin/feature-status`.
  * - BE-05 (#4363): member lookup by email, phone or member ID.
  * - BE-14 (#4246): the quest live-scoring flag for every admin role.
+ * - #4177: the Rewards and compensation totals (page 4), shaped like BE-02.
  *
  * Field case follows the API module a route lives in (activity, feature
  * status and quests answer in snake_case); brand-new shapes use camelCase.
@@ -88,7 +89,8 @@ export function adminV2MemberName(username: unknown): AdminV2MemberName {
  * list's guards. Each count applies every list filter except the one its
  * frame sets, so picking a frame never zeroes the others; the admin's
  * country scope always applies. Money is cut to 2 decimals, never rounded.
- * Pages 33 and 38 share the category summary.
+ * Pages 33 and 38 share the category summary. The rewards summary (page 4,
+ * #4177) takes no filters: its frames are fixed Bangkok periods.
  */
 export const ADMIN_V2_SUMMARY_PATHS = {
   customerInbox: "/admin/customer-inbox/summary",
@@ -102,6 +104,7 @@ export const ADMIN_V2_SUMMARY_PATHS = {
   categories: "/offer/admin/category/list/summary",
   feeCoupons: "/admin/withdraw-fee-coupons/summary",
   markets: "/admin/market-availability/summary",
+  rewards: "/admin/rewards/summary",
 } as const;
 
 /** The list's own query, passed through unchanged. */
@@ -117,7 +120,10 @@ export interface AdminV2SummaryResponse<TSummary> {
 /** A money total in major units, cut to 2 decimals (`cutMoney2`). */
 export interface AdminV2MoneyTotal {
   amount: number;
-  /** ISO 4217, upper case; "THB" on every v2 total. */
+  /**
+   * ISO 4217, upper case; "THB" on every v2 total except a rewards summary
+   * item in another currency (#4177), which carries its own code.
+   */
   currency: string;
 }
 
@@ -316,6 +322,65 @@ export interface AdminV2MarketsSummary {
   totals: AdminV2SummaryNone;
   /** Keyed by ISO-2 country code, upper case. */
   items: Record<string, AdminV2MarketSummaryItem>;
+  asOf: string;
+}
+
+/* ---------- #4177: page 4, Rewards and compensation ---------- */
+
+/**
+ * One currency's frames: this Bangkok calendar month and this Bangkok
+ * calendar year, the ones `asOf` falls in. A type figure covers the period in
+ * its name, never all time: the type frames show this month and the year
+ * frame's bar splits the year (canvas `Rewards.dc.html`). `untyped` is a
+ * reward with no type (an old "Others" credit or an old Create Reward grant),
+ * so the four types add up to `given_*` exactly.
+ */
+export interface AdminV2RewardsItemCounts {
+  given_this_month: number;
+  given_this_year: number;
+  /** Members given at least one reward; counted, never listed. */
+  members_this_month: number;
+  members_this_year: number;
+  prize_this_month: number;
+  giveaway_this_month: number;
+  compensation_this_month: number;
+  untyped_this_month: number;
+  prize_this_year: number;
+  giveaway_this_year: number;
+  compensation_this_year: number;
+  untyped_this_year: number;
+}
+
+/** The same figures in money: each reward cut to 2 decimals, then added. */
+export interface AdminV2RewardsItemTotals {
+  given_this_month: AdminV2MoneyTotal;
+  given_this_year: AdminV2MoneyTotal;
+  prize_this_month: AdminV2MoneyTotal;
+  giveaway_this_month: AdminV2MoneyTotal;
+  compensation_this_month: AdminV2MoneyTotal;
+  untyped_this_month: AdminV2MoneyTotal;
+  prize_this_year: AdminV2MoneyTotal;
+  giveaway_this_year: AdminV2MoneyTotal;
+  compensation_this_year: AdminV2MoneyTotal;
+  untyped_this_year: AdminV2MoneyTotal;
+}
+
+export interface AdminV2RewardsSummaryItem {
+  counts: AdminV2RewardsItemCounts;
+  totals: AdminV2RewardsItemTotals;
+}
+
+/**
+ * Page 4: the rows of `GET /admin/rewards` (reward credits and reward
+ * conversions) with that list's `viewer` floor and country scope. NEW route,
+ * `ADMIN_V2_SUMMARY_PATHS.rewards`; it takes no filters.
+ */
+export interface AdminV2RewardsSummary {
+  counts: AdminV2SummaryNone;
+  totals: AdminV2SummaryNone;
+  /** Keyed by currency (ISO 4217, upper case); THB is always listed. */
+  items: Record<string, AdminV2RewardsSummaryItem>;
+  /** When the block was counted (ISO 8601); its Bangkok month and year. */
   asOf: string;
 }
 

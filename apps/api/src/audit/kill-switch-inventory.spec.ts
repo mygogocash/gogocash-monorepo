@@ -156,6 +156,25 @@ describe('kill-switch inventory', () => {
     );
   });
 
+  it('registers RETIRED_PASSWORD_UIDS_INDEX_READY, which the _ENABLED scan cannot see (#4430)', () => {
+    // Not an `_ENABLED` name, so the scan above misses it; pinned by hand.
+    // Off, registration does not ask `retired_password_uids`; on, it asks
+    // through a query hinted to the migration's index, which fails closed.
+    // An operator must find it, the migration it waits for, and the exact
+    // value that turns it on.
+    const source = readFileSync(
+      path.join(API_SRC, 'user/retired-password-uids-index.migration.ts'),
+      'utf8',
+    );
+    expect(source).toContain("'RETIRED_PASSWORD_UIDS_INDEX_READY'");
+    expect(runbook).toMatch(
+      /RETIRED_PASSWORD_UIDS_INDEX_READY[\s\S]{0,400}?exact `true`/,
+    );
+    expect(runbook).toMatch(
+      /RETIRED_PASSWORD_UIDS_INDEX_READY[\s\S]{0,1500}?migrate:retired-password-uids-index/,
+    );
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

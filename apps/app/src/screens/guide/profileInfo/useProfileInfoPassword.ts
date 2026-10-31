@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { NO_CURRENT_USER_CODE } from "@mobile/auth/emailAuthErrorKind";
 import {
   mobileSessionMatchesIdentity,
-  resolveMobileSessionFirebaseId,
+  resolveMobileSessionFirebaseIds,
   resolveMobileSessionIdentity,
   type MobileSession,
 } from "@mobile/auth/session";
@@ -31,7 +31,8 @@ function accountChanged(): Error {
 /**
  * Change password, option 1. The row shows only when this account has an email
  * password AND the signed-in Firebase user is this same account (same check as
- * Account Settings' change-password card); otherwise null hides it. Step 1
+ * Account Settings' change-password card); otherwise null hides it. Same account
+ * = the session's `firebaseId` or, #3664, its `passwordLoginId`. Step 1
  * signs in again with the current password, step 2 sets the new one. Also the
  * design-mix Account Settings row, where the session can still be loading (null
  * keeps it hidden).
@@ -55,10 +56,10 @@ export function useProfileInfoPassword(session: MobileSession | null): ProfileIn
     void (async () => {
       try {
         const firebaseOwner = await (await loadEmailPasswordAuth()).getEmailPasswordCredentialOwner();
-        const firebaseId = resolveMobileSessionFirebaseId(session);
+        const sessionLogins = resolveMobileSessionFirebaseIds(session);
         const agree =
           Boolean(firebaseOwner && formOwner.current && mobileSessionMatchesIdentity(session, formOwner.current)) &&
-          Boolean(firebaseOwner && firebaseId && firebaseId === firebaseOwner.uid) &&
+          Boolean(firebaseOwner && sessionLogins.includes(firebaseOwner.uid)) &&
           Boolean(email && lower(firebaseOwner?.email) === email);
         if (!cancelled) setOwner(agree ? firebaseOwner : null);
       } catch {

@@ -57,6 +57,7 @@ export const PROFILE_INFO_GUIDE_COPY = {
   emailChangePasswordHint: "You'll sign in with your new email and this password.",
   emailChangeOtherPassword: "This email is already set up with a different password. Enter that password, or use a different email.",
   emailChanged: "Your email is changed",
+  emailChangeRefreshed: "Your account's email was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
   phoneChangeTitle: "Change phone number",
   phoneChangeStep1: "Step 1 of 3 · Code to your current number",
   phoneChangeStep2: "Step 2 of 3 · New phone number",
@@ -97,4 +98,20 @@ export const PROFILE_INFO_GUIDE_COPY = {
   hidePassword: "Hide password",
   tryAgain: "Something went wrong. Please try again.",
   ok: "OK",
+  stepUpTitle: "Confirm it's you",
+  stepUpUsePassword: "Use your password",
+  stepUpFacebook: "Confirm with Facebook",
+  // #3670 s3a: the Telegram and MiniPay ways.
+  stepUpTelegram: "Confirm with Telegram",
+  stepUpMiniPay: "Confirm with MiniPay",
+  // #3670 s3b: the LINE way on the phone apps.
+  stepUpLine: "Confirm with LINE",
+  stepUpAgain: "Your last confirmation has expired. Confirm it's you again.",
+  stepUpOtherWay: "Use another way",
+  stepUpLoading: "Loading…",
+  stepUpTryAgain: "Try again",
+  // #4417 s3d: a Telegram link's member signs in to Telegram once more after step 1.
+  stepUpTelegramAgain:
+    "You're confirmed. Sign in to Telegram once more to finish linking.",
+  stepUpLinkWithTelegram: "Link with Telegram",
 } as const;

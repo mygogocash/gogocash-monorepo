@@ -3,6 +3,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthController } from 'src/auth/auth.controller';
 import { UserController } from 'src/user/user.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
+import { AccountClosurePayoutController } from 'src/withdraw/account-closure-payout.controller';
 import { PdpaController } from 'src/pdpa/pdpa.controller';
 import { CustomerBillingController } from 'src/customer-billing/customer-billing.controller';
 import { CommerceController } from 'src/catalog/catalog.controller';
@@ -40,6 +41,9 @@ const CUSTOMER_CONTROLLERS = [
   AuthController,
   UserController,
   WithdrawController,
+  // #3113 slice 2: GET /withdraw/account-closure-payout, `essential` like
+  // every withdraw route.
+  AccountClosurePayoutController,
   PdpaController,
   CustomerBillingController,
   CommerceController,

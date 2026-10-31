@@ -81,7 +81,8 @@ function sentBody(call = 0): FormData | undefined {
 }
 
 const OFF_COPY = "Off: no shop cap, so the platform-wide safety cap applies.";
-const DOT_MESSAGE = "Use a dot for decimals.";
+const DOT_MESSAGE =
+  "Use a dot for decimals and no thousands separator, for example 7.5 or 1000.";
 
 // #2849: the Create brand form's Max cap is a switch, the same one the brand
 // edit card uses (FormOffer.maxCap.test.tsx).
@@ -188,7 +189,7 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
 
   // #2849: a comma is the decimal mark on a comma keyboard. It is shown as
   // typed and never dropped or turned into a dot, so "7,5" cannot read as 75.
-  it("given a comma typed as the decimal mark ('7,5') > then the box shows 7,5 with 'Use a dot for decimals.', and Create is refused with nothing sent", async () => {
+  it("given a comma typed as the decimal mark ('7,5') > then the box shows 7,5 with the dot message, and Create is refused with nothing sent", async () => {
     renderForm();
     fillRequiredFields();
     await userEvent.click(maxCapSwitch());
@@ -203,7 +204,7 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
     expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
   });
 
-  it("given '7,5' pasted into an empty box > then the box shows 7,5 with 'Use a dot for decimals.', and Create is refused with nothing sent", async () => {
+  it("given '7,5' pasted into an empty box > then the box shows 7,5 with the dot message, and Create is refused with nothing sent", async () => {
     renderForm();
     fillRequiredFields();
     await userEvent.click(maxCapSwitch());
@@ -218,7 +219,7 @@ describe("CreateBrandForm > Max cap switch (#2849)", () => {
     expect(apiClient.createBrandFromAffiliate).not.toHaveBeenCalled();
   });
 
-  it("given '1,000' typed > then the box shows 1,000 with 'Use a dot for decimals.', and Create is refused, so nothing is saved as 1 or 1000", async () => {
+  it("given '1,000' typed > then the box shows 1,000 with the dot message, and Create is refused, so nothing is saved as 1 or 1000", async () => {
     renderForm();
     fillRequiredFields();
     await userEvent.click(maxCapSwitch());

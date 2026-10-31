@@ -32,9 +32,12 @@ import { FeatureStatusController } from './feature-status/feature-status.control
 import { RejectionReasonsAdminController } from './rejection-reasons/rejection-reasons-admin.controller';
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
 import { PartnerListsController } from './partner-lists/partner-lists.controller';
+import { RewardsController } from './rewards/rewards.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -84,10 +87,16 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     UniversalSearchController,
     // #3477: one member's money history.
     MemberActivityController,
+    // #4363: the member lookup the v2 pages share.
+    MemberLookupController,
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop-orders-watch runs, head office only.
+    ShopOrdersWatchAdminController,
     ProgrammeRulesController,
     // #3112: accepting a smaller partner list as the new baseline.
     PartnerListsController,
+    // #3483, #4177: the Rewards and compensation history and its totals.
+    RewardsController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -201,6 +210,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('money-operation routes keep their tiers', () => {
     const C = AdminMoneyOperationsController;
     expect(rolesOnMethod(C, 'listHeld')).toEqual(['viewer']);
+    // #3108 slice 3: read-only, HQ-only in the service, no permission.
+    expect(rolesOnMethod(C, 'listUnclaimed')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'listUnclaimed')).toEqual([]);
     for (const method of [
       'previewHeld',
       'decideHeld',
@@ -243,6 +255,27 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = UntaggedOrdersAdminController;
     expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a read at `viewer`; the
+  // controller refuses anyone below head office.
+  it('shop orders watch runs are a viewer read', () => {
+    const C = ShopOrdersWatchAdminController;
+    expect(rolesOnMethod(C, 'list')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'list')).toEqual([]);
+    expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  // #3483 and #4177: the Rewards and compensation history and its totals are
+  // reads at `viewer` with no permission; the service applies the country
+  // scope.
+  it('rewards history, totals and Given by list are viewer reads', () => {
+    const C = RewardsController;
+    for (const method of ['listHistory', 'summary', 'listGivers']) {
+      expect(rolesOnMethod(C, method)).toEqual(['viewer']);
+      expect(permissionsOnMethod(C, method)).toEqual([]);
+    }
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 
@@ -315,6 +348,15 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('member activity timeline is a viewer read', () => {
     expect(rolesOnMethod(MemberActivityController, 'list')).toEqual(['viewer']);
     expect(classGuards(MemberActivityController)).toContain(AuthAdminGuard);
+  });
+
+  // #4363: `viewer` on the guard with no permission list, so a custom role is
+  // refused there; the handler admits support and up and the built-in
+  // Accountant (pinned in admin-rbac-guards.spec.ts).
+  it('member lookup is a viewer route with no permission list', () => {
+    expect(rolesOnMethod(MemberLookupController, 'lookup')).toEqual(['viewer']);
+    expect(permissionsOnMethod(MemberLookupController, 'lookup')).toEqual([]);
+    expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

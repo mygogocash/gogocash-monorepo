@@ -141,6 +141,21 @@ describe("phone Wallet (design guide) > the bank-details correction panel (#3473
     ).toBe(DEADLINE_LINE);
   });
 
+  it('given a withdrawal waiting on bank details > then the panel sits above "Cashback status"', async () => {
+    payloads.listCheck = LIST_CHECK;
+    payloads.check = CHECK;
+    renderWallet();
+
+    const panel = await screen.findByTestId("payout-detail-correction-panel");
+    const cashbackStatus = screen.getByText("Cashback status");
+    // DOCUMENT_POSITION_FOLLOWING: the section comes after the panel, so the
+    // member sees the request before the status tiles.
+    expect(
+      panel.compareDocumentPosition(cashbackStatus) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("given nothing waiting on bank details > then no panel", async () => {
     payloads.listCheck = { ...LIST_CHECK, withdrawList: [] };
     payloads.check = CHECK;

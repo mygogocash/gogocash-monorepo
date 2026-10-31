@@ -19,6 +19,7 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import {
+  formatWithdrawAmount,
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "./withdrawAmountBreakdown";
@@ -407,15 +408,15 @@ const ModalWithdraw = ({
                 send the wallet deduction.
               </p>
               <p className="inline-flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-                {isCryptoCurrency
-                  ? `${transferBreakdown.total} ${withdrawRow.currency}`
-                  : `${formatPrice(transferBreakdown.total)}${
-                      withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
-                    }`}
+                {`${formatWithdrawAmount(
+                  transferBreakdown.total,
+                  withdrawRow.currency,
+                )}${withdrawRow.currency ? ` ${withdrawRow.currency}` : ""}`}
                 <CopyButton
                   title="Copy transfer amount"
                   value={formatWithdrawTransferCopyAmount(
                     transferBreakdown.total,
+                    withdrawRow.currency,
                   )}
                 />
               </p>
@@ -435,13 +436,21 @@ const ModalWithdraw = ({
                 {typeof withdrawRow.withdraw_fee_final === "number" ? (
                   <p>
                     Withdraw fee:{" "}
-                    {formatPrice(withdrawRow.withdraw_fee_base ?? 0)}
+                    {formatWithdrawAmount(
+                      withdrawRow.withdraw_fee_base ?? 0,
+                      withdrawRow.currency,
+                    )}
                     {withdrawRow.withdraw_fee_discount
-                      ? ` − ${formatPrice(
+                      ? ` − ${formatWithdrawAmount(
                           withdrawRow.withdraw_fee_discount ?? 0,
+                          withdrawRow.currency,
                         )} coupon`
                       : ""}{" "}
-                    → {formatPrice(withdrawRow.withdraw_fee_final)}
+                    →{" "}
+                    {formatWithdrawAmount(
+                      withdrawRow.withdraw_fee_final,
+                      withdrawRow.currency,
+                    )}
                     {!isCryptoCurrency && withdrawRow.currency
                       ? ` ${withdrawRow.currency}`
                       : ""}
@@ -449,11 +458,10 @@ const ModalWithdraw = ({
                 ) : transferBreakdown.fee > 0 ? (
                   <p>
                     Withdraw fee:{" "}
-                    {isCryptoCurrency
-                      ? `${transferBreakdown.fee} ${withdrawRow.currency}`
-                      : `${formatPrice(transferBreakdown.fee)}${
-                          withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
-                        }`}
+                    {`${formatWithdrawAmount(
+                      transferBreakdown.fee,
+                      withdrawRow.currency,
+                    )}${withdrawRow.currency ? ` ${withdrawRow.currency}` : ""}`}
                   </p>
                 ) : null}
                 {withdrawRow.coupon_code ? (

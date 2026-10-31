@@ -55,6 +55,25 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 /** Cleared after verify so the OTP code cannot be replayed; proof is `verified`. */
 const CONSUMED_OTP_HASH = 'verified';
 
+/**
+ * #4422: the refusal once the nightly purge has erased the member
+ * (`anonymized_at` is set). No code is sent or checked and no save runs, so
+ * no name, gender, birth date, email or phone is written back onto the erased
+ * row. A deletion still in its 30-day grace window is not refused: the member
+ * can still cancel it, and the purge blanks every personal-data field these
+ * routes write (name, gender, birth date, email, phone).
+ * Each route calls this after its market scope check, so an admin outside the
+ * member's markets gets the scope refusal and learns nothing of the deletion.
+ */
+const ERASED_MEMBER_MESSAGE =
+  "This member's personal data was removed, so their profile and contacts can't be changed.";
+
+function assertMemberNotErased(user: { anonymized_at?: Date | null }): void {
+  if (user.anonymized_at) {
+    throw new ConflictException(ERASED_MEMBER_MESSAGE);
+  }
+}
+
 function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -134,7 +153,7 @@ function withoutRetiredPasswordSignUp(
  * rewrites `provider`) makes the write match nothing instead of landing on a
  * member this save never checked.
  */
-const CONTACT_SAVE_READ_FIELDS = [
+export const CONTACT_SAVE_READ_FIELDS = [
   'email',
   'mobile',
   'provider',
@@ -190,6 +209,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     if (channel === 'mobile') {
       throw new BadRequestException(
@@ -241,6 +261,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     const doc = await this.otpModel.findOne({ userId, channel, target }).exec();
     if (
@@ -285,6 +306,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
     // #3113 two-person rule: an admin may not rewrite the contacts of the
     // member account that has their own sign-in email, or they could clear
     // the email and then approve their own withdrawal.

@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 import {
   buildGcsPublicUrl,
   buildCommandOwnedMediaObjectKey,
@@ -111,6 +113,41 @@ describe('stored-media.util', () => {
     it('rejects an empty readable media path instead of falling back to a broad prefix', () => {
       expect(() => buildReadableMediaOriginalName('../', 'logo.png')).toThrow(
         'Invalid readable media path',
+      );
+    });
+
+    // The uploaded file name is client-controlled. A name that borrows the
+    // reserved readable prefix with a malformed path is a bad upload (400),
+    // not a server fault (500) that pages on-call.
+    it('rejects a client file name with a malformed readable prefix as a 400', () => {
+      const build = () =>
+        buildCommandOwnedMediaObjectKey(
+          'brand-banners',
+          'offer-media:request-1:banner',
+          'attempt-a',
+          'a'.repeat(64),
+          'readable-media-v1--a--b--c--d--e--f--g.png',
+        );
+
+      expect(build).toThrow(BadRequestException);
+      expect(build).toThrow('Invalid readable media path');
+    });
+
+    it('rejects a readable prefix whose encoding does not round-trip as a 400', () => {
+      expect(() =>
+        buildCommandOwnedMediaObjectKey(
+          'brand-banners',
+          'offer-media:request-1:banner',
+          'attempt-a',
+          'a'.repeat(64),
+          'readable-media-v1--Tiktok Shop.png',
+        ),
+      ).toThrow(BadRequestException);
+    });
+
+    it('rejects an empty readable media key path as a 400', () => {
+      expect(() => buildReadableMediaOriginalName('../', 'logo.png')).toThrow(
+        BadRequestException,
       );
     });
   });

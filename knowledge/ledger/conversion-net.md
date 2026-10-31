@@ -93,6 +93,27 @@ its purchase time, and money is cut to 2 decimals, never rounded
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
   admin); its MongoDB twin is `cutMoney2Expression`.
 - A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+- Owner calls (#3106, answered on the ticket):
+  - **Withdrawal-fee coupons:** the fee the member pays is cut at the
+    currency's scale (whole satang for THB, whole micro-units for the USD
+    lane) and the discount is the base fee, cut to that scale, minus that fee
+    (`applyWithdrawFeeCouponDiscount`): 33.32% off a 20 THB fee, the member
+    pays 13.33 and the discount reads 6.67. The GoGoPass waiver cuts too.
+  - **Written exceptions to cut, never round:** goal progress keeps the
+    nearest whole satang (`contributionFromConversion`), because it is not
+    money paid, charged or owed; a quest's spend goal counts each order's THB
+    value that way, so a 999.999 THB order counts 1,000.00. The token-lane
+    balance gate also still rounds to the nearest micro-unit
+    (`toWithdrawMinorUnits`, kept by #3858), so a 10.5555555 USDC balance is
+    allowed and printed as 10.555556, half a micro-unit above the balance.
+  - **Token lanes keep six decimals:** USD, USDT, USDC and cUSD balances are
+    compared at six decimals, the refusal text prints that maximum
+    (`formatWithdrawableBalance`), and admin works, shows and copies token
+    rows at six decimals, cut (`withdrawAmountBreakdown.ts`), on the Withdraw
+    board, the modal, the member Withdrawals list and the member overview.
+    Token totals are not covered yet: the Withdraw page's Total Withdrawn tile
+    (every currency, under a THB label) and its per-status tiles (2 decimals).
+    The shared six-decimal cut is `cutMoneyToMicro` in `@gogocash/contracts`.
 
 ## Lock at Confirmed (#3106)
 
@@ -106,7 +127,10 @@ Behind `CASHBACK_LOCK_ENABLED` (only the literal `1` turns it on; see
 - Every ingest (pull, postback, admin, re-ingest) calls
   `lockConfirmedCashback` (`apps/api/src/withdraw/cashback-lock.ts`) before it
   writes the partner's notice and again as its last write. A reviewed hold
-  release and a claim attach call it right after they approve an order. A
+  release and a claim attach call it right after they approve an order, and
+  the task-v2 reconciliation right after it applies or replays a
+  provider-verified quarantine payload (`after_reconciliation`, dormant
+  today). A
   stored order that is Confirmed (`isConfirmedConversion`, #3107), has saved
   terms and has no lock gets `locked_cashback` =
   `purchaseTermsNet(payout, terms)` (cut to 2 decimals), `locked_payout` and

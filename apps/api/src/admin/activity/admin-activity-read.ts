@@ -27,8 +27,17 @@ export const ADMIN_READ_ACTIONS = [
   'universal_search.viewed',
   // #3477: one member's activity timeline on the member page.
   'member.activity_viewed',
+  // #4069: one member's GoGoPass billing history on the member page.
+  'member.billing_viewed',
   // #3960: who exported Platform activity as CSV, and how many rows.
   'activity.exported',
+  // #4195 BE-29: a head-office search on the stranded MyCashback accounts.
+  'mycashback.stranded_searched',
+  // #4363: the member lookup the v2 pages share (email, phone or member ID).
+  'member.lookup_viewed',
+  // #4361 BE-02: the MyCashback users counts (page 24). A search makes a
+  // count an existence check, so every view is logged, like the list's.
+  'usermycashback.summary_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

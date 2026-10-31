@@ -171,6 +171,11 @@ export function planPurchasePayoutStamp(
         PURCHASE_PAYOUT_RECONCILIATION_VERSION,
       legacy_point_payout_key: payoutKey,
       legacy_point_reconciled_at: now,
+      // #3100 slice 3: closed leaderboard months stay frozen (founder, 2 and
+      // 30 Oct 2026), so every purchase this repair makes payable is credited
+      // to the balance only. Written with the stamp, and the stamp is written
+      // in `apply` only, so nothing changes while the switch is `dry`.
+      legacy_point_balance_only: true,
     },
   };
 }

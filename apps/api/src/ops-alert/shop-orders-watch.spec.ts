@@ -154,6 +154,23 @@ describe('shop orders watch (#3133 F2)', () => {
     ).toBe('drop');
   });
 
+  it('PIN: a 9-order baseline does not back the zero-orders rule, so 0 of 10.8 expected is ok and a near miss', () => {
+    // 10.8 expected from 9 baseline orders, 0 actual: z is about 2.22, under 3,
+    // and one baseline order short of the zero-orders floor.
+    const verdict = shopOrdersVerdict(
+      counts({
+        baselineTaps: 100,
+        baselineOrders: 9,
+        recentTaps: 120,
+        recentOrders: 0,
+      }),
+    );
+    expect(verdict.kind).toBe('ok');
+    if (verdict.kind === 'too_few') throw new Error('expected a judgement');
+    expect(verdict.z).toBeCloseTo(2.22, 2);
+    expect(shopOrdersNearMiss(verdict)).toBe(true);
+  });
+
   it('keeps the normal rule for a judged shop that still gets a few orders', () => {
     // 11 expected, 6 actual: z is about 1.23, so not flagged.
     expect(
@@ -280,5 +297,28 @@ describe('shop orders watch (#3133 F2)', () => {
     expect(shopOrdersNearMiss(judged(0.55, 0.15))).toBe(true);
     // Neither: z is 0.28 and 1.2% of the expected orders are missing.
     expect(shopOrdersNearMiss(judged(0.28, 0.012))).toBe(false);
+  });
+
+  it('PIN: both near-miss bars are inclusive, and a flagged shop is never a near miss', () => {
+    const judged = (z: number, dropShare: number): ShopOrdersVerdict => ({
+      kind: 'ok',
+      expected: 830,
+      z,
+      dropShare,
+    });
+    // Exactly 2 standard deviations, and exactly a tenth of the expected orders.
+    expect(shopOrdersNearMiss(judged(2, 0.05))).toBe(true);
+    expect(shopOrdersNearMiss(judged(0.5, 0.1))).toBe(true);
+    // Just under both bars.
+    expect(shopOrdersNearMiss(judged(1.99, 0.09))).toBe(false);
+    // A flagged shop is reported as a drop, not a near miss, however it scores.
+    expect(
+      shopOrdersNearMiss({
+        kind: 'drop',
+        expected: 830,
+        z: 5.67,
+        dropShare: 0.24,
+      }),
+    ).toBe(false);
   });
 });

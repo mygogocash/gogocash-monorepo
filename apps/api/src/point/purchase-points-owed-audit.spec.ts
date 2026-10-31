@@ -526,6 +526,31 @@ describe("purchase-points-owed audit > the retired job's ledger", () => {
     expect(summary.inside.refused).toEqual({ legacy_point_exists: 1 });
   });
 
+  it('#3100 slice 3 > given a matching balance-only purchase credit > then it is legacy_point_exists too, as the payout itself treats it', async () => {
+    const paid = row({
+      conversion_id: 987305,
+      provider_conversion_id: 'p-987305',
+    });
+    const { db, calls } = fakeDb(
+      [paid],
+      [],
+      [
+        legacyLedgerRow(987305, MEMBER, {
+          action: 'purchase_balance_only',
+          idempotency_key: 'legacy:purchase:conversion:involve:default:p-other',
+        }),
+      ],
+    );
+    const { summary } = await runPurchasePointsOwedAudit(db, { now: NOW });
+
+    expect(summary.inside.payable).toBe(0);
+    expect(summary.inside.refused).toEqual({ legacy_point_exists: 1 });
+    const ledgerRead = calls.find((call) => call.name === 'points');
+    expect(ledgerRead?.filter.action).toEqual({
+      $in: ['purchase', 'purchase_balance_only'],
+    });
+  });
+
   it('given a ledger row for another member, or one that is not an add of a purchase > then the purchase stays payable', async () => {
     const paid = row({
       conversion_id: 987302,

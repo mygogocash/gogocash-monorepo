@@ -149,6 +149,45 @@ describe("withdraw list > the payout-details deadline (#3473)", () => {
     ).toBeNull();
   });
 
+  it("a pending or returned request that still carries both dates shows neither line, beside an awaiting one that does", async () => {
+    mocks.getWithdraws.mockImplementation((q?: { status?: string }) =>
+      Promise.resolve(
+        q?.status === "pending"
+          ? page([])
+          : page([
+              handled[0],
+              // The member fixed their details: Pending again, both dates left on the row.
+              row("w_fixed", "fixed", {
+                status: "pending",
+                payout_correction_requested_at: askedAt,
+                payout_correction_expires_at: storedDeadline,
+              }),
+              // The bank sent the transfer back: Returned, the old dates still on the row.
+              row("w_returned", "returned", {
+                status: "returned",
+                payout_correction_requested_at: askedAt,
+                payout_correction_expires_at: storedDeadline,
+              }),
+            ]),
+      ),
+    );
+    setViewport(1280);
+    render(<WithdrawTable />);
+    await screen.findByText("User: fixed");
+
+    // The same dates show on the request still waiting, so only the status hides them.
+    expect(
+      within(tableRow("due")).getByText("Expires in 14 days"),
+    ).toBeTruthy();
+    for (const username of ["fixed", "returned"]) {
+      expect(
+        within(tableRow(username)).queryByText(
+          /^Expires|^Asked|Deadline passed/,
+        ),
+      ).toBeNull();
+    }
+  });
+
   it("on a phone-width list each awaiting card carries the same lines as one fact", async () => {
     setViewport(800);
     render(<WithdrawTable />);

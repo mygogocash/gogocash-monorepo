@@ -203,7 +203,7 @@ describe('ImpactAffiliateProvider', () => {
         expect(mockOfferModel.updateOne).not.toHaveBeenCalled();
       });
 
-      it('given dry-run > then it reads the stored programmes and the contracts, writes nothing, and prints one undo line per planned change', async () => {
+      it('given dry-run > then it reads the stored programmes and the contracts, writes nothing, prints one undo line per planned change, and its summary counts no write', async () => {
         process.env[SWITCH] = 'dry-run';
         await expect(provider.syncOffers()).resolves.toEqual({ upserted: 0 });
         expect(mockOfferModel.find).toHaveBeenCalledWith({
@@ -221,6 +221,9 @@ describe('ImpactAffiliateProvider', () => {
         ).toEqual([
           'impact_catalogue_refresh_terms mode=dry-run offer_id=50251 from=["35% - 45%"] to=["40%"]',
         ]);
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' written=0 save_failed=0 unmatched=0 '),
+        );
       });
 
       it('given 1 > then it rewrites only the terms and stamps of the stored programme with a readable contract, never inserting and never moving updatedAt', async () => {
@@ -239,9 +242,12 @@ describe('ImpactAffiliateProvider', () => {
           },
           { timestamps: false },
         );
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' written=1 save_failed=0 unmatched=0 '),
+        );
       });
 
-      it('given one write fails > then the others are still written and only the written count', async () => {
+      it('given one write fails > then the others are still written, only the written count, and the summary counts the failed write', async () => {
         process.env[SWITCH] = '1';
         mockImpactService.getActiveContracts.mockResolvedValue([
           activeContract('50251', '40.00'),
@@ -252,6 +258,26 @@ describe('ImpactAffiliateProvider', () => {
           .mockResolvedValueOnce({ matchedCount: 1, modifiedCount: 1 });
         await expect(provider.syncOffers()).resolves.toEqual({ upserted: 1 });
         expect(mockOfferModel.updateOne).toHaveBeenCalledTimes(2);
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' written=1 save_failed=1 unmatched=0 '),
+        );
+      });
+
+      it('given a write finds its row but changes nothing > then it is counted neither as written nor as unmatched', async () => {
+        process.env[SWITCH] = '1';
+        mockOfferModel.updateOne.mockResolvedValue({
+          matchedCount: 1,
+          modifiedCount: 0,
+        });
+        await expect(provider.syncOffers()).resolves.toEqual({ upserted: 0 });
+        expect(logged()).toContainEqual(
+          expect.stringContaining(' written=0 save_failed=0 unmatched=0 '),
+        );
+        expect(
+          logged().filter((line) =>
+            line.startsWith('impact_catalogue_refresh_terms'),
+          ),
+        ).toEqual([]);
       });
 
       it('given more stored programmes than the bound > then it fails before asking Impact', async () => {

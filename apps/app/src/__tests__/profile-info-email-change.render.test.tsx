@@ -58,6 +58,7 @@ function actionsWith(
     canUsePassword,
     currentEmail: "somchai@example.com",
     onChanged: vi.fn(),
+    onRefreshed: vi.fn(),
     start: vi.fn(() => flow),
   };
 }
@@ -370,5 +371,28 @@ describe("Personal Information · change email (#3664)", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "This email is already linked to another account. Use a different email.",
     );
+  });
+});
+
+describe("Personal Information · change email, out of date (#3664)", () => {
+  it("step 1 > given the account's email changed since sign-in > then onRefreshed says so and the sheet closes", async () => {
+    const flow = fakeFlow({
+      confirmWithPassword: vi.fn(
+        async (): Promise<EmailChangeOutcome> => ({
+          backTo: null,
+          message:
+            "Your account's email was changed since you signed in on this device. This page now shows the current one. Check it, then try again.",
+          ok: false,
+          refreshed: true,
+        }),
+      ),
+    });
+    const actions = actionsWith(flow);
+    renderPage({ emailChange: actions });
+    openSheet();
+    type("profile-info-email-change-password", "secret12");
+    await press("profile-info-email-change-password-confirm");
+    expect(actions.onRefreshed).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("profile-info-email-change-sheet")).toBeNull();
   });
 });

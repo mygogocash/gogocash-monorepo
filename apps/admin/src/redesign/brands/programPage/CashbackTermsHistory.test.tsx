@@ -77,7 +77,7 @@ describe("CashbackTermsHistory (#3106)", () => {
     expect(mocks.getOfferTermsHistory).toHaveBeenCalledWith("o-cps");
   });
 
-  it("given no version > then it says none is recorded yet", async () => {
+  it("given no version > then it says none is recorded yet, and that changes saved before recording began were not recorded", async () => {
     mocks.getOfferTermsHistory.mockResolvedValue({ data: [], total: 0 });
     render(section(BASE, newClient()));
     expect(
@@ -85,6 +85,70 @@ describe("CashbackTermsHistory (#3106)", () => {
         "No Max cap or member rate change is recorded yet.",
       ),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Changes saved before recording began were not recorded.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given only a save that changed nothing the card shows > then it is not listed and the card says none is recorded yet", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        {
+          ...version(),
+          before: { max_cap: null, member_rate: null },
+          after: { max_cap: 0, member_rate: 0 },
+        },
+      ],
+      total: 1,
+    });
+    render(section(BASE, newClient()));
+    expect(
+      await screen.findByText(
+        "No Max cap or member rate change is recorded yet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Max cap: /)).toBeNull();
+    expect(screen.queryByText(/^Member rate: /)).toBeNull();
+    expect(screen.queryByText("By ploy.k")).toBeNull();
+  });
+
+  it("given a save that changed nothing the card shows after a real change > then only the real change is listed, with no line down to the hidden one", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [
+        version(),
+        {
+          ...version(),
+          id: "v-1",
+          before: { max_cap: null, member_rate: null },
+          after: { max_cap: 0, member_rate: 0 },
+        },
+      ],
+      total: 2,
+    });
+    const view = render(section(BASE, newClient()));
+    expect(await screen.findByText("Max cap: Off → 10.12 THB")).toBeTruthy();
+    const items = view.container.querySelectorAll("li");
+    expect(items).toHaveLength(1);
+    // The last listed change draws no connector to a change that is not listed.
+    expect(
+      items[0]?.querySelector('[aria-hidden="true"]')?.children,
+    ).toHaveLength(1);
+  });
+
+  it("given saved versions > then the description says it lists the changes saved since recording began", async () => {
+    mocks.getOfferTermsHistory.mockResolvedValue({
+      data: [version()],
+      total: 1,
+    });
+    render(section(BASE, newClient()));
+    expect(
+      await screen.findByText(
+        "Changes to the Max cap or the member rate saved since recording began, with when each took effect and who saved it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Every saved change/)).toBeNull();
   });
 
   it("given the read is refused > then it shows the API's reason", async () => {

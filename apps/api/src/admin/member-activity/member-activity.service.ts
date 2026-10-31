@@ -13,6 +13,10 @@ import {
   canonicalConversionStatus,
 } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import {
+  GoGoPassBillingMemberDataService,
+  type GoGoPassBillingMemberPage,
+} from 'src/customer-billing/gogopass-billing-member-data.service';
 import { Point } from 'src/point/schemas/point.schema';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -270,7 +274,8 @@ type MemberRef = { _id: Types.ObjectId };
  *
  * Read-only: every event is derived from records that already exist
  * (withdrawals, conversions, wallet adjustments, points, invited friends).
- * Nothing new is stored.
+ * Nothing new is stored. #4069: it also reads the member's GoGoPass billing
+ * page through GoGoPassBillingMemberDataService.
  */
 @Injectable()
 export class MemberActivityService {
@@ -285,6 +290,8 @@ export class MemberActivityService {
     private readonly walletAdjustmentModel: Model<WalletAdjustment>,
     @InjectModel(Point.name) private readonly pointModel: Model<Point>,
     @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
+    // #4069: the member's GoGoPass billing rows, under the member read rules.
+    private readonly billingData: GoGoPassBillingMemberDataService,
   ) {}
 
   async list(
@@ -344,6 +351,26 @@ export class MemberActivityService {
       data: merged.slice((page - 1) * limit, page * limit),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * #4069: one member's GoGoPass billing history, newest first, and their
+   * trial use, for the admin member page. The same member lookup and country
+   * scope as the timeline; an unlinked MyCashback id reads as no member. The
+   * rows, their read rules and the page bounds are
+   * GoGoPassBillingMemberDataService's.
+   */
+  async billing(
+    userId: string,
+    query: { page?: number; limit?: number },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<GoGoPassBillingMemberPage> {
+    const member = await this.resolveMember(userId, access);
+    return this.billingData.pageForMember(
+      member?._id ?? null,
+      query.page,
+      query.limit,
+    );
   }
 
   private resolveRange(

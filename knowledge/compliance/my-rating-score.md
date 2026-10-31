@@ -25,6 +25,14 @@ Issue [#959](https://github.com/mygogocash/gogocash-monorepo/issues/959) chose
   on read (no second in-process cron). While the newest audit row is an admin's
   `manual_override` of the stored score, the read returns that score and tier
   and writes nothing; the override stands until an admin changes it (#4070).
+  The read's write is a compare-and-set on the score and tier it loaded: it
+  writes only while both are still stored as loaded, so an override that
+  changes either after the read loads and before it writes is kept (#4070).
+  Known gaps, tracked as OD2 in #4070: an override that lands between the
+  read's write and the read's audit row; two approvers overriding the same
+  member at once; an override that sets the score and tier the member already
+  holds; an override whose audit row lands after the read has looked for it.
+  In those cases the next read can replace the override.
 
 ## What it is not
 

@@ -1,5 +1,5 @@
 import { createElement, type ReactElement } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -165,5 +165,22 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     // Dormant for launch (same policy as CustomerAuthScreen social buttons).
     expect(screen.queryByText("Link with X")).toBeNull();
     expect(screen.queryByText("Link with Apple")).toBeNull();
+  });
+
+  // #4562: the social section warms the web Firebase link chunk on mount.
+  // vitest.render.setup.ts serves that chunk as an import-free stub, so the
+  // warm-up can never still be loading firebase/auth when this file ends and
+  // the environment is torn down (an EnvironmentTeardownError on CI).
+  it("profile > given a backend web build > then the social section's Firebase warm-up gets the render stub, so firebase/auth never loads", async () => {
+    renderPanel();
+    // The section starts the import on mount; wait for it inside act().
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+
+    const linkAuth = await import("@mobile/auth/firebaseSocialLinkAuth");
+    expect(vi.isMockFunction(linkAuth.requestFirebaseSocialLinkToken)).toBe(
+      true,
+    );
   });
 });

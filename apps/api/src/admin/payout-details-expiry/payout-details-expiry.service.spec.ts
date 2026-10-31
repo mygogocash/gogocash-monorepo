@@ -474,6 +474,51 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(result).toMatchObject({ stamped: 2, noticed: 1 });
       expect(notifications.dispatch).toHaveBeenCalledTimes(2);
     });
+
+    it('given a MyCashback half on one request and none on another > then each deadline notice amount is the full amount of that request less the fee', async () => {
+      // A bank-transfer row stores amount_net equal to amount_total and keeps
+      // the fee in withdraw_fee_final, so a notice that skipped the fee would
+      // name 500.00 and 540.00 here.
+      const plain = awaitingRow({ amount_net: 500 });
+      const withHalf = awaitingRow({ amount_net: 500 });
+      // The half belongs to the second row read, so a total keyed to the
+      // wrong request shows on both notices.
+      stampRows = [plain, withHalf];
+      companionsByParent.set(String(withHalf._id), [
+        {
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: withHalf._id,
+          status: AWAITING,
+          amount_total: 40,
+          mycashback_voided_at: null,
+        },
+      ]);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ stamped: 2, noticed: 2 });
+      expect(notifications.dispatch).toHaveBeenCalledTimes(2);
+      // 500 - 10 fee without a half, 500 + 40 - 10 fee with one: the same wire
+      // amount the reminder and the expiry notice name.
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_requested',
+          vars: expect.objectContaining({
+            reference: String(plain._id),
+            amount: '490.00',
+          }),
+        }),
+      );
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_requested',
+          vars: expect.objectContaining({
+            reference: String(withHalf._id),
+            amount: '530.00',
+          }),
+        }),
+      );
+    });
   });
 
   describe('retry pass for stamped requests whose notice did not go out', () => {
@@ -527,6 +572,36 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
         expect.objectContaining({
           occurrenceId: `${String(row._id)}:${LAST_INSTANT.toISOString()}`,
           vars: expect.objectContaining({ dueAt: LAST_INSTANT.toISOString() }),
+        }),
+      );
+    });
+
+    it('given a request whose deadline notice is sent again, with a MyCashback half > then the deadline notice amount is the full amount less the fee', async () => {
+      const row = awaitingRow({
+        amount_net: 500,
+        payout_correction_expires_at: DEADLINE,
+        payout_correction_noticed_at: null,
+      });
+      retryRows = [row];
+      companionsByParent.set(String(row._id), [
+        {
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: row._id,
+          status: AWAITING,
+          amount_total: 40,
+          mycashback_voided_at: null,
+        },
+      ]);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ noticed: 1 });
+      // 500 + 40 - 10 fee, as the first notice names it.
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_requested',
+          vars: expect.objectContaining({ amount: '530.00' }),
         }),
       );
     });
@@ -742,6 +817,113 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       expect(result).toMatchObject({ reminded: 1, remind_unsent: 0 });
       expect(withdrawModel.updateOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a MyCashback half with the request > then the reminder names the full amount less the fee, as the expiry notice does', async () => {
+      const row = remindable();
+      remindRows = [row];
+      companionsByParent.set(String(row._id), [
+        {
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: row._id,
+          status: AWAITING,
+          amount_total: 40,
+          mycashback_voided_at: null,
+        },
+      ]);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 1 });
+      // 500 + 40 - 10 fee, the same wire amount the expiry notice names.
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_reminder',
+          vars: expect.objectContaining({ amount: '530.00' }),
+        }),
+      );
+    });
+
+    it('given one reminder claim throws > then that request is left for the next run, the next one is still reminded, and the expiry pass still runs', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const claimFails = remindable();
+      const claimed = remindable();
+      remindRows = [claimFails, claimed];
+      const dueAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+      const due = awaitingRow({
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: new Date(dueAt.getTime() - WINDOW_MS),
+      });
+      expireRows = [due];
+      casResultById.set(String(due._id), { ...due, status: 'rejected' });
+      withdrawModel.updateOne.mockImplementation(
+        (filter: Record<string, any>) =>
+          String(filter._id) === String(claimFails._id)
+            ? {
+                exec: jest
+                  .fn()
+                  .mockRejectedValue(new Error('primary stepped down')),
+              }
+            : query({ matchedCount: 1, modifiedCount: 1 }),
+      );
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ reminded: 1, expired: 1 });
+      const remindedMembers = notifications.dispatch.mock.calls
+        .map(([input]) => input)
+        .filter((input) => input.event === 'withdrawal.payout_details_reminder')
+        .map((input) => input.userId);
+      expect(remindedMembers).toEqual([String(claimed.user_id)]);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_expired',
+          userId: String(due.user_id),
+        }),
+      );
+      // Logged, and left for the next daily run to claim again.
+      expect(
+        error.mock.calls.some(([message]) =>
+          String(message).includes('a reminder could not be claimed'),
+        ),
+      ).toBe(true);
+      error.mockRestore();
+    });
+
+    it('given a dry run and reminders due to members with no verified email or no account > then it counts only the reminder the real run sends', async () => {
+      const unverified = new Types.ObjectId();
+      const noAccount = new Types.ObjectId();
+      accounts.set(String(unverified), {
+        email: 'member@example.com',
+        email_verified: false,
+      });
+      accounts.set(String(noAccount), null);
+      const emailable = remindable();
+      remindRows = [
+        emailable,
+        remindable({ user_id: unverified }),
+        remindable({ user_id: noAccount }),
+      ];
+
+      const preview = await service.sweep({ apply: false, now: NOW });
+
+      expect(preview).toMatchObject({ reminded: 1, remind_unsent: 0 });
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+
+      // The real run reminds that same one request, and no held member.
+      const real = await service.sweep({ apply: true, now: NOW });
+
+      expect(real.reminded).toBe(preview.reminded);
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_reminder',
+          userId: String(emailable.user_id),
+        }),
+      );
     });
   });
 

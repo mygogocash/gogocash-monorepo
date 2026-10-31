@@ -17,6 +17,7 @@ import {
   mockBannerAllShopsPage,
   mockBannerProductDiscoveryPage,
   mockCategories,
+  mockCreatedCategories,
   mockCoupons,
   mockMyCashback,
   mockWithdrawDetail,
@@ -86,8 +87,17 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockAdminV2SharedRequest } from "@/lib/mockAdminV2Shared";
+import {
+  mockAdminV2MemberDeletion,
+  tryMockAdminV2MembersQuestRequest,
+} from "@/lib/mockAdminV2MembersQuest";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
+import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
+import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
+import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -871,6 +881,11 @@ function rewardDistributionScheduledAt(
 const nowIso = new Date().toISOString();
 const mockQuestRankPayouts = new Set<string>();
 
+/** Test only: forget every credited quest rank, so tests do not share paid ranks. */
+export function __resetQuestRankPayoutsForTest(): void {
+  mockQuestRankPayouts.clear();
+}
+
 const mockQuestStore: MockQuest[] = [
   {
     _id: "q_open_2026_06",
@@ -959,7 +974,8 @@ type MockPolicyCategory = (typeof mockCategories)[number] & {
   lifecycle_status?: "active" | "retired" | "purging";
   revision?: number;
 };
-const createdCategories: MockPolicyCategory[] = [];
+// Kept in data.ts so the v2 Phase 3 category list (#4377) reads it too.
+const createdCategories: MockPolicyCategory[] = mockCreatedCategories;
 
 /**
  * Read state for the mock notification inbox. Module-level (not per-session) on
@@ -1151,9 +1167,6 @@ function findMockMyCashback(
     (row) => mockPhoneMatchKey(String(row.phoneNumber ?? "")) === want,
   );
 }
-/** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
-const withdrawUserDataDeleted = new Set<string>();
-
 function fullNameFromUsername(username: string): string {
   const parts = username.split("_");
   const last = parts[parts.length - 1];
@@ -1197,14 +1210,18 @@ function namesFromUsername(username: string): {
 function buildWithdrawDetailUser(userId: string) {
   const edits = withdrawDetailUserEdits[userId];
   const linked = { hasLinkedMyCashback: mockUserHasLinkedMyCashback(userId) };
+  // #4379: the deletion fields come from the Phase 5 module, which owns
+  // POST /withdraw/delete-user-data. The API always sends all three.
+  const deletion = mockAdminV2MemberDeletion(userId);
+  if (deletion.anonymizedAt) return anonymizedWithdrawDetailUser(userId);
   // u1 keeps the canonical Alice fixture. Spreading it onto other users leaked
   // her name and legacy MyCashback email onto unlinked members (Bob as Alice).
   if (userId === "u1") {
-    return { ...mockWithdrawDetail.user, ...linked, ...edits };
+    return { ...mockWithdrawDetail.user, ...linked, ...deletion, ...edits };
   }
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { _id: userId, ...linked, ...edits };
+    return { _id: userId, ...linked, ...deletion, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
@@ -1225,46 +1242,41 @@ function buildWithdrawDetailUser(userId: string) {
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
     ...linked,
+    ...deletion,
     ...edits,
   };
 }
 
-function emptyWithdrawDetailForDeletedUser(userId: string) {
+/**
+ * #4066, #4379: the member summary once the nightly purge has anonymized the
+ * member, as `buildWithdrawUserSummary` (apps/api) sends it. The purge
+ * (`UserService.purgeDueAccountDeletions`) removes the email and mobile and
+ * blanks the username, wallet, postal address, city, zip code, birth date,
+ * gender and legacy MyCashback email, so the summary leaves them out; it sets
+ * the credit score to 0, drops the verified phone and releases the MyCashback
+ * link. `country`, `createdAt`, `email_verified` and both deletion dates stay;
+ * `updatedAt` moves to the purge. The mock-only extras (names, contact lists,
+ * plan, sign-in log) are personal data and go too, and stored edits are not
+ * shown: the API refuses edits to an erased member (#4422).
+ */
+function anonymizedWithdrawDetailUser(userId: string) {
+  const u = mockUsers.find((x) => x._id === userId);
+  const deletion = mockAdminV2MemberDeletion(userId);
   return {
-    totalsByStatusAndCurrency:
-      [] as typeof mockWithdrawDetail.totalsByStatusAndCurrency,
-    data: {
-      approved: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      pending: { count: 0, totalPayout: 0, items: [] as unknown[] },
-      rejected: { count: 0, totalPayout: 0, items: [] as unknown[] },
-    },
-    fee: mockWithdrawDetail.fee,
-    withdrawList: [] as (typeof mockWithdrawDetail.withdrawList)[number][],
-    allConversions: [] as (typeof mockWithdrawDetail.allConversions)[number][],
-    user: {
-      _id: userId,
-      email: "",
-      mobile: "",
-      emails: [] as string[],
-      mobiles: [] as string[],
-      fullName: "User data deleted",
-      gender: "",
-      birthdate: "",
-      wallet: "",
-      gogopassActive: false,
-      totalCashback: 0,
-      totalCashbackCurrency: "THB",
-      userLog: [] as { action?: string; at?: string; ip?: string }[],
-    },
-    withdrawSumByCurrency:
-      {} as typeof mockWithdrawDetail.withdrawSumByCurrency,
+    _id: userId,
+    country: u?.country,
+    creditScore: 0,
+    // The purge keeps `email_verified`; the fixture member never verified one.
+    emailVerified: false,
+    phoneVerified: false,
+    createdAt: u?.createdAt,
+    updatedAt: deletion.anonymizedAt,
+    hasLinkedMyCashback: false,
+    ...deletion,
   };
 }
 
 function mockWithdrawDetailForUser(userId: string) {
-  if (withdrawUserDataDeleted.has(userId)) {
-    return emptyWithdrawDetailForDeletedUser(userId);
-  }
   const withdrawList = mockWithdraws
     .filter((w) => w.user_id._id === userId)
     .slice(0, 40)
@@ -1350,6 +1362,11 @@ function mockWithdrawDetailForUser(userId: string) {
 
   return {
     ...mockWithdrawDetail,
+    // #4379: the purge deletes an anonymized member's saved payout accounts
+    // and keeps the money records (the withdrawals and conversions above).
+    ...(mockAdminV2MemberDeletion(userId).anonymizedAt
+      ? { withdrawMethods: [] }
+      : {}),
     withdrawList,
     allConversions,
     user: buildWithdrawDetailUser(userId),
@@ -3484,20 +3501,6 @@ async function handleMockPOST(
       success: true,
       message: "User profile updated",
       user: buildWithdrawDetailUser(userId),
-    });
-  }
-
-  if (path[0] === "withdraw" && path[1] === "delete-user-data") {
-    const b = body as Record<string, unknown>;
-    const userId = String(b.userId ?? "").trim();
-    if (!userId) {
-      return jsonErr(400, { message: "userId is required" });
-    }
-    withdrawUserDataDeleted.add(userId);
-    delete withdrawDetailUserEdits[userId];
-    return ok({
-      success: true,
-      message: "User data deleted",
     });
   }
 
@@ -6494,6 +6497,14 @@ function requiredWritePermission(
     return "withdraw:manage";
   if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:manage";
 
+  // #4379: the deletion's roles are checked by mockAdminV2MembersQuest with the
+  // API's words (Super Admin only), as for the quest prize credit below.
+  if (m === "POST" && joined === "withdraw/delete-user-data") return null;
+  // #4379: mockAdminV2MembersQuest checks the quest prize credit's roles with
+  // the API's words (a Super Admin, and the Accountant through
+  // `@MoneyApproval()`). Skipping the classic withdraw:manage check here keeps
+  // an editor or a viewer from getting the classic refusal body instead.
+  if (m === "POST" && joined === "withdraw/distribute-quest-rank") return null;
   if (p0 === "withdraw") return "withdraw:manage";
 
   // End-user data & lifecycle (incl. credit score, membership, subscription,
@@ -6603,6 +6614,26 @@ function requiredWritePermission(
   // #4376: rejection note types. The API is approver + conversion:manage; the
   // v2 mock module also refuses an editor, whom the API refuses on rank.
   if (p0 === "admin" && p1 === "rejection-reasons") return "conversion:manage";
+
+  // #3133 B4: the test-order log. The API floor is support (Editor), which
+  // holds conversion:manage here; without this the fail-closed rule below
+  // would demand adminUsers:manage and refuse an Editor.
+  if (p0 === "admin" && p1 === "tracking-test-orders") {
+    return "conversion:manage";
+  }
+
+  // #4380: store writes. The API is approver + catalog:manage for products
+  // and shops, and approver + orders:manage for an order's status; the v2
+  // mock module also checks the rank.
+  if (p0 === "admin" && p1 === "catalog") return "catalog:manage";
+  if (p0 === "admin" && p1 === "commerce") return "orders:manage";
+  // #4380: customer inbox writes are support + inbox:manage on the API; the
+  // v2 mock module also checks the rank.
+  if (p0 === "admin" && p1 === "customer-inbox") return "inbox:manage";
+
+  // #4377: the category order members see. The API is support +
+  // brands:manage, head office only, as update-category.
+  if (p0 === "admin" && p1 === "category-order") return "brands:manage";
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
@@ -7031,12 +7062,45 @@ export async function handleMockApiRequest(
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
 
+  // Admin redesign v2 Phase 5 contracts (#4379). Before the older modules,
+  // because it owns routes they also answer (the classic credit-score detail
+  // matches the history path; the classic tier delete, points grant and quest
+  // prize credit); it returns null for everything else and shares no routes
+  // with Phases 1, 2 and 6, so their order does not matter. The quest prize
+  // credit reads the quest fixture and marks the leaderboard's paid ranks
+  // through the source passed here, since the module cannot import this file.
+  const adminV2MembersQuestHit = tryMockAdminV2MembersQuestRequest(input, {
+    quest: (id) => mockQuestStore.find((quest) => quest._id === id) ?? null,
+    paid: mockQuestRankPayouts,
+  });
+  if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
+
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
   // else. It shares no routes with Phase 1, so their order does not matter.
   const adminV2ConversionsPartnersHit =
     tryMockAdminV2ConversionsPartnersRequest(input);
   if (adminV2ConversionsPartnersHit) return adminV2ConversionsPartnersHit;
+
+  // Admin redesign v2 Phase 4 contracts (#4378). Before the older modules,
+  // because it owns `GET admin/transactions`, which mockAdminFeatures also
+  // answers; it returns null for everything else and shares no routes with
+  // Phases 1 and 2.
+  const adminV2MoneyHomeHit = tryMockAdminV2MoneyHomeRequest(input);
+  if (adminV2MoneyHomeHit) return adminV2MoneyHomeHit;
+
+  // Admin redesign v2 Phase 6 contracts (#4380). Before the older modules,
+  // because it owns routes they also answer (roles, the legal list, the
+  // message catalog, store lists); it shares no routes with Phases 1 and 2.
+  const adminV2SettingsInboxStoreHit =
+    tryMockAdminV2SettingsInboxStoreRequest(input);
+  if (adminV2SettingsInboxStoreHit) return adminV2SettingsInboxStoreHit;
+
+  // Admin redesign v2 Phase 3 contracts (#4377). Before the older modules,
+  // because it owns a route they also answer (the admin category list); it
+  // returns null for everything else and shares no route with Phases 1 and 2.
+  const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
+  if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
@@ -7058,6 +7122,14 @@ export async function handleMockApiRequest(
 
   const campaignsHit = tryMockNotificationCampaignsRequest(input);
   if (campaignsHit) return campaignsHit;
+
+  // #3133 B4: the test-order log (Conversion Management, Test orders tab).
+  const testOrdersHit = tryMockTrackingTestOrdersRequest(input);
+  if (testOrdersHit) return testOrdersHit;
+
+  // #3133 F2: the saved shop orders watch runs (Conversion Management, Shop orders watch tab).
+  const shopOrdersWatchHit = tryMockShopOrdersWatchRequest(input);
+  if (shopOrdersWatchHit) return shopOrdersWatchHit;
 
   switch (m) {
     case "GET":

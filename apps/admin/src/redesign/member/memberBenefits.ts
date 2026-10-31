@@ -309,7 +309,14 @@ export function tierStat(
   const key = tier ?? "bronze";
   const name = capitalise(key);
   const band = config?.tiers.find((entry) => entry.name.toLowerCase() === key);
-  const [min, max] = band ? [band.min, band.max] : DEFAULT_BANDS[key];
+  // #4070: the live detail now carries the stored tier, which can sit outside
+  // the four bands (the API's "none" for a member never scored, or a renamed
+  // band). With no band to quote, show the name alone instead of crashing.
+  const bounds: readonly [number, number] | undefined = band
+    ? [band.min, band.max]
+    : DEFAULT_BANDS[key];
+  if (!bounds) return { value: name, sub: "" };
+  const [min, max] = bounds;
   return { value: name, sub: `${name} is ${min} to ${max}` };
 }
 
@@ -334,6 +341,11 @@ export type AuditLine = {
   change: string;
   reason: string;
   by: string;
+  /**
+   * #4070: the stored admin id, shown under the name because an admin can
+   * change their display name. Set only when the row carries a name.
+   */
+  byId?: string;
 };
 
 /**
@@ -357,6 +369,7 @@ export function auditLines(audit: readonly AuditEntry[]): AuditLine[] {
       change: `${entry.fromScore} → ${entry.toScore}`,
       reason: capitalise(entry.reason.replace(/_/g, " ")),
       by: auditBy(entry),
+      byId: entry.adminLabel && entry.adminId ? entry.adminId : undefined,
     };
   });
 }

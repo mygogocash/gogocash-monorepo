@@ -1,3 +1,5 @@
+import { formatMoney } from "@/lib/currencyFormat";
+
 /**
  * #2849: the Create brand form's Max cap is a switch. On = an amount above 0;
  * Off = no shop cap, and the platform-wide safety cap applies (main's rule
@@ -24,6 +26,20 @@ function isMaxCapOn(cap: number): boolean {
   return Number.isFinite(cap) && cap > 0;
 }
 
+/**
+ * #2849: how every classic screen prints a brand's Max cap. Above 0 is On and
+ * prints cut to 2 decimals with the currency it is checked in; 0, below 0,
+ * none or unreadable is Off (main's rule since #4110).
+ */
+export function formatMaxCap(
+  value: number | null | undefined,
+  capCurrency: MaxCapCurrency | string,
+): string {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? formatMoney(value, capCurrency, { decimals: 2 })
+    : "Off";
+}
+
 /** What Off means: no cap of the shop's own; the platform-wide one applies. */
 export const MAX_CAP_OFF_COPY =
   "Off: no shop cap, so the platform-wide safety cap applies.";
@@ -33,7 +49,8 @@ export const MAX_CAP_REQUIRED_MESSAGE =
   "Enter a Max cap above 0, or switch Max cap Off.";
 
 /** Shown when the amount has a comma, the decimal mark on a comma keyboard. */
-export const MAX_CAP_USE_DOT_MESSAGE = "Use a dot for decimals.";
+export const MAX_CAP_USE_DOT_MESSAGE =
+  "Use a dot for decimals and no thousands separator, for example 7.5 or 1000.";
 
 /**
  * Whether the amount box may take `text` as typed: up to 7 digits and 2

@@ -98,6 +98,17 @@ describe('legal document route security contract', () => {
     ).toBeUndefined();
   });
 
+  it('keeps publish, cancel and archive for Super Admin only (#4370)', () => {
+    for (const method of ['publish', 'cancel', 'archive'] as const) {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          LegalDocumentAdminController.prototype[method],
+        ),
+      ).toEqual(['superadmin']);
+    }
+  });
+
   it('keeps the legal readiness probe anonymous so a cold stack stays diagnosable', () => {
     expect(
       Reflect.getMetadata(

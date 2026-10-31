@@ -22,6 +22,7 @@ import type {
   AdminV2ProductAccessSummary,
   AdminV2QuestLiveScoring,
   AdminV2ReferralPayoutsSummary,
+  AdminV2RewardsSummary,
   AdminV2SubscriptionsSummary,
   AdminV2SummaryQuery,
   AdminV2SummaryResponse,
@@ -129,6 +130,16 @@ export async function getMarketsSummary(): Promise<
   const { data } = await client.get<
     AdminV2SummaryResponse<AdminV2MarketsSummary>
   >(ADMIN_V2_SUMMARY_PATHS.markets);
+  return data;
+}
+
+/** #4177: the Rewards and compensation frames; the route takes no filters. */
+export async function getRewardsSummary(): Promise<
+  AdminV2SummaryResponse<AdminV2RewardsSummary>
+> {
+  const { data } = await client.get<
+    AdminV2SummaryResponse<AdminV2RewardsSummary>
+  >(ADMIN_V2_SUMMARY_PATHS.rewards);
   return data;
 }
 

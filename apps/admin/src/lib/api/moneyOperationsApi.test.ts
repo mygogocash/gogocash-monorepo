@@ -6,11 +6,14 @@ vi.mock("@/lib/axios/client", () => ({ default: mockClient }));
 import {
   adjudicateMyCashback,
   applyPartnerRefresh,
+  claimAttach,
   decideHeldConversion,
   describeRefreshResult,
   formatAmounts,
   listHeldConversions,
+  listUnclaimedConversions,
   newIdempotencyKey,
+  previewClaimAttach,
   previewHeldConversion,
   previewMyCashbackAdjudication,
   previewPartnerRefresh,
@@ -126,5 +129,32 @@ describe("moneyOperationsApi (#2889)", () => {
     const b = newIdempotencyKey();
     expect(a).not.toBe(b);
     expect(a).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+  });
+
+  it("talks to the Unclaimed list and the claim-attach routes (#3108 slice 3)", async () => {
+    mockClient.get.mockClear();
+    mockClient.post.mockClear();
+    mockClient.get.mockResolvedValue({ data: { rows: [], total: 0 } });
+    mockClient.post.mockResolvedValue({ data: { ok: true } });
+    const member = "a".repeat(24);
+    const body = {
+      conversion_id: "900003516",
+      user_id: member,
+      order_id: "2208017777777",
+    };
+
+    await listUnclaimedConversions({ page: 2, limit: 25 });
+    await listUnclaimedConversions();
+    await previewClaimAttach(body);
+    await claimAttach({ ...confirm, ...body });
+
+    expect(mockClient.get.mock.calls).toEqual([
+      ["/admin/money-operations/unclaimed", { params: { page: 2, limit: 25 } }],
+      ["/admin/money-operations/unclaimed", { params: {} }],
+    ]);
+    expect(mockClient.post.mock.calls).toEqual([
+      ["/admin/money-operations/claim-attach/preview", body],
+      ["/admin/money-operations/claim-attach", { ...confirm, ...body }],
+    ]);
   });
 });

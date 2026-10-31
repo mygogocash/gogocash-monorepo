@@ -27,7 +27,12 @@ import {
   PHONE_ADD_SIGN_IN_MAX_AGE_MS,
   PHONE_ADD_STEP_UP_ENABLED_ENV,
 } from './auth.service';
-import { ProveForSignInAddDto } from './dto/auth.dto';
+import {
+  LinkLineDto,
+  MiniPaySiweLinkDto,
+  ProveForSignInAddDto,
+  TelegramAuthDto,
+} from './dto/auth.dto';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService, hashReauthSubject } from './reauth-proof.service';
@@ -1144,6 +1149,82 @@ describe('POST /auth/reauth/add-sign-in: wiring, rate limit and body (#4417)', (
         }),
       );
       expect(errors).toEqual([]);
+    }
+  });
+
+  it('the LINE and Telegram routes pass reauth_proof to the service (slice 1b)', async () => {
+    const auth = {
+      linkLineIdentity: jest.fn().mockResolvedValue({}),
+      linkTelegramIdentity: jest.fn().mockResolvedValue({}),
+    };
+    const controller = new AuthController(
+      auth as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const req = { user: { sub: MEMBER_PW.toHexString() } } as never;
+    const telegram = {
+      id: 77,
+      first_name: 'A',
+      auth_date: 1_700_000_000,
+      hash: 'h',
+      reauth_proof: 'proof-t',
+    };
+
+    await controller.linkLine(
+      req,
+      { id_line: 'U999', reauth_proof: 'proof-l' },
+      'line-token',
+    );
+    await controller.linkTelegram(req, telegram);
+
+    expect(auth.linkLineIdentity).toHaveBeenCalledWith({
+      accessToken: 'line-token',
+      idLine: 'U999',
+      userId: MEMBER_PW.toHexString(),
+      reauthProof: 'proof-l',
+    });
+    expect(auth.linkTelegramIdentity).toHaveBeenCalledWith({
+      telegram,
+      userId: MEMBER_PW.toHexString(),
+      reauthProof: 'proof-t',
+    });
+  });
+
+  it('the LINE, Telegram and MiniPay link bodies take reauth_proof and refuse an oversized one (slice 1b)', async () => {
+    const options = { whitelist: true, forbidNonWhitelisted: true };
+    const bodies: ReadonlyArray<
+      readonly [new () => object, Record<string, unknown>]
+    > = [
+      [LinkLineDto, { id_line: 'U999' }],
+      [
+        TelegramAuthDto,
+        { id: 77, first_name: 'A', auth_date: 1_700_000_000, hash: 'h' },
+      ],
+      [
+        MiniPaySiweLinkDto,
+        {
+          address: '0x' + 'e'.repeat(40),
+          message: 'sign in',
+          signature: '0x' + '1'.repeat(130),
+        },
+      ],
+    ];
+    for (const [dto, body] of bodies) {
+      expect(
+        await validate(
+          plainToInstance(dto, { ...body, reauth_proof: 'p'.repeat(43) }),
+          options,
+        ),
+      ).toEqual([]);
+      const tooLong = await validate(
+        plainToInstance(dto, { ...body, reauth_proof: 'p'.repeat(129) }),
+        options,
+      );
+      expect(tooLong.map((error) => error.property)).toContain('reauth_proof');
     }
   });
 });

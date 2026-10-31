@@ -24,8 +24,26 @@ type Call = {
 };
 
 const SESSION: MobileSession = { _id: "member-1", access_token: "backend-jwt" };
+/** Another member's stored session: the account switch the pins below make mid-flow. */
+const OTHER: MobileSession = { _id: "member-2", access_token: "other-jwt" };
+/** The English line a member sees when the device's email was out of date (#3664). */
+const REFRESHED =
+  "Your account's email was changed since you signed in on this device. This page now shows the current one. Check it, then try again.";
+/** GET /user/profile for the account: its email is the one the server holds. */
+const PROFILE: Reply = {
+  status: 200,
+  body: {
+    _id: "member-1",
+    email: "admin.set@example.com",
+    email_verified: true,
+    provider: "password",
+  },
+};
 
-function fakeApi(routes: Record<string, Reply[]>) {
+function fakeApi(
+  routes: Record<string, Reply[]>,
+  onRequest?: (path: string) => void,
+) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
@@ -35,6 +53,7 @@ function fakeApi(routes: Record<string, Reply[]>) {
       body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
       path,
     });
+    onRequest?.(path);
     const reply = routes[path]?.shift();
     if (!reply) throw new Error(`unexpected request to ${path}`);
     return {
@@ -64,6 +83,8 @@ function fakeStore(session: MobileSession | null) {
 function makeFlow(options: {
   routes: Record<string, Reply[]>;
   session?: MobileSession | null;
+  /** Runs inside each request, before its reply: the device session can change here. */
+  onRequest?: (path: string, state: { session: MobileSession | null }) => void;
   signInWithEmail?: (
     email: string,
     password: string,
@@ -73,9 +94,11 @@ function makeFlow(options: {
     password: string,
   ) => Promise<{ idToken: string }>;
 }) {
-  const api = fakeApi(options.routes);
   const { state, store } = fakeStore(
     options.session === undefined ? SESSION : options.session,
+  );
+  const api = fakeApi(options.routes, (path) =>
+    options.onRequest?.(path, state),
   );
   const signInWithEmail = vi.fn(async (email: string, password: string) =>
     options.signInWithEmail
@@ -702,6 +725,16 @@ describe("change email words (#3664)", () => {
       ],
       ["Your email is changed", "เปลี่ยนอีเมลแล้ว", "Đã đổi email"],
       [
+        REFRESHED,
+        "อีเมลของบัญชีคุณมีการเปลี่ยนแปลงหลังจากที่คุณเข้าสู่ระบบบนอุปกรณ์นี้ หน้านี้แสดงอีเมลปัจจุบันแล้ว โปรดตรวจสอบแล้วลองอีกครั้ง",
+        "Email của tài khoản bạn đã thay đổi kể từ khi bạn đăng nhập trên thiết bị này. Trang này hiện hiển thị email hiện tại. Hãy kiểm tra rồi thử lại.",
+      ],
+      [
+        "Please enter a valid email address.",
+        "กรุณากรอกอีเมลให้ถูกต้อง",
+        "Vui lòng nhập địa chỉ email hợp lệ.",
+      ],
+      [
         terms,
         "โปรดอ่านและยอมรับเงื่อนไขการให้บริการฉบับปรับปรุงก่อน แล้วลองอีกครั้ง",
         "Hãy xem và chấp nhận Điều khoản dịch vụ đã cập nhật trước, rồi thử lại.",
@@ -711,5 +744,624 @@ describe("change email words (#3664)", () => {
       expect(translateCopy(english, "th"), english).toBe(thai);
       expect(translateCopy(english, "vi"), english).toBe(vietnamese);
     }
+  });
+});
+
+describe("change email flow: an out-of-date device email (#3664)", () => {
+  it("CURRENT_EMAIL_MISMATCH on the code proof > the session takes the account's email, the sheet says so, and nothing more is sent", async () => {
+    const { api, flow, state } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message: REFRESHED,
+      ok: false,
+      refreshed: true,
+    });
+    expect(state.session).toMatchObject({ email: "admin.set@example.com" });
+    expect(api.calls[api.calls.length - 1]).toMatchObject({
+      authorization: "Bearer backend-jwt",
+      path: "/user/profile",
+    });
+    const sent = api.calls.length;
+    await expect(flow.finish("111111", "")).resolves.toMatchObject({
+      backTo: "confirm",
+      ok: false,
+    });
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("NO_CURRENT_EMAIL on the password proof, and the account has no email now > the session drops its email", async () => {
+    const { flow, state } = makeFlow({
+      routes: {
+        "/auth/reauth/password": [
+          { status: 400, body: { code: "NO_CURRENT_EMAIL" } },
+        ],
+        "/user/profile": [
+          { status: 200, body: { _id: "member-1", provider: "password" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      backTo: null,
+      message: REFRESHED,
+      ok: false,
+      refreshed: true,
+    });
+    expect(state.session).toMatchObject({ email: null });
+  });
+
+  it("NO_CURRENT_EMAIL on the change > the same refresh, and the step-1 proof is dropped", async () => {
+    const { api, flow, state } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/change": [
+          { status: 400, body: { code: "NO_CURRENT_EMAIL" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message: REFRESHED,
+      ok: false,
+      refreshed: true,
+    });
+    expect(state.session).toMatchObject({ email: "admin.set@example.com" });
+    expect(flow.hasPassword()).toBe(false);
+    const sent = api.calls.length;
+    await expect(flow.finish("654321", "")).resolves.toMatchObject({
+      backTo: "confirm",
+      ok: false,
+    });
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("CURRENT_PASSWORD_MISMATCH and the account's email is the device's in another case > today's refusal, with one profile read and no refresh", async () => {
+    const { api, flow, store } = makeFlow({
+      routes: {
+        "/auth/reauth/password": [
+          { status: 400, body: { code: "CURRENT_PASSWORD_MISMATCH" } },
+        ],
+        "/user/profile": [
+          { status: 200, body: { _id: "member-1", email: "SOMCHAI@example.com" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      backTo: null,
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_PASSWORD_MISMATCH,
+      ok: false,
+    });
+    expect(
+      api.calls.filter((call) => call.path === "/user/profile"),
+    ).toHaveLength(1);
+    expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the profile read fails (503)", { status: 503, body: {} }],
+    [
+      "the profile is another account's",
+      { status: 200, body: { _id: "member-2", email: "admin.set@example.com" } },
+    ],
+  ])(
+    "CURRENT_EMAIL_MISMATCH and %s > today's refusal, and the session is unchanged",
+    async (_label, profile) => {
+      const { flow, store } = makeFlow({
+        routes: {
+          "/auth/email/verify-otp": [
+            { status: 200, body: { temp_token: "current-temp" } },
+          ],
+          "/auth/reauth/email": [
+            { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+          ],
+          "/user/profile": [profile],
+        },
+      });
+
+      await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+        backTo: "confirm",
+        message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+        ok: false,
+      });
+      expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+    },
+  );
+
+  it("CURRENT_EMAIL_MISMATCH and the device session cannot take the email > today's refusal", async () => {
+    const { flow, store } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+    store.updateSessionIfAccessTokenMatches.mockResolvedValueOnce(false);
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: "confirm",
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+      ok: false,
+    });
+  });
+});
+
+describe("change email flow: the account is checked after step 1 (#3664)", () => {
+  it("the full password flow is done > a further finish needs the password proof again, and sends nothing", async () => {
+    const { api, flow } = makeFlow({ routes: passwordRoutes() });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({ ok: true });
+    const sent = api.calls.length;
+    await expect(flow.finish("654321", "")).resolves.toMatchObject({
+      backTo: "confirm",
+      ok: false,
+    });
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("the device account changes inside the password sign-in > the session-expired line, and no password proof is asked for", async () => {
+    let switchAccount = () => {};
+    const { api, flow, state } = makeFlow({
+      routes: passwordRoutes(),
+      signInWithEmail: async () => {
+        switchAccount();
+        return { idToken: "fresh-password-token" };
+      },
+    });
+    switchAccount = () => {
+      state.session = OTHER;
+    };
+
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+    expect(flow.hasPassword()).toBe(false);
+  });
+
+  it("the device account changes during the code check > no proof is asked for", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 201, body: { reauth_proof: "proof-x" } },
+        ],
+      },
+      onRequest: (path, live) => {
+        if (path === "/auth/email/verify-otp") live.session = OTHER;
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(api.calls.map((call) => call.path)).not.toContain(
+      "/auth/reauth/email",
+    );
+  });
+
+  it("the device account changes after step 1 > a new code is refused, and none is sent", async () => {
+    const { api, flow, state } = makeFlow({ routes: passwordRoutes() });
+
+    await flow.confirmWithPassword("secret12");
+    state.session = OTHER;
+    const sent = api.calls.length;
+    await expect(flow.sendNewCode("new@example.com")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("the device account changes after step 2 > finish is refused before the code is checked", async () => {
+    const { api, flow, state } = makeFlow({ routes: passwordRoutes() });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    state.session = OTHER;
+    const sent = api.calls.length;
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(api.calls).toHaveLength(sent);
+  });
+
+  it("the device account changes while the new address's code is checked > no password login is made and no change is sent", async () => {
+    const { api, flow, registerWithEmail, store } = makeFlow({
+      routes: passwordRoutes(),
+      onRequest: (path, live) => {
+        if (path === "/auth/email/verify-otp") live.session = OTHER;
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(registerWithEmail).not.toHaveBeenCalled();
+    expect(api.calls.map((call) => call.path)).not.toContain(
+      "/auth/email/change",
+    );
+    expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+  });
+
+  it("the device account changes inside the new address's password login > the change is not sent", async () => {
+    let switchAccount = () => {};
+    const { api, flow, state, store } = makeFlow({
+      routes: passwordRoutes(),
+      registerWithEmail: async () => {
+        switchAccount();
+        return { idToken: "new-address-token" };
+      },
+    });
+    switchAccount = () => {
+      state.session = OTHER;
+    };
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message:
+        "Your sign-in session expired. Sign in again, then change your email.",
+      ok: false,
+    });
+    expect(api.calls.map((call) => call.path)).not.toContain(
+      "/auth/email/change",
+    );
+    expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+  });
+});
+
+describe("change email flow: more refusals (#3664)", () => {
+  it("a password proof refused as FRESH_PASSWORD_SIGN_IN_REQUIRED > asks for the password again, and a later finish sends nothing", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/reauth/password": [
+          { status: 400, body: { code: "FRESH_PASSWORD_SIGN_IN_REQUIRED" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      backTo: null,
+      message: "Enter your password again to confirm it's you.",
+      ok: false,
+    });
+    expect(flow.hasPassword()).toBe(false);
+    await expect(flow.finish("654321", "")).resolves.toMatchObject({
+      backTo: "confirm",
+      ok: false,
+    });
+    expect(api.calls.map((call) => call.path)).toEqual([
+      "/auth/reauth/password",
+    ]);
+  });
+
+  it("NEW_EMAIL_CODE_REQUIRED on the change > a new code is asked for, and the next finish checks it again with the same proof", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "new-temp-1" } },
+          { status: 200, body: { temp_token: "new-temp-2" } },
+        ],
+        "/auth/email/change": [
+          { status: 400, body: { code: "NEW_EMAIL_CODE_REQUIRED" } },
+          { status: 201, body: { user: { email: "new@example.com" } } },
+        ],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message: "The code for your new email has expired. Send a new one.",
+      ok: false,
+    });
+    await expect(flow.finish("222222", "")).resolves.toEqual({ ok: true });
+    const changes = api.calls.filter(
+      (call) => call.path === "/auth/email/change",
+    );
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({
+      body: { reauth_proof: "proof-1", temp_token: "new-temp-2" },
+    });
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+  });
+
+  it("EMAIL_UNCHANGED on the change > back to step 2", async () => {
+    const { flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/change": [
+          { status: 400, body: { code: "EMAIL_UNCHANGED" } },
+        ],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: "newEmail",
+      message: "This is already your email. Enter a different one.",
+      ok: false,
+    });
+  });
+
+  it("the new address's password is refused as weak > step 3 asks for a password, the step-1 password is forgotten, and no change is sent", async () => {
+    const { api, flow } = makeFlow({
+      routes: passwordRoutes(),
+      registerWithEmail: async () => {
+        throw Object.assign(new Error("weak"), { code: "auth/weak-password" });
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message: "Password must be at least 6 characters.",
+      needsPassword: true,
+      ok: false,
+      wrongPassword: true,
+    });
+    expect(flow.hasPassword()).toBe(false);
+    expect(api.calls.map((call) => call.path)).not.toContain(
+      "/auth/email/change",
+    );
+  });
+
+  it("the new address's code is wrong (401) > the wrong-code line, and the retry changes with the same proof", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/verify-otp": [
+          { status: 401, body: { message: "Invalid OTP code" } },
+          { status: 200, body: { temp_token: "new-temp" } },
+        ],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("000000", "")).resolves.toEqual({
+      backTo: null,
+      message: "That code is wrong. Check the digits and try again.",
+      ok: false,
+    });
+    await expect(flow.finish("654321", "")).resolves.toEqual({ ok: true });
+    const change = api.calls.find((call) => call.path === "/auth/email/change");
+    expect(change).toMatchObject({ body: { reauth_proof: "proof-1" } });
+  });
+
+  it("the password sign-in is rate-limited > the try-again-later line, and nothing is sent", async () => {
+    const { api, flow } = makeFlow({
+      routes: {},
+      signInWithEmail: async () => {
+        throw Object.assign(new Error("slow"), {
+          code: "auth/too-many-requests",
+        });
+      },
+    });
+
+    await expect(flow.confirmWithPassword("secret12")).resolves.toEqual({
+      backTo: null,
+      message: "Too many attempts. Please try again later.",
+      ok: false,
+    });
+    expect(api.calls).toEqual([]);
+  });
+});
+
+describe("change email flow: two error lines (#3664)", () => {
+  it("a new address the server refuses as invalid (a@b.c) > the valid-address line", async () => {
+    const { flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/request-otp": [
+          { status: 400, body: { message: "Please provide a valid email address" } },
+        ],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await expect(flow.sendNewCode("a@b.c")).resolves.toEqual({
+      backTo: null,
+      message: "Please enter a valid email address.",
+      ok: false,
+    });
+  });
+
+  it("the step-3 code check is unavailable (503) > the try-again line, and the retry changes with the same proof", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/email/verify-otp": [
+          { status: 503, body: { message: "Service unavailable" } },
+          { status: 200, body: { temp_token: "new-temp" } },
+        ],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toEqual({
+      backTo: null,
+      message: "We couldn't change your email right now. Please try again.",
+      ok: false,
+    });
+    await expect(flow.finish("654321", "")).resolves.toEqual({ ok: true });
+    const change = api.calls.find((call) => call.path === "/auth/email/change");
+    expect(change).toMatchObject({ body: { reauth_proof: "proof-1" } });
+  });
+
+  it("the step-1 code check is rate-limited (429) > the try-again line, not the expired one", async () => {
+    const { flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 429, body: { message: "Too many requests" } },
+        ],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: null,
+      message: "We couldn't change your email right now. Please try again.",
+      ok: false,
+    });
+  });
+});
+
+describe("change email flow: the refresh re-checks the account (#3664 review)", () => {
+  it("the device account changes on the refused proof > no profile read, and the other account's session is untouched", async () => {
+    const { api, flow, state, store } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+      onRequest: (path, live) => {
+        if (path === "/auth/reauth/email") live.session = OTHER;
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: "confirm",
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+      ok: false,
+    });
+    expect(api.calls.map((call) => call.path)).not.toContain("/user/profile");
+    expect(state.session).toEqual(OTHER);
+    expect(store.updateSessionIfAccessTokenMatches).not.toHaveBeenCalled();
+  });
+
+  it("the device account changes while the profile is read > the write is refused, and the other account's session is untouched", async () => {
+    const { flow, state, store } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+      onRequest: (path, live) => {
+        if (path === "/user/profile") live.session = OTHER;
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toEqual({
+      backTo: "confirm",
+      message: EMAIL_CHANGE_ERROR_COPY.CURRENT_EMAIL_MISMATCH,
+      ok: false,
+    });
+    expect(state.session).toEqual(OTHER);
+    expect(store.updateSessionIfAccessTokenMatches).toHaveBeenCalledWith(
+      "backend-jwt",
+      { email: "admin.set@example.com" },
+    );
+  });
+
+  it("after a refresh > the kept code token is gone: the next code proof checks a code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "current-temp" } },
+          { status: 200, body: { temp_token: "current-temp-2" } },
+        ],
+        "/auth/reauth/email": [
+          { status: 400, body: { code: "CURRENT_EMAIL_MISMATCH" } },
+          { status: 201, body: { reauth_proof: "proof-2" } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await expect(flow.confirmWithCode("123456")).resolves.toMatchObject({
+      refreshed: true,
+    });
+    await flow.confirmWithCode("654321");
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
+  });
+
+  it("after a refresh on the change > the new address's code token is gone too: the next finish checks its code again", async () => {
+    const { api, flow } = makeFlow({
+      routes: {
+        ...passwordRoutes(),
+        "/auth/reauth/password": [
+          { status: 201, body: { reauth_proof: "proof-1" } },
+          { status: 201, body: { reauth_proof: "proof-2" } },
+        ],
+        "/auth/email/verify-otp": [
+          { status: 200, body: { temp_token: "new-temp-1" } },
+          { status: 200, body: { temp_token: "new-temp-2" } },
+        ],
+        "/auth/email/change": [
+          { status: 400, body: { code: "NO_CURRENT_EMAIL" } },
+          { status: 201, body: { user: { email: "new@example.com" } } },
+        ],
+        "/user/profile": [PROFILE],
+      },
+    });
+
+    await flow.confirmWithPassword("secret12");
+    await flow.sendNewCode("new@example.com");
+    await expect(flow.finish("654321", "")).resolves.toMatchObject({
+      refreshed: true,
+    });
+    await flow.confirmWithPassword("secret12");
+    await expect(flow.finish("222222", "")).resolves.toEqual({ ok: true });
+    expect(
+      api.calls.filter((call) => call.path === "/auth/email/verify-otp"),
+    ).toHaveLength(2);
   });
 });

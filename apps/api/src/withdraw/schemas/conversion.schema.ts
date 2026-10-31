@@ -436,14 +436,27 @@ export class Conversion {
   /**
    * #3108: the reviewed release receipt for a held conversion: when it was
    * released, by whom (the reviewer, or `authoritative_pull` for a SEC-9
-   * confirmation) and the reason released. Written only by the release and by
-   * the authoritative pull's confirmation. Partner payloads never carry it,
+   * confirmation) and the reason released. Written only by the release, by the
+   * authoritative pull's confirmation, and once, for a release made before
+   * receipts existed, by `backfill:hold-release-receipts` (#3108 item 2), from
+   * that release's audit entry. Partner payloads never carry it,
    * because ingest strips it first, and every decision reads this top-level
    * field, never `raw`. Declared because the schema is strict: without a @Prop
    * the write is dropped silently. No index.
    */
   @Prop({ type: Object, required: false })
   hold_release?: { at: Date; by: string; reason: string };
+
+  /**
+   * #3118 item 5: when the ingest first held this order because its programme
+   * is marked "Partner allows cashback: No". Written once, by the ingest only:
+   * partner payloads never carry it (ingest strips it first), and while it is
+   * set and PROGRAMME_NO_CASHBACK_HOLD_ENABLED is on, every later write keeps
+   * the hold until a reviewed release. Declared because the schema is strict:
+   * without a @Prop the write is dropped silently. No index.
+   */
+  @Prop({ type: Date, required: false })
+  programme_cashback_held_at?: Date;
 
   /** Current immutable lifecycle high-water projection. */
   @Prop({ type: Number, required: false, min: 0, default: 0 })
@@ -656,6 +669,17 @@ export class Conversion {
 
   @Prop({ type: Date, required: false })
   legacy_point_reversed_at?: Date;
+
+  /**
+   * #3100 slice 3: set by the nightly payout repair together with its `ready`
+   * stamp. The writer then credits this purchase's GGQ points under
+   * `purchase_balance_only`, which raises the balance and no leaderboard month.
+   * Declared because the schema is strict: without a @Prop the stamp would drop
+   * it silently and the purchase would be paid as a normal, leaderboard-counted
+   * credit.
+   */
+  @Prop({ type: Boolean, required: false })
+  legacy_point_balance_only?: boolean;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);

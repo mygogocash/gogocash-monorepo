@@ -542,6 +542,36 @@ describe('BackupPartnerResolver (#2880)', () => {
       });
     });
 
+    it('a relinked primary that stores its wrapped programme id as text gets no backup when that programme records "No" (#4414)', async () => {
+      // A row written outside Mongoose can hold provider_offer_id as text, and
+      // .lean() returns it as stored.
+      const { resolver, offerFind, offerExists } = build({
+        primary: {
+          ...lazadaInvolve,
+          offer_id: 9001,
+          provider_offer_id: '4648',
+          provider_merchant_id: 11,
+        },
+        programme: [
+          { source: 'involve', offer_id: 4648, cashback_allowed: false },
+        ],
+      });
+      await expect(
+        resolver.findBackup({ ...primaryRequest, offer_id: 9001 }, 500),
+      ).resolves.toBeNull();
+      expect(offerExists).toHaveBeenCalledWith({
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+        $or: [
+          { offer_id: 9001 },
+          { provider_offer_id: 9001 },
+          { offer_id: 4648 },
+          { provider_offer_id: 4648 },
+        ],
+      });
+      expect(offerFind).not.toHaveBeenCalled();
+    });
+
     it('answers "no backup" when the cashback-flag read fails (fail closed)', async () => {
       const { resolver, offerExists, offerFind } = build({});
       offerExists.mockImplementationOnce(() => {

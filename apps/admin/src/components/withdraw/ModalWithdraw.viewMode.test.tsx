@@ -13,7 +13,14 @@
  * What each version shows differs by outcome, because the EVIDENCE differs:
  * an approval is proven by a payment slip, a rejection by its reason.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -420,6 +427,73 @@ describe("withdraw modal > transfer returned", () => {
 });
 
 /*
+ * #3106 owner call 3: a USDC payout is worked at six decimals, and the operator
+ * pastes the copied figure into the wallet, so the copy must match the line.
+ */
+describe("withdraw modal > a six-decimal token payout (#3106 owner call 3)", () => {
+  it("shows the transfer at six decimals and copies that exact amount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_final: 0.335,
+        })}
+      />,
+    );
+
+    const transferBlock = screen.getByText("Amount to transfer")
+      .parentElement as HTMLElement;
+    expect(within(transferBlock).getByText("10.2205 USDC")).toBeInTheDocument();
+
+    fireEvent.click(within(transferBlock).getByTitle("Copy transfer amount"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("10.2205"));
+  });
+
+  it("states a couponed token fee at six decimals: base, coupon discount, then the fee (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_base: 0.5555,
+          withdraw_fee_discount: 0.2205,
+          withdraw_fee_final: 0.335,
+          coupon_code: "SAVE",
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.5555 − 0.2205 coupon → 0.335");
+  });
+
+  it("states a percentage-only token fee at six decimals when no fee is stored (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          percent_fee: 5,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.527775 USDC");
+  });
+});
+
+/*
  * #3473: the modal states when the member was asked and the last day the
  * expiry job stored, while the request waits on the member and on a request the
  * job ended. It never computes the ask plus 15 days, and dates left on a
@@ -510,4 +584,41 @@ describe("withdraw modal > the bank details deadline (#3473)", () => {
     expect(body()).not.toMatch(/Bank details request/);
     expect(body()).not.toMatch(/Last day to update/);
   });
+
+  it.each([
+    // The member fixed their details: Pending again, both dates left on the row.
+    ["a pending request the member fixed", { status: "pending" }],
+    // The bank sent the transfer back: the old dates are still on the row.
+    [
+      "a returned request",
+      {
+        status: "returned",
+        slip_file: "s.png",
+        return_reason: "KBank: account closed.",
+        return_evidence_file: "return.png",
+      },
+    ],
+    // An admin rejected it while it waited: not the expiry job, so not Expired.
+    [
+      "a request an admin rejected",
+      { status: "rejected", rejection_reason: "Duplicate request." },
+    ],
+  ])(
+    "%s, with both dates still on the row, never shows them",
+    (_label, overrides) => {
+      render(
+        <Harness
+          row={rowWith({
+            ...overrides,
+            payout_correction_requested_at: askedAt,
+            payout_correction_expires_at: storedDeadline,
+          })}
+        />,
+      );
+
+      expect(body()).not.toMatch(/Bank details request/);
+      expect(body()).not.toMatch(/Asked the member on/);
+      expect(body()).not.toMatch(/Last day to update/);
+    },
+  );
 });

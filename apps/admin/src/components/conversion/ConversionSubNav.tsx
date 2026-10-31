@@ -25,10 +25,12 @@ export default function ConversionSubNav() {
   const isTransactionsPage = pathname === "/transactions";
   const isPayoutsPage = pathname === "/referral-payouts";
   const isHeldPage = pathname === "/conversion/held";
+  const isUnclaimedPage = pathname === "/conversion/unclaimed";
   const isRefreshPage = pathname === "/conversion/refresh";
   const isUntaggedPage = pathname === "/conversion/untagged";
   const isRejectionNotesPage = pathname === "/conversion/rejection-notes";
   const isTestOrdersPage = pathname === "/conversion/test-orders";
+  const isShopOrdersWatchPage = pathname === "/conversion/shop-orders-watch";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const onList =
@@ -36,10 +38,12 @@ export default function ConversionSubNav() {
     !isTransactionsPage &&
     !isPayoutsPage &&
     !isHeldPage &&
+    !isUnclaimedPage &&
     !isRefreshPage &&
     !isUntaggedPage &&
     !isRejectionNotesPage &&
-    !isTestOrdersPage;
+    !isTestOrdersPage &&
+    !isShopOrdersWatchPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const transactionsActive = isTransactionsPage;
@@ -84,6 +88,18 @@ export default function ConversionSubNav() {
         }}
       >
         Held
+      </Link>
+      {/* #3108 slice 3: held untagged orders no member can see, and Attach member. */}
+      <Link
+        href="/conversion/unclaimed"
+        role="tab"
+        aria-selected={isUnclaimedPage}
+        className={tabButtonClass(isUnclaimedPage)}
+        ref={(node) => {
+          if (isUnclaimedPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Unclaimed
       </Link>
       <Link
         href="/conversion/refresh"
@@ -131,6 +147,18 @@ export default function ConversionSubNav() {
         }}
       >
         Test orders
+      </Link>
+      {/* #3133 F2: the daily shop orders watch, each saved run. HQ only. */}
+      <Link
+        href="/conversion/shop-orders-watch"
+        role="tab"
+        aria-selected={isShopOrdersWatchPage}
+        className={tabButtonClass(isShopOrdersWatchPage)}
+        ref={(node) => {
+          if (isShopOrdersWatchPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Shop orders watch
       </Link>
       <Link
         href="/transactions"

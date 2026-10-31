@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -84,6 +84,13 @@ describe("Did a friend invite you? > the answer after Confirm", () => {
       },
     );
     await screen.findByTestId("name-inviter-found");
+    // #4562, the #2219 idiom: Confirm turns live in the same commit that shows
+    // the inviter, but react-native-web copies `disabled` and `onPress` into the
+    // Pressable's press responder from a passive effect. findBy resolves on the
+    // DOM commit and RTL then waits only one setTimeout(0), so on a busy CI shard
+    // the click could land before React's deferred effect flush and be dropped
+    // as still-disabled. Settling inside act() lets that flush run first.
+    await act(async () => {});
     fireEvent.click(screen.getByTestId("name-inviter-confirm"));
     return screen.findByTestId("name-inviter-feedback");
   }

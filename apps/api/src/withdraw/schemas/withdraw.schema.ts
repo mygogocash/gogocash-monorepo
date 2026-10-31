@@ -409,6 +409,14 @@ export class Withdraw {
   @Prop({ type: String, required: false, uppercase: true, trim: true })
   coupon_code?: string;
 
+  /**
+   * #3113 decision 17: true on the one payout filed when the member asked to
+   * delete their account. Its fee is waived (`withdraw_fee_final: 0`), and this
+   * flag is the reason. Absent on every other withdrawal.
+   */
+  @Prop({ type: Boolean, required: false })
+  account_closure_payout?: boolean;
+
   // ── Returned bank transfer (#3113) ─────────────────────────────────────────
   //
   // Written only on `approved -> returned`, in the same atomic update as the

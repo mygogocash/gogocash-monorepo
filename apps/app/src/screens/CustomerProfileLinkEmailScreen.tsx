@@ -33,6 +33,7 @@ import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 
 const MIN_PASSWORD_LENGTH = 6;
 
@@ -76,6 +77,7 @@ export function CustomerProfileLinkEmailScreen() {
   const resendSecondsRemaining = useDeadlineCountdown(resendUnlocksAt);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const stepUp = useAddSignInStepUp();
 
   const normalizedEmail = email.trim().toLowerCase();
 
@@ -165,20 +167,49 @@ export function CustomerProfileLinkEmailScreen() {
         }
         ({ idToken } = await signInWithEmail(normalizedEmail, password));
       }
-      const stillCurrent = await store.getSession();
-      if (
-        !stillCurrent ||
-        !mobileSessionMatchesIdentity(stillCurrent, ownerIdentity) ||
-        !hasUsableMobileSessionToken(stillCurrent, env.accountDataSource)
-      ) {
-        throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+      // #4417: while a server switch is on, the link may ask "confirm it's
+      // you" first. Step 1 runs in the sheet, then the same email token and
+      // password login go again with the proof. Twice at most; the proof
+      // lives only in this call.
+      let linked: { email?: string } | null = null;
+      let reauthProof: string | undefined;
+      for (let round = 0; linked === null; round += 1) {
+        const stillCurrent = await store.getSession();
+        if (
+          !stillCurrent ||
+          !mobileSessionMatchesIdentity(stillCurrent, ownerIdentity) ||
+          !hasUsableMobileSessionToken(stillCurrent, env.accountDataSource)
+        ) {
+          throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+        }
+        try {
+          linked = await linkEmailPassword({
+            apiUrl: env.apiUrl,
+            backendAccessToken: String(stillCurrent.access_token),
+            firebaseIdToken: idToken,
+            tempToken,
+            ...(reauthProof ? { reauthProof } : {}),
+          });
+        } catch (linkError) {
+          if (
+            !(linkError instanceof EmailLinkError) ||
+            (linkError.code !== "ADD_SIGN_IN_PROOF_REQUIRED" &&
+              linkError.code !== "SUPPORT_REQUIRED") ||
+            round >= 2
+          ) {
+            throw linkError;
+          }
+          const proof = await stepUp.requestProof({
+            again: reauthProof !== undefined,
+            purpose: "email_password_link",
+            support: linkError.code === "SUPPORT_REQUIRED",
+          });
+          // Closed: nothing was linked, and the form keeps what was typed.
+          if (!proof) return;
+          reauthProof = proof;
+        }
       }
-      const linked = await linkEmailPassword({
-        apiUrl: env.apiUrl,
-        backendAccessToken: String(stillCurrent.access_token),
-        firebaseIdToken: idToken,
-        tempToken,
-      });
+      if (!linked) throw new EmailLinkError("EMAIL_LINK_FAILED");
       const after = await store.getSession();
       const accessToken = resolveMobileSessionIdentity(after)?.accessToken;
       if (!accessToken || !store.updateSessionIfAccessTokenMatches) {
@@ -306,6 +337,7 @@ export function CustomerProfileLinkEmailScreen() {
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
+      {stepUp.sheet}
     </ProfileSubPageFrame>
   );
 }
