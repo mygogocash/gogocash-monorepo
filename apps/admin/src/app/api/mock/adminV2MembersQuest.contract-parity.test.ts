@@ -25,8 +25,11 @@ import {
   ADMIN_V2_QUEST_PRIZE_CURRENCIES,
   ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_HQ_ONLY_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE,
+  ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_KEY_HEADER,
   ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE,
+  ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_MAX_AMOUNT,
   ADMIN_V2_QUEST_PRIZE_MAX_RANK,
   ADMIN_V2_QUEST_PRIZE_NOT_AUTHORITATIVE_MESSAGE,
@@ -446,6 +449,15 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Both quote styles a TypeScript literal may use for a code. */
+function quotedForms(code: string): string[] {
+  return [`'${code}'`, `"${code}"`];
+}
+
+function containsQuoted(text: string, code: string): boolean {
+  return quotedForms(code).some((form) => text.includes(form));
+}
+
 /** Every non-spec, non-test `.ts` file under a directory, from the repo root. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(resolve(REPO_ROOT, dir), {
@@ -762,6 +774,28 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       API_WITHDRAWALS,
       / {2}async distributeQuestRank\([\s\S]*?\n {2}\}\n/,
     )[0];
+    expect(method).toContain(
+      `code: '${ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE}'`,
+    );
+    expect(method).toContain(
+      `'${ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE}'`,
+    );
+    expect(
+      containsQuoted(
+        API_FEATURE_CODES,
+        ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE,
+      ),
+    ).toBe(false);
+    expect(API_WITHDRAWALS).toContain(
+      `const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =\n  '${ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE}';`,
+    );
+    const winner = captureOnce(
+      API_WITHDRAWALS,
+      /function assertRewardCommandWinner\([\s\S]*?\n\}\n/,
+    )[0];
+    expect(winner).toContain(
+      "throw new ConflictException(REWARD_IDEMPOTENCY_CONFLICT_MESSAGE);",
+    );
     const refusals = [
       ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
       ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
@@ -815,10 +849,13 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       "new NotFoundException({ message: 'Quest not found' })",
     );
     // Message only: no QUEST_* code this route throws is on the filter's
-    // allowlist (the filter spec pins the full list).
+    // allowlist (the filter spec pins the full list). Match either quote
+    // style so a double-quoted allowlist entry cannot hide.
     const questCodes = [
       ...new Set(
-        [...method.matchAll(/code: '(QUEST_[A-Z_]+)'/g)].map((m) => m[1]),
+        [...method.matchAll(/code:\s*['"](QUEST_[A-Z_]+)['"]/g)].map(
+          (m) => m[1],
+        ),
       ),
     ].sort();
     expect(questCodes).toEqual([
@@ -831,8 +868,8 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       "QUEST_WINNERS_NOT_FINAL",
     ]);
     for (const code of questCodes) {
-      expect(API_FILTER, code).not.toContain(`'${code}'`);
-      expect(API_FEATURE_CODES, code).not.toContain(`'${code}'`);
+      expect(containsQuoted(API_FILTER, code), code).toBe(false);
+      expect(containsQuoted(API_FEATURE_CODES, code), code).toBe(false);
     }
     // Item 8: no other non-spec source carries these codes, so no allowlist
     // (the filter's spreads included) can send them to the client.
@@ -843,8 +880,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     ]) {
       const text = readSource(path);
       for (const code of questCodes) {
-        // Any quote: packages/contracts writes its code lists in double quotes.
-        if (new RegExp(`["'\`]${code}["'\`]`).test(text))
+        if (containsQuoted(text, code))
           carriers.set(code, [...(carriers.get(code) ?? []), path]);
       }
     }
@@ -987,6 +1023,34 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         path: "/withdraw/distribute-quest-rank",
       });
     }
+  });
+
+  it("the module header says the deletion's editor and viewer refusal comes from this module, not mockApiCore", () => {
+    const MODULE = readSource("apps/admin/src/lib/mockAdminV2MembersQuest.ts");
+    const header = MODULE.slice(0, MODULE.indexOf("\nimport {"));
+    expect(header).toMatch(
+      /The member deletion is superadmin:[\s\S]*?an editor[\s\S]*?a viewer[\s\S]*?refused here[\s\S]*?mockApiCore skips its withdraw:manage check/,
+    );
+    expect(header).not.toContain("refuses roles without withdraw:manage first");
+  });
+
+  it("the prize-credit contract types the 503 index-not-ready and key-reuse words the API uses", () => {
+    expect(CONTRACT).toContain(
+      `export const ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE =\n  "${ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE}";`,
+    );
+    expect(CONTRACT).toContain(
+      `export const ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE =\n  "${ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE}";`,
+    );
+    expect(CONTRACT).toContain(
+      `export const ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE =\n  "${ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE}";`,
+    );
+    const be33 = captureOnce(
+      CONTRACT,
+      /\/\* ---------- BE-33 \(#4368\): credit a quest prize[\s\S]*?\n \*\/\nexport const ADMIN_V2_QUEST_PRIZE_PATH/,
+    )[0];
+    expect(be33).toContain("`ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE`");
+    expect(be33).toContain("`ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE`");
+    expect(be33).not.toContain('"Could not save"');
   });
 
   it("an editor and a viewer are refused the member deletion by the module in the API's envelope, not by the classic write check", async () => {

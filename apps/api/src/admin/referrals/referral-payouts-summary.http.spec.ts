@@ -302,7 +302,8 @@ describe('GET /admin/referral-payouts/summary with the real AdminScopeService (#
   };
 
   beforeAll(async () => {
-    // The scope comes from the token, as AuthAdminGuard sets it on req.user.
+    // AuthAdminGuard sets req.user.scope from the admin's stored row
+    // (useradmins), never from the token; this stand-in sets it directly.
     const thAdmin = asAdmin({
       ...ADMIN,
       scope: { kind: 'country', countryCodes: ['TH'] },

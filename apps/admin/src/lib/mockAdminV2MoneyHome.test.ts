@@ -326,7 +326,7 @@ describe("BE-30 unpaid referral bonuses", () => {
     });
   });
 
-  it("totals every owed bonus: owedTotal adds satang once, byReason adds floats as the API does", () => {
+  it("totals every owed bonus: owedTotal and byReason add satang once", () => {
     const { meta } = bodyOf<AdminV2ReferralUnpaidResponse>(call(UNPAID));
     expect(meta).toEqual({
       total: 6,
@@ -337,11 +337,17 @@ describe("BE-30 unpaid referral bonuses", () => {
       byReason: {
         gave_up: { owed: 18.06, count: 2 },
         stuck: { owed: 12.01, count: 1 },
-        rounded_away: { owed: 0.99 + 0.3 + 0.1, count: 3 },
+        rounded_away: { owed: 1.39, count: 3 },
       },
     });
-    // The API's float sum is 1.3900000000000001, not 1.39; pages show it cut.
-    expect(meta.byReason.rounded_away?.owed).not.toBe(1.39);
+    // 99 + 30 + 10 satang / 100 once is 1.39; a float sum of quotients is not.
+    expect(meta.byReason.rounded_away?.owed).toBe(1.39);
+    const filtered = bodyOf<AdminV2ReferralUnpaidResponse>(
+      call(UNPAID, { reason: "rounded_away" }),
+    );
+    expect(filtered.meta.owedTotal).toBe(
+      filtered.meta.byReason.rounded_away?.owed,
+    );
   });
 
   it("narrows the rows and their total by reason, never the split by reason", () => {
@@ -370,13 +376,13 @@ describe("BE-30 unpaid referral bonuses", () => {
     );
   });
 
-  it("joins the page, limit and reason messages in the DTO's order", () => {
+  it("joins reason before page and limit, the unpaid DTO's own key first", () => {
     expect(
       answer(call(UNPAID, { page: "x", limit: "y", reason: "z" })).body,
     ).toEqual(
       apiError(
         400,
-        `page must be a number string, limit must be a number string, ${REASON_MESSAGE}`,
+        `${REASON_MESSAGE}, page must be a number string, limit must be a number string`,
         "/admin/referral-unpaid?page=[redacted]&limit=[redacted]&reason=[redacted]",
       ),
     );

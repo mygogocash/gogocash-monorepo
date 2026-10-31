@@ -171,10 +171,12 @@ export const ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE =
  * payout ledger's DTO, which also takes `search`, `from` and `to`; this route
  * ignores them, so they are not typed here.
  *
- * NEW `reason`: only that reason's bonuses count in `data`, `total`,
+ * `reason` (#4714): only that reason's bonuses count in `data`, `total`,
  * `totalPages` and `owedTotal`; `byReason` still splits every owed bonus, so
  * the reason frames keep their numbers. Another value is 400 with
- * `ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE`.
+ * `ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE`. The pipe reports `reason` first
+ * (the unpaid DTO's own key), then `page` and `limit`; a list of messages
+ * is joined with ", ".
  */
 export interface AdminV2ReferralUnpaidQuery {
   page?: number;
@@ -214,9 +216,9 @@ export interface AdminV2ReferralUnpaidRow {
 /** One reason's share of what is owed. */
 export interface AdminV2ReferralUnpaidReasonTotal {
   /**
-   * THB. The API adds each bonus as satang / 100 in floating point, so the
-   * figure can carry binary dust (1.3900000000000001): show it through
-   * `cutMoney2`. An unvalued bonus adds 0.
+   * THB. Whole satang added for that reason, then divided by 100 once, as
+   * `owedTotal` does, so the split and the total agree to the satang. An
+   * unvalued bonus is counted and adds 0.
    */
   owed: number;
   count: number;

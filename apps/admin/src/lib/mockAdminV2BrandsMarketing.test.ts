@@ -315,6 +315,7 @@ describe("Brands list (#3971)", () => {
 
   it("reads a country in any case and refuses one it cannot read with the API's words", () => {
     expect(names({ country: "th" })).toEqual(TH_A_TO_Z);
+    expect(names({ country: " TH " })).toEqual(TH_A_TO_Z);
     expect(answer(call("GET", LIST, { country: "XYZ" })).body).toEqual(
       apiError(
         400,
@@ -323,6 +324,20 @@ describe("Brands list (#3971)", () => {
       ),
     );
     expect(answer(call("GET", LIST, { country: "1x" })).status).toBe(400);
+    expect(answer(call("GET", LIST, { country: "x".repeat(40) })).body).toEqual(
+      apiError(
+        400,
+        ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+        "/admin/brand-pages?country=[redacted]",
+      ),
+    );
+    expect(answer(call("GET", LIST, { country: "x".repeat(41) })).body).toEqual(
+      apiError(
+        400,
+        "country must be shorter than or equal to 40 characters",
+        "/admin/brand-pages?country=[redacted]",
+      ),
+    );
   });
 
   it("a missing or blank country answers the pipe's words in the order it reports them", () => {
@@ -425,6 +440,15 @@ describe("Brands list (#3971)", () => {
         "/admin/brand-pages?country=[redacted]&sort=[redacted]&partner=[redacted]&state=[redacted]&multi=[redacted]",
       ),
     );
+    expect(
+      answer(call("GET", LIST, { country: "TH", status: "paused" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        "status must be one of the following values: live, inactive",
+        "/admin/brand-pages?country=[redacted]&status=[redacted]",
+      ),
+    );
   });
 
   it("page and limit follow the DTO's bounds, as the pipe reports them", () => {
@@ -434,8 +458,20 @@ describe("Brands list (#3971)", () => {
           message: string;
         }
       ).message;
+    expect(list({ country: "TH", limit: "100" })).toMatchObject({
+      limit: 100,
+      total: 7,
+    });
+    expect(list({ country: "TH", page: "100000" })).toMatchObject({
+      page: 100000,
+      total: 7,
+      data: [],
+    });
     expect(message({ limit: "101" })).toBe(
       "limit must not be greater than 100",
+    );
+    expect(message({ page: "100001" })).toBe(
+      "page must not be greater than 100000",
     );
     expect(message({ page: "0" })).toBe("page must not be less than 1");
     expect(message({ limit: "2.5" })).toBe("limit must be an integer number");

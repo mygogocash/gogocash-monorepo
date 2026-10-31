@@ -382,17 +382,18 @@ export interface AdminV2MemberDeletionState {
  * Two required headers:
  * - `ADMIN_V2_QUEST_PRIZE_KEY_HEADER`: 1 to 128 of A-Z a-z 0-9 . _ : -;
  *   missing or anything else is 400 `ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE`. A key
- *   already used for another reward is 409 "This Idempotency-Key is already
- *   bound to a different reward grant." The classic page sends the API's own
- *   payout key, `legacy:quest:<questId>:rank:<rank>:user:<userId>`.
+ *   already used for another reward is 409
+ *   `ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE`. The classic page sends the API's
+ *   own payout key, `legacy:quest:<questId>:rank:<rank>:user:<userId>`.
  * - `ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER`: the signed-in admin's id; missing,
  *   longer than 128 characters or another admin's is 409 with `code`
  *   `ADMIN_V2_QUEST_PRIZE_ACTOR_CODE` and `ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE`,
- *   the one refusal here that carries a code.
+ *   the one refusal here that carries a code the filter keeps.
  *
  * In order: the role (403), the pipe (400, see the request), the admin id
- * header (409), 503 while the reward index is not verified ("Could not
- * save"), head office (403), the key header (400), then NO_QUEST (404);
+ * header (409), 503 `ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE` (the
+ * filter strips `ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE`, so the page
+ * sees message only), head office (403), the key header (400), then NO_QUEST (404);
  * ROUND_RUNNING (409) until the quest's end has passed; SETTLING (409) until
  * the winners settle (its stored `reward_distribution_scheduled_at`, else
  * 09:00 Bangkok on the Bangkok day the quest ended plus its delay, 7 days by
@@ -418,9 +419,15 @@ export const ADMIN_V2_QUEST_PRIZE_ACTOR_CODE =
   "ADMIN_ACTOR_PRECONDITION_FAILED";
 export const ADMIN_V2_QUEST_PRIZE_KEY_MESSAGE =
   "The Idempotency-Key header you provided is not valid.";
+export const ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE =
+  "This Idempotency-Key is already bound to a different reward grant.";
 export const ADMIN_V2_QUEST_PRIZE_ACTOR_MESSAGE =
   "The signed-in admin changed after this reward was reviewed. Review it again before submitting.";
 export const ADMIN_V2_QUEST_PRIZE_HQ_ONLY_MESSAGE = "Minting stays HQ-only.";
+export const ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE =
+  "REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY";
+export const ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_MESSAGE =
+  "Reward grants are disabled until their idempotency index is audited and verified.";
 export const ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE = "Quest not found";
 export const ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE =
   "This round is still running, so ranks can still change.";
