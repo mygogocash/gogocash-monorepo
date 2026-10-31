@@ -2299,6 +2299,10 @@
   "gototrackMerchantStartInGoLink": "Start cashback in GoGoLink before you open this shop.",
   "gototrackMerchantNotFound": "We couldn't find this shop in GoGoTrack yet.",
   "gototrackGuideLoadFailed": "GoGoTrack can't load right now.",
+  "gototrackOpeningTitle": "Opening the shop",
+  "gototrackOpeningBody": "Cashback is on. Shop and pay as usual",
+  "gototrackOpeningFailedTitle": "Could not open this sponsored shop link.",
+  "gototrackOpeningBackToQuest": "Back to Quest",
   "shopLinksSectionTitle": "Shops inside {brand}",
   "shopLinksOpenShop": "Shop at {shop}"
 }

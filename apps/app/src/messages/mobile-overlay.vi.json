@@ -2226,6 +2226,10 @@
   "gototrackMerchantStartInGoLink": "Hãy bắt đầu hoàn tiền trong GoGoLink trước khi mở cửa hàng này.",
   "gototrackMerchantNotFound": "Chưa tìm thấy cửa hàng này trong GoGoTrack.",
   "gototrackGuideLoadFailed": "Hiện chưa tải được GoGoTrack.",
+  "gototrackOpeningTitle": "Đang mở cửa hàng",
+  "gototrackOpeningBody": "Hoàn tiền đã bật. Mua sắm và thanh toán như bình thường",
+  "gototrackOpeningFailedTitle": "Không mở được liên kết cửa hàng được tài trợ này",
+  "gototrackOpeningBackToQuest": "Quay lại Quest",
   "shopLinksSectionTitle": "Cửa hàng trong {brand}",
   "shopLinksOpenShop": "Mua sắm tại {shop}"
 }
