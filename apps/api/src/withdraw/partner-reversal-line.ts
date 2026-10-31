@@ -82,7 +82,7 @@ type ReversalConversionStore = {
 };
 
 /** The `walletadjustments` reads and writes; a Mongoose model fits. */
-type ReversalLineStore = {
+export type ReversalLineStore = {
   findOne: (filter: Doc) => { lean: () => PromiseLike<unknown> };
   create: (doc: Doc) => PromiseLike<unknown>;
 };
@@ -186,7 +186,7 @@ function lineKey(
   return `partner-reversal:${String(rowId)}:${episode}:${kind}`;
 }
 
-function lineEffectHash(effect: {
+export function lineEffectHash(effect: {
   amount: number;
   currency: string;
   episode: number;
@@ -214,7 +214,7 @@ function priorCountOf(row: Doc): number {
 }
 
 /** The member whose balance counts this order, as the gate matches it. */
-function memberIdOf(row: Doc): Types.ObjectId | null {
+export function memberIdOf(row: Doc): Types.ObjectId | null {
   let id: string;
   try {
     id = resolveConversionUserId(
@@ -230,7 +230,7 @@ function memberIdOf(row: Doc): Types.ObjectId | null {
  * The take-back line's amount and currency as the line schema stores them (a
  * number above 0, THB or USD), or null.
  */
-function lineEffectOf(
+export function lineEffectOf(
   line: Doc | null,
 ): { amount: number; currency: 'THB' | 'USD' } | null {
   const amount = line ? line.amount : undefined;
@@ -352,7 +352,7 @@ async function takeBackAmountOf(
 }
 
 /** Write one line once: an existing key, or a racing writer's, counts as written. */
-async function writeLineOnce(
+export async function writeLineOnce(
   store: ReversalLineStore,
   userId: Types.ObjectId,
   key: string,

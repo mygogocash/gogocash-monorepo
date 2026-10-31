@@ -80,6 +80,28 @@ export class PartnerReversalLine {
 
   @Prop({ required: true, trim: true, maxlength: 200 })
   brand: string;
+
+  /**
+   * 18B (#4812): set only on a line that takes back or gives back an inviter's
+   * referral bonus (`point/referral-bonus-clawback.ts`, `admin_id`
+   * `system:referral-bonus-reversal`). On such a line `conversion_object_id`
+   * and `conversion_id` name the friend's order, and `brand` reads
+   * "Referral bonus", never the friend's shop. Absent on a D3-B line.
+   */
+  @Prop({ type: String, required: false, enum: ['referral_bonus'] })
+  subject?: 'referral_bonus';
+
+  /** 18B (#4812): the referral bonus conversion the line takes back or gives back. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  bonus_conversion_object_id?: Types.ObjectId;
+
+  /**
+   * 18B (#4812): on a take-back line, true when the friend's order ended
+   * rejected. A final take-back is never given back, and a run that stopped
+   * before marking the bonus finishes it as final from this flag.
+   */
+  @Prop({ type: Boolean, required: false })
+  final?: boolean;
 }
 
 const PartnerReversalLineSchema =

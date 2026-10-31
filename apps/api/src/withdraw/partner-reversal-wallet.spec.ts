@@ -250,3 +250,40 @@ describe('#3107 D3-B member display: partner-reversal-wallet', () => {
     });
   });
 });
+
+/** 18B (#4812), PIN (passes on main): an inviter's bonus line reads like any take-back line. */
+describe('18B (#4812): an inviter referral bonus line', () => {
+  const bonusLine = takeBack(
+    {
+      reason: "Referral bonus taken back: the friend's order 701 was rejected",
+      admin_id: 'system:referral-bonus-reversal',
+      idempotency_key:
+        'referral-bonus-reversal:64b0000000000000000018a1:1:take_back',
+    },
+    {
+      subject: 'referral_bonus',
+      bonus_conversion_object_id: '64b0000000000000000018a1',
+      conversion_id: '701',
+      reason_type: undefined,
+      brand: 'Referral bonus',
+    },
+  );
+
+  it('is listed as a take-back row with no shop name and no reason type', () => {
+    expect(memberPartnerReversalLines([bonusLine])).toEqual([
+      {
+        _id: '6720f0f0f0f0f0f0f0f0f0a1',
+        kind: 'take_back',
+        amount: 50,
+        currency: 'THB',
+        brand: 'Referral bonus',
+        conversion_id: '701',
+        createdAt: '2026-10-29T03:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('counts toward the amount still owed', () => {
+    expect(partnerReversalStillOwedThb(-20, [bonusLine], [-50])).toBe(20);
+  });
+});
