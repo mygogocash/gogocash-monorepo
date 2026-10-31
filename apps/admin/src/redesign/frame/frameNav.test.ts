@@ -96,8 +96,8 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it("lists all 80 pages the drawing names", () => {
-    expect(labels(FRAME_SECTIONS)).toHaveLength(80);
+  it("lists 82 pages: the 80 the drawing names plus Test orders and Shop orders watch (#3133)", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(82);
   });
 
   it("no item opens a blank page but Cash flow and Quest home, which stay blank until their server is ready (owner, 25 Oct 2026; #4354)", () => {
@@ -184,6 +184,8 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
               "Missing conversions",
               "Untagged orders",
               "Rejection notes",
+              "Test orders",
+              "Shop orders watch",
             ],
           ],
           [
@@ -379,6 +381,34 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
   });
 });
 
+describe("FRAME_SECTIONS > Test orders and Shop orders watch (#3133)", () => {
+  it("lists them under Conversions To check after Rejection notes", () => {
+    const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
+      ?.groups.find((g) => g.title === "To check")
+      ?.items.map((i) => [i.label, i.path]);
+    expect(toCheck).toEqual([
+      ["Held conversions", "/conversion/held"],
+      ["Missing conversions", "/missing-orders"],
+      ["Untagged orders", "/conversion/untagged"],
+      ["Rejection notes", "/conversion/rejection-notes"],
+      ["Test orders", "/conversion/test-orders"],
+      ["Shop orders watch", "/conversion/shop-orders-watch"],
+    ]);
+  });
+
+  it("opens the pages Conversion Management already has", () => {
+    const byLabel = new Map(
+      FRAME_SECTIONS.flatMap((s) =>
+        s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
+      ),
+    );
+    expect(byLabel.get("Test orders")).toBe("/conversion/test-orders");
+    expect(byLabel.get("Shop orders watch")).toBe(
+      "/conversion/shop-orders-watch",
+    );
+  });
+});
+
 describe("resolveFrameLocation", () => {
   const where = (pathname: string, search = "") => {
     const hit = resolveFrameLocation(FRAME_SECTIONS, pathname, search);
@@ -412,6 +442,16 @@ describe("resolveFrameLocation", () => {
       "Created conversions",
     );
     expect(where("/conversion")?.[2]).toBe("Conversion lists");
+    expect(where("/conversion/test-orders")).toEqual([
+      "conversions",
+      "To check",
+      "Test orders",
+    ]);
+    expect(where("/conversion/shop-orders-watch")).toEqual([
+      "conversions",
+      "To check",
+      "Shop orders watch",
+    ]);
     expect(where("/notifications", "tab=members")?.[2]).toBe(
       "Campaigns and email",
     );
@@ -472,6 +512,23 @@ describe("frameBreadcrumbTrail", () => {
       "Money out",
       "Withdraw requests",
     ]);
+  });
+
+  it("given Test orders or Shop orders watch > then Conversions › To check › the page (#3133)", () => {
+    expect(
+      frameBreadcrumbTrail(
+        resolveFrameLocation(FRAME_SECTIONS, "/conversion/test-orders", ""),
+      ),
+    ).toEqual(["Conversions", "To check", "Test orders"]);
+    expect(
+      frameBreadcrumbTrail(
+        resolveFrameLocation(
+          FRAME_SECTIONS,
+          "/conversion/shop-orders-watch",
+          "",
+        ),
+      ),
+    ).toEqual(["Conversions", "To check", "Shop orders watch"]);
   });
 
   it("given no menu location > then no crumbs", () => {
@@ -553,6 +610,8 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       ),
     );
     expect(withoutConversions).not.toContain("/ops-search");
+    expect(withoutConversions).not.toContain("/conversion/test-orders");
+    expect(withoutConversions).not.toContain("/conversion/shop-orders-watch");
     expect(withoutConversions).toContain("/support");
   });
 
