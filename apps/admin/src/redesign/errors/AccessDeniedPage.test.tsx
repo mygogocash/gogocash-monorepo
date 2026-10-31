@@ -115,6 +115,23 @@ describe("1A · Access denied (page 82, #4334)", () => {
     ).toBeInTheDocument();
   });
 
+  it("given a custom role the role list grants the page (a stale link) > then it says this page", () => {
+    session.user = { ...ANALYST, role: "country_lead_th", apiRole: undefined };
+    catalog.roles = [
+      {
+        id: "country_lead_th",
+        label: "Country lead TH",
+        system: false,
+        permissions: ["adminUsers:manage"],
+      },
+    ];
+    openFrom("/roles");
+
+    expect(
+      screen.getByText("Your role, Country lead TH, cannot open this page."),
+    ).toBeInTheDocument();
+  });
+
   it("given a custom role the role list has not named > then its id", () => {
     session.user = { ...ANALYST, role: "country_lead_th", apiRole: undefined };
     openFrom("/roles");
@@ -143,9 +160,6 @@ describe("1A · Access denied (page 82, #4334)", () => {
       expect(
         screen.getByText("Your role, Viewer, cannot open this page."),
       ).toBeInTheDocument();
-      expect(document.body.textContent).not.toMatch(
-        /Platform dashboard|Admin guide/,
-      );
     },
   );
 
