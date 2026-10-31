@@ -217,6 +217,13 @@ Run it directly to see the output, or push with --no-verify if you are certain."
 say 'repo · hidden code'
 node scripts/check-hidden-code.mjs >&2 || fail 'FAILED: code is hidden in a tracked file. Do not build, lint or test this tree — see #2785.'
 
+# Agent tooling doctor (GOG-29 / Sprint W44 D1). When knip/expo/turbo in
+# node_modules lag package-lock.json, the knip gate below fails for the wrong
+# reason and agents reach for --no-verify. Name the drift and print `npm ci`
+# before any workspace gate runs.
+say 'repo · agent doctor'
+node scripts/agent-doctor.mjs >&2 || fail 'FAILED: agent tooling is out of sync with the lockfile (see agent-doctor output above). Run the printed fix (usually `npm ci`), then push again — do not use --no-verify.'
+
 if [ "$API" = 1 ]; then
   # tsc + lint stay local: they are the cfe33e63 gap (swc builds without
   # typechecking) and they fail in seconds. The full api suite moved to CI's
