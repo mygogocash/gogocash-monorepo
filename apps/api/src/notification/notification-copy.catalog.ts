@@ -342,7 +342,7 @@ const en: NotificationLocaleCopy = {
       aroundMoney(vars, 'Your', 'Referral bonus was taken back'),
     lines: (vars) => [
       `Your friend's purchase that earned this Referral bonus was cancelled, refunded or reversed, so we took back ${money(vars, 'the bonus')} from your GoGoCash balance.`,
-      'If your balance is lower, the rest comes off your next cashback; you never pay anything back.',
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
       'You do not need to do anything.',
       ...enReference(vars),
     ],
@@ -738,7 +738,7 @@ const vi: Partial<NotificationLocaleCopy> = {
       aroundMoney(vars, 'Thưởng giới thiệu', 'của bạn đã bị thu hồi'),
     lines: (vars) => [
       `Đơn hàng của bạn bè, vốn mang lại Thưởng giới thiệu này cho bạn, đã bị hủy, hoàn tiền hoặc đảo ngược, nên chúng tôi đã thu hồi ${money(vars, 'khoản thưởng này')} từ số dư GoGoCash của bạn.`,
-      'Nếu số dư của bạn thấp hơn, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
       'Bạn không cần làm gì thêm.',
       ...viReference(vars),
     ],

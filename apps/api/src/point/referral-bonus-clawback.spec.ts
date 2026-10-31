@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { buildReferralBonusClawbackNotifyHook } from 'src/notification/reward-notify.hooks';
 
 import {
   clawBackReferralBonuses,
@@ -6,6 +7,7 @@ import {
   restoreVerdictFor,
   takeBackVerdictFor,
   type ReferralBonusClawbackMode,
+  type ReferralBonusClawbackNotifyHook,
 } from './referral-bonus-clawback';
 
 type Doc = Record<string, unknown>;
@@ -34,6 +36,7 @@ const EMPTY = {
   capped: false,
   wouldTakeBack: 0,
   wouldRestore: 0,
+  notifyFailed: 0,
 };
 
 /*
@@ -180,7 +183,7 @@ function world(
     orders?: Doc[];
     bonuses?: Doc[];
     lines?: Doc[];
-    notify?: jest.Mock;
+    notify?: ReferralBonusClawbackNotifyHook;
   } = {},
 ) {
   const bonuses = input.bonuses ?? [paidBonus()];
@@ -623,7 +626,16 @@ describe('referral bonus clawback (18B, #4812)', () => {
   });
 
   it('U18 a racing writer already wrote the line > the duplicate key counts as written', async () => {
-    const w = world({ orders: [rejected()], lines: [line(1, 'take_back')] });
+    // The racing writer read the same rejected order, so its line is final.
+    const w = world({
+      orders: [rejected()],
+      lines: [
+        {
+          ...line(1, 'take_back'),
+          partner_reversal: { kind: 'take_back', final: true },
+        },
+      ],
+    });
     w.adjustments.find.mockReturnValueOnce({ lean: async () => [] });
     w.adjustments.findOne.mockReturnValueOnce({ lean: async () => null });
     expect(await w.run('apply')).toEqual({
@@ -736,23 +748,28 @@ describe('referral bonus clawback (18B, #4812)', () => {
     expect(w.adjustments.docs).toHaveLength(1);
   });
 
-  it('U25 the stored count moves between the page read and the marker write > the marker is lost, not opened', async () => {
-    const w = world({ orders: [rejected()] });
-    const create = w.adjustments.create.getMockImplementation() as (
-      doc: Doc,
-    ) => Promise<Doc>;
-    w.adjustments.create.mockImplementationOnce(async (doc: Doc) => {
-      // Another run took back and gave back episode 1 meanwhile.
-      w.bonus().referral_bonus_reversal_count = 1;
-      return create(doc);
+  it('U25 another run took back episode 1 as not final and gave it back; this run, on an older page, reads the order rejected > its write finds that line, frees no slot, and loses the marker', async () => {
+    const w = world({
+      orders: [rejected()],
+      bonuses: [paidBonus({ referral_bonus_reversal_count: 1 })],
+      lines: [
+        {
+          ...line(1, 'take_back'),
+          partner_reversal: { kind: 'take_back', final: false },
+        },
+        line(1, 'restore'),
+      ],
     });
-    expect(await w.run('apply')).toEqual({
-      ...EMPTY,
-      scanned: 1,
-      slotsFreed: 1,
-      lost: 1,
-    });
-    expect(w.bonus().referral_bonus_reversal_open_at).toBeUndefined();
+    // This run's pages are from before the other run: no count, no lines.
+    w.conversions.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    w.conversions.find.mockImplementationOnce(() => ({
+      lean: async () => [paidBonus()],
+    }));
+    w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    expect(await w.run('apply')).toEqual({ ...EMPTY, scanned: 1, lost: 1 });
+    expect(w.payouts.docs[0].voided_at).toBeUndefined();
+    expect(w.adjustments.docs).toHaveLength(2);
+    expect(w.net()).toBe(0);
   });
 
   it('U26 the stored count moves between the page read and the marker close > the close is lost, the newer marker stays open', async () => {
@@ -816,6 +833,27 @@ describe('referral bonus clawback (18B, #4812)', () => {
     });
     expect(w.adjustments.docs.map((doc) => doc.amount)).toEqual([10.555]);
   });
+
+  it('U29 the slot write in the free_slot branch throws > the next run frees the slot, then marks the take-back final', async () => {
+    const w = world({ orders: [reversed()] });
+    await w.run('apply');
+    w.order().conversion_status = 'rejected';
+    delete w.order().partner_reversal_open_at;
+    w.payouts.updateOne.mockRejectedValueOnce(new TypeError('write failed'));
+    expect(await w.run('restores-only', LATER)).toMatchObject({
+      failed: 1,
+      slotsFreed: 0,
+    });
+    expect(w.bonus().referral_bonus_reversal_final_at).toBeUndefined();
+    expect(await w.run('restores-only', LATER)).toMatchObject({
+      failed: 0,
+      slotsFreed: 1,
+    });
+    expect([
+      w.payouts.docs[0].voided_at,
+      w.bonus().referral_bonus_reversal_final_at,
+    ]).toEqual([LATER, LATER]);
+  });
 });
 
 /*
@@ -838,13 +876,46 @@ describe('referral bonus clawback notices (18B slice 2, #4812)', () => {
       referral_bonus_reversal_open_at: NOW,
       referral_bonus_reversal_count: 1,
     });
+  /** A line as the step stores it: it carries the friend's conversion id. */
+  const storedLine = (n: number, kind: 'take_back' | 'restore') => ({
+    ...line(n, kind),
+    partner_reversal: { kind, conversion_id: '701' },
+  });
+  /**
+   * The notification ledger's at-most-once claim, modelled as
+   * notification.service.spec models it: one row per
+   * `<event>:<channel>:<occurrence>`, and a second claim of a key loses (the
+   * unique index `uniq_notification_delivery_idempotency_key`).
+   */
+  const ledger = () => {
+    const claimed = new Set<string>();
+    const dispatch = jest.fn(
+      async (input: { event: string; occurrenceId: string }) => {
+        for (const channel of ['in_app', 'email', 'push', 'line'])
+          claimed.add(`${input.event}:${channel}:${input.occurrenceId}`);
+        return { status: 'sent' };
+      },
+    );
+    const notify = buildReferralBonusClawbackNotifyHook({ dispatch } as never);
+    return { dispatch, claimed, notify };
+  };
+  const sentKeys = (dispatch: jest.Mock) =>
+    dispatch.mock.calls.map(([input]) => [input.event, input.occurrenceId]);
 
-  it('S2-U1 a take-back this run writes > the inviter is told once, keyed by the line; the next run tells nothing', async () => {
+  it('S2-U1 a take-back this run writes > the inviter is told once, keyed by the line; a later run on a stale page finds the line and tells nothing', async () => {
     const notify = notifier();
-    const w = world({ orders: [rejected()], notify });
+    const w = world({ orders: [reversed()], notify });
     expect(await w.run('apply')).toMatchObject({ tookBack: 1 });
     expect(notify.mock.calls).toEqual([[told('take_back')]]);
-    await w.run('apply', LATER);
+    // A later run whose pages were read before the marker: it reaches the
+    // write, finds the line stored, and loses the marker.
+    w.conversions.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    w.conversions.find.mockImplementationOnce(() => ({
+      lean: async () => [paidBonus()],
+    }));
+    w.adjustments.find.mockImplementationOnce(() => ({ lean: async () => [] }));
+    expect(await w.run('apply', LATER)).toMatchObject({ lost: 1 });
+    expect(w.adjustments.docs).toHaveLength(1);
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
@@ -857,13 +928,24 @@ describe('referral bonus clawback notices (18B slice 2, #4812)', () => {
     expect(notify.mock.calls).toEqual([[told('take_back')], [told('restore')]]);
   });
 
-  it('S2-U3 a take-back line an earlier run wrote (crash) > finished without a notice; its give-back is told', async () => {
-    const notify = notifier();
-    const w = world({ lines: [line(1, 'take_back')], notify });
+  it('S2-U3 a take-back line a crashed run wrote before its notice > the run that finishes it sends the notice once; a run that finds it announced sends nothing new', async () => {
+    const sent = ledger();
+    const w = world({
+      lines: [storedLine(1, 'take_back')],
+      notify: sent.notify,
+    });
     expect(await w.run('restores-only')).toMatchObject({ tookBack: 1 });
-    expect(notify).not.toHaveBeenCalled();
-    expect(await w.run('restores-only', LATER)).toMatchObject({ restored: 1 });
-    expect(notify.mock.calls).toEqual([[told('restore')]]);
+    expect(sentKeys(sent.dispatch)).toEqual([
+      ['referral.bonus_taken_back', lineKey(1, 'take_back')],
+    ]);
+    expect(sent.claimed.size).toBe(4);
+    // Another crash, after the notice and before the marker: the next run
+    // finishes from the line again, and every channel's claim is refused.
+    delete w.bonus().referral_bonus_reversal_open_at;
+    delete w.bonus().referral_bonus_reversal_count;
+    expect(await w.run('restores-only', LATER)).toMatchObject({ tookBack: 1 });
+    expect(sent.dispatch).toHaveBeenCalledTimes(2);
+    expect(sent.claimed.size).toBe(4);
   });
 
   it('S2-U4 a racing writer stored the take-back line first > the duplicate key tells nothing', async () => {
@@ -906,26 +988,79 @@ describe('referral bonus clawback notices (18B slice 2, #4812)', () => {
     expect(await giving.run('dry-run', LATER)).toMatchObject({
       wouldRestore: 1,
     });
+    // Lines a crash left: dry-run finishes neither, so it repeats no notice.
+    const unmarked = world({ lines: [storedLine(1, 'take_back')], notify });
+    expect(await unmarked.run('dry-run')).toMatchObject({ wouldTakeBack: 1 });
+    const unclosed = world({
+      bonuses: [openBonus()],
+      lines: [storedLine(1, 'take_back'), storedLine(1, 'restore')],
+      notify,
+    });
+    expect(await unclosed.run('dry-run', LATER)).toMatchObject({
+      wouldRestore: 1,
+    });
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('S2-U7 a send that fails > swallowed: the take-back and the give-back still count, and nothing is logged', async () => {
+  it('S2-U7 a send that throws > counted in notifyFailed with only its error kind logged; the take-back and the give-back still count', async () => {
     const notify = jest
       .fn()
-      .mockRejectedValue(new TypeError(`send failed for ${INVITER}`));
+      .mockRejectedValue(new TypeError(`send failed for ${INVITER} 10.5`));
     const w = world({ orders: [reversed()], notify });
-    expect(await w.run('apply')).toEqual({ ...EMPTY, scanned: 1, tookBack: 1 });
+    expect(await w.run('apply')).toEqual({
+      ...EMPTY,
+      scanned: 1,
+      tookBack: 1,
+      notifyFailed: 1,
+    });
     delete w.order().partner_reversal_open_at;
     expect(await w.run('restores-only', LATER)).toEqual({
       ...EMPTY,
       scanned: 2,
       restored: 1,
+      notifyFailed: 1,
     });
     expect(notify).toHaveBeenCalledTimes(2);
     expect(w.net()).toBe(0);
     expect(w.logger.error).not.toHaveBeenCalled();
+    expect(w.logger.warn.mock.calls).toEqual([
+      ['Referral bonus clawback could not send a notice: TypeError.'],
+      ['Referral bonus clawback could not send a notice: TypeError.'],
+    ]);
     expect(
       JSON.stringify([w.logger.log.mock.calls, w.logger.warn.mock.calls]),
-    ).not.toContain(INVITER);
+    ).not.toMatch(new RegExp(`${INVITER}|10\\.5`));
+  });
+
+  it('S2-U8 a take-back this run writes whose marker write then matches nothing > the inviter is still told once', async () => {
+    const notify = notifier();
+    const w = world({ orders: [reversed()], notify });
+    w.conversions.updateOne.mockResolvedValueOnce({
+      matchedCount: 0,
+      modifiedCount: 0,
+    });
+    expect(await w.run('apply')).toEqual({ ...EMPTY, scanned: 1, lost: 1 });
+    expect(w.adjustments.docs).toHaveLength(1);
+    expect(notify.mock.calls).toEqual([[told('take_back')]]);
+  });
+
+  it('S2-U9 a give-back line a crashed run wrote before its notice > the run that closes the marker sends the notice once; a run that finds it announced sends nothing new', async () => {
+    const sent = ledger();
+    const w = world({
+      bonuses: [openBonus()],
+      lines: [storedLine(1, 'take_back'), storedLine(1, 'restore')],
+      notify: sent.notify,
+    });
+    expect(await w.run('restores-only', LATER)).toMatchObject({ restored: 1 });
+    expect(sentKeys(sent.dispatch)).toEqual([
+      ['referral.bonus_restored', lineKey(1, 'restore')],
+    ]);
+    expect(sent.claimed.size).toBe(4);
+    // Another crash, after the notice and before the close: the next run
+    // closes from the line again, and every channel's claim is refused.
+    w.bonus().referral_bonus_reversal_open_at = LATER;
+    expect(await w.run('restores-only', LATER)).toMatchObject({ restored: 1 });
+    expect(sent.dispatch).toHaveBeenCalledTimes(2);
+    expect(sent.claimed.size).toBe(4);
   });
 });

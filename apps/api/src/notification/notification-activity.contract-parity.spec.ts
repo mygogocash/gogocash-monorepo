@@ -11,11 +11,11 @@ import {
 } from './notification-event.catalog';
 
 /**
- * `packages/contracts` cannot import `apps/api`, so the eleven event keys are
+ * `packages/contracts` cannot import `apps/api`, so the event keys are
  * written down twice. This file is the reason that is safe: the duplication is
  * a compile-time-free copy held in place by an assertion, not by discipline.
  *
- * Without it, adding a twelfth catalog event would ship an API that dispatches
+ * Without it, adding a catalog event would ship an API that dispatches
  * it, a ledger that stores it, and a screen that silently drops it.
  */
 describe('notification activity contract parity', () => {

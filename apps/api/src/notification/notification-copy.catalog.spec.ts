@@ -824,7 +824,7 @@ describe('notification copy catalog > a Referral bonus taken back or given back 
   it.each([
     [
       'en',
-      'If your balance is lower, the rest comes off your next cashback; you never pay anything back.',
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
     ],
     [
       'th',
@@ -832,7 +832,7 @@ describe('notification copy catalog > a Referral bonus taken back or given back 
     ],
     [
       'vi',
-      'Nếu số dư của bạn thấp hơn, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
     ],
   ] as const)(
     'referral.bonus_taken_back in %s > says a lower balance is covered by the next cashback and nothing is ever paid back',

@@ -51,10 +51,17 @@ import type { ReferralPayout } from './schemas/referral-payout.schema';
  * gate, the amount still owed, the member lines and the rewards exclusion read
  * them as D3-B lines.
  *
- * Slice 2: each line a run creates sends the inviter one notice
- * (`referral.bonus_taken_back` or `referral.bonus_restored`), keyed by the line.
- * A line that already existed sends none, `dry-run` sends none, and a failed
- * send never fails the take-back or the give-back.
+ * Slice 2: the run that writes a line sends the inviter one notice
+ * (`referral.bonus_taken_back` or `referral.bonus_restored`), keyed by the line,
+ * whatever its marker write then says. A run that finishes a line a crash left
+ * (a take-back without its marker, a give-back without its close) sends it again
+ * under the same key: the notification ledger claims `<event>:<channel>:<key>`
+ * under a unique index, so each channel is delivered at most once. A line a
+ * racing run wrote first sends nothing from this run, unless this run's page
+ * already showed that line: then it sends again under the same key and the
+ * ledger drops it. `dry-run` sends nothing,
+ * and a send that throws is counted in `notifyFailed` with its error kind
+ * logged, never a failed take-back or give-back.
  */
 
 const PAGE_SIZE = 200;
@@ -121,7 +128,7 @@ export function restoreVerdictFor(order: Doc): RestoreVerdict {
   };
 }
 
-/** `scanned`: bonuses read in both passes. `skipped`: a bonus the line cannot carry (inviter, currency, amount), logged. `lost`: another run moved the marker first. */
+/** `scanned`: bonuses read in both passes. `skipped`: a bonus the line cannot carry (inviter, currency, amount), logged. `lost`: another run moved the marker first. `notifyFailed`: a notice whose send threw; the step goes on. */
 export type ReferralBonusClawbackReport = {
   scanned: number;
   tookBack: number;
@@ -135,11 +142,13 @@ export type ReferralBonusClawbackReport = {
   capped: boolean;
   wouldTakeBack: number;
   wouldRestore: number;
+  notifyFailed: number;
 };
 /**
- * Slice 2: the inviter's notice for a line this run created. `idempotencyKey` is
- * the line's key, so one line is never announced twice; `reference` is the
- * friend's conversion id.
+ * Slice 2: the inviter's notice for a take-back or give-back line.
+ * `idempotencyKey` is the line's key, the same on every send for that line, so
+ * the notification ledger delivers it at most once per channel; `reference` is
+ * the friend's conversion id.
  */
 export type ReferralBonusClawbackNotifyHook = (input: {
   kind: 'take_back' | 'restore';
@@ -188,6 +197,7 @@ function emptyReport(): Report {
     capped: false,
     wouldTakeBack: 0,
     wouldRestore: 0,
+    notifyFailed: 0,
   };
 }
 const lineKey = (bonusId: unknown, episode: number, kind: Kind) =>
@@ -449,6 +459,7 @@ async function readLines(deps: Deps, rows: Doc[], pass: Kind): Promise<Lines> {
         amount: 1,
         currency: 1,
         'partner_reversal.final': 1,
+        'partner_reversal.conversion_id': 1,
       },
     )
     .lean()) as unknown as Doc[];
@@ -470,37 +481,73 @@ async function readVoided(deps: Deps, rows: Doc[]): Promise<Voided> {
   return new Set(found.map((doc) => String(doc.idempotency_key)));
 }
 
+/** A stored line, read back by its unique key. It was just found, so it exists. */
+async function readLine(
+  deps: Deps,
+  inviterId: Types.ObjectId,
+  key: string,
+): Promise<Doc> {
+  const line = (await deps.walletAdjustmentModel
+    .findOne({ user_id: inviterId, idempotency_key: key })
+    .lean()) as Doc | null;
+  if (line === null) throw new Error('A stored line could not be read back.');
+  return line;
+}
 function skip(deps: Deps, report: Report, id: string, reason: string): void {
   report.skipped += 1;
   deps.logger?.warn(`Referral bonus clawback skipped ${id}: ${reason}.`);
 }
+type Notice = { amount: number; currency: 'THB' | 'USD'; reference: string };
 /**
- * Slice 2: tells the inviter about a line this run created. Never called for a
- * line that existed, so a re-run, a crash finished from its line or a racing run
- * does not tell twice. A failed send is swallowed and nothing is logged: the line
- * stands either way, and a log line could carry member data.
+ * Slice 2: tells the inviter about a line, keyed by the line. The run that wrote
+ * the line calls it, and so does a run that finishes a line a crash left; the
+ * notification ledger's unique claim per channel keeps a repeat from reaching
+ * the member twice. A send that throws is counted and its error kind logged,
+ * never an id or an amount: the line stands either way.
  */
 async function announce(
   deps: Deps,
   kind: Kind,
   inviterId: Types.ObjectId,
   key: string,
-  line: { amount: number; currency: 'THB' | 'USD' },
-  order: Doc,
+  notice: Notice,
+  report: Report,
 ): Promise<void> {
   if (!deps.notify) return;
   try {
     await deps.notify({
       kind,
       userId: String(inviterId),
-      amount: line.amount,
-      currency: line.currency,
-      reference: String(order.conversion_id),
+      amount: notice.amount,
+      currency: notice.currency,
+      reference: notice.reference,
       idempotencyKey: key,
     });
-  } catch {
-    // Intentionally silent, like the settle step's credit notice.
+  } catch (error) {
+    report.notifyFailed += 1;
+    deps.logger?.warn(
+      `Referral bonus clawback could not send a notice: ${referralDispatchErrorKind(error)}.`,
+    );
   }
+}
+/**
+ * A finish from a line a crash left: the crash may have come before the notice,
+ * so tell again under the line's own key, from what the line stored. A line
+ * that cannot say its amount or the friend's conversion id sends nothing.
+ */
+async function announceLine(
+  deps: Deps,
+  kind: Kind,
+  inviterId: Types.ObjectId,
+  key: string,
+  line: Doc,
+  report: Report,
+): Promise<void> {
+  const effect = lineEffectOf(line);
+  const reference = (line.partner_reversal as Doc | undefined)?.conversion_id;
+  if (effect === null || typeof reference !== 'string' || reference === '')
+    return;
+  await announce(deps, kind, inviterId, key, { ...effect, reference }, report);
 }
 /**
  * After the line: for a final take-back the slot, then the marker, marked final
@@ -547,10 +594,17 @@ async function restoreOne(
       return;
     }
     const restoreKey = lineKey(bonus._id, episode, 'restore');
-    // A give-back an earlier run wrote before its marker close was lost stands: close the marker whatever the order says now.
-    if (lines.has(linesKey(inviterId, restoreKey))) {
-      if (run.mode === 'dry-run') report.wouldRestore += 1;
-      else if (await closeMarker(deps, bonus, episode)) report.restored += 1;
+    // A give-back an earlier run wrote before its marker close was lost stands:
+    // close the marker whatever the order says now, and tell the inviter again
+    // under the line's key, in case the crash came before the notice.
+    const given = lines.get(linesKey(inviterId, restoreKey));
+    if (given) {
+      if (run.mode === 'dry-run') {
+        report.wouldRestore += 1;
+        return;
+      }
+      await announceLine(deps, 'restore', inviterId, restoreKey, given, report);
+      if (await closeMarker(deps, bonus, episode)) report.restored += 1;
       else report.lost += 1;
       return;
     }
@@ -619,7 +673,14 @@ async function restoreOne(
       }),
     );
     if (wrote === 'created')
-      await announce(deps, 'restore', inviterId, restoreKey, effect, order);
+      await announce(
+        deps,
+        'restore',
+        inviterId,
+        restoreKey,
+        { ...effect, reference: String(order.conversion_id) },
+        report,
+      );
     if (await closeMarker(deps, bonus, episode)) report.restored += 1;
     else report.lost += 1;
   } catch (error) {
@@ -649,8 +710,10 @@ async function takeBackOne(
     // A take-back an earlier run wrote before its marker write was lost stands,
     // whatever the switch or the order says now: mark it as final as its line
     // says, so the give-back pass gives back only a take-back that was not final.
+    // The crash may have come before the notice too: tell the inviter again
+    // under the line's key.
     const written = inviterId ? lines.get(linesKey(inviterId, key)) : undefined;
-    if (written) {
+    if (written && inviterId) {
       if (run.mode === 'dry-run') {
         report.wouldTakeBack += 1;
         deps.logger?.log(
@@ -658,6 +721,7 @@ async function takeBackOne(
         );
         return;
       }
+      await announceLine(deps, 'take_back', inviterId, key, written, report);
       return markTakenBack(
         deps,
         bonus,
@@ -711,8 +775,26 @@ async function takeBackOne(
       }),
     );
     if (wrote === 'created')
-      await announce(deps, 'take_back', priced.inviterId, key, priced, order);
-    await markTakenBack(deps, bonus, episode, verdict.final, run.now, report);
+      await announce(
+        deps,
+        'take_back',
+        priced.inviterId,
+        key,
+        {
+          amount: priced.amount,
+          currency: priced.currency,
+          reference: orderId,
+        },
+        report,
+      );
+    // Finality comes from the line as stored, not from this run's read of the
+    // order. A line this run created carries this run's verdict; a line a
+    // racing run wrote first is read back, so a not-final one frees no slot.
+    const final =
+      wrote === 'created'
+        ? verdict.final
+        : finalOf(await readLine(deps, priced.inviterId, key));
+    await markTakenBack(deps, bonus, episode, final, run.now, report);
   } catch (error) {
     report.failed += 1;
     deps.logger?.error(

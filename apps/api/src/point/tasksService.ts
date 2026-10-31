@@ -485,7 +485,7 @@ export class TasksService {
       );
       clawbackFailed = clawback.failed;
       this.logger.log(
-        `Referral bonus clawback (${clawbackMode}): scanned=${clawback.scanned} took_back=${clawback.tookBack} restored=${clawback.restored} slots_freed=${clawback.slotsFreed} waiting=${clawback.waiting} unmatched=${clawback.unmatched} skipped=${clawback.skipped} lost=${clawback.lost} failed=${clawback.failed} capped=${clawback.capped} would_take_back=${clawback.wouldTakeBack} would_restore=${clawback.wouldRestore}`,
+        `Referral bonus clawback (${clawbackMode}): scanned=${clawback.scanned} took_back=${clawback.tookBack} restored=${clawback.restored} slots_freed=${clawback.slotsFreed} waiting=${clawback.waiting} unmatched=${clawback.unmatched} skipped=${clawback.skipped} lost=${clawback.lost} failed=${clawback.failed} capped=${clawback.capped} would_take_back=${clawback.wouldTakeBack} would_restore=${clawback.wouldRestore} notify_failed=${clawback.notifyFailed}`,
       );
     }
     if (tally.failed > 0 || repairErrors > 0) {

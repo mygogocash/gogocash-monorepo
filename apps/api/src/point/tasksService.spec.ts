@@ -2225,7 +2225,7 @@ describe('the referral bonus clawback step (#4812)', () => {
       .map(([message]) => String(message))
       .filter((message) => message.startsWith('Referral bonus clawback'));
   const LINE = (mode: string, counts: string) =>
-    `Referral bonus clawback (${mode}): scanned=1 ${counts} capped=false would_take_back=0 would_restore=0`;
+    `Referral bonus clawback (${mode}): scanned=1 ${counts} capped=false would_take_back=0 would_restore=0 notify_failed=0`;
 
   it('W1 given the switch at 1 and payouts running > then the paid bonus of a rejected friend order is taken back, and one line is logged', async () => {
     const logged = silenceLogger('log');
