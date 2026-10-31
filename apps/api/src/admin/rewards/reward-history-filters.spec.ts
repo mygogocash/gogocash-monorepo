@@ -209,12 +209,20 @@ describe('RewardsService.listHistory filters (#4178)', () => {
     expect(h.calls[0].pipeline).toContainEqual(searchStage('x'.repeat(100)));
   });
 
-  it('searches a q with a space inside, which is not a control character', async () => {
-    const h = buildHarness();
-    await h.service.listHistory({ q: 'a b' });
+  it.each([
+    ['a space', 'a b'],
+    ['a tilde, the last printable ASCII character', 'a~b'],
+    ['a no-break space, past the C1 range', 'a\u00a0b'],
+    ['Thai letters', 'สมชาย'],
+  ])(
+    'searches a q with %s inside, which is not a control character',
+    async (_label, q) => {
+      const h = buildHarness();
+      await h.service.listHistory({ q });
 
-    expect(h.calls[0].pipeline).toContainEqual(searchStage('a b'));
-  });
+      expect(h.calls[0].pipeline).toContainEqual(searchStage(q));
+    },
+  );
 
   it.each([
     ['given_by that is not an ID', { given_by: 'not-an-admin-id' }],
