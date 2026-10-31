@@ -29,6 +29,13 @@ type MemberPartnerReversalLine = {
   reason_type?: ConversionRejectionReasonType;
   /** The order's partner conversion id, "" when absent. */
   conversion_id: string;
+  /**
+   * 18B (#4812): `referral_bonus` on the inviter's referral bonus taken back or
+   * given back. Such a line names no shop: `brand` is the label "Referral
+   * bonus" (what an older app prints), it carries no reason type, and
+   * `conversion_id` is the friend's purchase.
+   */
+  subject?: 'referral_bonus';
   /** When the line was written, ISO; null when unreadable. */
   createdAt: string | null;
 };
@@ -90,17 +97,21 @@ export function memberPartnerReversalLines(
     if (currency === null) continue;
     const brand = typeof line.brand === 'string' ? line.brand.trim() : '';
     const reasonType = line.reason_type;
+    const referralBonus = line.subject === 'referral_bonus';
     rows.push({
       _id: String(row._id),
       kind,
       amount,
       currency,
-      brand: brand || 'Partner',
-      ...(kind === 'take_back' && isConversionRejectionReasonType(reasonType)
+      brand: referralBonus ? 'Referral bonus' : brand || 'Partner',
+      ...(!referralBonus &&
+      kind === 'take_back' &&
+      isConversionRejectionReasonType(reasonType)
         ? { reason_type: reasonType }
         : {}),
       conversion_id:
         typeof line.conversion_id === 'string' ? line.conversion_id.trim() : '',
+      ...(referralBonus ? { subject: 'referral_bonus' as const } : {}),
       createdAt: isoOf(row.createdAt),
     });
   }
