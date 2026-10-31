@@ -69,6 +69,7 @@ export interface ScoreBreakdown {
  * #4070 slice 2: true when the newest audit row is an admin's manual override
  * that set the score the account still holds. The member's own rating read
  * then keeps that score and tier instead of writing a recompute over them.
+ * OD1: the kept tier is the stored name, not a recompute against current bands.
  */
 function manualOverrideHolds(latest: unknown, storedScore: number): boolean {
   if (!latest || typeof latest !== 'object') return false;
@@ -699,8 +700,10 @@ export class CreditScoresService {
    * persist credit_score / credit_tier when they change, return UI payload.
    * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
    * While an admin's manual override of the stored score stands, the stored
-   * score and tier are returned and nothing is written (#4070). Any write is a
-   * compare-and-set on the score and tier this read loaded.
+   * score and tier are returned and nothing is written (#4070). OD1: that tier
+   * is the stored name even when current bands would rename the score. Any
+   * write is a compare-and-set on the score and tier this read loaded. OD2:
+   * remaining narrow race windows are accepted (display-only score).
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -751,6 +754,9 @@ export class CreditScoresService {
       .exec();
     const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
     let score = overrideHolds ? previousScore : rating.effectiveScore;
+    // #4070 OD1 (founder, 31 Oct 2026): while the override holds, keep the
+    // stored tier name even when the config bands would map the score to a
+    // different name. Do not recompute from the current ladder.
     let tier = overrideHolds
       ? previousTier
       : this.determineTier(score, config.tiers);
