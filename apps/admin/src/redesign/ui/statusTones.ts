@@ -105,7 +105,56 @@ export const STATUS_TONES = {
   "Main link": "dark",
   // A category tag on the brand's logo cell, never a state.
   "Top brand": "gold",
+
+  // #4350 kit words (campaigns, inbox, banners, GoGoPass). Tones follow the
+  // settled pairs above: info for waiting/scheduled, warning for needs-a-look,
+  // danger for stop/fail, positive for live/done, neutral otherwise.
+  Showing: "neutral",
+  "Starts later": "info",
+  Ended: "neutral",
+  "Needs a picture": "warning",
+  "Switched off": "neutral",
+  Draft: "neutral",
+  Archived: "neutral",
+  Running: "positive",
+  "Not final": "warning",
+  Locked: "danger",
+  "Prizes sent": "positive",
+  "Free trial": "info",
+  "Payment failed": "danger",
+  "Waiting for approval": "warning",
+  "Waiting for payment": "info",
+  Waiting: "info",
+  Following: "info",
+  Muted: "neutral",
+  Blocked: "danger",
 } as const satisfies Record<string, StatusTone>;
 
 /** A pill the guide names. Free-text neutral pills take `tone` instead. */
 export type StatusName = keyof typeof STATUS_TONES;
+
+/**
+ * Role words staff see on people pills (D4 / #4348). The API rank `approver`
+ * becomes "Approver"; never leave the raw rank on screen.
+ */
+export const ADMIN_ROLE_WORDS = {
+  superadmin: "Super admin",
+  admin: "Admin",
+  approver: "Approver",
+  support: "Support",
+  viewer: "Viewer",
+} as const;
+
+export type AdminRoleKey = keyof typeof ADMIN_ROLE_WORDS;
+
+/**
+ * D4 people label: role word, middle dot, then the person's name
+ * ("Admin · krit.s"). Free-text pills pass the result as `label` with
+ * `tone="neutral"`.
+ */
+export function personRoleLabel(role: string, username: string): string {
+  const word =
+    ADMIN_ROLE_WORDS[role as AdminRoleKey] ??
+    (role.trim() ? role : "Admin");
+  return `${word} · ${username}`;
+}

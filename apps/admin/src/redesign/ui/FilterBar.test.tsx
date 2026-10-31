@@ -130,11 +130,12 @@ describe("FilterBar", () => {
     expect(screen.getByRole("button", { name: "More filters" })).toHaveFocus();
   });
 
-  it("the card's sizes: 40px selects at least 160px wide on the line border; a search box that grows from 240px and never drops under 200px", () => {
+  it("the card's sizes: 36px selects at least 160px wide on the line border; a search box that grows from 240px and never drops under 200px", () => {
     render(<Search />);
 
     const status = screen.getByRole("combobox", { name: "Status" });
-    expect(status.className).toContain("h-10");
+    expect(status.className).toContain("h-9");
+    expect(status.className).not.toContain("h-10");
     expect(status.className).toContain("min-w-40");
     expect(status.className).toContain("border-ggc-line");
     expect(status.className).toContain("focus-visible:outline-2");
@@ -142,9 +143,29 @@ describe("FilterBar", () => {
     expect(searchLabel?.className).toContain("flex-[1_1_240px]");
     expect(searchLabel?.className).toContain("min-w-50");
     // The box shows the focus ring for the borderless input inside it.
-    expect(screen.getByRole("searchbox").parentElement?.className).toContain(
-      "focus-within:outline-2",
+    const searchBox = screen.getByRole("searchbox").parentElement;
+    expect(searchBox?.className).toContain("h-9");
+    expect(searchBox?.className).not.toContain("h-10");
+    expect(searchBox?.className).toContain("focus-within:outline-2");
+  });
+
+  it("height 40 is ignored: every control stays 36px (D1)", () => {
+    render(
+      <FilterBar
+        searchLabel="Search claims"
+        searchPlaceholder="Order ID"
+        searchValue=""
+        onSearchChange={() => {}}
+        filters={[select("Status", "Open", ["Open", "Closed"])]}
+        height={40}
+      />,
     );
+    expect(screen.getByRole("combobox", { name: "Status" }).className).toContain(
+      "h-9",
+    );
+    expect(
+      screen.getByRole("searchbox").parentElement?.className,
+    ).toContain("h-9");
   });
 
   it("no card around it, and no divider unless asked for", () => {
