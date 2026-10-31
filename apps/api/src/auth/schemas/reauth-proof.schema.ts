@@ -25,6 +25,9 @@ export const REAUTH_PROOF_TTL_MS = 10 * 60_000;
  * - `telegram_link` (#4417): link a Telegram login (POST /auth/link/telegram).
  * - `minipay_link` (#4417): link a MiniPay wallet
  *   (POST /auth/identities/minipay/link).
+ * - `payout_wallet` (#4661): be paid a manual MiniPay withdrawal to a wallet
+ *   other than the account's MiniPay sign-in wallet
+ *   (POST /withdraw/request-manual).
  */
 export const REAUTH_PROOF_PURPOSES = [
   'phone_change',
@@ -35,13 +38,15 @@ export const REAUTH_PROOF_PURPOSES = [
   'line_link',
   'telegram_link',
   'minipay_link',
+  'payout_wallet',
 ] as const;
 export type ReauthProofPurpose = (typeof REAUTH_PROOF_PURPOSES)[number];
 
 /**
- * #4417: the purposes POST /auth/reauth/add-sign-in issues, one per add
- * route. Each add route spends only its own purpose, so a proof issued for
- * one route is never accepted by another.
+ * #4417: the purposes POST /auth/reauth/add-sign-in issues, one per route
+ * that spends one: the add routes, and (#4661) POST /withdraw/request-manual
+ * for a payout to another wallet. Each route spends only its own purpose, so
+ * a proof issued for one route is never accepted by another.
  */
 export const ADD_SIGN_IN_PURPOSES = [
   'phone_add',
@@ -50,6 +55,7 @@ export const ADD_SIGN_IN_PURPOSES = [
   'line_link',
   'telegram_link',
   'minipay_link',
+  'payout_wallet',
 ] as const satisfies readonly ReauthProofPurpose[];
 export type AddSignInPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
 

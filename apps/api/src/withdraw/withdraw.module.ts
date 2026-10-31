@@ -29,6 +29,11 @@ import { UserModule } from 'src/user/user.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
+import {
+  ReauthProof,
+  ReauthProofSchema,
+} from 'src/auth/schemas/reauth-proof.schema';
+import { ReauthProofService } from 'src/auth/reauth-proof.service';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import {
   WithdrawMethod,
@@ -164,6 +169,8 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
         schema: GoGoPassBenefitRedemptionSchema,
       },
       { name: Membership.name, schema: MembershipSchema },
+      // #4661: the manual MiniPay route spends a `payout_wallet` proof (#4417).
+      { name: ReauthProof.name, schema: ReauthProofSchema },
     ]),
   ],
   controllers: [WithdrawController, AccountClosurePayoutController],
@@ -180,6 +187,7 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    ReauthProofService,
   ],
   exports: [WithdrawService],
 })

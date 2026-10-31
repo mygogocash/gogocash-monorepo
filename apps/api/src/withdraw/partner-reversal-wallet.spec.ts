@@ -251,7 +251,7 @@ describe('#3107 D3-B member display: partner-reversal-wallet', () => {
   });
 });
 
-/** 18B (#4812), PIN (passes on main): an inviter's bonus line reads like any take-back line. */
+/** 18B (#4812) slice 3: an inviter's bonus line is marked, so the app words it as the bonus. */
 describe('18B (#4812): an inviter referral bonus line', () => {
   const bonusLine = takeBack(
     {
@@ -269,7 +269,7 @@ describe('18B (#4812): an inviter referral bonus line', () => {
     },
   );
 
-  it('is listed as a take-back row with no shop name and no reason type', () => {
+  it('is listed as a take-back row marked referral_bonus, labelled Referral bonus, with no reason type', () => {
     expect(memberPartnerReversalLines([bonusLine])).toEqual([
       {
         _id: '6720f0f0f0f0f0f0f0f0f0a1',
@@ -277,10 +277,57 @@ describe('18B (#4812): an inviter referral bonus line', () => {
         amount: 50,
         currency: 'THB',
         brand: 'Referral bonus',
+        subject: 'referral_bonus',
         conversion_id: '701',
         createdAt: '2026-10-29T03:00:00.000Z',
       },
     ]);
+  });
+
+  it('given a bonus line that stored a shop name and a reason type > then neither reaches the member', () => {
+    const [row] = memberPartnerReversalLines([
+      takeBack(
+        {},
+        {
+          subject: 'referral_bonus',
+          conversion_id: '701',
+          brand: 'Lazada',
+          reason_type: 'cancelled_or_returned',
+        },
+      ),
+    ]);
+    expect(row).toMatchObject({
+      brand: 'Referral bonus',
+      subject: 'referral_bonus',
+    });
+    expect(row).not.toHaveProperty('reason_type');
+  });
+
+  it('given a bonus given back > then a restore row marked referral_bonus', () => {
+    const [row] = memberPartnerReversalLines([
+      takeBack(
+        { _id: '6720f0f0f0f0f0f0f0f0f0a3', type: 'credit' },
+        {
+          kind: 'restore',
+          subject: 'referral_bonus',
+          conversion_id: '701',
+          reason_type: undefined,
+          brand: 'Referral bonus',
+        },
+      ),
+    ]);
+    expect(row).toMatchObject({
+      kind: 'restore',
+      brand: 'Referral bonus',
+      subject: 'referral_bonus',
+      conversion_id: '701',
+    });
+  });
+
+  it('given a partner line > then it carries no subject', () => {
+    expect(memberPartnerReversalLines([takeBack()])[0]).not.toHaveProperty(
+      'subject',
+    );
   });
 
   it('counts toward the amount still owed', () => {

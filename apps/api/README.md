@@ -251,6 +251,18 @@ return the first record; reusing the key with different recipient/token/amount
 returns 409. Admin mark-paid requires explicit acknowledgement of the exact
 chain, normalized token, net amount, and recipient tuple.
 
+#4661: a MiniPay sign-up (`id_firebase = minipay:<wallet>`) is paid only to
+that wallet while `User.address` still names it. Another wallet answers 403
+`PAYOUT_WALLET_NOT_SIGN_IN_WALLET` while `ADD_SIGN_IN_STEP_UP_ENABLED` is off.
+While it is on, the body needs `reauth_proof` (a `payout_wallet` proof from
+`POST /auth/reauth/add-sign-in`; 400 `PAYOUT_WALLET_PROOF_REQUIRED` without a
+usable one), and mark-paid answers 409 `PAYOUT_WALLET_COOLDOWN` until 72 hours
+after the request. Every new manual row records
+`payout_address_differs_from_signin_wallet` for the paying admin. An account
+that does not sign in with a MiniPay wallet is otherwise unchanged. The legacy
+`POST /withdraw` without an active authorization accepts no address other than
+that wallet.
+
 The MiniPay admin-plus-TXID model proves a successful Celo transaction receipt
 and records an immutable operator audit. Token, recipient, and amount remain
 operator-verified rather than machine-bound until authoritative token contracts
