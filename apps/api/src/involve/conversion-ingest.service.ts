@@ -3891,10 +3891,14 @@ export class ConversionIngestService {
     // hold time waits for that hold's own review. Another hold's reason an off
     // window left on it (a backdated postback's predates_mint, say) would
     // otherwise end both holds here: the receipt this writes is never held
-    // again. Checked last, so it changes only a release that would otherwise
-    // go ahead, and not recorded on the row, so it lifts once the switch is
-    // off. When this hold becomes releasable (#3118 slice 2), its own Release
-    // must pass here. Off, this is today's release.
+    // again. Checked after every refusal before the write, so the two refusals
+    // recorded on the row (original_status_not_releasable, integrity_hold)
+    // still answer first. The lifecycle's own refusals come after it: a held
+    // order the lifecycle would refuse answers programme_hold here, not
+    // lifecycle_quarantined or lifecycle_rejected. Not recorded on the row, so
+    // it lifts once the switch is off. When this hold becomes releasable
+    // (#3118 slice 2), its own Release must pass here. Off, this is today's
+    // release.
     if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
       return { released: false, reason: 'programme_hold' };
     }
@@ -4381,9 +4385,12 @@ export class ConversionIngestService {
     // hold time waits for that hold's own review. An untagged reason an off
     // window left on it would otherwise restore the order with no programme
     // review: the attach writes no receipt, and an approved order is never
-    // moved back. Checked after every other row fence, so it changes only an
-    // attach that would otherwise go ahead. Nothing is written, and the next
-    // partner write takes the reason over. Off, this is today's attach.
+    // moved back. Checked after every row fence and before the member checks.
+    // The member checks, the compensated-order and stale-preview checks, and
+    // the lifecycle's own refusals all come after it, so a held order answers
+    // programme_hold instead of those codes (in the admin preview too, where a
+    // missing member would otherwise answer 404). Nothing is written, and the
+    // next partner write takes the reason over. Off, this is today's attach.
     if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
       return refuse('programme_hold');
     }

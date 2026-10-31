@@ -65,7 +65,7 @@ A money/auth hardening pass landed — see [`/SECURITY_HARDENING.md`](../../SECU
 - **Bank-transfer concurrency** serialized in a per-user Mongo transaction (closes the double-withdraw TOCTOU; on-chain `create()` reorder → #41).
 - **Authz fixes:** withdraw-method IDOR scoped to owner; guarded the unauth cashback-balance route, the involve offer-mutation/`create-affiliate-ai` routes (the AI route via a fail-closed API key, `INVOLVE_AI_API_KEY`).
 - **FX** conversion is cached + timeout-bounded + fail-closed (no more silent-null that zeroed foreign-currency balances).
-- A real `checkWithdraw`↔Mongo integration test runs in CI (`test/withdraw-balance.e2e-spec.ts`).
+- A real `checkWithdraw`↔Mongo integration test (`test/withdraw-balance.e2e-spec.ts`), opt-in: it runs only with a loopback `QA_LOCAL_MONGO_URI`, in its own throwaway database. CI has no Mongo.
 
 ### Quest task-v2 rollout (2026-07-18)
 
@@ -139,7 +139,7 @@ src/
 
 test/
   app.e2e-spec.ts
-  withdraw-balance.e2e-spec.ts   # real checkWithdraw <-> Mongo integration test (runs in CI)
+  withdraw-balance.e2e-spec.ts   # real checkWithdraw <-> Mongo integration test (opt-in: loopback QA_LOCAL_MONGO_URI)
 ```
 
 ## 4. Runtime Bootstrap and Request Lifecycle

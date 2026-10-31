@@ -611,6 +611,67 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
     expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
   });
 
+  /*
+   * #3118 (the #4803 review LOW 1): the Release guard is checked after every
+   * refusal before the write, so the two refusals recorded on the row still
+   * answer first and the Held screen stops offering a Release they refuse. R7
+   * and R8 pass with the guard anywhere above them; R9 fails if it moves above
+   * the original-status check, R10 if it moves above the integrity guard.
+   */
+  it('R9 (PIN): with the switch on, a Release of a held order whose original status is not releasable still answers original_status_not_releasable and records it, as today', async () => {
+    await build({ lifecycle: true });
+    stored = heldRow({
+      flag_reason: 'predates_mint',
+      raw: { original_conversion_status: 'rejected' },
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('900031180', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toEqual({
+      released: false,
+      reason: 'original_status_not_releasable',
+      restored_status: 'rejected',
+    });
+
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      { conversion_id: '900031180' },
+      {
+        $set: expect.objectContaining({
+          'raw.release_refused_reason': 'original_status_not_releasable',
+          'raw.release_refused_by': 'ops@gogocash.co',
+        }),
+      },
+    );
+  });
+
+  it('R10 (PIN): with the switch on, a Release of a held order whose restore trips the integrity guard still answers integrity_hold and records it, as today', async () => {
+    await build({ lifecycle: true });
+    // Above MAX_CONVERSION_AMOUNT once restored, so the guard holds it again.
+    stored = heldRow({ flag_reason: 'predates_mint', payout: 2_000_000_000 });
+
+    await expect(
+      service.releaseQuarantinedAttribution('900031180', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toEqual({ released: false, reason: 'integrity_hold' });
+
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      { conversion_id: '900031180' },
+      {
+        $set: expect.objectContaining({
+          'raw.release_refused_reason': 'integrity_hold',
+          'raw.release_refused_by': 'ops@gogocash.co',
+        }),
+      },
+    );
+  });
+
   it("H13: reads the order's own network: an AccessTrade order on a campaign marked No is held, an Involve order with the same id is not", async () => {
     await service.upsertFromAuthoritativePull(
       ktcRow({

@@ -1,7 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { MongooseModule, getModelToken } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import {
+  MongooseModule,
+  getConnectionToken,
+  getModelToken,
+} from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
@@ -47,6 +51,19 @@ import {
   WalletAdjustmentSchema,
 } from '../src/admin/wallets/schemas/wallet-adjustment.schema';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
+import {
+  GoGoPassBenefitRedemption,
+  GoGoPassBenefitRedemptionSchema,
+} from '../src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from '../src/admin/membership/schemas/membership.schema';
+import { RevenueCatConfigurationModule } from '../src/customer-billing/revenuecat-configuration.module';
+import {
+  localMongoDatabaseUri,
+  optionalLocalMongoUri,
+} from '../src/test-support/local-mongo-uri';
 
 /**
  * Integration test for the withdraw balance aggregation (checkWithdraw) against
@@ -54,12 +71,20 @@ import { AdminActivityService } from '../src/admin/activity/admin-activity.servi
  * can't cover: mongoose-9 flipped strictQuery/sanitizeFilter defaults and
  * reworked find/lean, exactly the surface this money path relies on.
  *
- * Runs only when MONGO_URI is set (CI provides a mongo:7 service; locally:
- * `MONGO_URI=mongodb://localhost:27018/inttest npm run test:e2e`). FX is stubbed
- * (separately covered by P1-FX) so the assertion stays deterministic and offline.
+ * Opt-in, like the `*.mongo.spec.ts` suites in src: it runs only when
+ * QA_LOCAL_MONGO_URI is a loopback mongodb:// URI, and is skipped otherwise
+ * (CI has no Mongo). It never reads MONGO_URI, the API's own database
+ * variable, and a remote or mongodb+srv:// value is refused with a warning.
+ * Every run uses its own throwaway database on that server, checked before
+ * the first write and dropped at the end: the cases rewrite the fee rate and
+ * delete rows. Locally, from apps/api:
+ *   QA_LOCAL_MONGO_URI='mongodb://127.0.0.1:27017/?directConnection=true' \
+ *     npm run test:e2e -- withdraw-balance
+ * FX is stubbed (separately covered by P1-FX) so the assertion stays
+ * deterministic and offline.
  */
-const MONGO_URI = process.env.MONGO_URI;
-const suite = MONGO_URI ? describe : describe.skip;
+const LOCAL_MONGO_URI = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
+const suite = LOCAL_MONGO_URI ? describe : describe.skip;
 
 suite('checkWithdraw — real Mongo aggregation (#36)', () => {
   let app: INestApplication;
@@ -68,6 +93,12 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
   let conversionModel: Model<Conversion>;
   let feeRateModel: Model<FeeRate>;
   let withdrawModel: Model<Withdraw>;
+  let connection: Connection;
+  // This run's own database on the local server, never the one the URI names.
+  const database = `withdraw_balance_${process.pid}_${Date.now()}`;
+  const mongoUri = LOCAL_MONGO_URI
+    ? localMongoDatabaseUri(LOCAL_MONGO_URI, database)
+    : '';
   const chainEnv = {
     CHAIN_ID_WITHDRAW_POLYGON: '137',
     CONTRACT_WITHDRAW_ADDRESS_POLYGON: `0x${'1'.repeat(40)}`,
@@ -82,7 +113,7 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
     Object.assign(process.env, chainEnv);
     const moduleRef = await Test.createTestingModule({
       imports: [
-        MongooseModule.forRoot(MONGO_URI as string),
+        MongooseModule.forRoot(mongoUri),
         MongooseModule.forFeature([
           { name: User.name, schema: UserSchema },
           { name: Withdraw.name, schema: WithdrawSchema },
@@ -105,7 +136,19 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             name: WalletAdjustment.name,
             schema: WalletAdjustmentSchema,
           },
+          // WithdrawService requires the GoGoPass fee waiver's two models,
+          // registered as WithdrawModule registers them.
+          {
+            name: GoGoPassBenefitRedemption.name,
+            schema: GoGoPassBenefitRedemptionSchema,
+          },
+          { name: Membership.name, schema: MembershipSchema },
         ]),
+        // And REVENUECAT_OPTIONS and GoGoPassIndexReadinessService, from the
+        // module WithdrawModule imports, not stand-ins: the options are read
+        // from the environment, and the readiness check reads this database
+        // (only when a fee waiver is claimed). Neither calls RevenueCat.
+        RevenueCatConfigurationModule,
       ],
       providers: [
         WithdrawService,
@@ -158,6 +201,21 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
     app = moduleRef.createNestApplication();
     await app.init();
 
+    // Fail closed before the first write: only ever this run's own database.
+    connection = moduleRef.get(getConnectionToken());
+    if (connection.db?.databaseName !== database) {
+      throw new Error(
+        `withdraw-balance e2e: connected to "${connection.db?.databaseName}", not this run's database "${database}"; refusing to write`,
+      );
+    }
+    // Mongoose builds each model's indexes in the background from the moment
+    // the models compile. Wait for every build, so the cases run with the
+    // indexes in place and no build is still running at the drop in afterAll;
+    // a late build re-creates its collection and leaves the database behind.
+    await Promise.all(
+      Object.values(connection.models).map((model) => model.init()),
+    );
+
     service = moduleRef.get(WithdrawService);
     userModel = moduleRef.get(getModelToken(User.name));
     conversionModel = moduleRef.get(getModelToken(Conversion.name));
@@ -205,7 +263,10 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
   }
 
   afterAll(async () => {
-    await cleanupWithdrawTestData();
+    // Drop this run's database, and only that one.
+    if (connection?.db?.databaseName === database) {
+      await connection.db.dropDatabase();
+    }
     if (app) await app.close();
     for (const [key, value] of Object.entries(originalChainEnv)) {
       if (value === undefined) delete process.env[key];
@@ -319,9 +380,71 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
     expect(result.netAmountTHB).toBeCloseTo(190, 5);
   });
 
-  // Transactions require a replica set. Gated on MONGO_REPLICA_SET so the
-  // standalone Mongo used elsewhere (incl. the CI service) skips it; run with a
-  // single-node RS:  MONGO_REPLICA_SET=1 MONGO_URI=mongodb://localhost:27019/...
+  // #3108 item 4: HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED leaves a held order (an
+  // approved order flagged true, with no open take-back line) out of the
+  // balance the withdraw gate reads; unset, it counts as before. The switch is
+  // read on every call, so each case sets it and the hook restores it.
+  describe('held orders and the HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED switch (#3108 item 4)', () => {
+    const SWITCH = 'HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED';
+    let previousSwitch: string | undefined;
+
+    beforeEach(() => {
+      previousSwitch = process.env[SWITCH];
+    });
+
+    afterEach(() => {
+      if (previousSwitch === undefined) delete process.env[SWITCH];
+      else process.env[SWITCH] = previousSwitch;
+    });
+
+    // One approved THB order of 100 that is not held, and one that is.
+    const seedClearAndHeld = async (firebaseId: string) => {
+      const user = await userModel.create({ id_firebase: firebaseId });
+      const userId = user._id.toString();
+      await seedApprovedThb(userId, 100, 1);
+      await conversionModel.create({
+        conversion_id: Date.now() + 1000,
+        offer_id: 1,
+        offer_name: 'shopee',
+        merchant_id: 1,
+        // Both member keys, so either withdrawable branch would let it in.
+        aff_sub1: `user_id:${userId}`,
+        user_id: new Types.ObjectId(userId),
+        conversion_status: 'approved',
+        currency: 'THB',
+        payout: 100,
+        sale_amount: 1000,
+        datetime_conversion: new Date(),
+        // Held: flagged, and no partner_reversal_open_at (no open line).
+        flagged: true,
+      });
+      return userId;
+    };
+
+    it('given the switch on > then a flagged approved order with no open take-back line is left out of the withdrawable amount', async () => {
+      const userId = await seedClearAndHeld('int-fb-held-on');
+      process.env[SWITCH] = '1';
+
+      const result = await service.checkWithdraw(userId);
+
+      // Only the order that is not held: 100 less the 5% fee.
+      expect(result.netAmountTHB).toBeCloseTo(95, 5);
+    });
+
+    it('given the switch unset > then the same flagged order counts, as before', async () => {
+      const userId = await seedClearAndHeld('int-fb-held-off');
+      delete process.env[SWITCH];
+
+      const result = await service.checkWithdraw(userId);
+
+      // Both orders: 2 x (100 less the 5% fee).
+      expect(result.netAmountTHB).toBeCloseTo(190, 5);
+    });
+  });
+
+  // Transactions require a replica set. Gated on MONGO_REPLICA_SET so a
+  // standalone Mongo skips it; run with a single-node RS:
+  //   MONGO_REPLICA_SET=1 QA_LOCAL_MONGO_URI=mongodb://localhost:27019/...
   const rsOnly = process.env.MONGO_REPLICA_SET === '1' ? it : it.skip;
 
   rsOnly(

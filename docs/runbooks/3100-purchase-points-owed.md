@@ -50,7 +50,7 @@ report says approved purchases are still without their points.
   checksum, which covers the data only, not the code. A dry run from one
   build and an apply from another both pass it, so an apply from a build
   before slice 3b would still write `ready` stamps without the mark. Run
-  `--dry-run` and `--apply` from the same deployed build, at or after
+  `--dry-run` and `--apply` from the same commit, at or after
   `d86a7ec8d` (#3100 slice 3b). Before the apply, check that no
   `purchase-state:` operation in the dry-run report leaves a row `ready`
   without the mark: each one that sets

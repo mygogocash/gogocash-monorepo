@@ -887,4 +887,43 @@ describe('claim-attach and the flagged-programme hold (#3118)', () => {
     ).resolves.toEqual({ attached: false, reason: 'wrong_flag_reason' });
     expect(lifecycle.ingest).not.toHaveBeenCalled();
   });
+
+  /*
+   * #3118 (the #4803 review LOW 1): the attach guard is checked after every
+   * row fence. P1 to P5 pass with it anywhere after the scope fence; P6 fails
+   * if it moves above the other-hold fence, P7 if it moves above the integrity
+   * guard.
+   */
+  it('P6 (PIN): with the switch on, an order that carries the hold time and records another hold still answers other_hold_recorded, as today', async () => {
+    const { service, lifecycle } = build({
+      ...PROGRAMME_HELD,
+      raw: {
+        original_conversion_status: 'approved',
+        original_flag_reason: 'predates_mint',
+      },
+    });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'other_hold_recorded' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('P7 (PIN): with the switch on, an order that carries the hold time and would trip the integrity guard still answers integrity_hold, as today', async () => {
+    const { service, lifecycle } = build({
+      ...PROGRAMME_HELD,
+      payout: 2_000_000_000,
+    });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'integrity_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
 });
