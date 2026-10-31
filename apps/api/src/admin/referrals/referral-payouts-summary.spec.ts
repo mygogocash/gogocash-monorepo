@@ -1041,7 +1041,7 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
 });
 
 /**
- * 18B (#4812) slice 3b (founder, R112): a paid bonus taken back stays paid, in
+ * 18B (#4812) slice 3b (founder, R119): a paid bonus taken back stays paid, in
  * the ledger, the summary frames and the insights, and its row says so. The
  * bonus-row read projects the clawback's markers; the fake reads only the
  * projected fields, so a dropped projection reads as plain paid.

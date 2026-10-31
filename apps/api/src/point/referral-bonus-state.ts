@@ -76,7 +76,7 @@ export function referralBonusStateOf(
  * its amount. `final` once its friend's order ended rejected (it is never given
  * back and its slot is freed), `open` while it can still be given back;
  * undefined for a bonus that is not paid or not taken back. Display only: the
- * state stays `paid` and every total stays gross (founder, R112).
+ * state stays `paid` and every total stays gross (founder, R119).
  */
 export type ReferralBonusTakenBack = 'open' | 'final';
 export function referralBonusTakenBackOf(

@@ -1641,7 +1641,7 @@ export class ReferralsService {
     const paid = paidByCurrencyOf(withStates);
     // 18B (#4812): of the paid bonuses, how many the clawback took back, split
     // by currency as Bonus paid is. They stay in Bonus paid, which is gross
-    // (founder, R112).
+    // (founder, R119).
     const takenBack = takenBackByCurrencyOf(withStates);
 
     const row = people[0];

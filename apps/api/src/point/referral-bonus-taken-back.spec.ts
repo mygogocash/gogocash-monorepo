@@ -5,7 +5,7 @@ import { referralBonusTakenBackOf } from './referral-bonus-state';
 import { summariseReferralFriends } from './referral-invite-summary';
 
 /**
- * 18B (#4812) slice 3b (founder, R112): a paid bonus the clawback took back
+ * 18B (#4812) slice 3b (founder, R119): a paid bonus the clawback took back
  * stays paid and in every gross total, and says so beside its amount. A final
  * take-back frees the friend's slot (the clawback freed it); an open one keeps
  * it while it can still be given back.

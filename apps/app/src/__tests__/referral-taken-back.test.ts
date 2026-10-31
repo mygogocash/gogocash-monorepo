@@ -5,7 +5,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import { referralInviteTakenBack } from "@mobile/referral/referralInviteRow";
 
 /**
- * 18B (#4812) slice 3b (founder, R112): a friend whose paid bonus was taken back
+ * 18B (#4812) slice 3b (founder, R119): a friend whose paid bonus was taken back
  * still shows what was earned (gross), and the row says "Taken back" beside it.
  * A member is never told "final"; the server frees the dot of a final one.
  */

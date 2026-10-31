@@ -104,12 +104,12 @@ export function summariseReferralFriends(input: {
     if (payout.state !== 'voided') row.hasShopped = true;
     // #3484 S2b: a dot is one of the friend's slots. A waiting bonus holds its slot,
     // and only a voided one frees it. Money is paid bonuses only.
-    // 18B (#4812, R112): a final take-back frees its dot, as the clawback freed
+    // 18B (#4812, R119): a final take-back frees its dot, as the clawback freed
     // the slot; an open one keeps it while it can still be given back.
     if (payout.state !== 'voided' && payout.takenBack !== 'final')
       row.bonusConversionCount += 1;
     if (payout.state === 'paid') {
-      // Earned stays gross: a taken-back bonus still counts (R112).
+      // Earned stays gross: a taken-back bonus still counts (R119).
       row.minorUnits += toMinorUnits(payout.bonusAmount);
       if (payout.takenBack) row.takenBackCount += 1;
     } else if (payout.state === 'pending') {
