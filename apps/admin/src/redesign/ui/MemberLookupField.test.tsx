@@ -21,7 +21,7 @@ vi.mock("@/lib/api/adminV2SharedApi", () => ({ lookupMember: vi.fn() }));
 
 const lookup = vi.mocked(lookupMember);
 
-// The admin mock's seeded members (apps/admin/src/lib/mockAdminV2Shared.ts:638-684).
+// The admin mock's seeded members (apps/admin/src/lib/mockAdminV2Shared.ts:751-818).
 const SOMCHAI: AdminV2MemberLookupHit = {
   userId: "665f0c0ffee00000000000a1",
   name: { displayName: "somchai.k", source: "username" },
@@ -296,7 +296,7 @@ describe("redesign MemberLookupField", () => {
   it("given more than one account > then it asks for the member ID", async () => {
     lookup.mockResolvedValue({ member: null, ambiguous: true });
     render(<Lookup />);
-    typeText("twin@example.com");
+    typeText("Twin@Example.com");
     await pause();
     expect(box()).toHaveAccessibleDescription(
       "More than one member matches this. Search by member ID instead.",

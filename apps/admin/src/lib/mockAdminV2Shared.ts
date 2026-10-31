@@ -796,11 +796,35 @@ const MEMBER_ROWS: MemberRow[] = [
     walletFrozen: false,
     walletFrozenAt: null,
   },
+  // A blank and a short stored phone: a phone search never finds them, as in the API.
+  {
+    userId: "665f0c0ffee00000000000ad",
+    username: "blank.contacts",
+    email: "",
+    phone: "",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
+  {
+    userId: "665f0c0ffee00000000000ae",
+    username: "short.dirty",
+    email: "",
+    phone: "0812",
+    disabled: false,
+    walletFrozen: false,
+    walletFrozenAt: null,
+  },
 ];
 
-/** A typed phone in the forms the API reads: compact, and a Thai mobile also as +66 or 0. */
+/**
+ * A typed phone in the forms the API reads: compact, and a Thai mobile also
+ * as +66 or 0. None unless it is an optional + and 8 to 15 digits once
+ * compacted, so a blank or short stored phone is never found.
+ */
 function phoneForms(q: string): string[] {
   const phone = q.replace(/[\s\-()]/g, "");
+  if (!/^\+?\d{8,15}$/.test(phone)) return [];
   if (/^0\d{9}$/.test(phone)) return [phone, `+66${phone.slice(1)}`];
   if (/^\+66\d{9}$/.test(phone)) return [phone, `0${phone.slice(3)}`];
   return [phone];

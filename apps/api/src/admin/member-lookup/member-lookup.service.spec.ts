@@ -91,7 +91,7 @@ const id = (suffix: string) => `665f0c0ffee00000000000${suffix}`;
 const oid = (suffix: string) => new Types.ObjectId(id(suffix));
 
 const SEED: Doc[] = [
-  // The admin mock's members (mockAdminV2Shared.ts:751-799), stored as the API stores them.
+  // The admin mock's members (mockAdminV2Shared.ts:751-818), stored as the API stores them.
   {
     _id: oid('a1'),
     username: 'somchai.k',
@@ -135,7 +135,7 @@ const SEED: Doc[] = [
     _id: oid('a5'),
     username: 'twin.b',
     email: 'twin@example.com',
-    mobile: '+66866666666',
+    mobile: '0866666666',
     market: 'TH',
   },
   // Written before #1890: no market, read as the home market (TH).
@@ -195,7 +195,7 @@ const SEED: Doc[] = [
     market: 'TH',
   },
   { _id: oid('ae'), username: 'short.dirty', mobile: '0812', market: 'TH' },
-  // Stored with punctuation, as some older rows are.
+  // A mobile stored with punctuation.
   {
     _id: oid('af'),
     username: 'dashed.mobile',
@@ -278,7 +278,7 @@ describe('MemberLookupService (#4363, BE-05)', () => {
     expect((await answer('+66 83 333 4444')).member?.userId).toBe(id('ac'));
   });
 
-  it('does not find a mobile stored with punctuation, however it is typed: only the universal search, which also tries the value as typed, finds it (known limit)', async () => {
+  it('does not find a mobile stored with punctuation, however it is typed: the universal search, which also tries the value as typed, finds it only when typed exactly as stored (known limit)', async () => {
     const { service, calls } = setup();
     for (const q of ['081-555-6666', '0815556666', '+66 81 555 6666']) {
       await expect(service.lookup(q, HQ_ACCESS)).resolves.toEqual({
@@ -354,6 +354,7 @@ describe('MemberLookupService (#4363, BE-05)', () => {
       '1234567890123456',
       `${id('a1')}x`,
       `x${id('a1')}`,
+      `-${id('a1')}`,
     ]) {
       await expect(service.lookup(q, HQ_ACCESS)).resolves.toEqual({
         response: NONE,

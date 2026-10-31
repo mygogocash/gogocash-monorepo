@@ -706,6 +706,13 @@ describe("GET admin/members/lookup", () => {
     });
   });
 
+  it("matches a Thai mobile typed in the form it is stored in, with dashes ignored", () => {
+    expect(answer(lookup("086-666-6666"))?.member).toMatchObject({
+      userId: "665f0c0ffee00000000000a5",
+      matchedBy: "phone",
+    });
+  });
+
   it("matches a member ID, and a disabled account has no name", () => {
     expect(answer(lookup("665f0c0ffee00000000000a3"))).toEqual({
       member: DISABLED,
@@ -739,6 +746,15 @@ describe("GET admin/members/lookup", () => {
       member: null,
       ambiguous: false,
     });
+  });
+
+  it("never reads a phone that is not an optional + and 8 to 15 digits, as the API does: a blank or short stored phone is not found", () => {
+    for (const q of ["--- ( )", "0812"]) {
+      expect(answer(lookup(q)), q).toEqual({
+        member: null,
+        ambiguous: false,
+      });
+    }
   });
 
   it("refuses a missing, blank or over-long query with 400", () => {
