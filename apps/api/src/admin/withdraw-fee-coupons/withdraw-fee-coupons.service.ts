@@ -32,7 +32,7 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import {
-  HQ_ACCESS,
+  assertCanMutateGlobal,
   assertInScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -95,7 +95,7 @@ export function feeCouponListStatus(
  * applies to the bank-transfer fee, and today only Thailand has the bank
  * rail (`COMPILED_COUNTRIES` in @gogocash/contracts), so the uses and the
  * THB they waive are Thai. An admin whose markets leave out TH is refused
- * before any read, like the referral payout ledger.
+ * before any read or write, like the referral payout ledger.
  */
 const FEE_COUPON_MARKET = 'TH';
 
@@ -140,7 +140,7 @@ export class WithdrawFeeCouponsService {
 
   async list(
     params: { page?: number; limit?: number; search?: string },
-    access: AdminGeoAccess = HQ_ACCESS,
+    access: AdminGeoAccess,
   ) {
     assertInScope([FEE_COUPON_MARKET], access.countrySet);
     const page = Math.max(1, Number(params.page) || 1);
@@ -174,9 +174,9 @@ export class WithdrawFeeCouponsService {
    * refused before any read.
    */
   async summary(
-    search?: string,
-    now: Date = new Date(),
-    access: AdminGeoAccess = HQ_ACCESS,
+    search: string | undefined,
+    now: Date,
+    access: AdminGeoAccess,
   ): Promise<AdminV2SummaryResponse<AdminV2FeeCouponsSummary>> {
     assertInScope([FEE_COUPON_MARKET], access.countrySet);
     const redemptionModel = this.redemptionModel;
@@ -274,7 +274,20 @@ export class WithdrawFeeCouponsService {
     );
   }
 
-  async create(dto: CreateWithdrawFeeCouponDto, actor: AdminActor) {
+  /**
+   * #4361: create, and `update` below (an edit, or a switch off through
+   * `disabled`), refuse by the caller's scope before any read, transaction
+   * or activity row. Never a country team, TH included (the global-write
+   * rule, as before), and never an admin whose markets leave out Thailand,
+   * as on the list. So head office and a region that includes TH write.
+   */
+  async create(
+    dto: CreateWithdrawFeeCouponDto,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    assertCanMutateGlobal(access);
+    assertInScope([FEE_COUPON_MARKET], access.countrySet);
     this.assertCanMutateCoupons(actor);
     this.assertDiscountValue(dto.discount_mode, dto.discount_value);
     const unlimited = dto.unlimited_quantity ?? true;
@@ -355,7 +368,15 @@ export class WithdrawFeeCouponsService {
     }
   }
 
-  async update(id: string, dto: UpdateWithdrawFeeCouponDto, actor: AdminActor) {
+  /** #4361: the scope rules of `create`, first. */
+  async update(
+    id: string,
+    dto: UpdateWithdrawFeeCouponDto,
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    assertCanMutateGlobal(access);
+    assertInScope([FEE_COUPON_MARKET], access.countrySet);
     this.assertCanMutateCoupons(actor);
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid coupon id');

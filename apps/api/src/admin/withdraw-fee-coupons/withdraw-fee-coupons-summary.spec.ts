@@ -368,12 +368,12 @@ function makeService(
 }
 
 const frames = async (service: WithdrawFeeCouponsService, search?: string) =>
-  (await service.summary(search, NOW)).summary;
+  (await service.summary(search, NOW, HQ_ACCESS)).summary;
 
 describe('WithdrawFeeCouponsService.summary (#4361)', () => {
   it('answers one block: Live and Ended by the word each row shows, the uses this Bangkok month and the THB they waived, and one item per coupon', async () => {
     const { service } = makeService();
-    const answer = await service.summary(undefined, NOW);
+    const answer = await service.summary(undefined, NOW, HQ_ACCESS);
     expect(answer).toEqual({
       summary: {
         counts: { live: 6, ended: 1, used_this_month: 10 },
@@ -456,7 +456,7 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       }).toEqual(expected);
       expect(summary.totals.waived_this_month.currency).toBe('THB');
       // The list itself for the same search, every row on one page.
-      const page = await service.list({ search, limit: 100 });
+      const page = await service.list({ search, limit: 100 }, HQ_ACCESS);
       const rows = page.data as unknown as Doc[];
       expect(page.total).toBe(listed.length);
       expect(rows.map((row) => String(row._id)).sort()).toEqual(
@@ -597,9 +597,9 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
     'reads the coupons with the very filter the list counts them with (%s)',
     async (_label, search) => {
       const listed = makeService();
-      await listed.service.list({ search });
+      await listed.service.list({ search }, HQ_ACCESS);
       const counted = makeService();
-      await counted.service.summary(search, NOW);
+      await counted.service.summary(search, NOW, HQ_ACCESS);
       const list = listed.coupons.countDocuments.mock.calls.map(([f]) => f);
       const read = counted.coupons.find.mock.calls.map(([f]) => f);
       expect(read).toHaveLength(1);
@@ -615,16 +615,16 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       ],
     });
     const long = makeService();
-    await long.service.summary(`  ${'a'.repeat(150)}  `, NOW);
+    await long.service.summary(`  ${'a'.repeat(150)}  `, NOW, HQ_ACCESS);
     expect(long.coupons.reads[0].filter).toEqual(both('a'.repeat(100)));
     const escaped = makeService();
-    await escaped.service.summary('SAVE.*', NOW);
+    await escaped.service.summary('SAVE.*', NOW, HQ_ACCESS);
     expect(escaped.coupons.reads[0].filter).toEqual(both('SAVE\\.\\*'));
   });
 
   it("reads the coupons once, their uses once and those uses' withdrawals once: lean, bounded at 5 s, never sorted, skipped or capped, with only the fields the frames need", async () => {
     const { service, coupons, uses, withdrawals } = makeService();
-    await service.summary('free', NOW);
+    await service.summary('free', NOW, HQ_ACCESS);
     expect(coupons.find.mock.calls).toEqual([
       [
         {
@@ -689,9 +689,9 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
         { code: 50, codeName: 'MaxTimeMSExpired' },
       );
       fakes[which].find.mockImplementationOnce(() => failing(timedOut));
-      await expect(fakes.service.summary(undefined, NOW)).rejects.toBe(
-        timedOut,
-      );
+      await expect(
+        fakes.service.summary(undefined, NOW, HQ_ACCESS),
+      ).rejects.toBe(timedOut);
     },
   );
 
@@ -711,7 +711,7 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
         deps[3] as never,
         deps[4] as never,
       );
-      await expect(service.summary(undefined, NOW)).rejects.toThrow(
+      await expect(service.summary(undefined, NOW, HQ_ACCESS)).rejects.toThrow(
         /is not injected/,
       );
       expect(coupons.find).not.toHaveBeenCalled();
@@ -720,8 +720,8 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
 
   it('writes no read row, as the list writes none', async () => {
     const { service, activity } = makeService();
-    await service.summary('free', NOW);
-    await service.list({ search: 'free' });
+    await service.summary('free', NOW, HQ_ACCESS);
+    await service.list({ search: 'free' }, HQ_ACCESS);
     expect(activity.append).not.toHaveBeenCalled();
     expect(activity.appendRead).not.toHaveBeenCalled();
     expect(activity.appendRequired).not.toHaveBeenCalled();
@@ -729,7 +729,10 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
 
   it('leaves the list as it was: the same rows, newest first, paged, with the total (PIN)', async () => {
     const { service } = makeService();
-    const page = await service.list({ page: 2, limit: 3, search: 'free' });
+    const page = await service.list(
+      { page: 2, limit: 3, search: 'free' },
+      HQ_ACCESS,
+    );
     expect(page.data.map((row) => String(row._id))).toEqual([K(1)]);
     expect({ total: page.total, page: page.page, limit: page.limit }).toEqual({
       total: 4,
