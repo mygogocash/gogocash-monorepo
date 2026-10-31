@@ -32,6 +32,11 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
 import {
+  HQ_ACCESS,
+  assertInScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
+import {
   ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
   thbSummaryTotal,
@@ -86,6 +91,15 @@ export function feeCouponListStatus(
 }
 
 /**
+ * #4361: the one market the coupon list and its frames show. A fee coupon
+ * applies to the bank-transfer fee, and today only Thailand has the bank
+ * rail (`COMPILED_COUNTRIES` in @gogocash/contracts), so the uses and the
+ * THB they waive are Thai. An admin whose markets leave out TH is refused
+ * before any read, like the referral payout ledger.
+ */
+const FEE_COUPON_MARKET = 'TH';
+
+/**
  * #4361: the coupon list's filter for its search, shared by the rows
  * (`list`) and the frames (`summary`) so the two cannot drift: trimmed, cut
  * at 100 characters, escaped, any case, in the code or the name.
@@ -124,7 +138,11 @@ export class WithdrawFeeCouponsService {
     private readonly withdrawModel?: Model<Withdraw>,
   ) {}
 
-  async list(params: { page?: number; limit?: number; search?: string }) {
+  async list(
+    params: { page?: number; limit?: number; search?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertInScope([FEE_COUPON_MARKET], access.countrySet);
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
     const skip = (page - 1) * limit;
@@ -152,11 +170,15 @@ export class WithdrawFeeCouponsService {
    * use is cut to whole satang before it is added; a use whose withdrawal
    * is in another currency, or cannot be read, counts but adds nothing to a
    * THB total. Every read is bounded at 5 s, and a timeout fails the call.
+   * Thailand only, like the list: an admin whose markets leave out TH is
+   * refused before any read.
    */
   async summary(
     search?: string,
     now: Date = new Date(),
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AdminV2SummaryResponse<AdminV2FeeCouponsSummary>> {
+    assertInScope([FEE_COUPON_MARKET], access.countrySet);
     const redemptionModel = this.redemptionModel;
     const withdrawModel = this.withdrawModel;
     if (!redemptionModel || !withdrawModel) {

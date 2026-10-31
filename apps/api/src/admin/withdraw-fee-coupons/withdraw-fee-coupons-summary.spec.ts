@@ -1,5 +1,8 @@
+import { ForbiddenException } from '@nestjs/common';
+import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   WithdrawFeeCouponsService,
   feeCouponListStatus,
@@ -734,4 +737,85 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       limit: 3,
     });
   });
+});
+
+/*
+ * #4361: the coupon list and its frames are Thailand only, refused like the
+ * referral payout ledger. A region reads as the union of its countries.
+ */
+const TH_ONLY: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+const VN_ONLY: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['VN'] },
+  countrySet: ['VN'],
+};
+const EMPTY_ASSIGNMENT: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: [] },
+  countrySet: [],
+};
+const SEA_REGION: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN', 'PH', 'LA'],
+};
+const REGION_WITHOUT_TH: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['mekong'] },
+  countrySet: ['VN', 'LA'],
+};
+
+describe('WithdrawFeeCouponsService list and summary are Thailand only (#4361)', () => {
+  it.each<[string, AdminGeoAccess]>([
+    ['head office', HQ_ACCESS],
+    ['a country admin with Thailand', TH_ONLY],
+    ['a region admin whose region has Thailand', SEA_REGION],
+  ])(
+    'answers %s the same rows and frames as head office',
+    async (_label, access) => {
+      const { service, coupons } = makeService();
+      const page = await service.list({ search: 'free', limit: 100 }, access);
+      expect(page.total).toBe(4);
+      expect(page.data.map((row) => String(row._id)).sort()).toEqual(
+        [1, 3, 4, 6].map(K).sort(),
+      );
+      const answer = await service.summary('free', NOW, access);
+      expect(answer.summary.counts).toEqual({
+        live: 1,
+        ended: 1,
+        used_this_month: 6,
+      });
+      expect(answer.summary.totals.waived_this_month.amount).toBe(100);
+      expect(coupons.find).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each<[string, AdminGeoAccess]>([
+    ['a country admin without Thailand', VN_ONLY],
+    ['an admin with an empty assignment', EMPTY_ASSIGNMENT],
+    ['a region admin whose region lacks Thailand', REGION_WITHOUT_TH],
+  ])(
+    'refuses %s on the list and the frames, before any read',
+    async (_label, access) => {
+      const { service, coupons, uses, withdrawals } = makeService();
+      for (const model of [coupons, uses, withdrawals]) {
+        model.find.mockImplementation(() => {
+          throw new Error('a refused admin read the store');
+        });
+        model.countDocuments.mockImplementation(() => {
+          throw new Error('a refused admin read the store');
+        });
+      }
+      const refused = new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+      await expect(service.list({ search: 'free' }, access)).rejects.toThrow(
+        refused,
+      );
+      await expect(service.summary('free', NOW, access)).rejects.toThrow(
+        refused,
+      );
+      for (const model of [coupons, uses, withdrawals]) {
+        expect(model.find).not.toHaveBeenCalled();
+        expect(model.countDocuments).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

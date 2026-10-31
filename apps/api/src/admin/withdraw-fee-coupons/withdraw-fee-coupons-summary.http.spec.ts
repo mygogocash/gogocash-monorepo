@@ -1,9 +1,18 @@
 import 'reflect-metadata';
-import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
+import {
+  ForbiddenException,
+  INestApplication,
+  Logger,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import { ADMIN_V2_SUMMARY_PATHS } from '@gogocash/contracts';
+import {
+  ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+  ADMIN_V2_SUMMARY_PATHS,
+} from '@gogocash/contracts';
 import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -13,17 +22,18 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
 
 /*
- * #4361 (BE-02, page 49): the HTTP boundary of the fee coupon frames. The
- * real route table, the real global ValidationPipe and the real
- * SanitisedExceptionFilter, behind stand-in guards (who may reach the route
- * is pinned in admin-rbac-guards.spec.ts). Like the list, the frames read
- * no country scope: the stub scope throws if it is asked, and the real
- * scope service's store stays unread for every kind of admin.
+ * #4361 (BE-02, page 49): the HTTP boundary of the fee coupon frames and
+ * the coupon list. The real route table, the real global ValidationPipe and
+ * the real SanitisedExceptionFilter, behind stand-in guards (who may reach
+ * the routes is pinned in admin-rbac-guards.spec.ts). Both are Thailand
+ * only: head office, TH and a region that includes TH read them; any other
+ * admin gets 403 before a model is read.
  */
 
 const PATH = ADMIN_V2_SUMMARY_PATHS.feeCoupons;
@@ -43,10 +53,14 @@ const ANSWER = {
 };
 const LIST_PAGE = { data: [], total: 0, page: 1, limit: 20 };
 const HQ_ADMIN = { sub: 'hq-admin', role: 'viewer', scope: { kind: 'hq' } };
+const TH_ONLY: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
 
 const couponService = () => ({
-  list: jest.fn(async (_params: unknown) => LIST_PAGE),
-  summary: jest.fn(async (_search?: string) => ANSWER),
+  list: jest.fn(async (..._args: unknown[]) => LIST_PAGE),
+  summary: jest.fn(async (..._args: unknown[]) => ANSWER),
 });
 
 const standIn = (who: () => Record<string, unknown>) => ({
@@ -62,10 +76,12 @@ describe('GET /admin/withdraw-fee-coupons/summary over HTTP (#4361)', () => {
   let app: INestApplication;
   let errorLog: jest.SpyInstance;
   const service = couponService();
+  // Answers by the request it is given, like the real service: this admin's
+  // token resolves to head office; any other request resolves to Thailand.
   const scope = {
-    resolveFromRequest: jest.fn(async () => {
-      throw new Error('the fee coupon frames must not read a scope');
-    }),
+    resolveFromRequest: jest.fn(async (req: { user?: { sub?: string } }) =>
+      req?.user?.sub === HQ_ADMIN.sub ? HQ_ACCESS : TH_ONLY,
+    ),
   };
 
   beforeAll(async () => {
@@ -99,12 +115,15 @@ describe('GET /admin/withdraw-fee-coupons/summary over HTTP (#4361)', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('routes /summary to the frames, never to the list, and never asks for a scope', async () => {
+  it("routes /summary to the frames, never to the list, in its request's scope", async () => {
     const res = await request(app.getHttpServer()).get(PATH).expect(200);
     expect(res.body).toEqual(ANSWER);
     expect(service.summary).toHaveBeenCalledTimes(1);
     expect(service.list).not.toHaveBeenCalled();
-    expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(scope.resolveFromRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ user: HQ_ADMIN }),
+    );
   });
 
   it('still routes the list to the list (PIN)', async () => {
@@ -129,9 +148,11 @@ describe('GET /admin/withdraw-fee-coupons/summary over HTTP (#4361)', () => {
     };
     await request(app.getHttpServer()).get(PATH).query(query).expect(200);
     await request(app.getHttpServer()).get(LIST).query(query).expect(200);
-    expect(service.summary.mock.calls).toEqual([['free']]);
+    expect(service.summary.mock.calls).toEqual([
+      ['free', expect.any(Date), HQ_ACCESS],
+    ]);
     expect(service.list.mock.calls).toEqual([
-      [{ page: 2, limit: 5, search: 'free' }],
+      [{ page: 2, limit: 5, search: 'free' }, HQ_ACCESS],
     ]);
   });
 
@@ -153,7 +174,9 @@ describe('GET /admin/withdraw-fee-coupons/summary over HTTP (#4361)', () => {
       const suffix = query ? `?${query}` : '';
       await request(app.getHttpServer()).get(`${PATH}${suffix}`).expect(200);
       await request(app.getHttpServer()).get(`${LIST}${suffix}`).expect(200);
-      expect(service.summary.mock.calls).toEqual([[expected]]);
+      expect(service.summary.mock.calls).toEqual([
+        [expected, expect.any(Date), HQ_ACCESS],
+      ]);
       expect(service.list.mock.calls[0][0]).toMatchObject({
         search: expected,
       });
@@ -173,10 +196,12 @@ describe('GET /admin/withdraw-fee-coupons/summary over HTTP (#4361)', () => {
   });
 });
 
-describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with the real AdminScopeService (#4361)', () => {
+describe('GET /admin/withdraw-fee-coupons and its /summary for every kind of admin, through the real scope service and the real service (#4361)', () => {
   let app: INestApplication;
   let user: Record<string, unknown> = HQ_ADMIN;
-  const service = couponService();
+  // While false, every model read throws: a refused admin must never reach
+  // the store.
+  let storeOpen = true;
   // The admin_regions store behind the real scope service: the boot seed
   // (updateOne) and listRegions (find), with a region that has Thailand and
   // one that does not.
@@ -201,9 +226,44 @@ describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with 
     })),
   };
   const userAdminModel = { findById: jest.fn() };
-  // Thailand is the market the waived money comes from (the bank rail is
-  // Thai only), so it is the one a gate would key on.
-  const TOKENS: Array<[string, Record<string, unknown>]> = [
+  // One live coupon with no use. The list awaits its query; the frames call
+  // exec() on theirs.
+  const COUPON = {
+    _id: `c0${'0'.repeat(21)}1`,
+    code: 'TEAM12',
+    name: 'Team 12 free withdrawals',
+    disabled: false,
+    start_at: new Date('2026-01-01T00:00:00.000Z'),
+    end_at: new Date('2099-12-31T16:59:59.000Z'),
+    quantity_used: 0,
+    unlimited_quantity: true,
+  };
+  const read = (what: string, rows: unknown[]) => {
+    if (!storeOpen) throw new Error(`a refused admin read ${what}`);
+    const query = {
+      sort: () => query,
+      skip: () => query,
+      limit: () => query,
+      lean: () => query,
+      maxTimeMS: () => query,
+      exec: () => Promise.resolve(rows),
+      then: (
+        resolve: (value: unknown[]) => unknown,
+        reject?: (error: unknown) => unknown,
+      ) => Promise.resolve(rows).then(resolve, reject),
+    };
+    return query;
+  };
+  const coupons = {
+    find: jest.fn(() => read('the coupons', [COUPON])),
+    countDocuments: jest.fn(() => {
+      if (!storeOpen) throw new Error('a refused admin counted the coupons');
+      return Promise.resolve(1);
+    }),
+  };
+  const uses = { find: jest.fn(() => read('the uses', [])) };
+  const withdrawals = { find: jest.fn(() => read('the withdrawals', [])) };
+  const SEES: Array<[string, Record<string, unknown>]> = [
     ['head office', HQ_ADMIN],
     [
       'a country admin with Thailand',
@@ -213,6 +273,16 @@ describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with 
         scope: { kind: 'country', countryCodes: ['TH'] },
       },
     ],
+    [
+      'a region admin whose region has Thailand',
+      {
+        sub: 'sea-admin',
+        role: 'viewer',
+        scope: { kind: 'region', regionIds: ['sea'] },
+      },
+    ],
+  ];
+  const REFUSED: Array<[string, Record<string, unknown>]> = [
     [
       'a country admin without Thailand',
       {
@@ -227,14 +297,6 @@ describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with 
         sub: 'none-admin',
         role: 'viewer',
         scope: { kind: 'country', countryCodes: [] },
-      },
-    ],
-    [
-      'a region admin whose region has Thailand',
-      {
-        sub: 'sea-admin',
-        role: 'viewer',
-        scope: { kind: 'region', regionIds: ['sea'] },
       },
     ],
     [
@@ -256,7 +318,16 @@ describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with 
         AdminScopeService,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
-        { provide: WithdrawFeeCouponsService, useValue: service },
+        {
+          provide: WithdrawFeeCouponsService,
+          useValue: new WithdrawFeeCouponsService(
+            coupons as never,
+            {} as never,
+            {} as never,
+            uses as never,
+            withdrawals as never,
+          ),
+        },
       ],
     })
       .overrideGuard(AuthAdminGuard)
@@ -277,45 +348,124 @@ describe('GET /admin/withdraw-fee-coupons/summary for every kind of admin, with 
   beforeEach(() => {
     jest.clearAllMocks();
     user = HQ_ADMIN;
+    storeOpen = true;
   });
 
-  it.each(TOKENS)(
-    'answers %s the same frames, and reads no scope, like the list',
+  it.each(SEES)(
+    'lets %s read the list and the frames through the real service',
     async (_label, token) => {
       user = token;
-      const res = await request(app.getHttpServer())
-        .get(PATH)
-        .query({ search: 'free' })
-        .expect(200);
-      expect(res.body).toEqual(ANSWER);
-      expect(service.summary.mock.calls).toEqual([['free']]);
-      expect(regionModel.find).not.toHaveBeenCalled();
+      const list = await request(app.getHttpServer()).get(LIST).expect(200);
+      expect(list.body).toMatchObject({ total: 1, page: 1, limit: 20 });
+      expect(list.body.data[0].code).toBe('TEAM12');
+      const frames = await request(app.getHttpServer()).get(PATH).expect(200);
+      expect(frames.body.summary.counts).toEqual({
+        live: 1,
+        ended: 0,
+        used_this_month: 0,
+      });
+      expect(coupons.find).toHaveBeenCalledTimes(2);
+      // The real scope service resolved each request from its token.
+      expect(regionModel.find).toHaveBeenCalledTimes(2);
       expect(userAdminModel.findById).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(REFUSED)(
+    'refuses %s on the list and the frames with 403, before any read',
+    async (_label, token) => {
+      user = token;
+      storeOpen = false;
+      const list = await request(app.getHttpServer()).get(LIST).expect(403);
+      expect(list.body.message).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+      const frames = await request(app.getHttpServer()).get(PATH).expect(403);
+      expect(frames.body.message).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+      expect(coupons.find).not.toHaveBeenCalled();
+      expect(coupons.countDocuments).not.toHaveBeenCalled();
+      expect(uses.find).not.toHaveBeenCalled();
+      expect(withdrawals.find).not.toHaveBeenCalled();
+      expect(regionModel.find).toHaveBeenCalledTimes(2);
     },
   );
 });
 
-describe('WithdrawFeeCouponsController.summary (#4361)', () => {
-  it('hands the service the search alone and never asks for a scope', async () => {
+describe('WithdrawFeeCouponsController list and summary (#4361)', () => {
+  // Answers by the request object it is given; any other object (an empty
+  // one, a copy) resolves to head office, as the real service does.
+  const scopeFor = (req: unknown) => ({
+    resolveFromRequest: jest.fn(async (asked: unknown) =>
+      asked === req ? TH_ONLY : HQ_ACCESS,
+    ),
+  });
+  const ask = (
+    controller: WithdrawFeeCouponsController,
+    handler: 'list' | 'summary',
+    req: unknown,
+  ) =>
+    handler === 'list'
+      ? controller.list(undefined, undefined, 'free', req as never)
+      : controller.summary('free', req as never);
+
+  it('resolves the scope from this very request and hands the list that scope', async () => {
+    const req = { user: { sub: 'th-admin', role: 'viewer' } };
     const service = couponService();
-    const scope = {
-      resolveFromRequest: jest.fn(async () => {
-        throw new Error('no scope here');
-      }),
-    };
+    const scope = scopeFor(req);
     const controller = new WithdrawFeeCouponsController(
       service as never,
       scope as never,
     );
-    await expect(controller.summary('free')).resolves.toBe(ANSWER);
-    expect(service.summary.mock.calls).toEqual([['free']]);
-    expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+    const page = await controller.list('2', '5', 'free', req as never);
+    expect(page).toBe(LIST_PAGE);
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(scope.resolveFromRequest.mock.calls[0][0]).toBe(req);
+    expect(service.list.mock.calls).toEqual([
+      [{ page: 2, limit: 5, search: 'free' }, TH_ONLY],
+    ]);
   });
 
-  it('answers without a scope service as well: it never needs one', async () => {
+  it('resolves the scope from this very request and hands the frames that scope', async () => {
+    const req = { user: { sub: 'th-admin', role: 'viewer' } };
     const service = couponService();
-    const controller = new WithdrawFeeCouponsController(service as never);
-    await expect(controller.summary(undefined)).resolves.toBe(ANSWER);
-    expect(service.summary.mock.calls).toEqual([[undefined]]);
+    const scope = scopeFor(req);
+    const controller = new WithdrawFeeCouponsController(
+      service as never,
+      scope as never,
+    );
+    const answer = await controller.summary('free', req as never);
+    expect(answer).toBe(ANSWER);
+    expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
+    expect(scope.resolveFromRequest.mock.calls[0][0]).toBe(req);
+    expect(service.summary.mock.calls).toEqual([
+      ['free', expect.any(Date), TH_ONLY],
+    ]);
   });
+
+  it.each(['list', 'summary'] as const)(
+    'refuses a session with no admin identity (401) on the %s, before the scope or a read',
+    async (handler) => {
+      const service = couponService();
+      const scope = scopeFor(null);
+      const controller = new WithdrawFeeCouponsController(
+        service as never,
+        scope as never,
+      );
+      const call = ask(controller, handler, { user: { role: 'viewer' } });
+      await expect(call).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+      expect(service.list).not.toHaveBeenCalled();
+      expect(service.summary).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['list', 'summary'] as const)(
+    'fails closed with no scope service on the %s: nothing is read as head office',
+    async (handler) => {
+      const service = couponService();
+      const controller = new WithdrawFeeCouponsController(service as never);
+      const call = ask(controller, handler, { user: { ...HQ_ADMIN } });
+      await expect(call).rejects.toBeInstanceOf(ForbiddenException);
+      expect(service.list).not.toHaveBeenCalled();
+      expect(service.summary).not.toHaveBeenCalled();
+    },
+  );
 });

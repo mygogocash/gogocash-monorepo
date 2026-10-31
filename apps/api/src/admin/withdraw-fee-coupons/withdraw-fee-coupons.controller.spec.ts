@@ -54,8 +54,9 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
   );
 
   it('keeps coupon listing available to authenticated read-only admins', () => {
-    // `viewer` is the lowest tier, so this stays readable by every
-    // authenticated admin — but declared, not left to RolesGuard's fail-open.
+    // `viewer` is the lowest tier, so every built-in role passes the guard;
+    // the Thailand gate is in the service. Declared, not left to
+    // RolesGuard's fail-open.
     expect(rolesOf('list')).toEqual(['viewer']);
   });
 

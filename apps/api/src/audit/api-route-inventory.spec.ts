@@ -866,9 +866,10 @@ describe('API route inventory', () => {
       //   on its terms. Read only, no read row.
       // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 5): GET
       //   /admin/withdraw-fee-coupons/summary, `viewer` like GET
-      //   /admin/withdraw-fee-coupons and global like it (no country scope).
-      //   Live and Ended coupons, the uses this Bangkok month and the THB
-      //   fee waived. Read only, no read row, not MCP-allowlisted.
+      //   /admin/withdraw-fee-coupons, and Thailand-only like it since
+      //   2026-10-31 (403 before any read; no count change). Live and Ended
+      //   coupons, the uses this Bangkok month and the THB fee waived. Read
+      //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
       total: 667,
@@ -2593,7 +2594,7 @@ describe('API route inventory', () => {
   });
 
   // #4361 (BE-02 slice 5): the fee coupon frames carry the coupon list's
-  // guards; global like the list, no country scope.
+  // guards; both are Thailand-only, refused in the service, not a guard.
   it('classifies the fee coupons summary exactly like its list (#4361)', () => {
     const list = findRoute(inventory, 'GET', '/admin/withdraw-fee-coupons');
     const summary = findRoute(

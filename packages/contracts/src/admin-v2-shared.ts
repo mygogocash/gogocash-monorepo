@@ -273,7 +273,11 @@ export interface AdminV2CategoriesSummary {
   asOf: string;
 }
 
-/** Page 49 frames, this Bangkok calendar month. `viewer`. */
+/**
+ * Page 49 frames, this Bangkok calendar month. `viewer`, Thailand only like
+ * the coupon list (`GET /admin/withdraw-fee-coupons`): an admin whose markets
+ * leave out TH gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE` before any read.
+ */
 export interface AdminV2FeeCouponsCounts {
   live: number;
   ended: number;
