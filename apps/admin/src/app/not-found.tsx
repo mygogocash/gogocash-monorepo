@@ -1,9 +1,13 @@
 import GridShape from "@/components/common/GridShape";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import NotFoundRoute from "@/redesign/errors/NotFoundRoute";
 import Image from "next/image";
 import Link from "next/link";
 import React from "react";
 
 export default function NotFound() {
+  // Redesign page 82 · 2A (#4334), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=errors.
+  if (isAdminDesignMixOn("errors")) return <NotFoundRoute />;
   return (
     <div className="relative z-1 flex min-h-screen flex-col items-center justify-center overflow-hidden bg-gray-50 p-4 sm:p-6 dark:bg-gray-900">
       <GridShape />

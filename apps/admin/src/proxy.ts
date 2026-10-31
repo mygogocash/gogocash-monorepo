@@ -159,6 +159,8 @@ export async function proxy(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = "/403";
     url.search = "";
+    // Access denied names the page it was sent from (page 82, #4334).
+    url.searchParams.set("from", pathname);
     return NextResponse.redirect(url);
   }
 
