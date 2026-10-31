@@ -1397,6 +1397,10 @@ export class AdminMoneyOperationsService {
         // forward, every row through upsertFromAuthoritativePull.
         const run = await this.jobService.reconcileInvolveHistoricalCohorts({
           cohorts: [input.cohort],
+          // #3107: an open take-back in a month outside the lookback is still
+          // re-read here. The nightly until-paid pass stops at 90 days, and a
+          // plain final row in the same month stays outside the lookback.
+          reReadOpenTakeBack: true,
         });
         if (run.skipped) {
           return {

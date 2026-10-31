@@ -1795,6 +1795,101 @@ describe('JobService conversion source writes', () => {
         ).toMatchObject({ ingested: 0, skippedFinal: 1 });
       });
 
+      const oldTakeBack = () => {
+        const w = waiting('2026-05-20T00:00:00.000Z');
+        return {
+          ...w,
+          fields: {
+            ...w.fields,
+            partner_reversal_open_at: new Date('2026-07-22T20:29:59.999Z'),
+          },
+        };
+      };
+
+      it('a Refresh from partner re-reads an open take-back older than 90 days and leaves a plain final sibling alone', async () => {
+        const plain = waiting('2026-05-21T00:00:00.000Z');
+        const h = harness({
+          stored: {
+            501: oldTakeBack(),
+            502: plain,
+            503: {
+              ...plain,
+              fields: {
+                ...plain.fields,
+                partner_reversal_open_at: '2026-07-22T20:29:59.999Z',
+              },
+            },
+          },
+          pages: {
+            '2026-05': [
+              {
+                rows: [
+                  { conversion_id: 501, conversion_status: 'approved' },
+                  { conversion_id: 502, conversion_status: 'approved' },
+                  { conversion_id: 503, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          cohorts: ['2026-05'],
+          reReadOpenTakeBack: true,
+        });
+
+        expect(h.ingestedIds()).toEqual([501]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 1, skippedFinal: 2 });
+        expect(h.conversionModel.aggregate).not.toHaveBeenCalled();
+      });
+
+      it('an explicit month list without the refresh flag still leaves an old take-back alone', async () => {
+        const h = harness({
+          stored: { 501: oldTakeBack() },
+          pages: {
+            '2026-05': [
+              {
+                rows: [{ conversion_id: 501, conversion_status: 'approved' }],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          cohorts: ['2026-05'],
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 0, skippedFinal: 1 });
+      });
+
+      it('a Refresh re-read still skips a partner row that would move the taken-back order back to pending', async () => {
+        const h = harness({
+          stored: { 501: oldTakeBack() },
+          pages: {
+            '2026-05': [
+              {
+                rows: [{ conversion_id: 501, conversion_status: 'pending' }],
+              },
+            ],
+          },
+        });
+
+        const result = await h.service.reconcileInvolveHistoricalCohorts({
+          cohorts: ['2026-05'],
+          reReadOpenTakeBack: true,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 0, skippedBackwards: 1, skippedFinal: 0 });
+      });
+
       it("asks the month lookup for the take-back window at the run's instant", async () => {
         const h = harness({});
 
@@ -2526,6 +2621,52 @@ describe('JobService conversion source writes', () => {
         expect(preview.rows.map((entry) => entry.decision)).toEqual([
           'skip_final_outside_lookback',
           'ingest',
+        ]);
+      });
+
+      it('classifies an open take-back in an older month as ingest and a plain final row as left alone', async () => {
+        const purchased = new Date('2026-05-20T00:00:00.000Z');
+        const approvedAt = new Date('2026-07-15T00:00:00.000Z');
+        const h = harness({
+          stored: {
+            501: {
+              status: 'approved',
+              updatedAt: approvedAt,
+              fields: {
+                source: 'involve',
+                datetime_conversion: purchased,
+                partner_approved_at: approvedAt,
+                partner_reversal_open_at: new Date('2026-07-22T20:29:59.999Z'),
+              },
+            },
+            502: 'approved',
+          },
+          pages: {
+            '2026-05': [
+              {
+                rows: [
+                  { conversion_id: 501, conversion_status: 'approved' },
+                  { conversion_id: 502, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2026-05', {
+          maxPages: 10,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(preview.cohortInLookback).toBe(false);
+        expect(
+          preview.rows.map((entry) => [
+            entry.row.conversion_id,
+            entry.decision,
+          ]),
+        ).toEqual([
+          [501, 'ingest'],
+          [502, 'skip_final_outside_lookback'],
         ]);
       });
 

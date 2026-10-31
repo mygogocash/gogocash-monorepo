@@ -1616,7 +1616,10 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
     const result = await run();
 
     expect(ctx.reconcile).toHaveBeenCalledTimes(1);
-    expect(ctx.reconcile).toHaveBeenCalledWith({ cohorts: ['2026-08'] });
+    expect(ctx.reconcile).toHaveBeenCalledWith({
+      cohorts: ['2026-08'],
+      reReadOpenTakeBack: true,
+    });
     expect(ctx.syncConversion).not.toHaveBeenCalled();
     // Row 7 (stored approved, partner pending) is never passed on.
     const ingestedIds = (

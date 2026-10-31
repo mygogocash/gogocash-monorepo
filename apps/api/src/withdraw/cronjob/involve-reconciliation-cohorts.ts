@@ -337,6 +337,14 @@ function storedDate(value: unknown): Date | null {
 }
 
 /**
+ * #3107: an open take-back the Refresh re-read follows at any age. A string
+ * marker does not count, matching {@link storedDate}.
+ */
+export function hasOpenTakeBackDate(value: unknown): boolean {
+  return storedDate(value) !== null;
+}
+
+/**
  * #3107 D3-B (review r2 LOW 6): the oldest take-back the until-paid re-read
  * still follows. Involve reversed such an order after it was Confirmed, so it
  * will not pay it; it stays approved only so its take-back line and the order
