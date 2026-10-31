@@ -20,6 +20,8 @@ describe('notification event catalog', () => {
         'cashback.confirmed',
         'cashback.tracked',
         'referral.bonus_credited',
+        'referral.bonus_restored',
+        'referral.bonus_taken_back',
         'referral.friend_joined',
         'security.email_changed',
         'security.new_sign_in',
@@ -83,6 +85,8 @@ describe('notification event catalog', () => {
         'cashback.confirmed',
         'quest.points_earned',
         'referral.bonus_credited',
+        'referral.bonus_restored',
+        'referral.bonus_taken_back',
         'referral.friend_joined',
         'withdrawal.approved',
         'withdrawal.paid',
@@ -106,6 +110,24 @@ describe('notification event catalog', () => {
       alwaysSend: false,
       label: 'Withdrawal returned by the bank',
     });
+  });
+
+  // 18B (#4812): the inviter's own balance moved, so a Referral bonus taken back
+  // or given back goes out like a returned transfer: a money event on every
+  // transactional channel that respects the opt-out.
+  it('catalog > given a Referral bonus taken back or given back > then each is a money event sent like a returned transfer', () => {
+    for (const [key, label] of [
+      ['referral.bonus_taken_back', 'Referral bonus taken back'],
+      ['referral.bonus_restored', 'Referral bonus given back'],
+    ] as const) {
+      expect(NOTIFICATION_EVENT_CATALOG[key]).toEqual({
+        key,
+        category: 'money',
+        channels: NOTIFICATION_EVENT_CATALOG['withdrawal.returned'].channels,
+        alwaysSend: false,
+        label,
+      });
+    }
   });
 
   it('catalog > keeps unwired and always-send security events off push', () => {

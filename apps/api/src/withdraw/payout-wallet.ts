@@ -35,3 +35,19 @@ export function provenPayoutWallet(
   const wallet = signIn[1].toLowerCase();
   return user.address.toLowerCase() === wallet ? wallet : null;
 }
+
+/**
+ * #4661: whether `user`'s main login is a MiniPay wallet (`id_firebase =
+ * minipay:<wallet>`), whatever its stored `address` holds. Nothing writes a
+ * `minipay:` value onto an existing account, so a session cannot add or
+ * remove it. The manual MiniPay payout rule applies to these accounts.
+ */
+export function signsInWithMiniPayWallet(
+  user: { id_firebase?: unknown; address?: unknown } | null | undefined,
+): boolean {
+  return (
+    !!user &&
+    typeof user.id_firebase === 'string' &&
+    MINIPAY_SIGN_IN_ID.test(user.id_firebase)
+  );
+}

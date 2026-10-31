@@ -562,6 +562,29 @@ describe('MembershipService tier delete (#4367)', () => {
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
+  it('rethrows a MongoError that lacks the TransientTransactionError label, without a rerun, as the driver does', async () => {
+    // sessions.js:592 continues the retry only for that label. A MongoError
+    // carrying another label, UnknownTransactionCommitResult, is rethrown as
+    // it is (sessions.js:598-602).
+    const otherLabel = new MongoServerError({
+      code: 11000,
+      codeName: 'DuplicateKey',
+      errmsg: 'E11000 duplicate key',
+      errorLabels: ['UnknownTransactionCommitResult'],
+    });
+    membershipTierModel.deleteOne.mockReturnValueOnce({
+      exec: jest.fn().mockRejectedValue(otherLabel),
+    });
+
+    expect(otherLabel).toBeInstanceOf(MongoError);
+    expect(otherLabel.hasErrorLabel('TransientTransactionError')).toBe(false);
+    expect(await outcomeOf()).toBe(otherLabel);
+    expect(membershipModel.countDocuments).toHaveBeenCalledTimes(1);
+    expect(membershipTierModel.deleteOne).toHaveBeenCalledTimes(1);
+    expect(appendRequired).not.toHaveBeenCalled();
+    expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a malformed tier id with 400 before it opens a session', async () => {
     const outcome = await outcomeOf('not-a-tier-id');
 

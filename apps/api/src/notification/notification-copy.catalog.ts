@@ -112,6 +112,19 @@ function referenceLine(
 }
 
 /**
+ * Words around an optional amount, with no doubled space when the caller sent
+ * none (18B, #4812): "Your 25.00 THB Referral bonus was taken back", or "Your
+ * Referral bonus was taken back".
+ */
+function aroundMoney(
+  vars: NotificationEventVars,
+  before: string,
+  after: string,
+): string {
+  return [before, money(vars, ''), after].filter(Boolean).join(' ');
+}
+
+/**
  * The payout-details deadline as a day, in the reader's language (#3473).
  *
  * The format is the app's member date format (`formatDayIn` in
@@ -321,6 +334,29 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  // 18B (#4812): what happened, what it means for the balance, then that there
+  // is nothing to do. It says "Referral bonus", never the friend's shop, never
+  // points, and never asks for money back.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Your', 'Referral bonus was taken back'),
+    lines: (vars) => [
+      `Your friend's purchase that earned this Referral bonus was cancelled, refunded or reversed, so we took back ${money(vars, 'the bonus')} from your GoGoCash balance.`,
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
+      'You do not need to do anything.',
+      ...enReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Your', 'Referral bonus was given back'),
+    lines: (vars) => [
+      `Your friend's purchase that earned this Referral bonus was confirmed again, so we gave back ${money(vars, 'the bonus')}.`,
+      'It is back in your GoGoCash balance.',
+      'You do not need to do anything.',
+      ...enReference(vars),
+    ],
+  },
   'security.email_changed': {
     subject: () => 'Your GoGoCash account email was changed',
     lines: (vars) => [
@@ -494,6 +530,27 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'เพื่อนที่คุณแนะนำเพิ่งได้รับเงินคืน เราจึงเพิ่มส่วนแบ่งของคุณให้แล้ว',
       `เพิ่มเข้ายอดที่ถอนได้: ${thMoney(vars)}`,
+      ...thReference(vars),
+    ],
+  },
+  // 18B (#4812): see the English entry. Not yet reviewed by a Thai speaker.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'โบนัสแนะนำเพื่อน', 'ของคุณถูกเรียกคืน'),
+    lines: (vars) => [
+      `การซื้อของเพื่อนที่ทำให้คุณได้รับโบนัสแนะนำเพื่อนนี้ถูกยกเลิก คืนเงิน หรือย้อนกลับ เราจึงเรียกคืน ${money(vars, 'โบนัสนี้')} จากยอดเงิน GoGoCash ของคุณ`,
+      'หากยอดเงินของคุณน้อยกว่านี้ ส่วนที่เหลือจะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องจ่ายเงินใดๆ ทั้งสิ้น',
+      'คุณไม่ต้องทำอะไรเพิ่ม',
+      ...thReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'โบนัสแนะนำเพื่อน', 'ของคุณได้รับคืนแล้ว'),
+    lines: (vars) => [
+      `การซื้อของเพื่อนที่ทำให้คุณได้รับโบนัสแนะนำเพื่อนนี้ได้รับการยืนยันอีกครั้ง เราจึงคืน ${money(vars, 'โบนัสนี้')} ให้คุณ`,
+      'ยอดนี้กลับเข้ายอดเงิน GoGoCash ของคุณแล้ว',
+      'คุณไม่ต้องทำอะไรเพิ่ม',
       ...thReference(vars),
     ],
   },
@@ -672,6 +729,27 @@ const vi: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       'Một người bạn giới thiệu vừa nhận hoàn tiền, nên chúng tôi đã cộng phần của bạn.',
       `Đã cộng vào số dư có thể rút: ${viMoney(vars)}.`,
+      ...viReference(vars),
+    ],
+  },
+  // 18B (#4812): see the English entry. Not yet reviewed by a Vietnamese speaker.
+  'referral.bonus_taken_back': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Thưởng giới thiệu', 'của bạn đã bị thu hồi'),
+    lines: (vars) => [
+      `Đơn hàng của bạn bè, vốn mang lại Thưởng giới thiệu này cho bạn, đã bị hủy, hoàn tiền hoặc đảo ngược, nên chúng tôi đã thu hồi ${money(vars, 'khoản thưởng này')} từ số dư GoGoCash của bạn.`,
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+      'Bạn không cần làm gì thêm.',
+      ...viReference(vars),
+    ],
+  },
+  'referral.bonus_restored': {
+    subject: (vars) =>
+      aroundMoney(vars, 'Thưởng giới thiệu', 'của bạn đã được trả lại'),
+    lines: (vars) => [
+      `Đơn hàng của bạn bè, vốn mang lại Thưởng giới thiệu này cho bạn, đã được xác nhận lại, nên chúng tôi đã trả lại ${money(vars, 'khoản thưởng này')}.`,
+      'Khoản này đã được cộng lại vào số dư GoGoCash của bạn.',
+      'Bạn không cần làm gì thêm.',
       ...viReference(vars),
     ],
   },

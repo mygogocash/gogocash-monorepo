@@ -2180,7 +2180,13 @@ describe('the referral bonus clawback step (#4812)', () => {
     }
   });
 
-  const serviceWith = (programme: unknown, store: unknown) =>
+  const serviceWith = (
+    programme: unknown,
+    store: unknown,
+    notifications: unknown = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    },
+  ) =>
     new TasksService(
       {
         addPointsToUser: jest.fn().mockResolvedValue({}),
@@ -2191,7 +2197,7 @@ describe('the referral bonus clawback step (#4812)', () => {
       { findById: jest.fn().mockReturnValue(leanOf(null)) } as never,
       { findOne: jest.fn().mockReturnValue(leanOf(null)) } as never,
       referralPayoutModel as never,
-      { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+      notifications as never,
       { capture: jest.fn().mockResolvedValue(undefined) } as never,
       undefined,
       programme as never,
@@ -2219,7 +2225,7 @@ describe('the referral bonus clawback step (#4812)', () => {
       .map(([message]) => String(message))
       .filter((message) => message.startsWith('Referral bonus clawback'));
   const LINE = (mode: string, counts: string) =>
-    `Referral bonus clawback (${mode}): scanned=1 ${counts} capped=false would_take_back=0 would_restore=0`;
+    `Referral bonus clawback (${mode}): scanned=1 ${counts} capped=false would_take_back=0 would_restore=0 notify_failed=0`;
 
   it('W1 given the switch at 1 and payouts running > then the paid bonus of a rejected friend order is taken back, and one line is logged', async () => {
     const logged = silenceLogger('log');
@@ -2369,6 +2375,33 @@ describe('the referral bonus clawback step (#4812)', () => {
     ).toEqual([
       'Referral bonus settle (apply) skipped: the payouts hold could not be read (TypeError).',
       'Referral bonus clawback (apply) skipped: the payouts hold could not be read (TypeError).',
+    ]);
+  });
+
+  it('W8 given a take-back written tonight > then the inviter is sent one referral.bonus_taken_back notice, keyed by the line', async () => {
+    silenceLogger('log');
+    silenceLogger('warn');
+    const notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
+    await serviceWith(
+      programmeWith(settingsWith(false)),
+      adjustments,
+      notifications,
+    ).handleCron();
+    expect(
+      notifications.dispatch.mock.calls.filter(([input]: any[]) =>
+        String(input?.event).startsWith('referral.bonus_'),
+      ),
+    ).toEqual([
+      [
+        {
+          userId: INVITER_ID,
+          event: 'referral.bonus_taken_back',
+          occurrenceId: 'referral-bonus-reversal:bonus-701:1:take_back',
+          vars: { amount: '15.00', currency: 'THB', reference: '701' },
+        },
+      ],
     ]);
   });
 });

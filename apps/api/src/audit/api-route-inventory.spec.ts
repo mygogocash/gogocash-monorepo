@@ -872,18 +872,23 @@ describe('API route inventory', () => {
       //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3480): GET
+      //   /admin/credit-scores/{userId}/history, `viewer` with the audit
+      //   route's lookup and market scope. One member's credit score by
+      //   Bangkok month, from creditscoreaudits. Read only, no read row, not
+      //   MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7a): GET
       //   /admin/market-availability/summary, `viewer` and MCP-readable like
       //   GET /admin/market-availability. Per country the list shows: the
       //   members, the sign-ups in 7 days and the withdrawals waiting for
       //   review, each admin its own countries only (403 for an assignment
       //   with no country). Read only, no read row.
-      total: 668,
+      total: 669,
       controllers: 113,
-      paths: 579,
+      paths: 580,
       public: 97,
       authenticated: 149,
-      role_gated: 409,
+      role_gated: 410,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2515,6 +2520,32 @@ describe('API route inventory', () => {
         ]),
       );
     }
+  });
+
+  // #3480 (BE-25): the score history carries the audit route's guards and
+  // role; the service applies the same lookup and market scope.
+  it('classifies the score history read exactly like the audit read (#3480)', () => {
+    const audit = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/audit',
+    );
+    const history = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/history',
+    );
+    expect(history).toEqual({
+      ...audit,
+      path: '/admin/credit-scores/{userId}/history',
+      handler: 'getScoreHistory',
+    });
+    expect(history).toMatchObject({
+      classification: 'role-gated',
+      controller: 'CreditScoresController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's

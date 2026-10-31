@@ -28,6 +28,13 @@ const contract = readFileSync(
   "utf8",
 );
 
+/** Exactly one match of the pattern, or a loud failure: a rename must not pass silently. */
+function captureOnce(source: string, pattern: RegExp): RegExpMatchArray {
+  const found = [...source.matchAll(new RegExp(pattern.source, "g"))];
+  expect(found, `${pattern.source} must match exactly once`).toHaveLength(1);
+  return found[0]!;
+}
+
 type Fields = { required: string[]; optional: string[] };
 
 function fields(name: string): Fields {
@@ -195,7 +202,7 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     ).toEqual(order);
   });
 
-  it("the bad-country words are the API list's BadRequestException text", () => {
+  it("the bad-country words are the API list's BadRequestException text: the only throw in normalizeCountry, which the list calls first", () => {
     const apiSource = readFileSync(
       resolve(
         REPO_ROOT,
@@ -206,8 +213,21 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     expect(ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE).toBe(
       "Pick a country, e.g. TH.",
     );
-    expect(apiSource).toContain(
-      "throw new BadRequestException('Pick a country, e.g. TH.');",
+    // Read where the API applies the words: the only throw in normalizeCountry
+    // (an earlier refusal would send other words), called first by the list.
+    const normalize = captureOnce(
+      apiSource,
+      /\nfunction normalizeCountry\(country: string\): string \{\n([\s\S]*?)\n\}\n/,
+    )[1];
+    expect(normalize.match(/throw new \w+\([^)]*\);/g)).toEqual([
+      `throw new BadRequestException('${ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE}');`,
+    ]);
+    const list = captureOnce(
+      apiSource,
+      /\n {2}async list\(query: BrandListQuery, access: AdminGeoAccess\) \{\n([\s\S]*?)\n {2}\}\n/,
+    )[1];
+    expect(list).toMatch(
+      /^\s*const country = normalizeCountry\(query\.country\);/,
     );
   });
 

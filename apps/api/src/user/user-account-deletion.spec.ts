@@ -2957,6 +2957,10 @@ describe('UserService account deletion', () => {
       );
 
       expect(unclassified).toEqual([]);
+      // #4066 leftover: RETAINED names email_verified, but a $set/$unset of
+      // that key would still green unclassified. The purge must not write it,
+      // so an erased member can still read "email verified" with no email.
+      expect(cleared.has('email_verified')).toBe(false);
     });
 
     it('given a direct identifier > then anonymization does not leave a usable phone number behind', async () => {

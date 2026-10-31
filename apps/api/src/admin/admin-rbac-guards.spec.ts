@@ -869,3 +869,133 @@ describe('BE-02 category summary carries the category list guards (#4361)', () =
     }
   });
 });
+
+/**
+ * #4195 BE-30: the unpaid list takes the paid ledger's guards. Checked with
+ * the REAL RolesGuard on the REAL route metadata, so dropping `@Roles('viewer')`
+ * from `listUnpaid` (or widening it) fails here.
+ */
+describe('BE-30 unpaid list carries viewer like the paid ledger (#4195)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = ReferralsController;
+  const unpaid = 'listUnpaid';
+  const paid = 'listPayouts';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => ReferralsController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/referral-unpaid declares the same roles, permission and guards as GET /admin/referral-payouts', () => {
+    expect(handlerOf(unpaid)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(unpaid))).toEqual(
+        Reflect.getMetadata(key, handlerOf(paid)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(unpaid))).toEqual([
+      'viewer',
+    ]);
+  });
+
+  it('lets every built-in admin role read, like the paid ledger', () => {
+    for (const method of [unpaid, paid]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, like the paid ledger', () => {
+    for (const method of [unpaid, paid]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+describe('BE-25 score history carries the audit read guards (#3480)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = CreditScoresController;
+  const history = 'getScoreHistory';
+  const audit = 'getAudit';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => CreditScoresController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/credit-scores/:userId/history declares the same roles, permission and guards as GET /admin/credit-scores/:userId/audit', () => {
+    expect(handlerOf(history)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(history))).toEqual(
+        Reflect.getMetadata(key, handlerOf(audit)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(history))).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, CreditScoresController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets every built-in admin role read, like the audit', () => {
+    for (const method of [history, audit]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, like the audit', () => {
+    for (const method of [history, audit]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});

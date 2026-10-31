@@ -83,8 +83,9 @@
  * - No nightly purge runs: a member scheduled here stays scheduled, and only
  *   u82 is anonymized. The deletion race (409) cannot happen. Other classic
  *   routes (the Users list, the withdrawal queue) still show u82's fixture
- *   contacts, and its account dates come from the fixture (relative to load
- *   time), so it reads as opened after it was erased.
+ *   contacts, the member's Referrals summary still shows its username, and
+ *   its account dates come from the fixture (relative to load time), so it
+ *   reads as opened after it was erased.
  */
 import {
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,

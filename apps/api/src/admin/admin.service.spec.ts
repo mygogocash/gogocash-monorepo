@@ -1320,6 +1320,33 @@ describe('AdminService', () => {
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
     });
 
+    it('PIN (#4661): getWithdrawAll > given a manual row with the payout-wallet fields > then the admin row carries them as stored', async () => {
+      const id = new Types.ObjectId();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const stored = {
+        _id: id,
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
+    });
+
     // #4809: a voided MyCashback half no longer settles (#810), so the amount
     // cell, built from the attached half, must not use it. The list keeps one
     // half per parent and the last one read wins, so the voided half comes
@@ -3936,6 +3963,19 @@ describe('AdminService', () => {
           actor,
         ),
       );
+    });
+
+    it('given a pending row > then a pending save is not refused (#4809 LOW 2)', async () => {
+      const { id, stored } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it.each(unvoided)(
@@ -12764,6 +12804,57 @@ describe('AdminService', () => {
       });
       expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
         parent_withdraw_id: { $in: [pendingId, paidId] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    // #4809 LOW 3: the voided-halves case above gives the transferred parent
+    // only a voided half, so skipping companions on settled rows still totals
+    // 490. A live half on a settled parent pins transferred at 530 (the live
+    // 40). Dropping the void clause lets the later voided 25 win, 515.
+    it('getWithdrawSummary > given a settled parent with a live half > then transferred includes that half (#4809)', async () => {
+      const settledId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: settledId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 0, totalThb: 0 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 530,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [settledId] },
         mycashback_voided_at: null,
       });
     });
