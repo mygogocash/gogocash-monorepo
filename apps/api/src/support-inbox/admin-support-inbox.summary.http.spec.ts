@@ -245,7 +245,7 @@ describe('GET /admin/customer-inbox/summary with the real AdminScopeService (#43
   const activity = { append: jest.fn(), appendRead: jest.fn() };
   // The admin_regions store behind the real AdminScopeService: the boot seed
   // (updateOne) and listRegions (find). No rows are stored, so listRegions
-  // answers SEA, and the country scope below resolves inside it.
+  // answers SEA; a country scope such as the one below ignores the regions.
   const adminRegionModel = {
     updateOne: jest.fn(() => ({
       exec: jest.fn().mockResolvedValue(undefined),
@@ -256,7 +256,8 @@ describe('GET /admin/customer-inbox/summary with the real AdminScopeService (#43
   };
 
   beforeAll(async () => {
-    // The scope comes from the token, as AuthAdminGuard sets it on req.user.
+    // AuthAdminGuard sets req.user.scope from the admin's stored row
+    // (useradmins), never from the token; this stand-in sets it directly.
     const thAdmin = {
       canActivate: (context: {
         switchToHttp(): { getRequest(): Record<string, unknown> };
