@@ -344,6 +344,22 @@ describe('conversion ingest > partner status (#3484 S1)', () => {
     );
   });
 
+  // 18B (#4812), PIN (passes on main): the clawback marker is ours alone.
+  it('a feed payload cannot open or count a referral bonus take-back', async () => {
+    await makeService().upsertFromAuthoritativePull(
+      involveRow({
+        conversion_status: 'pending',
+        referral_bonus_reversal_open_at: new Date('2026-10-01T00:00:00.000Z'),
+        referral_bonus_reversal_count: 3,
+      }),
+      'involve',
+    );
+
+    const payload = ingested();
+    expect(payload).not.toHaveProperty('referral_bonus_reversal_open_at');
+    expect(payload).not.toHaveProperty('referral_bonus_reversal_count');
+  });
+
   it('a feed row named referral_bonus_conversion is quarantined, not stored as a bonus', async () => {
     await makeService().upsertFromAuthoritativePull(
       involveRow({

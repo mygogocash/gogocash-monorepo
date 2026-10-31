@@ -552,6 +552,32 @@ export class Conversion {
   referral_bonus_slot_freed_at?: Date;
 
   /**
+   * 18B (#4812): set while this paid bonus is taken back
+   * (`point/referral-bonus-clawback.ts`): when its take-back line was written.
+   * Removed when the bonus is given back; the bonus keeps its status. Feeds
+   * cannot set it (the ingest strips every `referral_bonus_*` field). No index.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_reversal_open_at?: Date;
+
+  /**
+   * 18B (#4812): take-backs written for this bonus so far; never goes down. It
+   * numbers the lines' keys (`referral-bonus-reversal:<bonus _id>:<n>:...`).
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  referral_bonus_reversal_count?: number;
+
+  /**
+   * 18B (#4812): when the take-back turned final, because the friend's order
+   * ended rejected. Set once, with the marker or by the give-back pass. A final
+   * take-back is never given back ("A final rejection has no restore") and its
+   * marker stays open. Feeds cannot set it (the ingest strips every
+   * `referral_bonus_*` field). No index.
+   */
+  @Prop({ type: Date, required: false })
+  referral_bonus_reversal_final_at?: Date;
+
+  /**
    * Whether this purchase still owes its buyer's INVITER a referral bonus.
    *
    * Set to 'pending' in the same write that completes the purchase, BEFORE the

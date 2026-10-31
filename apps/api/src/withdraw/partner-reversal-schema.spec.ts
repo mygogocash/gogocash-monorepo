@@ -26,4 +26,25 @@ describe('partner reversal schema fields (#3107 D3-B)', () => {
       ['partner_reversal.reason_type', true],
     ]);
   });
+
+  it('keeps the referral bonus clawback fields (18B, #4812)', () => {
+    const paths: Array<[{ path(path: string): unknown }, string]> = [
+      [WalletAdjustmentSchema, 'partner_reversal.subject'],
+      [WalletAdjustmentSchema, 'partner_reversal.bonus_conversion_object_id'],
+      [ConversionSchema, 'referral_bonus_reversal_open_at'],
+      [ConversionSchema, 'referral_bonus_reversal_count'],
+      [WalletAdjustmentSchema, 'partner_reversal.final'],
+      [ConversionSchema, 'referral_bonus_reversal_final_at'],
+    ];
+    expect(
+      paths.map(([schema, path]) => [path, schema.path(path) !== undefined]),
+    ).toEqual([
+      ['partner_reversal.subject', true],
+      ['partner_reversal.bonus_conversion_object_id', true],
+      ['referral_bonus_reversal_open_at', true],
+      ['referral_bonus_reversal_count', true],
+      ['partner_reversal.final', true],
+      ['referral_bonus_reversal_final_at', true],
+    ]);
+  });
 });

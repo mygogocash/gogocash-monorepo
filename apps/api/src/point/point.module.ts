@@ -28,6 +28,10 @@ import {
   ReferralPayoutSchema,
 } from './schemas/referral-payout.schema';
 import {
+  WalletAdjustment,
+  WalletAdjustmentSchema,
+} from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
   ReferralProgramme,
   ReferralProgrammeSchema,
 } from './schemas/referral-programme.schema';
@@ -112,6 +116,9 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      // 18B (#4812): the nightly referral bonus clawback writes the inviters'
+      // take-back lines. Injected @Optional(), so point.module.spec pins it.
+      { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       {
         name: QuestMediaWriteCommand.name,

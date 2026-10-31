@@ -263,7 +263,7 @@ function errorKind(error: unknown): string {
 }
 
 /** A compare-and-set that matched and changed its bonus. */
-function wonCompareAndSet(write: unknown): boolean {
+export function wonCompareAndSet(write: unknown): boolean {
   return (write as { modifiedCount?: number } | null)?.modifiedCount === 1;
 }
 
