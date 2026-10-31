@@ -872,12 +872,18 @@ describe('API route inventory', () => {
       //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
-      total: 667,
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7a): GET
+      //   /admin/market-availability/summary, `viewer` and MCP-readable like
+      //   GET /admin/market-availability. Per country the list shows: the
+      //   members, the sign-ups in 7 days and the withdrawals waiting for
+      //   review, each admin its own countries only (403 for an assignment
+      //   with no country). Read only, no read row.
+      total: 668,
       controllers: 113,
-      paths: 578,
+      paths: 579,
       public: 97,
       authenticated: 149,
-      role_gated: 408,
+      role_gated: 409,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2610,6 +2616,29 @@ describe('API route inventory', () => {
     expect(summary).toMatchObject({
       classification: 'role-gated',
       controller: 'WithdrawFeeCouponsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 7a): the market counts carry the Markets list's
+  // guards and are MCP-readable like it; the service cuts them to each
+  // admin's countries, not a guard.
+  it('classifies the markets summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/market-availability');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/market-availability/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/market-availability/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminMarketAvailabilityController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
