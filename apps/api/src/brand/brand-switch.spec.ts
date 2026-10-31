@@ -12,6 +12,7 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 
 import { BrandService } from './brand.service';
+import { BrandSchema } from './schemas/brand.schema';
 
 /*
  * #3981: switch a brand off with a recorded reason, keep its programs, and
@@ -510,6 +511,49 @@ describe('BrandService.switchBrand (#3981)', () => {
       expect(fixture.brand.switched_off).toEqual(record);
     });
 
+    it('two admins switching it off at once > one wins, the other gets a 409, and the record still lists every program it hid', async () => {
+      const fixture = shopee();
+      const { service, adminActivity } = setup(fixture);
+
+      // Both requests read the brand as on before either writes.
+      const outcomes = await Promise.allSettled([
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: REASON },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: 'Second admin' },
+          HQ_ACCESS,
+          { id: 'admin-8', label: 'pim@gogocash.co' },
+        ),
+      ]);
+
+      expect(outcomes.map((o) => o.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      const refused = outcomes.find((o) => o.status === 'rejected') as
+        PromiseRejectedResult | undefined;
+      expect(refused?.reason).toBeInstanceOf(ConflictException);
+      expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(
+        (fixture.brand.switched_off as { offer_ids: unknown[] }).offer_ids,
+      ).toHaveLength(4);
+
+      // So switching on still brings all four back.
+      await expect(
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).resolves.toMatchObject({ programs: 4 });
+    });
+
     it('when the brand was deleted > refuses with a 409 and writes nothing', async () => {
       const fixture = shopee();
       fixture.brand.disabled = true;
@@ -823,6 +867,32 @@ describe('BrandService.switchBrand (#3981)', () => {
 
       expect(read.disabled).toBe(false);
       expect(read).not.toHaveProperty('switched_off');
+    });
+  });
+
+  describe('the Brand schema', () => {
+    // The store above is a fake, so it would keep a path the schema does not
+    // declare; Mongoose strict mode would drop it without a word, and the
+    // brand could never be switched back on exactly.
+    it('declares the switch-off record, its program ids as ObjectIds, and no default', () => {
+      const path = BrandSchema.path('switched_off') as unknown as {
+        instance: string;
+        defaultValue?: unknown;
+        schema: { path: (name: string) => { instance: string } | undefined };
+      };
+      expect(path?.instance).toBe('Embedded');
+      expect(path.defaultValue).toBeUndefined();
+      for (const field of ['reason', 'by_id', 'by']) {
+        expect(path.schema.path(field)?.instance).toBe('String');
+      }
+      expect(path.schema.path('at')?.instance).toBe('Date');
+      const ids = path.schema.path('offer_ids') as unknown as {
+        instance: string;
+        caster?: { instance: string };
+        embeddedSchemaType?: { instance: string };
+      };
+      expect(ids?.instance).toBe('Array');
+      expect((ids.embeddedSchemaType ?? ids.caster)?.instance).toBe('ObjectId');
     });
   });
 });
