@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-10-31** — Added [quality](./quality/index.md): daily merged-PR
+  sampler (`scripts/sample-merged.mjs`) and the money-arithmetic lint
+  ratchet (`MinorUnits` + `scripts/lint-money-arithmetic.mjs`). Protected
+  withdraw/rewards/referral/auto-pick paths are skipped, not refactored.
+
 - **2026-10-23** — [design-mix-default](./delivery/design-mix-default.md):
   the new design is the default for every build and update. An unset
   `EXPO_PUBLIC_DESIGN_MIX` now turns every piece on; `none` restores the old

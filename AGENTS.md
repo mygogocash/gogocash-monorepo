@@ -182,6 +182,10 @@ Money-path concepts. Getting these wrong costs real money.
 - **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
 - **Spendee migrate-in study-case** — Internal Spendee export study so GoGoSpend migrate-in stays easy. Do not ship, publish, or message Spendee users. `knowledge/product/spendee-migrate-in.md`
 
+## quality
+
+- **Quality sample loop** — Daily read-only merged-PR sample, and when a finding must become a type or lint rule. `knowledge/quality/README.md`
+
 ## rewards
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`
