@@ -127,9 +127,14 @@ const SUMMARY_CASES: SummaryCase[] = [
     path: "admin/referral-payouts/summary",
     key: "referral-payouts-summary",
     success: {
-      counts: { paid: 128, not_paid: 6 },
+      counts: { paid: 128, not_paid: 6, paid_currency_unknown: 1 },
       totals: { paid: money(6420.5) },
-      items: {},
+      items: {
+        USD: {
+          counts: { paid: 2 },
+          totals: { paid: { amount: 3.5, currency: "USD" } },
+        },
+      },
     },
     empty: {
       counts: { paid: 0, not_paid: 0 },

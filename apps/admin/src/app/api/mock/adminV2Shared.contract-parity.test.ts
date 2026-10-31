@@ -269,6 +269,38 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
             `${route} item.counts`,
           );
         }
+      } else if (route === "referralPayouts") {
+        // #4361: one item per currency other than THB, A to Z; each total in
+        // its item's currency.
+        expect(
+          fields(CONTRACT, "AdminV2ReferralPayoutsSummaryItem").required,
+        ).toEqual(["counts", "totals"]);
+        expect(Object.keys(items)).not.toContain("THB");
+        expect(Object.keys(items)).toEqual(Object.keys(items).sort());
+        for (const [currency, item] of Object.entries(items)) {
+          expectShape(
+            item,
+            fields(CONTRACT, "AdminV2ReferralPayoutsSummaryItem"),
+            `${route} item`,
+          );
+          expectShape(
+            item.counts,
+            fields(CONTRACT, "AdminV2ReferralPayoutsItemCounts"),
+            `${route} item.counts`,
+          );
+          expectShape(
+            item.totals,
+            fields(CONTRACT, "AdminV2ReferralPayoutsItemTotals"),
+            `${route} item.totals`,
+          );
+          const paid = (item.totals as Obj).paid as Obj;
+          expectShape(
+            paid,
+            fields(CONTRACT, "AdminV2MoneyTotal"),
+            `${route} item.totals.paid`,
+          );
+          expect(paid.currency, `${route} ${currency} paid`).toBe(currency);
+        }
       } else if (route === "rewards") {
         // #4177: one item per currency, THB always; each total in its item's currency.
         expect(Object.keys(items)).toContain("THB");

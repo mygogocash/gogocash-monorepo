@@ -116,7 +116,7 @@ const LEDGER: Doc[] = [
     createdAt: at('2026-11-06T00:00:00.000Z'),
     voided_at: at('2026-11-08T00:00:00.000Z'),
   }),
-  // Paid at mint before the cut-over: no bonus row and no paid stamp.
+  // Paid at mint before the cut-over, with no paid stamp.
   payout(5, {
     referrer_id: oid('a1'),
     referee_id: oid('f5'),
@@ -146,7 +146,7 @@ const LEDGER: Doc[] = [
     createdAt: at('2026-11-10T00:00:00.000Z'),
     paid_at: at('2026-12-01T02:00:00.000Z'),
   }),
-  // Paid in November; its bonus row was credited in USD (decision 3).
+  // Paid in November.
   payout(9, {
     referrer_id: oid('a3'),
     referee_id: oid('f8'),
@@ -173,16 +173,28 @@ const BONUS_ROWS: Doc[] = [
   }),
   bonusRow(3, 'pending'),
   bonusRow(4, 'rejected'),
+  // Minted approved before the cut-over. Every bonus row here is THB.
+  bonusRow(5, 'approved'),
   bonusRow(8, 'approved', {
     referral_bonus_settled_at: at('2026-12-01T02:00:00.000Z'),
   }),
   bonusRow(9, 'approved', {
     referral_bonus_settled_at: at('2026-11-09T00:00:00.000Z'),
-    currency: 'USD',
   }),
   // A purchase, not a bonus: it carries no payout key.
   { _id: oid('c0'), conversion_status: 'approved', currency: 'THB' },
 ];
+
+// #4361: the stored bonus rows with payout n's credited in another currency
+// (undefined: the row stores none).
+const creditedIn = (n: number, currency: unknown, rows: Doc[] = BONUS_ROWS) =>
+  rows.map((row) =>
+    row.referral_bonus_payout_key === keyOf(n) ? { ...row, currency } : row,
+  );
+// #4361: the stored bonus rows without payout n's, as for a payout paid at
+// mint before the cut-over whose bonus row is missing.
+const withoutBonusRow = (n: number, rows: Doc[] = BONUS_ROWS) =>
+  rows.filter((row) => row.referral_bonus_payout_key !== keyOf(n));
 
 const MEMBERS = ['a1', 'a2', 'a3', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'];
 const USERS: Doc[] = [...MEMBERS, 'f8'].map((tail) => ({
@@ -512,7 +524,7 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
     expect(read).toEqual(listed);
   });
 
-  it('reads the payouts once and their bonus rows once, each bounded at 5 s, with the fields the states and the total need', async () => {
+  it('reads the payouts once, then their bonus rows for the states and the paid ones again for their currency, each bounded at 5 s and lean, with the fields each needs', async () => {
     const { service, payouts, bonusRows, users } = makeService();
     await service.referralPayoutsSummary(NOVEMBER, HQ_ACCESS, NOW);
     const window = {
@@ -546,9 +558,24 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
         },
         'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
       ],
+      // #4361: then the currency of the paid ones only (P1, P2 and P9).
+      [
+        {
+          referral_bonus_payout_key: {
+            $in: [1, 2, 9].map(keyOf),
+            $type: 'string',
+          },
+        },
+        'referral_bonus_payout_key currency',
+      ],
     ]);
-    expect(bonusRows.reads[0].bound).toBe(5_000);
-    expect(bonusRows.reads[0].lean).toBe(true);
+    for (const read of [...payouts.reads, ...bonusRows.reads]) {
+      expect(read.bound).toBe(5_000);
+      expect(read.lean).toBe(true);
+      expect(read.limit).toBeUndefined();
+      expect(read.skip).toBe(0);
+      expect(read.sort).toBeUndefined();
+    }
     expect(users.find).not.toHaveBeenCalled();
   });
 
@@ -606,17 +633,150 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
     ).rejects.toThrow(/Conversion model/);
   });
 
-  it('adds a bonus credited in another currency as the ledger shows it, under THB (decision 3)', async () => {
-    const { service } = makeService();
-    const query = { search: '700009' };
-    const summary = await frames(service, query);
-    const listed = await service.listPayouts(query, HQ_ACCESS);
-    // The payout row stores no currency and the ledger prints every bonus
-    // under THB; only the bonus row of P9 says USD.
+  it('keeps a bonus credited in USD out of the THB total and reports it under USD, never converted', async () => {
+    const { service } = makeService(LEDGER, creditedIn(9, 'USD'));
+    const answer = await service.referralPayoutsSummary({}, HQ_ACCESS, NOW);
+    expect(answer).toEqual({
+      summary: {
+        counts: { paid: 5, not_paid: 4 },
+        totals: { paid: { amount: 55.39, currency: 'THB' } },
+        items: {
+          USD: {
+            counts: { paid: 1 },
+            totals: { paid: { amount: 1.5, currency: 'USD' } },
+          },
+        },
+        asOf: ASOF,
+      },
+    });
+    // The ledger lists P9 as before: the payout row stores no currency.
+    const listed = await service.listPayouts({ search: '700009' }, HQ_ACCESS);
     expect(listed.data).toEqual([
       expect.objectContaining({ state: 'paid', bonus: 1.5 }),
     ]);
-    expect(summary.counts).toEqual({ paid: 1, not_paid: 0 });
-    expect(summary.totals.paid).toEqual({ amount: 1.5, currency: 'THB' });
+  });
+
+  it('a mixed set: each currency totals apart, A to Z, each bonus cut to the cent before it is added', async () => {
+    // P1 in lower-case usd, P2 in USD, P9 in EUR; P5 and P8 stay THB.
+    const rows = creditedIn(
+      9,
+      'EUR',
+      creditedIn(2, 'USD', creditedIn(1, 'usd')),
+    );
+    const summary = await frames(makeService(LEDGER, rows).service, {});
+    expect(summary.counts).toEqual({ paid: 5, not_paid: 4 });
+    expect(summary.totals.paid).toEqual({ amount: 36.05, currency: 'THB' });
+    // 12.345 and 7.005 are cut to 12.34 and 7.00 before they are added; a
+    // float sum would answer 19.35.
+    expect(summary.items).toEqual({
+      EUR: {
+        counts: { paid: 1 },
+        totals: { paid: { amount: 1.5, currency: 'EUR' } },
+      },
+      USD: {
+        counts: { paid: 2 },
+        totals: { paid: { amount: 19.34, currency: 'USD' } },
+      },
+    });
+    expect(Object.keys(summary.items)).toEqual(['EUR', 'USD']);
+  });
+
+  it('counts a paid bonus with no bonus row apart: in no total, never as THB', async () => {
+    // P5, paid at mint before the cut-over, has lost its bonus row.
+    const { service } = makeService(LEDGER, withoutBonusRow(5));
+    const summary = await frames(service, {});
+    expect(summary.counts).toEqual({
+      paid: 5,
+      not_paid: 4,
+      paid_currency_unknown: 1,
+    });
+    expect(summary.totals.paid).toEqual({ amount: 26.39, currency: 'THB' });
+    expect(summary.items).toEqual({});
+    const listed = await service.listPayouts({ search: '700005' }, HQ_ACCESS);
+    expect(listed.data).toEqual([
+      expect.objectContaining({ state: 'paid', bonus: 30.5 }),
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ['a number', 764],
+    ['four letters', 'BAHT'],
+  ])(
+    'counts a paid bonus whose currency cannot be read (%s) apart, never as THB',
+    async (_label, currency) => {
+      const { service } = makeService(LEDGER, creditedIn(8, currency));
+      const summary = await frames(service, {});
+      expect(summary.counts).toEqual({
+        paid: 5,
+        not_paid: 4,
+        paid_currency_unknown: 1,
+      });
+      expect(summary.totals.paid).toEqual({ amount: 51.34, currency: 'THB' });
+      expect(summary.items).toEqual({});
+    },
+  );
+
+  it.each<[string, unknown]>([
+    ['an empty code', ''],
+    ['a null code', null],
+    ['no code', undefined],
+  ])(
+    'reads an empty or missing code on a bonus row (%s) as THB, as the payout writer does',
+    async (_label, currency) => {
+      const { service } = makeService(LEDGER, creditedIn(8, currency));
+      const summary = await frames(service, {});
+      expect(Object.keys(summary.counts)).toEqual(['paid', 'not_paid']);
+      expect(summary.counts).toEqual({ paid: 5, not_paid: 4 });
+      expect(summary.totals.paid).toEqual({ amount: 56.89, currency: 'THB' });
+      expect(summary.items).toEqual({});
+    },
+  );
+
+  it('reads no currency when nothing in the period is paid', async () => {
+    const { service, bonusRows } = makeService();
+    const summary = await frames(service, { search: '700003' });
+    expect(summary.counts).toEqual({ paid: 0, not_paid: 1 });
+    expect(summary.items).toEqual({});
+    expect(bonusRows.find).toHaveBeenCalledTimes(1);
+  });
+
+  it('a currency read that times out fails the summary, never a THB-only answer', async () => {
+    const { service, bonusRows } = makeService();
+    const timedOut = Object.assign(new Error('operation exceeded time limit'), {
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+    const states = bonusRows.find.getMockImplementation();
+    bonusRows.find
+      .mockImplementationOnce(states)
+      .mockImplementationOnce(() => failing(timedOut));
+    await expect(
+      service.referralPayoutsSummary({}, HQ_ACCESS, NOW),
+    ).rejects.toBe(timedOut);
+  });
+
+  it('leaves the ledger and the insights as they were: neither reads the currency (owner call, left for later)', async () => {
+    // The fixture as #4734 merged it: P9 credited in USD, P5 with no bonus row.
+    const mixed = makeService(LEDGER, withoutBonusRow(5, creditedIn(9, 'USD')));
+    const allThb = makeService();
+    for (const { users } of [mixed, allThb]) {
+      Object.assign(users, { aggregate: jest.fn(async () => []) });
+    }
+    const page = { limit: '1000' };
+    expect(await mixed.service.listPayouts(page, HQ_ACCESS)).toEqual(
+      await allThb.service.listPayouts(page, HQ_ACCESS),
+    );
+    const all = { range: 'all' };
+    const insights = await mixed.service.getInsights(all, HQ_ACCESS);
+    expect(insights).toEqual(await allThb.service.getInsights(all, HQ_ACCESS));
+    // Every paid bonus under THB, USD and no-bonus-row included: as merged.
+    expect(insights).toMatchObject({ currency: 'THB', bonus_paid: 56.89 });
+    for (const { bonusRows } of [mixed, allThb]) {
+      for (const [, fields] of bonusRows.find.mock.calls) {
+        expect(fields).toBe(
+          'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
+        );
+      }
+    }
   });
 });

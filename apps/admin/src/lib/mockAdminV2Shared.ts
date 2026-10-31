@@ -197,11 +197,21 @@ function inboxReply(
 function referralPayoutsReply(
   empty: boolean,
 ): AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary> {
+  // #4361: 125 bonuses paid in THB, 2 in USD (an item of their own, never
+  // added to THB) and 1 whose currency cannot be read.
   const counts: AdminV2ReferralPayoutsCounts = empty
     ? { paid: 0, not_paid: 0 }
-    : { paid: 128, not_paid: 6 };
+    : { paid: 128, not_paid: 6, paid_currency_unknown: 1 };
+  const items: AdminV2ReferralPayoutsSummary["items"] = empty
+    ? {}
+    : {
+        USD: {
+          counts: { paid: 2 },
+          totals: { paid: { amount: 3.5, currency: "USD" } },
+        },
+      };
   return {
-    summary: block(counts, { paid: money(empty ? 0 : 6420.5) }, NONE),
+    summary: block(counts, { paid: money(empty ? 0 : 6420.5) }, items),
   };
 }
 

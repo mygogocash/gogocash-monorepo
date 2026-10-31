@@ -101,7 +101,6 @@ import {
 import {
   ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
-  noSummaryPart,
   thbSummaryTotal,
 } from '../summary/admin-v2-summary';
 
@@ -307,6 +306,21 @@ function paidSatangOf(
         : 0;
   }
   return total;
+}
+
+/**
+ * #4361: the currency a bonus row was credited in, read as the payout writer
+ * reads a purchase's (`legacy-purchase-writer.ts`: `|| 'THB'`, then upper
+ * case), because the writer decided what was paid. Blank (`''`, null or
+ * missing) is THB, and a string is upper-cased. Null when it cannot be read:
+ * anything that is not then three letters, such as 764 or 'BAHT'. A payout
+ * with no bonus row never reaches this: its caller counts it as unknown.
+ */
+function bonusCurrencyCodeOf(value: unknown): string | null {
+  if ((value ?? '') === '') return 'THB';
+  if (typeof value !== 'string') return null;
+  const code = value.toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
 }
 
 @Injectable()
@@ -1662,9 +1676,13 @@ export class ReferralsService {
    * and Not paid frames above the payout ledger. Both count the ledger's own
    * rows for the same search and period (paging ignored), by the state each
    * row shows: Paid, or Not paid (waiting for the partner, or voided), so the
-   * two add up to the ledger's total. The paid total adds each paid bonus
-   * cut to whole satang, by the rule the insights' Bonus paid uses. Thailand
-   * only and refused like the ledger; every read is bounded.
+   * two add up to the ledger's total. The paid total adds each paid THB bonus
+   * cut to whole satang, by the rule the insights' Bonus paid uses. A bonus
+   * credited in another currency (its bonus row says which; the payout row
+   * stores none) totals in its own item, never added to THB and never
+   * converted, and one whose currency cannot be read is counted apart and
+   * added to no total. Thailand only and refused like the ledger; every read
+   * is bounded.
    */
   async referralPayoutsSummary(
     query: { search?: string; from?: string; to?: string } = {},
@@ -1673,7 +1691,8 @@ export class ReferralsService {
   ): Promise<AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary>> {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     const counts: AdminV2ReferralPayoutsCounts = { paid: 0, not_paid: 0 };
-    let paidSatang = 0;
+    let thbSatang = 0;
+    const items: AdminV2ReferralPayoutsSummary['items'] = {};
     const filter = this.payoutLedgerFilter(query);
     if (filter) {
       const payouts = (await this.referralPayoutModel
@@ -1685,15 +1704,54 @@ export class ReferralsService {
         payouts,
         ADMIN_V2_SUMMARY_MAX_TIME_MS,
       );
-      counts.paid = rows.filter((row) => row.state === 'paid').length;
+      const paid = rows.filter((row) => row.state === 'paid');
+      counts.paid = paid.length;
       counts.not_paid = rows.length - counts.paid;
-      paidSatang = paidSatangOf(rows);
+      // #4361: each paid bonus totals in the currency its bonus row was
+      // credited in. THB is the paid total; any other currency is an item of
+      // its own, A to Z, never added to THB and never converted.
+      const currencyByKey = await this.bonusCurrencyByPayoutKey(
+        paid.map((row) => String(row.idempotency_key ?? '')),
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      const byCurrency = new Map<string, typeof paid>();
+      let unknown = 0;
+      for (const row of paid) {
+        const key = String(row.idempotency_key ?? '');
+        // No bonus row: the currency cannot be known. A row that stores no
+        // currency is another case, read as THB by `bonusCurrencyCodeOf`.
+        const code = currencyByKey.has(key)
+          ? bonusCurrencyCodeOf(currencyByKey.get(key))
+          : null;
+        if (code === null) {
+          unknown += 1;
+          continue;
+        }
+        const bonuses = byCurrency.get(code) ?? [];
+        bonuses.push(row);
+        byCurrency.set(code, bonuses);
+      }
+      // Counted apart and added to no total. Sent only when there is one, so
+      // an all-THB answer is the one #4734 sent.
+      if (unknown > 0) counts.paid_currency_unknown = unknown;
+      thbSatang = paidSatangOf(byCurrency.get(REFERRAL_CURRENCY) ?? []);
+      for (const code of [...byCurrency.keys()].sort()) {
+        if (code === REFERRAL_CURRENCY) continue;
+        const bonuses = byCurrency.get(code);
+        // Whole cents added and divided once, as `thbSummaryTotal` cuts THB.
+        items[code] = {
+          counts: { paid: bonuses.length },
+          totals: {
+            paid: { amount: paidSatangOf(bonuses) / 100, currency: code },
+          },
+        };
+      }
     }
     return adminV2SummaryBlock(
       {
         counts,
-        totals: { paid: thbSummaryTotal(paidSatang / 100) },
-        items: noSummaryPart(),
+        totals: { paid: thbSummaryTotal(thbSatang / 100) },
+        items,
       },
       now,
     );
@@ -1778,6 +1836,31 @@ export class ReferralsService {
     const rows = (await read.exec()) as unknown as Record<string, unknown>[];
     return new Map(
       rows.map((row) => [String(row.referral_bonus_payout_key), row]),
+    );
+  }
+
+  /**
+   * #4361: the currency each bonus row behind a set of payout keys was
+   * credited in, keyed by payout key; a key with no bonus row is absent. The
+   * payout row stores none. Read for the summary only, bounded, after the
+   * states: the ledger and the insights do not read it.
+   */
+  private async bonusCurrencyByPayoutKey(
+    keys: readonly string[],
+    maxTimeMS: number,
+  ): Promise<Map<string, unknown>> {
+    const unique = [...new Set(keys.filter((key) => key !== ''))];
+    if (unique.length === 0) return new Map();
+    const rows = (await this.conversionModel
+      .find(
+        { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
+        'referral_bonus_payout_key currency',
+      )
+      .lean()
+      .maxTimeMS(maxTimeMS)
+      .exec()) as unknown as Record<string, unknown>[];
+    return new Map(
+      rows.map((row) => [String(row.referral_bonus_payout_key), row.currency]),
     );
   }
 

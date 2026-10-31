@@ -121,8 +121,9 @@ export interface AdminV2SummaryResponse<TSummary> {
 export interface AdminV2MoneyTotal {
   amount: number;
   /**
-   * ISO 4217, upper case; "THB" on every v2 total except a rewards summary
-   * item in another currency (#4177), which carries its own code.
+   * ISO 4217, upper case; "THB" on every v2 total except an item in another
+   * currency, which carries its own code: a rewards summary item (#4177) or
+   * a referral payouts item (#4361).
    */
   currency: string;
 }
@@ -152,18 +153,51 @@ export interface AdminV2CustomerInboxSummary {
 /** Page 13: the Paid and Not paid frames for the list's period. `viewer`. */
 export interface AdminV2ReferralPayoutsCounts {
   paid: number;
+  /**
+   * The ledger's waiting-or-voided rows (waiting for the partner, or
+   * voided), which page 13 labels "Waiting or voided".
+   */
   not_paid: number;
+  /**
+   * Paid rows whose currency cannot be read: no bonus row, or a bonus row
+   * whose `currency` is neither blank (read as THB, as the payout writer
+   * reads it) nor three letters. Counted in `paid`, added to no total and
+   * never to THB. Sent only when there is one.
+   */
+  paid_currency_unknown?: number;
 }
 
 export interface AdminV2ReferralPayoutsTotals {
-  /** Bonuses paid in the period, THB. */
+  /**
+   * Bonuses paid in the period in THB only. A bonus credited in another
+   * currency is an item; nothing is converted.
+   */
   paid: AdminV2MoneyTotal;
+}
+
+/** The paid rows credited in one currency other than THB. */
+export interface AdminV2ReferralPayoutsItemCounts {
+  paid: number;
+}
+
+export interface AdminV2ReferralPayoutsItemTotals {
+  /** Their bonuses in the item's currency: each cut to 2 decimals, added. */
+  paid: AdminV2MoneyTotal;
+}
+
+export interface AdminV2ReferralPayoutsSummaryItem {
+  counts: AdminV2ReferralPayoutsItemCounts;
+  totals: AdminV2ReferralPayoutsItemTotals;
 }
 
 export interface AdminV2ReferralPayoutsSummary {
   counts: AdminV2ReferralPayoutsCounts;
   totals: AdminV2ReferralPayoutsTotals;
-  items: AdminV2SummaryNone;
+  /**
+   * Keyed by currency (ISO 4217, upper case), A to Z: each currency other
+   * than THB a paid bonus was credited in. `{}` when every paid bonus is THB.
+   */
+  items: Record<string, AdminV2ReferralPayoutsSummaryItem>;
   asOf: string;
 }
 
