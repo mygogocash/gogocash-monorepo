@@ -39,11 +39,10 @@
  * refused). The other routes are viewer reads that refuse a custom role.
  *
  * Money: stranded THB is exact decimal text, added as integers; unpaid
- * amounts are whole satang divided by 100, and each reason's figure adds
- * those quotients in floating point, in the API's order; transaction amounts
- * are stored values, passed through uncut; dashboard money cuts each
- * conversion to whole satang or cents and adds integers. No other arithmetic
- * touches money.
+ * amounts are whole satang divided by 100 once per total (`owedTotal` and
+ * each `byReason` share); transaction amounts are stored values, passed
+ * through uncut; dashboard money cuts each conversion to whole satang or
+ * cents and adds integers. No other arithmetic touches money.
  *
  * Not modelled: the pipe refuses unknown and repeated query keys; the mock
  * ignores both. The typed client sends neither. The dashboard reads as head
@@ -576,17 +575,18 @@ function unpaidRow(seed: UnpaidSeed): AdminV2ReferralUnpaidRow {
   };
 }
 
-/** GET /admin/referral-unpaid, with the NEW reason filter. */
+/** GET /admin/referral-unpaid, with the reason filter. */
 function listUnpaid(
   searchParams: URLSearchParams,
   state: MockState | null,
   path: string,
 ): MockApiResult {
-  const messages = pagingMessages(searchParams);
+  const messages: string[] = [];
   const reason = searchParams.get("reason");
   if (reason !== null && !isUnpaidReason(reason)) {
     messages.push(ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE);
   }
+  messages.push(...pagingMessages(searchParams));
   if (messages.length > 0) return apiError(400, messages, path);
   const page = pageOf(searchParams);
   const limit = limitOf(
@@ -602,13 +602,21 @@ function listUnpaid(
   const listed = isUnpaidReason(reason)
     ? owed.filter((seed) => seed.reason === reason)
     : owed;
-  // Every reason, whatever `reason` asks for, added as the API adds it: each
-  // bonus's satang / 100 in floating point, in list order.
+  // Every reason, whatever `reason` asks for: whole satang added, then
+  // divided by 100 once, as owedTotal does.
   const byReason: AdminV2ReferralUnpaidMeta["byReason"] = {};
+  const satangByReason = new Map<
+    AdminV2ReferralUnpaidReason,
+    { satang: number; count: number }
+  >();
   for (const seed of owed) {
-    const share = (byReason[seed.reason] ??= { owed: 0, count: 0 });
-    share.owed += (seed.owed_satang ?? 0) / 100;
-    share.count += 1;
+    const at = satangByReason.get(seed.reason) ?? { satang: 0, count: 0 };
+    at.satang += seed.owed_satang ?? 0;
+    at.count += 1;
+    satangByReason.set(seed.reason, at);
+  }
+  for (const [shareReason, at] of satangByReason) {
+    byReason[shareReason] = { owed: at.satang / 100, count: at.count };
   }
   const owedSatang = listed.reduce(
     (sum, seed) => sum + (seed.owed_satang ?? 0),
