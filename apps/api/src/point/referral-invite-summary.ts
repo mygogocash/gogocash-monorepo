@@ -1,5 +1,8 @@
 import { cutMoneyToMinor } from 'src/withdraw/cut-money';
-import type { ReferralBonusState } from './referral-bonus-state';
+import type {
+  ReferralBonusState,
+  ReferralBonusTakenBack,
+} from './referral-bonus-state';
 
 /**
  * Turns the two raw signals about a member's invited friends into one answer
@@ -17,6 +20,8 @@ export interface ReferralFriendSummary {
   bonusConversionCount: number;
   /** What those purchases paid the inviter, added up. Paid bonuses only. */
   bonusEarned: number;
+  /** 18B (#4812): paid bonuses the clawback took back; still in `bonusEarned`. */
+  bonusTakenBackCount: number;
   /** What the friend's bonuses still waiting for the partner come to (#3484 S2b). */
   bonusPending: number;
   /** How many of the friend's purchases are still waiting for the partner (#3484 S2b). */
@@ -28,6 +33,8 @@ export interface ReferralPayoutRow {
   bonusAmount: number;
   /** The state the payout's bonus reads as (#3484 S2b). */
   state: ReferralBonusState;
+  /** 18B (#4812): set on a paid bonus the clawback took back. */
+  takenBack?: ReferralBonusTakenBack;
 }
 
 /**
@@ -61,6 +68,7 @@ export function summariseReferralFriends(input: {
       minorUnits: number;
       pendingCount: number;
       pendingMinorUnits: number;
+      takenBackCount: number;
     }
   >();
 
@@ -73,6 +81,7 @@ export function summariseReferralFriends(input: {
         minorUnits: 0,
         pendingCount: 0,
         pendingMinorUnits: 0,
+        takenBackCount: 0,
       };
       summaries.set(friendId, row);
     }
@@ -95,9 +104,14 @@ export function summariseReferralFriends(input: {
     if (payout.state !== 'voided') row.hasShopped = true;
     // #3484 S2b: a dot is one of the friend's slots. A waiting bonus holds its slot,
     // and only a voided one frees it. Money is paid bonuses only.
-    if (payout.state !== 'voided') row.bonusConversionCount += 1;
+    // 18B (#4812, R112): a final take-back frees its dot, as the clawback freed
+    // the slot; an open one keeps it while it can still be given back.
+    if (payout.state !== 'voided' && payout.takenBack !== 'final')
+      row.bonusConversionCount += 1;
     if (payout.state === 'paid') {
+      // Earned stays gross: a taken-back bonus still counts (R112).
       row.minorUnits += toMinorUnits(payout.bonusAmount);
+      if (payout.takenBack) row.takenBackCount += 1;
     } else if (payout.state === 'pending') {
       row.pendingCount += 1;
       row.pendingMinorUnits += toMinorUnits(payout.bonusAmount);
@@ -110,6 +124,7 @@ export function summariseReferralFriends(input: {
       hasShopped: row.hasShopped,
       bonusConversionCount: row.bonusConversionCount,
       bonusEarned: row.minorUnits / 100,
+      bonusTakenBackCount: row.takenBackCount,
       bonusPending: row.pendingMinorUnits / 100,
       bonusPendingCount: row.pendingCount,
     });

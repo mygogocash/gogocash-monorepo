@@ -58,7 +58,10 @@ import {
   summariseReferralFriends,
   type ReferralFriendSummary,
 } from './referral-invite-summary';
-import { referralBonusStateOf } from './referral-bonus-state';
+import {
+  referralBonusStateOf,
+  referralBonusTakenBackOf,
+} from './referral-bonus-state';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { formatBangkokQuestDate } from './quest-range-containment';
@@ -1154,6 +1157,9 @@ export class PointService {
         has_shopped: summary?.hasShopped ?? false,
         bonus_conversion_count: summary?.bonusConversionCount ?? 0,
         bonus_earned: summary?.bonusEarned ?? 0,
+        // 18B (#4812): of the paid bonuses, how many were taken back. Earned
+        // stays gross; the app says "Taken back" beside it.
+        bonus_taken_back_count: summary?.bonusTakenBackCount ?? 0,
         // #3484 S2b: the bonus still waiting for the partner, beside what is earned.
         bonus_pending: summary?.bonusPending ?? 0,
         // The waiting purchases, counted beside the dots. The app does not read it yet.
@@ -1255,12 +1261,14 @@ export class PointService {
               {
                 referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
               },
-              'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
+              'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
             )
             .lean()) as unknown as {
             referral_bonus_payout_key?: unknown;
             conversion_status?: unknown;
             referral_bonus_settled_at?: unknown;
+            referral_bonus_reversal_open_at?: unknown;
+            referral_bonus_reversal_final_at?: unknown;
           }[]);
     const bonusByKey = new Map(
       bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
@@ -1271,14 +1279,18 @@ export class PointService {
         approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
           String(id),
         ),
-        payouts: payouts.map((row) => ({
-          refereeId: String(row.referee_id ?? ''),
-          bonusAmount: Number(row.bonus_amount ?? 0),
-          state: referralBonusStateOf({
+        payouts: payouts.map((row) => {
+          const input = {
             bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
             payout: row,
-          }),
-        })),
+          };
+          return {
+            refereeId: String(row.referee_id ?? ''),
+            bonusAmount: Number(row.bonus_amount ?? 0),
+            state: referralBonusStateOf(input),
+            takenBack: referralBonusTakenBackOf(input),
+          };
+        }),
       }),
       currency: String(
         (latestBonus as { currency?: unknown } | null)?.currency ?? '',

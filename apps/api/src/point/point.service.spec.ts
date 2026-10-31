@@ -905,6 +905,7 @@ describe('PointService', () => {
           bonus_earned: 0,
           bonus_pending: 0,
           bonus_pending_count: 0,
+          bonus_taken_back_count: 0,
           bonus_currency: '',
         },
       ]);

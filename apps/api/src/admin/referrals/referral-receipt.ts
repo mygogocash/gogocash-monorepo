@@ -21,8 +21,10 @@ import { sumMoneyLines } from 'src/withdraw/cut-money';
 import {
   referralBonusPaidAt,
   referralBonusStateOf,
+  referralBonusTakenBackOf,
   type ReferralBonusState,
   type ReferralBonusStateInput,
+  type ReferralBonusTakenBack,
 } from 'src/point/referral-bonus-state';
 
 export interface ReferralReceiptLine {
@@ -30,6 +32,8 @@ export interface ReferralReceiptLine {
   conversion_id: string;
   /** Where this line's bonus stands (#3484 S2b). */
   state: ReferralBonusState;
+  /** 18B (#4812): a paid bonus taken back; it stays paid and in the totals. */
+  taken_back?: ReferralBonusTakenBack;
   /** ISO-8601 when the bonus was paid, or null unless it is paid. */
   paid_at: string | null;
   /** What the friend actually received. Null on rows written before it was recorded. */
@@ -103,9 +107,11 @@ export function buildReferralReceipt(
       payout: row,
     };
     const paidAt = referralBonusPaidAt(input);
+    const takenBack = referralBonusTakenBackOf(input);
     const line: ReferralReceiptLine = {
       conversion_id: String(row.source_conversion_id ?? ''),
       state: referralBonusStateOf(input),
+      ...(takenBack ? { taken_back: takenBack } : {}),
       paid_at: paidAt ? paidAt.toISOString() : null,
       friend_received: received(row.source_net_cashback),
       percent: money(row.percent),
@@ -123,8 +129,11 @@ export function buildReferralReceipt(
   return {
     lines,
     totals: {
-      // The friend's slots: every bonus but a voided one, as the row counts them (M2).
-      slots: lines.filter((line) => line.state !== 'voided').length,
+      // The friend's slots: every bonus but a voided one, as the row counts them
+      // (M2), and but a final take-back, whose slot the clawback freed (18B).
+      slots: lines.filter(
+        (line) => line.state !== 'voided' && line.taken_back !== 'final',
+      ).length,
       conversions: paid.length,
       // #3106: totals add the lines in whole satang and are never rounded.
       friend_received: sumMoneyLines(

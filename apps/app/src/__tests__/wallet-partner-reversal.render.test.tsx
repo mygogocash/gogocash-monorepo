@@ -229,6 +229,9 @@ describe("#3107 D3-B Wallet > the partner take-back line", () => {
     const sheet = await screen.findByTestId("guide-wallet-detail");
     expect(sheet.textContent).toContain("Referral bonus");
     expect(sheet.textContent).toContain("701");
+    // 18B (#4812) slice 3b: the sheet says it too, under Reason.
+    expect(sheet.textContent).toContain("Reason");
+    expect(sheet.textContent).toContain("Referral bonus taken back");
     expect(
       within(sheet).queryByTestId("guide-wallet-partner-notice"),
     ).toBeNull();
