@@ -872,12 +872,17 @@ describe('API route inventory', () => {
       //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
-      total: 667,
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3480): GET
+      //   /admin/credit-scores/{userId}/history, `viewer` with the audit
+      //   route's lookup and market scope. One member's credit score by
+      //   Bangkok month, from creditscoreaudits. Read only, no read row, not
+      //   MCP-allowlisted.
+      total: 668,
       controllers: 113,
-      paths: 578,
+      paths: 579,
       public: 97,
       authenticated: 149,
-      role_gated: 408,
+      role_gated: 409,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2509,6 +2514,32 @@ describe('API route inventory', () => {
         ]),
       );
     }
+  });
+
+  // #3480 (BE-25): the score history carries the audit route's guards and
+  // role; the service applies the same lookup and market scope.
+  it('classifies the score history read exactly like the audit read (#3480)', () => {
+    const audit = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/audit',
+    );
+    const history = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/history',
+    );
+    expect(history).toEqual({
+      ...audit,
+      path: '/admin/credit-scores/{userId}/history',
+      handler: 'getScoreHistory',
+    });
+    expect(history).toMatchObject({
+      classification: 'role-gated',
+      controller: 'CreditScoresController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's

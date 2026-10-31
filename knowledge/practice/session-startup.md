@@ -14,7 +14,9 @@ On the first message of a session:
 2. Confirm you are locked in **Superpower Mode** under the 7 pillars, with max
    token and credit headroom savings.
 3. State the current **git branch and status**.
-4. Ask:
+4. Skim [docs/agents/LESSONS.md](../../docs/agents/LESSONS.md) for the area you
+   expect to touch (see [agent-lessons](./agent-lessons.md)).
+5. Ask:
 
 > **"What milestone are we cooking today? Let me know and I'll find the leanest,
 > most high-leverage way to ship it while keeping our context fresh and credits
