@@ -167,8 +167,10 @@ export class MembershipSummaryService {
    * autoRenew; paging ignored); `left_this_month` drops `status`, which its
    * frame sets, and `paid_this_month` keeps it. An empty country assignment
    * counts nothing, as the list lists nothing. `paid_this_month` is null
-   * while the billing record is not recording, never 0. Every read is
-   * bounded at 5 s; a timeout fails the call and never answers zeros.
+   * while the billing record is not recording, never 0. The member,
+   * membership and ledger reads are bounded at 5 s, and the index list read
+   * for the recording check is a metadata command without that bound; a
+   * timeout fails the call and never answers zeros.
    */
   async summary(
     query: MembershipSummaryQuery,

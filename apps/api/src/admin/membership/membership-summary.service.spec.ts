@@ -631,6 +631,12 @@ describe('MembershipSummaryService.summary (#4361)', () => {
     ['a TH country admin', {}, TH_ONLY, 2],
     ['a region admin whose region has TH', {}, SEA, 3],
     ['a VN country admin who searches', { search: 'nok' }, VN_ONLY, 1],
+    [
+      'an empty status and tier, which the list ignores',
+      { status: '', tierId: '' },
+      HQ_ACCESS,
+      4,
+    ],
   ];
 
   it.each(PARITY)(
@@ -894,6 +900,12 @@ describe('MembershipSummaryService.summary (#4361)', () => {
     ],
     ['status expired', { status: 'expired' }, 4, 1],
     ['status cancelled', { status: 'cancelled' }, 4, 0],
+    [
+      'an empty status and tier, which the list ignores',
+      { status: '', tierId: '' },
+      4,
+      3,
+    ],
     ['paging, which is ignored', { page: '3', limit: '1' }, 4, 3],
   ];
 

@@ -657,7 +657,25 @@ describe('The membership counts for every kind of admin, through the real scope,
     ],
   ];
 
+  // The fixtures are October 2026 dates and the controller reads the clock
+  // for the month, so Date is frozen inside that month. Only Date is faked:
+  // the timers stay real for supertest and Nest.
   beforeAll(async () => {
+    jest.useFakeTimers({
+      now: new Date('2026-10-15T05:00:00.000Z'),
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+        'queueMicrotask',
+        'hrtime',
+        'performance',
+      ],
+    });
     app = await boot(
       [
         AdminScopeService,
@@ -672,6 +690,7 @@ describe('The membership counts for every kind of admin, through the real scope,
 
   afterAll(async () => {
     if (app) await app.close();
+    jest.useRealTimers();
     if (switchBefore === undefined) {
       delete process.env.GOGOPASS_BILLING_LEDGER_ENABLED;
     } else {
