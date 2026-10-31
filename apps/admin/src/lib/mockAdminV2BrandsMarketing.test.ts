@@ -10,6 +10,7 @@ import {
   __resetMockAdminV2BrandsMarketingForTest,
   tryMockAdminV2BrandsMarketingRequest,
 } from "@/lib/mockAdminV2BrandsMarketing";
+import { __resetRolesForTest, createRole } from "@/lib/rbac/roleStore";
 
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -133,6 +134,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
   // Categories created through mockApiCore live in the shared data.ts array.
   mockCreatedCategories.length = 0;
+  // Custom roles live in the shared role store.
+  __resetRolesForTest();
 });
 
 describe("Brands list (#3971)", () => {
@@ -493,6 +496,65 @@ describe("Brands list (#3971)", () => {
     );
     expect(list({ country: "TH", search: EMOJI.repeat(100) }).total).toBe(0);
   });
+
+  it("joins several keys' words in the DTO's order: country, search, multi, status, page, limit", () => {
+    expect(
+      answer(call("GET", LIST, { search: "a".repeat(101), limit: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        `${MISSING_COUNTRY}, search must be shorter than or equal to 100 characters, limit must not be less than 1`,
+        "/admin/brand-pages?search=[redacted]&limit=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", status: "x", page: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        "status must be one of the following values: live, inactive, page must not be less than 1",
+        "/admin/brand-pages?country=[redacted]&status=[redacted]&page=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", multi: "yes", status: "x" }))
+        .body,
+    ).toEqual(
+      apiError(
+        400,
+        "multi must be one of the following values: true, false, status must be one of the following values: live, inactive",
+        "/admin/brand-pages?country=[redacted]&multi=[redacted]&status=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", page: "0", limit: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        "page must not be less than 1, limit must not be less than 1",
+        "/admin/brand-pages?country=[redacted]&page=[redacted]&limit=[redacted]",
+      ),
+    );
+  });
+
+  it("a variation selector counts as nothing only right after a character, as validator's isLength", () => {
+    const heart = String.fromCharCode(0x2764, 0xfe0f);
+    const tooLong = apiError(
+      400,
+      "search must be shorter than or equal to 100 characters",
+      "/admin/brand-pages?country=[redacted]&search=[redacted]",
+    );
+    expect(list({ country: "TH", search: heart.repeat(100) }).total).toBe(0);
+    expect(
+      answer(call("GET", LIST, { country: "TH", search: heart.repeat(101) }))
+        .body,
+    ).toEqual(tooLong);
+    // Only the first selector follows a character; the other 100 count.
+    const trailing = `a${String.fromCharCode(0xfe0f).repeat(101)}`;
+    expect(
+      answer(call("GET", LIST, { country: "TH", search: trailing })).body,
+    ).toEqual(tooLong);
+  });
 });
 
 describe("Brands list summary (#3971)", () => {
@@ -644,6 +706,25 @@ describe("category order (BE-16, #4216)", () => {
     );
     expect(saveOrder(FIXTURE_CATEGORIES, "accountant").status).toBe(403);
     expect(saveOrder(FIXTURE_CATEGORIES, "editor").status).toBe(200);
+  });
+
+  it("the category search ignores case on the name, as the API's $options: 'i'", () => {
+    expect(categoryIds({ search: "f" })).toEqual(["cat3", "cat4"]);
+  });
+
+  it("a custom role saves the order only with brands:manage, as @RequirePermission", () => {
+    const manager = createRole({
+      label: "Brand Manager",
+      permissions: ["brands:view", "brands:manage"],
+    });
+    const reader = createRole({
+      label: "Brand Reader",
+      permissions: ["brands:view"],
+    });
+    expect(saveOrder(FIXTURE_CATEGORIES, manager.id).status).toBe(200);
+    expect(saveOrder(FIXTURE_CATEGORIES, reader.id).body).toEqual(
+      apiError(403, FORBIDDEN, "/admin/category-order"),
+    );
   });
 
   it("leaves the public category list to mockApiCore", () => {

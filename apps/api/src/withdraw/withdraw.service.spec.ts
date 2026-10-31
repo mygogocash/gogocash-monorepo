@@ -7309,12 +7309,29 @@ describe('WithdrawService', () => {
       account_name: 'Kanapuchr',
       bank_name: 'Krungthai',
     };
-    // Every withdraw find in the correction answers these rows.
+    // Withdraw finds in the correction answer only the rows Mongo would:
+    // exact status, and `parent_withdraw_id: null` (null or absent).
     const chainFind = (rows: unknown[]) => {
-      const query: Record<string, jest.Mock> = {};
-      query.session = jest.fn().mockReturnValue(query);
-      query.exec = jest.fn().mockResolvedValue(rows);
-      mocks.withdrawModel.find.mockReturnValue(query);
+      mocks.withdrawModel.find.mockImplementation(
+        (filter: Record<string, unknown> = {}) => {
+          const matched = (rows as Record<string, unknown>[]).filter((row) => {
+            if (filter.status !== undefined && row.status !== filter.status) {
+              return false;
+            }
+            if (
+              filter.parent_withdraw_id === null &&
+              row.parent_withdraw_id != null
+            ) {
+              return false;
+            }
+            return true;
+          });
+          const query: Record<string, jest.Mock> = {};
+          query.session = jest.fn().mockReturnValue(query);
+          query.exec = jest.fn().mockResolvedValue(matched);
+          return query;
+        },
+      );
     };
     const arrangeCorrection = (writtenRow: Record<string, unknown>) => {
       mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
@@ -7328,6 +7345,42 @@ describe('WithdrawService', () => {
         modifiedCount: 1,
       });
     };
+    const writesEchoFilter = () => {
+      mocks.withdrawModel.findOneAndUpdate.mockImplementation(
+        (filter: { _id: unknown; status?: unknown }) => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: filter._id,
+            status: filter.status === 'returned' ? 'returned' : 'pending',
+            account_number: '1234567890',
+            ...(filter.status === 'returned'
+              ? { return_fixed_at: new Date() }
+              : {}),
+          }),
+        }),
+      );
+      mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+        modifiedCount: 1,
+      });
+    };
+    const writtenIds = () =>
+      mocks.withdrawModel.findOneAndUpdate.mock.calls.map(
+        ([filter]: [{ _id: unknown }]) => String(filter._id),
+      );
+    const returnedParent = (extra: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      method: 'bank_transfer',
+      status: 'returned',
+      account_number: '0000000001',
+      account_name: 'mr.kanapuchr',
+      bank_name: 'Krungthai',
+      amount_net: 97.87,
+      amount_total: 97.87,
+      payout_correction_fields: ['account_number'],
+      return_fixed_at: null,
+      parent_withdraw_id: null,
+      ...extra,
+    });
     const correct = () =>
       mocks.service.correctPayoutDetails(
         VALID_USER_ID,
@@ -7494,6 +7547,43 @@ describe('WithdrawService', () => {
         mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
       expect(String(filter._id)).toBe(String(live._id));
       expect(update.$set.status).toBe('pending');
+    });
+
+    it('correctPayoutDetails > given a voided waiting row, a live waiting row on another account, and a return on the voided account > then target accounts come from the live row and the return is not marked fixed (#4809 LOW 2)', async () => {
+      const voided = heldRow({ mycashback_voided_at: VOIDED_AT });
+      const live = heldRow({
+        mycashback_voided_at: null,
+        account_number: '1111111111',
+      });
+      const returned = returnedParent();
+      chainFind([voided, live, returned]);
+      writesEchoFilter();
+
+      const result = await correct();
+
+      expect(result.data).toMatchObject({ updated: 1, returned_fixed: 0 });
+      expect(writtenIds()).toEqual([String(live._id)]);
+      const [, update] = mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.status).toBe('pending');
+    });
+
+    it('correctPayoutDetails > given only voided waiting rows and one fixable returned transfer > then the return is still corrected (#4809 LOW 2)', async () => {
+      const voided = heldRow({ mycashback_voided_at: VOIDED_AT });
+      const returned = returnedParent();
+      chainFind([voided, returned]);
+      writesEchoFilter();
+
+      const result = await correct();
+
+      expect(result.data).toMatchObject({ updated: 0, returned_fixed: 1 });
+      expect(writtenIds()).toEqual([String(returned._id)]);
+      const [, update] = mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual({ return_fixed_at: expect.any(Date) });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ _id: voided._id }),
+        expect.anything(),
+        expect.anything(),
+      );
     });
 
     it.each(unvoided)(
