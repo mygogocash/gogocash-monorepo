@@ -813,6 +813,8 @@ describe("adminModulesApi", () => {
         bonus_paid_other_currencies: [
           { currency: "EUR", count: 1, amount: 1.5 },
           { currency: "USD", count: 2, amount: 19.34 },
+          // A line with no code keeps a blank code, never THB.
+          { count: 1, amount: 2 },
         ],
         bonus_paid_currency_unknown: 1,
       },
@@ -825,6 +827,7 @@ describe("adminModulesApi", () => {
       bonusPaidOtherCurrencies: [
         { currency: "EUR", count: 1, amount: 1.5 },
         { currency: "USD", count: 2, amount: 19.34 },
+        { currency: "", count: 1, amount: 2 },
       ],
       bonusPaidCurrencyUnknown: 1,
     });

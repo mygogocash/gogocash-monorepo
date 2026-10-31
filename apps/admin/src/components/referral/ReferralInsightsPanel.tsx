@@ -51,7 +51,7 @@ const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
 /** Where the money tile goes. */
 const PAYOUT_LEDGER_HREF = "/referral-payouts";
 
-/** #4361: a line under a tile's figure, in the foot's role and colour. */
+/** #4361: a line under a tile's foot, in the foot's role and colour. */
 const TILE_NOTE = "text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400";
 
 /**
@@ -70,7 +70,7 @@ function Tile({
 }: {
   label: string;
   value: string;
-  /** #4361: lines under the figure, such as money it leaves out. */
+  /** #4361: lines under the foot, such as money the figure leaves out. */
   notes?: readonly string[];
   foot: string;
   href?: string;
@@ -79,12 +79,12 @@ function Tile({
     <>
       <p className={REFERRAL_TILE_LABEL}>{label}</p>
       <p className={REFERRAL_TILE_VALUE}>{value}</p>
+      <p className={REFERRAL_TILE_FOOT}>{foot}</p>
       {notes.map((note) => (
         <p key={note} className={TILE_NOTE}>
           {note}
         </p>
       ))}
-      <p className={REFERRAL_TILE_FOOT}>{foot}</p>
     </>
   );
   if (!href) return <div className={REFERRAL_TILE}>{body}</div>;

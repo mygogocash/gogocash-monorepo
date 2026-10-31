@@ -124,7 +124,7 @@ export interface AdminV2MoneyTotal {
    * ISO 4217, upper case; "THB" on every v2 total except an item in another
    * currency, which carries its own code: a rewards summary item (#4177) or
    * a referral payouts item (#4361). A referral payouts code is checked by
-   * its shape only (three letters A to Z, as stored), never against the
+   * its shape only (three letters A to Z once upper-cased), never against the
    * ISO 4217 list.
    */
   currency: string;

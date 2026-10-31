@@ -773,6 +773,22 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
     },
   );
 
+  it('counts every paid bonus whose currency cannot be read, not only the first', async () => {
+    // P5 has lost its bonus row and P8's code is four letters: two unknown.
+    const { service } = makeService(
+      LEDGER,
+      withoutBonusRow(5, creditedIn(8, 'BAHT')),
+    );
+    const summary = await frames(service, {});
+    expect(summary.counts).toEqual({
+      paid: 5,
+      not_paid: 4,
+      paid_currency_unknown: 2,
+    });
+    expect(summary.totals.paid).toEqual({ amount: 20.84, currency: 'THB' });
+    expect(summary.items).toEqual({});
+  });
+
   it.each<[string, unknown]>([
     ['an empty code', ''],
     ['a null code', null],
@@ -966,6 +982,12 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
       withoutBonusRow(5),
       'custom:2026-10-01:2026-10-31',
       { bonus_paid: 0, bonus_paid_currency_unknown: 1 },
+    ],
+    [
+      'two paid bonuses whose currency cannot be read',
+      withoutBonusRow(5, creditedIn(8, 'BAHT')),
+      'all',
+      { bonus_paid: 20.84, bonus_paid_currency_unknown: 2 },
     ],
   ])(
     'the insights keep Bonus paid to THB (%s): other currencies apart, unknown counted',

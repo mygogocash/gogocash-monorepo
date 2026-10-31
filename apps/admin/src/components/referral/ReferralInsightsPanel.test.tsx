@@ -134,7 +134,11 @@ describe("ReferralInsightsPanel", () => {
     const money = tile("Paid bonus");
     expect(within(money).getByText("Also 1.5 EUR")).toBeTruthy();
     expect(within(money).getByText("Also 19.34 USD")).toBeTruthy();
-    expect(money.textContent).toContain("THB · opens the payouts list");
+    // #4361, the owner's call on 2026-10-31: the foot, and so THB, is read
+    // right after the figure; the lines in other currencies come after it.
+    expect(money.textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts listAlso 1.5 EURAlso 19.34 USD",
+    );
   });
 
   it("counts a paid bonus whose currency cannot be read, in no total", async () => {
@@ -159,6 +163,32 @@ describe("ReferralInsightsPanel", () => {
       expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
     );
     expect(tile("Paid bonus").textContent).not.toMatch(/also|unknown/i);
+  });
+
+  it("lists the other currencies A to Z as the API sends them, then the unknown count", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "CHF", count: 1, amount: 150 },
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34 },
+      ],
+      bonusPaidCurrencyUnknown: 3,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    const lines = within(tile("Paid bonus"))
+      .getAllByText(/^Also |in an unknown currency$/)
+      .map((line) => line.textContent);
+    expect(lines).toEqual([
+      "Also 150 CHF",
+      "Also 1.5 EUR",
+      "Also 19.34 USD",
+      "3 bonuses in an unknown currency",
+    ]);
   });
 
   it("re-reads the figures when the range changes", async () => {

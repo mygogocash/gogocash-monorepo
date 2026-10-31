@@ -195,6 +195,17 @@ describe("ReferralPayoutsLedger layout", () => {
     expect(within(card).getByText("1.5 USD")).toBeInTheDocument();
   });
 
+  it("given a phone width and a bonus whose currency cannot be read > then its card says so, never THB", async () => {
+    setViewport(800);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, bonusCurrency: null }]),
+    );
+    renderLedger();
+    const card = await screen.findByRole("article");
+    expect(within(card).getByText("32 currency unknown")).toBeInTheDocument();
+    expect(within(card).queryByText(/THB/)).not.toBeInTheDocument();
+  });
+
   /*
    * Support is handed an order number and needs to reach the payment it caused.
    * Copying it beats reading 7 digits back over the phone.
