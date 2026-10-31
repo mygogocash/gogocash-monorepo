@@ -210,7 +210,7 @@ function parseArgs(argv) {
   return out;
 }
 
-export function main(argv = process.argv.slice(2), { stdout = process.stdout, stderr = process.stderr } = {}) {
+function main(argv = process.argv.slice(2), { stdout = process.stdout, stderr = process.stderr } = {}) {
   let args;
   try {
     args = parseArgs(argv);
