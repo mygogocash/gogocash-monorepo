@@ -991,10 +991,7 @@ function saveProductStock(
     row.inventory_quantity = Number(payload.inventory_quantity);
   }
   if (Array.isArray(payload.variants)) {
-    // NEW (#4369 D1, owner decision open): the save keeps each stored SKU's
-    // `reserved_quantity` and every field not sent, and answers 409 rather than
-    // drop a SKU whose `reserved_quantity` is above 0. Pages must not send
-    // `variants` before that lands.
+    // #4369 D1: keep each stored SKU's reserved_quantity and unsent fields.
     row.variants = payload.variants.map((variant: unknown) => {
       const sent = bodyObject(variant);
       const sku = String(sent.sku);
@@ -1010,6 +1007,11 @@ function saveProductStock(
           active: true,
         }),
         ...(typeof sent.title === "string" ? { title: sent.title } : {}),
+        ...(sent.attributes &&
+        typeof sent.attributes === "object" &&
+        !Array.isArray(sent.attributes)
+          ? { attributes: sent.attributes as Record<string, string> }
+          : {}),
         ...(typeof sent.price_amount === "number"
           ? { price_amount: sent.price_amount }
           : {}),
@@ -1017,6 +1019,9 @@ function saveProductStock(
           ? { currency: sent.currency.toUpperCase() }
           : {}),
         ...(typeof sent.active === "boolean" ? { active: sent.active } : {}),
+        ...(typeof sent.image_url === "string"
+          ? { image_url: sent.image_url }
+          : {}),
         sku,
         inventory_quantity: Number(sent.inventory_quantity),
       };

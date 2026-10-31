@@ -1,6 +1,7 @@
 import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
+  ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
   type AdminV2CatalogProductStockSave,
 } from '@gogocash/contracts';
 import { BadRequestException, ConflictException } from '@nestjs/common';
@@ -31,9 +32,14 @@ type StoredProduct = {
   reserved_quantity: number;
   variants: Array<{
     sku: string;
+    title?: string;
+    attributes?: Record<string, string>;
+    price_amount?: number;
+    currency?: string;
     inventory_quantity: number;
     reserved_quantity: number;
     active: boolean;
+    image_url?: string;
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -66,8 +72,23 @@ function storedProduct() {
     variants: [
       {
         sku: 'TEE-L',
+        title: 'Large',
+        attributes: { size: 'L' },
+        price_amount: 90,
+        currency: 'THB',
         inventory_quantity: 3,
         reserved_quantity: 1,
+        active: false,
+        image_url: 'https://cdn.example/tee-l.png',
+      },
+      {
+        sku: 'TEE-S',
+        title: 'Small',
+        attributes: { size: 'S' },
+        price_amount: 80,
+        currency: 'THB',
+        inventory_quantity: 2,
+        reserved_quantity: 0,
         active: true,
       },
     ],
@@ -172,7 +193,7 @@ describe('CatalogService.updateProduct, stale stock save (#4369)', () => {
       message: ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
       current_stock: {
         inventory_quantity: 9,
-        variants: { 'TEE-L': 3 },
+        variants: { 'TEE-L': 3, 'TEE-S': 2 },
         updated_at: stored.now().updatedAt.toISOString(),
       },
     });
@@ -256,5 +277,142 @@ describe('CatalogService.updateProduct, stale stock save (#4369)', () => {
         summary: 'Updated catalog product',
       }),
     );
+  });
+});
+
+describe('CatalogService.updateProduct, held stock on variant save (#4369 D1)', () => {
+  const teeLStock = {
+    sku: 'TEE-L',
+    price_amount: 100,
+    currency: 'THB',
+    inventory_quantity: 8,
+  } as const;
+
+  function heldBody(error: unknown) {
+    expect(error).toBeInstanceOf(ConflictException);
+    const body = (error as ConflictException).getResponse();
+    if (typeof body === 'string') {
+      expect(body).toBe(ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE);
+      return;
+    }
+    expect(body).toEqual(
+      expect.objectContaining({
+        message: ADMIN_V2_CATALOG_VARIANT_HELD_MESSAGE,
+      }),
+    );
+    expect((body as { code?: unknown }).code).toBeUndefined();
+  }
+
+  it('a save that sends variants keeps each stored size held stock and every field not sent', async () => {
+    const { stored, adminActivity, save } = serviceFor();
+
+    const saved = await save({ variants: [{ ...teeLStock }] });
+    const teeL = saved.variants.find((variant) => variant.sku === 'TEE-L');
+
+    expect(teeL).toEqual({
+      sku: 'TEE-L',
+      title: 'Large',
+      attributes: { size: 'L' },
+      price_amount: 100,
+      currency: 'THB',
+      inventory_quantity: 8,
+      reserved_quantity: 1,
+      active: false,
+      image_url: 'https://cdn.example/tee-l.png',
+    });
+    expect(stored.model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: PRODUCT_ID },
+      {
+        $set: {
+          updated_by: 'ops@gogocash.co',
+          variants: [
+            {
+              sku: 'TEE-L',
+              title: 'Large',
+              attributes: { size: 'L' },
+              price_amount: 100,
+              currency: 'THB',
+              inventory_quantity: 8,
+              reserved_quantity: 1,
+              active: false,
+              image_url: 'https://cdn.example/tee-l.png',
+            },
+          ],
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    expect(adminActivity.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('a save that drops TEE-L (reserved 1) answers 409 and changes nothing', async () => {
+    const { stored, adminActivity, save } = serviceFor();
+    const before = stored.now();
+
+    const error = await save({
+      inventory_quantity: 9,
+      variants: [
+        {
+          sku: 'TEE-S',
+          price_amount: 90,
+          currency: 'THB',
+          inventory_quantity: 2,
+        },
+      ],
+    }).then(
+      () => 'landed',
+      (reason: unknown) => reason,
+    );
+
+    heldBody(error);
+    expect(stored.now()).toEqual(before);
+    expect(stored.model.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('a save that drops TEE-S (reserved 0) keeps TEE-L held stock', async () => {
+    const { stored, save } = serviceFor();
+
+    await save({ variants: [{ ...teeLStock }] });
+
+    expect(stored.now().variants).toHaveLength(1);
+    expect(stored.now().variants[0]).toMatchObject({
+      sku: 'TEE-L',
+      reserved_quantity: 1,
+      inventory_quantity: 8,
+    });
+  });
+
+  it('a new size lands with reserved 0; a sent title and active replace the stored ones', async () => {
+    const { save } = serviceFor();
+
+    const saved = await save({
+      variants: [
+        { ...teeLStock, title: 'Large updated' },
+        {
+          sku: 'TEE-M',
+          title: 'Medium',
+          price_amount: 95,
+          currency: 'THB',
+          inventory_quantity: 3,
+          active: false,
+        },
+      ],
+    });
+    const bySku = Object.fromEntries(
+      saved.variants.map((variant) => [variant.sku, variant]),
+    );
+
+    expect(bySku['TEE-L']).toMatchObject({
+      title: 'Large updated',
+      reserved_quantity: 1,
+      active: false,
+    });
+    expect(bySku['TEE-M']).toMatchObject({
+      title: 'Medium',
+      reserved_quantity: 0,
+      active: false,
+      inventory_quantity: 3,
+    });
   });
 });

@@ -377,12 +377,9 @@ export interface AdminV2CatalogProductVariantInput {
 export interface AdminV2CatalogProductStockSave {
   inventory_quantity?: number;
   /**
-   * Today the API rebuilds every variant from what is sent: `reserved_quantity`
-   * 0, unsent `title`, `attributes`, `image_url` dropped, `active` true. NEW
-   * (#4369 D1, owner decision open): the save keeps each stored SKU's
-   * `reserved_quantity` and every field not sent, and answers 409 rather than
-   * drop a SKU whose `reserved_quantity` is above 0. Pages must not send
-   * `variants` before that lands.
+   * D1 is in: the save keeps each stored SKU's `reserved_quantity` and every
+   * field not sent (`title`, `attributes`, `image_url`, `active`), and answers
+   * 409 rather than drop a SKU whose `reserved_quantity` is above 0.
    */
   variants?: AdminV2CatalogProductVariantInput[];
   expected_updated_at?: string;
