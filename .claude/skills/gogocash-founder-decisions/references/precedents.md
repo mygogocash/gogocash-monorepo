@@ -364,7 +364,7 @@ His instructions are terse but exact, and conditions in them are real (M:founder
 8. **Feature re-lands and PR hygiene.** The `801a77aab` re-land, #4537's lane, stale PRs and committing skills are open with no precedent.
 9. **Fix ahead of switch.** One instance (R98).
 10. **Source limits.**
-    - Transcripts were not mined, per the brief's source list; memory and GitHub text is written by agents.
+    - Transcripts were not mined for R01 to R99, per the brief's source list; R100 to R105 cite one (RPT31). Memory and GitHub text is written by agents.
     - The brief's "#4069 (decision 17)" could not be confirmed. Decision 17 of FB28 is #3113 (deleted-account money). #4069 carries D21 (R47) and an open call on S1d's amount format.
     - #4617 has no founder decision. Its option A (refuse the unlink) was chosen in the spec; his part is a read-only count (GH #4617, Q29). It is left out of the catalogue.
     - The 2 Oct owner decisions on #3109, #3111 and #3115 were seen only as headings and are not catalogued.
