@@ -77,7 +77,7 @@ function membershipListFilters(query: MembershipSummaryQuery): {
 }
 
 /**
- * #4361 slice 8, owner question Q4 (answer pending; built on option A): the
+ * #4361 slice 8, owner question Q4 (option A, decided on 1 Nov 2026): the
  * memberships that ended in the month and have not come back. A member has
  * one row (unique `user_id`) and a return rewrites it to `active`, so a
  * stored `expired` or `cancelled` status means the member is still gone.
@@ -260,7 +260,7 @@ export class MembershipSummaryService {
   }
 
   /**
-   * #4361 slice 8, owner question Q3 (answer pending; built on option A): the
+   * #4361 slice 8, owner question Q3 (option A, decided on 1 Nov 2026): the
    * GoGoPass members charged in the month (`membershipChargeMatch`), among
    * the list's members (its `status` included). Each member counts once: the
    * count is of member rows. A charge with no member link (unlinked by an
