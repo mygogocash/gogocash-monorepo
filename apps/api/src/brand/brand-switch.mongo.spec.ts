@@ -15,6 +15,10 @@ import {
 import { BrandService } from './brand.service';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
+import {
+  BrandGrouping,
+  BrandGroupingSchema,
+} from 'src/admin/brand-grouping/brand-grouping.schema';
 
 /**
  * #3981 against a REAL Mongo: the unit spec fakes the store, so only this
@@ -85,7 +89,10 @@ suite('Brand switch on a real Mongo (#3981)', () => {
       unused, // PolicyMediaWriteService
       new AdminActivityService(activityModel as never),
       unused, // AffiliateProviderRegistry
-      unused, // BrandGrouping
+      connection.model<BrandGrouping>(
+        BrandGrouping.name,
+        BrandGroupingSchema,
+      ) as never,
       unused, // ProgrammeRulesService
     );
   });
@@ -260,5 +267,35 @@ suite('Brand switch on a real Mongo (#3981)', () => {
       ),
     ).rejects.toMatchObject({ status: 409 });
     expect(await readBrand(brandId)).toEqual(first);
+  });
+
+  it('a forced DELETE after the switch-off stays a delete: switch-on is refused and nothing comes back', async () => {
+    const { brandId, offerIds } = await seed();
+    await service.switchBrand(
+      String(brandId),
+      { on: false, reason: REASON },
+      HQ_ACCESS,
+      ACTOR,
+    );
+    await service.softDelete(
+      String(brandId),
+      HQ_ACCESS,
+      { id: '65f0c0ffee1234567890abcf', label: 'root@gogocash.co' },
+      { force: true },
+    );
+    const brandDeleted = await readBrand(brandId);
+    const offersDeleted = await readOffers(offerIds);
+
+    await expect(
+      service.switchBrand(String(brandId), { on: true }, HQ_ACCESS, ACTOR),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+    });
+    expect(await readBrand(brandId)).toEqual(brandDeleted);
+    expect(await readOffers(offerIds)).toEqual(offersDeleted);
+    const read = await service.findOne(String(brandId), HQ_ACCESS);
+    expect(read.disabled).toBe(true);
+    expect(read).not.toHaveProperty('switched_off');
   });
 });

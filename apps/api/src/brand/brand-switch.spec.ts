@@ -151,7 +151,19 @@ function makeStore(brands: Row[], offers: Row[]) {
         return query(() => answer);
       },
     ),
-    findByIdAndUpdate: jest.fn(),
+    // softDelete (DELETE /brand/:id) writes through this one.
+    findByIdAndUpdate: jest.fn(
+      (
+        id: unknown,
+        update: Record<string, unknown>,
+        options?: { session?: unknown },
+      ) => {
+        note(options);
+        const row = brands.find((b) => same(b._id, id));
+        if (row) applyUpdate(row, update);
+        return query(() => (row ? copy(row) : null));
+      },
+    ),
     updateOne: jest.fn(),
   };
   const offerModel = {
@@ -183,7 +195,12 @@ function makeStore(brands: Row[], offers: Row[]) {
       },
     ),
     updateOne: jest.fn(),
-    countDocuments: jest.fn(),
+    countDocuments: jest.fn(
+      async (filter: Record<string, unknown>, options?: object) => {
+        note(options as { session?: unknown });
+        return offers.filter((o) => matches(o, filter)).length;
+      },
+    ),
   };
   return { brandModel, offerModel, sessions };
 }
@@ -262,6 +279,14 @@ function setup({
     ),
   };
   const unused = {} as never;
+  // No grouping records: softDelete's blockers are the brand's links alone.
+  const brandGroupingModel = {
+    find: jest.fn(() => ({
+      sort: jest.fn(() => ({
+        limit: jest.fn(() => ({ lean: jest.fn(async () => []) })),
+      })),
+    })),
+  };
   const brandRouteModel = {
     find: jest.fn(() => ({
       sort: jest.fn(() => ({ lean: jest.fn(async () => []) })),
@@ -280,7 +305,7 @@ function setup({
     unused, // PolicyMediaWriteService
     adminActivity as never,
     unused, // AffiliateProviderRegistry
-    unused, // BrandGrouping
+    brandGroupingModel as never,
     unused, // ProgrammeRulesService
   );
   return { service, adminActivity, categoryIntegrity, events, ...store };
@@ -749,55 +774,128 @@ describe('BrandService.switchBrand (#3981)', () => {
       expect(event.metadata).not.toHaveProperty('reason');
     });
 
-    it.each(['brand.disabled.forced', 'brand.disabled'])(
-      'when the brand was deleted after it was switched off (%s) > refuses with a 409 and writes nothing',
-      async (action) => {
-        const { fixture, service, adminActivity, offerModel, events } =
-          await switchedOff();
-        // What DELETE /brand/:id leaves: every program off, its event recorded.
-        for (const offer of fixture.offers) {
-          if (String(offer.brand_id) === String(fixture.brand._id)) {
-            offer.disabled = true;
-          }
-        }
-        events.push({
-          occurred_at: new Date(Date.now() + 1000),
-          action,
-          entity_type: 'brand',
-          entity_id: String(fixture.brand._id),
-        });
-        const before = copy(fixture);
+    const SUPERADMIN = { id: 'root-1', label: 'root@gogocash.co' };
 
-        const error = await service
-          .switchBrand(
-            String(fixture.brand._id),
-            { on: true },
-            HQ_ACCESS,
-            ACTOR,
-          )
-          .catch((caught: unknown) => caught);
+    it('a forced DELETE after the switch-off (the real softDelete) > switch-on is refused, nothing written, and GET shows a deleted brand', async () => {
+      const { fixture, service, adminActivity, offerModel } =
+        await switchedOff();
+      await service.softDelete(
+        String(fixture.brand._id),
+        HQ_ACCESS,
+        SUPERADMIN,
+        { force: true },
+      );
+      adminActivity.appendRequired.mockClear();
+      offerModel.updateMany.mockClear();
+      const before = copy(fixture);
 
-        expect(error).toBeInstanceOf(ConflictException);
-        expect((error as ConflictException).getResponse()).toMatchObject({
-          code: 'BRAND_NOT_SWITCHED_OFF',
-          message:
-            'Shopee was deleted after it was switched off, so it cannot be switched on again here.',
-        });
-        expect(fixture.brands).toEqual(before.brands);
-        expect(fixture.offers).toEqual(before.offers);
-        expect(offerModel.updateMany).not.toHaveBeenCalled();
-        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
-        // The check reads the whole trail, not the admin's markets.
-        expect(adminActivity.list).toHaveBeenCalledWith(
-          expect.objectContaining({
-            entity_type: 'brand',
-            entity_id: String(fixture.brand._id),
-            action,
-          }),
+      const error = await service
+        .switchBrand(String(fixture.brand._id), { on: true }, HQ_ACCESS, ACTOR)
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toEqual({
+        code: 'BRAND_DELETED_AFTER_SWITCH_OFF',
+        message:
+          'Shopee was deleted after it was switched off, so it cannot be switched on again here.',
+      });
+      expect(fixture.brands).toEqual(before.brands);
+      expect(fixture.offers).toEqual(before.offers);
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      // The page reads it as deleted: no switch-off record to switch back on.
+      const read = await service.findOne(String(fixture.brand._id), HQ_ACCESS);
+      expect(read.disabled).toBe(true);
+      expect(read).not.toHaveProperty('switched_off');
+    });
+
+    it('a plain DELETE of a switched-off brand with no programs > switch-on is refused too', async () => {
+      const brand = brandRow();
+      const ctx = setup({ brands: [brand], offers: [] });
+      await ctx.service.switchBrand(
+        String(brand._id),
+        { on: false, reason: REASON },
+        HQ_ACCESS,
+        ACTOR,
+      );
+      await ctx.service.softDelete(String(brand._id), HQ_ACCESS, ACTOR);
+
+      await expect(
+        ctx.service.switchBrand(
+          String(brand._id),
+          { on: true },
           HQ_ACCESS,
-        );
-      },
-    );
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+      });
+      expect(brand.disabled).toBe(true);
+    });
+
+    it('a forced DELETE that lands after the request started, before its write > still refused (checked inside the write)', async () => {
+      const { fixture, service, categoryIntegrity } = await switchedOff();
+      const enforcedOnce =
+        categoryIntegrity.withNormalWrite.getMockImplementation()!;
+      categoryIntegrity.withNormalWrite.mockImplementationOnce(
+        async (branches: {
+          legacy: () => Promise<unknown>;
+          enforced: () => Promise<unknown>;
+        }) => {
+          // The delete commits between the request's first read and its
+          // transaction.
+          await service.softDelete(
+            String(fixture.brand._id),
+            HQ_ACCESS,
+            SUPERADMIN,
+            { force: true },
+          );
+          return enforcedOnce(branches);
+        },
+      );
+      const before = copy(fixture.offers);
+
+      await expect(
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+      });
+      expect(fixture.brand.disabled).toBe(true);
+      expect(fixture.offers).toEqual(before);
+    });
+
+    it('two admins switching it on at once > the second is told it is already on', async () => {
+      const { fixture, service } = await switchedOff();
+
+      const outcomes = await Promise.allSettled([
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ]);
+
+      const refused = outcomes.find((o) => o.status === 'rejected') as
+        PromiseRejectedResult | undefined;
+      expect(refused?.reason).toBeInstanceOf(ConflictException);
+      expect((refused!.reason as ConflictException).getResponse()).toEqual({
+        code: 'BRAND_NOT_SWITCHED_OFF',
+        message: 'Shopee is already on.',
+      });
+      expect(fixture.brand.disabled).toBe(false);
+    });
 
     it('a delete recorded before the switch-off does not stop switching on', async () => {
       const fixture = shopee();
@@ -990,6 +1088,38 @@ describe('BrandService.switchBrand (#3981)', () => {
         expect(fixture.offers).toEqual(before.offers);
       },
     );
+
+    it('two admins switching it off at once > one 409, the record is the winner’s, and both events stay (the accepted cost of writing the event first)', async () => {
+      const fixture = shopee();
+      const ctx = setup({ ...fixture, legacy: true });
+
+      const outcomes = await Promise.allSettled([
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: REASON },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+        ctx.service.switchBrand(
+          String(fixture.brand._id),
+          { on: false, reason: 'Second admin' },
+          HQ_ACCESS,
+          { id: 'admin-8', label: 'pim@gogocash.co' },
+        ),
+      ]);
+
+      expect(outcomes.map((o) => o.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(
+        ctx.events.filter((event) => event.action === 'brand.switched_off'),
+      ).toHaveLength(2);
+      expect(fixture.brand.switched_off).toMatchObject({ reason: REASON });
+      expect(
+        (fixture.brand.switched_off as { offer_ids: unknown[] }).offer_ids,
+      ).toHaveLength(4);
+    });
 
     it('switching on: if the programs cannot be switched back on, the record is kept and a retry restores them all', async () => {
       const fixture = shopee();

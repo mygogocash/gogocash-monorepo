@@ -1061,9 +1061,15 @@ export class BrandService {
     // The pre-pagination ID filter guarantees this has no empty groups in
     // country mode; retain the guard as protection from concurrent deletes.
     // Offer-less parents intentionally have zero variants — do not drop them.
+    const deletedAfterSwitchOff = await this.deletedAfterSwitchOff(
+      brandsRaw as SwitchRead[],
+    );
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
-        ...adminBrandView(projectBrandPresentation(b as BrandLean)),
+        ...adminBrandView(
+          projectBrandPresentation(b as BrandLean),
+          deletedAfterSwitchOff.has(String(b._id)),
+        ),
         variants: (variantsByBrand.get(String(b._id)) ?? []).map((variant) =>
           projectIntegrationWithBrandPresentation(
             b as BrandLean,
@@ -1140,8 +1146,12 @@ export class BrandService {
       : variants.filter((variant) =>
           offerIsReadable(tokensFromOffer(variant), access.countrySet),
         );
+    const deleted = await this.deletedAfterSwitchOff([brand as SwitchRead]);
     return {
-      ...adminBrandView(projectBrandPresentation(brand as BrandLean)),
+      ...adminBrandView(
+        projectBrandPresentation(brand as BrandLean),
+        deleted.has(String(brand._id)),
+      ),
       variants: visibleVariants.map((variant) =>
         projectIntegrationWithBrandPresentation(
           brand as BrandLean,
@@ -3665,20 +3675,24 @@ export class BrandService {
     if (!brand.switched_off) {
       throw new ConflictException(brandNotSwitchedOffBody(name, brand));
     }
-    // DELETE /brand/:id leaves the record in place (it predates the switch),
-    // so a delete after the switch-off is read from what the delete records.
-    // Switching on must not bring a deleted brand back.
-    if (await this.deletedSince(brandId, brand.switched_off.at)) {
-      throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
-    }
     const switchOn = async (session?: ClientSession) => {
       const options = session ? { session } : {};
+      // Read again in the write (and on every retry of it): another switch
+      // or a delete may have landed since the read above.
       const current = (await this.brandModel
-        .findById(brandId, 'switched_off', options)
+        .findById(brandId, 'disabled switched_off', options)
         .lean()) as SwitchTarget | null;
       const cleared = current?.switched_off;
       if (!cleared) {
-        throw new ConflictException(brandNotSwitchedOffBody(name, brand));
+        throw new ConflictException(
+          brandNotSwitchedOffBody(name, current ?? brand),
+        );
+      }
+      // DELETE /brand/:id predates the switch and leaves its record, so a
+      // delete since the switch-off is read from the events the delete
+      // records. Switching on must not bring a deleted brand back.
+      if (await this.deletedSince(brandId, cleared.at)) {
+        throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
       }
       // Exactly the programs the switch-off hid that are still this brand's
       // and still off.
@@ -3731,7 +3745,16 @@ export class BrandService {
         )
         .lean();
       if (!switchedOn) {
-        throw new ConflictException(brandNotSwitchedOffBody(name, brand));
+        // Before integrity v2 only: another request switched it since the
+        // read above. Say what it is now.
+        const now = (await this.brandModel
+          .findById(brandId, 'disabled switched_off', options)
+          .lean()) as SwitchTarget | null;
+        throw new ConflictException(
+          now?.switched_off
+            ? brandAlreadyOffBody(name)
+            : brandNotSwitchedOffBody(name, now ?? brand),
+        );
       }
       return ids.length;
     };
@@ -3743,6 +3766,26 @@ export class BrandService {
         ),
     });
     return { id: String(brandId), on: true, programs, switched_off: null };
+  }
+
+  /**
+   * #3981: the brands among `rows` deleted after they were switched off. They
+   * still carry the record (DELETE predates the switch), but an admin read
+   * must show them as deleted, not as switched off. Only switched-off rows
+   * that are disabled are checked, so a page of brands costs nothing extra
+   * unless one is.
+   */
+  private async deletedAfterSwitchOff(
+    rows: readonly SwitchRead[],
+  ): Promise<Set<string>> {
+    const deleted = new Set<string>();
+    for (const row of rows) {
+      const at = row.switched_off?.at;
+      if (row.disabled !== true || !at || row._id == null) continue;
+      const id = new Types.ObjectId(String(row._id));
+      if (await this.deletedSince(id, at)) deleted.add(String(row._id));
+    }
+    return deleted;
   }
 
   /**
@@ -3886,6 +3929,13 @@ type BrandDeleteBlockers = {
   activeGroupings: Array<{ id: string; country: string }>;
 };
 
+/** A stored brand as the admin reads see it (#3981). */
+type SwitchRead = {
+  _id?: unknown;
+  disabled?: boolean;
+  switched_off?: BrandSwitchedOff | null;
+};
+
 /** The fields `switchBrand` reads (#3981). */
 type SwitchTarget = {
   brand_name?: string;
@@ -3927,13 +3977,17 @@ function switchedOffView(record: BrandSwitchedOff): AdminV2BrandSwitchedOff {
 
 /**
  * An admin brand read (#3981): a switch-off record is shown as who, when, why
- * and how many programs; the program ids stay server-side.
+ * and how many programs; the program ids stay server-side. A brand deleted
+ * after it was switched off shows no record: it is deleted.
  */
 function adminBrandView<T extends { switched_off?: BrandSwitchedOff | null }>(
   brand: T,
+  deletedAfterSwitchOff = false,
 ): Omit<T, 'switched_off'> & { switched_off?: AdminV2BrandSwitchedOff } {
   const { switched_off: record, ...rest } = brand;
-  return record ? { ...rest, switched_off: switchedOffView(record) } : rest;
+  return record && !deletedAfterSwitchOff
+    ? { ...rest, switched_off: switchedOffView(record) }
+    : rest;
 }
 
 /** The actions `softDelete` records for a delete (#2875), forced or not. */
@@ -3941,7 +3995,7 @@ const BRAND_DELETE_ACTIONS = ['brand.disabled.forced', 'brand.disabled'];
 
 function brandDeletedAfterSwitchOffBody(name: string) {
   return {
-    code: 'BRAND_NOT_SWITCHED_OFF',
+    code: 'BRAND_DELETED_AFTER_SWITCH_OFF',
     message: `${name} was deleted after it was switched off, so it cannot be switched on again here.`,
   };
 }

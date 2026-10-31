@@ -281,9 +281,13 @@ export interface AdminV2CategoryOrderResponse {
  * boolean value"; 404 "Brand not found."; 409 "<brand> is already switched
  * off." (also for a deleted brand); 409 "<brand> is already on.",
  * "<brand> was deleted, not switched off, so there is no record of which
- * programs to switch back on.", or "<brand> was deleted after it was switched
- * off, so it cannot be switched on again here." (a `DELETE /brand/:id` after
- * the switch-off, read from the delete's activity events).
+ * programs to switch back on." (`code` BRAND_NOT_SWITCHED_OFF); 409 "<brand>
+ * was deleted after it was switched off, so it cannot be switched on again
+ * here." (`code` BRAND_DELETED_AFTER_SWITCH_OFF): `DELETE /brand/:id` keeps
+ * the switch-off record, so a delete since the switch-off is read from the
+ * delete's activity events, inside the switch-on's write. Until DELETE clears
+ * the record itself, a plain (not forced) delete whose event append failed is
+ * not seen.
  *
  * The activity event is written before the data; once integrity v2 is active
  * the event and the writes are one transaction.
@@ -338,10 +342,13 @@ export interface AdminV2BrandSwitchResponse {
   switched_off: AdminV2BrandSwitchedOff | null;
 }
 
-/** What the brand page reads from `GET /brand/:id` to draw the switch. */
+/**
+ * What the brand page reads from `GET /brand/:id` to draw the switch:
+ * `disabled` with no `switched_off` is a deleted brand, which has no switch.
+ */
 export interface AdminV2BrandSwitchState {
   /** True for a switched-off brand, and for a brand deleted with `DELETE /brand/:id`. */
   disabled: boolean;
-  /** Null when the brand is on, or was deleted rather than switched off. */
+  /** Null when the brand is on, or deleted (before or after a switch-off). */
   switched_off: AdminV2BrandSwitchedOff | null;
 }
