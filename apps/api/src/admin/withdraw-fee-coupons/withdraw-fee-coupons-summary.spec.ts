@@ -262,10 +262,12 @@ const projected = (doc: Doc, fields: string[] | null): Doc =>
       )
     : { ...doc };
 
-// A Mongoose model over stored docs. find(filter, projection?) answers a
-// query that records select, sort, skip, limit, lean and maxTimeMS, applies
-// the sort, skip and limit, and runs on exec() or when awaited (the list
-// awaits it); countDocuments(filter) is awaited the same way.
+// A Mongoose model over stored docs. find(filter, projection?, options?)
+// answers a query that records select, sort, skip, limit, lean, maxTimeMS
+// and the options argument, applies the sort, skip and limit (never the
+// options, which the reads pin requires absent), and runs on exec() or
+// when awaited (the list awaits it); countDocuments(filter) is awaited the
+// same way.
 function collection(docs: readonly Doc[]) {
   const reads: Read[] = [];
   const find: jest.Mock = jest.fn(

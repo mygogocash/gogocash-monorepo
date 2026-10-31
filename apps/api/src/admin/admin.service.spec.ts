@@ -3737,6 +3737,244 @@ describe('AdminService', () => {
     });
   });
 
+  describe('updateRequestWithdraw > a row whose own MyCashback void stamp is set (#4809)', () => {
+    const VOIDED_AT = new Date('2026-08-01T00:00:00.000Z');
+    const ADMIN_REFUSAL =
+      'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.';
+    const actor = { id: 'admin-1', label: 'Approver' };
+    const freshSlip = 'https://media.example/voided-row-slip.png';
+    const unvoided: Array<[string, Record<string, unknown>]> = [
+      ['null', { mycashback_voided_at: null }],
+      ['missing', {}],
+    ];
+
+    // A legacy MyCashback row with no parent link, as #810 left it.
+    const arrange = (row: Record<string, unknown>) => {
+      const id = new Types.ObjectId().toString();
+      const ownerId = new Types.ObjectId();
+      const stored = {
+        _id: new Types.ObjectId(id),
+        user_id: ownerId,
+        method: 'bank_transfer',
+        status: 'pending',
+        account_number: '1234567890',
+        amount_total: 97.87,
+        amount_net: 97.87,
+        currency: 'THB',
+        mycashback_id: [new Types.ObjectId()],
+        ...row,
+      };
+      withdrawModel.findById.mockReturnValue(makeQuery(stored));
+      userModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: ownerId, wallet_frozen: false }),
+      );
+      withdrawModel.findOneAndUpdate.mockImplementation(
+        (_filter: unknown, update: { $set?: Record<string, unknown> }) =>
+          makeQuery({ ...stored, ...(update?.$set ?? {}) }),
+      );
+      return { id, stored };
+    };
+
+    const expectRefusedWithNothingWritten = async (call: Promise<unknown>) => {
+      await expect(call).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'WITHDRAW_MCB_ROW_VOIDED',
+          message: ADMIN_REFUSAL,
+        }),
+      });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    };
+
+    it('given a pending row > then an ask for payout details is refused and nothing is written', async () => {
+      const { id } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a row already waiting for payout details > then a fresh ask is refused and nothing is written', async () => {
+      const { id } = arrange({
+        status: 'awaiting_payout_details',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['bank_name'],
+          },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a pending row with payout evidence > then approval is refused and nothing is written', async () => {
+      const { id } = arrange({
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a fresh payout slip > then approval is refused and the upload is deleted', async () => {
+      const { id } = arrange({ mycashback_voided_at: VOIDED_AT });
+      storedMediaService.upload.mockResolvedValue(freshSlip);
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          { originalname: 'slip.png' } as Express.Multer.File,
+          actor,
+        ),
+      );
+      expect(storedMediaService.deleteStored).toHaveBeenCalledWith(freshSlip);
+    });
+
+    it('given a legacy completed row > then renaming it to approved is refused and nothing is written', async () => {
+      const { id } = arrange({
+        status: 'completed',
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it.each(['pending', 'awaiting_payout_details'])(
+      'given a %s row > then rejecting it is still allowed',
+      async (status) => {
+        const { id } = arrange({ status, mycashback_voided_at: VOIDED_AT });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Voided MyCashback row.',
+          },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('rejected');
+      },
+    );
+
+    it('given an approved row > then recording a returned transfer is still allowed', async () => {
+      const { id } = arrange({
+        status: 'approved',
+        slip_file: 'stored-payout-slip',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await service.updateRequestWithdraw(
+        { id, status: 'returned', return_reason: 'Account closed.' } as never,
+        { originalname: 'bank-return.png' } as Express.Multer.File,
+        actor,
+      );
+
+      const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.status).toBe('returned');
+    });
+
+    it('given an approved row > then a replay of approved writes nothing and is not refused', async () => {
+      const { id, stored } = arrange({
+        status: 'approved',
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a row waiting for payout details > then the admin undo back to pending is refused too (founder call F1)', async () => {
+      const { id } = arrange({
+        status: 'awaiting_payout_details',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then the ask still goes through',
+      async (_label, stamp) => {
+        const { id } = arrange({ ...stamp });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('awaiting_payout_details');
+      },
+    );
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then approval still goes through',
+      async (_label, stamp) => {
+        const { id } = arrange({ slip_file: 'stored-evidence', ...stamp });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('approved');
+      },
+    );
+  });
+
   describe('withdraw status transaction invariants', () => {
     const actor = { id: 'admin-7', label: 'Approver' };
 

@@ -355,6 +355,10 @@ describe('GET /admin/list-mycashback-users/summary over HTTP (#4361)', () => {
         }),
       }),
     );
+    // The counts ignore paging, so their row records no page and no limit.
+    const [[row]] = activity.appendRead.mock.calls;
+    expect(row).not.toHaveProperty('metadata.page');
+    expect(row).not.toHaveProperty('metadata.limit');
   });
 });
 
@@ -488,7 +492,8 @@ describe('GET /admin/list-mycashback-users/summary with the real AdminScopeServi
   };
 
   beforeAll(async () => {
-    // The scope comes from the token, as AuthAdminGuard sets it on req.user.
+    // AuthAdminGuard sets req.user.scope from the admin's stored row
+    // (useradmins), never from the token; this stand-in sets it directly.
     const thAdmin = asAdmin({
       ...ADMIN,
       scope: { kind: 'country', countryCodes: ['TH'] },

@@ -30,4 +30,7 @@ export const FEATURE_ERROR_CODES = [
   'ADMIN_ACTOR_PRECONDITION_FAILED',
   // Stale stock save on page 69 (adminV2SettingsInboxStoreApi.ts, #4369).
   'CATALOG_PRODUCT_CHANGED',
+  // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
+  // ask, the member's correction, approve and paid (withdraw-dual-payout.ts, #4809).
+  'WITHDRAW_MCB_ROW_VOIDED',
 ] as const;

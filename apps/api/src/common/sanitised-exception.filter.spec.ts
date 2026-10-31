@@ -23,6 +23,7 @@ import {
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 import { AUTH_FLOW_ERROR_CODES } from '../auth/auth-flow-error-codes';
 import { FEATURE_ERROR_CODES } from './feature-error-codes';
+import { selfVoidedWithdrawConflict } from '../withdraw/withdraw-dual-payout';
 import { offerDeleteBlockedBody } from '../offer/offer-delete-guard';
 import {
   assertCashbackAllowedAnswered,
@@ -156,6 +157,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'QUEST_CONFIG_REVISION_CONFLICT',
   'ADMIN_ACTOR_PRECONDITION_FAILED',
   'CATALOG_PRODUCT_CHANGED',
+  'WITHDRAW_MCB_ROW_VOIDED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -363,6 +365,25 @@ describe('SanitisedExceptionFilter', () => {
         expect(body.code).toBe(code);
         expect(body.message).toBe('Fix the bank details first.');
         expect(body).not.toHaveProperty('account_number');
+      },
+    );
+  });
+
+  describe('a row whose own MyCashback void stamp is set (#4809)', () => {
+    it.each(['admin', 'member'] as const)(
+      'given the %s refusal > then the client receives the code and the message, nothing else',
+      (audience) => {
+        const error = selfVoidedWithdrawConflict(audience);
+        const { status, body } = invoke(error, '/withdraw/payout-details');
+
+        expect(status).toBe(409);
+        expect(body.code).toBe('WITHDRAW_MCB_ROW_VOIDED');
+        expect(body.message).toBe(
+          (error.getResponse() as { message: string }).message,
+        );
+        expect(Object.keys(body).sort()).toEqual(
+          ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+        );
       },
     );
   });

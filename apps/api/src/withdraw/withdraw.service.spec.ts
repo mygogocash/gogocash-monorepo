@@ -7212,6 +7212,306 @@ describe('WithdrawService', () => {
   // ---------------------------------------------------------------------------
   // createWithdrawMethod — duplicate-account guard + ownership stamping.
   // ---------------------------------------------------------------------------
+  describe('a row whose own MyCashback void stamp is set (#4809)', () => {
+    const VOIDED_AT = new Date('2026-08-01T00:00:00.000Z');
+    const ADMIN_REFUSAL =
+      'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.';
+    const MEMBER_REFUSAL =
+      'Our team is reviewing this withdrawal, so its bank details cannot be updated here. Contact support if you have questions.';
+    const unvoided: Array<[string, Record<string, unknown>]> = [
+      ['null', { mycashback_voided_at: null }],
+      ['missing', {}],
+    ];
+
+    const manualRow = (extra: Record<string, unknown> = {}) => ({
+      _id: VALID_WITHDRAW_ID,
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      address: VALID_ADDRESS,
+      amount_net: 50,
+      chain: 'CELO',
+      currency: 'USDT',
+      method: 'minipay_manual',
+      withdraw_mode: 'manual',
+      status: 'pending',
+      ...extra,
+    });
+    const arrangePayable = () => {
+      const evidence = jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(
+        manualRow({
+          status: 'paid',
+          tx_hash: VALID_TX_HASH,
+          paid_at: new Date(),
+        }),
+      );
+      return evidence;
+    };
+    const pay = () =>
+      mocks.service.markWithdrawPaid(
+        VALID_WITHDRAW_ID,
+        manualPaidDto(),
+        adminActor('admin-99'),
+      );
+
+    const autoRow = (extra: Record<string, unknown> = {}) => ({
+      _id: VALID_WITHDRAW_ID,
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      address: VALID_ADDRESS,
+      amount_net: 10,
+      authorization_contract: `0x${'1'.repeat(40)}`,
+      chain_record_chain_id: 137,
+      method: 'metamask',
+      status: 'pending',
+      tx_hash: VALID_TX_HASH,
+      ...extra,
+    });
+    const arrangeApprovable = () => {
+      const evidence = jest
+        .spyOn(mocks.service, 'assertAutoPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(
+        autoRow({ status: 'approved' }),
+      );
+      return evidence;
+    };
+    const approve = () =>
+      mocks.service.approveWithdrawRequest(
+        VALID_WITHDRAW_ID,
+        adminActor('admin-7'),
+      );
+
+    const heldRow = (extra: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      method: 'bank_transfer',
+      status: 'awaiting_payout_details',
+      account_number: '0000000001',
+      account_name: 'mr.kanapuchr',
+      bank_name: 'Krungthai',
+      amount_net: 97.87,
+      amount_total: 97.87,
+      payout_correction_fields: ['account_number'],
+      mycashback_id: [new Types.ObjectId()],
+      ...extra,
+    });
+    const correctionBody = {
+      account_number: '1234567890',
+      account_name: 'Kanapuchr',
+      bank_name: 'Krungthai',
+    };
+    // Every withdraw find in the correction answers these rows.
+    const chainFind = (rows: unknown[]) => {
+      const query: Record<string, jest.Mock> = {};
+      query.session = jest.fn().mockReturnValue(query);
+      query.exec = jest.fn().mockResolvedValue(rows);
+      mocks.withdrawModel.find.mockReturnValue(query);
+    };
+    const arrangeCorrection = (writtenRow: Record<string, unknown>) => {
+      mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          ...writtenRow,
+          status: 'pending',
+          account_number: '1234567890',
+        }),
+      });
+      mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+        modifiedCount: 1,
+      });
+    };
+    const correct = () =>
+      mocks.service.correctPayoutDetails(
+        VALID_USER_ID,
+        correctionBody as never,
+      );
+
+    it('markWithdrawPaid > given a pending manual row > then it is refused before the receipt check or any write', async () => {
+      const evidence = arrangePayable();
+      mocks.withdrawModel.findById.mockResolvedValue(
+        manualRow({ mycashback_voided_at: VOIDED_AT }),
+      );
+
+      await expect(pay()).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'WITHDRAW_MCB_ROW_VOIDED',
+          message: ADMIN_REFUSAL,
+        }),
+      });
+      expect(evidence).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given the row is voided while the receipt is verified > then the CAS refuses it with the same code', async () => {
+      arrangePayable();
+      mocks.withdrawModel.findById
+        .mockResolvedValueOnce(manualRow())
+        .mockResolvedValueOnce(manualRow({ mycashback_voided_at: VOIDED_AT }));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(pay()).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'WITHDRAW_MCB_ROW_VOIDED' }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'pending',
+          mycashback_voided_at: null,
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it.each(unvoided)(
+      'markWithdrawPaid > given the same row with the stamp %s > then it is still marked paid',
+      async (_label, stamp) => {
+        arrangePayable();
+        mocks.withdrawModel.findById.mockResolvedValue(manualRow({ ...stamp }));
+
+        await expect(pay()).resolves.toMatchObject({ success: true });
+        expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('markWithdrawPaid > given a voided row already paid with the same hash > then the replay returns it unchanged', async () => {
+      const paid = manualRow({
+        status: 'paid',
+        tx_hash: VALID_TX_HASH,
+        mycashback_voided_at: VOIDED_AT,
+      });
+      mocks.withdrawModel.findById.mockResolvedValue(paid);
+
+      await expect(pay()).resolves.toEqual({ success: true, data: paid });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given a pending on-chain row > then it is refused before the evidence check or any write', async () => {
+      const evidence = arrangeApprovable();
+      mocks.withdrawModel.findById.mockResolvedValue(
+        autoRow({ mycashback_voided_at: VOIDED_AT }),
+      );
+
+      await expect(approve()).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'WITHDRAW_MCB_ROW_VOIDED',
+          message: ADMIN_REFUSAL,
+        }),
+      });
+      expect(evidence).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given the row is voided while the evidence is verified > then the CAS refuses it with the same code', async () => {
+      arrangeApprovable();
+      mocks.withdrawModel.findById
+        .mockResolvedValueOnce(autoRow())
+        .mockResolvedValueOnce(autoRow({ mycashback_voided_at: VOIDED_AT }));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(approve()).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'WITHDRAW_MCB_ROW_VOIDED' }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'pending',
+          mycashback_voided_at: null,
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it.each(unvoided)(
+      'approveWithdrawRequest > given the same row with the stamp %s > then it is still approved',
+      async (_label, stamp) => {
+        arrangeApprovable();
+        mocks.withdrawModel.findById.mockResolvedValue(autoRow({ ...stamp }));
+
+        await expect(approve()).resolves.toMatchObject({ success: true });
+        expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('approveWithdrawRequest > given a voided row already approved > then the replay returns it unchanged', async () => {
+      const approved = autoRow({
+        status: 'approved',
+        mycashback_voided_at: VOIDED_AT,
+      });
+      mocks.withdrawModel.findById.mockResolvedValue(approved);
+
+      await expect(approve()).resolves.toEqual({
+        success: true,
+        data: approved,
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('correctPayoutDetails > given the only waiting row is voided > then it is refused with WITHDRAW_MCB_ROW_VOIDED and nothing is written', async () => {
+      const voided = heldRow({ mycashback_voided_at: VOIDED_AT });
+      chainFind([voided]);
+      arrangeCorrection(voided);
+
+      await expect(correct()).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'WITHDRAW_MCB_ROW_VOIDED',
+          message: MEMBER_REFUSAL,
+        }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
+      expect(mocks.withdrawMethodModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawMethodModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('correctPayoutDetails > given a voided row and a live row > then only the live row returns to pending', async () => {
+      const voided = heldRow({ mycashback_voided_at: VOIDED_AT });
+      const live = heldRow({ mycashback_voided_at: null });
+      chainFind([voided, live]);
+      arrangeCorrection(live);
+
+      const result = await correct();
+
+      expect(result.data.updated).toBe(1);
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update] =
+        mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+      expect(String(filter._id)).toBe(String(live._id));
+      expect(update.$set.status).toBe('pending');
+    });
+
+    it.each(unvoided)(
+      'correctPayoutDetails > given the waiting row with the stamp %s > then it still returns to pending',
+      async (_label, stamp) => {
+        const row = heldRow({ ...stamp });
+        chainFind([row]);
+        arrangeCorrection(row);
+
+        const result = await correct();
+
+        expect(result.data.updated).toBe(1);
+        const [, update] = mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('pending');
+      },
+    );
+  });
+
   describe('createWithdrawMethod', () => {
     it.each([
       ['object', { $ne: null }],

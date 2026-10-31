@@ -118,6 +118,59 @@ export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
   };
 }
 
+/** #4809: the stable code of every refusal of a self-voided row. */
+const WITHDRAW_MCB_ROW_VOIDED = 'WITHDRAW_MCB_ROW_VOIDED';
+
+/**
+ * #4809: true when this row's OWN MyCashback void stamp is set (#810).
+ *
+ * A voided row no longer settles against a MyCashback balance (the member's
+ * deduction leaves it out), so its amount can be withdrawn again. Asking it
+ * for payout details, returning it to pending through the member's
+ * correction, approving it or marking it paid could pay the same money twice,
+ * and the SLA reminder must not page it. Rejecting it, and returning an
+ * approved one, stay allowed.
+ *
+ * `null` and a missing field both mean live, as in `liveCompanionMongoFilter`,
+ * so every row written before the field existed is unchanged.
+ */
+export function isSelfVoidedWithdraw(
+  row: { mycashback_voided_at?: unknown } | null | undefined,
+): boolean {
+  return row?.mycashback_voided_at != null;
+}
+
+/**
+ * The same rule as a Mongo clause: rows that are not themselves voided.
+ * `null` matches null and a missing field. A fresh object per call, because
+ * Mongoose mutates filter objects in place.
+ */
+export function notSelfVoidedMongoFilter(): { mycashback_voided_at: null } {
+  return { mycashback_voided_at: null };
+}
+
+const SELF_VOIDED_REFUSAL_COPY = {
+  admin:
+    'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.',
+  member:
+    'Our team is reviewing this withdrawal, so its bank details cannot be updated here. Contact support if you have questions.',
+} as const;
+
+/**
+ * #4809: the refusal for a self-voided row, thrown before any write, so
+ * nothing changes. The code reaches the client through the error filter
+ * (`FEATURE_ERROR_CODES`). The member copy never says "voided".
+ */
+export function selfVoidedWithdrawConflict(
+  audience: 'admin' | 'member',
+): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: WITHDRAW_MCB_ROW_VOIDED,
+    message: SELF_VOIDED_REFUSAL_COPY[audience],
+  });
+}
+
 function fail(
   reason: DualPayoutSettlementReason,
   expectedAmount: number,

@@ -163,7 +163,10 @@ import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
+  isSelfVoidedWithdraw,
   liveCompanionMongoFilter,
+  notSelfVoidedMongoFilter,
+  selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
   WITHDRAW_MCB_HALF_INCOMPLETE,
 } from './withdraw-dual-payout';
@@ -5182,6 +5185,11 @@ export class WithdrawService {
         409,
       );
     }
+    // #4809: a row whose own MyCashback void stamp is set (#810) is never
+    // marked paid. Refused before the receipt check and any write.
+    if (isSelfVoidedWithdraw(before)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     const acknowledgedCurrency = dto.acknowledged_currency.toUpperCase();
     const acknowledgedRecipient = dto.acknowledged_recipient.toLowerCase();
     const expectedCurrency = String(before.currency ?? '').toUpperCase();
@@ -5234,6 +5242,8 @@ export class WithdrawService {
               currency: before.currency,
               amount_net: before.amount_net,
               address: before.address,
+              // #4809: still unvoided, as the receipt check can take a while.
+              ...notSelfVoidedMongoFilter(),
             },
             {
               $set: {
@@ -5331,6 +5341,10 @@ export class WithdrawService {
     ) {
       return { success: true, data: existing };
     }
+    // #4809: voided while the receipt was being verified.
+    if (isSelfVoidedWithdraw(existing)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     if (
       existing.status === 'pending' &&
       (existing.chain !== before.chain ||
@@ -5416,6 +5430,11 @@ export class WithdrawService {
         409,
       );
     }
+    // #4809: a row whose own MyCashback void stamp is set (#810) is never
+    // approved. Refused before the evidence check and any write.
+    if (isSelfVoidedWithdraw(before)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     await this.assertAutoPayoutEvidence(before);
     const payoutTxHash = requireCanonicalEvmTransactionHash(before.tx_hash);
     const approval = await this.runSerializedWithdraw(
@@ -5435,6 +5454,8 @@ export class WithdrawService {
             status: 'pending',
             withdraw_mode: { $ne: 'manual' },
             tx_hash: payoutTxHash,
+            // #4809: still unvoided, as the evidence check can take a while.
+            ...notSelfVoidedMongoFilter(),
           },
           {
             $set: {
@@ -5519,6 +5540,10 @@ export class WithdrawService {
     }
     if (existing.status === 'approved') {
       return { success: true, data: existing };
+    }
+    // #4809: voided while the evidence was being verified.
+    if (isSelfVoidedWithdraw(existing)) {
+      throw selfVoidedWithdrawConflict('admin');
     }
     throw new HttpException(
       {
@@ -6523,7 +6548,7 @@ export class WithdrawService {
         methodUpdated: false,
       };
       await session.withTransaction(async () => {
-        const rows = await this.withdrawModel
+        const held = await this.withdrawModel
           .find({
             user_id: ownerId,
             method: 'bank_transfer',
@@ -6531,6 +6556,12 @@ export class WithdrawService {
           })
           .session(session)
           .exec();
+        // #4809: a row whose own MyCashback void stamp is set (#810) never
+        // goes back to pending here, and it names no account for the rest of
+        // this correction. Its amount no longer settles against a MyCashback
+        // balance, so paying it could pay the same money twice.
+        const rows = held.filter((row) => !isSelfVoidedWithdraw(row));
+        const voidedHeld = held.length - rows.length;
         // #3113: the account this correction is for. A returned transfer is
         // fixed only when it went to that account (`isSamePayoutAccount`);
         // a return to any other account keeps its block, and its saved method
@@ -6614,6 +6645,10 @@ export class WithdrawService {
           });
         }
         if (!rows.length && !returnedRows.length) {
+          // #4809: the only requests waiting were voided by an operator.
+          if (voidedHeld > 0) {
+            throw selfVoidedWithdrawConflict('member');
+          }
           throw new NotFoundException(
             'No withdrawal is waiting for updated bank details.',
           );

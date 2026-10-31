@@ -3,6 +3,9 @@ import {
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
   expectedMyCashbackCompanionAmount,
+  isSelfVoidedWithdraw,
+  notSelfVoidedMongoFilter,
+  selfVoidedWithdrawConflict,
   WITHDRAW_MCB_HALF_INCOMPLETE,
 } from './withdraw-dual-payout';
 
@@ -281,5 +284,69 @@ describe('dual-payout completion check cuts, never rounds (#3106)', () => {
         companionUpdateMatchedCount: 1,
       }),
     ).toEqual({ ok: true, requiredAmount: 10.55, companionCount: 1 });
+  });
+});
+
+describe('a row whose own MyCashback void stamp is set (#4809)', () => {
+  const ADMIN_REFUSAL =
+    'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.';
+  const MEMBER_REFUSAL =
+    'Our team is reviewing this withdrawal, so its bank details cannot be updated here. Contact support if you have questions.';
+  const live: Array<[string, { mycashback_voided_at?: unknown }]> = [
+    ['missing', {}],
+    ['null', { mycashback_voided_at: null }],
+    ['undefined', { mycashback_voided_at: undefined }],
+  ];
+  const voided: Array<[string, { mycashback_voided_at?: unknown }]> = [
+    ['a Date', { mycashback_voided_at: new Date('2026-08-01T00:00:00.000Z') }],
+    [
+      'a stored ISO string',
+      { mycashback_voided_at: '2026-08-01T00:00:00.000Z' },
+    ],
+  ];
+
+  it.each(live)('given the stamp %s > then the row is live', (_label, row) => {
+    expect(isSelfVoidedWithdraw(row)).toBe(false);
+  });
+
+  it.each(voided)(
+    'given the stamp is %s > then the row is voided',
+    (_label, row) => {
+      expect(isSelfVoidedWithdraw(row)).toBe(true);
+    },
+  );
+
+  it('given no row > then it is not voided', () => {
+    expect(isSelfVoidedWithdraw(null)).toBe(false);
+    expect(isSelfVoidedWithdraw(undefined)).toBe(false);
+  });
+
+  it('given the Mongo form > then it is the null clause, a fresh object each call', () => {
+    const first = notSelfVoidedMongoFilter();
+    expect(first).toEqual({ mycashback_voided_at: null });
+    expect(notSelfVoidedMongoFilter()).not.toBe(first);
+  });
+
+  it('given an admin refusal > then it is a 409 with the stable code and the admin copy', () => {
+    const error = selfVoidedWithdrawConflict('admin');
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      statusCode: 409,
+      code: 'WITHDRAW_MCB_ROW_VOIDED',
+      message: ADMIN_REFUSAL,
+    });
+  });
+
+  it('given a member refusal > then it carries the same code and copy that never says voided', () => {
+    const error = selfVoidedWithdrawConflict('member');
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      statusCode: 409,
+      code: 'WITHDRAW_MCB_ROW_VOIDED',
+      message: MEMBER_REFUSAL,
+    });
+    expect((error.getResponse() as { message: string }).message).not.toMatch(
+      /void/i,
+    );
   });
 });

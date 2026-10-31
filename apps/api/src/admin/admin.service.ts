@@ -84,7 +84,9 @@ import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
+  isSelfVoidedWithdraw,
   liveCompanionMongoFilter,
+  selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
@@ -1189,6 +1191,22 @@ export class AdminService {
           );
         }
         statusChanged = previousStatus !== nextStatus;
+        // #4809: a row whose own MyCashback void stamp is set (#810) no longer
+        // settles against a MyCashback balance, so its amount can be withdrawn
+        // again. It is never asked for payout details (an ask or a re-ask), never
+        // moved back to pending (the admin undo of an ask) and never moved to a
+        // settled status. Rejecting it and returning an approved one stay
+        // allowed. Refused before any write; the catch below deletes an uploaded
+        // slip.
+        if (
+          isSelfVoidedWithdraw(existing) &&
+          (nextStatus === AWAITING_PAYOUT_DETAILS ||
+            (statusChanged &&
+              (isSettledWithdrawStatus(nextStatus) ||
+                nextStatus === 'pending')))
+        ) {
+          throw selfVoidedWithdrawConflict('admin');
+        }
 
         if (
           statusChanged &&
