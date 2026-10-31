@@ -598,12 +598,45 @@ describe('AdminService.myCashbackUsersMatchedIds (#4361)', () => {
     },
   );
 
+  it.each(['banned', 'active'])(
+    'drops the legacy status spelling (%p) when no ban filter is set: every frame, banned or not',
+    async (status) => {
+      const { service, userMyCashbackModel } = makeService();
+      recordFinds(userMyCashbackModel, ACCOUNTS);
+      const ids = await service.myCashbackUsersMatchedIds(
+        { search: 'ann', status },
+        HQ_ACCESS,
+      );
+      // Linked A1, A2 and A5 and Not linked A4; A2 and A4 are banned.
+      expect([...ids].sort()).toEqual([A1, A2, A4, A5]);
+    },
+  );
+
   it('names at most the 100 newest, the largest list page and the most a read row keeps, the id breaking a tie', async () => {
     const { service, userMyCashbackModel } = makeService(MANY);
     recordFinds(userMyCashbackModel, MANY);
     await expect(
       service.myCashbackUsersMatchedIds({ search: 'member' }, HQ_ACCESS),
     ).resolves.toEqual(MANY_IDS.slice(5).reverse());
+  });
+
+  it('names the 100 newest by createdAt, not the 100 highest ids', async () => {
+    // The id order and the date order disagree here: the highest id was made
+    // first, so it is the 101st newest and must not be named.
+    const ids = Array.from({ length: 101 }, (_, n) =>
+      hex(n.toString(16).padStart(2, '0')),
+    );
+    const rows = ids.map((id, n) =>
+      account(id, {
+        email: `member${n}@example.com`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, n === 100 ? 0 : n + 1)),
+      }),
+    );
+    const { service, userMyCashbackModel } = makeService(rows);
+    recordFinds(userMyCashbackModel, rows);
+    await expect(
+      service.myCashbackUsersMatchedIds({ search: 'member' }, HQ_ACCESS),
+    ).resolves.toEqual(ids.slice(0, 100).reverse());
   });
 
   it('reads ids only, lean, newest first, at most 100 and bounded at 5 s, and nothing else', async () => {
@@ -631,6 +664,8 @@ describe('AdminService.myCashbackUsersMatchedIds (#4361)', () => {
         maxTimeMS: 5_000,
       },
     ]);
+    // `toEqual` ignores key order; MongoDB sorts by the first key first.
+    expect(Object.keys(reads[0].sort ?? {})).toEqual(['createdAt', '_id']);
     expect(userMyCashbackModel.countDocuments).not.toHaveBeenCalled();
     expect(userModel.distinct).not.toHaveBeenCalled();
     expect(userModel.find).not.toHaveBeenCalled();

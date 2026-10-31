@@ -327,6 +327,25 @@ describe('GET /admin/list-mycashback-users/summary over HTTP (#4361)', () => {
     expect(res.body.summary).toBeUndefined();
     expect(activity.appendRead).not.toHaveBeenCalled();
   });
+
+  it('names every matched account the service hands over, up to 100, in its order', async () => {
+    // The most a row keeps, in falling order: a cut or a sort in the
+    // controller fails here.
+    const hundred = Array.from(
+      { length: 100 },
+      (_, n) => `66${'0'.repeat(19)}${(99 - n).toString(16).padStart(3, '0')}`,
+    );
+    service.myCashbackUsersMatchedIds.mockResolvedValueOnce(hundred);
+    await request(app.getHttpServer())
+      .get(PATH)
+      .query({ search: 'member' })
+      .expect(200);
+    expect(activity.appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ subject_ids: hundred }),
+      }),
+    );
+  });
 });
 
 describe('AdminController.listMyCashbackUsersSummary (#4361)', () => {
