@@ -580,7 +580,12 @@ export class CatalogService {
 
   /** #4369: the version a save was made against, or none. */
   private loadedProductVersion(value?: string | null): Date | undefined {
-    if (value === undefined || value === null) return undefined;
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
     const version = new Date(value);
     if (Number.isNaN(version.getTime())) {
       throw new BadRequestException(

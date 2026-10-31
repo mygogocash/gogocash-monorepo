@@ -252,21 +252,16 @@ describe('CatalogService.updateProduct, stale stock save (#4369)', () => {
     expect(stored.now().inventory_quantity).toBe(5);
   });
 
-  it('a save with no version (or a null one) lands as before, even after the version moved, with one catalog.product.updated event each', async () => {
+  it('a save with no version lands as before, even after the version moved, with one catalog.product.updated event', async () => {
     const { stored, adminActivity, save } = serviceFor();
     await save({ inventory_quantity: 9, expected_updated_at: LOADED });
     adminActivity.append.mockClear();
 
     const saved = await save({ inventory_quantity: 7 });
-    const savedWithNull = await save({
-      inventory_quantity: 6,
-      expected_updated_at: null,
-    });
 
     expect(saved.inventory_quantity).toBe(7);
-    expect(savedWithNull.inventory_quantity).toBe(6);
-    expect(stored.now().inventory_quantity).toBe(6);
-    expect(adminActivity.append).toHaveBeenCalledTimes(2);
+    expect(stored.now().inventory_quantity).toBe(7);
+    expect(adminActivity.append).toHaveBeenCalledTimes(1);
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
         actor_id: 'admin-1',
@@ -276,6 +271,41 @@ describe('CatalogService.updateProduct, stale stock save (#4369)', () => {
         entity_id: String(PRODUCT_ID),
         summary: 'Updated catalog product',
       }),
+    );
+  });
+
+  it('a null version is 400 and changes nothing (#4369 pins)', async () => {
+    const { stored, adminActivity, save } = serviceFor();
+
+    await expect(
+      save({
+        inventory_quantity: 9,
+        expected_updated_at: null,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(stored.model.findById).not.toHaveBeenCalled();
+    expect(stored.now().inventory_quantity).toBe(5);
+    expect(adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('a version 1ms older than the stored updatedAt is 409 and changes nothing (#4369 pins)', async () => {
+    const { stored, save } = serviceFor();
+    const older = new Date(new Date(LOADED).getTime() - 1).toISOString();
+
+    const error = await save({
+      inventory_quantity: 9,
+      expected_updated_at: older,
+    }).then(
+      () => 'landed',
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(stored.now().inventory_quantity).toBe(5);
+    expect(stored.model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: PRODUCT_ID, updatedAt: new Date(older) },
+      expect.anything(),
+      { returnDocument: 'after' },
     );
   });
 });

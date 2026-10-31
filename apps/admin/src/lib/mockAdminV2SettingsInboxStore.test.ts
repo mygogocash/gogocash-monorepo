@@ -562,6 +562,12 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     expect(refusal(product, { expected_updated_at: "yesterday" })).toBe(
       "expected_updated_at must be a valid ISO 8601 date string",
     );
+    expect(refusal(product, { expected_updated_at: null })).toBe(
+      "expected_updated_at must be a valid ISO 8601 date string",
+    );
+    expect(refusal(product, { expected_updated_at: "2026-W44" })).toBe(
+      "expected_updated_at must be a valid ISO 8601 date string",
+    );
     expect(
       refusal("admin/catalog/products/cp_sku1", { inventory_quantity: 3 }),
     ).toBe("The id you provided is not valid.");

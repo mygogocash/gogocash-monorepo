@@ -63,7 +63,7 @@ const MAX_VARIANTS = 50;
 const MAX_SKU_LENGTH = 120;
 
 function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value);
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**
