@@ -18,6 +18,10 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import {
+  bonusDebtRowFrom,
+  classifyBonusDebt,
+} from 'src/point/referral-bonus-watch';
 import { CONVERSION_CAP_IDENTITY_FIELDS } from 'src/withdraw/conversion-offer-identity.util';
 import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
 
@@ -268,16 +272,26 @@ const FEE = { system: 0, referral_bonus_percent: 15 };
  * The fee singleton as a Mongoose query answers it: the list reads
  * `findOne().lean().exec()`, and `resolveReferralBonusPercent` awaits
  * `findOne().lean()` without `exec()`.
+ *
+ * #4195 L2: pass a fee that is not the code fallbacks (`system` 0,
+ * `REFERRAL_BONUS_DEFAULT_PERCENT` 15) so ignoring the stored row fails.
  */
-function feeRateModel() {
+function feeRateModelOf(fee: {
+  system: number;
+  referral_bonus_percent: number;
+}) {
   const query: Record<string, unknown> = {};
   query.lean = () => query;
-  query.exec = async () => FEE;
+  query.exec = async () => fee;
   query.then = (
-    onFulfilled: (value: typeof FEE) => unknown,
+    onFulfilled: (value: typeof fee) => unknown,
     onRejected?: (reason: unknown) => unknown,
-  ) => Promise.resolve(FEE).then(onFulfilled, onRejected);
+  ) => Promise.resolve(fee).then(onFulfilled, onRejected);
   return { findOne: jest.fn(() => query) };
+}
+
+function feeRateModel() {
+  return feeRateModelOf(FEE);
 }
 
 function harness(docs: readonly Doc[] = STORED) {
@@ -348,6 +362,111 @@ describe('the unpaid referral bonuses by reason (#4195 BE-30)', () => {
       expect(meta.total).toBe(meta.byReason[reason].count);
     },
   );
+
+  it('each listed reason is classifyBonusDebt owed reason, a contract why-not-paid value', async () => {
+    const { data } = await list();
+    expect(data.length).toBeGreaterThan(0);
+    for (const row of data) {
+      const doc = STORED.find((stored) => String(stored._id) === row._id);
+      expect(doc).toBeDefined();
+      const verdict = classifyBonusDebt(
+        bonusDebtRowFrom(FEE as never, doc as never, new Map()),
+        NOW,
+      );
+      expect(verdict.verdict).toBe('owed');
+      expect(row.reason).toBe(verdict.reason);
+      expect(ADMIN_V2_REFERRAL_UNPAID_REASONS).toContain(row.reason);
+    }
+  });
+
+  it('an owed bonus whose locked cashback is Infinity is listed unvalued: owed null, counted, adds 0', async () => {
+    const previous = process.env.CASHBACK_LOCK_ENABLED;
+    process.env.CASHBACK_LOCK_ENABLED = '1';
+    try {
+      const docs = [
+        ...STORED,
+        purchase('b99', '002', {
+          conversion_id: 700199,
+          payout: 50,
+          // The lock rides with saved terms (`purchaseTermsFieldsOf`); without
+          // them a stored Infinity is dropped and the live fee values the row.
+          terms_fee_percent: 30,
+          locked_cashback: Number.POSITIVE_INFINITY,
+          referral_bonus_dispatch_status: 'exhausted',
+        }),
+      ];
+      const { data, meta } = await list({}, docs);
+      expect(data).toEqual([
+        ROW_B01,
+        ROW_B04,
+        ROW_B02,
+        ROW_B03,
+        ROW_B05,
+        {
+          _id: id('b99'),
+          conversion_id: 700199,
+          inviter: { _id: ARUN, username: 'arun.w' },
+          friend: { _id: NOK, username: 'nok.p' },
+          friend_cashback: Number.POSITIVE_INFINITY,
+          owed: null,
+          reason: 'gave_up',
+        },
+      ]);
+      expect(meta.total).toBe(6);
+      expect(meta.owedTotal).toBe(31.46);
+      expect(meta.byReason).toEqual({
+        ...SPLIT,
+        gave_up: { owed: 18.06, count: 2 },
+      });
+    } finally {
+      if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+      else process.env.CASHBACK_LOCK_ENABLED = previous;
+    }
+  });
+
+  it('values an owed bonus from the stored fee, not the code fallbacks', async () => {
+    const docs = [
+      purchase('b10', '002', {
+        conversion_id: 700120,
+        payout: 100,
+        referral_bonus_dispatch_status: 'exhausted',
+      }),
+    ];
+    const service = new ReferralsService(
+      modelOver(USERS) as never,
+      {} as never,
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      modelOver(docs) as never,
+      feeRateModelOf({ system: 30, referral_bonus_percent: 10 }) as never,
+      undefined,
+      { find: jest.fn(() => ({ lean: async () => [] })) } as never,
+    );
+    await expect(service.listUnpaid({}, HQ_ACCESS, NOW)).resolves.toEqual({
+      data: [
+        {
+          _id: id('b10'),
+          conversion_id: 700120,
+          inviter: { _id: ARUN, username: 'arun.w' },
+          friend: { _id: NOK, username: 'nok.p' },
+          friend_cashback: 70,
+          owed: 7,
+          reason: 'gave_up',
+        },
+      ],
+      meta: {
+        total: 1,
+        page: 1,
+        limit: 20,
+        totalPages: 1,
+        owedTotal: 7,
+        byReason: { gave_up: { owed: 7, count: 1 } },
+      },
+    });
+  });
 
   it('reconciles the rows, the owed total and byReason to the satang, whatever the filter', async () => {
     const satang = (thb: number | null) => Math.round((thb ?? 0) * 100);
