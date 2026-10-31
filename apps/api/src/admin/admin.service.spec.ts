@@ -1320,6 +1320,33 @@ describe('AdminService', () => {
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
     });
 
+    it('PIN (#4661): getWithdrawAll > given a manual row with the payout-wallet fields > then the admin row carries them as stored', async () => {
+      const id = new Types.ObjectId();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const stored = {
+        _id: id,
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
+    });
+
     // #4809: a voided MyCashback half no longer settles (#810), so the amount
     // cell, built from the attached half, must not use it. The list keeps one
     // half per parent and the last one read wins, so the voided half comes

@@ -95,6 +95,7 @@ import {
   resolveLineChannelAllowlist,
 } from './line-channel-allowlist';
 import { ReauthProofService } from './reauth-proof.service';
+import { isAddSignInStepUpEnabled } from './add-sign-in-step-up-switch';
 import {
   ADD_SIGN_IN_PURPOSES,
   type AddSignInPurpose,
@@ -218,21 +219,10 @@ function isPhoneAddStepUpEnabled(
   return env[PHONE_ADD_STEP_UP_ENABLED_ENV] === '1';
 }
 
-/**
- * #4417: only the literal `1` turns on the fresh proof before ANY sign-in
- * method is added (same idiom as PHONE_ADD_STEP_UP_ENABLED): linking Google
- * or Facebook, linking an email and password, and a first phone (which
- * PHONE_ADD_STEP_UP_ENABLED also gates). It also puts the email-change step 1
- * (#3664) under the same rule. Off by default: released app builds do not
- * send the proof yet.
- */
-export const ADD_SIGN_IN_STEP_UP_ENABLED_ENV = 'ADD_SIGN_IN_STEP_UP_ENABLED';
-
-function isAddSignInStepUpEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  return env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV] === '1';
-}
+// #4417: ADD_SIGN_IN_STEP_UP_ENABLED and its reader live in
+// ./add-sign-in-step-up-switch, so the withdraw service reads the same
+// switch (#4661). Re-exported here for the specs that import it from here.
+export { ADD_SIGN_IN_STEP_UP_ENABLED_ENV } from './add-sign-in-step-up-switch';
 
 /**
  * #3670: how recent a password or Facebook sign-in must be to earn a phone-add
@@ -563,7 +553,9 @@ function supportRequired(purpose: ReauthProofPurpose): BadRequestException {
       ? 'add a phone number'
       : purpose === 'email_change'
         ? 'change your email'
-        : 'add a sign-in method';
+        : purpose === 'payout_wallet'
+          ? 'withdraw to a different wallet'
+          : 'add a sign-in method';
   return new BadRequestException({
     code: 'SUPPORT_REQUIRED',
     message: `To ${action}, contact GoGoCash support so we can confirm it is you.`,
