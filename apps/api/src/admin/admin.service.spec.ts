@@ -12780,5 +12780,56 @@ describe('AdminService', () => {
         mycashback_voided_at: null,
       });
     });
+
+    // #4809 LOW 3: the voided-halves case above gives the transferred parent
+    // only a voided half, so skipping companions on settled rows still totals
+    // 490. A live half on a settled parent pins transferred at 530 (the live
+    // 40). Dropping the void clause lets the later voided 25 win, 515.
+    it('getWithdrawSummary > given a settled parent with a live half > then transferred includes that half (#4809)', async () => {
+      const settledId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: settledId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 0, totalThb: 0 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 530,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [settledId] },
+        mycashback_voided_at: null,
+      });
+    });
   });
 });
