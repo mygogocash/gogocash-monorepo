@@ -668,4 +668,48 @@ describe("step 1 flow: LINE's own session goes once the proof request settled (#
     expect(deps.signInWithLine).not.toHaveBeenCalled();
     expect(deps.releaseLine).not.toHaveBeenCalled();
   });
+
+  it("the confirmation does not wait for the release (#3670 review F4): a release that never settles still lets it resolve", async () => {
+    const { flow } = makeFlow({
+      overrides: { releaseLine: () => new Promise<void>(() => {}) },
+      routes: { "/auth/reauth/add-sign-in": [PROOF] },
+    });
+    await expect(flow.confirmWithLine()).resolves.toEqual({
+      ok: true,
+      proof: "proof-1",
+    });
+  });
+});
+
+describe("step 1 flow: LINE is judged by the ways that run here (#3670 review F4)", () => {
+  it.each([
+    {
+      listed: ["line", "telegram"],
+      name: "Telegram is listed and cannot run here",
+      notHere: "telegram",
+    },
+    {
+      listed: ["line", "email_code"],
+      name: "an email code is listed and this phone has no email",
+      notHere: "email_code",
+    },
+  ])(
+    "LINE and $name > LINE is the only way here, so its dead end is the support path",
+    async ({ listed, notHere }) => {
+      const { deps, flow } = makeFlow({
+        overrides: { signInWithLine: vi.fn(async () => ({ idToken: "" })) },
+        routes: { "/auth/social-links": [methodsReply(listed)] },
+        supported: (method) => method !== notHere,
+      });
+      await expect(flow.loadMethods()).resolves.toEqual({
+        kind: "methods",
+        methods: ["line"],
+      });
+      await expect(flow.confirmWithLine()).resolves.toMatchObject({
+        ok: false,
+        support: true,
+      });
+      expect(deps.signInWithLine).toHaveBeenCalledTimes(1);
+    },
+  );
 });

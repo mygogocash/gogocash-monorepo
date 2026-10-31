@@ -65,10 +65,22 @@ export function isNativeLineSignInEnabled(): boolean {
   return Boolean(binaryHasSdk && lineIsAllowlisted() && readLineChannelId());
 }
 
+/** Native LINE logins begun in this process, sign-in and proof alike (#3670 review F3). */
+let nativeLineLoginCount = 0;
+/** The number a proof login began with, keyed by the promise it returned. */
+const proofLoginNumbers = new WeakMap<Promise<string>, number>();
+
+/** Counts a native LINE login as begun now, before its queued work runs. */
+function beginNativeLineLogin(): number {
+  nativeLineLoginCount += 1;
+  return nativeLineLoginCount;
+}
+
 export function signInWithNativeLine(): Promise<{
   accessToken: string;
   profile: LineProfilePayload;
 }> {
+  beginNativeLineLogin();
   return runAuthProviderLifecycle(signInWithNativeLineOnce);
 }
 
@@ -127,7 +139,10 @@ async function signInWithNativeLineOnce(): Promise<{
  * The app never stores or logs the ID token.
  */
 export function requestNativeLineIdToken(): Promise<string> {
-  return runAuthProviderLifecycle(requestNativeLineIdTokenOnce);
+  const login = beginNativeLineLogin();
+  const idToken = runAuthProviderLifecycle(requestNativeLineIdTokenOnce);
+  proofLoginNumbers.set(idToken, login);
+  return idToken;
 }
 
 async function requestNativeLineIdTokenOnce(): Promise<string> {
@@ -169,14 +184,20 @@ async function requestNativeLineIdTokenOnce(): Promise<string> {
 
 /**
  * #3670: after "Confirm it's you" with LINE, once the proof request has
- * settled, success or failure, logs LINE's SDK out of the session the
- * proof-only login left: LINE revokes it, the SDK deletes its stored tokens
- * and the cleanup mark is cleared. It runs in the provider queue, so it never
- * overlaps a LINE login or a GoGoCash logout. Best effort: it never rejects,
- * and on a failure the mark stays, so the next GoGoCash logout or LINE login
- * revokes the session.
+ * settled, success or failure, logs LINE's SDK out of the session that proof
+ * login left: LINE revokes it, the SDK deletes its stored tokens and the
+ * cleanup mark is cleared. It runs in the provider queue, so it never overlaps
+ * a LINE login or a GoGoCash logout. It does nothing once a newer native LINE
+ * login has begun (#3670 review F3): that login's own release or sign-out owns
+ * LINE's session. Best effort: it never rejects, and on a failure the mark
+ * stays, so the next GoGoCash logout or LINE login revokes the session.
  */
-export function logoutNativeLineAfterProof(): Promise<void> {
+export function logoutNativeLineAfterProof(
+  proofLogin: Promise<string>,
+): Promise<void> {
+  if (proofLoginNumbers.get(proofLogin) !== nativeLineLoginCount) {
+    return Promise.resolve();
+  }
   return runAuthProviderLifecycle(logoutNativeLineAfterProofOnce);
 }
 

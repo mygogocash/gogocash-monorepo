@@ -55,7 +55,14 @@ function isNoNativeLineSessionError(error: unknown): boolean {
     return true;
   }
   const message = error instanceof Error ? error.message : "";
-  return /not (logged|signed) in/i.test(message) || /no (access )?token/i.test(message);
+  // #3670 review F1: Android's SDK answers a logout with no cached token as
+  // INTERNAL_ERROR "access token is null". There is no session to revoke then.
+  return (
+    /not (logged|signed) in/i.test(message) ||
+    /no (access )?token/i.test(message) ||
+    (readErrorCode(error) === "INTERNAL_ERROR" &&
+      /access token is null/i.test(message))
+  );
 }
 
 function readLineChannelId(): string {

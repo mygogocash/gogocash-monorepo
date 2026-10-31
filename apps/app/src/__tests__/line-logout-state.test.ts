@@ -202,6 +202,22 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
     expect(logoutNativeLineSdk).not.toHaveBeenCalled();
   });
 
+  it("#4737 (#3670 review F4): an iOS binary with LINE's module > a revoke that fails fails the sign-out, as on Android, and the sign-out waits for it", async () => {
+    platformState.OS = "ios";
+    const revokeError = new Error("LINE logout failed");
+    const logoutNativeLineSdk = vi.fn().mockRejectedValue(revokeError);
+    vi.doMock("@mobile/auth/nativeLineSdkClient", () => ({
+      isNativeLineModuleLinked: () => true,
+      logoutNativeLineSdk: () => logoutNativeLineSdk(),
+    }));
+    vi.resetModules();
+    const { clearLineAuthState: clearLine } =
+      await import("@mobile/auth/lineLogin");
+
+    await expect(clearLine()).rejects.toBe(revokeError);
+    expect(logoutNativeLineSdk).toHaveBeenCalledOnce();
+  });
+
   it("still reports unusable web storage — the native skip is not a blanket catch", async () => {
     // Companion to the native case above: on web the same storage-less window
     // must keep failing loudly, so a blocked/partitioned browser store can
