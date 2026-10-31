@@ -28,7 +28,6 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "1",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -61,7 +60,6 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -106,7 +104,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -153,7 +150,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -186,7 +182,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -230,7 +225,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },

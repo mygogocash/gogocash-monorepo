@@ -1297,6 +1297,11 @@ test('native-android.yml gives the Gradle daemon enough heap for R8 (#2993)', ()
     body.indexOf(write[0]) < body.indexOf('eas build --local'),
     'the heap must be raised before eas build --local runs',
   );
+  assert.doesNotMatch(
+    body,
+    /ORG_GRADLE_PROJECT_org\.gradle\.jvmargs/,
+    'that env only sets a project property and must not stand in for the daemon heap (#3126)',
+  );
 });
 
 test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {

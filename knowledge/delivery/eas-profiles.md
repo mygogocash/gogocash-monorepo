@@ -68,8 +68,9 @@ Every profile sets:
 
 - `EAS_USE_CACHE=1` — ccache for native C/C++ (helps Android **and** iOS)
 - `EAS_GRADLE_CACHE=1` — EAS remote Gradle cache (~50% claim; prefer before Depot Cache)
-- `ORG_GRADLE_PROJECT_org.gradle.jvmargs` with `-Xmx8g`
 - `ORG_GRADLE_PROJECT_org.gradle.configuration-cache=true`
+
+Gradle daemon heap is not an `eas.json` env. `ORG_GRADLE_PROJECT_org.gradle.jvmargs` only sets a project property, so it does not raise the daemon (#3126). EAS cloud sets `GRADLE_OPTS` itself (4 GiB on medium, 8 GiB on large). The Depot lane writes `org.gradle.jvmargs=-Xmx8g` into `~/.gradle/gradle.properties` before `eas build --local`.
 
 **Measured Gate 1 (2026-07-28, gogocash Starter plan):**
 

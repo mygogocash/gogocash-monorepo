@@ -55,9 +55,13 @@ describe("EAS Android perf contract (#1131)", () => {
         env["ORG_GRADLE_PROJECT_org.gradle.configuration-cache"],
         name,
       ).toBe("true");
-      expect(env["ORG_GRADLE_PROJECT_org.gradle.jvmargs"], name).toMatch(
-        /-Xmx8g/,
-      );
+      // ORG_GRADLE_PROJECT_org.gradle.jvmargs is a project property. It does
+      // not raise the Gradle daemon heap (#3126). EAS cloud sets GRADLE_OPTS
+      // itself, and the Depot lane writes ~/.gradle/gradle.properties.
+      expect(
+        env["ORG_GRADLE_PROJECT_org.gradle.jvmargs"],
+        name,
+      ).toBeUndefined();
     }
   });
 
