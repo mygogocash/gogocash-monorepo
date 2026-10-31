@@ -61,6 +61,14 @@ describe("admin v2 members and quest client (#4379)", () => {
     });
   });
 
+  it("getMemberSignIns encodes the member id in the path", async () => {
+    get.mockResolvedValue(reply({}) as never);
+    await getMemberSignIns("a/b");
+    expect(get).toHaveBeenCalledWith("/admin/members/a%2Fb/sign-ins", {
+      params: {},
+    });
+  });
+
   it("removeMembershipTier calls the delete path with the encoded id", async () => {
     remove.mockResolvedValue(reply({ deleted: true }) as never);
     await expect(removeMembershipTier("tier basic")).resolves.toEqual({

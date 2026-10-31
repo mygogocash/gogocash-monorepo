@@ -50,12 +50,12 @@
  * holders and refuses a Super Admin with the money-approval words; the mock
  * does not model that. The two reads are viewer and not checked. The admin's
  * country scope is an API concern this mock does not model.
- * The member deletion is superadmin: an admin is refused here (mockApiCore
- * refuses roles without withdraw:manage first, with its own body). The quest
- * prize credit is superadmin with `@MoneyApproval()`, as the grant: a Super
- * Admin and the built-in Accountant pass (mockApiCore lets this one withdraw
- * write through its own check), and an admin, an editor and a viewer are
- * refused.
+ * The member deletion is superadmin: an admin, the Accountant, an editor and
+ * a viewer are refused here, in the API's envelope (mockApiCore skips its
+ * withdraw:manage check for this route). The quest prize credit is
+ * superadmin with `@MoneyApproval()`, as the grant: a Super Admin and the
+ * built-in Accountant pass (mockApiCore lets this one withdraw write through
+ * its own check), and an admin, an editor and a viewer are refused.
  *
  * Fixture-only differences from the API:
  * - Member ids are the mock members' `u<n>` and tier ids the classic
@@ -82,8 +82,9 @@
  * - No nightly purge runs: a member scheduled here stays scheduled, and only
  *   u82 is anonymized. The deletion race (409) cannot happen. Other classic
  *   routes (the Users list, the withdrawal queue) still show u82's fixture
- *   contacts, and its account dates come from the fixture (relative to load
- *   time), so it reads as opened after it was erased.
+ *   contacts, the member's Referrals summary still shows its username, and
+ *   its account dates come from the fixture (relative to load time), so it
+ *   reads as opened after it was erased.
  */
 import {
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
