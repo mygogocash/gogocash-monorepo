@@ -634,7 +634,12 @@ describe('BrandService', () => {
       );
       const brandId = new Types.ObjectId();
       const save = jest.fn().mockResolvedValue(undefined);
-      brandModel.findById.mockResolvedValue({ _id: brandId, save });
+      const brand: Record<string, unknown> = {
+        _id: brandId,
+        save,
+        switched_off: { reason: 'Contract paused', offer_ids: [] },
+      };
+      brandModel.findById.mockResolvedValue(brand);
       offerModel.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
       await expect(service.softDelete(String(brandId))).resolves.toEqual({
@@ -643,6 +648,9 @@ describe('BrandService', () => {
       });
 
       expect(save).toHaveBeenCalledWith();
+      expect(brand.disabled).toBe(true);
+      // #3981 follow-up to #4910: a deleted brand keeps no switch-off record.
+      expect(brand.switched_off).toBeUndefined();
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },
         { $set: { disabled: true } },
@@ -666,7 +674,7 @@ describe('BrandService', () => {
 
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
-        { $set: { disabled: true } },
+        { $set: { disabled: true }, $unset: { switched_off: 1 } },
         { returnDocument: 'after', session },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
