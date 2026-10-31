@@ -277,6 +277,61 @@ describe('GET /admin/market-availability/summary over HTTP (#4361)', () => {
   });
 });
 
+describe('GET /admin/market-availability/summary with no scope service over HTTP (#4361)', () => {
+  let app: INestApplication;
+  let user: Record<string, unknown> = HQ_ADMIN;
+  const availability = {
+    getView: jest.fn(async () => VIEW),
+    getAvailability: jest.fn(),
+  };
+  const service = { summary: jest.fn(async (..._args: unknown[]) => ANSWER) };
+
+  beforeAll(async () => {
+    const asUser = standIn(() => user);
+    // No AdminScopeService provider: the controller's scope is optional.
+    const moduleRef = await Test.createTestingModule({
+      controllers: [AdminMarketAvailabilityController],
+      providers: [
+        Reflector,
+        { provide: MarketAvailabilityService, useValue: availability },
+        { provide: MarketsSummaryService, useValue: service },
+      ],
+    })
+      .overrideGuard(AuthAdminGuard)
+      .useValue(asUser)
+      .overrideGuard(RolesGuard)
+      .useValue(asUser)
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+    app.useGlobalFilters(new SanitisedExceptionFilter());
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    user = HQ_ADMIN;
+  });
+
+  it('answers 401, not 403, to a session with no admin identity while the scope service is missing (check order)', async () => {
+    user = { role: 'viewer' };
+    await request(app.getHttpServer()).get(PATH).expect(401);
+    expect(service.summary).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 with the exact market counts message when the scope service is missing', async () => {
+    const res = await request(app.getHttpServer()).get(PATH).expect(403);
+    expect(res.body.message).toBe(
+      'The market counts are unavailable right now.',
+    );
+    expect(service.summary).not.toHaveBeenCalled();
+  });
+});
+
 describe('The market counts for every kind of admin, through the real scope service and the real summary service (#4361)', () => {
   let app: INestApplication;
   let user: Record<string, unknown> = HQ_ADMIN;
