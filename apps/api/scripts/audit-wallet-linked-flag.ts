@@ -192,9 +192,7 @@ export async function runWalletLinkedFlagAudit(
 
   const linkedIds = resolveLinkedMyCashbackIds({
     mycashback_linked_ids: user.mycashback_linked_ids as
-      | (Types.ObjectId | string)[]
-      | null
-      | undefined,
+      (Types.ObjectId | string)[] | null | undefined,
   });
   if (linkedIds.length === 0) return { outcome: 'unlinked', memberId };
 
@@ -274,9 +272,7 @@ function memberIdFrom(argv: readonly string[]): string {
   const parsed = parseReadOnlyAuditArgs(argv, ['member']);
   const member = parsed.values.member?.[0] ?? '';
   if (!MEMBER_ID.test(member)) {
-    throw new ReadOnlyAuditUsageError(
-      '--member must be one 24-hex user id.',
-    );
+    throw new ReadOnlyAuditUsageError('--member must be one 24-hex user id.');
   }
   return member;
 }
@@ -291,7 +287,9 @@ export function runWalletLinkedFlagAuditCli(
     valueOptions: ['member'],
     validate: (parsed) => {
       void memberIdFrom(
-        parsed.values.member?.[0] ? [`--member=${parsed.values.member[0]}`] : [],
+        parsed.values.member?.[0]
+          ? [`--member=${parsed.values.member[0]}`]
+          : [],
       );
     },
     run: async (db, parsed) => {

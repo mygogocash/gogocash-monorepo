@@ -124,7 +124,10 @@ describe('runWalletLinkedFlagAudit (#1526)', () => {
       {
         users: [{ _id: MEMBER, mycashback_linked_ids: [] }],
         usermycashbacks: [
-          { _id: LINKED_ACCOUNT, balance: [{ currency: 'THB', amount: 302.74 }] },
+          {
+            _id: LINKED_ACCOUNT,
+            balance: [{ currency: 'THB', amount: 302.74 }],
+          },
         ],
       },
       calls,
