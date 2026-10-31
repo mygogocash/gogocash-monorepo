@@ -1,0 +1,231 @@
+{
+  "labels": {
+    "high": "high-risk",
+    "medium": "medium-risk",
+    "low": "low-risk"
+  },
+  "rules": [
+    {
+      "glob": "apps/api/src/brand/brand.service.ts",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked brand.service"
+    },
+    {
+      "glob": "**/withdraw/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked withdraw money path"
+    },
+    {
+      "glob": "**/referral/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked rewards/referral"
+    },
+    {
+      "glob": "**/referral*/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked rewards/referral"
+    },
+    {
+      "glob": "**/*referral*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked rewards/referral"
+    },
+    {
+      "glob": "apps/api/src/admin/rewards/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked rewards"
+    },
+    {
+      "glob": "apps/api/src/point/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "ledger/points money path"
+    },
+    {
+      "glob": "apps/api/src/admin/wallets/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "ledger/wallet money path"
+    },
+    {
+      "glob": "apps/api/src/admin/payout*/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "payout money path"
+    },
+    {
+      "glob": "**/wallet*/**",
+      "tier": "high",
+      "reason": "wallet money path"
+    },
+    {
+      "glob": "apps/api/src/auth/**",
+      "tier": "high",
+      "reason": "auth/session"
+    },
+    {
+      "glob": "apps/api/src/admin/session/**",
+      "tier": "high",
+      "reason": "admin session"
+    },
+    {
+      "glob": "apps/api/src/auth-provider-availability/**",
+      "tier": "high",
+      "reason": "auth provider availability"
+    },
+    {
+      "glob": "apps/api/src/pdpa/**",
+      "tier": "high",
+      "reason": "PII / data-export (PDPA)"
+    },
+    {
+      "glob": "**/MemberDelete*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked admin delete"
+    },
+    {
+      "glob": "**/*delete*user*data*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked admin delete / erasure"
+    },
+    {
+      "glob": "**/admin-member-erasure*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked admin delete / erasure"
+    },
+    {
+      "glob": "apps/api/src/catalog/**",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked catalog stock"
+    },
+    {
+      "glob": "**/flagged-programme-hold*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked programme hold"
+    },
+    {
+      "glob": "**/hold-release*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked programme hold release"
+    },
+    {
+      "glob": "**/link-suggestion*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked auto-pick / program order"
+    },
+    {
+      "glob": "**/multi-link*",
+      "tier": "high",
+      "founderLocked": true,
+      "reason": "founder-locked auto-pick multi-link rates"
+    },
+    {
+      "glob": ".depot/**",
+      "tier": "high",
+      "reason": "Depot CI / release workflows"
+    },
+    {
+      "glob": "scripts/check-commit-provenance*",
+      "tier": "high",
+      "reason": "commit provenance tripwire"
+    },
+    {
+      "glob": "scripts/release-readiness*",
+      "tier": "high",
+      "reason": "release readiness gate"
+    },
+    {
+      "glob": "scripts/promote*",
+      "tier": "high",
+      "reason": "promote / release lane scripts"
+    },
+    {
+      "glob": "knowledge/**",
+      "tier": "low",
+      "reason": "knowledge docs only"
+    },
+    {
+      "glob": "docs/**",
+      "tier": "low",
+      "reason": "docs only"
+    },
+    {
+      "glob": "AGENTS.md",
+      "tier": "low",
+      "reason": "generated agents index"
+    },
+    {
+      "glob": "CLAUDE.md",
+      "tier": "low",
+      "reason": "generated mandate"
+    },
+    {
+      "glob": "**/*.test.mjs",
+      "tier": "low",
+      "reason": "tests only"
+    },
+    {
+      "glob": "**/*.test.ts",
+      "tier": "low",
+      "reason": "tests only"
+    },
+    {
+      "glob": "**/*.test.tsx",
+      "tier": "low",
+      "reason": "tests only"
+    },
+    {
+      "glob": "**/*.spec.ts",
+      "tier": "low",
+      "reason": "tests only"
+    },
+    {
+      "glob": "**/*.spec.tsx",
+      "tier": "low",
+      "reason": "tests only"
+    },
+    {
+      "glob": "**/*.module.css",
+      "tier": "low",
+      "reason": "UI styles only"
+    },
+    {
+      "glob": "**/*.css",
+      "tier": "low",
+      "reason": "UI styles only"
+    },
+    {
+      "glob": "apps/admin/src/**/locales/**",
+      "tier": "low",
+      "reason": "admin UI copy"
+    },
+    {
+      "glob": "apps/app/src/**/locales/**",
+      "tier": "low",
+      "reason": "app UI copy"
+    },
+    {
+      "glob": "apps/api/src/**",
+      "tier": "medium",
+      "reason": "other API source (default medium, never low)"
+    },
+    {
+      "glob": "packages/contracts/**",
+      "tier": "medium",
+      "reason": "shared contracts"
+    }
+  ]
+}

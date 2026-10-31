@@ -64,7 +64,12 @@ gh pr create --repo mygogocash/gogocash-monorepo --base main --head <branch> \
 ```
 
 Body:
+- `## Risk tier`: paste the output of
+  `node scripts/risk-tier.mjs --base origin/main` (SUGGESTED labels only —
+  never auto-apply them with `gh label` / the API).
 - `## What`: the change per surface, OTA or native, and the flag posture.
+- `## Blast radius` / `## Test-first evidence` / `## Proof artifacts` as in
+  `.github/pull_request_template.md`.
 - `## Verification`: each command with its PASS/FAIL count, plus RED-before-GREEN
   evidence.
 - The attribution line.

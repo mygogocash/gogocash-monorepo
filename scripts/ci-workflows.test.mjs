@@ -907,6 +907,20 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
+test('ci.yml risk-tier job is advisory: warns, suggests labels, never feeds ci-gate', () => {
+  const ci = read(CI);
+  assert.match(ci, /^\s{2}risk-tier:/m, 'ci.yml must define the advisory risk-tier job');
+  const risk = jobBlock(ci, 'risk-tier');
+  assert.match(risk, /node scripts\/risk-tier\.mjs/, 'risk-tier job must run the classifier');
+  assert.match(risk, /--warn/, 'risk-tier job must pass --warn so protected hits emit ::warning::');
+  assert.match(risk, /do not apply|never apply|suggestions only/i, 'risk-tier job must state labels are not applied');
+  assert.doesNotMatch(risk, /gh label|issues\/\d+\/labels|auto-apply/, 'risk-tier must not apply labels');
+
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(!gateDependencies(gate).includes('risk-tier'), 'ci-gate must not need risk-tier');
+  assert.ok(!gateResultReferences(gate).includes('risk-tier'), 'ci-gate must not inspect risk-tier');
+});
+
 test('ci-gate waits on both app jobs and all three admin jobs, with no serial admin job', () => {
   const gate = jobBlock(read(CI), 'ci-gate');
   const needs = gateDependencies(gate);
