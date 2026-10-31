@@ -560,6 +560,74 @@ describe("nativeLineAuth", () => {
       await expect(logoutNativeLineAfterProof(first)).resolves.toBeUndefined();
       expect(logout).not.toHaveBeenCalled();
     });
+
+    it("PIN (#3670 review D1): a sign-in called while the provider queue is held counts as begun at once, so the proof's release never revokes its session", async () => {
+      configureLine();
+      const events: string[] = [];
+      login
+        .mockImplementationOnce(async () => {
+          events.push("proof-login");
+          return {
+            accessToken: {
+              accessToken: "line-access-token",
+              idToken: ID_TOKEN,
+            },
+            userProfile: { userId: "U123" },
+          };
+        })
+        .mockImplementationOnce(async () => {
+          events.push("sign-in-login");
+          return {
+            accessToken: { accessToken: "line-access-token-2" },
+            userProfile: { displayName: "Mina", userId: "U123" },
+          };
+        });
+      let releaseHold: () => void = () => {};
+      logout
+        .mockImplementationOnce(async () => {
+          events.push("hold-logout-start");
+          await new Promise<void>((resolve) => {
+            releaseHold = resolve;
+          });
+          events.push("hold-logout-end");
+        })
+        .mockImplementation(async () => {
+          events.push("logout");
+        });
+      const {
+        logoutNativeLineAfterProof,
+        requestNativeLineIdToken,
+        signInWithNativeLine,
+      } = await import("@mobile/auth/nativeLineAuth");
+      const { clearLineAuthState } = await import("@mobile/auth/lineLogin");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      // A GoGoCash logout holds the provider queue inside LINE's logout.
+      const signOut = clearLineAuthState();
+      await vi.waitFor(() =>
+        expect(events).toEqual(["proof-login", "hold-logout-start"]),
+      );
+      // Held: a newer sign-in is called, then the proof's release.
+      const signIn = signInWithNativeLine();
+      const release = logoutNativeLineAfterProof(proof);
+
+      releaseHold();
+      await expect(signOut).resolves.toBeUndefined();
+      await expect(signIn).resolves.toMatchObject({
+        accessToken: "line-access-token-2",
+      });
+      await expect(release).resolves.toBeUndefined();
+      // No LINE logout after the sign-in's login, and its cleanup mark stays.
+      expect(events).toEqual([
+        "proof-login",
+        "hold-logout-start",
+        "hold-logout-end",
+        "sign-in-login",
+      ]);
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
+    });
   });
 
   describe("F1 (#3670 review): Android's no-token logout answer is no session", () => {

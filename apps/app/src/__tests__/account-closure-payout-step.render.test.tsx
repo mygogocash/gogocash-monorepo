@@ -3,6 +3,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -92,6 +93,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => session,
 }));
 
+import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
@@ -163,23 +165,27 @@ function serve(closure: () => unknown) {
 const closureReads = () =>
   clientGet.mock.calls.filter(([path]) => path === CLOSURE_PATH).length;
 
-async function renderSettings() {
-  render(
+/** The same tree every time, so a rerender keeps the page and its state. */
+function settingsTree() {
+  return createElement(
+    ThemeProvider,
+    {},
     createElement(
-      ThemeProvider,
+      LocaleProvider,
       {},
       createElement(
-        LocaleProvider,
+        ToastProvider,
         {},
-        createElement(
-          ToastProvider,
-          {},
-          createElement(CustomerAccountSettingsScreen),
-        ),
+        createElement(CustomerAccountSettingsScreen),
       ),
     ),
   );
+}
+
+async function renderSettings() {
+  const view = render(settingsTree());
   await act(async () => {});
+  return view;
 }
 
 type Look = {
@@ -246,6 +252,24 @@ async function deleteWithTheWord(look: Look) {
   );
 }
 
+/**
+ * #3113 review L2: leave the page and come back. With the step open this reads
+ * the balance again ("back from Withdraw" below); once the step has closed it
+ * must read nothing.
+ */
+async function refocus() {
+  await act(async () => {
+    setRouteFocusedForTests(false);
+  });
+  await act(async () => {
+    setRouteFocusedForTests(true);
+  });
+  // Long enough for a read the focus started to reach the client.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+}
+
 beforeEach(() => {
   screenSize.width = 390;
   clientGet.mockReset();
@@ -256,6 +280,9 @@ beforeEach(() => {
   nav.push.mockClear();
   mockLogout.mockClear();
   resetRouteFocusForTests();
+  // The switch tests sign in as user-b; every test starts as user-a.
+  session._id = "user-a";
+  session.access_token = "backend-user-a";
 });
 
 afterEach(() => {
@@ -375,6 +402,49 @@ describe.each(looks)("delete step balance · $name", (look) => {
     expect(await screen.findByText("Your balance now: ฿60.00")).toBeTruthy();
     expect(closureReads()).toBe(2);
   });
+
+  it("an account switch while the step is open > the step closes, and a later focus reads nothing and shows no figure (#3113 review L2)", async () => {
+    serve(() => PAYABLE);
+    const view = await renderSettings();
+    await look.open();
+    expect(await screen.findByText("Your balance now: ฿1,234.56")).toBeTruthy();
+    expect(closureReads()).toBe(1);
+    session._id = "user-b";
+    session.access_token = "backend-user-b";
+    view.rerender(settingsTree());
+    await act(async () => {});
+    expect(screen.queryByLabelText("Type DELETE to confirm")).toBeNull();
+    await refocus();
+    expect(closureReads()).toBe(1);
+    expect(screen.queryByText("Your balance now: ฿1,234.56")).toBeNull();
+    expect(screen.queryByTestId(look.box)).toBeNull();
+  });
+
+  it("a deletion that fails > the step closes, and a later focus reads nothing and shows no figure (#3113 review L2)", async () => {
+    serve(() => PAYABLE);
+    clientPost.mockImplementation(async (path: string) => {
+      if (path === "/user/account-deletion") throw new Error("boom");
+      return {};
+    });
+    await renderSettings();
+    await look.open();
+    expect(await screen.findByText("Your balance now: ฿1,234.56")).toBeTruthy();
+    await deleteWithTheWord(look);
+    expect(
+      await screen.findByText(
+        "Could not complete your request. Please try again.",
+      ),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Type DELETE to confirm")).toBeNull(),
+    );
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(closureReads()).toBe(1);
+    await refocus();
+    expect(closureReads()).toBe(1);
+    expect(screen.queryByText("Your balance now: ฿1,234.56")).toBeNull();
+    expect(screen.queryByTestId(look.box)).toBeNull();
+  });
 });
 
 describe("delete step balance · the design-mix page closed mid-read", () => {
@@ -406,5 +476,58 @@ describe("delete step balance · the design-mix page closed mid-read", () => {
     });
     expect(screen.getByText("Checking your cashback balance…")).toBeTruthy();
     expect(screen.queryByText("Your balance now: ฿1,234.56")).toBeNull();
+  });
+});
+
+describe("delete step balance · the design-mix page's Cancel (#3113 review L2)", () => {
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "guideAccountSettings";
+  });
+
+  it("Cancel after the answer > a later focus reads nothing and shows no figure", async () => {
+    serve(() => PAYABLE);
+    await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    await screen.findByTestId("delete-guide-screen");
+    expect(await screen.findByText("Your balance now: ฿1,234.56")).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByTestId("settings-guide-screen");
+    await act(async () => {});
+    expect(closureReads()).toBe(1);
+    await refocus();
+    expect(closureReads()).toBe(1);
+    expect(screen.queryByText("Your balance now: ฿1,234.56")).toBeNull();
+    expect(screen.queryByTestId("delete-guide-closure-payout")).toBeNull();
+  });
+});
+
+describe("delete step balance · the hook's reset (#3113 review L2)", () => {
+  it("reset() while a read is out > its late answer is dropped, the state stays idle, and a later focus reads nothing", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    serve(
+      () =>
+        new Promise<unknown>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useAccountClosurePayoutStep());
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.read(OWNER.expectedSessionIdentity);
+    });
+    await waitFor(() => expect(closureReads()).toBe(1));
+    expect(result.current.state).toEqual({ kind: "loading" });
+    act(() => {
+      result.current.reset();
+    });
+    expect(result.current.state).toEqual({ kind: "idle" });
+    await act(async () => {
+      answer(PAYABLE);
+      await pending;
+    });
+    expect(result.current.state).toEqual({ kind: "idle" });
+    await refocus();
+    expect(closureReads()).toBe(1);
   });
 });
