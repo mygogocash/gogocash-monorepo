@@ -383,6 +383,12 @@ describe('The product reach for every kind of admin, through the real scope serv
     })),
     updateOne: jest.fn(async () => ({})),
   };
+  // GoGoSpend also on in the Philippines, for one read (mockImplementationOnce).
+  const SPEND_IN_PH = [
+    { market: 'TH', slot: 'feature.spend', destination: 'live' },
+    { market: 'TH', slot: 'feature.compare', destination: 'live' },
+    { market: 'PH', slot: 'feature.spend', destination: 'live' },
+  ];
   const countries = {
     list: jest.fn(async () => ({
       countries: ['LA', 'PH', 'SG', 'TH', 'VN'].map((iso2) => ({ iso2 })),
@@ -393,6 +399,8 @@ describe('The product reach for every kind of admin, through the real scope serv
     {},
     { market: 'TH', disabled: true },
     { market: 'VN' },
+    // Counted only while GoGoSpend is on in the Philippines.
+    { market: 'PH' },
   ]);
   const ITEMS = {
     spend: { counts: { everyone_reach: 2 } },
@@ -548,6 +556,41 @@ describe('The product reach for every kind of admin, through the real scope serv
       expect(users.aggregate).not.toHaveBeenCalled();
     },
   );
+
+  it('refuses a Thailand country admin while GoGoSpend is also on in the Philippines, after the switch read and before any member is counted', async () => {
+    chromeModel.find.mockImplementationOnce(() => ({
+      lean: () => ({ exec: async () => SPEND_IN_PH }),
+    }));
+    user = {
+      sub: 'th-only-admin',
+      role: 'viewer',
+      scope: { kind: 'country', countryCodes: ['TH'] },
+    };
+    users.setOpen(false);
+    const res = await request(app.getHttpServer()).get(PATH).expect(403);
+    expect(res.body.message).toBe(ADMIN_V2_OUT_OF_SCOPE_MESSAGE);
+    expect(chromeModel.find).toHaveBeenCalledTimes(1);
+    expect(regionModel.find).toHaveBeenCalledTimes(1);
+    expect(users.aggregate).not.toHaveBeenCalled();
+  });
+
+  it('gives a Thailand and Philippines country admin both figures, GoGoSpend over both countries', async () => {
+    chromeModel.find.mockImplementationOnce(() => ({
+      lean: () => ({ exec: async () => SPEND_IN_PH }),
+    }));
+    user = {
+      sub: 'th-ph-admin',
+      role: 'viewer',
+      scope: { kind: 'country', countryCodes: ['TH', 'PH'] },
+    };
+    const res = await request(app.getHttpServer()).get(PATH).expect(200);
+    expect(res.body.summary.items).toEqual({
+      spend: { counts: { everyone_reach: 3 } },
+      compare: { counts: { everyone_reach: 2 } },
+    });
+    expect(chromeModel.find).toHaveBeenCalledTimes(1);
+    expect(users.aggregate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('AdminProductAccessController.summary (#4361)', () => {

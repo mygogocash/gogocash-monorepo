@@ -43,6 +43,7 @@ const TH_ONLY = countryAccess(['TH']);
 const VN_ONLY = countryAccess(['VN']);
 const KH_ONLY = countryAccess(['KH']);
 const TH_AND_VN = countryAccess(['TH', 'VN']);
+const TH_AND_PH = countryAccess(['TH', 'PH']);
 const EMPTY_COUNTRY = countryAccess([]);
 const SEA = regionAccess('sea', ['TH', 'VN', 'PH', 'LA']);
 const GULF = regionAccess('gulf', ['TH', 'KH']);
@@ -184,6 +185,14 @@ const TH_SWITCHES: Row[] = [on('TH', 'spend'), on('TH', 'compare')];
 const VN_SWITCHES: Row[] = [on('VN', 'compare'), off('TH', 'spend')];
 // Neither product on anywhere.
 const NO_SWITCHES: Row[] = [off('TH', 'spend'), off('TH', 'compare')];
+// GoGoSpend on in TH and PH; GoGoCompare in TH only.
+const SPEND_WIDER: Row[] = [
+  on('TH', 'spend'),
+  on('PH', 'spend'),
+  on('TH', 'compare'),
+];
+// GoGoSpend on in TH; GoGoCompare on nowhere.
+const SPEND_ONLY: Row[] = [on('TH', 'spend'), off('TH', 'compare')];
 
 const USERS: Row[] = [
   // TH: stored as 'TH', null, or with no market key at all.
@@ -215,6 +224,7 @@ const VN_REACH: Reach = { spend: 0, compare: 2 };
 const IN_TH_VN = ['TH', 'VN', null];
 const IN_TH = ['TH', null];
 const IN_VN = ['VN'];
+const IN_PH_TH = ['PH', 'TH', null];
 
 const itemsFor = (reach: Reach) => ({
   spend: { counts: { everyone_reach: reach.spend } },
@@ -337,6 +347,28 @@ describe('ProductAccessSummaryService.summary (#4361)', () => {
     expect(userStore.aggregate.mock.calls).toEqual([memberRead(IN_TH)]);
   });
 
+  it('counts each product over its own countries: GoGoSpend over TH and PH, GoGoCompare over TH only', async () => {
+    const { service, userStore } = makeService(SPEND_WIDER);
+    expect(await itemsOf(service)).toEqual(itemsFor({ spend: 6, compare: 5 }));
+    expect(userStore.aggregate.mock.calls).toEqual([memberRead(IN_PH_TH)]);
+  });
+
+  it('still reads the members when GoGoCompare is on nowhere: GoGoSpend answers its real count, GoGoCompare answers 0', async () => {
+    const { service, userStore } = makeService(SPEND_ONLY);
+    expect(await itemsOf(service)).toEqual(itemsFor({ spend: 5, compare: 0 }));
+    expect(userStore.aggregate.mock.calls).toEqual([memberRead(IN_TH)]);
+  });
+
+  it('answers exactly 0, not NaN, for a product on in a country with no members', async () => {
+    const { service } = makeService(
+      [on('VN', 'spend'), on('TH', 'compare')],
+      [{ market: 'TH' }],
+    );
+    const items = await itemsOf(service);
+    expect(items.spend.counts.everyone_reach).toBe(0);
+    expect(items.compare.counts.everyone_reach).toBe(1);
+  });
+
   it.each([
     ['head office', HQ_ACCESS],
     ['a TH country admin', TH_ONLY],
@@ -398,6 +430,13 @@ describe('ProductAccessSummaryService.summary (#4361)', () => {
       VN_REACH,
       IN_VN,
     ],
+    [
+      'a country admin with TH and PH, GoGoSpend on in both',
+      SPEND_WIDER,
+      TH_AND_PH,
+      { spend: 6, compare: 5 },
+      IN_PH_TH,
+    ],
   ];
 
   it.each(SEES)(
@@ -421,6 +460,11 @@ describe('ProductAccessSummaryService.summary (#4361)', () => {
     ['a country admin with neither country', SWITCHES, KH_ONLY],
     ['a VN country admin while both are on in TH only', TH_SWITCHES, VN_ONLY],
     ['a TH country admin, GoGoCompare on in VN only', VN_SWITCHES, TH_ONLY],
+    [
+      'a TH country admin while GoGoSpend is also on in PH',
+      SPEND_WIDER,
+      TH_ONLY,
+    ],
   ];
 
   it.each(REFUSES)(
