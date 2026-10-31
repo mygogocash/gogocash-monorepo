@@ -234,6 +234,13 @@ export interface AllConversion {
    * withdrawable. Absent otherwise.
    */
   awaiting_partner_payment?: true;
+  /**
+   * #3107 D3-B: `true` only while the partner's take-back of this order is
+   * open: the partner reversed it after it was Confirmed, a take-back line on
+   * the member's balance offsets its cashback, and it stays approved. Absent
+   * otherwise.
+   */
+  partner_reversal_open?: true;
   createdAt: Date;
   currency: Currency;
   datetime_conversion: Date;

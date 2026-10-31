@@ -182,6 +182,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // code passes; no account details ride with it.
   'PAYOUT_ACCOUNT_RETURNED',
   'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
+  // Admin write refused for an open partner take-back (#3107 D3-B follow-up 2):
+  // an admin or break-glass write that would move the order off approved answers
+  // 409. Only the code and the message pass (`PARTNER_REVERSAL_OPEN_CODE`).
+  'PARTNER_REVERSAL_OPEN',
   // Admin "Add conversion" frozen (#3114): POST /admin/add-conversion answers
   // 410 with this code for every body. Only the code passes.
   ADD_CONVERSION_FROZEN,

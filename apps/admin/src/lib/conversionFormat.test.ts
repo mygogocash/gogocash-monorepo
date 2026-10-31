@@ -151,3 +151,43 @@ describe("conversionGgcEarning", () => {
     expect(conversionGgcEarning({ payout: -10 })).toBe(0);
   });
 });
+
+describe("take-back and restore lines (#3107)", () => {
+  it("a take-back line earns the member minus its amount and GoGoCash nothing", () => {
+    expect(
+      conversionUserEarning({
+        payout: -50,
+        row_kind: "partner_reversal",
+        systemFeePct: 30,
+      }),
+    ).toBe(-50);
+    expect(
+      conversionGgcEarning({ payout: -50, row_kind: "partner_reversal" }),
+    ).toBe(0);
+  });
+
+  it("a restore line earns the member its amount in full and GoGoCash nothing", () => {
+    expect(
+      conversionUserEarning({
+        payout: 50,
+        row_kind: "partner_reversal",
+        systemFeePct: 30,
+      }),
+    ).toBe(50);
+    expect(
+      conversionGgcEarning({ payout: 50, row_kind: "partner_reversal" }),
+    ).toBe(0);
+  });
+
+  it("the description is the line's reason, and 'Partner notice' when it has none", () => {
+    expect(
+      conversionAdvSummary({
+        row_kind: "partner_reversal",
+        reason: " Lazada notice: confirmed again ",
+      }),
+    ).toBe("Lazada notice: confirmed again");
+    expect(conversionAdvSummary({ row_kind: "partner_reversal" })).toBe(
+      "Partner notice",
+    );
+  });
+});

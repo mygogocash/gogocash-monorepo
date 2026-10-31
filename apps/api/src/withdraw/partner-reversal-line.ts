@@ -97,7 +97,7 @@ type PartnerReversalDeps = {
 };
 
 type PartnerReversalContext = {
-  /** The lifecycle adapter of this write; `admin` and `break_glass` are never judged. */
+  /** The lifecycle adapter of this write; `admin` and `break_glass` are never priced or lined, only refused when they would move an order with an open take-back off approved. */
   adapter?: string;
   /** Only an authoritative read (the partner pull) may restore a take-back. */
   authoritative: boolean;
@@ -116,7 +116,9 @@ export type PartnerReversalVerdict = {
     | 'take_back_repeat'
     | 'take_back_skipped'
     | 'restored'
-    | 'restore_skipped';
+    | 'restore_skipped'
+    /** #3107 D3-B follow-up 2: an admin or break-glass write would move an order with an open take-back off approved; refused. */
+    | 'operator_refused';
   reason?: string;
   episode?: number;
   amount?: number;
@@ -134,6 +136,13 @@ const MAX_LINE_AMOUNT = 100_000_000;
 const BRAND_MAX_LENGTH = 200;
 const WORD_MAX_LENGTH = 32;
 const DUPLICATE_KEY_ERROR = 11000;
+/**
+ * #3107 D3-B follow-up 2: what an admin or break-glass write gets when it
+ * would move an order with an open take-back line off approved (HTTP 409).
+ */
+export const PARTNER_REVERSAL_OPEN_CODE = 'PARTNER_REVERSAL_OPEN';
+export const PARTNER_REVERSAL_OPEN_MESSAGE =
+  'This order has an open take-back line, so it stays approved: moving it off approved would take its cashback back a second time. Nothing was changed.';
 
 /**
  * The admin-facing reason after "<Brand> notice: ". The same English sentences
@@ -611,6 +620,43 @@ async function finishSplitPair(
 }
 
 /**
+ * #3107 D3-B follow-up 2: an admin or break-glass write is not a partner
+ * notice and is never priced or lined here. But while an order's take-back
+ * line is open the order must stay approved: the line and the order cancel in
+ * the withdraw gate, so moving it to rejected, pending or a hold would take
+ * its cashback back a second time. Such a write is refused, whatever the
+ * switch says. An approval is never refused and reads nothing.
+ */
+async function judgeOperatorWrite(
+  deps: PartnerReversalDeps,
+  conversion: Doc,
+): Promise<PartnerReversalVerdict> {
+  if (canonicalConversionStatus(conversion.conversion_status) === 'approved') {
+    return {
+      refuseNotice: false,
+      outcome: 'not_judged',
+      reason: 'operator_write',
+    };
+  }
+  const row = (await deps.conversionModel
+    .findOne(storedRowFilter(conversion))
+    .lean()) as Doc | null;
+  if (row && hasOpenPartnerReversal(row)) {
+    return {
+      refuseNotice: true,
+      outcome: 'operator_refused',
+      reason: 'open_take_back',
+      episode: priorCountOf(row),
+    };
+  }
+  return {
+    refuseNotice: false,
+    outcome: 'not_judged',
+    reason: 'operator_write',
+  };
+}
+
+/**
  * Judge one incoming partner notice before it is written. Returns what it did;
  * a store error is thrown to the caller, so the notice is not written and its
  * re-send (or the next pull) tries again: the line and the marker are written
@@ -625,11 +671,7 @@ export async function applyPartnerReversal(
   const env = deps.env ?? process.env;
   const enabled = isPartnerReversalLineEnabled(env);
   if (context.adapter !== undefined && OPERATOR_ADAPTERS.has(context.adapter)) {
-    return {
-      refuseNotice: false,
-      outcome: 'not_judged',
-      reason: 'operator_write',
-    };
+    return judgeOperatorWrite(deps, conversion);
   }
   const refusal = isRejectedConversionStatus(conversion.conversion_status);
   const approval =

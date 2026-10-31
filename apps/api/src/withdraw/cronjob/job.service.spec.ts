@@ -1666,7 +1666,7 @@ describe('JobService conversion source writes', () => {
         const matches = h.conversionModel.aggregate.mock.calls.map(
           (call) => call[0][0]?.$match,
         );
-        expect(matches).toContainEqual(awaitingPartnerPaymentMongoMatch());
+        expect(matches).toContainEqual(awaitingPartnerPaymentMongoMatch(NOW));
         expect(matches).toContainEqual(openNotPendingConversionMongoMatch());
       });
 
@@ -1716,6 +1716,95 @@ describe('JobService conversion source writes', () => {
           partner_status: 1,
           offer_name: 1,
           quest_synthetic_reward: 1,
+        });
+      });
+
+      it("reads the take-back marker with each page's stored rows", async () => {
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: { 501: waiting('2026-05-20T00:00:00.000Z') },
+          pages: {
+            '2026-05': [
+              { rows: [{ conversion_id: 501, conversion_status: 'paid' }] },
+            ],
+          },
+        });
+
+        await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(
+          (h.conversionModel.find.mock.calls[0] as unknown[])[1],
+        ).toMatchObject({ partner_reversal_open_at: 1 });
+      });
+
+      it('re-reads a taken-back order in an older month while its take-back is inside the 90-day window', async () => {
+        const w = waiting('2026-05-20T00:00:00.000Z');
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: {
+            501: {
+              ...w,
+              fields: {
+                ...w.fields,
+                partner_reversal_open_at: new Date('2026-10-01T00:00:00.000Z'),
+              },
+            },
+          },
+          pages: {
+            '2026-05': [
+              {
+                rows: [{ conversion_id: 501, conversion_status: 'approved' }],
+              },
+            ],
+          },
+        });
+
+        await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(h.ingestedIds()).toEqual([501]);
+      });
+
+      it('leaves a taken-back order alone in an older month once its take-back is older than 90 days', async () => {
+        const w = waiting('2026-05-20T00:00:00.000Z');
+        const h = harness({
+          awaitingPaymentCohorts: ['2026-05'],
+          stored: {
+            501: {
+              ...w,
+              fields: {
+                ...w.fields,
+                partner_reversal_open_at: new Date('2026-07-22T20:29:59.999Z'),
+              },
+            },
+          },
+          pages: {
+            '2026-05': [
+              {
+                rows: [{ conversion_id: 501, conversion_status: 'approved' }],
+              },
+            ],
+          },
+        });
+
+        const result =
+          await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          result.cohorts.find((c) => c.cohort === '2026-05'),
+        ).toMatchObject({ ingested: 0, skippedFinal: 1 });
+      });
+
+      it("asks the month lookup for the take-back window at the run's instant", async () => {
+        const h = harness({});
+
+        await h.service.reconcileInvolveHistoricalCohorts(nightly);
+
+        const waitingMatch = h.conversionModel.aggregate.mock.calls
+          .map((call) => call[0][0]?.$match)
+          .find((match) => match && 'partner_paid_at' in match);
+        expect(waitingMatch?.partner_reversal_open_at).toEqual({
+          $not: { $lt: new Date('2026-07-22T20:30:00.000Z') },
         });
       });
 

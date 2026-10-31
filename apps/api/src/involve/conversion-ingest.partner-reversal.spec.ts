@@ -1,7 +1,11 @@
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { queryReturning } from 'src/test-support/query-returning';
+import {
+  PARTNER_REVERSAL_OPEN_CODE,
+  PARTNER_REVERSAL_OPEN_MESSAGE,
+} from 'src/withdraw/partner-reversal-line';
 
 import { ConversionIngestService } from './conversion-ingest.service';
 
@@ -543,5 +547,90 @@ describe('conversion ingest > partner reversal (#3107 D3-B)', () => {
         'partner_reversal_take_back source=involve conversion_id=900001 episode=1 currency=THB',
       ]);
     });
+  });
+
+  it('an admin write that would move a taken-back order to rejected is refused with 409 and writes nothing', async () => {
+    process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+    storedRow = {
+      ...storedRow,
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    };
+    const service = makeService();
+
+    const error = await service
+      .upsertConversion(
+        involveRow({ conversion_status: 'rejected' }),
+        { adapter: 'admin' },
+        { network: 'involve', word: 'rejected' },
+      )
+      .catch((e: unknown) => e);
+
+    expect({
+      conflict: error instanceof ConflictException,
+      response: error instanceof ConflictException ? error.getResponse() : null,
+      lifecycle: lifecycle.ingest.mock.calls.length,
+      lines: lineDocs.length,
+    }).toEqual({
+      conflict: true,
+      response: {
+        code: PARTNER_REVERSAL_OPEN_CODE,
+        message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      },
+      lifecycle: 0,
+      lines: 0,
+    });
+  });
+
+  it('the same admin refusal for a move to pending, with the switch off', async () => {
+    delete process.env.PARTNER_REVERSAL_LINE_ENABLED;
+    storedRow = {
+      ...storedRow,
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    };
+    const service = makeService();
+
+    const error = await service
+      .upsertConversion(
+        involveRow({ conversion_status: 'pending' }),
+        { adapter: 'admin' },
+        { network: 'involve', word: 'pending' },
+      )
+      .catch((e: unknown) => e);
+
+    expect({
+      conflict: error instanceof ConflictException,
+      response: error instanceof ConflictException ? error.getResponse() : null,
+      lifecycle: lifecycle.ingest.mock.calls.length,
+      lines: lineDocs.length,
+    }).toEqual({
+      conflict: true,
+      response: {
+        code: PARTNER_REVERSAL_OPEN_CODE,
+        message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      },
+      lifecycle: 0,
+      lines: 0,
+    });
+  });
+
+  it('an admin approval of a taken-back order goes to the lifecycle as before', async () => {
+    process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
+    storedRow = {
+      ...storedRow,
+      partner_reversal_open_at: NOW,
+      partner_reversal_count: 1,
+    };
+    const service = makeService();
+
+    await service.upsertConversion(
+      involveRow({ conversion_status: 'approved' }),
+      { adapter: 'admin' },
+      { network: 'involve', word: 'approved' },
+    );
+
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+    expect(lineDocs).toHaveLength(0);
   });
 });

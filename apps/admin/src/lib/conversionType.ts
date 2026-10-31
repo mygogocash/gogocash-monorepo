@@ -14,6 +14,9 @@
  * #3483: the admin list-check marks every reward with `row_kind: "reward"`
  * and a `reward_kind`. Those rows read as Prize, Giveaway or Compensation;
  * an old reward with no recorded type keeps its old pill.
+ *
+ * #3107: a partner take-back or restore line (`row_kind: "partner_reversal"`)
+ * reads as Take-back or Restore.
  */
 export const CONVERSION_TYPES = [
   "affiliate",
@@ -23,6 +26,8 @@ export const CONVERSION_TYPES = [
   "prize",
   "giveaway",
   "compensation",
+  "take_back",
+  "restore",
 ] as const;
 
 export type ConversionType = (typeof CONVERSION_TYPES)[number];
@@ -37,7 +42,14 @@ export function classifyConversionType(row: {
   quest_synthetic_reward?: unknown;
   row_kind?: unknown;
   reward_kind?: unknown;
+  partner_reversal_kind?: unknown;
 }): ConversionType {
+  // #3107 review r2 LOW 5: a partner take-back or restore line is its own
+  // type, never a reward.
+  if (row.row_kind === "partner_reversal") {
+    if (row.partner_reversal_kind === "take_back") return "take_back";
+    if (row.partner_reversal_kind === "restore") return "restore";
+  }
   if (
     row.row_kind === "reward" &&
     typeof row.reward_kind === "string" &&
@@ -103,5 +115,17 @@ export const CONVERSION_TYPE_META: Record<
     label: "Compensation",
     pill: ADJUSTMENT_PILL,
     title: "Compensation given by an admin, with its reference",
+  },
+  take_back: {
+    label: "Take-back",
+    pill: ADJUSTMENT_PILL,
+    title:
+      "Automatic line: the partner reversed this order after it was Confirmed, so its cashback is taken back from the balance",
+  },
+  restore: {
+    label: "Restore",
+    pill: REFERRAL_PILL,
+    title:
+      "Automatic line: the partner confirmed the order again, so the take-back is given back",
   },
 };

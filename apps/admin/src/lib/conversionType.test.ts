@@ -52,6 +52,25 @@ describe("classifyConversionType", () => {
     ).toBe("affiliate");
   });
 
+  it("reads a take-back line as Take-back and a restore line as Restore, never as an adjustment (#3107)", () => {
+    expect(
+      classifyConversionType({
+        row_kind: "partner_reversal",
+        partner_reversal_kind: "take_back",
+        offer_name: "Lazada",
+      }),
+    ).toBe("take_back");
+    expect(
+      classifyConversionType({
+        row_kind: "partner_reversal",
+        partner_reversal_kind: "restore",
+        offer_name: "Lazada",
+      }),
+    ).toBe("restore");
+    expect(CONVERSION_TYPE_META.take_back.label).toBe("Take-back");
+    expect(CONVERSION_TYPE_META.restore.label).toBe("Restore");
+  });
+
   it("every type has a label, colours and tooltip", () => {
     for (const type of CONVERSION_TYPES) {
       expect(CONVERSION_TYPE_META[type].label).toBeTruthy();

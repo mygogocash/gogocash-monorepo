@@ -40,6 +40,10 @@ import {
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
 } from '../programme-rules/programme-rules.policy';
+import {
+  PARTNER_REVERSAL_OPEN_CODE,
+  PARTNER_REVERSAL_OPEN_MESSAGE,
+} from '../withdraw/partner-reversal-line';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
@@ -491,6 +495,27 @@ describe('SanitisedExceptionFilter', () => {
       message,
       timestamp: expect.any(String),
       path: '/admin/update-offer/66f000000000000000000003',
+    });
+  });
+
+  // #3107 D3-B follow-up 2: an admin write that would move a taken-back order off
+  // approved is refused with this code. Only the code and the message pass.
+  it('given an admin write refused for an open take-back > then the client gets the code and the message', () => {
+    const path = '/admin/update-conversion/66f000000000000000000004';
+    const { status, body } = invoke(
+      new ConflictException({
+        code: PARTNER_REVERSAL_OPEN_CODE,
+        message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      }),
+      path,
+    );
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: PARTNER_REVERSAL_OPEN_CODE,
+      message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      timestamp: expect.any(String),
+      path,
     });
   });
 

@@ -10,6 +10,7 @@ import {
   isRewardGrantToWalletAdjustmentEnabled,
   legacyAdjustmentRewardKind,
   normalizeRewardFields,
+  partnerReversalRowFromAdjustment,
   requireRewardAmount,
   rewardRowFromAdjustment,
   rewardRowFromConversion,
@@ -145,5 +146,93 @@ describe('reward record (#3483)', () => {
     expect(text).toMatch(
       new RegExp(`^${REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV}=$`, 'm'),
     );
+  });
+});
+
+/*
+ * #3107 review r2 LOW 5: a partner take-back or restore line is a wallet
+ * credit or debit with a `partner_reversal` object. It is shown as what it is,
+ * never as a reward.
+ */
+describe('partner reversal lines (#3107 review r2 LOW 5)', () => {
+  const TAKE_BACK = {
+    _id: 'adj-1',
+    type: 'debit',
+    amount: 50,
+    currency: 'THB',
+    reason: 'Lazada notice: Order was cancelled or returned',
+    admin_name: 'Partner notice (automatic)',
+    createdAt: new Date('2026-10-29T03:00:00.000Z'),
+    partner_reversal: {
+      kind: 'take_back',
+      conversion_id: '900001',
+      source: 'involve',
+      episode: 1,
+      partner_status: 'rejected',
+      brand: 'Lazada',
+    },
+  };
+  const RESTORE = {
+    ...TAKE_BACK,
+    _id: 'adj-2',
+    type: 'credit',
+    reason: 'Lazada notice: confirmed again',
+    partner_reversal: {
+      ...TAKE_BACK.partner_reversal,
+      kind: 'restore',
+      partner_status: 'approved',
+    },
+  };
+
+  it('a restore credit is not a reward row', () => {
+    expect(rewardRowFromAdjustment(RESTORE)).toBeNull();
+  });
+
+  it('a plain credit still is a reward row', () => {
+    expect(
+      rewardRowFromAdjustment({
+        _id: 'adj-3',
+        type: 'credit',
+        amount: 5,
+        currency: 'THB',
+        reason: 'Giveaway',
+      }),
+    ).toMatchObject({ row_kind: 'reward', reward_kind: 'giveaway' });
+  });
+
+  it('a take-back debit reads minus its amount, a restore plus', () => {
+    expect(partnerReversalRowFromAdjustment(TAKE_BACK)).toMatchObject({
+      _id: 'adj-1',
+      row_kind: 'partner_reversal',
+      partner_reversal_kind: 'take_back',
+      payout: -50,
+      payoutNew: -50,
+      currency: 'THB',
+      conversion_id: '900001',
+      offer_name: 'Lazada',
+      conversion_status: 'approved',
+      sale_amount: 0,
+    });
+    expect(partnerReversalRowFromAdjustment(RESTORE)).toMatchObject({
+      _id: 'adj-2',
+      row_kind: 'partner_reversal',
+      partner_reversal_kind: 'restore',
+      payout: 50,
+      payoutNew: 50,
+    });
+  });
+
+  it('anything but a take-back or restore line gives no line row', () => {
+    expect(
+      partnerReversalRowFromAdjustment({ type: 'credit', amount: 5 }),
+    ).toBeNull();
+    expect(
+      partnerReversalRowFromAdjustment({ partner_reversal: null }),
+    ).toBeNull();
+    expect(
+      partnerReversalRowFromAdjustment({
+        partner_reversal: { kind: 'other' },
+      }),
+    ).toBeNull();
   });
 });

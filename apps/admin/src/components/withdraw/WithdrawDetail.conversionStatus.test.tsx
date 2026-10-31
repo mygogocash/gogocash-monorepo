@@ -262,3 +262,107 @@ describe("WithdrawDetail > conversions Status cell (#3107 follow-up 6)", () => {
     });
   });
 });
+
+/** The grid's Type column, captured the same way as the Status column. */
+async function typeColumn(): Promise<CapturedColumn> {
+  renderDetail();
+  const set = await waitFor(() => {
+    const found = mocks.columnSets.find((columns) =>
+      columns.some((column) => column.field === "conversion_type"),
+    );
+    if (!found) throw new Error("conversion column set not captured yet");
+    return found;
+  });
+  const column = set.find((candidate) => candidate.field === "conversion_type");
+  if (!column?.renderCell) {
+    throw new Error('column "conversion_type" has no renderCell');
+  }
+  return column;
+}
+
+describe("WithdrawDetail > take-back and restore lines (#3107 D3-B follow-up 2)", () => {
+  it("given an order with an open take-back > reads Taken back in red with it as its tooltip", async () => {
+    const status = await statusColumn();
+    const element = cell(
+      status.renderCell?.({
+        value: "approved",
+        row: { conversion_status: "approved", partner_reversal_open: true },
+      }),
+    );
+
+    expect({
+      text: (element?.textContent ?? "").trim(),
+      red: (element?.className ?? "").includes("text-red-600"),
+      approved: (element?.className ?? "").includes("text-green-600"),
+      title: element?.getAttribute("title") ?? null,
+    }).toEqual({
+      text: "Taken back",
+      red: true,
+      approved: false,
+      title: "Taken back",
+    });
+  });
+
+  it("given a take-back line > reads Taken back in red; a restore line reads Restored in green", async () => {
+    const status = await statusColumn();
+    const takeBack = cell(
+      status.renderCell?.({
+        value: "approved",
+        row: {
+          row_kind: "partner_reversal",
+          partner_reversal_kind: "take_back",
+          conversion_status: "approved",
+        },
+      }),
+    );
+    const restore = cell(
+      status.renderCell?.({
+        value: "approved",
+        row: {
+          row_kind: "partner_reversal",
+          partner_reversal_kind: "restore",
+          conversion_status: "approved",
+        },
+      }),
+    );
+
+    expect({
+      takeBack: {
+        text: (takeBack?.textContent ?? "").trim(),
+        red: (takeBack?.className ?? "").includes("text-red-600"),
+      },
+      restore: {
+        text: (restore?.textContent ?? "").trim(),
+        green: (restore?.className ?? "").includes("text-green-600"),
+      },
+    }).toEqual({
+      takeBack: { text: "Taken back", red: true },
+      restore: { text: "Restored", green: true },
+    });
+  });
+
+  it("the Type column reads Take-back and Restore for line rows", async () => {
+    const type = await typeColumn();
+    const takeBack = cell(
+      type.renderCell?.({
+        row: {
+          row_kind: "partner_reversal",
+          partner_reversal_kind: "take_back",
+        },
+      }),
+    );
+    const restore = cell(
+      type.renderCell?.({
+        row: {
+          row_kind: "partner_reversal",
+          partner_reversal_kind: "restore",
+        },
+      }),
+    );
+
+    expect([
+      (takeBack?.textContent ?? "").trim(),
+      (restore?.textContent ?? "").trim(),
+    ]).toEqual(["Take-back", "Restore"]);
+  });
+});

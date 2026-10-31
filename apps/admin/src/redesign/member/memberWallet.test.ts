@@ -254,6 +254,74 @@ describe("all conversions", () => {
       filterConversions(lines, { ...none, search: "48577" }, now),
     ).toHaveLength(1);
   });
+
+  it("a take-back line and a restore line are their own rows, signed, never rewards (#3107)", () => {
+    const takeBack = {
+      _id: "adj-1",
+      row_kind: "partner_reversal",
+      partner_reversal_kind: "take_back",
+      conversion_id: "900001",
+      offer_name: "Lazada",
+      reason: "Lazada notice: Order was cancelled or returned",
+      conversion_status: "approved",
+      payout: -50,
+      sale_amount: 0,
+      currency: "THB",
+      datetime_conversion: "2026-10-29T03:00:00.000Z",
+    };
+    const restore = {
+      ...takeBack,
+      _id: "adj-2",
+      partner_reversal_kind: "restore",
+      payout: 50,
+      reason: "Lazada notice: confirmed again",
+      datetime_conversion: "2026-11-05T03:00:00.000Z",
+    };
+
+    const lines = conversionLines([takeBack, restore], 30, []);
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({
+      key: "pr-adj-2",
+      type: { label: "Restore", tone: "plus" },
+      status: { label: "Restored", tone: "positive" },
+      offer: "Lazada",
+      sub: "Lazada notice: confirmed again",
+      ggc: "0.00",
+    });
+    expect(lines[1]).toMatchObject({
+      key: "pr-adj-1",
+      type: { label: "Take-back", tone: "danger" },
+      status: { label: "Taken back", tone: "danger" },
+      sub: "Lazada notice: Order was cancelled or returned",
+      ggc: "0.00",
+    });
+    expect(lines[1]?.user).toBe(lines[1]?.payout);
+    expect(lines[1]?.user.startsWith("-")).toBe(true);
+  });
+
+  it("an order with an open take-back reads Taken back", () => {
+    const [line] = conversionLines(
+      [conversion({ partner_reversal_open: true })],
+      20,
+      [],
+    );
+
+    expect(line?.status).toEqual({ label: "Taken back", tone: "danger" });
+  });
+
+  it("an order waiting for the partner's payment reads the waiting label in the warning tone (#4512 follow-up)", () => {
+    const [line] = conversionLines(
+      [conversion({ awaiting_partner_payment: true })],
+      20,
+      [],
+    );
+
+    expect(line?.status).toEqual({
+      label: "Approved, waiting for partner payment",
+      tone: "warning",
+    });
+  });
 });
 
 describe("wallet freeze", () => {

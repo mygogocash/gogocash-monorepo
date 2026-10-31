@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { hasAtMostDecimalPlaces } from 'src/common/admin-money-amount';
+import { isPartnerReversalLine } from 'src/common/partner-reversal';
+import { signedWalletAdjustment } from 'src/withdraw/withdraw-wallet-ledger';
 
 /**
  * #3483: one reward record.
@@ -130,11 +132,13 @@ export type RewardRow = {
 const textOrNull = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 
-/** A `walletadjustments` CREDIT as a reward row; debits are not rewards. */
+/** A `walletadjustments` CREDIT as a reward row; debits are not rewards, and neither is a partner take-back or restore line (#3107). */
 export function rewardRowFromAdjustment(
   adjustment: Record<string, unknown>,
 ): RewardRow | null {
   if (adjustment.type !== 'credit') return null;
+  // #3107 review r2 LOW 5: a partner restore line is a credit but not a reward.
+  if (isPartnerReversalLine(adjustment)) return null;
   const kind = isRewardKind(adjustment.reward_kind)
     ? adjustment.reward_kind
     : legacyAdjustmentRewardKind(adjustment.reason);
@@ -150,6 +154,46 @@ export function rewardRowFromAdjustment(
     user_id: adjustment.user_id ? String(adjustment.user_id) : null,
     source: 'wallet_adjustment',
     source_id: String(adjustment._id),
+  };
+}
+
+/**
+ * #3107 review r2 LOW 5: a system take-back or restore line (D3-B) as a row of
+ * the admin member Conversions tab, shown as what it is and never as a reward.
+ * `payout` is the line's effect on the balance as the withdraw gate applies it
+ * (`signedWalletAdjustment`): minus the amount for a take-back, plus the
+ * amount for a restore. Like every wallet line row it is display only: it is
+ * already in the balance through `walletAdjustmentSumThb` and is never added
+ * to the status buckets or totals. `conversion_id` and `offer_name` are the
+ * order's number and shop, so the row sits beside its order. null for every
+ * other adjustment.
+ */
+export function partnerReversalRowFromAdjustment(
+  adjustment: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (!isPartnerReversalLine(adjustment)) return null;
+  const line = adjustment.partner_reversal as Record<string, unknown>;
+  const kind =
+    line.kind === 'take_back' || line.kind === 'restore' ? line.kind : null;
+  if (kind === null) return null;
+  const signed = signedWalletAdjustment(adjustment);
+  const at = (adjustment.createdAt as Date | string | undefined) ?? null;
+  return {
+    _id: String(adjustment._id),
+    row_kind: 'partner_reversal',
+    partner_reversal_kind: kind,
+    conversion_id: textOrNull(line.conversion_id),
+    offer_name: textOrNull(line.brand),
+    reason: textOrNull(adjustment.reason),
+    source: 'wallet_adjustment',
+    // Applied to the balance, as every wallet line row reads.
+    conversion_status: 'approved',
+    currency: signed.currency,
+    payout: signed.amount,
+    payoutNew: signed.amount,
+    sale_amount: 0,
+    datetime_conversion: at,
+    given_at: at,
   };
 }
 

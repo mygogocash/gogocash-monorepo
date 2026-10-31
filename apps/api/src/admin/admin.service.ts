@@ -164,6 +164,10 @@ import {
   adminPaidOnlyFactsProjection,
   labelAwaitingPartnerPayment,
 } from 'src/common/awaiting-partner-payment';
+import {
+  adminPartnerReversalProjection,
+  labelOpenPartnerReversal,
+} from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { parseIso2 } from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
@@ -2534,6 +2538,9 @@ export class AdminService {
             // #3107 follow-up 6: the facts the admin label reads, only while
             // the cut-over is set. Deleted from every row below.
             ...(paidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
+            // #3107 D3-B follow-up 2: the take-back marker, for the "Taken
+            // back" label, whatever the cut-over says. Deleted below.
+            ...adminPartnerReversalProjection(),
           },
         },
       ])
@@ -2542,6 +2549,9 @@ export class AdminService {
     // payment is marked `awaiting_partner_payment: true`; its stored status
     // stays as it is. The facts never leave this call.
     if (paidOnlyFrom) labelAwaitingPartnerPayment(allConversions, paidOnlyFrom);
+    // #3107 D3-B follow-up 2: an order whose take-back line is open is marked
+    // `partner_reversal_open: true`; its stored status stays approved.
+    labelOpenPartnerReversal(allConversions);
     const [data, counted] = await Promise.all([
       // this.conversionModel
       //   .find(filter)

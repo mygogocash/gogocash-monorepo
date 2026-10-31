@@ -95,10 +95,9 @@ import { CheckPill, VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
-  AWAITING_PARTNER_PAYMENT_LABEL,
   canonicalConversionStatus,
+  conversionStatusOverride,
   isApprovedConversionStatus,
-  isAwaitingPartnerPayment,
 } from "@/lib/conversionStatus";
 import {
   classifyConversionType,
@@ -625,15 +624,24 @@ const WithdrawDetail = () => {
           // does: the column is 100px wide and this grid lets text wrap, so a
           // wrapped label would draw over the rows below. The full text stays
           // in the tooltip and the accessible name.
-          const awaiting = isAwaitingPartnerPayment(params.row);
+          // #3107 D3-B: "Taken back" (red) for an order with an open take-back
+          // and for a take-back line, "Restored" (green) for a restore line.
+          const override = conversionStatusOverride(params.row);
+          const tone =
+            override?.tone ??
+            (isApprovedConversionStatus(params.value)
+              ? "positive"
+              : canonicalConversionStatus(params.value) === "pending"
+                ? "pending"
+                : "negative");
           return (
             <div
-              className={`flex h-full w-full min-w-0 flex-col justify-center leading-tight ${isApprovedConversionStatus(params.value) && !awaiting ? "text-green-600" : awaiting || canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
-              title={awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : undefined}
-              aria-label={awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : undefined}
+              className={`flex h-full w-full min-w-0 flex-col justify-center leading-tight ${tone === "positive" ? "text-green-600" : tone === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              title={override?.label}
+              aria-label={override?.label}
             >
               <span className="block truncate">
-                {awaiting ? AWAITING_PARTNER_PAYMENT_LABEL : params.value}
+                {override?.label ?? params.value}
               </span>
             </div>
           );

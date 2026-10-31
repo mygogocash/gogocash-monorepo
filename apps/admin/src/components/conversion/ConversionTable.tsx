@@ -20,9 +20,8 @@ import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
-  AWAITING_PARTNER_PAYMENT_LABEL,
   canonicalConversionStatus,
-  isAwaitingPartnerPayment,
+  conversionStatusOverride,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
 } from "@/lib/conversionStatus";
@@ -102,14 +101,13 @@ export default function ConversionTable() {
   };
 
   /**
-   * #3107 follow-up 6: a row's Status text. An order the API marks as
-   * waiting for the partner's payment reads "Approved, waiting for partner
-   * payment", not a plain Approved an operator would take as withdrawable.
+   * #3107: a row's Status text: "Taken back" for an order with an open take-back,
+   * the waiting label for one waiting for the partner's payment, else the stored
+   * status.
    */
   const conversionRowStatusLabel = (row: DataConversion): string =>
-    isAwaitingPartnerPayment(row)
-      ? AWAITING_PARTNER_PAYMENT_LABEL
-      : conversionStatusLabel(row.conversion_status);
+    conversionStatusOverride(row)?.label ??
+    conversionStatusLabel(row.conversion_status);
 
   const [pagination, setPagination] = useState({
     page: 1,
@@ -427,9 +425,8 @@ export default function ConversionTable() {
                   <div className="flex justify-between gap-4">
                     <dt className="text-gray-500 dark:text-gray-400">Status</dt>
                     <dd className="font-medium text-gray-900 capitalize dark:text-gray-100">
-                      {isAwaitingPartnerPayment(viewConversion)
-                        ? AWAITING_PARTNER_PAYMENT_LABEL
-                        : viewConversion.conversion_status}
+                      {conversionStatusOverride(viewConversion)?.label ??
+                        viewConversion.conversion_status}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
@@ -830,14 +827,10 @@ export default function ConversionTable() {
                         {conversionStatusLabel(list.conversion_status)}
                       </span>
                     }
-                    // #3107: on a phone the full label is too wide for the
+                    // #3107: on a phone the label is too wide for the
                     // card's shrink-0 status slot. The slot keeps the stored
                     // status and the label wraps in the subtitle instead.
-                    subtitle={
-                      isAwaitingPartnerPayment(list)
-                        ? AWAITING_PARTNER_PAYMENT_LABEL
-                        : undefined
-                    }
+                    subtitle={conversionStatusOverride(list)?.label}
                     facts={[
                       {
                         label: "Payout",

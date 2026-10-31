@@ -30,3 +30,50 @@ export function hasOpenPartnerReversal(
   const openAt = row?.partner_reversal_open_at;
   return openAt instanceof Date && Number.isFinite(openAt.getTime());
 }
+
+/**
+ * #3107 D3-B follow-up 2: the row key the admin conversion reads project the
+ * take-back marker under. `labelOpenPartnerReversal` deletes it from every
+ * row, so the marker's time never reaches a response.
+ */
+const ADMIN_PARTNER_REVERSAL_KEY = 'admin_partner_reversal_open_at';
+
+/**
+ * #3107 D3-B follow-up 2: the take-back marker as a `$project` entry, for the
+ * admin conversion reads. Built fresh on every call, because Mongoose mutates
+ * pipelines.
+ */
+export function adminPartnerReversalProjection(): Record<string, string> {
+  return { [ADMIN_PARTNER_REVERSAL_KEY]: '$partner_reversal_open_at' };
+}
+
+/**
+ * #3107 D3-B follow-up 2, admin reads only: deletes the projected marker from
+ * every row and marks an order whose take-back line is open (the
+ * `hasOpenPartnerReversal` rule) with `partner_reversal_open: true`, so the
+ * admin shows "Taken back" instead of a plain Approved. The stored status,
+ * amounts, buckets and totals are not touched, and nothing is written.
+ */
+export function labelOpenPartnerReversal(
+  rows: ReadonlyArray<Record<string, unknown>>,
+): void {
+  for (const row of rows) {
+    const openAt = row[ADMIN_PARTNER_REVERSAL_KEY];
+    delete row[ADMIN_PARTNER_REVERSAL_KEY];
+    if (hasOpenPartnerReversal({ partner_reversal_open_at: openAt })) {
+      row.partner_reversal_open = true;
+    }
+  }
+}
+
+/**
+ * #3107 review r2 LOW 5: true for a system take-back or restore line
+ * (`walletadjustments.partner_reversal` is an object). Such a line is never a
+ * reward.
+ */
+export function isPartnerReversalLine(
+  adjustment: Record<string, unknown>,
+): boolean {
+  const line = adjustment.partner_reversal;
+  return line !== null && typeof line === 'object';
+}

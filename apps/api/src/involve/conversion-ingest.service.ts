@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   Optional,
@@ -26,6 +27,8 @@ import {
 } from 'src/withdraw/cashback-lock';
 import { PARTNER_REVERSAL_ROW_FIELDS } from 'src/common/partner-reversal';
 import {
+  PARTNER_REVERSAL_OPEN_CODE,
+  PARTNER_REVERSAL_OPEN_MESSAGE,
   applyPartnerReversal,
   type PartnerReversalVerdict,
 } from 'src/withdraw/partner-reversal-line';
@@ -2987,6 +2990,16 @@ export class ConversionIngestService {
         `partner_reversal_failed ${tag} error=${error instanceof Error ? error.name : 'UnknownError'}`,
       );
       throw error;
+    }
+    if (verdict.outcome === 'operator_refused') {
+      // An expected refusal, not a failure: never `partner_reversal_failed`.
+      this.logger.warn(
+        `partner_reversal_operator_refused ${tag} episode=${verdict.episode} status=${String(priced.conversion_status ?? '').slice(0, 32)}`,
+      );
+      throw new ConflictException({
+        code: PARTNER_REVERSAL_OPEN_CODE,
+        message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      });
     }
     if (verdict.outcome === 'take_back_recorded') {
       this.logger.warn(

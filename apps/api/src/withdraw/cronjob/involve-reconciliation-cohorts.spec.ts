@@ -356,8 +356,9 @@ describe('involve-reconciliation-cohorts (#3098, #3110)', () => {
  * evaluated by a matcher with MongoDB's semantics for only the operators they
  * use: a bare `null` and `$in` holding null match a missing or null field,
  * `$ne` is plain inequality, `$gt` compares numbers only (a text id never
- * matches), `$gte` / `$lte` compare Dates, `$type: 'date'` matches a Date. Any
- * other operator throws, so a new one cannot pass silently.
+ * matches), `$gte` / `$lte` compare Dates, `$type: 'date'` matches a Date. `$not`
+ * negates its operators (a missing field matches). Any other operator throws,
+ * so a new one cannot pass silently.
  */
 type MatchRow = Record<string, unknown>;
 
@@ -379,8 +380,12 @@ function matchesOperator(value: unknown, operator: string, operand: unknown) {
       return (
         value instanceof Date && value.getTime() >= (operand as Date).getTime()
       );
+    case '$not':
+      return !Object.entries(operand as MatchRow).every(
+        ([inner, innerOperand]) => matchesOperator(value, inner, innerOperand),
+      );
     case '$lt':
-      // Not used by the twins; here so mutant M16 fails on an assertion.
+      // Used inside `$not` by the take-back window (#3107 D3-B).
       return (
         value instanceof Date && value.getTime() < (operand as Date).getTime()
       );
@@ -414,6 +419,7 @@ function matchesFilter(row: MatchRow, filter: MatchRow): boolean {
 }
 
 describe('until-paid re-read (#3107)', () => {
+  const READ_AT = new Date('2027-01-15T00:00:00.000Z');
   const STAMP = new Date('2026-11-12T03:00:00.000Z');
   const JUNE = new Date('2026-06-10T00:00:00.000Z');
   const base: MatchRow = {
@@ -552,12 +558,59 @@ describe('until-paid re-read (#3107)', () => {
       row: { ...base, offer_name: 'referral_bonus_conversion' },
       awaiting: false,
     },
+    {
+      name: 'open take-back inside the re-read window',
+      row: {
+        ...base,
+        partner_approved_at: STAMP,
+        partner_reversal_open_at: new Date('2027-01-10T00:00:00.000Z'),
+      },
+      awaiting: true,
+    },
+    {
+      name: 'open take-back exactly 90 days before the run',
+      row: {
+        ...base,
+        partner_reversal_open_at: new Date('2026-10-17T00:00:00.000Z'),
+      },
+      awaiting: true,
+    },
+    {
+      name: 'open take-back one millisecond older than the window',
+      row: {
+        ...base,
+        partner_reversal_open_at: new Date('2026-10-16T23:59:59.999Z'),
+      },
+      awaiting: false,
+    },
+    {
+      name: 'open take-back long ago',
+      row: {
+        ...base,
+        partner_approved_at: STAMP,
+        partner_reversal_open_at: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      awaiting: false,
+    },
+    {
+      name: 'a non-date marker reads as no take-back',
+      row: { ...base, partner_reversal_open_at: '2026-06-01' },
+      awaiting: true,
+    },
+    {
+      name: 'a null marker reads as no take-back',
+      row: { ...base, partner_reversal_open_at: null },
+      awaiting: true,
+    },
   ];
 
   it.each(awaitingRows)(
     'isAwaitingPartnerPayment: $name',
     ({ row, awaiting }) => {
-      expect({ row, awaiting: isAwaitingPartnerPayment(row) }).toEqual({
+      expect({
+        row,
+        awaiting: isAwaitingPartnerPayment(row, READ_AT),
+      }).toEqual({
         row,
         awaiting,
       });
@@ -567,7 +620,7 @@ describe('until-paid re-read (#3107)', () => {
   it.each(awaitingRows)('the Mongo twin agrees: $name', ({ row, awaiting }) => {
     expect({
       row,
-      awaiting: matchesFilter(row, awaitingPartnerPaymentMongoMatch()),
+      awaiting: matchesFilter(row, awaitingPartnerPaymentMongoMatch(READ_AT)),
     }).toEqual({ row, awaiting });
   });
 
@@ -633,6 +686,24 @@ describe('until-paid re-read (#3107)', () => {
           quest_synthetic_reward: true,
         },
         overdue: false,
+      },
+      {
+        name: 'an open take-back is never overdue',
+        row: {
+          ...base,
+          partner_approved_at: APPROVED_BY,
+          partner_reversal_open_at: new Date('2026-09-01T00:00:00.000Z'),
+        },
+        overdue: false,
+      },
+      {
+        name: 'a non-date marker is still overdue',
+        row: {
+          ...base,
+          partner_approved_at: APPROVED_BY,
+          partner_reversal_open_at: 'x',
+        },
+        overdue: true,
       },
     ];
 
@@ -748,12 +819,18 @@ describe('until-paid re-read (#3107)', () => {
     },
   );
 
+  it("the take-back window is counted from the run's instant", () => {
+    expect(
+      awaitingPartnerPaymentMongoMatch(READ_AT).partner_reversal_open_at,
+    ).toEqual({ $not: { $lt: new Date('2026-10-17T00:00:00.000Z') } });
+  });
+
   it('builds each filter fresh on every call, since Mongoose mutates filters', () => {
-    expect(awaitingPartnerPaymentMongoMatch()).not.toBe(
-      awaitingPartnerPaymentMongoMatch(),
+    expect(awaitingPartnerPaymentMongoMatch(READ_AT)).not.toBe(
+      awaitingPartnerPaymentMongoMatch(READ_AT),
     );
-    expect(awaitingPartnerPaymentMongoMatch()).toEqual(
-      awaitingPartnerPaymentMongoMatch(),
+    expect(awaitingPartnerPaymentMongoMatch(READ_AT)).toEqual(
+      awaitingPartnerPaymentMongoMatch(READ_AT),
     );
     expect(openNotPendingConversionMongoMatch()).not.toBe(
       openNotPendingConversionMongoMatch(),

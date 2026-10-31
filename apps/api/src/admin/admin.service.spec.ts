@@ -4646,6 +4646,85 @@ describe('AdminService', () => {
       });
     });
 
+    describe('taken-back label (#3107 D3-B follow-up 2)', () => {
+      let previousPaidOnly: string | undefined;
+
+      beforeEach(() => {
+        previousPaidOnly = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+      });
+
+      afterEach(() => {
+        if (previousPaidOnly === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousPaidOnly;
+        }
+      });
+
+      function listProject(): Record<string, unknown> {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        const stage = pipeline.find(
+          (s): s is { $project: Record<string, unknown> } =>
+            typeof s.$project === 'object' && s.$project !== null,
+        );
+        return stage!.$project;
+      }
+
+      it('getConversionAll > given the cut-over unset > then the projection carries the take-back marker', async () => {
+        conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+        await service.getConversionAll();
+
+        expect(listProject().admin_partner_reversal_open_at).toBe(
+          '$partner_reversal_open_at',
+        );
+      });
+
+      it('getConversionAll > given an order with an open take-back > then it is marked, keeps its stored status, and no marker key reaches the response', async () => {
+        const openAt = new Date('2026-10-29T00:00:00Z');
+        conversionModel.aggregate
+          .mockReturnValueOnce(
+            makeQuery([
+              {
+                _id: 'taken',
+                conversion_id: 'taken',
+                conversion_status: 'approved',
+                payout: 40,
+                admin_partner_reversal_open_at: openAt,
+              },
+              {
+                _id: 'plain',
+                conversion_id: 'plain',
+                conversion_status: 'approved',
+                payout: 40,
+              },
+            ]),
+          )
+          .mockReturnValueOnce(makeQuery([{ total: 2 }]));
+
+        const result = await service.getConversionAll();
+
+        const rows = result.data as Array<Record<string, unknown>>;
+        expect(
+          rows.map((r) => ({
+            id: r._id,
+            status: r.conversion_status,
+            marked: r.partner_reversal_open ?? null,
+            key: 'admin_partner_reversal_open_at' in r,
+          })),
+        ).toEqual([
+          { id: 'taken', status: 'approved', marked: true, key: false },
+          { id: 'plain', status: 'approved', marked: null, key: false },
+        ]);
+      });
+    });
+
     it('getConversionAll > given the list projection > then it includes which rate priced an ingest FX row (#3097)', async () => {
       feeRateModel.findOne.mockReturnValue(
         makeQuery({ system: 10, max_cap: 100 }),

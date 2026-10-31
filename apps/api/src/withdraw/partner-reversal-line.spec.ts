@@ -36,6 +36,8 @@ const NO_SAVED_TERMS = {
   terms_fee_percent: undefined,
   terms_max_cap: undefined,
 };
+/** An order whose take-back line (episode 2) is open. */
+const TAKEN_BACK = { partner_reversal_open_at: NOW, partner_reversal_count: 2 };
 
 afterEach(() => {
   delete process.env.PARTNER_REVERSAL_LINE_ENABLED;
@@ -398,9 +400,33 @@ describe('applyPartnerReversal (#3107 D3-B)', () => {
   });
 
   it.each(['admin', 'break_glass'])(
-    'the %s write is never judged and reads nothing',
+    'the %s approval is never judged and reads nothing',
     async (adapter) => {
-      const { deps } = harness({ row: confirmedRow() });
+      const { deps } = harness({ row: confirmedRow(TAKEN_BACK) });
+
+      expect(
+        await applyPartnerReversal(
+          deps,
+          notice({ conversion_status: 'approved' }),
+          {
+            adapter,
+            authoritative: false,
+            partnerWord: 'approved',
+          },
+        ),
+      ).toEqual({
+        refuseNotice: false,
+        outcome: 'not_judged',
+        reason: 'operator_write',
+      });
+      expect(deps.conversionModel.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['admin', 'break_glass'])(
+    'a %s rejection of an order with no open take-back is not judged and writes nothing',
+    async (adapter) => {
+      const { deps, lineDocs } = harness({ row: confirmedRow() });
 
       expect(
         await applyPartnerReversal(deps, notice(), {
@@ -413,9 +439,75 @@ describe('applyPartnerReversal (#3107 D3-B)', () => {
         outcome: 'not_judged',
         reason: 'operator_write',
       });
-      expect(deps.conversionModel.findOne).not.toHaveBeenCalled();
+      expect(lineDocs).toEqual([]);
+      expect(deps.conversionModel.updateOne).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['admin', 'rejected'],
+    ['admin', 'pending'],
+    ['break_glass', 'cancelled'],
+    ['admin', 'quarantined'],
+    ['admin', ''],
+  ])(
+    'a %s write to "%s" of an order with an open take-back is refused',
+    async (adapter, status) => {
+      const { deps, lineDocs } = harness({ row: confirmedRow(TAKEN_BACK) });
+
+      expect(
+        await applyPartnerReversal(
+          deps,
+          notice({ conversion_status: status }),
+          {
+            adapter,
+            authoritative: false,
+            partnerWord: status,
+          },
+        ),
+      ).toEqual({
+        refuseNotice: true,
+        outcome: 'operator_refused',
+        reason: 'open_take_back',
+        episode: 2,
+      });
+      expect(lineDocs).toEqual([]);
+      expect(deps.conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it('the refusal holds with the switch off', async () => {
+    const { deps } = harness({ row: confirmedRow(TAKEN_BACK), env: {} });
+
+    expect(
+      await applyPartnerReversal(deps, notice(), {
+        adapter: 'admin',
+        authoritative: false,
+        partnerWord: 'rejected',
+      }),
+    ).toMatchObject({ refuseNotice: true, outcome: 'operator_refused' });
+  });
+
+  it('a legacy paid approval by an admin is never refused', async () => {
+    const { deps } = harness({ row: confirmedRow(TAKEN_BACK) });
+
+    expect(
+      await applyPartnerReversal(
+        deps,
+        notice({ conversion_status: ' PAID ' }),
+        {
+          adapter: 'admin',
+          authoritative: false,
+          partnerWord: 'paid',
+        },
+      ),
+    ).toEqual({
+      refuseNotice: false,
+      outcome: 'not_judged',
+      reason: 'operator_write',
+    });
+    expect(deps.conversionModel.findOne).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['a referral bonus', { offer_name: REFERRAL_BONUS_OFFER_NAME }],

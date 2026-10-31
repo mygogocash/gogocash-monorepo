@@ -11,6 +11,10 @@ import {
   conversionUserEarning,
 } from "@/lib/conversionFormat";
 import {
+  conversionStatusOverride,
+  type ConversionStatusOverride,
+} from "@/lib/conversionStatus";
+import {
   CONVERSION_TYPE_META,
   classifyConversionType,
   type ConversionType,
@@ -158,6 +162,10 @@ export type ConversionInput = {
   reason?: unknown;
   reference?: unknown;
   given_by?: unknown;
+  _id?: unknown;
+  partner_reversal_kind?: unknown;
+  partner_reversal_open?: unknown;
+  awaiting_partner_payment?: unknown;
 };
 
 export type ConversionLine = {
@@ -187,6 +195,8 @@ const TYPE_TONE: Record<ConversionType, StatusTone> = {
   prize: "gold",
   giveaway: "gold",
   compensation: "violet",
+  take_back: "danger",
+  restore: "plus",
 };
 
 const STATUS_PILL: Record<string, Pill> = {
@@ -202,6 +212,13 @@ const statusPill = (status: string | null | undefined): Pill =>
     tone: "neutral",
   };
 
+/** #3107: the board's tone for the Status words the API marks. */
+const OVERRIDE_TONE: Record<ConversionStatusOverride["tone"], StatusTone> = {
+  positive: "positive",
+  pending: "warning",
+  negative: "danger",
+};
+
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : value == null ? "" : String(value);
 
@@ -216,25 +233,33 @@ function conversionLine(
 ): Omit<ConversionLine, "n"> {
   const type = classifyConversionType(row);
   const reward = row.row_kind === "reward";
+  const line = row.row_kind === "partner_reversal";
+  const override = conversionStatusOverride(row);
   const meta = CONVERSION_TYPE_META[type];
   const sale = Number(row.sale_amount ?? 0);
   const payout = Number(row.payout ?? 0);
   const when = formatDateTimeParts(row.datetime_conversion ?? null);
   const name = text(row.offer_name);
   return {
-    key: `c-${text(row.conversion_id)}-${when.date}-${when.time}`,
+    key: line
+      ? `pr-${text(row._id)}`
+      : `c-${text(row.conversion_id)}-${when.date}-${when.time}`,
     id: text(row.conversion_id) || EMPTY_VALUE,
     offer: reward
       ? meta.label
       : (SYNTHETIC_OFFER[name] ?? (name || EMPTY_VALUE)),
     sub: reward
       ? `${text(row.reason) || "No reason recorded"} · given by ${text(row.given_by) || "Not recorded"}`
-      : [row.adv_sub1, row.adv_sub2, row.adv_sub3, row.adv_sub4]
-          .map(text)
-          .filter(Boolean)
-          .join(" · "),
+      : line
+        ? text(row.reason) || "Partner notice"
+        : [row.adv_sub1, row.adv_sub2, row.adv_sub3, row.adv_sub4]
+            .map(text)
+            .filter(Boolean)
+            .join(" · "),
     type: { label: meta.label, tone: TYPE_TONE[type] },
-    status: statusPill(row.conversion_status),
+    status: override
+      ? { label: override.label, tone: OVERRIDE_TONE[override.tone] }
+      : statusPill(row.conversion_status),
     sale: Number.isFinite(sale) && sale > 0 ? bare(sale) : EMPTY_VALUE,
     payout: Number.isFinite(payout) ? bare(payout) : EMPTY_VALUE,
     ggc: bare(conversionGgcEarning({ payout, row_kind: row.row_kind })),

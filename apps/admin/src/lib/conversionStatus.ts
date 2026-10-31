@@ -91,3 +91,58 @@ export function isAwaitingPartnerPayment(
 ): boolean {
   return row?.awaiting_partner_payment === true;
 }
+
+/**
+ * #3107 D3-B follow-up 2: the Status words for an order the partner reversed
+ * after it was Confirmed, while its take-back line is open (the API marks it
+ * `partner_reversal_open: true`; it stays approved and the line offsets its
+ * cashback on the member's balance), and for the take-back line itself.
+ */
+const PARTNER_REVERSAL_OPEN_LABEL = "Taken back";
+
+/** #3107 review r2 LOW 5: the Status words for a restore line. */
+const PARTNER_REVERSAL_RESTORED_LABEL = "Restored";
+
+/** The Status words and colour a row shows instead of its stored status. */
+export type ConversionStatusOverride = {
+  label: string;
+  tone: "positive" | "pending" | "negative";
+};
+
+/**
+ * #3107: the Status a row shows instead of its stored status, or null to show
+ * the stored status as today. In order: a take-back line reads "Taken back"
+ * and a restore line "Restored" (`row_kind: "partner_reversal"`); an order
+ * with an open take-back reads "Taken back" (`partner_reversal_open`); an
+ * order waiting for the partner's payment reads the waiting label
+ * (`awaiting_partner_payment`). Only the API's marks are read; the admin never
+ * re-derives a rule.
+ */
+export function conversionStatusOverride(
+  row:
+    | {
+        row_kind?: unknown;
+        partner_reversal_kind?: unknown;
+        partner_reversal_open?: unknown;
+        awaiting_partner_payment?: unknown;
+      }
+    | null
+    | undefined,
+): ConversionStatusOverride | null {
+  if (row?.row_kind === "partner_reversal") {
+    if (row.partner_reversal_kind === "take_back") {
+      return { label: PARTNER_REVERSAL_OPEN_LABEL, tone: "negative" };
+    }
+    if (row.partner_reversal_kind === "restore") {
+      return { label: PARTNER_REVERSAL_RESTORED_LABEL, tone: "positive" };
+    }
+    return null;
+  }
+  if (row?.partner_reversal_open === true) {
+    return { label: PARTNER_REVERSAL_OPEN_LABEL, tone: "negative" };
+  }
+  if (isAwaitingPartnerPayment(row)) {
+    return { label: AWAITING_PARTNER_PAYMENT_LABEL, tone: "pending" };
+  }
+  return null;
+}

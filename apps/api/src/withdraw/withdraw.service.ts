@@ -88,6 +88,10 @@ import {
   labelAwaitingPartnerPayment,
 } from 'src/common/awaiting-partner-payment';
 import {
+  adminPartnerReversalProjection,
+  labelOpenPartnerReversal,
+} from 'src/common/partner-reversal';
+import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
   WITHDRAW_RETURNED,
@@ -183,6 +187,7 @@ import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
+  partnerReversalRowFromAdjustment,
   requireRewardAmount,
   rewardRowFromAdjustment,
   rewardRowFromConversion,
@@ -2579,6 +2584,11 @@ export class WithdrawService {
             // route and only while the cut-over is set. Deleted from every row
             // below.
             ...(adminPaidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
+            // #3107 D3-B follow-up 2: the take-back marker, on the admin
+            // route only, whatever the cut-over says. Deleted below.
+            ...(options.adminRewardRows
+              ? adminPartnerReversalProjection()
+              : {}),
             // #3095: the facts `isHoldStillUnderReview` reads, on the member
             // route only. Deleted from every row below, so no hold fact
             // reaches a response.
@@ -2647,6 +2657,10 @@ export class WithdrawService {
     if (adminPaidOnlyFrom) {
       labelAwaitingPartnerPayment(allConversions, adminPaidOnlyFrom);
     }
+    // #3107 D3-B follow-up 2: on the admin route, an order whose take-back
+    // line is open is marked `partner_reversal_open: true` for the "Taken
+    // back" label; its stored status, buckets and totals stay as they are.
+    if (options.adminRewardRows) labelOpenPartnerReversal(allConversions);
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }
@@ -3026,6 +3040,9 @@ export class WithdrawService {
    *   the balance through `walletAdjustmentSumThb`, so they are deliberately
    *   NOT added to `data` / `totalsByStatusAndCurrency`: nothing is counted
    *   twice. Debits are not rewards and stay out.
+   * - #3107 review r2 LOW 5: a partner take-back or restore line is appended as
+   *   its own display row (`partnerReversalRowFromAdjustment`), never as a
+   *   reward, and is likewise left out of `data` / `totalsByStatusAndCurrency`.
    *
    * Runs after every total is computed and only for the admin route.
    */
@@ -3059,29 +3076,35 @@ export class WithdrawService {
         given_at: reward.given_at,
       };
     });
-    const adjustmentRows = adjustments.flatMap((adjustment) => {
-      const reward = rewardRowFromAdjustment(adjustment);
-      if (!reward) return [];
-      return [
-        {
-          _id: reward.source_id,
-          row_kind: reward.row_kind,
-          reward_kind: reward.reward_kind,
-          reason: reward.reason,
-          reference: reward.reference,
-          given_by: reward.given_by,
-          given_at: reward.given_at,
-          source: reward.source,
-          offer_name: 'Wallet credit',
-          conversion_status: 'approved',
-          currency: reward.currency,
-          payout: reward.amount,
-          payoutNew: reward.amount,
-          sale_amount: 0,
-          datetime_conversion: reward.given_at,
-        },
-      ];
-    });
+    const adjustmentRows = adjustments.flatMap(
+      (adjustment): Array<Record<string, unknown>> => {
+        // #3107 review r2 LOW 5: a take-back or restore line is shown as what
+        // it is, never as a reward.
+        const line = partnerReversalRowFromAdjustment(adjustment);
+        if (line) return [line];
+        const reward = rewardRowFromAdjustment(adjustment);
+        if (!reward) return [];
+        return [
+          {
+            _id: reward.source_id,
+            row_kind: reward.row_kind,
+            reward_kind: reward.reward_kind,
+            reason: reward.reason,
+            reference: reward.reference,
+            given_by: reward.given_by,
+            given_at: reward.given_at,
+            source: reward.source,
+            offer_name: 'Wallet credit',
+            conversion_status: 'approved',
+            currency: reward.currency,
+            payout: reward.amount,
+            payoutNew: reward.amount,
+            sale_amount: 0,
+            datetime_conversion: reward.given_at,
+          },
+        ];
+      },
+    );
     const time = (row: Record<string, unknown>) => {
       const value = new Date(
         row.datetime_conversion as string | Date,

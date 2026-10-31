@@ -337,6 +337,20 @@ function storedDate(value: unknown): Date | null {
 }
 
 /**
+ * #3107 D3-B (review r2 LOW 6): the oldest take-back the until-paid re-read
+ * still follows. Involve reversed such an order after it was Confirmed, so it
+ * will not pay it; it stays approved only so its take-back line and the order
+ * cancel. It is re-read for the window a rejected order gets
+ * (`REJECTED_REREAD_DAYS`, #3110), counted from the take-back, so a partner
+ * re-approval inside it is read and the line restored; after it, the order
+ * leaves the until-paid re-read, as a rejected order leaves the status
+ * windows. An admin Refresh from partner still re-reads it at any time.
+ */
+function takeBackRereadFrom(now: Date): Date {
+  return rereadWindowStart(now, REJECTED_REREAD_DAYS);
+}
+
+/**
  * #3107: an approved Involve order (or one with no source) that Involve has not
  * yet marked paid, which the nightly re-read keeps reading until it is paid or
  * rejected. Exact `approved` only (a legacy `paid` row is paid), a real partner
@@ -345,10 +359,13 @@ function storedDate(value: unknown): Date | null {
  * referral bonus row has a negative id, but a Create Reward or quest rank payout
  * has a positive one (a hash, plus one), so the id test does not exclude it and
  * the payout check does. Twin of {@link awaitingPartnerPaymentMongoMatch}; the
- * spec checks they agree.
+ * spec checks they agree. An order with an open take-back line counts only
+ * while the take-back is inside the re-read window ({@link takeBackRereadFrom});
+ * `now` is the instant the run judges it at.
  */
 export function isAwaitingPartnerPayment(
   row: Record<string, unknown>,
+  now: Date,
 ): boolean {
   if (row.conversion_status !== 'approved') return false;
   if (!isPartnerPaidSource(row.source)) return false;
@@ -357,6 +374,15 @@ export function isAwaitingPartnerPayment(
     return false;
   }
   if (isPartnerPaidConversion(row)) return false;
+  // #3107 D3-B: an open take-back older than the re-read window is not
+  // waiting for Involve any more (`takeBackRereadFrom`).
+  const takenBackAt = storedDate(row.partner_reversal_open_at);
+  if (
+    takenBackAt &&
+    takenBackAt.getTime() < takeBackRereadFrom(now).getTime()
+  ) {
+    return false;
+  }
   const purchasedAt = storedDate(row.datetime_conversion);
   if (!purchasedAt) return false;
   if (storedDate(row.partner_approved_at)) return true;
@@ -370,7 +396,9 @@ export function isAwaitingPartnerPayment(
  * Mongoose mutates filters. `partner_paid_at: null` matches a missing or null
  * field.
  */
-export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
+export function awaitingPartnerPaymentMongoMatch(
+  now: Date,
+): Record<string, unknown> {
   return {
     conversion_status: 'approved',
     source: { $in: ['involve', null] },
@@ -378,6 +406,10 @@ export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
     partner_paid_at: null,
     partner_status: { $ne: 'paid' },
     datetime_conversion: { $type: 'date' },
+    // #3107 D3-B: no take-back, or one inside the re-read window. `$not`
+    // also matches a missing, null or non-date marker, as `storedDate` reads
+    // them.
+    partner_reversal_open_at: { $not: { $lt: takeBackRereadFrom(now) } },
     ...notASyntheticPayoutFilter,
     $or: [
       { partner_approved_at: { $type: 'date' } },
@@ -394,7 +426,8 @@ export function awaitingPartnerPaymentMongoMatch(): Record<string, unknown> {
  * #3107: the daily payment-overdue list. Approved Involve orders not yet marked
  * paid whose stamped approval is at or before `approvedBy`. An order without a
  * stamp has no approval time to judge and is not listed (the re-read still
- * reads it). Built fresh on every call.
+ * reads it). An order with an open take-back line is never listed. Built fresh
+ * on every call.
  */
 export function partnerPaymentOverdueMongoMatch(
   approvedBy: Date,
@@ -405,6 +438,9 @@ export function partnerPaymentOverdueMongoMatch(
     conversion_id: { $gt: 0 },
     partner_paid_at: null,
     partner_status: { $ne: 'paid' },
+    // #3107 D3-B (review r2 LOW 6): Involve reversed an order with an open
+    // take-back line, so it will not pay it: never overdue.
+    partner_reversal_open_at: { $not: { $type: 'date' } },
     ...notASyntheticPayoutFilter,
     partner_approved_at: {
       $type: 'date',
