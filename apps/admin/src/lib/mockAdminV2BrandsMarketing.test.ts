@@ -798,3 +798,123 @@ describe("fixture switch (NEXT_PUBLIC_ADMIN_V2_MOCK)", () => {
     expect(call("GET", "offer/admin/category/list/summary")).toBeNull();
   });
 });
+
+describe("brand switch (#3981)", () => {
+  const SHOPEE = id("1001");
+  const SWITCH = `brand/${SHOPEE}/switch`;
+  const REASON_REQUIRED = "Say why the brand is switched off.";
+  const flip = (body: unknown, role = "super_admin") =>
+    answer(call("PATCH", SWITCH, {}, body, role));
+
+  it("switches a brand off with the trimmed reason, then on again with the same programs", () => {
+    const off = flip({ on: false, reason: "  Partner contract paused  " });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body).toEqual({
+      id: SHOPEE,
+      on: false,
+      programs: expect.any(Number),
+      switched_off: {
+        reason: "Partner contract paused",
+        by: expect.any(String),
+        at: expect.any(String),
+        program_count: (off.body as { programs: number }).programs,
+      },
+    });
+    expect((off.body as { programs: number }).programs).toBeGreaterThan(0);
+
+    const on = flip({ on: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body).toEqual({
+      id: SHOPEE,
+      on: true,
+      programs: (off.body as { programs: number }).programs,
+      switched_off: null,
+    });
+  });
+
+  it("asks why before it switches off, in the API's words", () => {
+    for (const body of [
+      { on: false },
+      { on: false, reason: "" },
+      { on: false, reason: "   " },
+    ]) {
+      expect(flip(body), JSON.stringify(body)).toEqual({
+        status: 400,
+        body: apiError(400, REASON_REQUIRED, `/${SWITCH}`),
+      });
+    }
+    expect(flip({ on: false, reason: "x".repeat(501) })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "reason must be shorter than or equal to 500 characters",
+        `/${SWITCH}`,
+      ),
+    });
+    expect(flip({ on: "false", reason: "Paused" }).status).toBe(400);
+  });
+
+  it("refuses a second switch-off, and a switch-on of a brand that is on, as the API", () => {
+    expect(flip({ on: true })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already on.", `/${SWITCH}`),
+    });
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    expect(flip({ on: false, reason: "Again" })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already switched off.", `/${SWITCH}`),
+    });
+  });
+
+  it("an unknown brand is 404", () => {
+    const path = `brand/${id("9999")}/switch`;
+    expect(
+      answer(call("PATCH", path, {}, { on: false, reason: "Paused" })),
+    ).toEqual({
+      status: 404,
+      body: apiError(404, "Brand not found.", `/${path}`),
+    });
+  });
+
+  it("only support and up with brands:manage switch, as the API's @Roles and @RequirePermission", () => {
+    for (const role of ["viewer", "accountant"]) {
+      expect(flip({ on: false, reason: "Paused" }, role), role).toEqual({
+        status: 403,
+        body: apiError(403, FORBIDDEN, `/${SWITCH}`),
+      });
+    }
+    const reader = createRole({
+      label: "Brand Reader",
+      permissions: ["brands:view"],
+    });
+    expect(flip({ on: false, reason: "Paused" }, reader.id).status).toBe(403);
+    expect(flip({ on: false, reason: "Paused" }, "editor").status).toBe(200);
+  });
+
+  it("forgets every switch on reset", () => {
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    __resetMockAdminV2BrandsMarketingForTest();
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+  });
+
+  it("draws the error and refused states", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:refused");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 403,
+      body: apiError(403, OUT_OF_MARKETS, `/${SWITCH}`),
+    });
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:error");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 500,
+      body: apiError(500, INTERNAL_MESSAGE, `/${SWITCH}`),
+    });
+  });
+
+  it("leaves every other brand route to mockApiCore", () => {
+    expect(call("GET", `brand/${SHOPEE}`)).toBeNull();
+    expect(call("DELETE", `brand/${SHOPEE}`)).toBeNull();
+    expect(
+      call("PATCH", `brand/${SHOPEE}`, {}, { brand_name: "x" }),
+    ).toBeNull();
+  });
+});

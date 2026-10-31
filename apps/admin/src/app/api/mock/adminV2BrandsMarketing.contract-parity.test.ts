@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -84,11 +86,13 @@ function call(
 }
 
 // Every route this module owns, with a body where it takes one.
+const SHOPEE = "665f0c0ffee00000000b1001";
 const ROUTES: [string, string, unknown?][] = [
   ["GET", "admin/brand-pages"],
   ["GET", "admin/brand-pages/summary"],
   ["GET", "offer/admin/category/list"],
   ["PUT", "admin/category-order", { order: ["cat1"] }],
+  ["PATCH", `brand/${SHOPEE}/switch`, { on: false, reason: "Paused" }],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -202,6 +206,40 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     ).toEqual(order);
   });
 
+  it("brand switch (#3981): off answers the record, on answers null, both in the contract's shape", async () => {
+    expect(fields("AdminV2BrandSwitchResponse")).toEqual({
+      required: ["id", "on", "programs", "switched_off"],
+      optional: [],
+    });
+    const off = await call("PATCH", `brand/${SHOPEE}/switch`, {
+      on: false,
+      reason: "  Partner contract paused  ",
+    });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expectShape(off.body, fields("AdminV2BrandSwitchResponse"), "off body");
+    const record = (off.body as { switched_off: unknown }).switched_off;
+    expectShape(record, fields("AdminV2BrandSwitchedOff"), "switched_off");
+    expect(record).toMatchObject({ reason: "Partner contract paused" });
+
+    const on = await call("PATCH", `brand/${SHOPEE}/switch`, { on: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expectShape(on.body, fields("AdminV2BrandSwitchResponse"), "on body");
+    expect(on.body).toMatchObject({ on: true, switched_off: null });
+  });
+
+  it("brand switch (#3981): the reason words are the API DTO's, from the contract", () => {
+    const dto = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/brand/dto/switch-brand.dto.ts"),
+      "utf8",
+    );
+    expect(ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE).toBe(
+      "Say why the brand is switched off.",
+    );
+    expect(ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH).toBe(500);
+    expect(dto).toContain("ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE");
+    expect(dto).toContain("ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH");
+  });
+
   it("the bad-country words are the API list's BadRequestException text: the only throw in normalizeCountry, which the list calls first", () => {
     const apiSource = readFileSync(
       resolve(
@@ -252,7 +290,7 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     ).toBe(200);
   });
 
-  it("every one of the 4 routes refuses in the API's envelope: four keys, message as text", async () => {
+  it("every one of the 5 routes refuses in the API's envelope: four keys, message as text", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
     for (const [method, path, body] of ROUTES) {
       const result = await call(method, path, body);
@@ -270,7 +308,7 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     }
   });
 
-  it("every one of the 4 routes answers the drawn error in the same envelope", async () => {
+  it("every one of the 5 routes answers the drawn error in the same envelope", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
     for (const [method, path, body] of ROUTES) {
       const result = await call(method, path, body);

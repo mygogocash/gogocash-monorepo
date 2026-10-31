@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   uploadBrandMedia: vi.fn(),
   deleteBrand: vi.fn(),
   getBrandDeleteWarnings: vi.fn(),
+  getBrandSwitchState: vi.fn(),
+  switchBrand: vi.fn(),
   listAdminActivity: vi.fn(),
   fetcher: vi.fn(),
   push: vi.fn(),
@@ -37,6 +39,10 @@ vi.mock("@/lib/api", () => ({
     deleteBrand: mocks.deleteBrand,
     getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
   },
+}));
+vi.mock("@/lib/api/adminV2BrandsMarketingApi", () => ({
+  getBrandSwitchState: mocks.getBrandSwitchState,
+  switchBrand: mocks.switchBrand,
 }));
 vi.mock("@/lib/api/activityApi", () => ({
   listAdminActivity: mocks.listAdminActivity,
@@ -169,6 +175,8 @@ beforeEach(() => {
     mocks.uploadBrandMedia,
     mocks.deleteBrand,
     mocks.getBrandDeleteWarnings,
+    mocks.getBrandSwitchState,
+    mocks.switchBrand,
     mocks.listAdminActivity,
     mocks.fetcher,
     mocks.push,
@@ -178,6 +186,10 @@ beforeEach(() => {
   mocks.perms = new Set(["brands:manage"]);
   mocks.getBrandPage.mockResolvedValue(view());
   mocks.getBrandDeleteWarnings.mockResolvedValue({ warnings: [] });
+  mocks.getBrandSwitchState.mockResolvedValue({
+    disabled: false,
+    switched_off: null,
+  });
   mocks.fetcher.mockResolvedValue([
     { name: "Marketplace" },
     { name: "Fashion" },
@@ -542,86 +554,135 @@ describe("redesign brand page", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("switches the brand off, and a superadmin can force it when the API refuses", async () => {
-    mocks.getBrandDeleteWarnings.mockResolvedValue({
-      warnings: ["A grouping moved 2 links out of Shopee TH."],
+  it("switches the brand off with a reason, keeps the page, and offers Switch on again", async () => {
+    const reason = "Partner contract paused until 01/11/2026";
+    mocks.switchBrand.mockResolvedValue({
+      id: "brand-1",
+      on: false,
+      programs: 6,
+      switched_off: {
+        reason,
+        by: "ops@gogocash.co",
+        at: "2026-10-31T03:00:00.000Z",
+        program_count: 6,
+      },
     });
-    mocks.deleteBrand
-      .mockRejectedValueOnce(
-        Object.assign(new Error("Shopee TH still has 7 links."), {
-          status: 409,
-          code: "BRAND_DELETE_BLOCKED",
-        }),
-      )
-      .mockResolvedValueOnce({ id: "brand-1", disabled: true, forced: true });
     renderPage();
     await screen.findByRole("heading", { name: "Switch off Shopee TH" });
-    await act(async () => {});
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Switch off brand" }),
+      ).toBeEnabled(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Switch off Shopee TH?",
     });
-    expect(
-      await within(dialog).findByText(
-        "A grouping moved 2 links out of Shopee TH.",
-      ),
-    ).toBeInTheDocument();
-    await act(async () => {});
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Switch off brand" }),
-    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Switch off Shopee TH",
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Reason/ }), {
+      target: { value: reason },
+    });
+    fireEvent.click(confirm);
+
     await waitFor(() =>
-      expect(mocks.deleteBrand).toHaveBeenCalledWith("brand-1", {
-        force: false,
+      expect(mocks.switchBrand).toHaveBeenCalledWith("brand-1", {
+        on: false,
+        reason,
       }),
     );
     expect(
-      await within(dialog).findByText("Shopee TH still has 7 links."),
+      await screen.findByRole("heading", { name: "Shopee TH is switched off" }),
     ).toBeInTheDocument();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Switch off anyway" }),
-    );
     expect(
-      within(dialog).getByText(
-        "Every program of Shopee TH is switched off too. This is recorded under your name.",
+      screen.getByRole("button", { name: "Switch on again" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Switched off Shopee TH")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Members no longer see it. Its 6 programs are kept and come back when you switch it on again.",
       ),
     ).toBeInTheDocument();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Switch off anyway" }),
-    );
-    await waitFor(() =>
-      expect(mocks.deleteBrand).toHaveBeenLastCalledWith("brand-1", {
-        force: true,
-      }),
-    );
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/brands"));
+    // It no longer deletes, and the page stays open.
+    expect(mocks.deleteBrand).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
-  it("offers no force to an admin who isn't a superadmin", async () => {
-    mocks.apiRole = "admin";
-    mocks.deleteBrand.mockRejectedValue(
-      Object.assign(new Error("Shopee TH still has 7 links."), {
-        status: 409,
-        code: "BRAND_DELETE_BLOCKED",
-      }),
+  it("switches a switched-off brand on again from the same page", async () => {
+    mocks.getBrandSwitchState.mockResolvedValue({
+      disabled: true,
+      switched_off: {
+        reason: "Partner contract paused until 01/11/2026",
+        by: "nok.s",
+        at: "2026-10-30T09:15:00.000Z",
+        program_count: 6,
+      },
+    });
+    mocks.switchBrand.mockResolvedValue({
+      id: "brand-1",
+      on: true,
+      programs: 6,
+      switched_off: null,
+    });
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Switch on again" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch Shopee TH on again?",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Switch Shopee TH on again" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.switchBrand).toHaveBeenCalledWith("brand-1", { on: true }),
+    );
+    expect(await screen.findByText("Shopee TH is on again")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Switch off Shopee TH" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the API's words when the switch is refused", async () => {
+    mocks.switchBrand.mockRejectedValue(
+      Object.assign(
+        new Error("This record is outside your assigned markets."),
+        {
+          status: 403,
+        },
+      ),
     );
     renderPage();
     await screen.findByRole("heading", { name: "Switch off Shopee TH" });
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
-    const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Switch off brand" }),
-      ).not.toBeDisabled(),
+        screen.getByRole("button", { name: "Switch off brand" }),
+      ).toBeEnabled(),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Switch off brand" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: /Reason/ }), {
+      target: { value: "Paused" },
+    });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Switch off brand" }),
+      within(dialog).getByRole("button", { name: "Switch off Shopee TH" }),
     );
-    await within(dialog).findByText("Shopee TH still has 7 links.");
+
     expect(
-      within(dialog).queryByRole("button", { name: "Switch off anyway" }),
-    ).not.toBeInTheDocument();
+      await within(dialog).findByText(
+        "This record is outside your assigned markets.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("reads the switch state only for an admin who may switch", async () => {
+    mocks.perms = new Set();
+    renderPage();
+    await screen.findByRole("heading", { name: "Logo and cover" });
+    expect(mocks.getBrandSwitchState).not.toHaveBeenCalled();
   });
 
   it("lists the brand's change history from the activity log", async () => {
