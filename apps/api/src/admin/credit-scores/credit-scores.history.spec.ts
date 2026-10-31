@@ -121,7 +121,14 @@ function sameId(a: unknown, b: unknown): boolean {
 
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, condition]) => {
-    if (key === 'user_id') return sameId(row.user_id, condition);
+    // `CreditScoreAudit.user_id` is a Mixed path (#2867,
+    // src/audit/mixed-object-id-paths.ts): mongoose never casts a string, so
+    // only an ObjectId matches the stored ObjectIds.
+    if (key === 'user_id') {
+      return (
+        condition instanceof Types.ObjectId && sameId(row.user_id, condition)
+      );
+    }
     if (key !== 'createdAt') throw new Error(`fake: unsupported field ${key}`);
     const at = row.createdAt instanceof Date ? row.createdAt.getTime() : NaN;
     return Object.entries(condition as Row).every(([op, arg]) => {
@@ -636,6 +643,7 @@ describe('CreditScoresService.getScoreHistory (#3480)', () => {
     const inRange = audit.reads.find((read) => bound(read, '$gte'));
     for (const read of audit.reads) {
       expect(Object.keys(read.filter).sort()).toEqual(['createdAt', 'user_id']);
+      expect(read.filter.user_id).toBeInstanceOf(Types.ObjectId);
       expect(String(read.filter.user_id)).toBe(USER_ID);
       for (const field of includedFields(read.projection)) {
         expect(SCORE_FIELDS).toContain(field);
@@ -646,12 +654,75 @@ describe('CreditScoresService.getScoreHistory (#3480)', () => {
     }
     // The newest row before 1 May, one row only.
     expect(before.filter.createdAt).toEqual({ $lt: new Date(from) });
-    expect(Object.values(before.sort ?? {})[0]).toBe(-1);
+    expect(before.sort).toEqual({ createdAt: -1, _id: -1 });
     expect(before.op === 'findOne' || before.limit === 1).toBe(true);
     // The rows from 1 May on, oldest first. No upper bound: a range that ends
     // before the first row still needs that row's previous score.
     expect(inRange.filter.createdAt).toEqual({ $gte: new Date(from) });
-    expect(Object.values(inRange.sort ?? {})[0]).toBe(1);
+    expect(inRange.sort).toEqual({ createdAt: 1, _id: 1 });
+  });
+
+  it('breaks a createdAt tie by insertion order (_id), before and inside the range', async () => {
+    const tie = (at: string, score: number) =>
+      auditRow(at, score - 1, score, 'Bronze', `Tier${score}`);
+    const firstBefore = tie('2026-03-10T05:00:00.000Z', 101);
+    const secondBefore = tie('2026-03-10T05:00:00.000Z', 102);
+    const firstInside = tie('2026-04-10T05:00:00.000Z', 201);
+    const secondInside = tie('2026-04-10T05:00:00.000Z', 202);
+    // Stored newest id first, so a read without the _id tie-break takes the
+    // wrong row.
+    const { service } = makeService(
+      [member()],
+      [secondBefore, firstBefore, secondInside, firstInside],
+    );
+    const answer = await service.getScoreHistory(
+      USER_ID,
+      { from: '2026-04', to: '2026-04' },
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(answer.points).toEqual([point('2026-04', 202, 'Tier202', true)]);
+    const carried = await service.getScoreHistory(
+      USER_ID,
+      { from: '2026-03', to: '2026-03' },
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(carried.points).toEqual([point('2026-03', 102, 'Tier102', true)]);
+    // The last row before May decides May alone. Stored oldest id first, so
+    // a newest-first read without the _id tie-break takes the wrong row.
+    const before = makeService([member()], [firstInside, secondInside]);
+    const may = await before.service.getScoreHistory(
+      USER_ID,
+      { from: '2026-05', to: '2026-05' },
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(may.points).toEqual([point('2026-05', 202, 'Tier202', false)]);
+  });
+
+  it('crosses a year: a row at 17:00Z on 31 December lands in January', async () => {
+    const { service } = makeService(
+      [member({ createdAt: new Date('2025-10-02T03:00:00.000Z') })],
+      [auditRow('2025-12-31T17:00:00.000Z', 150, 275, 'Bronze', 'Silver')],
+    );
+    const answer = await service.getScoreHistory(
+      USER_ID,
+      { from: '2025-11', to: '2026-02' },
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(answer).toMatchObject({
+      from: '2025-11',
+      to: '2026-02',
+      accountOpenedMonth: '2025-10',
+    });
+    expect(answer.points).toEqual([
+      point('2025-11', 150, 'Bronze', false),
+      point('2025-12', 150, 'Bronze', false),
+      point('2026-01', 275, 'Silver', true),
+      point('2026-02', 275, 'Silver', false),
+    ]);
   });
 
   it("never picks up another member's rows", async () => {
