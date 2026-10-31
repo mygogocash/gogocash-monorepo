@@ -345,7 +345,9 @@ describe("BE-30 unpaid referral bonuses", () => {
     const filtered = bodyOf<AdminV2ReferralUnpaidResponse>(
       call(UNPAID, { reason: "rounded_away" }),
     );
-    expect(filtered.meta.owedTotal).toBe(filtered.meta.byReason.rounded_away?.owed);
+    expect(filtered.meta.owedTotal).toBe(
+      filtered.meta.byReason.rounded_away?.owed,
+    );
   });
 
   it("narrows the rows and their total by reason, never the split by reason", () => {
