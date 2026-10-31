@@ -38,7 +38,7 @@ const SIGNUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 type MarketCountGroup = { _id?: unknown; count?: unknown };
 
 /**
- * #4361 slice 7, owner question Q1 (answer pending; built on option B): the
+ * #4361 slice 7, owner question Q1 (option B, decided on 1 Nov 2026): the
  * countries an admin's counts cover. Head office gets every country, a
  * country or region admin only its own (a region is the union of its
  * countries), and an assignment that resolved to no country is refused
@@ -103,9 +103,9 @@ export class MarketsSummaryService {
    * - `withdrawals_in_review`: parent withdrawals (no `parent_withdraw_id`)
    *   with status `pending`, by the withdrawal's own market: the Withdraw
    *   page's To review tab.
-   * Owner question Q2 (which accounts are members) is pending; this is
-   * option A. Three reads, each bounded at 5 s; a timeout fails the call and
-   * never answers zeros.
+   * Owner question Q2 (which accounts are members): option A, decided on
+   * 1 Nov 2026. Three reads, each bounded at 5 s; a timeout fails the call
+   * and never answers zeros.
    */
   async summary(
     access: AdminGeoAccess,
