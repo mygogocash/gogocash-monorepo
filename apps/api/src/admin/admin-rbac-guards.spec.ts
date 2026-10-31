@@ -905,3 +905,67 @@ describe('BE-30 unpaid list carries viewer like the paid ledger (#4195)', () => 
     }
   });
 });
+
+describe('BE-25 score history carries the audit read guards (#3480)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = CreditScoresController;
+  const history = 'getScoreHistory';
+  const audit = 'getAudit';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => CreditScoresController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/credit-scores/:userId/history declares the same roles, permission and guards as GET /admin/credit-scores/:userId/audit', () => {
+    expect(handlerOf(history)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(history))).toEqual(
+        Reflect.getMetadata(key, handlerOf(audit)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(history))).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, CreditScoresController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets every built-in admin role read, like the audit', () => {
+    for (const method of [history, audit]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, like the audit', () => {
+    for (const method of [history, audit]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
