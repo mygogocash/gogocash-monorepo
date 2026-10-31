@@ -133,6 +133,23 @@ describe("1A · Access denied (page 82, #4334)", () => {
   });
 
   it.each([
+    ["a page the role can open (a stale or hand-typed link)", "/dashboard"],
+    ["a menu page no guard checks", "/support"],
+  ])(
+    "given %s > then it says this page, and names no page it did not block",
+    (_case, blocked) => {
+      openFrom(blocked);
+
+      expect(
+        screen.getByText("Your role, Viewer, cannot open this page."),
+      ).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(
+        /Platform dashboard|Admin guide/,
+      );
+    },
+  );
+
+  it.each([
     ["an address outside the menu", "/no-such-page"],
     ["another site", "https://evil.example.com/roles"],
     ["a sentence", "Call 0800 000 000 to restore access"],

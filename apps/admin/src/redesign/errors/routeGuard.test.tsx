@@ -55,6 +55,20 @@ describe("the browser guard sends the blocked page to Access denied", () => {
     expect(screen.queryByText("Roles page")).toBeNull();
   });
 
+  it("given a blocked path with characters a query reserves > then it arrives whole", () => {
+    nav.pathname = "/roles/a&b+c";
+    perms.allowed = false;
+    renderGuarded();
+
+    const target = new URL(
+      String(nav.replace.mock.calls[0][0]),
+      "https://admin.gogocash.co",
+    );
+    expect([...target.searchParams.entries()]).toEqual([
+      ["from", "/roles/a&b+c"],
+    ]);
+  });
+
   it("given a role that may open the page > then no redirect", () => {
     perms.allowed = true;
     renderGuarded();

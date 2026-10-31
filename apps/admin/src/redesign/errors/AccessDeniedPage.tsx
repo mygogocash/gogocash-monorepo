@@ -5,7 +5,12 @@ import { Suspense } from "react";
 
 import { useRolesQuery } from "@/hooks/useRoles";
 import { usePermissions } from "@/hooks/usePermissions";
-import { fromApiRole, isRole, ROLE_LABELS } from "@/lib/rbac";
+import {
+  isRole,
+  permissionForRoute,
+  ROLE_LABELS,
+  type Permission,
+} from "@/lib/rbac";
 import type { RoleDef } from "@/types/api";
 
 import { FRAME_SECTIONS, resolveFrameLocation } from "../frame/frameNav";
@@ -14,34 +19,40 @@ import ErrorState from "./ErrorState";
 /**
  * The blocked page's name in the menu. The guards send its path as `from`
  * (`proxy.ts`, `RoutePermissionGuard`), but anyone can write a link with any
- * `from`, so only a name from the admin menu is ever shown, never what was
- * sent. The whole menu is searched: the admin's own menu leaves out the very
- * pages their role cannot open.
+ * `from`. So a page is named only when the guards' own check refuses this
+ * role, and only by its label in the admin menu, never by what was sent. The
+ * whole menu is searched: the admin's own menu leaves out the very pages their
+ * role cannot open.
  */
-function blockedPageName(from: string | null): string | null {
+function blockedPageName(
+  from: string | null,
+  can: (permission: Permission) => boolean,
+): string | null {
   if (!from?.startsWith("/")) return null;
+  const permission = permissionForRoute(from);
+  if (!permission || can(permission)) return null;
   return resolveFrameLocation(FRAME_SECTIONS, from, "")?.item.label ?? null;
 }
 
 /** A built-in role by its label; a custom role by its name in the role list. */
 function roleName(role: string, roles: readonly RoleDef[] | undefined): string {
-  const builtIn = fromApiRole(role);
-  if (isRole(builtIn)) return ROLE_LABELS[builtIn];
+  if (isRole(role)) return ROLE_LABELS[role];
   return roles?.find((def) => def.id === role)?.label ?? role;
 }
 
 function AccessDenied({ from }: { from: string | null }) {
-  const { role } = usePermissions();
+  const { role, can } = usePermissions();
   const { data } = useRolesQuery();
-  const page = blockedPageName(from) ?? "this page";
+  const page = blockedPageName(from, can) ?? "this page";
   return (
     <ErrorState
       icon="lock"
       title="Access denied"
       lines={[
         `Your role, ${roleName(role, data?.data)}, cannot open ${page}.`,
-        // adminUsers:manage, which changes an admin's role, is the Super
-        // Admin's alone among the built-in roles (pinned by the page's test).
+        // Changing an admin's role is `adminUsers:manage`, the Super Admin's
+        // alone among the built-in roles (pinned by the page's test), and the
+        // API's PATCH /admin/:id is @Roles('superadmin').
         "A Super Admin can change your role.",
       ]}
     />

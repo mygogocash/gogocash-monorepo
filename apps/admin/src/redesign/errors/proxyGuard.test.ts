@@ -58,6 +58,16 @@ describe("the edge guard sends the blocked page to Access denied", () => {
     ]);
   });
 
+  it("given a blocked path with characters a query reserves > then it arrives whole", async () => {
+    const target = redirectTarget(
+      await proxy(await signedIn("/roles/a&b+c", "viewer")),
+    );
+
+    expect([...(target?.searchParams.entries() ?? [])]).toEqual([
+      ["from", "/roles/a&b+c"],
+    ]);
+  });
+
   it("given a role that may open the page > then no redirect", async () => {
     const response = await proxy(await signedIn("/roles", "super_admin"));
 
