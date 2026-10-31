@@ -31,7 +31,11 @@
  *            found, live scoring not switched on;
  *   error    500 { statusCode: 500, message: "Internal server error" }
  *            (the drawn "Could not load");
- *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" }.
+ *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" };
+ *   unrecorded  membership-summary only: the drawn numbers with
+ *            paid_this_month null, as the API answers while the GoGoPass
+ *            billing record is not recording ("Not recorded yet"). Every
+ *            other route answers success.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="feature-status:empty,member-lookup:refused" npm run dev
@@ -115,10 +119,15 @@ const NONE: AdminV2SummaryNone = {};
 
 /* ---------- Drawn states and responses ---------- */
 
-type Drawn = "empty" | "error" | "refused";
+type Drawn = "empty" | "error" | "refused" | "unrecorded";
 
 function isDrawn(state: string): state is Drawn {
-  return state === "empty" || state === "error" || state === "refused";
+  return (
+    state === "empty" ||
+    state === "error" ||
+    state === "refused" ||
+    state === "unrecorded"
+  );
 }
 
 /** The state drawn for `key`: an exact key wins over "*"; null means success. */
@@ -245,10 +254,15 @@ function creditScoresReply(
 
 function membershipReply(
   empty: boolean,
+  unrecorded = false,
 ): AdminV2SummaryResponse<AdminV2MembershipSummary> {
-  const counts: AdminV2MembershipCounts = empty
-    ? { left_this_month: 0, paid_this_month: 0 }
-    : { left_this_month: 3, paid_this_month: 41 };
+  // #4361: paid_this_month is null while the GoGoPass billing record is not
+  // recording (the frame's "Not recorded yet"), drawn with
+  // `membership-summary:unrecorded`.
+  const counts: AdminV2MembershipCounts = {
+    left_this_month: empty ? 0 : 3,
+    paid_this_month: unrecorded ? null : empty ? 0 : 41,
+  };
   return { summary: block(counts, NONE, NONE) };
 }
 
@@ -984,7 +998,9 @@ export function tryMockAdminV2SharedRequest(
     case "credit-scores-summary":
       return respond(key, (empty) => ok(creditScoresReply(empty)));
     case "membership-summary":
-      return respond(key, (empty) => ok(membershipReply(empty)));
+      return respond(key, (empty) =>
+        ok(membershipReply(empty, stateFor(key) === "unrecorded")),
+      );
     case "subscriptions-summary":
       return respond(key, (empty) => ok(subscriptionsReply(empty)));
     case "product-access-summary":

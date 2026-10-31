@@ -249,10 +249,31 @@ export interface AdminV2CreditScoresSummary {
   asOf: string;
 }
 
-/** Page 26, this Bangkok calendar month. `superadmin`. */
+/**
+ * Page 26, this Bangkok calendar month (the month `asOf` falls in).
+ * `superadmin`. Both counts take the list's query and the admin's country
+ * scope; `left_this_month` drops the list's `status`, which its frame sets.
+ * An admin whose assignment resolves to no country gets zeros (paid still
+ * null while the billing record is not recording), as the list lists no
+ * rows.
+ */
 export interface AdminV2MembershipCounts {
+  /**
+   * Memberships that ended this month and have not come back: status
+   * `expired` with its end date in the month (the time ran out, a free trial
+   * that was not continued, or the account was deleted), or status
+   * `cancelled` with its cancel date in the month (an admin cancel).
+   */
   left_this_month: number;
-  paid_this_month: number;
+  /**
+   * GoGoPass members charged this month: a first payment or a renewal above
+   * 0 in production, dated by the purchase time, each member once, among the
+   * members the list holds. A free-trial start is not a charge; a charge
+   * refunded later still counts. Null while the GoGoPass billing record
+   * (#4069) is not recording (its switch is off, or its indexes are not
+   * built): the frame says "Not recorded yet", never 0.
+   */
+  paid_this_month: number | null;
 }
 
 export interface AdminV2MembershipSummary {

@@ -12,7 +12,10 @@ describe('MembershipController tier delete (#4367)', () => {
 
   it('passes the signed-in admin, read from the request, to the delete', async () => {
     const deleteTier = jest.fn().mockResolvedValue({ deleted: true });
-    const controller = new MembershipController({ deleteTier } as never);
+    const controller = new MembershipController(
+      { deleteTier } as never,
+      {} as never,
+    );
 
     await expect(
       controller.deleteTier(
@@ -35,7 +38,10 @@ describe('MembershipController tier delete (#4367)', () => {
 
   it('refuses a session with no admin identity before it touches the tier', () => {
     const deleteTier = jest.fn();
-    const controller = new MembershipController({ deleteTier } as never);
+    const controller = new MembershipController(
+      { deleteTier } as never,
+      {} as never,
+    );
 
     expect(() =>
       controller.deleteTier(tierId, requestFrom({ username: 'ops' })),

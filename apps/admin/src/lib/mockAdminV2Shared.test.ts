@@ -370,6 +370,31 @@ for (const c of SUMMARY_CASES) {
   });
 }
 
+describe("GET admin/membership/users/summary while the billing record is not recording (#4361)", () => {
+  it("draws unrecorded: paid_this_month null, never 0, with the left count kept", () => {
+    draw("membership-summary:unrecorded");
+    const r = call("admin/membership/users/summary");
+    expect(r?.status).toBe(200);
+    expect(summaryOf(r)?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+    expect(summaryOf(r)?.totals).toEqual({});
+    expect(summaryOf(r)?.items).toEqual({});
+  });
+
+  it("draws unrecorded for the membership summary only: another summary still answers success", () => {
+    draw("*:unrecorded");
+    expect(
+      summaryOf(call("admin/subscription/subscriptions/summary"))?.counts,
+    ).toEqual({ free_trial: 12 });
+    expect(summaryOf(call("admin/membership/users/summary"))?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+  });
+});
+
 describe("GET offer/admin/category/list/summary", () => {
   it("has one item per category, cat1 first with 3 brands and 3 terms brands", () => {
     const r = call("offer/admin/category/list/summary");
