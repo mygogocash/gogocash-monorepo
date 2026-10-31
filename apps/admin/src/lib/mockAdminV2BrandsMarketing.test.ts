@@ -833,8 +833,16 @@ describe("brand switch (#3981)", () => {
   });
 
   it("asks why before it switches off, in the API's words", () => {
+    // A missing reason answers every check the pipe runs on it, in its order.
+    expect(flip({ on: false })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        `reason must be shorter than or equal to 500 characters, ${REASON_REQUIRED}, reason must be a string`,
+        `/${SWITCH}`,
+      ),
+    });
     for (const body of [
-      { on: false },
       { on: false, reason: "" },
       { on: false, reason: "   " },
     ]) {

@@ -112,18 +112,23 @@ function makeStore(brands: Row[], offers: Row[]) {
         return query(() => copy(brands.find((b) => same(b._id, id)) ?? null));
       },
     ),
+    // Like a Mongoose Query: the update applies once, and the answer can be
+    // awaited directly or through `.lean()`.
     findOneAndUpdate: jest.fn(
-      async (
+      (
         filter: Record<string, unknown>,
         update: Record<string, unknown>,
         options: { returnDocument?: 'before' | 'after'; session?: unknown },
       ) => {
         note(options);
         const row = brands.find((b) => matches(b, filter));
-        if (!row) return null;
-        const before = copy(row);
-        applyUpdate(row, update);
-        return options.returnDocument === 'after' ? copy(row) : before;
+        let answer: Row | null = null;
+        if (row) {
+          const before = copy(row);
+          applyUpdate(row, update);
+          answer = options.returnDocument === 'after' ? copy(row) : before;
+        }
+        return query(() => answer);
       },
     ),
     findByIdAndUpdate: jest.fn(),
@@ -199,10 +204,15 @@ function setup({
     appendRequired: jest.fn().mockResolvedValue(undefined),
   };
   const unused = {} as never;
+  const brandRouteModel = {
+    find: jest.fn(() => ({
+      sort: jest.fn(() => ({ lean: jest.fn(async () => []) })),
+    })),
+  };
   const service = new BrandService(
     store.brandModel as never,
     store.offerModel as never,
-    unused, // BrandRoute
+    brandRouteModel as never,
     unused, // AffiliateProductImport
     unused, // CatalogProduct
     unused, // FeeRate
@@ -765,6 +775,54 @@ describe('BrandService.switchBrand (#3981)', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reading the brand (GET /brand/:id)', () => {
+    it('while switched off > says who, when, why and how many programs, never which', async () => {
+      const fixture = shopee();
+      const { service } = setup(fixture);
+      await service.switchBrand(
+        String(fixture.brand._id),
+        { on: false, reason: REASON },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const read = await service.findOne(String(fixture.brand._id), HQ_ACCESS);
+
+      expect(read.disabled).toBe(true);
+      expect(read.switched_off).toEqual({
+        reason: REASON,
+        by: ACTOR.label,
+        at: expect.any(String),
+        program_count: 4,
+      });
+      const json = JSON.stringify(read);
+      expect(json).not.toContain('offer_ids');
+      expect(json).not.toContain('by_id');
+    });
+
+    it('once on again > carries no switch-off record', async () => {
+      const fixture = shopee();
+      const { service } = setup(fixture);
+      await service.switchBrand(
+        String(fixture.brand._id),
+        { on: false, reason: REASON },
+        HQ_ACCESS,
+        ACTOR,
+      );
+      await service.switchBrand(
+        String(fixture.brand._id),
+        { on: true },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const read = await service.findOne(String(fixture.brand._id), HQ_ACCESS);
+
+      expect(read.disabled).toBe(false);
+      expect(read).not.toHaveProperty('switched_off');
     });
   });
 });

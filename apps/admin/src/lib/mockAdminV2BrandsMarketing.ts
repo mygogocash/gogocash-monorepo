@@ -9,6 +9,7 @@
  *   GET  /admin/brand-pages/summary    key brand-list-summary
  *   GET  /offer/admin/category/list    key category-list
  *   PUT  /admin/category-order         key category-order
+ *   PATCH /brand/:id/switch            key brand-switch (#3981)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -38,6 +39,12 @@
  * the viewer floor and are not checked. Markets are not modelled: every call
  * reads as head office, and `refused` draws a country team.
  *
+ * The brand switch keeps which fixture brands are switched off, in memory
+ * until reset. It counts a brand's programs that are not inactive as the ones
+ * a switch-off hides, but the list does not redraw them as inactive, and
+ * today's `GET /brand/:id`, which the brand page reads the switch from, is not
+ * answered here (nor is the brand page itself).
+ *
  * Not modelled: unknown query or body keys (the API's pipe refuses them with
  * "property <key> should not exist"; the typed client cannot send one), a
  * country written as a name such as "Thailand" (the API reads it as TH; the
@@ -51,6 +58,8 @@ import {
   ADMIN_V2_BRAND_LIST_SORTS,
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
   ADMIN_V2_BRAND_PARTNERS,
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
   type AdminV2BrandListCounts,
@@ -60,6 +69,8 @@ import {
   type AdminV2BrandListSummary,
   type AdminV2BrandPartner,
   type AdminV2BrandsMarketingErrorBody,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchResponse,
   type AdminV2CategoryOrderResponse,
   type AdminV2ProgramState,
   type AdminV2SummaryResponse,
@@ -81,7 +92,11 @@ type MockApiInput = {
 type MockApiResult = { status: number; body: unknown };
 
 type RouteKey =
-  "brand-list" | "brand-list-summary" | "category-list" | "category-order";
+  | "brand-list"
+  | "brand-list-summary"
+  | "category-list"
+  | "category-order"
+  | "brand-switch";
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 
@@ -98,6 +113,7 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "brand-list-summary": OUT_OF_MARKETS_MESSAGE,
   "category-list": FORBIDDEN_MESSAGE,
   "category-order": COUNTRY_TEAM_MESSAGE,
+  "brand-switch": OUT_OF_MARKETS_MESSAGE,
 };
 /** `ListBrandPagesQueryDto`'s bounds. */
 const MAX_COUNTRY_LENGTH = 40;
@@ -409,8 +425,12 @@ const LINKS: LinkSeed[] = [
 /** Category ids in the saved order; empty until the first save. */
 let categoryOrder: string[] = [];
 
+/** #3981: the fixture brands switched off in this session, by brand id. */
+const switchedOff = new Map<string, AdminV2BrandSwitchedOff>();
+
 export function __resetMockAdminV2BrandsMarketingForTest(): void {
   categoryOrder = [];
+  switchedOff.clear();
 }
 
 function ok(body: unknown): MockApiResult {
@@ -895,8 +915,79 @@ function saveCategoryOrder(body: unknown, path: string): MockApiResult {
   return ok(answer);
 }
 
+/**
+ * `SwitchBrandDto` through the API's pipe (#3981), in the order it reports:
+ * `on`, then the reason's length, emptiness and type. The reason is trimmed
+ * first, and on a switch-on a blank one is no reason.
+ */
+function switchBodyMessages(on: unknown, reason: unknown): string[] {
+  const messages: string[] = [];
+  if (typeof on !== "boolean") messages.push("on must be a boolean value");
+  if (on === true && (reason === undefined || reason === "")) return messages;
+  if (
+    typeof reason !== "string" ||
+    validatorLength(reason) > ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH
+  ) {
+    messages.push(
+      `reason must be shorter than or equal to ${ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH} characters`,
+    );
+  }
+  if (reason === undefined || reason === null || reason === "") {
+    messages.push(ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE);
+  }
+  if (typeof reason !== "string") messages.push("reason must be a string");
+  return messages;
+}
+
+/** `PATCH /brand/:id/switch` (#3981), as `BrandService.switchBrand` answers. */
+function switchBrand(
+  brandId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const reason =
+    typeof fields.reason === "string" ? fields.reason.trim() : fields.reason;
+  const messages = switchBodyMessages(fields.on, reason);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const brand = BRANDS.find((seed) => seed.id === brandId);
+  if (!brand) return apiError(404, "Brand not found.", path);
+  const record = switchedOff.get(brandId);
+  if (fields.on === false) {
+    if (record) {
+      return apiError(409, `${brand.name} is already switched off.`, path);
+    }
+    const hidden = LINKS.filter(
+      (link) => link.brand === brandId && link.state !== "inactive",
+    ).length;
+    const next: AdminV2BrandSwitchedOff = {
+      reason: reason as string,
+      by: "admin@gogocash.co",
+      at: new Date().toISOString(),
+      program_count: hidden,
+    };
+    switchedOff.set(brandId, next);
+    const answer: AdminV2BrandSwitchResponse = {
+      id: brandId,
+      on: false,
+      programs: hidden,
+      switched_off: next,
+    };
+    return ok(answer);
+  }
+  if (!record) return apiError(409, `${brand.name} is already on.`, path);
+  switchedOff.delete(brandId);
+  const answer: AdminV2BrandSwitchResponse = {
+    id: brandId,
+    on: true,
+    programs: record.program_count,
+    switched_off: null,
+  };
+  return ok(answer);
+}
+
 /** As the API's `@Roles('support')` with `@RequirePermission('brands:manage')`. */
-function mayOrderCategories(role: string): boolean {
+function mayManageBrands(role: string): boolean {
   return meetsApiRoleFloor(role, "support", () =>
     roleCan(role, "brands:manage"),
   );
@@ -915,6 +1006,14 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   if (method === "PUT" && joined === "admin/category-order") {
     return "category-order";
   }
+  if (
+    method === "PATCH" &&
+    path.length === 3 &&
+    path[0] === "brand" &&
+    path[2] === "switch"
+  ) {
+    return "brand-switch";
+  }
   return null;
 }
 
@@ -930,7 +1029,12 @@ export function tryMockAdminV2BrandsMarketingRequest(
   if (!key) return null;
   const path = apiPath(input);
   const role = input.role ?? "viewer";
-  if (key === "category-order" && !mayOrderCategories(role)) {
+  // The brand switch has the same bar as the category order (support +
+  // brands:manage); mockApiCore asks no permission for a /brand write.
+  if (
+    (key === "category-order" || key === "brand-switch") &&
+    !mayManageBrands(role)
+  ) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   const state = stateFor(key);
@@ -940,5 +1044,8 @@ export function tryMockAdminV2BrandsMarketingRequest(
   if (key === "brand-list") return listBrands(query, state, path);
   if (key === "brand-list-summary") return brandSummary(query, state, path);
   if (key === "category-list") return listCategories(query, state);
+  if (key === "brand-switch") {
+    return switchBrand(input.path[1] ?? "", input.body, path);
+  }
   return saveCategoryOrder(input.body, path);
 }
