@@ -3,7 +3,7 @@ type: Runbook
 title: CI workflows
 description: Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes.
 tags: [audience:internal, delivery, testing]
-timestamp: 2026-10-22T00:00:00Z
+timestamp: 2026-10-31T00:00:00Z
 ---
 
 # CI workflows
@@ -35,6 +35,12 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `staging-smoke.yml` | twice daily + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback (`INVOLVE_POSTBACK_TEST_TOKEN`). |
 | `e2e-preview.yml` | push → `preview` + daily + manual | **Advisory, never a gate** (approved 2026-10-22). Customer-app Playwright against `https://preview.gogocash.co`: waits for the `env-manifest.json` release marker when the push rebuilds the app image, refuses a build whose manifest is not the preview build, and runs only the reviewed preview-safe specs. Customer JWT specs skip unless `E2E_PREVIEW_CUSTOMER_USER_ID` + `E2E_PREVIEW_CUSTOMER_TOKEN` are set. See [testing](../testing/index.md). |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
+
+⚠️ **Stacked PRs and Depot cost.** `pull_request` stays scoped to base
+`main` on purpose. A PR whose base is another feature branch gets **no** Depot
+CI today. Widening those triggers to all bases would give stacked layers CI at
+extra Depot cost — that is a **founder decision**, not an agent default. See
+[stacked-prs](./stacked-prs.md). Keep `automerge.yml` main-only either way.
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
 load-bearing. Promotion fails closed unless the exact source SHA has successful

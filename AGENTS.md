@@ -119,6 +119,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
+- **Stacked PRs** — How to split work into stacked, verifiable PRs, put stack order in the body, and why CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
 
 ## gototrack
 
