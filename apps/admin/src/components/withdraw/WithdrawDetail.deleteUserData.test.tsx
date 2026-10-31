@@ -315,4 +315,69 @@ describe("WithdrawDetail > the Delete toast follows the answer's status (#4422)"
     );
     expect(mocks.toast.success).not.toHaveBeenCalled();
   });
+
+  it("given already_scheduled with no date > then the fallback toast, not success", async () => {
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      status: "already_scheduled",
+      deletionScheduledFor: null,
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        "Deletion already scheduled for this member. Money records are kept.",
+      ),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("given already_deleted with no date > then the fallback toast, not success", async () => {
+    mocks.deleteWithdrawUserData.mockResolvedValueOnce({
+      status: "already_deleted",
+      deletionScheduledFor: null,
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        "Already deleted: this member's personal data was removed. Money records are kept.",
+      ),
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("given the answer is scheduled and the refetch reports the date > then the Delete form is gone", async () => {
+    mocks.deleteWithdrawUserData.mockImplementation(async () => {
+      mocks.detail = memberDetail({
+        deletionRequestedAt: "2026-10-28T05:00:00.000Z",
+        deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+        anonymizedAt: null,
+      });
+      return {
+        status: "scheduled",
+        deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+        anonymizedAt: null,
+      };
+    });
+
+    renderDetail();
+    expect(await screen.findByPlaceholderText("DELETE")).toBeInTheDocument();
+    await confirmDelete();
+
+    await waitFor(() =>
+      expect(screen.queryByPlaceholderText("DELETE")).toBeNull(),
+    );
+    expect(
+      screen.getByText(
+        "Deletion scheduled: this member's personal data is removed after 27/11/2026. Money records are kept.",
+      ),
+    ).toBeInTheDocument();
+    expect(mocks.toast.success).toHaveBeenCalledWith(SCHEDULED_TOAST);
+  });
 });

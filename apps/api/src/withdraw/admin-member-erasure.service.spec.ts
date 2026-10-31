@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { projectEventPayload } from '@gogocash/analytics-schema';
@@ -324,5 +325,30 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       'committed',
       'analytics',
     ]);
+  });
+
+  it('given capture rejects > then the deletion is still scheduled and the log names no member (#4422)', async () => {
+    const message = `posthog down for ${USER}`;
+    analytics.capture.mockRejectedValueOnce(new Error(message));
+    const errors = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(
+      service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+    ).resolves.toEqual({
+      status: 'scheduled',
+      deletionScheduledFor: IN_30_DAYS,
+      anonymizedAt: null,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).toContain(
+      'Analytics emit failed for data_deletion_requested',
+    );
+    expect(logged).toContain('Error');
+    expect(logged).not.toContain(USER);
+    expect(logged).not.toContain(message);
+    errors.mockRestore();
   });
 });
