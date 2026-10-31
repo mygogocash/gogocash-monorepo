@@ -2149,9 +2149,11 @@ export class AdminService {
     ]);
 
     const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
+    // #4809: only a half that still settles is folded in. A voided MyCashback
+    // half no longer settles (#810), so the amount cell must not count it.
     const companions = parentIds.length
       ? await this.withdrawModel
-          .find({ parent_withdraw_id: { $in: parentIds } })
+          .find(liveCompanionMongoFilter({ $in: parentIds }))
           .lean()
           .exec()
       : [];
@@ -2221,9 +2223,10 @@ export class AdminService {
       .exec();
 
     const parentIds = (parents ?? []).map((row) => row?._id).filter(Boolean);
+    // #4809: the totals add only halves that still settle, as the list does.
     const companions = parentIds.length
       ? await this.withdrawModel
-          .find({ parent_withdraw_id: { $in: parentIds } })
+          .find(liveCompanionMongoFilter({ $in: parentIds }))
           .select('parent_withdraw_id amount_total')
           .lean()
           .exec()

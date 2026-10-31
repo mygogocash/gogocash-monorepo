@@ -102,6 +102,38 @@ function makeQuery<T>(value: T) {
 }
 
 /**
+ * #4809: a MyCashback companion read as Mongo answers it, for
+ * `withdrawModel.find.mockImplementationOnce`. It keeps the halves of the
+ * parents in `parent_withdraw_id.$in`, in stored order. With
+ * `mycashback_voided_at: null` (Mongo matches it on null and on a missing
+ * field) a voided half is left out; without it every half comes back. Any
+ * other key or void value throws, so a changed filter cannot pass unnoticed.
+ */
+function companionRead(halves: Record<string, unknown>[]) {
+  const routed = new Set(['parent_withdraw_id', 'mycashback_voided_at']);
+  return (filter: Record<string, any>) => {
+    const extra = Object.keys(filter).filter((key) => !routed.has(key));
+    if (extra.length > 0) {
+      throw new Error(`unrouted companion filter: ${extra.join(',')}`);
+    }
+    const voidClause = 'mycashback_voided_at' in filter;
+    if (voidClause && filter.mycashback_voided_at !== null) {
+      throw new Error('unrouted void clause');
+    }
+    const parents = ((filter.parent_withdraw_id?.$in ?? []) as unknown[]).map(
+      (id) => String(id),
+    );
+    return makeQuery(
+      halves.filter(
+        (half) =>
+          parents.includes(String(half.parent_withdraw_id)) &&
+          (!voidClause || half.mycashback_voided_at == null),
+      ),
+    );
+  };
+}
+
+/**
  * #3129: a query over real Mongoose offer documents. Without `.lean()` it
  * resolves hydrated documents, as `find().exec()` does at runtime (their
  * fields are prototype getters, not own properties); after `.lean()` it
@@ -1259,6 +1291,7 @@ describe('AdminService', () => {
 
       expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
         parent_withdraw_id: { $in: [parentId] },
+        mycashback_voided_at: null,
       });
       expect(result.data).toHaveLength(1);
       expect(result.data[0]).toMatchObject({
@@ -1280,6 +1313,75 @@ describe('AdminService', () => {
       withdrawModel.find
         .mockReturnValueOnce(makeQuery([parent]))
         .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    // #4809: a voided MyCashback half no longer settles (#810), so the amount
+    // cell, built from the attached half, must not use it. The list keeps one
+    // half per parent and the last one read wins, so the voided half comes
+    // back LAST here.
+    it('getWithdrawAll > given a live half and a voided half read last > then only the live half is attached (#4809)', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 500,
+        toObject() {
+          return { _id: parentId, amount_total: 500 };
+        },
+      };
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 25,
+              mycashback_voided_at: new Date('2026-10-30T00:00:00.000Z'),
+            },
+          ]),
+        );
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        mycashback_companion: { amount_total: 40 },
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [parentId] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    it('getWithdrawAll > given only a voided half > then no companion is attached (#4809)', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 500,
+        toObject() {
+          return { _id: parentId, amount_total: 500 };
+        },
+      };
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 25,
+              mycashback_voided_at: new Date('2026-10-30T00:00:00.000Z'),
+            },
+          ]),
+        );
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
       const result = await service.getWithdrawAll();
@@ -12359,6 +12461,73 @@ describe('AdminService', () => {
       expect(
         withdrawModel.find.mock.results[0].value.select,
       ).toHaveBeenCalledWith(expect.stringContaining(' bank_name '));
+    });
+
+    // #4809: the totals leave a voided MyCashback half out (#810). The summary
+    // keeps one half per parent and the last one read wins, so the pending
+    // request's voided half comes back LAST; the transferred request's only
+    // half is voided.
+    it('getWithdrawSummary > given voided MyCashback halves > then the totals leave them out (#4809)', async () => {
+      const pendingId = new Types.ObjectId();
+      const paidId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: pendingId,
+              status: 'pending',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+              createdAt: new Date('2026-10-01T00:00:00.000Z'),
+            },
+            {
+              _id: paidId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+            {
+              parent_withdraw_id: paidId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 490 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 490,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [pendingId, paidId] },
+        mycashback_voided_at: null,
+      });
     });
   });
 });
