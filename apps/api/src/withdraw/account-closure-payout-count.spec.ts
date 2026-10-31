@@ -5,7 +5,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  MongooseModule,
+} from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import mongoose, { Types } from 'mongoose';
 
@@ -202,10 +206,10 @@ describe('runAccountClosurePayoutCount (#3113 slice 4)', () => {
       ...CLOSURE_COUNT_HELD_REASONS,
     ]);
     expect(out.held).toMatchObject({
-      below_minimum: { count: 1, thb_total: '20.50', balance_not_read: 0 },
-      no_bank_rail: { count: 1, thb_total: '0.00', balance_not_read: 1 },
-      no_balance: { count: 1, thb_total: '0.00', balance_not_read: 0 },
-      already_filed: { count: 0, thb_total: '0.00', balance_not_read: 0 },
+      below_minimum: { count: 1, thb_total_read: '20.50', balance_not_read: 0 },
+      no_bank_rail: { count: 1, thb_total_read: '0.00', balance_not_read: 1 },
+      no_balance: { count: 1, thb_total_read: '0.00', balance_not_read: 0 },
+      already_filed: { count: 0, thb_total_read: '0.00', balance_not_read: 0 },
     });
     expect(out.would_be_paid).toEqual({ count: 0, thb_total: '0.00' });
   });
@@ -245,7 +249,11 @@ describe('runAccountClosurePayoutCount (#3113 slice 4)', () => {
       await runAccountClosurePayoutCount({ users, planner, now: NOW }),
     );
     expect(out.held).toMatchObject({
-      balance_unavailable: { count: 1, thb_total: '0.00', balance_not_read: 1 },
+      balance_unavailable: {
+        count: 1,
+        thb_total_read: '0.00',
+        balance_not_read: 1,
+      },
     });
     expect(out.errors).toEqual({ 'UnauthorizedException:401': 1, Error: 1 });
     expect(out).toMatchObject({
@@ -317,6 +325,34 @@ describe('runAccountClosurePayoutCount (#3113 slice 4)', () => {
       cap: 3,
     });
     expect(plan).not.toHaveBeenCalled();
+  });
+
+  it('counts exactly the cap: 500 pending deletions are planned and none is refused', async () => {
+    const { users } = fakeUsers(idsOf(500));
+    const { planner, plan } = fakePlanner(() => held('no_balance', 0, 50));
+    const result = await runAccountClosurePayoutCount({
+      users,
+      planner,
+      now: NOW,
+    });
+    expect(printed(result)).toMatchObject({ pending_deletions: 500 });
+    expect(plan).toHaveBeenCalledTimes(500);
+  });
+
+  it('refuses the page that takes paging past the cap, before planning its member, when paging finds more than the count', async () => {
+    const { users } = fakeUsers(idsOf(501), { pending: 500 });
+    const { planner, plan } = fakePlanner(() => held('no_balance', 0, 50));
+    const result = await runAccountClosurePayoutCount({
+      users,
+      planner,
+      now: NOW,
+    });
+    expect(printed(result)).toMatchObject({
+      refused: 'pending_over_cap',
+      pending_deletions: 501,
+      cap: 500,
+    });
+    expect(plan).toHaveBeenCalledTimes(500);
   });
 
   it('PIN: prints counts only, under these keys', async () => {
@@ -428,6 +464,45 @@ describe('closureCountModule (#3113 slice 4)', () => {
     ).toBeUndefined();
   });
 
+  it('opens the connection with autoIndex and autoCreate off, so the count builds no index and creates no collection', () => {
+    const forRoot = jest.spyOn(MongooseModule, 'forRoot');
+    try {
+      closureCountModule('mongodb://127.0.0.1:27017/closure_count_options');
+      expect(forRoot).toHaveBeenCalledWith(
+        'mongodb://127.0.0.1:27017/closure_count_options',
+        expect.objectContaining({ autoIndex: false, autoCreate: false }),
+      );
+    } finally {
+      forRoot.mockRestore();
+    }
+  });
+
+  it('answers each name Nest probes with undefined on every stand-in, the six hook names included', () => {
+    const probed = [
+      'constructor',
+      'then',
+      'onModuleInit',
+      'onApplicationBootstrap',
+      'onModuleDestroy',
+      'beforeApplicationShutdown',
+      'onApplicationShutdown',
+    ];
+    for (const token of STAND_INS) {
+      const standIn = valueOf(token);
+      for (const name of probed) expect(standIn[name]).toBeUndefined();
+    }
+  });
+
+  it('throws on every property read a stand-in does not answer for, never returning a function as a default', () => {
+    // REVENUECAT_OPTIONS is an options object that WithdrawService reads field
+    // by field, so a field read on it must refuse too. It is in STAND_INS.
+    for (const token of STAND_INS) {
+      const standIn = valueOf(token);
+      expect(() => standIn.dispatch).toThrow(ClosureCountRefusedError);
+      expect(() => standIn.entitlementId).toThrow(ClosureCountRefusedError);
+    }
+  });
+
   it('reads the countries registry the way the API does, without its boot seed', async () => {
     const provider = providerOf(CountriesService) as {
       useFactory: (...deps: unknown[]) => CountriesService;
@@ -520,14 +595,407 @@ describe('refuseDatabaseWrites (#3113 slice 4)', () => {
     }
     expect(collection.insertOne).toBe(originalInsertOne);
   });
+
+  it('names every write method of the driver on each prototype, so a dropped name fails here', () => {
+    const groups: Array<[string, object, readonly string[]]> = [
+      [
+        'Collection',
+        mongoose.mongo.Collection.prototype,
+        [
+          'insertOne',
+          'insertMany',
+          'updateOne',
+          'updateMany',
+          'replaceOne',
+          'deleteOne',
+          'deleteMany',
+          'findOneAndUpdate',
+          'findOneAndReplace',
+          'findOneAndDelete',
+          'bulkWrite',
+          'initializeOrderedBulkOp',
+          'initializeUnorderedBulkOp',
+          'createIndex',
+          'createIndexes',
+          'dropIndex',
+          'dropIndexes',
+          'createSearchIndex',
+          'createSearchIndexes',
+          'updateSearchIndex',
+          'dropSearchIndex',
+          'drop',
+          'rename',
+        ],
+      ],
+      [
+        'Db',
+        mongoose.mongo.Db.prototype,
+        [
+          'createCollection',
+          'dropCollection',
+          'dropDatabase',
+          'renameCollection',
+          'createIndex',
+          'removeUser',
+          'setProfilingLevel',
+          'runCursorCommand',
+        ],
+      ],
+      ['Admin', mongoose.mongo.Admin.prototype, ['removeUser']],
+      ['MongoClient', mongoose.mongo.MongoClient.prototype, ['bulkWrite']],
+    ];
+    const undos = groups.flatMap(([, target, names]) =>
+      names.map((name) => replaceWithSpy(target, name).undo),
+    );
+    const notRefused: string[] = [];
+    const restore = refuseDatabaseWrites();
+    try {
+      for (const [label, target, names] of groups) {
+        for (const name of names) {
+          try {
+            (target as Record<string, Method>)[name].call({});
+            notRefused.push(`${label}.${name}`);
+          } catch (error) {
+            if (!(error instanceof ClosureCountWriteRefusedError)) {
+              notRefused.push(`${label}.${name}`);
+            }
+          }
+        }
+      }
+      expect(notRefused).toEqual([]);
+    } finally {
+      restore();
+      for (const undo of undos.reverse()) undo();
+    }
+  });
+});
+
+/** A prototype method, as this spec calls the driver's. */
+type Method = (...args: unknown[]) => unknown;
+
+/** Swaps a prototype method for a spy that reports the driver ran. */
+function replaceWithSpy(target: object, name: string) {
+  const spy = jest.fn((..._args: unknown[]): unknown => 'driver ran');
+  const descriptor = Object.getOwnPropertyDescriptor(target, name);
+  Object.defineProperty(target, name, {
+    configurable: true,
+    writable: true,
+    value: spy,
+  });
+  const undo = (): void => {
+    if (descriptor) Object.defineProperty(target, name, descriptor);
+    else delete (target as Record<string, unknown>)[name];
+  };
+  return { spy, undo };
+}
+
+/** Every prototype the refusal patches, with its own descriptors now. */
+type DriverSnapshot = Array<[object, PropertyDescriptorMap]>;
+
+function snapshotDriverPrototypes(): DriverSnapshot {
+  return [
+    mongoose.mongo.Collection.prototype,
+    mongoose.mongo.Db.prototype,
+    mongoose.mongo.Admin.prototype,
+    mongoose.mongo.MongoClient.prototype,
+  ].map((proto) => [proto, Object.getOwnPropertyDescriptors(proto)]);
+}
+
+/** Puts every patched prototype back as the snapshot found it. */
+function restoreDriverPrototypes(snapshot: DriverSnapshot): void {
+  for (const [proto, descriptors] of snapshot) {
+    for (const key of Reflect.ownKeys(proto)) {
+      if (!Object.prototype.hasOwnProperty.call(descriptors, key)) {
+        delete (proto as Record<PropertyKey, unknown>)[key];
+      }
+    }
+    Object.defineProperties(proto, descriptors);
+  }
+}
+
+describe('refuseDatabaseWrites reaches every write path (#3113 slice 4, review F1)', () => {
+  const CollectionProto = mongoose.mongo.Collection
+    .prototype as unknown as Record<string, Method>;
+  const DbProto = mongoose.mongo.Db.prototype as unknown as Record<
+    string,
+    Method
+  >;
+  const AdminProto = mongoose.mongo.Admin.prototype as unknown as Record<
+    string,
+    Method
+  >;
+  const ClientProto = mongoose.mongo.MongoClient.prototype as unknown as Record<
+    string,
+    Method
+  >;
+  let undos: Array<() => void> = [];
+  let aggregateSpy: jest.Mock;
+  let dbAggregateSpy: jest.Mock;
+  let commandSpy: jest.Mock;
+  let adminCommandSpy: jest.Mock;
+  let runCursorSpy: jest.Mock;
+  let removeUserSpy: jest.Mock;
+  let setProfilingSpy: jest.Mock;
+  let adminRemoveUserSpy: jest.Mock;
+  let bulkWriteSpy: jest.Mock;
+
+  // Every method under test is a spy here, so a missing refusal shows as "did
+  // not throw", and the real driver never runs.
+  beforeEach(() => {
+    undos = [];
+    const install = (target: object, name: string): jest.Mock => {
+      const swap = replaceWithSpy(target, name);
+      undos.push(swap.undo);
+      return swap.spy;
+    };
+    aggregateSpy = install(CollectionProto, 'aggregate');
+    dbAggregateSpy = install(DbProto, 'aggregate');
+    commandSpy = install(DbProto, 'command');
+    adminCommandSpy = install(AdminProto, 'command');
+    runCursorSpy = install(DbProto, 'runCursorCommand');
+    removeUserSpy = install(DbProto, 'removeUser');
+    setProfilingSpy = install(DbProto, 'setProfilingLevel');
+    adminRemoveUserSpy = install(AdminProto, 'removeUser');
+    bulkWriteSpy = install(ClientProto, 'bulkWrite');
+  });
+
+  afterEach(() => {
+    for (const undo of undos.reverse()) undo();
+  });
+
+  it('refuses an aggregate with a $out or $merge stage anywhere in the pipeline, before the driver runs', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      const writing = [
+        [{ $out: 'x' }],
+        [{ $match: {} }, { $merge: { into: 'x' } }],
+        [{ $match: {} }, { $group: { _id: 1 } }, { $out: 'x' }],
+      ];
+      for (const pipeline of writing) {
+        expect(() => CollectionProto.aggregate.call({}, pipeline)).toThrow(
+          ClosureCountWriteRefusedError,
+        );
+        expect(() => DbProto.aggregate.call({}, pipeline)).toThrow(
+          ClosureCountWriteRefusedError,
+        );
+      }
+      expect(aggregateSpy).not.toHaveBeenCalled();
+      expect(dbAggregateSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('lets an aggregate with no write stage reach the driver unchanged, so countDocuments still runs', async () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      const pipeline = [
+        { $match: { status: 'x' } },
+        { $group: { _id: 1, n: { $sum: 1 } } },
+      ];
+      const self = {};
+      expect(
+        CollectionProto.aggregate.call(self, pipeline, { maxTimeMS: 5 }),
+      ).toBe('driver ran');
+      expect(aggregateSpy).toHaveBeenCalledWith(pipeline, { maxTimeMS: 5 });
+      expect(aggregateSpy.mock.contexts[0]).toBe(self);
+      // countDocuments reads its count through this.aggregate.
+      aggregateSpy.mockReturnValueOnce({
+        next: async () => ({ n: 3 }),
+        close: async () => undefined,
+      });
+      const counter = Object.create(
+        mongoose.mongo.Collection.prototype,
+      ) as Record<string, Method>;
+      await expect(
+        CollectionProto.countDocuments.call(counter, { status: 'x' }),
+      ).resolves.toBe(3);
+      expect(aggregateSpy).toHaveBeenLastCalledWith(
+        [{ $match: { status: 'x' } }, { $group: { _id: 1, n: { $sum: 1 } } }],
+        {},
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a raw command that is not a read, on the database and on the admin database', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      const writes = [
+        { insert: 'users', documents: [] },
+        { update: 'users', updates: [] },
+        { delete: 'users', deletes: [] },
+        { findAndModify: 'users', query: {}, update: {} },
+        { create: 'users' },
+        { drop: 'users' },
+        { createIndexes: 'users', indexes: [] },
+        { collMod: 'users' },
+        { createUser: 'someone', pwd: 'x', roles: [] },
+      ];
+      for (const command of writes) {
+        expect(() => DbProto.command.call({}, command)).toThrow(
+          ClosureCountWriteRefusedError,
+        );
+        expect(() => AdminProto.command.call({}, command)).toThrow(
+          ClosureCountWriteRefusedError,
+        );
+      }
+      expect(commandSpy).not.toHaveBeenCalled();
+      expect(adminCommandSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a raw aggregate command whose pipeline writes, and runs one whose pipeline does not', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() =>
+        DbProto.command.call(
+          {},
+          {
+            aggregate: 'users',
+            pipeline: [{ $match: {} }, { $merge: 'x' }],
+            cursor: {},
+          },
+        ),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(() =>
+        AdminProto.command.call(
+          {},
+          {
+            aggregate: 'users',
+            pipeline: [{ $out: 'x' }],
+            cursor: {},
+          },
+        ),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(commandSpy).not.toHaveBeenCalled();
+      expect(adminCommandSpy).not.toHaveBeenCalled();
+      expect(
+        DbProto.command.call(
+          {},
+          {
+            aggregate: 'users',
+            pipeline: [{ $match: {} }],
+            cursor: {},
+          },
+        ),
+      ).toBe('driver ran');
+      expect(commandSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('lets read commands, ping included, reach the driver unchanged', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      const reads = [
+        { ping: 1 },
+        { hello: 1 },
+        { isMaster: 1 },
+        { buildInfo: 1 },
+        { buildinfo: 1 },
+        { listCollections: 1 },
+        { listIndexes: 'users' },
+        { count: 'users' },
+        { find: 'users', filter: {} },
+        { aggregate: 'users', pipeline: [{ $match: {} }], cursor: {} },
+        { distinct: 'users', key: 'status' },
+        { collStats: 'users' },
+        { dbStats: 1 },
+      ];
+      for (const command of reads) {
+        expect(DbProto.command.call({}, command)).toBe('driver ran');
+      }
+      expect(AdminProto.command.call({}, { ping: 1 })).toBe('driver ran');
+      expect(commandSpy).toHaveBeenCalledTimes(reads.length);
+      expect(adminCommandSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses runCursorCommand outright, since it can run any command', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() =>
+        DbProto.runCursorCommand.call({}, { insert: 'users', documents: [] }),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(() =>
+        DbProto.runCursorCommand.call({}, { find: 'users', filter: {} }),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(runCursorSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses the client bulkWrite, which mongoose Connection.bulkWrite calls', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() =>
+        ClientProto.bulkWrite.call({}, [{ insertOne: { document: { x: 1 } } }]),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(bulkWriteSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses removeUser and setProfilingLevel on the database, and removeUser on the admin database', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() => DbProto.removeUser.call({}, 'someone')).toThrow(
+        ClosureCountWriteRefusedError,
+      );
+      expect(() => DbProto.setProfilingLevel.call({}, 'all')).toThrow(
+        ClosureCountWriteRefusedError,
+      );
+      expect(() => AdminProto.removeUser.call({}, 'someone')).toThrow(
+        ClosureCountWriteRefusedError,
+      );
+      expect(removeUserSpy).not.toHaveBeenCalled();
+      expect(setProfilingSpy).not.toHaveBeenCalled();
+      expect(adminRemoveUserSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('undoes every wrapper and refusal, restoring each original', () => {
+    const insertOne = CollectionProto.insertOne;
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(CollectionProto.aggregate).not.toBe(aggregateSpy);
+      expect(DbProto.command).not.toBe(commandSpy);
+      expect(ClientProto.bulkWrite).not.toBe(bulkWriteSpy);
+    } finally {
+      restore();
+    }
+    expect(CollectionProto.aggregate).toBe(aggregateSpy);
+    expect(DbProto.aggregate).toBe(dbAggregateSpy);
+    expect(DbProto.command).toBe(commandSpy);
+    expect(DbProto.runCursorCommand).toBe(runCursorSpy);
+    expect(DbProto.removeUser).toBe(removeUserSpy);
+    expect(DbProto.setProfilingLevel).toBe(setProfilingSpy);
+    expect(AdminProto.command).toBe(adminCommandSpy);
+    expect(AdminProto.removeUser).toBe(adminRemoveUserSpy);
+    expect(ClientProto.bulkWrite).toBe(bulkWriteSpy);
+    expect(CollectionProto.insertOne).toBe(insertOne);
+  });
 });
 
 describe('runClosureCountCli (#3113 slice 4)', () => {
   let createContext: jest.SpyInstance;
   let errors: jest.SpyInstance;
   let logs: jest.SpyInstance;
+  let drivers: DriverSnapshot;
 
   beforeEach(() => {
+    drivers = snapshotDriverPrototypes();
     createContext = jest
       .spyOn(NestFactory, 'createApplicationContext')
       .mockRejectedValue(new Error('unit tests never connect'));
@@ -536,6 +1004,8 @@ describe('runClosureCountCli (#3113 slice 4)', () => {
   });
 
   afterEach(() => {
+    // The CLI installs the refusal and keeps no undo, so put the prototypes back.
+    restoreDriverPrototypes(drivers);
     jest.restoreAllMocks();
   });
 
@@ -572,5 +1042,50 @@ describe('runClosureCountCli (#3113 slice 4)', () => {
     await expect(runClosureCountCli(['--help'], {})).resolves.toBe(0);
     expect(String(logs.mock.calls[0]?.[0])).toContain('There is no apply mode');
     expect(createContext).not.toHaveBeenCalled();
+  });
+
+  it('installs the write refusal before it boots the app, when a MONGO_URI is set', async () => {
+    // A spy stands in for insertOne, so a missing refusal shows as "did not
+    // throw" and the real driver never runs. The snapshot restores it.
+    replaceWithSpy(mongoose.mongo.Collection.prototype, 'insertOne');
+    let refusedAtBoot = false;
+    createContext.mockImplementationOnce(async () => {
+      try {
+        (
+          mongoose.mongo.Collection.prototype as unknown as Record<
+            string,
+            Method
+          >
+        ).insertOne.call({});
+      } catch (error) {
+        refusedAtBoot = error instanceof ClosureCountWriteRefusedError;
+      }
+      throw new Error('stop before connecting');
+    });
+    await expect(
+      runClosureCountCli([], {
+        MONGO_URI: 'mongodb://127.0.0.1:27017/closure_count',
+      }),
+    ).resolves.toBe(1);
+    expect(refusedAtBoot).toBe(true);
+  });
+
+  it('prints a failed run as the error class and code, never its message', async () => {
+    const error = Object.assign(
+      new Error('auth failed for ops, password hunter2, host 10.0.0.5'),
+      { name: 'MongoServerError', codeName: 'AuthenticationFailed' },
+    );
+    createContext.mockRejectedValueOnce(error);
+    await expect(
+      runClosureCountCli([], {
+        MONGO_URI: 'mongodb://127.0.0.1:27017/closure_count',
+      }),
+    ).resolves.toBe(1);
+    expect(errors).toHaveBeenCalledWith(
+      'count-account-closure-payouts failed: MongoServerError AuthenticationFailed',
+    );
+    for (const [line] of errors.mock.calls) {
+      expect(String(line)).not.toContain('hunter2');
+    }
   });
 });

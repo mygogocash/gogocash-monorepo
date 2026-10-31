@@ -18,11 +18,14 @@
  * It never writes:
  *   - it boots only what `plan()` needs (closureCountModule): no index build,
  *     no collection creation, no countries seed and no FX store; every other
- *     dependency is a stand-in that refuses any call;
- *   - refuseDatabaseWrites() makes every MongoDB write in this process throw,
- *     before it connects;
- *   - its own reads are two countDocuments and an _id-only find, each with
- *     maxTimeMS, through readOnlyAuditDb.
+ *     dependency is a stand-in that throws on any property read it does not
+ *     answer for;
+ *   - refuseDatabaseWrites() makes every write method of the driver's
+ *     Collection, Db, Admin and MongoClient prototypes throw, refuses an
+ *     aggregate with a $out or $merge stage, and refuses every raw command
+ *     outside a read allowlist, all before it connects;
+ *   - its own reads are two countDocuments (each an aggregate) and an _id-only
+ *     find, each with maxTimeMS, through readOnlyAuditDb.
  *
  * PDPA: no member id, email, phone number, name or bank detail is printed.
  *
@@ -368,7 +371,7 @@ export function formatAccountClosurePayoutCount(
         reason,
         {
           count: bucket.count,
-          thb_total: formatMinor(bucket.satang),
+          thb_total_read: formatMinor(bucket.satang),
           balance_not_read: bucket.balanceNotRead,
         },
       ]),
@@ -382,8 +385,14 @@ export class ClosureCountRefusedError extends Error {
   override name = 'ClosureCountRefusedError';
 }
 
-/** Names Nest probes on every provider; a stand-in answers undefined. */
+/**
+ * Names Nest reads on every provider; a stand-in answers undefined. Nest reads
+ * `constructor` while it scans providers (discoverable-meta-host-collection.js):
+ * undefined makes it fall back to the metatype, which is null for a value
+ * provider, so discovery finds no metadata key and moves on.
+ */
 const NEST_PROBED_NAMES = new Set([
+  'constructor',
   'then',
   'onModuleInit',
   'onApplicationBootstrap',
@@ -394,20 +403,18 @@ const NEST_PROBED_NAMES = new Set([
 
 /**
  * A dependency `plan()` never uses (audit log, notices, ops alerts, partner
- * calls, points). Any call throws ClosureCountRefusedError, and Nest finds no
- * lifecycle hook on it, so nothing runs at boot either.
+ * calls, points). Any property read throws ClosureCountRefusedError, so a read
+ * never answers with a default (a call throws at the read). Nest finds no
+ * lifecycle hook on it, and symbols read as undefined, so nothing runs at boot.
  */
 export function refusingStandIn(label: string): object {
   return new Proxy(Object.freeze({}), {
     get(_target, property) {
-      if (typeof property !== 'string' || NEST_PROBED_NAMES.has(property)) {
-        return undefined;
-      }
-      return () => {
-        throw new ClosureCountRefusedError(
-          `${label}.${property} is not available in the read-only closure payout count.`,
-        );
-      };
+      if (typeof property !== 'string') return undefined;
+      if (NEST_PROBED_NAMES.has(property)) return undefined;
+      throw new ClosureCountRefusedError(
+        `${label}.${property} is not available in the read-only closure payout count.`,
+      );
     },
   });
 }
@@ -558,36 +565,132 @@ const DB_WRITE_METHODS = [
   'dropDatabase',
   'renameCollection',
   'createIndex',
+  'removeUser',
+  'setProfilingLevel',
+  // Runs any command, reads included, so it is refused outright.
+  'runCursorCommand',
 ] as const;
+
+const ADMIN_WRITE_METHODS = ['removeUser'] as const;
+
+const CLIENT_WRITE_METHODS = ['bulkWrite'] as const;
+
+/** The raw commands a count may run. A raw command's first key names it. */
+const READ_COMMANDS: ReadonlySet<string> = new Set([
+  'ping',
+  'hello',
+  'isMaster',
+  'buildInfo',
+  // The driver's own spelling, used by Admin.buildInfo and serverInfo.
+  'buildinfo',
+  'listCollections',
+  'listIndexes',
+  'count',
+  'find',
+  'aggregate',
+  'distinct',
+  'collStats',
+  'dbStats',
+]);
+
+/** A prototype method, as the driver's are called here. */
+type Method = (...args: unknown[]) => unknown;
+
+/** A pipeline stage that writes: `$out` or `$merge` as a key of the stage. */
+function writesStage(stage: unknown): boolean {
+  return (
+    typeof stage === 'object' &&
+    stage !== null &&
+    ('$out' in stage || '$merge' in stage)
+  );
+}
+
+/** Why an aggregate pipeline may not run, or null if it may. */
+function pipelineRefusal(pipeline: unknown): string | null {
+  if (pipeline === undefined) return null;
+  if (!Array.isArray(pipeline)) {
+    return 'aggregate refused: the pipeline is not an array, so it cannot be checked for $out or $merge';
+  }
+  return pipeline.some(writesStage)
+    ? 'aggregate refused: a $out or $merge stage writes'
+    : null;
+}
+
+/** Why a raw command may not run, or null if it may. */
+function commandRefusal(command: unknown): string | null {
+  const name =
+    typeof command === 'object' && command !== null && !Array.isArray(command)
+      ? Object.keys(command)[0]
+      : undefined;
+  if (name === undefined) {
+    return 'command refused: a raw command must be a document that names its command';
+  }
+  if (!READ_COMMANDS.has(name)) {
+    return `command ${name} refused: only read commands run through this count`;
+  }
+  if (name === 'aggregate') {
+    return pipelineRefusal((command as { pipeline?: unknown }).pipeline);
+  }
+  return null;
+}
 
 export class ClosureCountWriteRefusedError extends Error {
   override name = 'ClosureCountWriteRefusedError';
 }
 
 /**
- * Defence in depth: every MongoDB write in this process throws. Mongoose and
- * this script reach MongoDB only through `mongoose.mongo`, the driver
- * mongoose bundles, so its Collection and Db prototypes carry every write.
- * Install it before connecting. Returns the undo, for tests.
+ * Defence in depth, installed before it connects. Mongoose and this script
+ * reach MongoDB only through `mongoose.mongo`, the driver mongoose bundles, so
+ * its prototypes carry every path:
+ *   - every write method of Collection, Db, Admin and MongoClient throws;
+ *   - an aggregate (Collection or Db) with a $out or $merge stage throws, and
+ *     any other pipeline reaches the driver unchanged (countDocuments is one);
+ *   - Db.command and Admin.command run a read command only (READ_COMMANDS), and
+ *     an aggregate command only without $out or $merge.
+ * Returns the undo, for tests.
  */
 export function refuseDatabaseWrites(): () => void {
   const saved: Array<[object, string, PropertyDescriptor | undefined]> = [];
+  const put = (target: object, name: string, value: unknown): void => {
+    saved.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
+    Object.defineProperty(target, name, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  };
   const refuse = (target: object, names: readonly string[]): void => {
     for (const name of names) {
-      saved.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
-      Object.defineProperty(target, name, {
-        configurable: true,
-        writable: true,
-        value: () => {
-          throw new ClosureCountWriteRefusedError(
-            `${name} refused: the closure payout count never writes.`,
-          );
-        },
+      put(target, name, () => {
+        throw new ClosureCountWriteRefusedError(
+          `${name} refused: the closure payout count never writes.`,
+        );
       });
     }
   };
-  refuse(mongoose.mongo.Collection.prototype, COLLECTION_WRITE_METHODS);
-  refuse(mongoose.mongo.Db.prototype, DB_WRITE_METHODS);
+  const guard = (
+    target: object,
+    name: string,
+    refusalOf: (args: unknown[]) => string | null,
+  ): void => {
+    const original = (target as Record<string, Method>)[name];
+    put(target, name, function (this: unknown, ...args: unknown[]): unknown {
+      const reason = refusalOf(args);
+      if (reason !== null) throw new ClosureCountWriteRefusedError(reason);
+      return original.apply(this, args);
+    });
+  };
+  const { Collection, Db, Admin, MongoClient } = mongoose.mongo;
+  refuse(Collection.prototype, COLLECTION_WRITE_METHODS);
+  refuse(Db.prototype, DB_WRITE_METHODS);
+  refuse(Admin.prototype, ADMIN_WRITE_METHODS);
+  refuse(MongoClient.prototype, CLIENT_WRITE_METHODS);
+  guard(Collection.prototype, 'aggregate', ([pipeline]) =>
+    pipelineRefusal(pipeline),
+  );
+  guard(Db.prototype, 'aggregate', ([pipeline]) => pipelineRefusal(pipeline));
+  guard(Db.prototype, 'command', ([command]) => commandRefusal(command));
+  guard(Admin.prototype, 'command', ([command]) => commandRefusal(command));
   return () => {
     for (const [target, name, descriptor] of saved.reverse()) {
       if (descriptor) Object.defineProperty(target, name, descriptor);
@@ -626,7 +729,7 @@ const USAGE = `Usage, in the gogocash-api container:
 Read-only (#3113 decision 17, slice 4). For every member whose deletion is
 pending, runs the closure payout plan the deletion's filing runs and prints
 counts only: would be paid (count, THB total), held by reason (count, THB
-total, balances not read), errors by class and HTTP status, and new deletion
+total read, balances not read), errors by class and HTTP status, and new deletion
 requests in the last 30 days. No ids, emails, names or bank details.
 There is no apply mode: --dry-run and --json change nothing (the answer is
 always JSON), and any write-looking flag is refused. It refuses above
