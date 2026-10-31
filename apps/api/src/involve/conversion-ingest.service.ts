@@ -1706,9 +1706,13 @@ export class ConversionIngestService {
       // Never a release receipt beside a kept hold (see above).
       const kept = { ...row };
       if (HOLD_RELEASE_FIELD in kept) {
+        // The takeover overwrites flag_reason, so the dropped receipt's reason
+        // is the row's only record of the hold the pull confirmed. It is a
+        // quarantine reason, never member data.
+        const droppedReason = holdReleaseOf(kept)?.reason ?? 'unknown';
         delete kept[HOLD_RELEASE_FIELD];
         this.logger.warn(
-          `programme_cashback_hold_receipt_dropped source=${source} conversion_id=${String(row.conversion_id)}`,
+          `programme_cashback_hold_receipt_dropped source=${source} conversion_id=${String(row.conversion_id)} reason=${droppedReason}`,
         );
       }
       return applyFlaggedProgrammeHold(kept);

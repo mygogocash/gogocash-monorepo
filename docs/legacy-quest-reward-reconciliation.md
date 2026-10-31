@@ -165,9 +165,12 @@ and rerun dry-run; never reuse the old checksum.
 
 The checksum confirms the data, not the code. Run the dry-run and the apply
 from the same deployed build, at or after `d86a7ec8d` (#3100 slice 3b), and
-before the apply check that every `purchase-state:` operation that sets
-`legacy_point_reconciliation_status: 'ready'` also sets
-`legacy_point_balance_only: true` (see
+before the apply check that no `purchase-state:` operation leaves a row
+`ready` without `legacy_point_balance_only: true`. Each operation that sets
+`legacy_point_reconciliation_status: 'ready'` must either also set the mark
+or target a row that already has it. An operation sets only the fields that
+change, so the report does not show a mark the row already has: look those
+rows up by the operation's `id` (see
 `docs/runbooks/3100-purchase-points-owed.md`).
 
 ## 2. Prepare reviewed manifest evidence

@@ -641,7 +641,11 @@ describe('refuseDatabaseWrites (#3113 slice 4)', () => {
           'runCursorCommand',
         ],
       ],
-      ['Admin', mongoose.mongo.Admin.prototype, ['removeUser']],
+      [
+        'Admin',
+        mongoose.mongo.Admin.prototype,
+        ['removeUser', 'validateCollection'],
+      ],
       ['MongoClient', mongoose.mongo.MongoClient.prototype, ['bulkWrite']],
     ];
     const undos = groups.flatMap(([, target, names]) =>
@@ -698,6 +702,7 @@ function snapshotDriverPrototypes(): DriverSnapshot {
     mongoose.mongo.Db.prototype,
     mongoose.mongo.Admin.prototype,
     mongoose.mongo.MongoClient.prototype,
+    mongoose.mongo.AggregationCursor.prototype,
   ].map((proto) => [proto, Object.getOwnPropertyDescriptors(proto)]);
 }
 
@@ -728,6 +733,8 @@ describe('refuseDatabaseWrites reaches every write path (#3113 slice 4, review F
     string,
     Method
   >;
+  const CursorProto = mongoose.mongo.AggregationCursor
+    .prototype as unknown as Record<string, Method>;
   let undos: Array<() => void> = [];
   let aggregateSpy: jest.Mock;
   let dbAggregateSpy: jest.Mock;
@@ -738,6 +745,7 @@ describe('refuseDatabaseWrites reaches every write path (#3113 slice 4, review F
   let setProfilingSpy: jest.Mock;
   let adminRemoveUserSpy: jest.Mock;
   let bulkWriteSpy: jest.Mock;
+  let cursorAddStageSpy: jest.Mock;
 
   // Every method under test is a spy here, so a missing refusal shows as "did
   // not throw", and the real driver never runs.
@@ -757,6 +765,7 @@ describe('refuseDatabaseWrites reaches every write path (#3113 slice 4, review F
     setProfilingSpy = install(DbProto, 'setProfilingLevel');
     adminRemoveUserSpy = install(AdminProto, 'removeUser');
     bulkWriteSpy = install(ClientProto, 'bulkWrite');
+    cursorAddStageSpy = install(CursorProto, 'addStage');
   });
 
   afterEach(() => {
@@ -985,6 +994,99 @@ describe('refuseDatabaseWrites reaches every write path (#3113 slice 4, review F
     expect(AdminProto.removeUser).toBe(adminRemoveUserSpy);
     expect(ClientProto.bulkWrite).toBe(bulkWriteSpy);
     expect(CollectionProto.insertOne).toBe(insertOne);
+  });
+
+  it('hands the driver a copy of the checked pipeline, so a stage pushed onto the caller array later never reaches it (review D1-1)', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      const drivers: Array<[Record<string, Method>, jest.Mock]> = [
+        [CollectionProto, aggregateSpy],
+        [DbProto, dbAggregateSpy],
+      ];
+      for (const [proto, spy] of drivers) {
+        const pipeline: Array<Record<string, unknown>> = [{ $match: {} }];
+        expect(proto.aggregate.call({}, pipeline, { maxTimeMS: 5 })).toBe(
+          'driver ran',
+        );
+        const [received, options] = spy.mock.calls[0] as [unknown[], unknown];
+        expect(received).not.toBe(pipeline);
+        expect(received).toEqual([{ $match: {} }]);
+        expect(options).toEqual({ maxTimeMS: 5 });
+        // A $merge pushed after the check, before the cursor's first read.
+        pipeline.push({ $merge: 'x' });
+        expect(received).toEqual([{ $match: {} }]);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a $out or $merge stage that a cursor adds later, out() included, and lets other stages through (review D1-1)', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() => CursorProto.addStage.call({}, { $merge: 'x' })).toThrow(
+        ClosureCountWriteRefusedError,
+      );
+      expect(() => CursorProto.addStage.call({}, { $out: 'x' })).toThrow(
+        ClosureCountWriteRefusedError,
+      );
+      // out() is addStage({ $out }), looked up on the cursor when it runs.
+      const cursor = Object.create(
+        mongoose.mongo.AggregationCursor.prototype,
+      ) as Record<string, Method>;
+      expect(() => cursor.out('x')).toThrow(ClosureCountWriteRefusedError);
+      expect(cursorAddStageSpy).not.toHaveBeenCalled();
+      const self = {};
+      expect(CursorProto.addStage.call(self, { $match: {} })).toBe(
+        'driver ran',
+      );
+      expect(cursorAddStageSpy).toHaveBeenCalledWith({ $match: {} });
+      expect(cursorAddStageSpy.mock.contexts[0]).toBe(self);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses the out option, which the driver turns into a $out stage when the cursor first reads', () => {
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(() =>
+        CollectionProto.aggregate.call({}, [{ $match: {} }], { out: 'x' }),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(() =>
+        DbProto.aggregate.call({}, [{ $match: {} }], { out: 'x' }),
+      ).toThrow(ClosureCountWriteRefusedError);
+      expect(aggregateSpy).not.toHaveBeenCalled();
+      expect(dbAggregateSpy).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('undoes every patch on all five prototypes, the cursor and validateCollection included, restoring each original (review D1-1)', () => {
+    const before = snapshotDriverPrototypes();
+    const validateCollection = AdminProto.validateCollection;
+    const restore = refuseDatabaseWrites();
+    try {
+      expect(CursorProto.addStage).not.toBe(cursorAddStageSpy);
+      expect(AdminProto.validateCollection).not.toBe(validateCollection);
+    } finally {
+      restore();
+    }
+    expect(CursorProto.addStage).toBe(cursorAddStageSpy);
+    expect(AdminProto.validateCollection).toBe(validateCollection);
+    // Every own property of every patched prototype is the one it was.
+    for (const [proto, descriptors] of before) {
+      expect(Object.getOwnPropertyNames(proto)).toEqual(
+        Object.getOwnPropertyNames(descriptors),
+      );
+      for (const name of Object.getOwnPropertyNames(descriptors)) {
+        expect([
+          name,
+          Object.getOwnPropertyDescriptor(proto, name)?.value,
+        ]).toEqual([name, descriptors[name].value]);
+      }
+    }
   });
 });
 

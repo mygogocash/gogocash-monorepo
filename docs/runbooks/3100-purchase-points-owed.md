@@ -51,10 +51,18 @@ report says approved purchases are still without their points.
   build and an apply from another both pass it, so an apply from a build
   before slice 3b would still write `ready` stamps without the mark. Run
   `--dry-run` and `--apply` from the same deployed build, at or after
-  `d86a7ec8d` (#3100 slice 3b). Before the apply, check that every
-  `purchase-state:` operation in the dry-run report that sets
-  `legacy_point_reconciliation_status: 'ready'` also sets
-  `legacy_point_balance_only: true`.
+  `d86a7ec8d` (#3100 slice 3b). Before the apply, check that no
+  `purchase-state:` operation in the dry-run report leaves a row `ready`
+  without the mark: each one that sets
+  `legacy_point_reconciliation_status: 'ready'` must either also set
+  `legacy_point_balance_only: true` or target a row that already has it.
+  An operation sets only the fields that change (`addPurchaseState`), so a
+  row that already has the mark, such as one un-stamped in step 6 of 'Before
+  and after apply' (the mark stays), gets an operation without it, and
+  nothing in the report shows that mark. List the `id` of each operation
+  that sets `ready` without the mark, and check those rows with a read-only
+  user; this must return nothing:
+  `db.conversions.find({ _id: { $in: [ObjectId('<id>'), ...] }, legacy_point_balance_only: { $ne: true } }, { _id: 1 })`
 - Reach: once the repair is on (`dry` or `apply`), both the repair and the award
   scan look back `PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS` (90) days from approval. The
   approval date is `lifecycle_occurred_at`, or the purchase date for a row with no

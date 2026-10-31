@@ -449,10 +449,17 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
       conversion_status: 'quarantined',
       flag_reason: REASON,
       programme_cashback_held_at: HELD_AT,
+      // The forensic copy of the pull's confirmation stays on the kept hold.
+      raw: {
+        released_by: 'authoritative_pull',
+        released_from_status: 'quarantined',
+      },
     });
     expect(stored).not.toHaveProperty('hold_release');
+    // The takeover overwrote flag_reason, so the line keeps the dropped
+    // receipt's reason: the row's only record of the hold the pull confirmed.
     expect(warn).toHaveBeenCalledWith(
-      'programme_cashback_hold_receipt_dropped source=involve conversion_id=900031180',
+      'programme_cashback_hold_receipt_dropped source=involve conversion_id=900031180 reason=predates_mint',
     );
 
     await service.upsertFromAuthoritativePull(
@@ -465,6 +472,13 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
       flag_reason: REASON,
     });
     expect(stored).not.toHaveProperty('hold_release');
+    // Once, for the receipt the first write dropped: the second write carries
+    // no receipt, so it must not log the line again.
+    expect(
+      warn.mock.calls.filter(([line]) =>
+        String(line).startsWith('programme_cashback_hold_receipt_dropped'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('R2: a pull rejection that confirms another hold on a held order lands with no receipt, so a later approval is held again', async () => {

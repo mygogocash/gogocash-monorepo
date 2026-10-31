@@ -235,17 +235,24 @@ programme_cashback_not_allowed`, and `programme_cashback_held_at` records
   at its next write while it is not final (an approved or rejected order is
   never moved back). Once on, leave it on; off is the emergency undo.
 - After a switch-off, only an order a partner still writes gets that next
-  write. The nightly re-reads cover the last 4 months, and a held order does
-  not by itself keep an older Involve month in the re-read, so an order held
-  for longer may get no next write. Run the admin page Conversions > Refresh
+  write. The nightly Involve re-read covers the last 4 purchase months (this
+  calendar month and the 3 before it). The window counts the month an order
+  was bought in, not how long it has been held, so an order reported late
+  can fall outside it after a week on hold. A held order does not by itself
+  keep an older month in the re-read, so a held Involve order bought before
+  that window may get no next write. Run the admin page Conversions > Refresh
   from partner (superadmin) for each older month that still has held Involve
-  orders. An older held AccessTrade, Optimise or Impact order is credited
-  only by that network's next notice for it.
-- A reviewed release made while the switch is off ends this hold on that
-  order for good: a row with a release receipt is never held for the flag
-  again, even after the switch goes back on. For example, a backdated
-  postback in the off window can hold the order as `predates_mint`, and a
-  Release of that hold then credits it.
+  orders. The AccessTrade, Optimise and Impact re-read runs only while
+  `PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1`, which is off by default, and
+  then reads the last 4 months only; any other held order on those networks
+  is credited only by that network's next notice for it.
+- A reviewed release of another hold on a held order ends this hold on that
+  order for good, with the switch on or off: a row with a release receipt is
+  never held for the flag again. For example, a backdated postback in an off
+  window can hold the order as `predates_mint`. After the switch is back on,
+  that reason stays on the order until its next partner write, and a Release
+  of it in that time ends both holds, so the order is credited with no
+  programme review.
 
 Count held orders by programme (read-only):
 

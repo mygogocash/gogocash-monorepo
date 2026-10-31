@@ -21,9 +21,11 @@
  *     dependency is a stand-in that throws on any property read it does not
  *     answer for;
  *   - refuseDatabaseWrites() makes every write method of the driver's
- *     Collection, Db, Admin and MongoClient prototypes throw, refuses an
- *     aggregate with a $out or $merge stage, and refuses every raw command
- *     outside a read allowlist, all before it connects;
+ *     Collection, Db, Admin and MongoClient prototypes throw (and
+ *     Admin.validateCollection), refuses a $out or $merge stage in an
+ *     aggregate's pipeline, in its `out` option or through a cursor's
+ *     addStage, hands the driver a copy of the checked pipeline, and refuses
+ *     every raw command outside a read allowlist, all before it connects;
  *   - its own reads are two countDocuments (each an aggregate) and an _id-only
  *     find, each with maxTimeMS, through readOnlyAuditDb.
  *
@@ -571,7 +573,9 @@ const DB_WRITE_METHODS = [
   'runCursorCommand',
 ] as const;
 
-const ADMIN_WRITE_METHODS = ['removeUser'] as const;
+// validateCollection runs its own operation, not Admin.command, and copies
+// every option it is given into the validate command.
+const ADMIN_WRITE_METHODS = ['removeUser', 'validateCollection'] as const;
 
 const CLIENT_WRITE_METHODS = ['bulkWrite'] as const;
 
@@ -634,6 +638,38 @@ function commandRefusal(command: unknown): string | null {
   return null;
 }
 
+/**
+ * Why an aggregate call may not run, or null if it may. The driver turns a
+ * string `out` option into a $out stage when the cursor first reads
+ * (operations/aggregate.js), outside the pipeline, so the option is checked
+ * too.
+ */
+function aggregateRefusal([pipeline, options]: unknown[]): string | null {
+  const out = (options as { out?: unknown } | undefined)?.out;
+  if (out !== undefined && out !== null) {
+    return 'aggregate refused: the out option adds a $out stage, which writes';
+  }
+  return pipelineRefusal(pipeline);
+}
+
+/**
+ * The driver's cursor keeps the pipeline array it is handed and builds the
+ * command from it only at the first read (cursor/aggregation_cursor.js), so
+ * the driver gets a copy of the checked array: a stage pushed onto the
+ * caller's array later never reaches the cursor.
+ */
+function withPipelineCopy(args: unknown[]): unknown[] {
+  const [pipeline, ...rest] = args;
+  return Array.isArray(pipeline) ? [[...pipeline], ...rest] : args;
+}
+
+/** Why a cursor's addStage (out() included) may not run, or null. */
+function stageRefusal([stage]: unknown[]): string | null {
+  return writesStage(stage)
+    ? 'addStage refused: a $out or $merge stage writes'
+    : null;
+}
+
 export class ClosureCountWriteRefusedError extends Error {
   override name = 'ClosureCountWriteRefusedError';
 }
@@ -642,9 +678,13 @@ export class ClosureCountWriteRefusedError extends Error {
  * Defence in depth, installed before it connects. Mongoose and this script
  * reach MongoDB only through `mongoose.mongo`, the driver mongoose bundles, so
  * its prototypes carry every path:
- *   - every write method of Collection, Db, Admin and MongoClient throws;
- *   - an aggregate (Collection or Db) with a $out or $merge stage throws, and
- *     any other pipeline reaches the driver unchanged (countDocuments is one);
+ *   - every write method of Collection, Db, Admin and MongoClient throws, and
+ *     so does Admin.validateCollection;
+ *   - an aggregate (Collection or Db) with a $out or $merge stage, or with the
+ *     `out` option, throws; any other reaches the driver with a copy of the
+ *     checked pipeline, so a stage pushed onto the caller's array later never
+ *     runs (countDocuments is one such read);
+ *   - a cursor's addStage, and so out(), throws for a $out or $merge stage;
  *   - Db.command and Admin.command run a read command only (READ_COMMANDS), and
  *     an aggregate command only without $out or $merge.
  * Returns the undo, for tests.
@@ -672,25 +712,26 @@ export function refuseDatabaseWrites(): () => void {
     target: object,
     name: string,
     refusalOf: (args: unknown[]) => string | null,
+    passOn: (args: unknown[]) => unknown[] = (args) => args,
   ): void => {
     const original = (target as Record<string, Method>)[name];
     put(target, name, function (this: unknown, ...args: unknown[]): unknown {
       const reason = refusalOf(args);
       if (reason !== null) throw new ClosureCountWriteRefusedError(reason);
-      return original.apply(this, args);
+      return original.apply(this, passOn(args));
     });
   };
-  const { Collection, Db, Admin, MongoClient } = mongoose.mongo;
+  const { AggregationCursor, Collection, Db, Admin, MongoClient } =
+    mongoose.mongo;
   refuse(Collection.prototype, COLLECTION_WRITE_METHODS);
   refuse(Db.prototype, DB_WRITE_METHODS);
   refuse(Admin.prototype, ADMIN_WRITE_METHODS);
   refuse(MongoClient.prototype, CLIENT_WRITE_METHODS);
-  guard(Collection.prototype, 'aggregate', ([pipeline]) =>
-    pipelineRefusal(pipeline),
-  );
-  guard(Db.prototype, 'aggregate', ([pipeline]) => pipelineRefusal(pipeline));
+  guard(Collection.prototype, 'aggregate', aggregateRefusal, withPipelineCopy);
+  guard(Db.prototype, 'aggregate', aggregateRefusal, withPipelineCopy);
   guard(Db.prototype, 'command', ([command]) => commandRefusal(command));
   guard(Admin.prototype, 'command', ([command]) => commandRefusal(command));
+  guard(AggregationCursor.prototype, 'addStage', stageRefusal);
   return () => {
     for (const [target, name, descriptor] of saved.reverse()) {
       if (descriptor) Object.defineProperty(target, name, descriptor);
