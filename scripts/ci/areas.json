@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "description": "Single source of truth for path areas shared by .githooks/pre-push and .depot/workflows/ci.yml paths-filter. CI path lists for areas with ci:true must stay byte-equal to the dorny filters block (asserted by scripts/ci/touched-areas.test.mjs).",
+  "alwaysLocalCommands": [
+    {
+      "label": "repo · dependency hygiene",
+      "command": "npm run test:dependency-hygiene"
+    },
+    {
+      "label": "repo · DoS acceptance",
+      "command": "npm run test:dos-acceptance"
+    },
+    {
+      "label": "repo · dead code",
+      "command": "npm exec -- knip --no-progress"
+    },
+    {
+      "label": "repo · md links",
+      "command": "npm run check:links"
+    }
+  ],
+  "areas": [
+    {
+      "id": "root",
+      "ci": true,
+      "paths": [
+        "package.json",
+        "depot.json",
+        "docker-bake.hcl",
+        "package-lock.json",
+        "turbo.json",
+        "knip.json",
+        "tsconfig*.json",
+        "cloudbuild/**"
+      ],
+      "localCommands": [],
+      "ciJobs": [],
+      "fanOutLocal": ["api", "app", "admin", "knowledge"],
+      "shellKey": null
+    },
+    {
+      "id": "api",
+      "ci": true,
+      "paths": ["apps/api/**"],
+      "localCommands": [
+        {
+          "label": "api  · typecheck",
+          "command": "npm exec -- tsc -p apps/api/tsconfig.json --noEmit"
+        },
+        {
+          "label": "api  · lint",
+          "command": "npm run lint:ci -w gogocash-api"
+        }
+      ],
+      "ciJobs": ["api-typecheck", "api-lint", "api-test"],
+      "shellKey": "API"
+    },
+    {
+      "id": "app",
+      "ci": true,
+      "paths": ["apps/app/**"],
+      "localCommands": [
+        {
+          "label": "app  · typecheck",
+          "command": "npm run typecheck -w @gogocash/mobile"
+        },
+        {
+          "label": "app  · tests",
+          "command": "npm run test:coverage -w @gogocash/mobile"
+        }
+      ],
+      "ciJobs": ["app"],
+      "shellKey": "APP"
+    },
+    {
+      "id": "admin",
+      "ci": true,
+      "paths": ["apps/admin/**"],
+      "localCommands": [
+        {
+          "label": "admin · typecheck",
+          "command": "npm exec -- turbo run typecheck --filter=gogocash-admin"
+        },
+        {
+          "label": "admin · lint",
+          "command": "npm run lint:ci -w gogocash-admin"
+        },
+        {
+          "label": "admin · tests",
+          "command": "npm run test:coverage -w gogocash-admin"
+        }
+      ],
+      "ciJobs": ["admin-typecheck", "admin-lint", "admin-test"],
+      "shellKey": "ADMIN"
+    },
+    {
+      "id": "packages",
+      "ci": true,
+      "paths": ["packages/**"],
+      "localCommands": [
+        {
+          "label": "pkg  · analytics-schema typecheck",
+          "command": "npm run typecheck -w @gogocash/analytics-schema"
+        },
+        {
+          "label": "pkg  · analytics-schema tests",
+          "command": "npm run test -w @gogocash/analytics-schema"
+        },
+        {
+          "label": "pkg  · brand-shell typecheck",
+          "command": "npm run typecheck -w @gogocash/brand-shell"
+        },
+        {
+          "label": "pkg  · brand-shell tests",
+          "command": "npm run test -w @gogocash/brand-shell"
+        }
+      ],
+      "ciJobs": ["packages"],
+      "fanOutLocal": ["api", "app", "admin"],
+      "shellKey": "PACKAGES"
+    },
+    {
+      "id": "mcp",
+      "ci": true,
+      "paths": [
+        "packages/gototrack-mcp/**",
+        "packages/admin-mcp/**"
+      ],
+      "localCommands": [
+        {
+          "label": "mcp  · gototrack",
+          "command": "npm run test -w @gogocash/gototrack-mcp"
+        },
+        {
+          "label": "mcp  · admin",
+          "command": "npm run test -w @gogocash/admin-mcp"
+        }
+      ],
+      "ciJobs": ["mcp"],
+      "shellKey": "MCP"
+    },
+    {
+      "id": "gototrack",
+      "ci": true,
+      "paths": [
+        "apps/api/src/gototrack/**",
+        "apps/api/scripts/seed-gototrack-merchants.ts",
+        "apps/app/src/**/gototrack*/**",
+        "apps/app/src/__tests__/gototrack-*.ts",
+        "apps/app/src/__tests__/gototrack-*.tsx",
+        "apps/app/src/__tests__/customer-gototrack*.tsx",
+        "apps/app/modules/gototrack-detector/**",
+        "apps/app/plugins/withGototrackUsageAccess.js",
+        "packages/gototrack-mcp/**"
+      ],
+      "localCommands": [],
+      "ciJobs": ["gototrack"],
+      "shellKey": null,
+      "notes": "CI-only targeted suites; local pre-push covers the same files via api/app/mcp path gates."
+    },
+    {
+      "id": "knowledge",
+      "ci": true,
+      "paths": [
+        "knowledge/**",
+        "scripts/knowledge/**",
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "localCommands": [
+        {
+          "label": "know · tests",
+          "command": "npm run test:knowledge"
+        },
+        {
+          "label": "know · validate",
+          "command": "npm run knowledge:validate"
+        },
+        {
+          "label": "know · drift",
+          "command": "npm run knowledge:check"
+        }
+      ],
+      "ciJobs": ["knowledge"],
+      "shellKey": "KNOWLEDGE"
+    },
+    {
+      "id": "delivery",
+      "ci": true,
+      "paths": [
+        "scripts/**",
+        "package.json",
+        "apps/app/package.json",
+        ".githooks/pre-push",
+        ".depot/workflows/ci.yml",
+        ".depot/workflows/devsecops.yml",
+        ".depot/workflows/pre-deploy-verify.yml",
+        "scripts/promote*",
+        "scripts/release-readiness*",
+        "scripts/deployment/release-envelope*",
+        "scripts/railway-apply-secrets*",
+        "scripts/railway-acceptance*",
+        "scripts/posthog-web-sourcemaps.test.mjs",
+        "scripts/probe-cloudflare-image-sources.mjs",
+        "scripts/probe-cloudflare-image-sources.test.mjs",
+        "scripts/probe-public-sourcemaps.mjs",
+        "scripts/probe-public-sourcemaps.test.mjs",
+        ".env.railway.production.example",
+        "apps/app/Dockerfile.web.railway",
+        "apps/app/Dockerfile.web.depot",
+        "apps/app/nginx.conf.template",
+        "docker-bake.hcl",
+        ".depot/workflows/images.yml",
+        "docs/posthog-web-sourcemaps.md",
+        "scripts/ops/tiktok-shop-1525*"
+      ],
+      "localCommands": [
+        {
+          "label": "repo · delivery guards",
+          "command": "npm run test:delivery-scripts"
+        },
+        {
+          "label": "repo · hidden-code tests",
+          "command": "npm run test:hidden-code"
+        }
+      ],
+      "ciJobs": ["delivery"],
+      "shellKey": "DELIVERY_SCRIPTS"
+    },
+    {
+      "id": "workflows",
+      "ci": true,
+      "paths": [
+        "package.json",
+        ".githooks/pre-push",
+        ".trivyignore.yaml",
+        ".github/**",
+        ".depot/**",
+        "scripts/ci-workflows.test.mjs",
+        "scripts/ci/**"
+      ],
+      "localCommands": [
+        {
+          "label": "ci   · workflow contract",
+          "command": "npm run test:ci-workflows"
+        }
+      ],
+      "ciJobs": ["workflows"],
+      "shellKey": "CI_WORKFLOWS"
+    },
+    {
+      "id": "security",
+      "ci": false,
+      "paths": [
+        ".gitleaks*",
+        "scripts/gitleaks-baseline*",
+        "scripts/security-issue-1058*",
+        "scripts/image-asset-magic-bytes.test.mjs",
+        "scripts/image-size-reachability.test.mjs",
+        "scripts/dependabot-dos-sep2026.test.mjs",
+        "scripts/railway-apply-secrets.sh",
+        "docs/secret-rotation-539.md",
+        ".env.railway.production.example",
+        "scripts/check-commit-provenance*"
+      ],
+      "localCommands": [
+        {
+          "label": "sec  · rotation contract",
+          "command": "npm run test:security"
+        }
+      ],
+      "ciJobs": [],
+      "shellKey": "SECURITY",
+      "notes": "Local pre-push only. Server-side coverage lives in DevSecOps, not the ci.yml changes filter."
+    }
+  ]
+}
