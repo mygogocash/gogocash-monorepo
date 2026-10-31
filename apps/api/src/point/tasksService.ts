@@ -56,7 +56,10 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
+import {
+  buildReferralBonusClawbackNotifyHook,
+  buildReferralBonusNotifyHook,
+} from 'src/notification/reward-notify.hooks';
 
 @Injectable()
 export class TasksService {
@@ -476,6 +479,7 @@ export class TasksService {
           referralPayoutModel: this.referralPayoutModel,
           walletAdjustmentModel: this.walletAdjustmentModel as never,
           logger: this.logger,
+          notify: buildReferralBonusClawbackNotifyHook(this.notifications),
         },
         { mode: clawbackMode, now },
       );

@@ -50,6 +50,11 @@ import type { ReferralPayout } from './schemas/referral-payout.schema';
  * `partner_reversal` record plus `subject: 'referral_bonus'`, so the withdraw
  * gate, the amount still owed, the member lines and the rewards exclusion read
  * them as D3-B lines.
+ *
+ * Slice 2: each line a run creates sends the inviter one notice
+ * (`referral.bonus_taken_back` or `referral.bonus_restored`), keyed by the line.
+ * A line that already existed sends none, `dry-run` sends none, and a failed
+ * send never fails the take-back or the give-back.
  */
 
 const PAGE_SIZE = 200;
@@ -131,6 +136,19 @@ export type ReferralBonusClawbackReport = {
   wouldTakeBack: number;
   wouldRestore: number;
 };
+/**
+ * Slice 2: the inviter's notice for a line this run created. `idempotencyKey` is
+ * the line's key, so one line is never announced twice; `reference` is the
+ * friend's conversion id.
+ */
+export type ReferralBonusClawbackNotifyHook = (input: {
+  kind: 'take_back' | 'restore';
+  userId: string;
+  amount: number;
+  currency: 'THB' | 'USD';
+  reference: string;
+  idempotencyKey: string;
+}) => Promise<unknown>;
 export type ReferralBonusClawbackDeps = {
   conversionModel: Pick<Model<Conversion>, 'find' | 'updateOne'>;
   referralPayoutModel: Pick<Model<ReferralPayout>, 'find' | 'updateOne'>;
@@ -145,6 +163,8 @@ export type ReferralBonusClawbackDeps = {
     warn(message: string): void;
     error(message: string): void;
   };
+  /** Slice 2: the inviter's notice; absent sends nothing. */
+  notify?: ReferralBonusClawbackNotifyHook;
 };
 type Deps = ReferralBonusClawbackDeps;
 type Report = ReferralBonusClawbackReport;
@@ -455,6 +475,34 @@ function skip(deps: Deps, report: Report, id: string, reason: string): void {
   deps.logger?.warn(`Referral bonus clawback skipped ${id}: ${reason}.`);
 }
 /**
+ * Slice 2: tells the inviter about a line this run created. Never called for a
+ * line that existed, so a re-run, a crash finished from its line or a racing run
+ * does not tell twice. A failed send is swallowed and nothing is logged: the line
+ * stands either way, and a log line could carry member data.
+ */
+async function announce(
+  deps: Deps,
+  kind: Kind,
+  inviterId: Types.ObjectId,
+  key: string,
+  line: { amount: number; currency: 'THB' | 'USD' },
+  order: Doc,
+): Promise<void> {
+  if (!deps.notify) return;
+  try {
+    await deps.notify({
+      kind,
+      userId: String(inviterId),
+      amount: line.amount,
+      currency: line.currency,
+      reference: String(order.conversion_id),
+      idempotencyKey: key,
+    });
+  } catch {
+    // Intentionally silent, like the settle step's credit notice.
+  }
+}
+/**
  * After the line: for a final take-back the slot, then the marker, marked final
  * in the same write. A run stopped before the marker is finished from the line,
  * which carries the finality, so a final take-back never reads as open.
@@ -553,7 +601,7 @@ async function restoreOne(
       return;
     }
     const reason = `Referral bonus given back: the friend's order ${String(order.conversion_id)} was confirmed again`;
-    await writeLineOnce(
+    const wrote = await writeLineOnce(
       deps.walletAdjustmentModel,
       inviterId,
       restoreKey,
@@ -570,6 +618,8 @@ async function restoreOne(
         final: false,
       }),
     );
+    if (wrote === 'created')
+      await announce(deps, 'restore', inviterId, restoreKey, effect, order);
     if (await closeMarker(deps, bonus, episode)) report.restored += 1;
     else report.lost += 1;
   } catch (error) {
@@ -643,7 +693,7 @@ async function takeBackOne(
     const reason = verdict.final
       ? `Referral bonus taken back: the friend's order ${orderId} was rejected`
       : `Referral bonus taken back: the partner reversed the friend's order ${orderId}`;
-    await writeLineOnce(
+    const wrote = await writeLineOnce(
       deps.walletAdjustmentModel,
       priced.inviterId,
       key,
@@ -660,6 +710,8 @@ async function takeBackOne(
         final: verdict.final,
       }),
     );
+    if (wrote === 'created')
+      await announce(deps, 'take_back', priced.inviterId, key, priced, order);
     await markTakenBack(deps, bonus, episode, verdict.final, run.now, report);
   } catch (error) {
     report.failed += 1;
