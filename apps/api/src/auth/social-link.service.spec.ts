@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
@@ -610,6 +611,31 @@ describe('AuthService social linking', () => {
           userId: USER_ID,
         }),
       ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    // #3670 (the #4772 review F2): a replay store outage is not a used
+    // payload. It answers 503, which the app reads as "unavailable, try
+    // again", instead of the 401 it read as "your session expired".
+    it('given the replay store fails > then it answers 503 and claims nothing', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'bot-secret';
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'password',
+        id_line: '',
+      });
+      const { service, userService, telegramAuthReplayModel } = makeService();
+      userService.findOne.mockResolvedValue(user);
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('connection timed out'),
+      );
+
+      await expect(
+        service.linkTelegramIdentity({
+          telegram: signedTelegramAuthDto('bot-secret'),
+          userId: USER_ID,
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
     });
 
     // One captured callback must not be redeemable twice, as a login and then

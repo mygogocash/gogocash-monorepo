@@ -789,3 +789,102 @@ describe('Involve re-reads keep a claim-attach (#3103)', () => {
     });
   });
 });
+
+/**
+ * #3118 (the #4796 review LOW 1; review-3118-low3 LOW 2): while the
+ * flagged-programme hold is on, an untagged order that carries its hold time
+ * waits for that hold's own review. An off window can leave such an order held
+ * as unattributed_manual_link beside the hold time. The attach writes no
+ * receipt and an approved order is never moved back, so attaching it would
+ * credit the order with no programme review.
+ */
+describe('claim-attach and the flagged-programme hold (#3118)', () => {
+  const SWITCH = 'PROGRAMME_NO_CASHBACK_HOLD_ENABLED';
+  const PROGRAMME_HELD: Row = {
+    ...HELD_ROW,
+    programme_cashback_held_at: new Date('2026-10-30T04:00:00.000Z'),
+  };
+  let previousSwitch: string | undefined;
+
+  beforeEach(() => {
+    previousSwitch = process.env[SWITCH];
+    process.env[SWITCH] = '1';
+  });
+
+  afterEach(() => {
+    if (previousSwitch === undefined) delete process.env[SWITCH];
+    else process.env[SWITCH] = previousSwitch;
+  });
+
+  it('P1: with the switch on, refuses to attach an untagged order that carries the hold time, and writes nothing', async () => {
+    const { service, conversionModel, lifecycle } = build(PROGRAMME_HELD);
+    const input = attachInput();
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        input,
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'programme_hold' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    expect(input.audit).not.toHaveBeenCalled();
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('P2: with the switch on, the preview refuses it too, so no attach is offered', async () => {
+    const { service } = build(PROGRAMME_HELD);
+
+    await expect(
+      claimAttach(service).previewClaimAttach('900003516', USER_ID),
+    ).resolves.toEqual({
+      attachable: false,
+      conversion_id: '900003516',
+      reason: 'programme_hold',
+    });
+  });
+
+  it('P3 (PIN): with the switch off, attaches the same order and restores approved, as today', async () => {
+    delete process.env[SWITCH];
+    const { service, lifecycle } = build(PROGRAMME_HELD);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('P4 (PIN): with the switch on, an untagged order with no hold time still attaches, as today', async () => {
+    const { service, lifecycle } = build(HELD_ROW);
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toMatchObject({ attached: true, restored_status: 'approved' });
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('P5 (PIN): with the switch on, an order held for the programme itself is still refused as the wrong hold, as today', async () => {
+    const { service, lifecycle } = build({
+      ...PROGRAMME_HELD,
+      flag_reason: 'programme_cashback_not_allowed',
+      raw: {
+        original_conversion_status: 'approved',
+        original_flag_reason: 'unattributed_manual_link',
+      },
+    });
+
+    await expect(
+      claimAttach(service).attachClaimMemberToUnattributedConversion(
+        '900003516',
+        attachInput(),
+      ),
+    ).resolves.toEqual({ attached: false, reason: 'wrong_flag_reason' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+});

@@ -59,10 +59,17 @@ report says approved purchases are still without their points.
   An operation sets only the fields that change (`addPurchaseState`), so a
   row that already has the mark, such as one un-stamped in step 6 of 'Before
   and after apply' (the mark stays), gets an operation without it, and
-  nothing in the report shows that mark. List the `id` of each operation
-  that sets `ready` without the mark, and check those rows with a read-only
-  user; this must return nothing:
-  `db.conversions.find({ _id: { $in: [ObjectId('<id>'), ...] }, legacy_point_balance_only: { $ne: true } }, { _id: 1 })`
+  nothing in the report shows that mark. Take those ids from the archived
+  dry-run JSON report, never by hand. This prints how many there are, then
+  the list to paste:
+  `jq -r '[.operations[] | select((.identity | startswith("purchase-state:")) and .set.legacy_point_reconciliation_status == "ready" and .set.legacy_point_balance_only != true) | .id] | (length | tostring), (map("ObjectId(\"" + . + "\")") | join(", "))' <dry-run-report.json>`
+  Then, with a read-only user on the database the apply writes to (mongosh
+  starts in `test`), count how many of those rows carry the mark:
+  `db.conversions.countDocuments({ _id: { $in: [<the list jq printed>] }, legacy_point_balance_only: true })`
+  The count must equal the number jq printed. A smaller count fails the
+  check whatever the cause (a row without the mark, the wrong database, an
+  id without `ObjectId()`, an id left out): stop, and do not apply. If jq
+  prints 0, there is nothing to look up.
 - Reach: once the repair is on (`dry` or `apply`), both the repair and the award
   scan look back `PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS` (90) days from approval. The
   approval date is `lifecycle_occurred_at`, or the purchase date for a row with no

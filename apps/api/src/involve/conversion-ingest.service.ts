@@ -773,6 +773,9 @@ export type QuarantineReleaseRefusal =
   // #3484 S1 review L6 — the restored row would be quarantined again by the same
   // integrity guard the claim-attach runs (a forged quest or referral-bonus name).
   | 'integrity_hold'
+  // #3118: the flagged-programme hold switch is on and the order carries the
+  // hold time, so it waits for that hold's own review. Not recorded on the row.
+  | 'programme_hold'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
 
@@ -818,6 +821,9 @@ export type ClaimAttachRefusal =
   | 'original_status_not_releasable'
   // Restoring the status would trip the amount / forged-name integrity guard.
   | 'integrity_hold'
+  // #3118: the flagged-programme hold switch is on and the order carries the
+  // hold time, so it waits for that hold's own review.
+  | 'programme_hold'
   | 'user_not_found'
   | 'user_disabled'
   | 'user_deletion_pending'
@@ -1684,7 +1690,10 @@ export class ConversionIngestService {
    *   held order. Stored beside the kept hold, it would lift the hold at the
    *   next write with no programme review. A reviewed release writes through
    *   the lifecycle, not through here, so its receipt is never dropped; once
-   *   it stands, the first rule applies.
+   *   it stands, the first rule applies. While the switch is on, that release
+   *   and the claim attach refuse an order that carries the hold time
+   *   (`programme_hold`), so a reason an off window left on it cannot end
+   *   this hold before the next write takes that reason over.
    * - Otherwise only an order stored for the first time (`stored` is null) is
    *   read against the flag. An order stored before the flag, whatever its
    *   status, is left as it is: the decision never reaches back.
@@ -3878,6 +3887,17 @@ export class ConversionIngestService {
       });
       return { released: false, reason: 'integrity_hold' };
     }
+    // #3118: while the flagged-programme hold is on, an order that carries its
+    // hold time waits for that hold's own review. Another hold's reason an off
+    // window left on it (a backdated postback's predates_mint, say) would
+    // otherwise end both holds here: the receipt this writes is never held
+    // again. Checked last, so it changes only a release that would otherwise
+    // go ahead, and not recorded on the row, so it lifts once the switch is
+    // off. When this hold becomes releasable (#3118 slice 2), its own Release
+    // must pass here. Off, this is today's release.
+    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
+      return { released: false, reason: 'programme_hold' };
+    }
 
     const now = release.now ?? new Date();
     const releasedPayload: Record<string, unknown> = {
@@ -4356,6 +4376,16 @@ export class ConversionIngestService {
     });
     if (restored.conversion_status === QUARANTINE_STATUS) {
       return refuse('integrity_hold');
+    }
+    // #3118: while the flagged-programme hold is on, an order that carries its
+    // hold time waits for that hold's own review. An untagged reason an off
+    // window left on it would otherwise restore the order with no programme
+    // review: the attach writes no receipt, and an approved order is never
+    // moved back. Checked after every other row fence, so it changes only an
+    // attach that would otherwise go ahead. Nothing is written, and the next
+    // partner write takes the reason over. Off, this is today's attach.
+    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
+      return refuse('programme_hold');
     }
 
     if (!member) return refuse('user_not_found');

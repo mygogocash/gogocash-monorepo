@@ -246,13 +246,20 @@ programme_cashback_not_allowed`, and `programme_cashback_held_at` records
   `PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1`, which is off by default, and
   then reads the last 4 months only; any other held order on those networks
   is credited only by that network's next notice for it.
-- A reviewed release of another hold on a held order ends this hold on that
-  order for good, with the switch on or off: a row with a release receipt is
-  never held for the flag again. For example, a backdated postback in an off
-  window can hold the order as `predates_mint`. After the switch is back on,
-  that reason stays on the order until its next partner write, and a Release
-  of it in that time ends both holds, so the order is credited with no
-  programme review.
+- An off window can leave another hold's reason on a held order: a
+  backdated postback can hold it as `predates_mint`, and an untagged order
+  can be held as `unattributed_manual_link`. After the switch is back on,
+  that reason stays until the order's next partner write takes it over.
+  While the switch is on, a Release of that reason, or a claim attach of
+  that untagged order, is refused with `programme_hold` for any order that
+  carries `programme_cashback_held_at`, and nothing is written. The admin
+  still offers that Release until the admin change (#3118 slice 2), and it
+  answers `programme_hold`.
+- While the switch is off, a reviewed release of another hold ends this
+  hold on that order for good: a row with a release receipt is never held
+  for the flag again, even after the switch goes back on. So does a
+  claim attach that restores the order to approved, because an approved
+  order is never moved back.
 
 Count held orders by programme (read-only):
 

@@ -1495,7 +1495,10 @@ export class AuthService {
    * neither's snapshot) by failing the loser with a duplicate key.
    *
    * Fails closed: if the store cannot be reached we cannot prove single use, so
-   * the login is refused rather than allowed unprotected.
+   * the login is refused rather than allowed unprotected. That refusal is a
+   * 503 (retryable), never the 401 of a used payload (#3670, the #4772 review
+   * F2): the step-up proofs and the Telegram link answer it as it is, and the
+   * Telegram sign-in routes still answer it as their own 401.
    *
    * @param scope        Namespace keeping Widget, Mini App and (#3670 slice 2b)
    *                     LINE ID-token digests distinct.
@@ -1536,7 +1539,12 @@ export class AuthService {
       this.logger.error(
         `Telegram replay guard unavailable (${scope}); refusing login`,
       );
-      throw new UnauthorizedException('Telegram login failed');
+      // An outage is not a used payload (#3670, the #4772 review F2): a 503
+      // says try again. The step-up proofs and the Telegram link pass it on;
+      // the Telegram sign-in routes still answer their own 401.
+      throw new ServiceUnavailableException(
+        "We couldn't check this sign-in right now. Please try again.",
+      );
     }
 
     if (priorRedemption) {

@@ -22,7 +22,7 @@ import { Deeplink } from './schemas/deeplink.schema';
  * stored while the programme is marked No is held; an order stored before the
  * flag keeps paying. The hold ships dark behind the opt-in
  * PROGRAMME_NO_CASHBACK_HOLD_ENABLED: every case runs with it set to `1`
- * except the H19 to H21 controls and R5, which prove that unset and every
+ * except the H19 to H21 controls, R5 and R6, which prove that unset and every
  * other value keep today's crediting. These cases run the ingest with the
  * lifecycle left
  * out, so the direct write at the end of storeConversion stores the row in a
@@ -556,7 +556,14 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
     expect(offerExists).not.toHaveBeenCalled();
   });
 
-  it('R6 (PIN): a reviewed release of another hold on a held order writes its receipt, through the lifecycle and not the ingest write', async () => {
+  /*
+   * #3118 (the #4796 review LOW 1; review-3118-low3 LOW 2): with the switch on,
+   * a Release of another hold's reason on an order that carries the hold time
+   * is refused, so a reason an off window left on it cannot end this hold
+   * (R7). With the switch off the release is today's (R6).
+   */
+  it('R6 (PIN): with the switch off, a reviewed release of another hold on a held order writes its receipt, through the lifecycle and not the ingest write, as today', async () => {
+    delete process.env[SWITCH];
     await build({ lifecycle: true });
     stored = heldRow({ flag_reason: 'predates_mint' });
 
@@ -572,6 +579,36 @@ describe('ConversionIngestService holds an order on a programme marked "Partner 
       flagged: false,
       hold_release: { by: 'ops@gogocash.co', reason: 'predates_mint' },
     });
+  });
+
+  it('R7: with the switch on, a Release of another hold on an order that carries the hold time is refused, and nothing is written or recorded', async () => {
+    await build({ lifecycle: true });
+    stored = heldRow({ flag_reason: 'predates_mint' });
+
+    await expect(
+      service.releaseQuarantinedAttribution('900031180', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toEqual({ released: false, reason: 'programme_hold' });
+
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+    // Not recorded on the row as a refusal: it lifts once the switch is off.
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('R8 (PIN): with the switch on, a Release of an order that never had the hold time still releases it, as today', async () => {
+    await build({ lifecycle: true });
+    const neverHeld = heldRow({ flag_reason: 'predates_mint' });
+    delete neverHeld.programme_cashback_held_at;
+    stored = neverHeld;
+
+    await expect(
+      service.releaseQuarantinedAttribution('900031180', {
+        reviewedBy: 'ops@gogocash.co',
+      }),
+    ).resolves.toMatchObject({ released: true, restored_status: 'pending' });
+    expect(lifecycle.ingest).toHaveBeenCalledTimes(1);
   });
 
   it("H13: reads the order's own network: an AccessTrade order on a campaign marked No is held, an Involve order with the same id is not", async () => {

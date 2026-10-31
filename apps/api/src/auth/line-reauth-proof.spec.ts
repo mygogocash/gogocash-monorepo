@@ -1000,6 +1000,50 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh LINE sign-in thr
     expect(axios.post).not.toHaveBeenCalled();
   });
 
+  it('answers 503 when the replay store fails, not FRESH_SIGN_IN_REQUIRED, and stores no proof', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    replayModel.findOneAndUpdate.mockRejectedValueOnce(
+      new Error('connection timed out'),
+    );
+
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_LINE.toHexString(),
+        purpose: 'social_link',
+        lineIdToken: lineIdToken(),
+      }),
+    );
+
+    // #3670 (the #4772 review F2): a 503 with no step-up code, which the app
+    // reads as AUTH_SERVICE_UNAVAILABLE (try again), never as the LINE dead
+    // end that sends a LINE-only member to support.
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).not.toHaveProperty('code');
+    expect(replayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
+  it('PIN: a burn that loses the race on the unique index still answers FRESH_SIGN_IN_REQUIRED', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    replayModel.findOneAndUpdate.mockRejectedValueOnce(
+      Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+    );
+
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_LINE.toHexString(),
+        purpose: 'social_link',
+        lineIdToken: lineIdToken(),
+      }),
+    );
+
+    expect(error.getStatus()).toBe(400);
+    expect(error.getResponse()).toMatchObject({
+      code: 'FRESH_SIGN_IN_REQUIRED',
+    });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
   it('PIN: with both switches off, GET /auth/social-links lists no LINE method, as today', async () => {
     delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
     delete process.env[PHONE_ADD_STEP_UP_ENABLED_ENV];

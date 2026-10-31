@@ -694,6 +694,26 @@ describe('POST /auth/reauth/add-sign-in and /add-phone: a fresh Telegram confirm
     expect(replayModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('answers 503 when the replay store fails, not FRESH_SIGN_IN_REQUIRED, and stores no proof', async () => {
+    const { service, proofModel, replayModel } = makeHarness();
+    replayModel.findOneAndUpdate.mockRejectedValueOnce(
+      new Error('connection timed out'),
+    );
+
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_TG.toHexString(),
+        purpose: 'social_link',
+        telegram: widget(),
+      }),
+    );
+
+    // #3670 (the #4772 review F2): an outage is not a used payload.
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).not.toHaveProperty('code');
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
   it('PIN: with both switches off, GET /auth/social-links lists no Telegram method, as today', async () => {
     delete process.env[ADD_SIGN_IN_STEP_UP_ENABLED_ENV];
     delete process.env[PHONE_ADD_STEP_UP_ENABLED_ENV];
