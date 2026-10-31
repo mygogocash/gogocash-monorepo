@@ -96,8 +96,8 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it("lists 82 pages: the 80 the drawing names plus Test orders and Shop orders watch (#3133)", () => {
-    expect(labels(FRAME_SECTIONS)).toHaveLength(82);
+  it("lists 83 pages: the 82 after #3133 plus Unclaimed (#3108)", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(83);
   });
 
   it("no item opens a blank page but Cash flow and Quest home, which stay blank until their server is ready (owner, 25 Oct 2026; #4354)", () => {
@@ -181,6 +181,7 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
             "To check",
             [
               "Held conversions",
+              "Unclaimed",
               "Missing conversions",
               "Untagged orders",
               "Rejection notes",
@@ -381,6 +382,25 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
   });
 });
 
+describe("FRAME_SECTIONS > Unclaimed (#3108)", () => {
+  it("lists it under Conversions To check after Held conversions", () => {
+    const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
+      ?.groups.find((g) => g.title === "To check")
+      ?.items.map((i) => [i.label, i.path]);
+    expect(toCheck?.[0]).toEqual(["Held conversions", "/conversion/held"]);
+    expect(toCheck?.[1]).toEqual(["Unclaimed", "/conversion/unclaimed"]);
+  });
+
+  it("opens the page Conversion Management already has", () => {
+    const byLabel = new Map(
+      FRAME_SECTIONS.flatMap((s) =>
+        s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
+      ),
+    );
+    expect(byLabel.get("Unclaimed")).toBe("/conversion/unclaimed");
+  });
+});
+
 describe("FRAME_SECTIONS > Test orders and Shop orders watch (#3133)", () => {
   it("lists them under Conversions To check after Rejection notes", () => {
     const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
@@ -388,6 +408,7 @@ describe("FRAME_SECTIONS > Test orders and Shop orders watch (#3133)", () => {
       ?.items.map((i) => [i.label, i.path]);
     expect(toCheck).toEqual([
       ["Held conversions", "/conversion/held"],
+      ["Unclaimed", "/conversion/unclaimed"],
       ["Missing conversions", "/missing-orders"],
       ["Untagged orders", "/conversion/untagged"],
       ["Rejection notes", "/conversion/rejection-notes"],
@@ -451,6 +472,11 @@ describe("resolveFrameLocation", () => {
       "conversions",
       "To check",
       "Shop orders watch",
+    ]);
+    expect(where("/conversion/unclaimed")).toEqual([
+      "conversions",
+      "To check",
+      "Unclaimed",
     ]);
     expect(where("/notifications", "tab=members")?.[2]).toBe(
       "Campaigns and email",
@@ -529,6 +555,14 @@ describe("frameBreadcrumbTrail", () => {
         ),
       ),
     ).toEqual(["Conversions", "To check", "Shop orders watch"]);
+  });
+
+  it("given Unclaimed > then Conversions › To check › Unclaimed (#3108)", () => {
+    expect(
+      frameBreadcrumbTrail(
+        resolveFrameLocation(FRAME_SECTIONS, "/conversion/unclaimed", ""),
+      ),
+    ).toEqual(["Conversions", "To check", "Unclaimed"]);
   });
 
   it("given no menu location > then no crumbs", () => {
@@ -612,6 +646,7 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
     expect(withoutConversions).not.toContain("/ops-search");
     expect(withoutConversions).not.toContain("/conversion/test-orders");
     expect(withoutConversions).not.toContain("/conversion/shop-orders-watch");
+    expect(withoutConversions).not.toContain("/conversion/unclaimed");
     expect(withoutConversions).toContain("/support");
   });
 
