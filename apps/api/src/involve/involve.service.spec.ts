@@ -1706,9 +1706,14 @@ describe('InvolveService', () => {
         offerModel.findOneAndUpdate.mockReturnValue(
           query({ ...stored, consecutive_mint_failures: 10 }),
         );
-        const warn = jest
-          .spyOn((service as any).logger, 'warn')
-          .mockImplementation(() => undefined);
+        const leak = 'operation exceeded time limit';
+        const logger = (service as any).logger;
+        const loggerSpies = (
+          ['warn', 'error', 'log', 'debug', 'verbose'] as const
+        ).map((method) =>
+          jest.spyOn(logger, method).mockImplementation(() => undefined),
+        );
+        const warn = loggerSpies[0];
         // Only the relink's read fails. The card check before the mint sends
         // no $or, so it still reads "not flagged".
         offerModel.exists.mockImplementation(
@@ -1769,12 +1774,24 @@ describe('InvolveService', () => {
             }),
           },
         );
-        // #4414 review L3: the warn names the read error by its name and code,
-        // and the card and programme ids. It never carries the error's message.
+        // #4414 review L3 / N2: the warn names the read error by its name
+        // and code, and the card and programme ids. No logger method carries
+        // the error's message (watching warn alone would miss a leak on error;
+        // JSON.stringify of an Error is "{}", so dump message too).
+        for (const spy of loggerSpies) {
+          const dumped = spy.mock.calls
+            .flat()
+            .map((arg) =>
+              arg instanceof Error
+                ? `${arg.name}: ${arg.message}`
+                : typeof arg === 'string'
+                  ? arg
+                  : JSON.stringify(arg),
+            )
+            .join('\n');
+          expect(dumped).not.toContain(leak);
+        }
         const warned = warn.mock.calls.map(([line]) => String(line));
-        expect(warned).not.toContainEqual(
-          expect.stringContaining('operation exceeded time limit'),
-        );
         expect(
           warned.filter((line) => line.startsWith('Involve relink skipped')),
         ).toEqual([

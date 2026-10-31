@@ -239,6 +239,18 @@ describe('summariseRelinkedFlagged (#3118 follow-up)', () => {
     );
   });
 
+  it('A13: sorts same-name live rows by masked row id, whatever order they are fed (#4414 review N1)', () => {
+    // A11 feeds liveCard then liveTwin, which already matches name-then-row
+    // sort. Feeding the later id first is the mutant that dropping the row
+    // tiebreak would keep as insertion order.
+    const summary = summariseRelinkedFlagged({
+      flagged: [flaggedKiwi],
+      cards: [liveTwin, liveCard],
+    });
+
+    expect(summary.live.map((row) => row.row)).toEqual(['...1234', '...5678']);
+  });
+
   it('A12: names the lowest flagged programme a card wraps, whatever order its rows come in (#4414)', () => {
     const flaggedOlder = {
       ...flaggedKiwi,
