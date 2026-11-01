@@ -188,7 +188,6 @@ export default function WithdrawFeeCouponTable() {
         discount_mode: form.discount_mode,
         discount_value:
           form.discount_mode === "waive" ? 0 : Number(form.discount_value),
-        currency: "THB",
         start_at: new Date(`${form.start_at}T00:00:00.000Z`).toISOString(),
         end_at: new Date(`${form.end_at}T23:59:59.000Z`).toISOString(),
         unlimited_quantity: form.unlimited_quantity,
@@ -197,6 +196,9 @@ export default function WithdrawFeeCouponTable() {
         disabled: form.disabled,
         applies_to: ["bank_transfer"],
       };
+      // The form has no currency control. An edit leaves currency out so the
+      // API keeps the stored value (a USD coupon stays USD); only a new
+      // coupon is created as THB.
       if (editingId) {
         return client
           .patch(`/admin/withdraw-fee-coupons/${editingId}`, payload)
@@ -205,6 +207,7 @@ export default function WithdrawFeeCouponTable() {
       return client
         .post("/admin/withdraw-fee-coupons", {
           ...payload,
+          currency: "THB",
           code: form.code.trim(),
         })
         .then((r) => r.data);
