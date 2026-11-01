@@ -191,6 +191,83 @@ describe("ReferralInsightsPanel", () => {
     ]);
   });
 
+  /*
+   * 18B (#4812, R119): Bonus paid stays gross. How many of its THB bonuses the
+   * clawback took back is the first line under the THB figure and its foot,
+   * before any other currency; each other currency's line carries its own
+   * count. A bonus whose currency cannot be read joins no count.
+   */
+  it("says how many THB bonuses were taken back directly under Bonus paid, which stays gross (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidTakenBack: 2,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("2 taken back")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts list2 taken back",
+    );
+  });
+
+  it("puts the THB count before the other currencies, and each currency's count on its own line (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "EUR", count: 1, amount: 1.5 },
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 1 },
+      ],
+      bonusPaidCurrencyUnknown: 1,
+      bonusPaidTakenBack: 3,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("3 taken back")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts list3 taken backAlso 1.5 EURAlso 19.34 USD · 1 taken back1 bonus in an unknown currency",
+    );
+  });
+
+  it("says a currency's count even when no THB bonus was taken back (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 2 },
+      ],
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(
+        within(tile("Paid bonus")).getByText("Also 19.34 USD · 2 taken back"),
+      ).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).toBe(
+      "Paid bonus340.5THB · opens the payouts listAlso 19.34 USD · 2 taken back",
+    );
+  });
+
+  it("adds no taken-back words when none was taken back (R119)", async () => {
+    api.getReferralInsights.mockResolvedValue({
+      ...FULL,
+      bonusPaidOtherCurrencies: [
+        { currency: "USD", count: 2, amount: 19.34, takenBackCount: 0 },
+      ],
+      bonusPaidTakenBack: 0,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(tile("Paid bonus")).getByText("340.5")).toBeTruthy(),
+    );
+    expect(tile("Paid bonus").textContent).not.toMatch(/taken back/);
+    expect(within(tile("Paid bonus")).getByText("Also 19.34 USD")).toBeTruthy();
+  });
+
   it("re-reads the figures when the range changes", async () => {
     renderPanel();
     await waitFor(() =>

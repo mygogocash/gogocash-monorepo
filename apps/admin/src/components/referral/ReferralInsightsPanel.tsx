@@ -98,16 +98,27 @@ function Tile({
   );
 }
 
+/** 18B (#4812, R119): "N taken back" for a count above 0, else nothing. */
+function takenBackWords(count: number | undefined): string | null {
+  return count !== undefined && count > 0
+    ? `${count.toLocaleString()} taken back`
+    : null;
+}
+
 /**
  * #4361: the paid bonuses Bonus paid (THB only) leaves out, one line each:
  * each other currency in its own money, as the API sends them (A to Z),
  * never added to THB and never converted; then how many have a currency
- * that cannot be read.
+ * that cannot be read. 18B (#4812, R119): a currency line says how many of
+ * its bonuses were taken back; its money stays gross. An unknown currency
+ * joins no count, as it joins no total.
  */
 function paidApart(data: ReferralInsights | undefined): string[] {
-  const lines = (data?.bonusPaidOtherCurrencies ?? []).map(
-    (other) => `Also ${other.amount.toLocaleString()} ${other.currency}`,
-  );
+  const lines = (data?.bonusPaidOtherCurrencies ?? []).map((other) => {
+    const takenBack = takenBackWords(other.takenBackCount);
+    const money = `Also ${other.amount.toLocaleString()} ${other.currency}`;
+    return takenBack ? `${money} · ${takenBack}` : money;
+  });
   const unknown = data?.bonusPaidCurrencyUnknown ?? 0;
   if (unknown > 0) {
     lines.push(
@@ -115,6 +126,17 @@ function paidApart(data: ReferralInsights | undefined): string[] {
     );
   }
   return lines;
+}
+
+/**
+ * 18B (#4812, R119): how many of the THB bonuses in Bonus paid the clawback
+ * took back, so it is the first line under the THB figure and its foot,
+ * before any other currency. They stay in Bonus paid, which is gross; no
+ * line when none.
+ */
+function takenBackNote(data: ReferralInsights | undefined): string[] {
+  const takenBack = takenBackWords(data?.bonusPaidTakenBack);
+  return takenBack ? [takenBack] : [];
 }
 
 export default function ReferralInsightsPanel() {
@@ -187,7 +209,7 @@ export default function ReferralInsightsPanel() {
           <Tile
             label="Paid bonus"
             value={count(data?.bonusPaid)}
-            notes={paidApart(data)}
+            notes={[...takenBackNote(data), ...paidApart(data)]}
             foot={`${data?.currency ?? "THB"} · opens the payouts list`}
             href={PAYOUT_LEDGER_HREF}
           />

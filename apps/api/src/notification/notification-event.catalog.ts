@@ -52,6 +52,9 @@ export const NOTIFICATION_EVENT_KEYS = [
   'quest.points_earned',
   'referral.friend_joined',
   'referral.bonus_credited',
+  // 18B (#4812): a paid Referral bonus taken back, and given back.
+  'referral.bonus_taken_back',
+  'referral.bonus_restored',
   'security.email_changed',
   'security.new_sign_in',
 ] as const;
@@ -230,6 +233,22 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_PUSH_AND_LINE,
     alwaysSend: false,
     label: 'Referral bonus credited',
+  },
+  // 18B (#4812): the inviter's own balance moved, so both are money events sent
+  // like a returned transfer, and both respect the member's opt-out.
+  'referral.bonus_taken_back': {
+    key: 'referral.bonus_taken_back',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: false,
+    label: 'Referral bonus taken back',
+  },
+  'referral.bonus_restored': {
+    key: 'referral.bonus_restored',
+    category: 'money',
+    channels: EMAIL_PUSH_AND_LINE,
+    alwaysSend: false,
+    label: 'Referral bonus given back',
   },
   'security.email_changed': {
     key: 'security.email_changed',

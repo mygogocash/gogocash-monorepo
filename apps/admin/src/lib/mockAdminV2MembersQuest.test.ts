@@ -184,6 +184,9 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         ["2026-02", 120, "Bronze", false],
         ["2026-03", 120, "Bronze", false],
       ]);
+      expect(
+        (result.body as AdminV2ScoreHistoryResponse).points.map((p) => p.tier),
+      ).toEqual(["Bronze", "Bronze"]);
     });
 
     it("an account opened this month answers one point by default", () => {
@@ -195,6 +198,11 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       const body = result.body as AdminV2ScoreHistoryResponse;
       expect(body.from).toBe(body.to);
       expect(body.points).toHaveLength(1);
+      expect(body.points[0]).toMatchObject({
+        score: 226,
+        tier: "Silver",
+        recorded: false,
+      });
     });
 
     it("defaults run from the opening month to the current month", () => {
@@ -456,6 +464,11 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         "page must not be greater than 1000, page must not be less than 1, page must be an integer number",
       );
       expectRefusal(
+        call("GET", "admin/members/u1/sign-ins", { page: "0" }),
+        400,
+        "page must not be less than 1",
+      );
+      expectRefusal(
         call("GET", "admin/members/u1/sign-ins", { from: "2026-10" }),
         400,
         DAY_PIPE,
@@ -478,6 +491,36 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
           ADMIN_V2_SIGN_INS_IP_MESSAGE,
         );
       }
+    });
+
+    it("the ip filter allows 45 of the allowed characters and refuses 46", () => {
+      const allowed = "a".repeat(45);
+      const over = "a".repeat(46);
+      expect(
+        answer(call("GET", "admin/members/u1/sign-ins", { ip: allowed }))
+          .status,
+      ).toBe(200);
+      expectRefusal(
+        call("GET", "admin/members/u1/sign-ins", { ip: over }),
+        400,
+        ADMIN_V2_SIGN_INS_IP_MESSAGE,
+      );
+    });
+
+    it("page 1 and limit 1 are inside the bounds", () => {
+      const firstPage = answer(
+        call("GET", "admin/members/u1/sign-ins", { page: "1" }),
+      );
+      expect(firstPage.status).toBe(200);
+      expect((firstPage.body as AdminV2MemberSignInsResponse).meta.page).toBe(
+        1,
+      );
+      const one = answer(
+        call("GET", "admin/members/u1/sign-ins", { limit: "1" }),
+      );
+      expect(one.status).toBe(200);
+      expect((one.body as AdminV2MemberSignInsResponse).meta.limit).toBe(1);
+      expect(signIns(one.body)).toHaveLength(1);
     });
 
     it("limit 100 and page 1000 are inside the bounds", () => {
@@ -782,7 +825,7 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
     });
 
     it("refuses DEL and the C1 controls in the name, as the API's scan", () => {
-      for (const name of ["Ang\u0085Pao", "\u007f"]) {
+      for (const name of ["Ang\u0085Pao", "\u007f", "Ang\u009fPao"]) {
         expectRefusal(
           grant({ point_name: name }),
           400,

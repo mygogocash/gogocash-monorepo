@@ -191,3 +191,61 @@ describe("take-back and restore lines (#3107)", () => {
     );
   });
 });
+
+/*
+ * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
+ * (`partner_reversal_subject: "referral_bonus"`) is money like a partner's
+ * line: signed, no fee, nothing for GoGoCash. With no reason it reads its own
+ * title, never "Partner notice".
+ */
+describe("referral bonus take-back and give-back lines (18B #4812, R119)", () => {
+  const line = (kind: string, reason?: string) => ({
+    row_kind: "partner_reversal",
+    partner_reversal_kind: kind,
+    partner_reversal_subject: "referral_bonus",
+    reason,
+  });
+
+  it("the description is the line's reason, and its title when it has none (R119)", () => {
+    expect(
+      conversionAdvSummary(
+        line(
+          "take_back",
+          " Referral bonus taken back: the friend's order 4419023 was rejected ",
+        ),
+      ),
+    ).toBe(
+      "Referral bonus taken back: the friend's order 4419023 was rejected",
+    );
+    expect([
+      conversionAdvSummary(line("take_back")),
+      conversionAdvSummary(line("restore", "  ")),
+    ]).toEqual(["Referral bonus taken back", "Referral bonus given back"]);
+  });
+
+  it("a partner's line with no subject still reads Partner notice (R119)", () => {
+    expect(
+      conversionAdvSummary({
+        row_kind: "partner_reversal",
+        partner_reversal_kind: "take_back",
+      }),
+    ).toBe("Partner notice");
+  });
+
+  it("a take-back earns the member minus its amount, a give-back plus it, and GoGoCash nothing (R119)", () => {
+    expect([
+      conversionUserEarning({
+        ...line("take_back"),
+        payout: -32,
+        systemFeePct: 30,
+      }),
+      conversionUserEarning({
+        ...line("restore"),
+        payout: 32,
+        systemFeePct: 30,
+      }),
+      conversionGgcEarning({ ...line("take_back"), payout: -32 }),
+      conversionGgcEarning({ ...line("restore"), payout: 32 }),
+    ]).toEqual([-32, 32, 0, 0]);
+  });
+});

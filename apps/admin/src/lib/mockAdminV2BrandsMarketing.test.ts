@@ -10,6 +10,7 @@ import {
   __resetMockAdminV2BrandsMarketingForTest,
   tryMockAdminV2BrandsMarketingRequest,
 } from "@/lib/mockAdminV2BrandsMarketing";
+import { __resetRolesForTest, createRole } from "@/lib/rbac/roleStore";
 
 const FORBIDDEN =
   "You don't have permission for this action. Ask an administrator if you need access.";
@@ -133,6 +134,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
   // Categories created through mockApiCore live in the shared data.ts array.
   mockCreatedCategories.length = 0;
+  // Custom roles live in the shared role store.
+  __resetRolesForTest();
 });
 
 describe("Brands list (#3971)", () => {
@@ -493,6 +496,65 @@ describe("Brands list (#3971)", () => {
     );
     expect(list({ country: "TH", search: EMOJI.repeat(100) }).total).toBe(0);
   });
+
+  it("joins several keys' words in the DTO's order: country, search, multi, status, page, limit", () => {
+    expect(
+      answer(call("GET", LIST, { search: "a".repeat(101), limit: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        `${MISSING_COUNTRY}, search must be shorter than or equal to 100 characters, limit must not be less than 1`,
+        "/admin/brand-pages?search=[redacted]&limit=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", status: "x", page: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        "status must be one of the following values: live, inactive, page must not be less than 1",
+        "/admin/brand-pages?country=[redacted]&status=[redacted]&page=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", multi: "yes", status: "x" }))
+        .body,
+    ).toEqual(
+      apiError(
+        400,
+        "multi must be one of the following values: true, false, status must be one of the following values: live, inactive",
+        "/admin/brand-pages?country=[redacted]&multi=[redacted]&status=[redacted]",
+      ),
+    );
+    expect(
+      answer(call("GET", LIST, { country: "TH", page: "0", limit: "0" })).body,
+    ).toEqual(
+      apiError(
+        400,
+        "page must not be less than 1, limit must not be less than 1",
+        "/admin/brand-pages?country=[redacted]&page=[redacted]&limit=[redacted]",
+      ),
+    );
+  });
+
+  it("a variation selector counts as nothing only right after a character, as validator's isLength", () => {
+    const heart = String.fromCharCode(0x2764, 0xfe0f);
+    const tooLong = apiError(
+      400,
+      "search must be shorter than or equal to 100 characters",
+      "/admin/brand-pages?country=[redacted]&search=[redacted]",
+    );
+    expect(list({ country: "TH", search: heart.repeat(100) }).total).toBe(0);
+    expect(
+      answer(call("GET", LIST, { country: "TH", search: heart.repeat(101) }))
+        .body,
+    ).toEqual(tooLong);
+    // Only the first selector follows a character; the other 100 count.
+    const trailing = `a${String.fromCharCode(0xfe0f).repeat(101)}`;
+    expect(
+      answer(call("GET", LIST, { country: "TH", search: trailing })).body,
+    ).toEqual(tooLong);
+  });
 });
 
 describe("Brands list summary (#3971)", () => {
@@ -646,6 +708,25 @@ describe("category order (BE-16, #4216)", () => {
     expect(saveOrder(FIXTURE_CATEGORIES, "editor").status).toBe(200);
   });
 
+  it("the category search ignores case on the name, as the API's $options: 'i'", () => {
+    expect(categoryIds({ search: "f" })).toEqual(["cat3", "cat4"]);
+  });
+
+  it("a custom role saves the order only with brands:manage, as @RequirePermission", () => {
+    const manager = createRole({
+      label: "Brand Manager",
+      permissions: ["brands:view", "brands:manage"],
+    });
+    const reader = createRole({
+      label: "Brand Reader",
+      permissions: ["brands:view"],
+    });
+    expect(saveOrder(FIXTURE_CATEGORIES, manager.id).status).toBe(200);
+    expect(saveOrder(FIXTURE_CATEGORIES, reader.id).body).toEqual(
+      apiError(403, FORBIDDEN, "/admin/category-order"),
+    );
+  });
+
   it("leaves the public category list to mockApiCore", () => {
     expect(call("GET", "offer/get-category/list")).toBeNull();
   });
@@ -715,5 +796,133 @@ describe("fixture switch (NEXT_PUBLIC_ADMIN_V2_MOCK)", () => {
     expect(call("PATCH", "admin/brand-pages/b1/TH", {}, {})).toBeNull();
     expect(call("POST", ORDER, {}, { order: [] })).toBeNull();
     expect(call("GET", "offer/admin/category/list/summary")).toBeNull();
+  });
+});
+
+describe("brand switch (#3981)", () => {
+  const SHOPEE = id("1001");
+  const SWITCH = `brand/${SHOPEE}/switch`;
+  const REASON_REQUIRED = "Say why the brand is switched off.";
+  const flip = (body: unknown, role = "super_admin") =>
+    answer(call("PATCH", SWITCH, {}, body, role));
+
+  it("switches a brand off with the trimmed reason, then on again with the same programs", () => {
+    const off = flip({ on: false, reason: "  Partner contract paused  " });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body).toEqual({
+      id: SHOPEE,
+      on: false,
+      programs: expect.any(Number),
+      switched_off: {
+        reason: "Partner contract paused",
+        by: expect.any(String),
+        at: expect.any(String),
+        program_count: (off.body as { programs: number }).programs,
+      },
+    });
+    expect((off.body as { programs: number }).programs).toBeGreaterThan(0);
+
+    const on = flip({ on: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body).toEqual({
+      id: SHOPEE,
+      on: true,
+      programs: (off.body as { programs: number }).programs,
+      switched_off: null,
+    });
+  });
+
+  it("asks why before it switches off, in the API's words", () => {
+    // A missing reason answers every check the pipe runs on it, in its order.
+    expect(flip({ on: false })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        `reason must be shorter than or equal to 500 characters, ${REASON_REQUIRED}, reason must be a string`,
+        `/${SWITCH}`,
+      ),
+    });
+    for (const body of [
+      { on: false, reason: "" },
+      { on: false, reason: "   " },
+    ]) {
+      expect(flip(body), JSON.stringify(body)).toEqual({
+        status: 400,
+        body: apiError(400, REASON_REQUIRED, `/${SWITCH}`),
+      });
+    }
+    expect(flip({ on: false, reason: "x".repeat(501) })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "reason must be shorter than or equal to 500 characters",
+        `/${SWITCH}`,
+      ),
+    });
+    expect(flip({ on: "false", reason: "Paused" }).status).toBe(400);
+  });
+
+  it("refuses a second switch-off, and a switch-on of a brand that is on, as the API", () => {
+    expect(flip({ on: true })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already on.", `/${SWITCH}`),
+    });
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    expect(flip({ on: false, reason: "Again" })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already switched off.", `/${SWITCH}`),
+    });
+  });
+
+  it("an unknown brand is 404", () => {
+    const path = `brand/${id("9999")}/switch`;
+    expect(
+      answer(call("PATCH", path, {}, { on: false, reason: "Paused" })),
+    ).toEqual({
+      status: 404,
+      body: apiError(404, "Brand not found.", `/${path}`),
+    });
+  });
+
+  it("only support and up with brands:manage switch, as the API's @Roles and @RequirePermission", () => {
+    for (const role of ["viewer", "accountant"]) {
+      expect(flip({ on: false, reason: "Paused" }, role), role).toEqual({
+        status: 403,
+        body: apiError(403, FORBIDDEN, `/${SWITCH}`),
+      });
+    }
+    const reader = createRole({
+      label: "Brand Reader",
+      permissions: ["brands:view"],
+    });
+    expect(flip({ on: false, reason: "Paused" }, reader.id).status).toBe(403);
+    expect(flip({ on: false, reason: "Paused" }, "editor").status).toBe(200);
+  });
+
+  it("forgets every switch on reset", () => {
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    __resetMockAdminV2BrandsMarketingForTest();
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+  });
+
+  it("draws the error and refused states", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:refused");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 403,
+      body: apiError(403, OUT_OF_MARKETS, `/${SWITCH}`),
+    });
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:error");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 500,
+      body: apiError(500, INTERNAL_MESSAGE, `/${SWITCH}`),
+    });
+  });
+
+  it("leaves every other brand route to mockApiCore", () => {
+    expect(call("GET", `brand/${SHOPEE}`)).toBeNull();
+    expect(call("DELETE", `brand/${SHOPEE}`)).toBeNull();
+    expect(
+      call("PATCH", `brand/${SHOPEE}`, {}, { brand_name: "x" }),
+    ).toBeNull();
   });
 });

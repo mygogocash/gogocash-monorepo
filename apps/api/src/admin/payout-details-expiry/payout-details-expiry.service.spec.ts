@@ -551,6 +551,37 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       );
     });
 
+    it('given a stored amount_net that is not the total, with a live MyCashback half > then the deadline notice still names the total plus the half less the fee', async () => {
+      // Production writes amount_net equal to amount_total. A leftover pin
+      // from #4807: a mutant that reads amount_net still passed those equal
+      // fixtures (400 + 40 - 10 fee would be 430.00).
+      const row = awaitingRow({ amount_total: 500, amount_net: 400 });
+      stampRows = [row];
+      companionsByParent.set(String(row._id), [
+        {
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: row._id,
+          status: AWAITING,
+          amount_total: 40,
+          mycashback_voided_at: null,
+        },
+      ]);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ stamped: 1, noticed: 1 });
+      expect(notifications.dispatch).toHaveBeenCalledTimes(1);
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'withdrawal.payout_details_requested',
+          vars: expect.objectContaining({
+            reference: String(row._id),
+            amount: '530.00',
+          }),
+        }),
+      );
+    });
+
     it('given a voided MyCashback half beside a live one > then the deadline notice names the request plus the live half less the fee, never the voided half', async () => {
       // A voided half no longer settles (#810): it is not paid, so the notice
       // does not name it. 555.00 would count it; 490.00 would drop the live
@@ -1288,6 +1319,43 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
       // 500 + 40 - 10 fee, the wire amount the notices name. On this row an
       // alert that skipped the fee, or built the amount from amount_net, would
       // name 540.00; one that dropped the half, 490.00.
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith({
+        event: 'ops.withdrawal.payout_details_expiry_blocked',
+        occurrenceId: `${String(row._id)}:2026-11-09`,
+        vars: expect.objectContaining({
+          amount: '530.00',
+          currency: 'THB',
+          method: 'bank_transfer',
+          reference: String(row._id),
+        }),
+      });
+    });
+
+    it('given a stored amount_net that is not the total, with a MyCashback half reserved in another state > then the blocked alert still names the total plus the half less the fee', async () => {
+      const row = awaitingRow({
+        amount_total: 500,
+        amount_net: 400,
+        payout_correction_expires_at: dueAt,
+        payout_correction_noticed_at: noticedAt,
+      });
+      expireRows = [row];
+      casResultById.set(String(row._id), { ...row, status: 'rejected' });
+      companionsByParent.set(String(row._id), [
+        {
+          _id: new Types.ObjectId(),
+          parent_withdraw_id: row._id,
+          status: 'pending',
+          amount_total: 40,
+          mycashback_voided_at: null,
+        },
+      ]);
+
+      const result = await service.sweep({ apply: true, now: NOW });
+
+      expect(result).toMatchObject({ expired: 0, blocked: 1 });
+      // Same wire amount as the deadline notice. Reading amount_net here
+      // names 430.00.
       expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
       expect(opsAlerts.dispatch).toHaveBeenCalledWith({
         event: 'ops.withdrawal.payout_details_expiry_blocked',

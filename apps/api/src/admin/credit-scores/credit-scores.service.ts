@@ -6,9 +6,16 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import type {
-  AdminV2CreditScoresSummary,
-  AdminV2SummaryResponse,
+import {
+  ADMIN_V2_SCORE_HISTORY_MAX_MONTHS,
+  ADMIN_V2_SCORE_HISTORY_MONTH_MESSAGE,
+  ADMIN_V2_SCORE_HISTORY_ORDER_MESSAGE,
+  ADMIN_V2_SCORE_HISTORY_RANGE_MESSAGE,
+  BANGKOK_UTC_OFFSET_MS,
+  type AdminV2CreditScoresSummary,
+  type AdminV2ScoreHistoryPoint,
+  type AdminV2ScoreHistoryResponse,
+  type AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
   mongoCaseInsensitiveRegex,
@@ -25,7 +32,10 @@ import {
   CreditScoreWeights,
 } from './schemas/credit-score-config.schema';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
-import { UpdateCreditScoreConfigDto } from './dto/credit-score.dto';
+import {
+  UpdateCreditScoreConfigDto,
+  scoreHistoryMonthIndex,
+} from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { Membership } from '../membership/schemas/membership.schema';
@@ -69,6 +79,7 @@ export interface ScoreBreakdown {
  * #4070 slice 2: true when the newest audit row is an admin's manual override
  * that set the score the account still holds. The member's own rating read
  * then keeps that score and tier instead of writing a recompute over them.
+ * OD1: the kept tier is the stored name, not a recompute against current bands.
  */
 function manualOverrideHolds(latest: unknown, storedScore: number): boolean {
   if (!latest || typeof latest !== 'object') return false;
@@ -86,6 +97,90 @@ export type CreditScoreListFilters = {
 
 /** The tier a member with no stored tier shows as (`findAll` rows). */
 const NO_CREDIT_TIER = 'none';
+
+/*
+ * #3480 (BE-25): score history by Asia/Bangkok month. A month is held as its
+ * count of months since year 0, so ranges are plain integer arithmetic.
+ * Bangkok is a fixed UTC+7 with no DST, so a constant offset is exact.
+ */
+
+/** The member fields the history reads: scope, opening month, fallback. */
+const SCORE_HISTORY_USER_FIELDS = 'createdAt credit_score credit_tier market';
+type ScoreHistoryUser = {
+  createdAt?: unknown;
+  credit_score?: number;
+  credit_tier?: string;
+  market?: unknown;
+};
+/** `createdAt` comes from `timestamps: true`; the range filter needs a Date. */
+type ScoreHistoryRow = {
+  previous_score: number;
+  previous_tier: string;
+  new_score: number;
+  new_tier: string;
+  createdAt: Date;
+};
+/** The last row before the range only gives the score it ends on. */
+const SCORE_HISTORY_BEFORE_FIELDS = {
+  _id: 0,
+  new_score: 1,
+  new_tier: 1,
+  createdAt: 1,
+} as const;
+/** A row from the range on also gives the score before it (the first row). */
+const SCORE_HISTORY_ROW_FIELDS = {
+  _id: 0,
+  previous_score: 1,
+  previous_tier: 1,
+  new_score: 1,
+  new_tier: 1,
+  createdAt: 1,
+} as const;
+
+/** The Bangkok calendar month `at` falls in. */
+function bangkokMonthIndex(at: Date): number {
+  const shifted = new Date(at.getTime() + BANGKOK_UTC_OFFSET_MS);
+  return shifted.getUTCFullYear() * 12 + shifted.getUTCMonth();
+}
+
+/** The instant Bangkok month `index` starts: 17:00Z on the UTC day before. */
+function bangkokMonthStart(index: number): Date {
+  return new Date(
+    Date.UTC(Math.floor(index / 12), index % 12, 1) - BANGKOK_UTC_OFFSET_MS,
+  );
+}
+
+/** `2026-04` for the month index of April 2026. */
+function monthLabel(index: number): string {
+  const year = String(Math.floor(index / 12)).padStart(4, '0');
+  return `${year}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * When the account opened: its `createdAt`, or the time in its id for an
+ * account stored without one.
+ */
+function accountOpenedAt(
+  user: { createdAt?: unknown },
+  id: Types.ObjectId,
+): Date {
+  const raw = user.createdAt;
+  const at =
+    raw instanceof Date || typeof raw === 'string' || typeof raw === 'number'
+      ? new Date(raw)
+      : null;
+  return at && Number.isFinite(at.getTime()) ? at : id.getTimestamp();
+}
+
+/** A sent month's index, or 400 MONTH; `fallback` when it was not sent. */
+function sentMonthOr(value: unknown, fallback: number): number {
+  if (value === undefined) return fallback;
+  const index = scoreHistoryMonthIndex(value);
+  if (index === null) {
+    throw new BadRequestException(ADMIN_V2_SCORE_HISTORY_MONTH_MESSAGE);
+  }
+  return index;
+}
 
 @Injectable()
 export class CreditScoresService {
@@ -622,6 +717,113 @@ export class CreditScoresService {
       .exec();
   }
 
+  /**
+   * #3480 (BE-25, board 3A): the member's score at the end of each Bangkok
+   * month (`AdminV2ScoreHistoryResponse`). Checks run in the contract's order:
+   * the user id (400), the member (404) and its market (403), as getAudit
+   * does; then a month that is not real (400 MONTH, once); then, with the
+   * defaults filled in, `from` after `to` (400 ORDER) and more than 120 months
+   * (400 RANGE). Only then is `from` moved up to the opening month and `to`
+   * back to the current month.
+   *
+   * Two projected reads on `creditscoreaudits`, both by the `user_id` index:
+   * the last row before the range, and the rows from the range start on. The
+   * second has no upper bound so that a range ending before the member's first
+   * row still finds that row's previous score; for a range that ends this
+   * month (the default, and every preset) it is exactly the rows inside it.
+   * Writes nothing.
+   */
+  async getScoreHistory(
+    userId: string,
+    query: { from?: unknown; to?: unknown },
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2ScoreHistoryResponse> {
+    const userObjectId = requireObjectId(userId, 'user id');
+    const user = await this.userModel
+      .findById(userObjectId)
+      .select(SCORE_HISTORY_USER_FIELDS)
+      .lean<ScoreHistoryUser | null>()
+      .exec();
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(user), access.countrySet);
+
+    const openedMonth = bangkokMonthIndex(accountOpenedAt(user, userObjectId));
+    const currentMonth = bangkokMonthIndex(now);
+    const from = sentMonthOr(query.from, openedMonth);
+    const to = sentMonthOr(query.to, currentMonth);
+    if (from > to) {
+      throw new BadRequestException(ADMIN_V2_SCORE_HISTORY_ORDER_MESSAGE);
+    }
+    if (to - from + 1 > ADMIN_V2_SCORE_HISTORY_MAX_MONTHS) {
+      throw new BadRequestException(ADMIN_V2_SCORE_HISTORY_RANGE_MESSAGE);
+    }
+
+    const shownFrom = Math.max(from, openedMonth);
+    const shownTo = Math.min(to, currentMonth);
+    const answer: AdminV2ScoreHistoryResponse = {
+      userId: userObjectId.toHexString(),
+      from: monthLabel(shownFrom),
+      to: monthLabel(shownTo),
+      accountOpenedMonth: monthLabel(openedMonth),
+      points: [],
+    };
+    if (shownFrom > shownTo) return answer;
+
+    const rangeStart = bangkokMonthStart(shownFrom);
+    const [before, rows] = await Promise.all([
+      this.creditScoreAuditModel
+        .findOne({ user_id: userObjectId, createdAt: { $lt: rangeStart } })
+        .sort({ createdAt: -1, _id: -1 })
+        .select(SCORE_HISTORY_BEFORE_FIELDS)
+        .lean<Pick<ScoreHistoryRow, 'new_score' | 'new_tier'> | null>()
+        .exec(),
+      this.creditScoreAuditModel
+        .find({ user_id: userObjectId, createdAt: { $gte: rangeStart } })
+        .sort({ createdAt: 1, _id: 1 })
+        .select(SCORE_HISTORY_ROW_FIELDS)
+        .lean<ScoreHistoryRow[]>()
+        .exec(),
+    ]);
+
+    // The score the range opens on: the last row before it; else, before the
+    // member's first row, that row's previous score; else, with no rows at
+    // all, the score stored on the account.
+    const first = rows[0];
+    let score = before
+      ? before.new_score
+      : first
+        ? first.previous_score
+        : (user.credit_score ?? 0);
+    let tier = before
+      ? before.new_tier
+      : first
+        ? first.previous_tier
+        : (user.credit_tier ?? NO_CREDIT_TIER);
+
+    const rowMonths = rows.map((row) => bangkokMonthIndex(row.createdAt));
+    let next = 0;
+    for (let month = shownFrom; month <= shownTo; month += 1) {
+      let recorded = false;
+      while (next < rows.length && rowMonths[next] <= month) {
+        score = rows[next].new_score;
+        tier = rows[next].new_tier;
+        recorded = true;
+        next += 1;
+      }
+      const point: AdminV2ScoreHistoryPoint = {
+        month: monthLabel(month),
+        score,
+        tier,
+        recorded,
+      };
+      answer.points.push(point);
+    }
+    return answer;
+  }
+
   async override(
     userId: string,
     newScore: number,
@@ -699,8 +901,10 @@ export class CreditScoresService {
    * persist credit_score / credit_tier when they change, return UI payload.
    * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
    * While an admin's manual override of the stored score stands, the stored
-   * score and tier are returned and nothing is written (#4070). Any write is a
-   * compare-and-set on the score and tier this read loaded.
+   * score and tier are returned and nothing is written (#4070). OD1: that tier
+   * is the stored name even when current bands would rename the score. Any
+   * write is a compare-and-set on the score and tier this read loaded. OD2:
+   * remaining narrow race windows are accepted (display-only score).
    */
   async getOrRefreshCustomerRating(userId: string) {
     const userObjectId = requireObjectId(userId, 'user id');
@@ -751,6 +955,9 @@ export class CreditScoresService {
       .exec();
     const overrideHolds = manualOverrideHolds(latestAudit, previousScore);
     let score = overrideHolds ? previousScore : rating.effectiveScore;
+    // #4070 OD1 (founder, 31 Oct 2026): while the override holds, keep the
+    // stored tier name even when the config bands would map the score to a
+    // different name. Do not recompute from the current ladder.
     let tier = overrideHolds
       ? previousTier
       : this.determineTier(score, config.tiers);

@@ -17,6 +17,7 @@ import {
 import {
   CONVERSION_TYPE_META,
   classifyConversionType,
+  referralBonusLineTitle,
   type ConversionType,
 } from "@/lib/conversionType";
 
@@ -164,6 +165,10 @@ export type ConversionInput = {
   given_by?: unknown;
   _id?: unknown;
   partner_reversal_kind?: unknown;
+  /**
+   * 18B (#4812, R119): `"referral_bonus"` on an inviter's referral bonus line.
+   */
+  partner_reversal_subject?: unknown;
   partner_reversal_open?: unknown;
   awaiting_partner_payment?: unknown;
 };
@@ -197,6 +202,8 @@ const TYPE_TONE: Record<ConversionType, StatusTone> = {
   compensation: "violet",
   take_back: "danger",
   restore: "plus",
+  referral_take_back: "danger",
+  referral_restore: "plus",
 };
 
 const STATUS_PILL: Record<string, Pill> = {
@@ -234,6 +241,9 @@ function conversionLine(
   const type = classifyConversionType(row);
   const reward = row.row_kind === "reward";
   const line = row.row_kind === "partner_reversal";
+  // 18B (#4812, R119): a referral bonus's take-back or give-back line is titled
+  // for what it is, never by its offer name and never in the partner's words.
+  const referralLine = referralBonusLineTitle(row);
   const override = conversionStatusOverride(row);
   const meta = CONVERSION_TYPE_META[type];
   const sale = Number(row.sale_amount ?? 0);
@@ -247,15 +257,17 @@ function conversionLine(
     id: text(row.conversion_id) || EMPTY_VALUE,
     offer: reward
       ? meta.label
-      : (SYNTHETIC_OFFER[name] ?? (name || EMPTY_VALUE)),
+      : (referralLine ?? SYNTHETIC_OFFER[name] ?? (name || EMPTY_VALUE)),
     sub: reward
       ? `${text(row.reason) || "No reason recorded"} · given by ${text(row.given_by) || "Not recorded"}`
-      : line
-        ? text(row.reason) || "Partner notice"
-        : [row.adv_sub1, row.adv_sub2, row.adv_sub3, row.adv_sub4]
-            .map(text)
-            .filter(Boolean)
-            .join(" · "),
+      : referralLine
+        ? text(row.reason)
+        : line
+          ? text(row.reason) || "Partner notice"
+          : [row.adv_sub1, row.adv_sub2, row.adv_sub3, row.adv_sub4]
+              .map(text)
+              .filter(Boolean)
+              .join(" · "),
     type: { label: meta.label, tone: TYPE_TONE[type] },
     status: override
       ? { label: override.label, tone: OVERRIDE_TONE[override.tone] }

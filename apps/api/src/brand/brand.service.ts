@@ -22,7 +22,11 @@ import {
   countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
-import { Brand, BrandDocument } from './schemas/brand.schema';
+import {
+  Brand,
+  BrandDocument,
+  type BrandSwitchedOff,
+} from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import {
   ACTIVE_OFFER_FILTER,
@@ -126,6 +130,13 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
+import {
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchRequest,
+  type AdminV2BrandSwitchResponse,
+} from '@gogocash/contracts';
 
 /**
  * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
@@ -159,7 +170,9 @@ export type BrandMediaFiles = {
   logo_circle?: Express.Multer.File[];
   banner?: Express.Multer.File[];
 };
-export interface BrandWithVariants extends BrandLean {
+export interface BrandWithVariants extends Omit<BrandLean, 'switched_off'> {
+  /** #3981: while the brand is switched off; never the program ids. */
+  switched_off?: AdminV2BrandSwitchedOff;
   variants: VariantLean[];
   routes?: BrandRouteLean[];
 }
@@ -1048,9 +1061,11 @@ export class BrandService {
     // The pre-pagination ID filter guarantees this has no empty groups in
     // country mode; retain the guard as protection from concurrent deletes.
     // Offer-less parents intentionally have zero variants — do not drop them.
+    // The list never holds a disabled brand, so no row here was deleted
+    // after a switch-off.
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
-        ...projectBrandPresentation(b as BrandLean),
+        ...adminBrandView(projectBrandPresentation(b as BrandLean)),
         variants: (variantsByBrand.get(String(b._id)) ?? []).map((variant) =>
           projectIntegrationWithBrandPresentation(
             b as BrandLean,
@@ -1127,8 +1142,12 @@ export class BrandService {
       : variants.filter((variant) =>
           offerIsReadable(tokensFromOffer(variant), access.countrySet),
         );
+    const deleted = await this.deletedAfterSwitchOff([brand as SwitchRead]);
     return {
-      ...projectBrandPresentation(brand as BrandLean),
+      ...adminBrandView(
+        projectBrandPresentation(brand as BrandLean),
+        deleted.has(String(brand._id)),
+      ),
       variants: visibleVariants.map((variant) =>
         projectIntegrationWithBrandPresentation(
           brand as BrandLean,
@@ -3528,6 +3547,268 @@ export class BrandService {
   }
 
   /**
+   * #3981: switch a brand off with a recorded reason, or back on.
+   *
+   * Member reads hide a program by its own `disabled` flag (browse, shop
+   * detail and the mint path), not by the brand's, so switching off switches
+   * off every program of the brand that is on and records exactly which ones
+   * on the brand, with the reason and the admin. Switching on shows those
+   * programs again, only while they are still linked to this brand and still
+   * off, and removes the record. Links (`brand_id`), main links, review
+   * status, partner state, conversions and missing-conversion claims are not
+   * written. Unlike `softDelete`, nothing blocks it: the programs are kept.
+   *
+   * Same scope as the delete. Each switch is one admin activity event, in the
+   * same transaction as the writes once integrity v2 is active.
+   */
+  async switchBrand(
+    id: string,
+    input: AdminV2BrandSwitchRequest,
+    access: AdminGeoAccess,
+    actor: BrandMutationActor,
+  ): Promise<AdminV2BrandSwitchResponse> {
+    const brandId = requireObjectId(id, 'brand id');
+    const admin = this.requireMutationActor(actor);
+    const on = input.on === true;
+    const reason = switchReason(input.reason, on);
+    await this.assertExistingBrandMutable(id, access);
+    const brand = (await this.brandModel
+      .findById(
+        brandId,
+        'brand_name is_global default_country disabled switched_off',
+      )
+      .lean()) as SwitchTarget | null;
+    if (!brand) throw new NotFoundException('Brand not found.');
+    const name = brand.brand_name?.trim() || 'This brand';
+    const geo = activityGeoMetadata(
+      brand.is_global ? [] : [brand.default_country ?? ''],
+      access,
+    );
+    const event = {
+      actor_type: 'admin' as const,
+      actor_id: admin.id,
+      actor_label: admin.label,
+      entity_type: 'brand',
+      entity_id: String(brandId),
+    };
+
+    if (!on) {
+      if (brand.disabled === true || brand.switched_off) {
+        throw new ConflictException(brandAlreadyOffBody(name));
+      }
+      const record: BrandSwitchedOff = {
+        reason,
+        by_id: admin.id,
+        by: admin.label,
+        at: new Date(),
+        offer_ids: [],
+      };
+      const switchOff = async (session?: ClientSession) => {
+        const options = session ? { session } : {};
+        const live = (await this.offerModel
+          .find({ brand_id: brandId, disabled: { $ne: true } }, '_id', options)
+          .lean()) as unknown as Array<{ _id: Types.ObjectId }>;
+        record.offer_ids = (live ?? []).map((row) => row._id);
+        // The event first, as the forced delete does: before integrity v2
+        // there is no transaction, and a switch must never land unrecorded.
+        await this.adminActivity.appendRequired(
+          {
+            ...event,
+            action: 'brand.switched_off',
+            summary: `Switched the brand off: ${reason}`,
+            metadata: {
+              ...geo,
+              brand_name: brand.brand_name,
+              reason,
+              program_count: record.offer_ids.length,
+            },
+          },
+          session,
+        );
+        // Then the brand, with the record, before any program: two admins
+        // switching it off at once cannot both record a hidden set, and if
+        // hiding the programs fails the record still names every one of them
+        // (switching on and off again finishes it).
+        const claimed = await this.brandModel
+          .findOneAndUpdate(
+            {
+              _id: brandId,
+              disabled: { $ne: true },
+              switched_off: { $exists: false },
+            },
+            { $set: { disabled: true, switched_off: record } },
+            { returnDocument: 'after', ...options },
+          )
+          .lean();
+        if (!claimed) throw new ConflictException(brandAlreadyOffBody(name));
+        if (record.offer_ids.length > 0) {
+          await this.offerModel.updateMany(
+            {
+              _id: { $in: record.offer_ids },
+              brand_id: brandId,
+              disabled: { $ne: true },
+            },
+            { $set: { disabled: true } },
+            options,
+          );
+        }
+      };
+      await this.categoryIntegrity.withNormalWrite({
+        legacy: () => switchOff(),
+        enforced: () =>
+          this.categoryIntegrity.withIntegrityMutation((session) =>
+            switchOff(session),
+          ),
+      });
+      return {
+        id: String(brandId),
+        on: false,
+        programs: record.offer_ids.length,
+        switched_off: switchedOffView(record),
+      };
+    }
+
+    if (!brand.switched_off) {
+      throw new ConflictException(brandNotSwitchedOffBody(name, brand));
+    }
+    const switchOn = async (session?: ClientSession) => {
+      const options = session ? { session } : {};
+      // Read again in the write (and on every retry of it): another switch
+      // or a delete may have landed since the read above.
+      const current = (await this.brandModel
+        .findById(brandId, 'disabled switched_off', options)
+        .lean()) as SwitchTarget | null;
+      const cleared = current?.switched_off;
+      if (!cleared) {
+        throw new ConflictException(
+          brandNotSwitchedOffBody(name, current ?? brand),
+        );
+      }
+      // DELETE /brand/:id predates the switch and leaves its record, so a
+      // delete since the switch-off is read from the events the delete
+      // records. Switching on must not bring a deleted brand back.
+      if (await this.deletedSince(brandId, cleared.at)) {
+        throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
+      }
+      // Exactly the programs the switch-off hid that are still this brand's
+      // and still off.
+      const hidden = cleared.offer_ids ?? [];
+      const restorable =
+        hidden.length > 0
+          ? ((await this.offerModel
+              .find(
+                { _id: { $in: hidden }, brand_id: brandId, disabled: true },
+                '_id',
+                options,
+              )
+              .lean()) as unknown as Array<{ _id: Types.ObjectId }>)
+          : [];
+      const ids = (restorable ?? []).map((row) => row._id);
+      await this.adminActivity.appendRequired(
+        {
+          ...event,
+          action: 'brand.switched_on',
+          summary: reason
+            ? `Switched the brand on again: ${reason}`
+            : 'Switched the brand on again',
+          metadata: {
+            ...geo,
+            brand_name: brand.brand_name,
+            ...(reason ? { reason } : {}),
+            program_count: ids.length,
+            switched_off_program_count: hidden.length,
+            switched_off_reason: cleared.reason,
+            switched_off_by: cleared.by,
+            switched_off_at: cleared.at,
+          },
+        },
+        session,
+      );
+      // The programs before the record: if this fails part-way before
+      // integrity v2, the record is still there and a retry restores the rest.
+      if (ids.length > 0) {
+        await this.offerModel.updateMany(
+          { _id: { $in: ids }, brand_id: brandId, disabled: true },
+          { $set: { disabled: false } },
+          options,
+        );
+      }
+      const switchedOn = await this.brandModel
+        .findOneAndUpdate(
+          { _id: brandId, 'switched_off.at': cleared.at },
+          { $set: { disabled: false }, $unset: { switched_off: 1 } },
+          { returnDocument: 'after', ...options },
+        )
+        .lean();
+      if (!switchedOn) {
+        // Before integrity v2 only: another request switched it since the
+        // read above. Say what it is now.
+        const now = (await this.brandModel
+          .findById(brandId, 'disabled switched_off', options)
+          .lean()) as SwitchTarget | null;
+        throw new ConflictException(
+          now?.switched_off
+            ? brandAlreadyOffBody(name)
+            : brandNotSwitchedOffBody(name, now ?? brand),
+        );
+      }
+      return ids.length;
+    };
+    const programs = await this.categoryIntegrity.withNormalWrite({
+      legacy: () => switchOn(),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          switchOn(session),
+        ),
+    });
+    return { id: String(brandId), on: true, programs, switched_off: null };
+  }
+
+  /**
+   * #3981: the brands among `rows` deleted after they were switched off. They
+   * still carry the record (DELETE predates the switch), but an admin read
+   * must show them as deleted, not as switched off. Only a disabled row with
+   * a record is checked.
+   */
+  private async deletedAfterSwitchOff(
+    rows: readonly SwitchRead[],
+  ): Promise<Set<string>> {
+    const deleted = new Set<string>();
+    for (const row of rows) {
+      const at = row.switched_off?.at;
+      if (row.disabled !== true || !at || row._id == null) continue;
+      const id = new Types.ObjectId(String(row._id));
+      if (await this.deletedSince(id, at)) deleted.add(String(row._id));
+    }
+    return deleted;
+  }
+
+  /**
+   * #3981: whether DELETE /brand/:id ran on this brand at or after `since`,
+   * read from the events `softDelete` records. Head office access: any delete
+   * counts, whatever the markets of the admin asking.
+   */
+  private async deletedSince(
+    brandId: Types.ObjectId,
+    since: Date,
+  ): Promise<boolean> {
+    for (const action of BRAND_DELETE_ACTIONS) {
+      const { total } = await this.adminActivity.list(
+        {
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          action,
+          from: new Date(since).toISOString(),
+          limit: 1,
+        },
+        HQ_ACCESS,
+      );
+      if (total > 0) return true;
+    }
+    return false;
+  }
+
+  /**
    * What a delete of this brand would cost without blocking it (#2875 slice
    * B): an applied grouping that moved links out of this brand puts them
    * back here on Undo, but Undo never puts a link into a deleted brand, so
@@ -3642,6 +3923,94 @@ type BrandDeleteBlockers = {
   liveLinkedOffers: number;
   activeGroupings: Array<{ id: string; country: string }>;
 };
+
+/** A stored brand as the admin reads see it (#3981). */
+type SwitchRead = {
+  _id?: unknown;
+  disabled?: boolean;
+  switched_off?: BrandSwitchedOff | null;
+};
+
+/** The fields `switchBrand` reads (#3981). */
+type SwitchTarget = {
+  brand_name?: string;
+  is_global?: boolean;
+  default_country?: string;
+  disabled?: boolean;
+  switched_off?: BrandSwitchedOff | null;
+};
+
+/**
+ * The trimmed reason (#3981): required to switch off, optional to switch on.
+ * `SwitchBrandDto` checks the same over HTTP; this keeps any other caller
+ * from switching a brand off without one.
+ */
+function switchReason(value: unknown, on: boolean): string {
+  const reason = typeof value === 'string' ? value.trim() : '';
+  if (!on && !reason) {
+    throw new BadRequestException(
+      ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+    );
+  }
+  if ([...reason].length > ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH) {
+    throw new BadRequestException(
+      `reason must be shorter than or equal to ${ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH} characters`,
+    );
+  }
+  return reason;
+}
+
+/** What an admin may see of a switch-off record: never the program ids. */
+function switchedOffView(record: BrandSwitchedOff): AdminV2BrandSwitchedOff {
+  return {
+    reason: record.reason,
+    by: record.by,
+    at: new Date(record.at).toISOString(),
+    program_count: record.offer_ids?.length ?? 0,
+  };
+}
+
+/**
+ * An admin brand read (#3981): a switch-off record is shown as who, when, why
+ * and how many programs; the program ids stay server-side. A brand deleted
+ * after it was switched off shows no record: it is deleted.
+ */
+function adminBrandView<T extends { switched_off?: BrandSwitchedOff | null }>(
+  brand: T,
+  deletedAfterSwitchOff = false,
+): Omit<T, 'switched_off'> & { switched_off?: AdminV2BrandSwitchedOff } {
+  const { switched_off: record, ...rest } = brand;
+  return record && !deletedAfterSwitchOff
+    ? { ...rest, switched_off: switchedOffView(record) }
+    : rest;
+}
+
+/** The actions `softDelete` records for a delete (#2875), forced or not. */
+const BRAND_DELETE_ACTIONS = ['brand.disabled.forced', 'brand.disabled'];
+
+function brandDeletedAfterSwitchOffBody(name: string) {
+  return {
+    code: 'BRAND_DELETED_AFTER_SWITCH_OFF',
+    message: `${name} was deleted after it was switched off, so it cannot be switched on again here.`,
+  };
+}
+
+function brandAlreadyOffBody(name: string) {
+  return {
+    code: 'BRAND_ALREADY_OFF',
+    message: `${name} is already switched off.`,
+  };
+}
+
+function brandNotSwitchedOffBody(name: string, brand: SwitchTarget) {
+  return {
+    code: 'BRAND_NOT_SWITCHED_OFF',
+    message:
+      brand.disabled === true
+        ? `${name} was deleted, not switched off, so there is no record of which programs to switch back on.`
+        : `${name} is already on.`,
+  };
+}
 
 /** Machine code of the 409 a blocked brand delete returns (#2875). */
 const BRAND_DELETE_BLOCKED = 'BRAND_DELETE_BLOCKED';

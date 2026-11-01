@@ -13,6 +13,10 @@ timestamp: 2026-07-28T00:00:00Z
   the PR body, and the explicit note that CI on non-`main` bases is a founder
   Depot-cost decision (not enabled). [ci-workflows](./delivery/ci-workflows.md)
   cross-links the same rule.
+- **2026-10-31** — Added [agent-lessons](./practice/agent-lessons.md): shared
+  AI learning loop pointing at `docs/agents/LESSONS.md`. Agents read before
+  work and append a dated lesson in the same PR; warn-only
+  `npm run check:lessons` is not a CI gate.
 
 - **2026-10-23** — [design-mix-default](./delivery/design-mix-default.md):
   the new design is the default for every build and update. An unset

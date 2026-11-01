@@ -455,6 +455,10 @@ function WalletDetailSheet({
   if (kind === "withdraw" && row.info) lines.push([tc("Account"), row.info]);
   else if (row.info && !row.infoIsStatusFallback)
     lines.push([tc("Product"), formatWalletTxInfo(row, tc)]);
+  // 18B (#4812): a referral bonus taken back or given back says so in the sheet,
+  // as its list row does; a partner line has its own notice block below.
+  else if (kind === "adjustment" && row.info && !row.partnerNotice)
+    lines.push([tc("Reason"), formatWalletTxInfo(row, tc)]);
   const id = row.identifiers[0]?.value;
   return (
     <GuideSheet onClose={onClose} visible>

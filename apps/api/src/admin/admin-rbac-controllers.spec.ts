@@ -527,6 +527,20 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     ]);
   });
 
+  // #3981: switching a brand off (and on again) hides it from members like
+  // the delete does, so it has the delete's bar (support + brands:manage).
+  it('brand switch uses the same tier and permission as the delete', () => {
+    expect(methodGuards(BrandController, 'switchBrand')).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnMethod(BrandController, 'switchBrand')).toEqual(
+      rolesOnMethod(BrandController, 'remove'),
+    );
+    expect(permissionsOnMethod(BrandController, 'switchBrand')).toEqual(
+      permissionsOnMethod(BrandController, 'remove'),
+    );
+  });
+
   it('affiliate integration routes preserve their stricter money-path tiers', () => {
     for (const method of [
       'listIntegrationCandidates',

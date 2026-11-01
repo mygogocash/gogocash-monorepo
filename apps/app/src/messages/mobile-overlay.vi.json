@@ -1324,6 +1324,9 @@
   "walletTxPartnerNoticeLine": "Thông báo từ {brand}: {reason}",
   "walletTxPartnerNoticeConfirmedAgain": "Đã xác nhận lại",
   "walletTxKindBalanceAdjustment": "Điều chỉnh số dư",
+  "walletTxReferralBonusTakenBack": "Thưởng giới thiệu đã bị thu hồi",
+  "walletTxReferralBonusGivenBack": "Thưởng giới thiệu đã được trả lại",
+  "referralInviteTakenBack": "Đã bị thu hồi",
   "walletAmountStillOwedNotice": "Số tiền còn nợ: {amount}. Khoản này sẽ được trừ vào tiền hoàn tiếp theo của bạn. Bạn không cần làm gì thêm.",
   "activityEmptyTitle": "Chưa có gì",
   "activityEmptyBody": "Mua sắm khi đã bật hoàn tiền để thấy hoạt động ở đây.",
@@ -2226,6 +2229,10 @@
   "gototrackMerchantStartInGoLink": "Hãy bắt đầu hoàn tiền trong GoGoLink trước khi mở cửa hàng này.",
   "gototrackMerchantNotFound": "Chưa tìm thấy cửa hàng này trong GoGoTrack.",
   "gototrackGuideLoadFailed": "Hiện chưa tải được GoGoTrack.",
+  "gototrackOpeningTitle": "Đang mở cửa hàng",
+  "gototrackOpeningBody": "Hoàn tiền đã bật. Mua sắm và thanh toán như bình thường",
+  "gototrackOpeningFailedTitle": "Không mở được liên kết cửa hàng được tài trợ này",
+  "gototrackOpeningBackToQuest": "Quay lại Quest",
   "shopLinksSectionTitle": "Cửa hàng trong {brand}",
   "shopLinksOpenShop": "Mua sắm tại {shop}"
 }
