@@ -579,6 +579,30 @@ describe('AdminInviteService', () => {
     });
 
     it.each(['superadmin', 'super_admin'])(
+      'lets a Super Admin (%s) invite an Accountant (#4262)',
+      async (inviterRole) => {
+        const harness = inviteAs(inviterRole, {
+          email: 'books@gogocash.co',
+          role: 'accountant',
+        });
+
+        await expect(harness.result).resolves.toEqual(
+          expect.objectContaining({ deliveryStatus: 'accepted' }),
+        );
+        expect(
+          (harness.tokenModel as unknown as { create: jest.Mock }).create,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            email: 'books@gogocash.co',
+            purpose: 'invite',
+            role: 'accountant',
+          }),
+        );
+        expect(harness.sendEmail).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(['superadmin', 'super_admin'])(
       'lets a Super Admin (%s) invite another Super Admin and keeps the invite audit',
       async (inviterRole) => {
         const harness = inviteAs(inviterRole, {

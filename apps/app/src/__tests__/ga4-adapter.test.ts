@@ -76,6 +76,40 @@ describe("createGA4Adapter", () => {
     }
   });
 
+  it("track > given a sign-in landing > then sets the scrubbed page_location before the event, so gtag.js's own hits name the same page (#5031)", () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        gtag,
+        dataLayer: [],
+        location: {
+          href: "https://app.gogocash.co/auth/callback?code=GA4CODE&keep=1#tgWebAppData=GA4TG",
+        },
+      },
+      writable: true,
+    });
+    vi.stubGlobal("document", { referrer: "" });
+    try {
+      createGA4Adapter("G-TESTPROP").track("page_view", {
+        page_path: "/auth/callback",
+      });
+      expect(gtag.mock.calls).toEqual([
+        ["set", { page_location: "https://app.gogocash.co/auth/callback?keep=1" }],
+        [
+          "event",
+          "page_view",
+          {
+            page_path: "/auth/callback",
+            page_location: "https://app.gogocash.co/auth/callback?keep=1",
+          },
+        ],
+      ]);
+      expect(JSON.stringify(gtag.mock.calls)).not.toMatch(/GA4CODE|GA4TG|#/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("identify > given measurement id > then configs user_id with privacy flags", () => {
     const adapter = createGA4Adapter("G-TESTPROP");
     adapter.identify?.("user_abc");

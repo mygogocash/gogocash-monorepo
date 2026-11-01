@@ -210,7 +210,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **AccountPageShell** — The desktop profile shell used by Wallet, GoGoTrack, GoGoPass, and account pages. `knowledge/surfaces/account-page-shell.md`
 - **Bottom nav duplication** — Mobile bottom nav is a single shared component; home re-exports it. `knowledge/surfaces/bottom-nav-duplication.md`
 - **Foldable dual-pane customer UI** — Customer-app plan for Galaxy Z Fold / Flip and future Apple foldables — hinge-aware dual-pane, not width-only tablet chrome. `knowledge/surfaces/foldable-dual-pane.md`
-- **Theme scope** — Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
+- **Theme scope** — Light and dark in the customer app and the admin. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
 - **v2 Home engagement surfaces** — Operator notes for the design-mix Home engagement cards (Daily Rewards, More feed, Flash Sale, floating widget). Real values only, one live campaign or widget per market, and server flags as the runtime brake. `knowledge/surfaces/v2-home-engagement.md`
 
 ## testing

@@ -35,7 +35,7 @@ function Required() {
 export function ExpiryNote({ expiry }: { expiry: PayoutExpiry }) {
   return (
     // design-ok: #EAF0FB is the board's Awaiting fill, as on its pill.
-    <div className="rounded-ggc-lg flex gap-2.5 bg-[#EAF0FB] px-3.5 py-3">
+    <div className="rounded-ggc-lg dark:bg-ggc-info-soft flex gap-2.5 bg-[#EAF0FB] px-3.5 py-3">
       <FrameIcon
         name="clock"
         size={18}
@@ -90,7 +90,7 @@ export function StatusChoices<K extends string>({
             className={`rounded-ggc-lg flex gap-3 border px-3.5 py-3 ${
               on
                 ? // design-ok: #F3FAF7 is the board's picked-choice fill.
-                  "border-ggc-accent bg-[#F3FAF7]"
+                  "border-ggc-accent dark:bg-ggc-accent-tint bg-[#F3FAF7]"
                 : "border-ggc-line bg-ggc-surface"
             } ${option.disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
           >

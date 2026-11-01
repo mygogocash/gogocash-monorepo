@@ -155,6 +155,31 @@ describe('AdminEmailsService', () => {
     ).toMatchObject({ always_send: true, category: 'security' });
   });
 
+  it('attaches English and Thai sample words on every catalog event (#4262)', () => {
+    const { service } = build();
+    const catalog = service.catalog();
+    expect(catalog.events.length).toBeGreaterThan(0);
+    for (const event of catalog.events) {
+      expect(event.words.en).toMatchObject({
+        locale: 'en',
+        subject: expect.any(String),
+        lines: expect.any(Array),
+        push: { title: expect.any(String), body: expect.any(String) },
+      });
+      expect(event.words.en.subject.trim().length).toBeGreaterThan(0);
+      expect(event.words.en.lines.length).toBeGreaterThan(0);
+      expect(
+        event.words.th.locale === 'en' || event.words.th.locale === 'th',
+      ).toBe(true);
+      expect(event.words.th.subject.trim().length).toBeGreaterThan(0);
+    }
+    const paid = catalog.events.find(
+      (event) => event.key === 'withdrawal.paid',
+    );
+    expect(paid?.words.en.subject).toMatch(/1,290\.00/);
+    expect(paid?.words.th.locale).toBe('th');
+  });
+
   it('reports mailbox configuration without returning the address', async () => {
     const { service } = build({
       mailbox: 'ops@gogocash.co',

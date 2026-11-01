@@ -46,6 +46,7 @@ import {
   UpdateUserDto,
   ListMyCashbackUsersDto,
 } from './dto/update-admin.dto';
+import { CreateAdminRoleDto, UpdateAdminRoleDto } from './dto/admin-role.dto';
 import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
 import { FeeRateHistoryQueryDto } from './dto/fee-rate-history-query.dto';
 import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
@@ -579,10 +580,109 @@ export class AdminController {
   @Roles('viewer')
   @Get('roles')
   async getRoles() {
-    const data = this.adminRoles
-      ? await this.adminRoles.list()
-      : presentBuiltInAdminRoles();
-    return { data };
+    if (this.adminRoles) {
+      return { data: await this.adminRoles.list() };
+    }
+    // Specs that omit AdminRoleService still get built-ins with adminCount 0.
+    return {
+      data: presentBuiltInAdminRoles().map((role) => ({
+        ...role,
+        adminCount: 0,
+      })),
+    };
+  }
+
+  /** #4262 / BE-11: create a custom role. */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Post('roles')
+  async createRole(
+    @Body(adminAuthValidation) body: CreateAdminRoleDto,
+    @Req() req: Request,
+  ) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const role = await this.adminRoles.create(body);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.created',
+      entity_type: 'admin_role',
+      entity_id: role.id,
+      summary: `Created admin role ${role.label}`,
+      metadata: {
+        role_id: role.id,
+        label: role.label,
+        permission_count: role.permissions.length,
+      },
+    });
+    return role;
+  }
+
+  /** #4262 / BE-11: update a custom role. */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Put('roles/:id')
+  async updateRole(
+    @Param('id') id: string,
+    @Body(adminAuthValidation) body: UpdateAdminRoleDto,
+    @Req() req: Request,
+  ) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const role = await this.adminRoles.update(id, body);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.updated',
+      entity_type: 'admin_role',
+      entity_id: role.id,
+      summary: `Updated admin role ${role.label}`,
+      metadata: {
+        role_id: role.id,
+        label: role.label,
+        permission_count: role.permissions.length,
+      },
+    });
+    return role;
+  }
+
+  /** #4262 / BE-11: delete a custom role (refused while held). */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('adminUsers:manage')
+  @Delete('roles/:id')
+  async deleteRole(@Param('id') id: string, @Req() req: Request) {
+    if (!this.adminRoles) {
+      throw new BadRequestException('Role catalog is not available.');
+    }
+    const deleted = await this.adminRoles.remove(id);
+    const actor = requireAdminActor(req);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action: 'admin_role.deleted',
+      entity_type: 'admin_role',
+      entity_id: deleted.id,
+      summary: `Deleted admin role ${deleted.id}`,
+      metadata: { role_id: deleted.id },
+    });
+    return deleted;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

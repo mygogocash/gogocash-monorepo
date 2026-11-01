@@ -181,6 +181,13 @@ export class RolesGuard implements CanActivate {
       deny();
     }
 
+    // #4262: custom roles cap at the approver floor. A `@Roles('superadmin')`
+    // route stays Super Admin only even when the custom catalog lists the
+    // matching permission (fee:manage / brands:manage / sponsor:manage).
+    if (!required.every((role) => roleHasAccess('approver', role))) {
+      deny();
+    }
+
     const attached = attachedPermissions(user);
     if (attached) {
       if (hasEveryPermission(attached, requiredPermissions)) return true;

@@ -54,6 +54,8 @@ export const INVITABLE_ROLES = [
   'super_admin',
   'admin',
   'editor',
+  // #4262 / #3113: Super Admin only — assertCanGrantAdminRole refuses Admin.
+  'accountant',
 ] as const;
 
 export const ADMIN_GEO_SCOPE_KINDS = ['hq', 'region', 'country'] as const;

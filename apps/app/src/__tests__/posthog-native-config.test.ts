@@ -213,6 +213,26 @@ describe("posthog native config > env and dependencies", () => {
     expect(nginx).not.toMatch(/client_max_body_size\s+64m\s*;/);
   });
 
+  it("drops the member's cookies and the page address from every /ingest request (#4941)", () => {
+    // The app sends Referrer-Policy strict-origin-when-cross-origin, so a
+    // same-origin /ingest call carries the full page URL (sign-in codes
+    // included) as Referer, and every app-origin cookie rides along. Both are
+    // cleared (an origin built from the client-controlled Host header is not used).
+    const nginx = readMobileFile("nginx.conf.template");
+    const blocks = {
+      "/ingest/static/": nginx.match(
+        /location\s+\^~\s+\/ingest\/static\/\s*\{([\s\S]*?)\n\s*\}/,
+      )?.[1],
+      "/ingest/": nginx.match(
+        /location\s+\^~\s+\/ingest\/\s*\{([\s\S]*?)\n\s*\}/,
+      )?.[1],
+    };
+    for (const [selector, body] of Object.entries(blocks)) {
+      expect(body, selector).toMatch(/proxy_set_header\s+Cookie\s+""\s*;/);
+      expect(body, selector).toMatch(/proxy_set_header\s+Referer\s+""\s*;/);
+    }
+  });
+
   it("privacy-policy nginx redirect > stays relative (no :8080 absolute Location behind Railway)", () => {
     // Without absolute_redirect off, nginx turns `return 301 /privacy-notice`
     // into Location: http://host:8080/privacy-notice — broken on the public edge.
