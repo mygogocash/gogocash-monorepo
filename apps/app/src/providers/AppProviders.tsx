@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
-import { loadAdSenseAfterLaunch } from "@mobile/ads/adsenseLoader";
+import { loadAdSenseAfterLaunch, shouldLoadAdSense } from "@mobile/ads/adsenseLoader";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
 import {
   registerAnalyticsAdapter,
@@ -161,11 +161,20 @@ export function AppProviders({ children }: PropsWithChildren) {
   }, [appReady, consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
 
   // AdSense Auto ads, after the app is interactive rather than ahead of the
-  // bundle (#3929). Web only: there is no AdSense SDK on native.
+  // bundle (#3929). Web only: there is no AdSense SDK on native. Only after
+  // marketing consent, the same gate as GA4 (#5106); withdrawing it cancels a
+  // start still pending (a script already on the page stays until reload).
   useEffect(() => {
-    if (Platform.OS !== "web" || !appReady) return;
+    if (
+      !shouldLoadAdSense({
+        platformOS: Platform.OS,
+        appReady,
+        marketingConsent: consent.marketing_analytics,
+      })
+    )
+      return;
     return loadAdSenseAfterLaunch(window);
-  }, [appReady]);
+  }, [appReady, consent.marketing_analytics]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(

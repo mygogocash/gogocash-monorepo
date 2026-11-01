@@ -10,6 +10,7 @@ import {
   ADSENSE_SCRIPT_SRC,
   injectAdSenseScript,
   loadAdSenseAfterLaunch,
+  shouldLoadAdSense,
   type AdSenseHost,
 } from "./adsenseLoader";
 
@@ -131,10 +132,22 @@ describe("AdSense loader", () => {
     expect(adsTxt).toContain(`google.com, ${ADSENSE_CLIENT_ID.replace(/^ca-/, "")}, DIRECT`);
   });
 
-  it("AppProviders > given the app is ready on web > then it starts the loader", () => {
+  it("AppProviders > given marketing consent on web once the app is ready > then it starts the loader (#5106)", () => {
     const providers = readFileSync(join(mobileRoot, "src/providers/AppProviders.tsx"), "utf8");
     expect(providers).toMatch(
-      /if \(Platform\.OS !== "web" \|\| !appReady\) return;\s*return loadAdSenseAfterLaunch\(window\);/,
+      /if \(\s*!shouldLoadAdSense\(\{\s*platformOS: Platform\.OS,\s*appReady,\s*marketingConsent: consent\.marketing_analytics,\s*\}\)\s*\)\s*return;\s*return loadAdSenseAfterLaunch\(window\);\s*\}, \[appReady, consent\.marketing_analytics\]\);/,
     );
+    // The old ungated start must be gone.
+    expect(providers).not.toMatch(/if \(Platform\.OS !== "web" \|\| !appReady\) return;\s*return loadAdSenseAfterLaunch/);
+  });
+
+  it.each([
+    [{ platformOS: "web", appReady: true, marketingConsent: true }, true],
+    [{ platformOS: "web", appReady: true, marketingConsent: false }, false],
+    [{ platformOS: "web", appReady: false, marketingConsent: true }, false],
+    [{ platformOS: "ios", appReady: true, marketingConsent: true }, false],
+    [{ platformOS: "android", appReady: true, marketingConsent: true }, false],
+  ])("shouldLoadAdSense > given %o > then %s (#5106)", (input, expected) => {
+    expect(shouldLoadAdSense(input)).toBe(expected);
   });
 });

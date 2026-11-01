@@ -26,6 +26,19 @@ export type AdSenseHost = {
   setTimeout(run: () => void, ms: number): ReturnType<typeof setTimeout>;
 };
 
+/**
+ * Whether AdSense may start (#5106, founder 1 Nov 2026): only on web, once the
+ * app is ready, and only after the member grants marketing consent, the same
+ * purpose that gates GA4 (`marketing_analytics`). Without it no ad script loads.
+ */
+export function shouldLoadAdSense(input: {
+  platformOS: string;
+  appReady: boolean;
+  marketingConsent: boolean;
+}): boolean {
+  return input.platformOS === "web" && input.appReady && input.marketingConsent;
+}
+
 /** Adds the AdSense script once. Returns false when it was already on the page. */
 export function injectAdSenseScript(doc: ScriptDocument): boolean {
   if (doc.querySelector(`script[src="${ADSENSE_SCRIPT_SRC}"]`)) return false;
