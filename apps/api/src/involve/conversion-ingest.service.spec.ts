@@ -28,6 +28,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
+import { mapImpactNoticeToConversionPayload } from 'src/impact/impact.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 
 // #3107 D36: a test that pins the earlier postback rule sets the brake off
@@ -1363,6 +1364,21 @@ describe('ConversionIngestService', () => {
         }) as Record<string, unknown>;
       }
 
+      /** An Impact notice as its controller maps it (#3111 mint-match). */
+      function impactNotice(overrides: Record<string, unknown> = {}) {
+        return mapImpactNoticeToConversionPayload({
+          Id: 'IMP-1',
+          CampaignId: 50251,
+          State: 'APPROVED',
+          Payout: '5',
+          Amount: '100',
+          Currency: 'THB',
+          EventDate: '2026-10-20T00:00:00.000Z',
+          SubId1: USER_HEX,
+          ...overrides,
+        }) as Record<string, unknown>;
+      }
+
       /** A stored order that a reviewed release left (#3108); a postback must skip it. */
       const RELEASED_ROW = {
         conversion_status: 'pending',
@@ -1413,6 +1429,49 @@ describe('ConversionIngestService', () => {
           conversion_id: 'ACT-1',
           offer_id: 2,
           conversion_status: 'quarantined',
+        });
+      });
+
+      it('#3111 > given an Impact notice with no issued mint > then it notes dropped impact_notice_without_mint and writes nothing', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(false);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(impactNotice(), 'impact'),
+        ).resolves.toBeNull();
+
+        expect(captured).toHaveLength(0);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledWith({
+          partner: 'impact',
+          outcome: 'dropped',
+          reason: 'impact_notice_without_mint',
+          conversion_id: 'IMP-1',
+          offer_id: 50251,
+        });
+      });
+
+      it('#3111 > given an Impact notice with an issued mint > then it stores pending (D36) and notes saved', async () => {
+        const record = jest.fn().mockResolvedValue(undefined);
+        const { service, captured } = buildService(true);
+        withNotices(service, record);
+
+        await expect(
+          service.upsertFromNetworkPostback(impactNotice(), 'impact'),
+        ).resolves.not.toBeNull();
+
+        expect(captured[0]).toMatchObject({
+          conversion_status: 'pending',
+          source: 'impact',
+        });
+        expect(record).toHaveBeenCalledWith({
+          partner: 'impact',
+          outcome: 'saved',
+          reason: 'pending',
+          conversion_id: 'IMP-1',
+          offer_id: 50251,
+          conversion_status: 'pending',
         });
       });
 

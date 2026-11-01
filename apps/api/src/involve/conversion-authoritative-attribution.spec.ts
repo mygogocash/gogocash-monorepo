@@ -416,6 +416,35 @@ describe('ConversionIngestService authoritative pull attribution', () => {
     });
   });
 
+  it('#3111 > still stores an unmatched Impact pull as quarantined (notice mint gate does not apply)', async () => {
+    const { service, persisted } = build(false);
+
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 510,
+        conversion_status: 'approved',
+        offer_id: 42,
+        merchant_id: 42,
+        offer_name: 'Impact Shop',
+        datetime_conversion: new Date('2026-08-03T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        aff_sub1: `user_id:${userId}`,
+        source: 'impact',
+      },
+      'impact',
+    );
+
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({
+      conversion_status: 'quarantined',
+      flagged: true,
+      flag_reason: 'unmatched_attribution',
+      source: 'impact',
+    });
+  });
+
   it('#3111 > looks an Impact order up under its derived id only', async () => {
     const { service, conversionModel } = build(true);
 
