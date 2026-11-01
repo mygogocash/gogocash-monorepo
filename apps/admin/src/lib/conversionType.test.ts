@@ -122,7 +122,7 @@ describe("referral bonus take-back and give-back lines (18B #4812, R119)", () =>
     offer_name: "Referral bonus",
   });
 
-  it("classifies the referral bonus's lines as their own types, titled for what they are (R119)", () => {
+  it("classifies the referral bonus's lines as their own types, whose pills say Bonus taken back and Bonus given back (founder, 1 Nov 2026, #4812)", () => {
     expect([
       classifyConversionType(line("take_back", "referral_bonus")),
       classifyConversionType(line("restore", "referral_bonus")),
@@ -130,7 +130,7 @@ describe("referral bonus take-back and give-back lines (18B #4812, R119)", () =>
     expect([
       CONVERSION_TYPE_META.referral_take_back.label,
       CONVERSION_TYPE_META.referral_restore.label,
-    ]).toEqual(["Referral bonus taken back", "Referral bonus given back"]);
+    ]).toEqual(["Bonus taken back", "Bonus given back"]);
   });
 
   it("keeps the partner's colours: a take-back in the take-back pill, a give-back in the restore pill (R119)", () => {
@@ -149,6 +149,21 @@ describe("referral bonus take-back and give-back lines (18B #4812, R119)", () =>
         /Take-back|Restore|partner/,
       );
     }
+  });
+
+  it("keeps a partner's Take-back and Restore pills byte for byte (founder, 1 Nov 2026, #4812)", () => {
+    expect(CONVERSION_TYPE_META.take_back).toEqual({
+      label: "Take-back",
+      pill: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-amber-600",
+      title:
+        "Automatic line: the partner reversed this order after it was Confirmed, so its cashback is taken back from the balance",
+    });
+    expect(CONVERSION_TYPE_META.restore).toEqual({
+      label: "Restore",
+      pill: "bg-success-50 text-green-700 dark:bg-success-500/15 dark:text-success-600",
+      title:
+        "Automatic line: the partner confirmed the order again, so the take-back is given back",
+    });
   });
 
   it("reads a partner's line with no subject, or another subject, exactly as before (R119)", () => {

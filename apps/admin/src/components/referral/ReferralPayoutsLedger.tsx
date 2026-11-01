@@ -86,6 +86,10 @@ const PAYOUT_CSV_COLUMNS: readonly CsvColumn[] = [
   // #4361: each row's own currency, last so every column before it keeps its
   // place; the bonus header no longer claims THB for every row.
   { key: "currency", header: "currency" },
+  // 18B: `open` or `final` for a paid bonus the clawback took back, empty
+  // for any other; last, so every column before it keeps its place
+  // (founder, 1 Nov 2026, #4812).
+  { key: "takenBack", header: "taken_back" },
 ];
 
 /** Design-set roles rather than raw sizes: the date box is a small field. */

@@ -60,9 +60,11 @@ describe("conversionStatus > partner take-back (#3107 D3-B follow-up 2)", () => 
 });
 
 /*
- * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
- * reads its own title in the partner line's colours, never "Taken back" or the
- * partner's "Restored". A partner's line with no subject reads as before.
+ * 18B (#4812): an inviter's referral bonus take-back or give-back line reads
+ * the short Status words "Taken back" and "Given back" in the partner line's
+ * colours (founder, 1 Nov 2026, #4812); its full title stays on the line's
+ * description and offer. A partner's line with no subject reads as before,
+ * "Taken back" and "Restored".
  */
 describe("conversionStatus > referral bonus take-back and give-back (18B #4812, R119)", () => {
   const line = (kind: string, subject?: unknown) => ({
@@ -71,13 +73,13 @@ describe("conversionStatus > referral bonus take-back and give-back (18B #4812, 
     ...(subject === undefined ? {} : { partner_reversal_subject: subject }),
   });
 
-  it("given a referral bonus line > reads its title, red for a take-back and green for a give-back (R119)", () => {
+  it("given a referral bonus line > reads Taken back in red and Given back in green (founder, 1 Nov 2026, #4812)", () => {
     expect([
       conversionStatusOverride(line("take_back", "referral_bonus")),
       conversionStatusOverride(line("restore", "referral_bonus")),
     ]).toEqual([
-      { label: "Referral bonus taken back", tone: "negative" },
-      { label: "Referral bonus given back", tone: "positive" },
+      { label: "Taken back", tone: "negative" },
+      { label: "Given back", tone: "positive" },
     ]);
   });
 
