@@ -100,13 +100,17 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(labels(FRAME_SECTIONS)).toHaveLength(83);
   });
 
-  it("no item opens a blank page but Cash flow and Quest home, which stay blank until their server is ready (owner, 25 Oct 2026; #4354)", () => {
+  it("no item opens a blank page but Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250)", () => {
     const files = new Map(appPageFiles());
     const blank = framePaths(FRAME_SECTIONS).filter((path) => {
       const file = files.get(path.split("?")[0]);
       return file ? /\breturn null;/.test(readFileSync(file, "utf8")) : false;
     });
-    expect(blank).toEqual(["/transactions/cash-flow", "/quest/home"]);
+    expect(blank).toEqual([
+      "/transactions/cash-flow",
+      "/quest/home",
+      "/quest/tasks",
+    ]);
   });
 });
 
@@ -368,14 +372,14 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
     });
   });
 
-  it("given Quest tasks, Winners and Rank prizes > then they open the classic quest list until pages 60 to 62 ship (#4354)", () => {
+  it("given Quest tasks > then /quest/tasks (#4250); Winners and Rank prizes stay classic until 61–62 (#4354)", () => {
     const byLabel = new Map(
       FRAME_SECTIONS.flatMap((s) =>
         s.groups.flatMap((g) => g.items.map((i) => [i.label, i.path])),
       ),
     );
     expect(Object.fromEntries(byLabel)).toMatchObject({
-      "Quest tasks": "/quest?panel=tasks",
+      "Quest tasks": "/quest/tasks",
       Winners: "/quest?panel=winners",
       "Rank prizes": "/quest?panel=rewards",
     });
@@ -506,7 +510,7 @@ describe("resolveFrameLocation", () => {
 
   it("given the quest list with a panel > then that quest item is current; a quest's own page stays under Quest list (#4354)", () => {
     expect(where("/quest")?.[2]).toBe("Quest list");
-    expect(where("/quest", "panel=tasks")?.[2]).toBe("Quest tasks");
+    expect(where("/quest/tasks")?.[2]).toBe("Quest tasks");
     expect(where("/quest", "panel=winners")?.[2]).toBe("Winners");
     expect(where("/quest", "panel=rewards")?.[2]).toBe("Rank prizes");
     expect(where("/quest/abc/edit", "panel=winners")?.[2]).toBe("Quest list");
