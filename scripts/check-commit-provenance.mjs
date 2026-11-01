@@ -187,6 +187,15 @@ export async function evaluateLanes(api) {
 
 /** Bounded attempts for transient GitHub API failures (G2). */
 export const GITHUB_API_MAX_ATTEMPTS = 4;
+/** Hard ceiling for a single backoff sleep — never honour multi-minute Retry-After. */
+export const GITHUB_API_MAX_RETRY_DELAY_MS = 5_000;
+/**
+ * Wall-clock budget for one `get()` including sleeps. Provenance runs under a
+ * 5-minute job timeout; this keeps a flake from eating the whole job.
+ */
+export const GITHUB_API_RETRY_BUDGET_MS = 30_000;
+/** Per-request fetch abort — hung sockets must not sit until the job times out. */
+export const GITHUB_API_FETCH_TIMEOUT_MS = 10_000;
 
 /**
  * Retry only transport / rate-limit failures. Never retry 404/422 or a
@@ -202,25 +211,57 @@ export function isRetryableGithubStatus(status, bodyText = "") {
   return false;
 }
 
-function parseRetryAfterMs(response, attempt) {
-  const retryAfter = response?.headers?.get?.("retry-after");
-  if (retryAfter) {
-    const asInt = Number(retryAfter);
-    if (Number.isFinite(asInt) && asInt >= 0) return asInt * 1000;
-    const asDate = Date.parse(retryAfter);
-    if (!Number.isNaN(asDate)) return Math.max(0, asDate - Date.now());
+export function isRateLimitStatus(status, bodyText = "") {
+  if (status === 429) return true;
+  if (status === 403) {
+    const lower = String(bodyText).toLowerCase();
+    return lower.includes("rate limit") || lower.includes("secondary rate");
   }
-  const reset = response?.headers?.get?.("x-ratelimit-reset");
-  if (reset) {
-    const resetSec = Number(reset);
-    if (Number.isFinite(resetSec) && resetSec > 0) {
-      return Math.max(0, resetSec * 1000 - Date.now());
+  return false;
+}
+
+/**
+ * Delay before the next attempt. Rate-limit headers are only consulted for
+ * 429 / rate-limit 403 — GitHub attaches `x-ratelimit-reset` to nearly every
+ * response (including 5xx), and treating that hour-window timestamp as a sleep
+ * made provenance sit until the 5-minute job timeout cancelled it (main SHAs
+ * 633b97a / fe8ef74 / ef1b432 / 2c0c605 on 2026-11-01).
+ *
+ * Every computed delay is capped at GITHUB_API_MAX_RETRY_DELAY_MS.
+ */
+export function parseRetryAfterMs(response, attempt, { status = 0, bodyText = "", nowMs = Date.now() } = {}) {
+  let delay = null;
+  const rateLimited = isRateLimitStatus(status, bodyText);
+
+  if (rateLimited) {
+    const retryAfter = response?.headers?.get?.("retry-after");
+    if (retryAfter) {
+      const asInt = Number(retryAfter);
+      if (Number.isFinite(asInt) && asInt >= 0) delay = asInt * 1000;
+      else {
+        const asDate = Date.parse(retryAfter);
+        if (!Number.isNaN(asDate)) delay = Math.max(0, asDate - nowMs);
+      }
+    }
+    if (delay === null) {
+      const reset = response?.headers?.get?.("x-ratelimit-reset");
+      if (reset) {
+        const resetSec = Number(reset);
+        if (Number.isFinite(resetSec) && resetSec > 0) {
+          delay = Math.max(0, resetSec * 1000 - nowMs);
+        }
+      }
     }
   }
-  // Exponential backoff with light jitter: ~250ms, ~500ms, ~1s, …
-  const base = 250 * 2 ** (attempt - 1);
-  const jitter = Math.floor(Math.random() * 50);
-  return base + jitter;
+
+  if (delay === null) {
+    // Exponential backoff with light jitter: ~250ms, ~500ms, ~1s, …
+    const base = 250 * 2 ** (attempt - 1);
+    const jitter = Math.floor(Math.random() * 50);
+    delay = base + jitter;
+  }
+
+  return Math.min(delay, GITHUB_API_MAX_RETRY_DELAY_MS);
 }
 
 export class GithubApiError extends Error {
@@ -237,6 +278,9 @@ export class GithubApiError extends Error {
  * Minimal GitHub REST client over fetch.
  * Retries network errors, 5xx, 429, and rate-limit 403 with backoff.
  * Still throws (fail closed) when verification cannot complete.
+ *
+ * Sleeps and attempts share a wall-clock budget so a transient flake cannot
+ * outlast the provenance job's timeout. Non-retryable statuses fail immediately.
  */
 export function githubApi({
   repository,
@@ -244,29 +288,62 @@ export function githubApi({
   fetchImpl = fetch,
   sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   maxAttempts = GITHUB_API_MAX_ATTEMPTS,
+  retryBudgetMs = GITHUB_API_RETRY_BUDGET_MS,
+  fetchTimeoutMs = GITHUB_API_FETCH_TIMEOUT_MS,
+  nowImpl = () => Date.now(),
 }) {
   const get = async (path) => {
     const method = "GET";
     let lastError;
+    const startedAt = nowImpl();
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const elapsed = nowImpl() - startedAt;
+      if (elapsed >= retryBudgetMs) {
+        throw (
+          lastError ??
+          new GithubApiError(`GET ${path} → retry budget exhausted (${retryBudgetMs}ms)`, {
+            method,
+            path,
+            status: 0,
+          })
+        );
+      }
+
       let response;
+      let timeoutId;
       try {
-        response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, {
-          headers: {
-            accept: "application/vnd.github+json",
-            authorization: `Bearer ${token}`,
-            "x-github-api-version": "2022-11-28",
-            "user-agent": "gogocash-commit-provenance",
-          },
-        });
+        const headers = {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${token}`,
+          "x-github-api-version": "2022-11-28",
+          "user-agent": "gogocash-commit-provenance",
+        };
+        const init = { headers };
+        if (fetchTimeoutMs > 0 && typeof AbortController === "function") {
+          const controller = new AbortController();
+          timeoutId = setTimeout(() => controller.abort(), fetchTimeoutMs);
+          init.signal = controller.signal;
+        }
+        response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, init);
       } catch (error) {
+        const aborted = error?.name === "AbortError";
         lastError = new GithubApiError(
-          `GET ${path} → network error (${error?.message ?? error})`,
+          aborted
+            ? `GET ${path} → fetch timeout after ${fetchTimeoutMs}ms`
+            : `GET ${path} → network error (${error?.message ?? error})`,
           { method, path, status: 0 },
         );
         if (attempt >= maxAttempts) throw lastError;
-        await sleepImpl(parseRetryAfterMs(null, attempt));
+        const delay = parseRetryAfterMs(null, attempt, { status: 0, nowMs: nowImpl() });
+        const remaining = retryBudgetMs - (nowImpl() - startedAt);
+        if (remaining <= 0) throw lastError;
+        console.error(
+          `check-commit-provenance: retry ${attempt}/${maxAttempts} after ${lastError.message}; sleeping ${Math.min(delay, remaining)}ms`,
+        );
+        await sleepImpl(Math.min(delay, remaining));
         continue;
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
       }
 
       if (response.ok) return response.json();
@@ -286,8 +363,20 @@ export function githubApi({
       });
 
       const retryable = isRetryableGithubStatus(status, bodyText);
+      // Fail fast on real client / auth answers — never burn the retry budget.
       if (!retryable || attempt >= maxAttempts) throw lastError;
-      await sleepImpl(parseRetryAfterMs(response, attempt));
+
+      const delay = parseRetryAfterMs(response, attempt, {
+        status,
+        bodyText,
+        nowMs: nowImpl(),
+      });
+      const remaining = retryBudgetMs - (nowImpl() - startedAt);
+      if (remaining <= 0) throw lastError;
+      console.error(
+        `check-commit-provenance: retry ${attempt}/${maxAttempts} after HTTP ${status}; sleeping ${Math.min(delay, remaining)}ms`,
+      );
+      await sleepImpl(Math.min(delay, remaining));
     }
     throw lastError ?? new GithubApiError(`GET ${path} → HTTP unknown`, { method, path });
   };
