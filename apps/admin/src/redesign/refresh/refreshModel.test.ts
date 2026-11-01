@@ -28,6 +28,7 @@ import {
   quietLine,
   reasonProblem,
   refreshGates,
+  sameAsPartner,
   statusWords,
   utcMonth,
 } from "./refreshModel";
@@ -138,6 +139,14 @@ describe("refreshModel: the preview (#4207)", () => {
     );
   });
 
+  it("confirmConsequence > never says members can withdraw at once: an approved row is withdrawable only once it is payable (#3107)", () => {
+    const words = confirmConsequence(FIXTURE_SUMMARY);
+    expect(words).toBe(
+      "312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+    );
+    expect(words).not.toMatch(/withdraw[^.]*at once/);
+  });
+
   it("changeRows > then one row per from > to change, then the new rows", () => {
     expect(changeRows(FIXTURE_SUMMARY)).toEqual([
       {
@@ -154,7 +163,9 @@ describe("refreshModel: the preview (#4207)", () => {
         count: 41,
         money: "1,920.00 THB",
       },
-      { key: "new", from: "new", to: null, count: 12, money: "—" },
+      // The preview gives no status or commission for new rows: the page
+      // draws that part "Waiting on the server", never 0 or a guess.
+      { key: "new", from: "new", to: null, count: 12, money: null },
     ]);
   });
 
@@ -233,6 +244,31 @@ describe("refreshModel: the preview (#4207)", () => {
         truncated: true,
       }),
     ).toBe(false);
+    // Held rows go to our checks on the apply, which may still decide them.
+    expect(
+      nothingWouldChange({ ...FIXTURE_PREVIEW_NOTHING.summary, held_rows: 5 }),
+    ).toBe(false);
+    // A row skipped because it would move a final status back stays skipped
+    // on the apply too: nothing would move.
+    expect(
+      nothingWouldChange({
+        ...FIXTURE_PREVIEW_NOTHING.summary,
+        skipped_backwards: 3,
+      }),
+    ).toBe(true);
+  });
+
+  it("sameAsPartner > only when no partner row was skipped, so 1E may say the statuses match", () => {
+    expect(sameAsPartner(FIXTURE_PREVIEW_NOTHING.summary)).toBe(true);
+    for (const skipped of [
+      { skipped_backwards: 3 },
+      { skipped_final: 2, in_lookback: false },
+      { skipped_never_stored_before_floor: 1 },
+    ]) {
+      expect(
+        sameAsPartner({ ...FIXTURE_PREVIEW_NOTHING.summary, ...skipped }),
+      ).toBe(false);
+    }
   });
 });
 
@@ -405,6 +441,37 @@ describe("refreshModel: the confirm step (#4207)", () => {
     });
   });
 
+  it("applyOutcome > given final rows left alone and rows never stored before the floor > then 1C says both", () => {
+    expect(
+      applyOutcome(
+        {
+          ...FIXTURE_APPLY_DONE,
+          skipped_backwards: 0,
+          skipped_final: 7,
+          skipped_never_stored_before_floor: 2,
+        },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "toast",
+      title: "October 2026 refreshed",
+      text: "18,417 rows read again, 7 final rows left alone, 2 never stored before January 2026, not brought in. Saved in Platform activity.",
+    });
+    expect(
+      applyOutcome(
+        {
+          ...FIXTURE_APPLY_DONE,
+          skipped_backwards: 0,
+          skipped_never_stored_before_floor: 1,
+          never_stored_floor_cohort: undefined,
+        },
+        "2026-10",
+      ).text,
+    ).toBe(
+      "18,417 rows read again, 1 never stored before the first month, not brought in. Saved in Platform activity.",
+    );
+  });
+
   it("applyOutcome > given a refusal > then a notice that nothing was written", () => {
     expect(
       applyOutcome(
@@ -437,56 +504,69 @@ describe("refreshModel: an apply that failed (#4207)", () => {
   const NO_ANSWER =
     "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
 
-  it("applyFailure > given no answer at all > then it says what is known, and the retry is the same attempt", () => {
-    expect(applyFailure(noAnswer())).toEqual({
-      answered: false,
-      words: NO_ANSWER,
-    });
-    expect(applyFailure(new Error("Request timed out."))).toEqual({
-      answered: false,
-      words: NO_ANSWER,
-    });
+  it("applyFailure > given no answer at all > then it says what is known", () => {
+    expect(applyFailure(noAnswer())).toBe(NO_ANSWER);
+    expect(applyFailure(new Error("Request timed out."))).toBe(NO_ANSWER);
   });
 
-  it("applyFailure > given a gateway or proxy answer (502, 503, 504, 524) > then the same: the run may still be going behind it", () => {
-    for (const status of [502, 503, 504, 524]) {
+  it("applyFailure > given a gateway or proxy answer (408, 502, 503, 504, 524) > then the same: the run may still be going behind it, so never 'Nothing was written'", () => {
+    for (const status of [408, 502, 503, 504, 524]) {
       expect(
         applyFailure(
           serverAnswer(status, "<html><body>Gateway Time-out</body></html>"),
         ),
-      ).toEqual({ answered: false, words: NO_ANSWER });
+      ).toBe(NO_ANSWER);
     }
   });
 
-  it("applyFailure > given the server refused (4xx) > then its own words, and the next press is a new attempt", () => {
+  it("applyFailure > given the server refused (4xx) > then its own words", () => {
     expect(
       applyFailure(
         apiFailure("That preview has expired. Preview the change again.", 409),
       ),
-    ).toEqual({
-      answered: true,
-      words: "That preview has expired. Preview the change again.",
-    });
+    ).toBe("That preview has expired. Preview the change again.");
     // A refusal with no words: it was refused, so nothing was written.
-    expect(applyFailure(serverAnswer(400, ""))).toEqual({
-      answered: true,
-      words: "The refresh was not applied. Nothing was written.",
-    });
+    expect(applyFailure(serverAnswer(400, ""))).toBe(
+      "The refresh was not applied. Nothing was written.",
+    );
+  });
+
+  it("applyFailure > given the server says this same request is still running (409) > then keep the page open and press again, never reload", () => {
+    // The server's own words say "Refresh", which a reload would obey and
+    // lose the request id with it: the page says what to do instead.
+    expect(
+      applyFailure(
+        apiFailure(
+          "This change is still running. Refresh in a moment to see the result.",
+          409,
+        ),
+      ),
+    ).toBe(
+      "This refresh is still running on the server. Keep this page open and press Apply refresh again when it finishes to see its result. It is the same request, so it does not run twice.",
+    );
   });
 
   it("applyFailure > given the server stopped with an error (500) > then never 'Nothing was written'", () => {
-    expect(applyFailure(apiFailure("Internal server error", 500))).toEqual({
-      answered: true,
-      words:
-        "Internal server error. Part of the month may already be refreshed; check Platform activity before you apply again.",
-    });
+    expect(applyFailure(apiFailure("Internal server error", 500))).toBe(
+      "Internal server error. Part of the month may already be refreshed; check Platform activity before you apply again.",
+    );
   });
 
   it("applyFailure > given a raw AxiosError shape > then its nested status is read too", () => {
     expect(
-      applyFailure({ response: { status: 409, data: { message: "Locked" } } })
-        .answered,
-    ).toBe(true);
+      applyFailure({
+        response: {
+          status: 409,
+          data: {
+            message:
+              "This change is still running. Refresh in a moment to see the result.",
+          },
+        },
+      }),
+    ).toMatch(/^This refresh is still running on the server\./);
+    expect(
+      applyFailure({ response: { status: 504, data: "<html></html>" } }),
+    ).toBe(NO_ANSWER);
   });
 });
 

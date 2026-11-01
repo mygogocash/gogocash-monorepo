@@ -2,14 +2,16 @@ import { useMemo } from "react";
 
 import type { PartnerRefreshSummary } from "@/lib/api/moneyOperationsApi";
 
-import { formatDateTimeLine } from "../format";
+import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { FrameIcon } from "../frame/frameIcons";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import {
   PARTNER_NAME,
+  WITHDRAW_WHEN,
   changeRows,
   countWords,
   plural,
@@ -42,7 +44,15 @@ const COLUMNS: readonly DataTableColumn<ChangeRow>[] = [
     key: "money",
     header: "Commission",
     width: "minmax(0, 1fr)",
-    cell: (row) => <TextCell>{row.money}</TextCell>,
+    cell: (row) =>
+      row.money === null ? (
+        // The preview does not send it yet (new rows): greyed, never a guess.
+        <StateBlock variant="waiting">
+          <TextCell>{EMPTY_VALUE}</TextCell>
+        </StateBlock>
+      ) : (
+        <TextCell>{row.money}</TextCell>
+      ),
   },
 ];
 
@@ -85,7 +95,7 @@ export default function RefreshPreview({ summary, readAt }: Props) {
       foot:
         frames.approved === 0
           ? "Nothing becomes approved"
-          : `Commission ${frames.approvedMoney}; members can withdraw their share at once`,
+          : `Commission ${frames.approvedMoney}; ${WITHDRAW_WHEN}`,
     },
     {
       label: "Other changes",
@@ -119,11 +129,18 @@ export default function RefreshPreview({ summary, readAt }: Props) {
           density="compact"
         />
       ) : null}
-      <p className="text-ggc-caption text-ggc-ink-muted m-0 flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-        {quietLine(summary).map((item) => (
-          <span key={item}>{item}</span>
-        ))}
-      </p>
+      <QuietLine summary={summary} />
     </div>
+  );
+}
+
+/** The one quiet line: unchanged, held and skipped rows. Board 1E draws it too. */
+export function QuietLine({ summary }: { summary: PartnerRefreshSummary }) {
+  return (
+    <p className="text-ggc-caption text-ggc-ink-muted m-0 flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+      {quietLine(summary).map((item) => (
+        <span key={item}>{item}</span>
+      ))}
+    </p>
   );
 }

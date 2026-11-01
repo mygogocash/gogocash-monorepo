@@ -138,13 +138,15 @@ export type ChangeRow = {
   /** Null for rows not stored yet: the preview does not say their status. */
   to: string | null;
   count: number;
-  money: string;
+  /** Null when the server does not send it: drawn "Waiting on the server". */
+  money: string | null;
 };
 
 /**
  * The changes table: one row per "from→to" the server counted, then the rows
  * GoGoCash has never stored. The preview gives no status or commission for
- * those, so their commission shows the empty mark, never 0.
+ * those, so their commission is drawn greyed, "Waiting on the server", never
+ * 0 or a guess, until the summary sends them by status.
  */
 export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
   const rows: ChangeRow[] = Object.entries(summary.transitions).map(
@@ -165,7 +167,7 @@ export function changeRows(summary: PartnerRefreshSummary): ChangeRow[] {
       from: "new",
       to: null,
       count: summary.new_rows,
-      money: EMPTY_VALUE,
+      money: null,
     });
   }
   return rows;
@@ -203,13 +205,22 @@ export function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
+/**
+ * When a member can withdraw an approved row's share. Never "at once": while
+ * PAID_ONLY_WITHDRAW_FROM is set (#3107 D3), an Involve order approved after
+ * the cut-over is withdrawable only once the partner has paid, and a row the
+ * held-order exclusion keeps back is not withdrawable either.
+ */
+export const WITHDRAW_WHEN =
+  "members can withdraw their share once it is payable";
+
 /** Board 1B's facts in one sentence: what moves, the money, the partner. */
 export function confirmConsequence(summary: PartnerRefreshSummary): string {
   const { approved, approvedMoney, other } = previewFrames(summary);
   const approvedPart =
     approved === 0
       ? "No conversion becomes approved."
-      : `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; members can withdraw their share at once.`;
+      : `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
   return `${approvedPart} ${countWords(other)} other ${plural(other, "change", "changes")}. Partner: ${PARTNER_NAME}. Statuses move forward only, and members see the change at once.`;
 }
 
@@ -236,15 +247,33 @@ export function quietLine(summary: PartnerRefreshSummary): string[] {
 }
 
 /**
- * Board 1E: nothing moves and nothing is new. A preview that stopped at its
- * page cap never says this: the apply reads further.
+ * Board 1E: nothing moves, nothing is new and nothing is held. A preview that
+ * stopped at its page cap never says this: the apply reads further. Held rows
+ * keep Apply on offer, because the apply passes them to our checks, which may
+ * still decide them; skipped rows stay skipped on the apply too.
  */
 export function nothingWouldChange(summary: PartnerRefreshSummary): boolean {
   return (
     !summary.truncated &&
     summary.new_rows === 0 &&
+    summary.held_rows === 0 &&
     summary.newly_approved.count === 0 &&
     transitionTotal(summary) === 0
+  );
+}
+
+/**
+ * Whether board 1E may say the partner reports the same statuses we have: no
+ * partner row was skipped. A row that would move a final status back, a final
+ * row left alone in an old month, or a row never stored before the first
+ * month is one the partner may report differently; then 1E says only that
+ * nothing would move forward, and draws the quiet line.
+ */
+export function sameAsPartner(summary: PartnerRefreshSummary): boolean {
+  return (
+    summary.skipped_backwards === 0 &&
+    summary.skipped_final === 0 &&
+    (summary.skipped_never_stored_before_floor ?? 0) === 0
   );
 }
 
@@ -386,41 +415,50 @@ function answerStatus(error: unknown): number | undefined {
 }
 
 /**
- * Gateway and proxy answers (Cloudflare's 524 among them): the request was
- * cut off in front of the server, which may still be running it.
+ * Gateway and proxy answers (a proxy's 408 and Cloudflare's 524 among them):
+ * the request was cut off in front of the server, which may still be running
+ * it, so the words never say nothing was written.
  */
-const NO_ANSWER_STATUSES: ReadonlySet<number> = new Set([502, 503, 504, 524]);
+const NO_ANSWER_STATUSES: ReadonlySet<number> = new Set([
+  408, 502, 503, 504, 524,
+]);
 
 const NO_ANSWER_WORDS =
   "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
 
 /**
- * What the confirm dialog says when the apply fails, and whether the server
- * answered. With no answer the retry is the same attempt (same request id),
- * so the server replays it instead of running it twice, and the words never
- * claim nothing was written: the run may still be going.
+ * The server's 409 when this same request id is still running (`replay()`,
+ * OPERATION_IN_PROGRESS). The code does not reach the browser, only these
+ * words, so they are matched; a server that rewords it gets its own words
+ * shown instead, and the request id is kept either way.
  */
-export function applyFailure(error: unknown): {
-  answered: boolean;
-  words: string;
-} {
+const STILL_RUNNING = /still running/i;
+
+const STILL_RUNNING_WORDS =
+  "This refresh is still running on the server. Keep this page open and press Apply refresh again when it finishes to see its result. It is the same request, so it does not run twice.";
+
+/**
+ * What the confirm dialog says when the apply fails. The page keeps the same
+ * request id for every press on one preview, whatever the failure, so a retry
+ * is the same attempt: the server replays a finished run, says a running one
+ * is still running, and a refusal stored nothing under the id. The words
+ * never claim nothing was written unless the server refused it.
+ */
+export function applyFailure(error: unknown): string {
   const status = answerStatus(error);
   if (status === undefined || NO_ANSWER_STATUSES.has(status)) {
-    return { answered: false, words: NO_ANSWER_WORDS };
+    return NO_ANSWER_WORDS;
   }
   if (status >= 500) {
-    return {
-      answered: true,
-      words: `${sentence(getApiErrorMessage(error, "The server stopped with an error"))} Part of the month may already be refreshed; check Platform activity before you apply again.`,
-    };
+    return `${sentence(getApiErrorMessage(error, "The server stopped with an error"))} Part of the month may already be refreshed; check Platform activity before you apply again.`;
   }
-  return {
-    answered: true,
-    words: getApiErrorMessage(
-      error,
-      "The refresh was not applied. Nothing was written.",
-    ),
-  };
+  const words = getApiErrorMessage(
+    error,
+    "The refresh was not applied. Nothing was written.",
+  );
+  return status === 409 && STILL_RUNNING.test(words)
+    ? STILL_RUNNING_WORDS
+    : words;
 }
 
 /**

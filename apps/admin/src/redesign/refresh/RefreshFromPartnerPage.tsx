@@ -37,7 +37,7 @@ import { NumberedSteps, type NumberedStep } from "../ui/ProgressSteps";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import RefreshByIds from "./RefreshByIds";
-import RefreshPreview from "./RefreshPreview";
+import RefreshPreview, { QuietLine } from "./RefreshPreview";
 import {
   PARTNER_NAME,
   PARTNER_OPTIONS,
@@ -51,6 +51,7 @@ import {
   previewFrames,
   reasonProblem,
   refreshGates,
+  sameAsPartner,
   sentence,
   type ApplyOutcome,
 } from "./refreshModel";
@@ -115,8 +116,10 @@ export default function RefreshFromPartnerPage() {
         readAt: new Date(),
       };
     },
-    // A preview is one decision, so one request id for it. Closing and
-    // reopening the dialog keeps it; only a server answer replaces it.
+    // A preview is one decision, so one request id for it. Every press on it
+    // sends the same id, whatever the last press answered, so the server
+    // replays a run instead of running the month twice. Only a new preview
+    // starts a new id.
     onSuccess: () => setAttemptKey(newIdempotencyKey()),
   });
   const apply = useMutation({ mutationFn: applyPartnerRefresh });
@@ -188,14 +191,11 @@ export default function RefreshFromPartnerPage() {
             setNotice(outcome);
           }
         },
-        onError: (error) => {
-          const failure = applyFailure(error);
-          setConfirmError(failure.words);
-          // The server answered: the next press is a new attempt. No answer
-          // (a dropped connection, a gateway timeout): the retry is the same
-          // attempt, so the server replays it instead of running it twice.
-          if (failure.answered) setAttemptKey(newIdempotencyKey());
-        },
+        // The request id stays. A refusal stored nothing under it, so the
+        // next press runs as a new id would; a run that is still going, or
+        // that finished behind a dropped answer, is replayed, never re-run;
+        // a run that failed answers so, and a new preview starts a new id.
+        onError: (error) => setConfirmError(applyFailure(error)),
       },
     );
   }
@@ -247,7 +247,11 @@ export default function RefreshFromPartnerPage() {
   } else if (view === "error") {
     const month = preview.variables ?? cohort;
     body = (
-      <div ref={anchor} tabIndex={-1} className={ANCHOR}>
+      <div
+        ref={anchor}
+        tabIndex={-1}
+        className={`flex flex-col gap-3 ${ANCHOR}`}
+      >
         <StateBlock
           variant="error"
           what={PARTNER_NAME}
@@ -259,21 +263,39 @@ export default function RefreshFromPartnerPage() {
           )} Nothing was changed for ${monthWords(month)}.`}
           onRetry={() => runPreview(month)}
         />
+        {/* A month the server refuses is not fixed by Try again: the way
+            back to the month box. */}
+        <div className="flex justify-center">
+          <Button variant="secondary" onClick={() => preview.reset()}>
+            Pick another month
+          </Button>
+        </div>
       </div>
     );
   } else if (view === "nothing" && summary) {
+    const same = sameAsPartner(summary);
+    const read = `${countWords(previewFrames(summary).read)} rows read.`;
     body = (
-      <div ref={anchor} tabIndex={-1} className={ANCHOR}>
+      <div
+        ref={anchor}
+        tabIndex={-1}
+        className={`flex flex-col gap-3 ${ANCHOR}`}
+      >
         <StateBlock
           variant="empty"
-          title="Nothing would change"
-          text={`${PARTNER_NAME} reports the same statuses we have for ${monthWords(summary.cohort)}. ${countWords(previewFrames(summary).read)} rows read.`}
+          title={same ? "Nothing would change" : "Nothing would move forward"}
+          text={
+            same
+              ? `${PARTNER_NAME} reports the same statuses we have for ${monthWords(summary.cohort)}. ${read}`
+              : `No status would move forward for ${monthWords(summary.cohort)}. ${read}`
+          }
           action={
             <Button variant="secondary" onClick={() => preview.reset()}>
               Pick another month
             </Button>
           }
         />
+        {same ? null : <QuietLine summary={summary} />}
       </div>
     );
   } else {
