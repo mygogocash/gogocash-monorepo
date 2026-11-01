@@ -20,12 +20,12 @@ import {
 } from '../activity/admin-activity-changes';
 
 /** Same active filter as `OfferService.activeCategoryFilter('')`. */
-const ACTIVE_CATEGORY_FILTER = {
+const ACTIVE_CATEGORY_FILTER: Record<string, unknown> = {
   $or: [
     { lifecycle_status: 'active' },
     { lifecycle_status: { $exists: false } },
   ],
-} as const;
+};
 
 @Injectable()
 export class CategoryOrderService {
