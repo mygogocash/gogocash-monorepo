@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "tokenFiles": [
+    "apps/app/src/theme/**",
+    "apps/app/src/design/guide/guideTokens.ts",
+    "apps/app/src/design/designMixType.ts",
+    "apps/admin/src/lib/adminMuiTheme.ts",
+    "apps/admin/src/lib/adminDesignSet.ts",
+    "apps/admin/src/components/ui/control/controlTokens.ts"
+  ],
+  "allow": [
+    {
+      "id": "partner-brand-colours",
+      "reason": "Sign-in, social and messaging partners fix these colours in their brand rules, so they must not follow our theme. Listed by value because some screens draw the marks inline. Generic values (#000000, #FFFFFF, #FF0000) are left out on purpose.",
+      "categories": ["color"],
+      "values": [
+        "#06C755",
+        "#00C500",
+        "#1877F2",
+        "#4285F4",
+        "#34A853",
+        "#FBBC05",
+        "#EB4335",
+        "#FBBB00",
+        "#518EF8",
+        "#28B446",
+        "#F14336",
+        "#2AABEE",
+        "#229ED9",
+        "#F1511B",
+        "#80CC28",
+        "#00ADEF",
+        "#FBBC09",
+        "#3B99FC",
+        "#0A66C2",
+        "#E4405F",
+        "#E1306C",
+        "#0F1419",
+        "#5865F2",
+        "#181717",
+        "#146AFF"
+      ]
+    },
+    {
+      "id": "partner-brand-marks",
+      "reason": "These files only draw third-party marks or list partner and bank colours, including the white and black fills inside those marks.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/components/ProfileSocialBrandIcons.tsx",
+        "apps/app/src/components/SocialBrandIcons.tsx",
+        "apps/app/src/screens/guide/settings/SettingsGuideCommunity.tsx",
+        "apps/app/src/screens/guide/method/thaiBanks.ts",
+        "apps/app/src/screens/guide/method/MethodMark.tsx"
+      ]
+    },
+    {
+      "id": "illustrations",
+      "reason": "Multi-colour art drawn with SVG. Its colours are part of the picture, not of the interface around it.",
+      "categories": ["color"],
+      "paths": [
+        "apps/app/src/components/WithdrawMethodEmptyIllustration.tsx",
+        "apps/app/src/components/golink/GoLinkGuidelineIllustrations.tsx",
+        "apps/app/src/components/shop/CashbackTipIllustration.tsx",
+        "apps/app/src/components/QuestCoinIcon.tsx",
+        "apps/app/src/components/GoGoPassMark.tsx"
+      ]
+    },
+    {
+      "id": "admin-charts-until-3356",
+      "reason": "ApexCharts and Recharts take literal colours and pixel sizes in their options. Temporary: #3356 keeps one chart library and maps it to the ggc chart tokens, then this rule is deleted.",
+      "categories": ["color", "fontSize", "radius"],
+      "paths": [
+        "apps/admin/src/components/ecommerce/StatisticsChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveBarChart.tsx",
+        "apps/admin/src/components/executive/ExecutiveLineChart.tsx",
+        "apps/admin/src/components/credit-score/UserScoringPanel.tsx",
+        "apps/admin/src/constants/statisticsChartTheme.ts"
+      ]
+    }
+  ]
+}
