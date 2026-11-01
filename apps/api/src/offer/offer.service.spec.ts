@@ -3233,10 +3233,17 @@ describe('OfferService', () => {
 
         const check = memberRateCheck(doc, 30);
         expect(check.above_partner).toBe(false);
-        expect(check.status).not.toBe('over_ceiling');
-        expect(
-          check.findings.filter((finding) => finding.ceiling !== null),
-        ).toEqual([]);
+        // No partner rate to compare with: unchecked, not "ok" and not above.
+        expect(check.status).toBe('not_checkable');
+        expect(check.has_member_rate).toBe(true);
+        expect(check.percent_ceiling).toBeNull();
+        expect(check.findings).toEqual([
+          expect.objectContaining({
+            field: 'commission_store',
+            member: '5%',
+            ceiling: null,
+          }),
+        ]);
         // What members see is unchanged: the member rate, never a partner rate.
         expect(memberCashbackRate(doc)).toBe('5%');
         expect(doc).toEqual(
