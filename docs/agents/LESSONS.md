@@ -123,3 +123,8 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Lesson: Specs that write may use only loopback `QA_LOCAL_MONGO_URI` against a throwaway DB — never the API process `MONGO_URI`.
 - Why: Writing through the shared API URI can mutate preview/staging/production-shaped data from a "test".
 - Source: #4805
+
+### 2026-11-01 — GoGoTrack seed rows carry offer_id only
+- Lesson: Apart from Shopee, `default-gototrack-merchants.ts` rows keep `network_merchant_id: 0`; a migration's target merchant id must come from the live Involve offer, not the seed.
+- Why: Reading the "TO pair" from the seed would write merchant id 0 over a real one.
+- Source: #3668 (Trip.com 4216 → 5103 migration)

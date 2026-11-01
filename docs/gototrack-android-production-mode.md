@@ -72,6 +72,27 @@ Adding another merchant still requires the guarded backend sequence:
 4. Apply the exact approved plan and audit persisted IDs and cashback rate.
 5. Enable only the verified merchant selector.
 
+### Trip.com re-link, 4216 to 5103 (#3668)
+
+Involve retired Trip.com offer 4216 / merchant 103062 on 2026-08-22, and the
+seed now names offer 5103. The seed never rewrites ids on an existing row, so
+`scripts/migrate-gototrack-tripcom-offer.ts` moves the one `trip-com` row from
+the retired pair to 5103. It reads the merchant id and cashback rate from the
+live 5103 offer. It refuses any other stored pair, zero or several rows, and a
+failed catalogue read. It never changes `enabled`.
+
+Read-only dry run on the production API service (step 2, run by the founder):
+
+```bash
+railway ssh -p "$P" -s gogocash-api -e production \
+  "cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-tripcom-offer.ts --dry-run"
+```
+
+Expect `Action: migrate` with `network_merchant_id: 103949`. Apply only after
+reviewing that plan:
+`npm run migrate:gototrack-tripcom-offer:apply -- --confirm-target=<hosts>/<db>`.
+Enabling Trip.com is a separate step after the apply has been audited.
+
 UI code must not manufacture or append brands locally. The production database
 and authenticated merchant endpoint remain the source of truth.
 
