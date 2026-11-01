@@ -24,6 +24,7 @@ import {
 } from 'src/affiliate/affiliate-provider.interface';
 import {
   auditCatalogueVisibility,
+  auditPartnerSyncCommercialChange,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
   isFeedRefused,
@@ -33,6 +34,7 @@ import {
 } from 'src/affiliate/catalogue-visibility';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import {
   dispatchCatalogueShortListAlert,
   dispatchCatalogueVisibilityAlert,
@@ -362,6 +364,18 @@ export class OptimiseService {
   ): Promise<{ upserted: number; feedRows: Array<{ offer_id: number }> }> {
     const { campaigns, complete } = await this.fetchCampaignFeed();
     const ids: number[] = [];
+    const now = new Date();
+    const syncActor = catalogueSyncActor('optimise');
+    const commercialSelect = [
+      '_id',
+      'brand_id',
+      'offer_name',
+      'offer_name_display',
+      'currency',
+      'source',
+      'offer_id',
+      ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+    ].join(' ');
     for (const campaign of campaigns) {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
@@ -369,18 +383,34 @@ export class OptimiseService {
       const built = buildManagedAffiliateSyncUpdate(
         'optimise',
         mapped,
-        new Date(),
+        now,
         resolveConfiguredSyncMarket(process.env.OPTIMISE_MARKET),
       );
       if (!built) continue;
       // #3112 S3: the daily run keeps each stored programme's max_cap.
       const update = options.keepPayoutCap ? keepStoredPayoutCap(built) : built;
       ids.push(offerId);
-      await this.offerModel.updateOne(
-        { source: 'optimise', offer_id: offerId },
-        update,
-        { upsert: true },
-      );
+      const offerFilter: Record<string, unknown> = {
+        source: 'optimise',
+        offer_id: offerId,
+      };
+      const before = await this.offerModel
+        .findOne(offerFilter)
+        .select(commercialSelect)
+        .lean()
+        .exec();
+      const written = await this.offerModel.updateOne(offerFilter, update, {
+        upsert: true,
+      });
+      // #3982: best-effort commercial history on refresh; never fails the sync.
+      if (before && written.upsertedId == null) {
+        await auditPartnerSyncCommercialChange(this.adminActivity, {
+          actor: syncActor,
+          before: before as unknown as Record<string, unknown>,
+          afterPatch: update.$set,
+          now,
+        });
+      }
     }
     await this.hideMissingCampaigns(ids, complete);
     return {

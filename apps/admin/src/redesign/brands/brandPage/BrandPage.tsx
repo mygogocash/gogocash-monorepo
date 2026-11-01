@@ -313,9 +313,8 @@ export default function BrandPage({
         />
       ) : null}
       <ChangeHistory
-        entityType="brand"
-        entityId={page.brand._id}
-        description="Changes to the brand info and main links, with who made them."
+        brandId={page.brand._id}
+        description="Every change to this brand and its programs, with who made them."
       />
       <Toast toast={toast} onClose={closeToast} />
     </div>

@@ -371,6 +371,22 @@ describe('AdminActivityService', () => {
     });
   });
 
+  it('list > brand_id matches the brand row and its programmes (#3982)', async () => {
+    await service.list({
+      page: 1,
+      limit: 20,
+      brand_id: 'brand-1',
+      entity_type: 'brand',
+    });
+    expect(activityModel.find).toHaveBeenCalledWith({
+      $or: [
+        { entity_type: 'brand', entity_id: 'brand-1' },
+        { 'metadata.brand_id': 'brand-1' },
+        { 'metadata.subject_ids': 'brand-1' },
+      ],
+    });
+  });
+
   it.each([
     [{ page: 0 }, 'page'],
     [{ limit: 101 }, 'limit'],

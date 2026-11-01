@@ -1159,10 +1159,19 @@ export class AdminController {
     // either needs the admin's identity. Any other save passes the admin when
     // the session names one, so a brand-terms version records who saved it
     // (#3106).
+    // #3982: programme field history needs who saved; money/rate/terms saves
+    // always require an identity. Other partial saves still pass the actor when
+    // the session names one.
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
-      updateData.product_type !== undefined
+      updateData.max_cap !== undefined ||
+      updateData.product_type !== undefined ||
+      updateData.custom_terms !== undefined ||
+      updateData.upsize_special_commission !== undefined ||
+      updateData.upsize_max_cap !== undefined ||
+      updateData.tracking_days !== undefined ||
+      updateData.confirm_days !== undefined
         ? requireAdminActor(req ?? {})
         : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);

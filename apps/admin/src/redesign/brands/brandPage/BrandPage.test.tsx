@@ -764,7 +764,7 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("By nok.s")).toBeInTheDocument();
     expect(mocks.listAdminActivity).toHaveBeenCalledWith(
-      { entity_type: "brand", entity_id: "brand-1", limit: 20 },
+      { brand_id: "brand-1", limit: 20 },
       expect.anything(),
     );
   });
