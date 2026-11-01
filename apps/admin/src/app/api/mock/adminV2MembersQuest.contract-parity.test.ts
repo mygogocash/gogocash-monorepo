@@ -5,6 +5,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_GOGOPASS_BONUS_ACTION,
+  ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
+  ADMIN_V2_GOGOPASS_MEMBER_STATUSES,
+  ADMIN_V2_GOGOPASS_PILOT_CAP,
+  ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
+  ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
+  ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
   ADMIN_V2_MEMBER_DELETION_CHANGED_MESSAGE,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_MEMBER_DELETION_STATUSES,
@@ -1124,6 +1131,203 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         timestamp: expect.any(String),
         path: `/${path}`,
       });
+    }
+  });
+});
+
+describe("GoGoPass admin reads match the contract (#4379 slice 3)", () => {
+  const SHARED = readSource("packages/contracts/src/admin-v2-shared.ts");
+  const BENEFITS = readSource(
+    "apps/api/src/customer-billing/gogopass-benefits.ts",
+  );
+  const OPTIONS = readSource(
+    "apps/api/src/customer-billing/revenuecat.options.ts",
+  );
+  const MAPPER = readSource(
+    "apps/api/src/customer-billing/revenuecat-entitlement.mapper.ts",
+  );
+  const LEDGER = readSource(
+    "apps/api/src/customer-billing/gogopass-billing-ledger.service.ts",
+  );
+  const SCHEMA = readSource(
+    "apps/api/src/withdraw/schemas/gogopass-benefit-redemption.schema.ts",
+  );
+  const QUEST = readSource(
+    "apps/api/src/quest-task-engine/quest-task-progress.service.ts",
+  );
+  const SLICE_3_ROUTES = [
+    ["GET", "admin/gogopass"],
+    ["GET", "admin/gogopass/members"],
+    ["GET", "admin/gogopass/members/u1"],
+  ] as const;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-01T04:00:00.000Z"));
+  });
+
+  it("parses the GoGoPass field lists", () => {
+    expect(fields(CONTRACT, "AdminV2GoGoPassMoney").required).toEqual([
+      "amount",
+      "currency",
+    ]);
+    expect(fields(CONTRACT, "AdminV2GoGoPassBenefits").required).toEqual([
+      "freeWithdrawalsPerMonth",
+      "questBoostPercent",
+      "waiverCap",
+    ]);
+    expect(fields(CONTRACT, "AdminV2GoGoPassSummaryResponse").required).toEqual(
+      [
+        "benefits",
+        "entitlementId",
+        "extraQuestPoints",
+        "feesWaived",
+        "freeWithdrawalsUsed",
+        "pilotCap",
+        "pilotMembers",
+        "renewalsRecorded",
+      ],
+    );
+    expect(fields(CONTRACT, "AdminV2GoGoPassMember").required).toEqual([
+      "freeWithdrawalsUsed",
+      "joinedAt",
+      "memberName",
+      "status",
+      "store",
+      "userId",
+    ]);
+    expect(fields(CONTRACT, "AdminV2GoGoPassMemberResponse").required).toEqual([
+      "extraQuestPoints",
+      "feesWaived",
+      "freeWithdrawalsUsed",
+      "joinedAt",
+      "memberName",
+      "renewalsRecorded",
+      "renewsAt",
+      "status",
+      "store",
+      "userId",
+    ]);
+    expect(fields(SHARED, "AdminV2MemberName").required).toEqual([
+      "displayName",
+      "source",
+    ]);
+  });
+
+  it("pins the benefit numbers to the server constants", () => {
+    expect(BENEFITS).toContain(
+      `const GOGOPASS_BOOST_PERCENT = ${ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT}`,
+    );
+    expect(BENEFITS).toContain(
+      `const GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH = ${ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH}`,
+    );
+    expect(BENEFITS).toContain(
+      `const GOGOPASS_WITHDRAW_WAIVER_CAP_THB = ${ADMIN_V2_GOGOPASS_WAIVER_CAP_THB}`,
+    );
+    expect(BENEFITS).toContain(
+      `export const GOGOPASS_PILOT_MEMBER_CAP = ${ADMIN_V2_GOGOPASS_PILOT_CAP}`,
+    );
+    expect(OPTIONS).toContain(`|| '${ADMIN_V2_GOGOPASS_ENTITLEMENT_ID}'`);
+    expect(MAPPER).toContain(
+      `'${ADMIN_V2_GOGOPASS_MEMBER_STATUSES.join("' | '")}'`,
+    );
+    expect(LEDGER).toContain("env.GOGOPASS_BILLING_LEDGER_ENABLED === '1'");
+    expect(SCHEMA).toContain("withdraw_fee_waiver_v1");
+    expect(SCHEMA).toContain("max: 2");
+    expect(SCHEMA).toContain("max: 20");
+    expect(QUEST).toContain(`'${ADMIN_V2_GOGOPASS_BONUS_ACTION}'`);
+  });
+
+  it("the mock summary, list and member use the contract's keys", async () => {
+    const summary = await call("GET", "admin/gogopass");
+    expect(summary.status).toBe(200);
+    expectShape(
+      summary.body,
+      fields(CONTRACT, "AdminV2GoGoPassSummaryResponse"),
+      "summary",
+    );
+    const summaryBody = summary.body as {
+      benefits: unknown;
+      feesWaived: unknown;
+    };
+    expectShape(
+      summaryBody.benefits,
+      fields(CONTRACT, "AdminV2GoGoPassBenefits"),
+      "benefits",
+    );
+    expectShape(
+      summaryBody.feesWaived,
+      fields(CONTRACT, "AdminV2GoGoPassMoney"),
+      "fees",
+    );
+    const list = await call("GET", "admin/gogopass/members");
+    expect(list.status).toBe(200);
+    expectShape(
+      list.body,
+      fields(CONTRACT, "AdminV2GoGoPassMembersResponse"),
+      "list",
+    );
+    const listBody = list.body as { data: unknown[]; meta: unknown };
+    expectShape(
+      listBody.meta,
+      fields(CONTRACT, "AdminV2GoGoPassMembersMeta"),
+      "meta",
+    );
+    expectShape(
+      listBody.data[0],
+      fields(CONTRACT, "AdminV2GoGoPassMember"),
+      "row",
+    );
+    expectShape(
+      (listBody.data[0] as { memberName: unknown }).memberName,
+      fields(SHARED, "AdminV2MemberName"),
+      "name",
+    );
+    const one = await call("GET", "admin/gogopass/members/u1");
+    expect(one.status).toBe(200);
+    expectShape(
+      one.body,
+      fields(CONTRACT, "AdminV2GoGoPassMemberResponse"),
+      "member",
+    );
+  });
+
+  it("empty, refused and could not load stay on the contract's routes", async () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_V2_MOCK",
+      "gogopass-summary:empty,gogopass-members:empty",
+    );
+    const summary = await call("GET", "admin/gogopass");
+    expectShape(
+      summary.body,
+      fields(CONTRACT, "AdminV2GoGoPassSummaryResponse"),
+      "empty summary",
+    );
+    const list = await call("GET", "admin/gogopass/members");
+    expectShape(
+      list.body,
+      fields(CONTRACT, "AdminV2GoGoPassMembersResponse"),
+      "empty list",
+    );
+    expect((list.body as { data: unknown[] }).data).toEqual([]);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    for (const [method, path] of SLICE_3_ROUTES) {
+      const { status, body } = await call(method, path);
+      expect(status, path).toBe(403);
+      expect(body).toEqual({
+        statusCode: 403,
+        message: FORBIDDEN,
+        timestamp: expect.any(String),
+        path: `/${path}`,
+      });
+    }
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    for (const [method, path] of SLICE_3_ROUTES) {
+      const { status, body } = await call(method, path);
+      expect(status, path).toBe(500);
+      expect((body as { message: string }).message).toBe(
+        "Internal server error",
+      );
     }
   });
 });
