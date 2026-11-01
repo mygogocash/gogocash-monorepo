@@ -3825,7 +3825,8 @@ describe('BrandService', () => {
         expect.objectContaining({
           commission_type: 'flat',
           commission_note: 'flat – manual',
-          proposed_commissions: [{ Commission: '12 USD' }],
+          // #5176: the amount form the member-rate rule reads.
+          proposed_commissions: [{ Commission: 'USD 12.00' }],
         }),
       );
       expect(
@@ -3867,6 +3868,40 @@ describe('BrandService', () => {
         }),
       );
       expect(preview.summary.matched).toBe(1);
+    });
+
+    // #5176: a flat amount with no currency used to be stored as a bare "5",
+    // which the member-rate rule reads as a 5% partner rate.
+    it('previewBulkImpactAttach > given a flat 5 with no currency > then the row is invalid and nothing is proposed for it', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 99999,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/111/99999',
+            commission_type: 'flat',
+            default_rate: 5,
+          },
+        ],
+      });
+
+      expect(preview.summary.invalid).toBe(1);
+      expect(preview.invalid[0]).toEqual(
+        expect.objectContaining({
+          status: 'invalid_commission',
+          reason: 'flat_currency_must_be_3_letter_code',
+        }),
+      );
+      expect(preview.invalid[0]?.proposed_commissions).toBeUndefined();
+      expect(preview.summary.matched).toBe(0);
     });
 
     it('commitBulkImpactAttach > re-run updates commission without creating a second Impact offer', async () => {
@@ -3993,7 +4028,7 @@ describe('BrandService', () => {
         expect.objectContaining({ source: 'impact' }),
         {
           $set: {
-            commissions: [{ Commission: '5 THB' }],
+            commissions: [{ Commission: 'THB 5.00' }],
           },
         },
         expect.any(Object),
@@ -5401,6 +5436,48 @@ describe('BrandService', () => {
       );
     });
 
+    // #5176 (review L4 of #5142): off is today's save, pinned on purpose
+    // rather than by a bare mock that would throw if the check ran.
+    it.each([[undefined], ['0'], ['true'], ['']])(
+      'updateIntegration > given the switch %j (off) and 4.9 on a 4.2% partner rate > then it saves, reads no stored row, logs nothing and flags without would_refuse',
+      async (value) => {
+        if (value === undefined) delete process.env[ENV];
+        else process.env[ENV] = value;
+        const { brandId, integrationId, row } = arrangeIntegration();
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          ...row,
+          commission_store: 4.9,
+        });
+
+        await service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4.9 } as never,
+          actor,
+        );
+
+        expect(offerModel.findOne).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: integrationId, brand_id: brandId },
+          { $set: { commission_store: 4.9 } },
+          { returnDocument: 'after', runValidators: true },
+        );
+        expect(logSpy).not.toHaveBeenCalled();
+        const flag = adminActivity.append.mock.calls
+          .map(([entry]) => entry as { action: string; metadata: object })
+          .find((entry) => entry.action === 'offer.member_rate.above_partner');
+        expect(flag?.metadata).toEqual(
+          expect.objectContaining({
+            status: 'over_ceiling',
+            findings: [
+              { field: 'commission_store', member: '4.9%', ceiling: '2.94%' },
+            ],
+          }),
+        );
+        expect(flag?.metadata).not.toHaveProperty('would_refuse');
+      },
+    );
+
     function arrangeBulk(
       brands: Array<{ name: string; campaignId: number }>,
     ): Array<{ brandId: Types.ObjectId; integrationId: Types.ObjectId }> {
@@ -5525,7 +5602,7 @@ describe('BrandService', () => {
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ _id: vivo!.integrationId }),
-        { $set: { commissions: [{ Commission: '5 THB' }] } },
+        { $set: { commissions: [{ Commission: 'THB 5.00' }] } },
         expect.any(Object),
       );
       expect(result.commission_updated).toEqual([

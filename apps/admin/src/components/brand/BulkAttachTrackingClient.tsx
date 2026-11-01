@@ -239,11 +239,14 @@ export default function BulkAttachTrackingClient() {
           <code className="text-head-sm-desc">percent</code> stores partner{" "}
           <code className="text-head-sm-desc">Commission</code> and sets{" "}
           <code className="text-head-sm-desc">commission_store</code> after Fee
-          Structure; <code className="text-head-sm-desc">flat</code> stores the
-          raw amount only (manual store). Re-running on an already-attached
-          Impact link updates commission without duplicating the integration.
-          Visible shops never get a slug overwrite without the confirm checkbox.
-          Existing live slugs are never auto-rewritten.
+          Structure; <code className="text-head-sm-desc">flat</code> needs a
+          3-letter <code className="text-head-sm-desc">currency</code> and
+          stores the partner amount only, as{" "}
+          <code className="text-head-sm-desc">USD 9.10</code> (member amount set
+          by hand). Re-running on an already-attached Impact link updates
+          commission without duplicating the integration. Visible shops never
+          get a slug overwrite without the confirm checkbox. Existing live slugs
+          are never auto-rewritten.
         </p>
 
         <label className="text-head-sm block font-medium text-gray-800 dark:text-gray-300">
