@@ -734,6 +734,14 @@ describe('API route inventory', () => {
     //   required reason (its programs that were on are hidden and recorded)
     //   or back on (exactly those programs are shown again); each switch is
     //   one admin activity event. Not MCP-allowlisted.
+    // 2026-11-01 (#4209, BE-10): AdminGoGoPassController (+1 controller)
+    //   with GET /admin/gogopass, GET /admin/gogopass/members and GET
+    //   /admin/gogopass/members/{userId} (+3 paths, +3 total, +3
+    //   role_gated). All `viewer`, country scoped, not MCP-allowlisted, no
+    //   rate limit (no email or phone in any row). The list and the member
+    //   read are access-logged as gogopass.members_viewed and
+    //   gogopass.member_viewed; the summary is counts only. Read only: the
+    //   GoGoPass pilot members, their fee waivers and Quest bonus points.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -934,12 +942,14 @@ describe('API route inventory', () => {
       //   /admin/roles and PUT|DELETE /admin/roles/{id} on AdminController.
       //   `superadmin` + adminUsers:manage. GET /admin/roles already counted.
       //   Unique path +1 is /admin/roles/{id}.
-      total: 684,
-      controllers: 115,
-      paths: 592,
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-01
+      //   (#4209): AdminGoGoPassController, described above.
+      total: 687,
+      controllers: 116,
+      paths: 595,
       public: 97,
       authenticated: 149,
-      role_gated: 425,
+      role_gated: 428,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1180,6 +1190,22 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+  });
+
+  // #4209: the GoGoPass admin reads. `viewer`, like the member billing read;
+  // no rate limit, so only the two admin guards.
+  it('classifies the GoGoPass admin reads (#4209)', () => {
+    for (const path of [
+      '/admin/gogopass',
+      '/admin/gogopass/members',
+      '/admin/gogopass/members/{userId}',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
+    }
   });
 
   // #4363: the member lookup. `viewer` on the guard; the handler then admits

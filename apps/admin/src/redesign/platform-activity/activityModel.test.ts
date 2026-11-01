@@ -32,6 +32,13 @@ describe("activityModel", () => {
     expect(actionLabel("search_featured_term.created")).toBe(
       "Featured search term added",
     );
+    // #4209: the GoGoPass member reads the API logs.
+    expect(actionLabel("gogopass.members_viewed")).toBe(
+      "Viewed GoGoPass members",
+    );
+    expect(actionLabel("gogopass.member_viewed")).toBe(
+      "Viewed a member's GoGoPass",
+    );
   });
 
   it("formats a before → after line", () => {

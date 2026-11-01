@@ -33,6 +33,7 @@ import { RejectionReasonsAdminController } from './rejection-reasons/rejection-r
 import { UniversalSearchController } from './universal-search/universal-search.controller';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { ProgrammeRulesController } from 'src/programme-rules/programme-rules.controller';
@@ -89,6 +90,8 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     MemberActivityController,
     // #4363: the member lookup the v2 pages share.
     MemberLookupController,
+    // #4209: the GoGoPass pilot members, their waivers and bonus points.
+    AdminGoGoPassController,
     UntaggedOrdersAdminController,
     // #3133 F2: the saved shop-orders-watch runs, head office only.
     ShopOrdersWatchAdminController,
@@ -363,6 +366,21 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(MemberLookupController, 'lookup')).toEqual(['viewer']);
     expect(permissionsOnMethod(MemberLookupController, 'lookup')).toEqual([]);
     expect(classGuards(MemberLookupController)).toContain(AuthAdminGuard);
+  });
+
+  // #4209: the GoGoPass admin reads are member reads at the viewer floor,
+  // like the member billing read, with no permission list.
+  it('GoGoPass summary, list and member are viewer reads with no permission list', () => {
+    for (const method of ['summary', 'members', 'member']) {
+      expect(rolesOnMethod(AdminGoGoPassController, method)).toEqual([
+        'viewer',
+      ]);
+      expect(permissionsOnMethod(AdminGoGoPassController, method)).toEqual([]);
+    }
+    expect(classGuards(AdminGoGoPassController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
   });
 
   it('config controllers carry a class-level minimum tier', () => {

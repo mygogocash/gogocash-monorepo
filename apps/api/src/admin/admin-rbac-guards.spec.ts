@@ -25,6 +25,7 @@ import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { AdminCatalogController } from 'src/catalog/catalog.controller';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1226,5 +1227,78 @@ describe('GET /admin/catalog/shops/slug-check (#4255)', () => {
     ]);
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+});
+
+/**
+ * #4209 (BE-10): the three GoGoPass admin reads are `viewer`, like the member
+ * billing read (`GET /admin/members/:userId/billing`). Checked with the REAL
+ * RolesGuard on the REAL route metadata: every built-in rank reads, a custom
+ * role is refused (there is no permission list to pass with), and none of the
+ * three is reachable through the admin MCP.
+ */
+describe('BE-10 GoGoPass admin reads are viewer, not MCP (#4209)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = AdminGoGoPassController;
+  const methods = ['summary', 'members', 'member'] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => AdminGoGoPassController,
+    } as unknown as ExecutionContext);
+
+  it('declares viewer, AuthAdminGuard and RolesGuard, no permission, no MCP key and no rate limit', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminGoGoPassController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    for (const target of [AdminGoGoPassController, ...methods.map(handlerOf)]) {
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, target)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, target)).toBeUndefined();
+    }
+    for (const method of methods) {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'viewer',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(RATE_LIMIT_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(GUARDS_METADATA, handlerOf(method)),
+      ).toBeUndefined();
+    }
+  });
+
+  it('lets every built-in admin role read', () => {
+    for (const method of methods) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    for (const method of methods) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'withdraw:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
   });
 });
