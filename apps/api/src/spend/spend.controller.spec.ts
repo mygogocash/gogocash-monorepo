@@ -1,6 +1,9 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { resolveAppChrome, type AppChromeRowLike } from '@gogocash/contracts';
+
+import type { AppChromeService } from 'src/app-chrome/app-chrome.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendController } from './spend.controller';
 import { SpendImportService } from './spend-import.service';
@@ -98,7 +101,9 @@ describe('SpendController allowlist', () => {
       { status: jest.fn(), startConnect: jest.fn() } as never,
       {
         canUse: jest.fn().mockResolvedValue(true),
+        memberCountry: jest.fn().mockResolvedValue('TH'),
       } as unknown as ProductAccessService,
+      chromeWith('feature.spend', { TH: 'live' }),
     );
 
     await expect(
@@ -145,6 +150,160 @@ describe('SpendController month list', () => {
   });
 });
 
+/**
+ * #4921 — the per-country switch (`feature.spend`) is enforced on the server,
+ * not only by hiding the tab. Product access and the switch are both real
+ * here; only Mongo is faked, so the mode rules and the Thailand default are
+ * the production ones.
+ */
+describe.each(['everyone', 'allowlist'] as const)(
+  'SpendController country switch in %s mode',
+  (mode) => {
+    const TH_MEMBER = '507f1f77bcf86cd7994390a1';
+    const VN_MEMBER = '507f1f77bcf86cd7994390a2';
+    const NO_COUNTRY_MEMBER = '507f1f77bcf86cd7994390a3';
+    const users = {
+      [TH_MEMBER]: 'TH',
+      [VN_MEMBER]: 'VN',
+      [NO_COUNTRY_MEMBER]: undefined,
+    };
+
+    function spendService() {
+      return {
+        summary: jest.fn().mockResolvedValue({ month: '2026-11' }),
+        listMonths: jest.fn().mockResolvedValue([]),
+        listTxs: jest.fn().mockResolvedValue([]),
+        addTx: jest.fn().mockResolvedValue({ id: 'tx' }),
+      };
+    }
+
+    function controllerFor(
+      spend: Record<string, unknown>,
+      switches: Record<string, 'live' | 'hidden'>,
+    ): SpendController {
+      return new SpendController(
+        spend as unknown as SpendService,
+        {
+          countSucceeded: jest.fn().mockResolvedValue(0),
+        } as unknown as SpendImportService,
+        { status: jest.fn(), startConnect: jest.fn() } as never,
+        productAccessOver({
+          mode,
+          // Allowlist mode grants every member, so only the country decides.
+          grants: mode === 'allowlist' ? Object.keys(users) : [],
+          users,
+        }),
+        chromeWith('feature.spend', switches),
+      );
+    }
+
+    it('given Spend off in Vietnam > then a Vietnam member gets 404 from every Spend call', async () => {
+      const spend = spendService();
+      const controller = controllerFor(spend, { TH: 'live', VN: 'hidden' });
+      const req = reqWithSub(VN_MEMBER);
+
+      await expect(controller.summary(req, '2026-11')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(controller.listMonths(req)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(controller.listTxs(req, '2026-11')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(
+        controller.addTx(req, {
+          amount_minor: 100,
+          type: 'expense',
+          occurred_on: '2026-11-01',
+          category: 'อาหาร',
+        }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(spend.summary).not.toHaveBeenCalled();
+      expect(spend.listMonths).not.toHaveBeenCalled();
+      expect(spend.listTxs).not.toHaveBeenCalled();
+      expect(spend.addTx).not.toHaveBeenCalled();
+    });
+
+    it('given Spend on in Thailand > then a Thailand member still gets in', async () => {
+      const spend = spendService();
+      const controller = controllerFor(spend, { TH: 'live', VN: 'hidden' });
+
+      await expect(
+        controller.listMonths(reqWithSub(TH_MEMBER)),
+      ).resolves.toEqual([]);
+      expect(spend.listMonths).toHaveBeenCalledWith(TH_MEMBER);
+    });
+
+    it('given a member with no country stored > then they are judged as Thailand', async () => {
+      const spend = spendService();
+      const req = reqWithSub(NO_COUNTRY_MEMBER);
+
+      await expect(
+        controllerFor(spend, { TH: 'live', VN: 'hidden' }).listMonths(req),
+      ).resolves.toEqual([]);
+      await expect(
+        controllerFor(spend, { TH: 'hidden', VN: 'live' }).listMonths(req),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(spend.listMonths).toHaveBeenCalledTimes(1);
+    });
+  },
+);
+
+/** Real ProductAccessService over in-memory rows: mode, grants, user countries. */
+function productAccessOver(seed: {
+  mode: string;
+  grants: string[];
+  users: Record<string, string | undefined>;
+}): ProductAccessService {
+  const accessModel = {
+    findOne: ({ product }: { product: string }) => ({
+      lean: async () => ({ product, mode: seed.mode }),
+    }),
+  };
+  const grantModel = {
+    find: () => ({
+      select: () => ({
+        lean: async () => seed.grants.map((user_id) => ({ user_id })),
+      }),
+    }),
+  };
+  const userModel = {
+    findById: (id: string) => ({
+      select: () => ({
+        lean: async () =>
+          id in seed.users
+            ? {
+                _id: id,
+                ...(seed.users[id] ? { country: seed.users[id] } : {}),
+              }
+            : null,
+      }),
+    }),
+  };
+  return new ProductAccessService(
+    accessModel as never,
+    grantModel as never,
+    userModel as never,
+  );
+}
+
+/** The per-country switch as `AppChromeService.getPublicChrome` resolves it. */
+function chromeWith(
+  slot: 'feature.spend' | 'feature.compare',
+  switches: Record<string, 'live' | 'hidden'>,
+): AppChromeService {
+  const rows: AppChromeRowLike[] = Object.entries(switches).map(
+    ([market, destination]) => ({ market, slot, destination }),
+  );
+  return {
+    getPublicChrome: async (market?: string) => ({
+      ...resolveAppChrome(rows, market),
+      market: market ?? null,
+    }),
+  } as unknown as AppChromeService;
+}
+
 function makeController(
   spend: Record<string, unknown>,
   allowed: boolean,
@@ -159,7 +318,9 @@ function makeController(
     { status: jest.fn(), startConnect: jest.fn() } as never,
     {
       canUse: jest.fn().mockResolvedValue(allowed),
+      memberCountry: jest.fn().mockResolvedValue('TH'),
     } as unknown as ProductAccessService,
+    chromeWith('feature.spend', { TH: 'live' }),
   );
 }
 

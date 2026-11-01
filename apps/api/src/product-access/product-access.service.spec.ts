@@ -53,6 +53,44 @@ describe('ProductAccessService.me', () => {
   });
 });
 
+describe('ProductAccessService.memberCountry (#4921)', () => {
+  function serviceWithUser(row: Record<string, unknown> | null) {
+    const findById = jest.fn(() => ({
+      select: () => ({ lean: async () => row }),
+    }));
+    const service = new ProductAccessService(
+      {} as never,
+      {} as never,
+      { findById } as never,
+    );
+    return { service, findById };
+  }
+
+  it('returns the stored country', async () => {
+    const { service, findById } = serviceWithUser({ _id: USER, country: 'VN' });
+    await expect(service.memberCountry(USER)).resolves.toBe('VN');
+    expect(findById).toHaveBeenCalledWith(USER);
+  });
+
+  it('returns null when the member has no country stored, or no row', async () => {
+    await expect(
+      serviceWithUser({ _id: USER }).service.memberCountry(USER),
+    ).resolves.toBeNull();
+    await expect(
+      serviceWithUser({ _id: USER, country: '  ' }).service.memberCountry(USER),
+    ).resolves.toBeNull();
+    await expect(
+      serviceWithUser(null).service.memberCountry(USER),
+    ).resolves.toBeNull();
+  });
+
+  it('does not query for a subject that is not a user id', async () => {
+    const { service, findById } = serviceWithUser({ country: 'VN' });
+    await expect(service.memberCountry('not-an-id')).resolves.toBeNull();
+    expect(findById).not.toHaveBeenCalled();
+  });
+});
+
 function makeService(seed: {
   modes: Record<string, string>;
   grants: Array<{ product: string; user_id: string }>;

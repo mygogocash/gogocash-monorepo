@@ -147,7 +147,13 @@ function makeController(
     { status: jest.fn(), startConnect: jest.fn() } as never,
     {
       canUse: jest.fn().mockResolvedValue(allowed),
+      memberCountry: jest.fn().mockResolvedValue('TH'),
     } as unknown as ProductAccessService,
+    {
+      getPublicChrome: jest
+        .fn()
+        .mockResolvedValue({ features: { spend: 'live' } }),
+    } as never,
   );
 }
 
