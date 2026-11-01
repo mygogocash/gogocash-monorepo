@@ -67,8 +67,3 @@ export const FIXTURE_CLEAR_PARTIAL: AdminV2ClearStuckReservationsResponse = {
     },
   ],
 };
-
-export const FIXTURE_CLEAR_ALL_OK: AdminV2ClearStuckReservationsResponse = {
-  cleared: 2,
-  refused: [],
-};
