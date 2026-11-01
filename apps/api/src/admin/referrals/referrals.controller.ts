@@ -57,8 +57,8 @@ export class ReferralsController {
    * #4703: referred members' and their inviters' emails, up to 100 a page, to
    * the viewer tier. GET /user's rate limit, and each read writes one admin
    * access-log entry (the count, page and member ids; never the search). The
-   * ids name the members on the page first, then the inviters whose emails
-   * the page also shows. If that write fails, the read fails.
+   * ids name the members on the page, then their inviters (`referred_by`).
+   * If that write fails, the read fails.
    */
   @Roles('viewer')
   @UseGuards(RateLimitGuard)

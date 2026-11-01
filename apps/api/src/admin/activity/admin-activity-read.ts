@@ -83,7 +83,8 @@ const READ_METADATA_KEYS = new Set([
   'market',
 ]);
 
-const MAX_SUBJECT_IDS = 100;
+// #4703: the grants list shows up to 200 members; a referral page logs up to 100 members plus their inviters.
+const MAX_SUBJECT_IDS = 200;
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 

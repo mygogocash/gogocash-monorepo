@@ -71,6 +71,7 @@ export class AdminProductAccessController {
     await recordAdminRead(this.adminActivity, req, {
       action: 'product_access.grant_list_viewed',
       entity_type: 'product_access',
+      entity_id: product,
       summary: 'Viewed product access grants',
       search: q,
       result: { data: result.grants },

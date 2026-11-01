@@ -351,6 +351,11 @@ export const USER_LIST_PROJECTION = {
 const USER_LIST_MAX_LIMIT = 100;
 /** #4703: the page size when a request names none, 0, or not a number. */
 const USER_LIST_DEFAULT_LIMIT = 10;
+/**
+ * #4703: the last page GET /user serves. Capped so that (page - 1) * limit
+ * stays a safe integer.
+ */
+const USER_LIST_MAX_PAGE = 1_000_000;
 
 /**
  * #4703: the page GET /user serves. Each row carries the member's email and
@@ -362,11 +367,12 @@ const USER_LIST_DEFAULT_LIMIT = 10;
  * service, so every caller is covered: the admin members table, the
  * product-access picker, the dashboard search and the admin MCP.
  *
- * Same formula as the credit score, wallet and referral lists:
+ * Held to the siblings' cap of 100, but whole numbers only and a default of 10
+ * (theirs default to 20 and keep fractions):
  * - limit: a fraction is dropped; missing, 0 or not a number reads 10; a
  *   negative number reads 1; above 100 reads 100.
  * - page: a fraction is dropped; missing, below 1 or not a finite number
- *   reads 1.
+ *   reads 1; above 1,000,000 reads 1,000,000.
  */
 function userListPaging(
   page: unknown,
@@ -379,7 +385,9 @@ function userListPaging(
       USER_LIST_MAX_LIMIT,
       Math.max(1, requestedLimit || USER_LIST_DEFAULT_LIMIT),
     ),
-    page: Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1,
+    page: Number.isFinite(requestedPage)
+      ? Math.min(USER_LIST_MAX_PAGE, Math.max(1, requestedPage))
+      : 1,
   };
 }
 

@@ -1919,6 +1919,20 @@ describe('UserService', () => {
         });
         expect(find).not.toHaveBeenCalled();
       });
+
+      // #4703 review 3: an absurd page must not turn into an absurd skip.
+      it('findAll > given page=1e300 > then it serves page 1,000,000 and never skips more than 99,999,900 rows', async () => {
+        const result = await service.findAll(1e300, 100);
+
+        expect(chainOf().skip).toHaveBeenCalledWith(99_999_900);
+        expect(chainOf().limit).toHaveBeenCalledWith(100);
+        expect(result.pagination).toEqual({
+          page: 1_000_000,
+          limit: 100,
+          total: 250,
+          totalPages: 3,
+        });
+      });
     });
 
     describe('geo scope', () => {

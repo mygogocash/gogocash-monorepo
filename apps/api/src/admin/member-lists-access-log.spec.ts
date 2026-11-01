@@ -116,6 +116,10 @@ const GRANTS = {
   ],
 };
 
+/** 24-hex member ids, distinct per index, so a cap shows as a short list. */
+const memberId = (i: number) => String(i + 1).padStart(24, '0');
+const inviterId = (i: number) => String(i + 1).padStart(24, 'c');
+
 let appendRead: jest.Mock;
 
 beforeEach(() => {
@@ -143,8 +147,20 @@ async function controllerWith<T>(
   return moduleRef.get(controller);
 }
 
-async function readCreditScores() {
-  const service = { findAll: jest.fn().mockResolvedValue(CREDIT_PAGE) };
+type ReadOptions = { page?: unknown; fail?: Error; product?: string };
+
+/** A service mock that resolves `value`, or rejects with `fail` when given. */
+function replyWith(value: unknown, fail?: Error) {
+  return fail
+    ? jest.fn().mockRejectedValue(fail)
+    : jest.fn().mockResolvedValue(value);
+}
+
+async function readCreditScores({
+  page = CREDIT_PAGE,
+  fail,
+}: ReadOptions = {}) {
+  const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(CreditScoresController, [
     { provide: CreditScoresService, useValue: service },
   ]);
@@ -155,8 +171,8 @@ async function readCreditScores() {
   return { service, result };
 }
 
-async function readWallets() {
-  const service = { findAll: jest.fn().mockResolvedValue(WALLET_PAGE) };
+async function readWallets({ page = WALLET_PAGE, fail }: ReadOptions = {}) {
+  const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(WalletsController, [
     { provide: WalletsService, useValue: service },
   ]);
@@ -167,8 +183,8 @@ async function readWallets() {
   return { service, result };
 }
 
-async function readReferrals() {
-  const service = { findAll: jest.fn().mockResolvedValue(REFERRAL_PAGE) };
+async function readReferrals({ page = REFERRAL_PAGE, fail }: ReadOptions = {}) {
+  const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(ReferralsController, [
     { provide: ReferralsService, useValue: service },
   ]);
@@ -176,13 +192,17 @@ async function readReferrals() {
   return { service, result };
 }
 
-async function readGrants() {
-  const service = { listGrants: jest.fn().mockResolvedValue(GRANTS) };
+async function readGrants({
+  page = GRANTS,
+  product = 'spend',
+  fail,
+}: ReadOptions = {}) {
+  const service = { listGrants: replyWith(page, fail) };
   const controller = await controllerWith(AdminProductAccessController, [
     { provide: ProductAccessService, useValue: service },
   ]);
   const result = await controller.grants(
-    'spend',
+    product,
     ADMIN_REQ as never,
     '0812345678',
   );
@@ -306,6 +326,7 @@ describe('#4703 viewer member lists write one access-log entry per read', () => 
       actor_label: 'ops@gogocash.co',
       action: 'product_access.grant_list_viewed',
       entity_type: 'product_access',
+      entity_id: 'spend',
       summary: 'Viewed product access grants',
       metadata: {
         result_count: 1,
@@ -330,6 +351,73 @@ describe('#4703 viewer member lists write one access-log entry per read', () => 
     async (_label, read) => {
       appendRead.mockRejectedValueOnce(new Error('mongo down'));
       await expect(read()).rejects.toThrow('mongo down');
+    },
+  );
+
+  it('GET /admin/product-access/:product/grants logs all 150 members of a 150-row page, not the first 100 (#4703 review 1)', async () => {
+    const grants = Array.from({ length: 150 }, (_, i) => ({
+      user_id: memberId(i),
+      email: 'member@example.com',
+      phone: '+66800000000',
+      granted_by: 'admin-9',
+      granted_at: null,
+    }));
+
+    await readGrants({ page: { grants } });
+
+    expect(appendRead).toHaveBeenCalledTimes(1);
+    expect(appendRead.mock.calls[0][0].metadata.subject_ids).toEqual(
+      grants.map((grant) => grant.user_id),
+    );
+  });
+
+  it('GET /admin/referrals logs a full page of 100 members and their 100 inviters, members first (#4703 review 1)', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({
+      _id: memberId(i),
+      email: 'member@example.com',
+      username: `member-${i}`,
+      referred_by: inviterId(i),
+      referrer_email: 'inviter@example.com',
+      referrer_username: `inviter-${i}`,
+    }));
+
+    await readReferrals({
+      page: {
+        data: rows,
+        meta: { total: 100, page: 1, limit: 100, totalPages: 1 },
+      },
+    });
+
+    expect(appendRead).toHaveBeenCalledTimes(1);
+    expect(appendRead.mock.calls[0][0].metadata.subject_ids).toEqual([
+      ...rows.map((row) => row._id),
+      ...rows.map((row) => row.referred_by),
+    ]);
+  });
+
+  it('GET /admin/product-access/:product/grants names the product in its entry (#4703 review 5)', async () => {
+    await readGrants({ product: 'compare' });
+
+    expect(appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_type: 'product_access',
+        entity_id: 'compare',
+      }),
+    );
+  });
+
+  it.each([
+    ['GET /admin/credit-scores', readCreditScores],
+    ['GET /admin/wallets', readWallets],
+    ['GET /admin/referrals', readReferrals],
+    ['GET /admin/product-access/:product/grants', readGrants],
+  ] as Array<[string, (opts: ReadOptions) => Promise<unknown>]>)(
+    '%s writes no access-log entry when its service call fails (#4703 review 4)',
+    async (_label, read) => {
+      await expect(read({ fail: new Error('db down') })).rejects.toThrow(
+        'db down',
+      );
+      expect(appendRead).not.toHaveBeenCalled();
     },
   );
 
