@@ -9,11 +9,15 @@ import OffersManagementPageContent from "@/components/offer/OffersManagementPage
 import TermsPage from "./TermsPage";
 import TermsRoute from "./route";
 
-const search = vi.hoisted(() => ({ tab: null as string | null }));
+const search = vi.hoisted(() => ({
+  tab: null as string | null,
+  classic: null as string | null,
+}));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({
-    get: (key: string) => (key === "tab" ? search.tab : null),
+    get: (key: string) =>
+      key === "tab" ? search.tab : key === "classic" ? search.classic : null,
   }),
 }));
 
@@ -38,6 +42,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
   search.tab = null;
+  search.classic = null;
 });
 
 describe("/brands?tab=policy: the design-mix switch (#4226)", () => {
@@ -72,6 +77,14 @@ describe("/brands?tab=policy: the design-mix switch (#4226)", () => {
     render(<TermsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByTestId("terms-page")).toBeTruthy();
     expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given tab=policy&classic=1 > then today's tab, for Retire, Delete content and other languages", () => {
+    search.tab = "policy";
+    search.classic = "1";
+    render(<TermsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("terms-page")).toBeNull();
   });
 
   it("given another tab > then today's page stays", () => {

@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   can: true,
   canMutateGlobal: true as boolean | undefined,
+  ready: true,
 }));
 
 vi.mock("./termsApi", () => ({
@@ -46,7 +47,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     can: () => perms.can,
     canMutateGlobal: perms.canMutateGlobal,
     role: perms.can ? "admin" : "viewer",
-    ready: true,
+    ready: perms.ready,
   }),
 }));
 
@@ -121,7 +122,8 @@ async function openEditor(name: string) {
     name: `Edit terms for ${name}`,
   });
   await user.click(edit);
-  const dialog = screen.getByRole("dialog", { name: `Terms: ${name}` });
+  // Edit reads the server's copy first, then opens.
+  const dialog = await screen.findByRole("dialog", { name: `Terms: ${name}` });
   return { user, dialog, edit };
 }
 
@@ -131,9 +133,25 @@ function termsBox(dialog: HTMLElement) {
   ) as HTMLTextAreaElement;
 }
 
+/** POLICIES with Fashion's saved Thai replaced. */
+function policiesWithFashionThai(th: string): CategoryPolicyEntry[] {
+  return POLICIES.map((policy) =>
+    policy.category_id === "cat-fashion"
+      ? {
+          ...policy,
+          terms: {
+            primary_locale: "en",
+            translations: { en: "Rewards need advertiser approval.", th },
+          },
+        }
+      : { ...policy },
+  );
+}
+
 beforeEach(() => {
   perms.can = true;
   perms.canMutateGlobal = true;
+  perms.ready = true;
   api.listTermsCategories.mockResolvedValue([...CATEGORIES]);
   api.listCategoryPolicies.mockResolvedValue(
     POLICIES.map((policy) => ({ ...policy })),
@@ -280,7 +298,7 @@ describe("TermsPage: drawn states", () => {
       null,
     );
     await user.click(edit);
-    expect(termsBox(screen.getByRole("dialog")).value).toBe(
+    expect(termsBox(await screen.findByRole("dialog")).value).toBe(
       "ต้องรอร้านค้าอนุมัติ",
     );
   });
@@ -298,7 +316,9 @@ describe("TermsPage: drawn states", () => {
     await user.click(
       within(confirm).getByRole("button", { name: "Discard and edit Travel" }),
     );
-    const travel = screen.getByRole("dialog", { name: "Terms: Travel" });
+    const travel = await screen.findByRole("dialog", {
+      name: "Terms: Travel",
+    });
     expect(termsBox(travel).value).toBe("");
     expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBe(
       null,
@@ -346,9 +366,8 @@ describe("TermsPage: drawn states", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => {
-      expect(api.listCategoryPolicies).toHaveBeenCalledTimes(2);
-    });
+    // Read on load, on Edit, right before the write, and once after it.
+    expect(api.listCategoryPolicies).toHaveBeenCalledTimes(4);
   });
 
   it("1E Text too long: 50,001 characters never reach the server", async () => {
@@ -510,7 +529,7 @@ describe("TermsPage: rules around the boards", () => {
     );
   });
 
-  it("emptying every language of written terms is refused before any request", async () => {
+  it("emptying every language of written terms is refused before any write", async () => {
     const { user, dialog } = await openEditor("Travel");
     await user.click(within(dialog).getByRole("button", { name: "English" }));
     fireEvent.change(termsBox(dialog), { target: { value: "" } });
@@ -518,7 +537,7 @@ describe("TermsPage: rules around the boards", () => {
       within(dialog).getByRole("button", { name: "Save terms" }),
     );
     expect(
-      within(dialog).getByText(
+      await within(dialog).findByText(
         "Write the terms in at least one language before you save.",
       ),
     ).toBeTruthy();
@@ -533,5 +552,383 @@ describe("TermsPage: rules around the boards", () => {
     expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBe(
       null,
     );
+  });
+});
+
+describe("TermsPage: a save never undoes newer text (review round 1, finding 1)", () => {
+  it("Edit stays off until the list shows the saved copy, so the next save keeps it", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    let release: () => void = () => {};
+    // From the write on, the server holds the new Thai and answers the list late.
+    api.saveCategoryTerms.mockImplementationOnce(async () => {
+      api.listCategoryPolicies.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(policiesWithFashionThai("ใหม่ล่าสุด"));
+          }),
+      );
+    });
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่ล่าสุด" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText("Terms saved for Fashion")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Edit terms for Fashion" }),
+    ).toBeDisabled();
+
+    release();
+    expect(await screen.findByText("Terms saved for Fashion")).toBeTruthy();
+    api.listCategoryPolicies.mockResolvedValue(
+      policiesWithFashionThai("ใหม่ล่าสุด"),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Fashion" }),
+    );
+    const again = await screen.findByRole("dialog", {
+      name: "Terms: Fashion",
+    });
+    expect(termsBox(again).value).toBe("ใหม่ล่าสุด");
+    await user.click(within(again).getByRole("button", { name: "English" }));
+    fireEvent.change(termsBox(again), { target: { value: "New English" } });
+    await user.click(within(again).getByRole("button", { name: "Save terms" }));
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      api.saveCategoryTerms.mock.calls[1][0].policy.terms.translations,
+    ).toEqual({ en: "New English", th: "ใหม่ล่าสุด" });
+  });
+
+  it("Edit starts from the server's copy, not the one this tab loaded", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    // Since the page loaded, Category renamed Fashion and another admin saved Thai.
+    api.listTermsCategories.mockResolvedValue([
+      category("cat-fashion", "Fashion & Beauty", { icon_key: "beauty" }),
+      CATEGORIES[1],
+      CATEGORIES[2],
+    ]);
+    api.listCategoryPolicies.mockResolvedValue(
+      policiesWithFashionThai("ข้อความจากแอดมินอื่น"),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Fashion" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Terms: Fashion & Beauty",
+    });
+    expect(termsBox(dialog).value).toBe("ข้อความจากแอดมินอื่น");
+  });
+
+  it("a save reads the server again and lays only the changed boxes over it", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    // While the pop-up is open: a rename and new icon on Category, new Thai elsewhere.
+    api.listTermsCategories.mockResolvedValue([
+      category("cat-fashion", "Fashion & Beauty", { icon_key: "beauty" }),
+      CATEGORIES[1],
+      CATEGORIES[2],
+    ]);
+    api.listCategoryPolicies.mockResolvedValue(
+      policiesWithFashionThai("ไทยจากอีกแท็บ"),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "English" }));
+    fireEvent.change(termsBox(dialog), { target: { value: "New English" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(1);
+    });
+    const input = api.saveCategoryTerms.mock.calls[0][0];
+    expect(input.categoryName).toBe("Fashion & Beauty");
+    expect(input.iconKey).toBe("beauty");
+    expect(input.policy.terms.translations).toEqual({
+      en: "New English",
+      th: "ไทยจากอีกแท็บ",
+    });
+    expect(
+      await screen.findByText("Terms saved for Fashion & Beauty"),
+    ).toBeTruthy();
+  });
+
+  it("a box the server changed after Edit is refused, never overwritten", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    api.listCategoryPolicies.mockResolvedValue(
+      policiesWithFashionThai("ไทยจากอีกแท็บ"),
+    );
+    fireEvent.change(termsBox(dialog), { target: { value: "ไทยของฉัน" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "The saved Thai terms changed after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.",
+      ),
+    ).toBeTruthy();
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+    expect(termsBox(dialog).value).toBe("ไทยของฉัน");
+  });
+
+  it("when the server's copy cannot be read, nothing is written and its words show", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    api.listCategoryPolicies.mockRejectedValueOnce({
+      response: { data: { message: "Policy list is down." } },
+    });
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(
+      await within(dialog).findByText("Policy list is down."),
+    ).toBeTruthy();
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+    expect(termsBox(dialog).value).toBe("ใหม่");
+  });
+
+  it("a category retired after Edit is refused", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    api.listTermsCategories.mockResolvedValue([CATEGORIES[1], CATEGORIES[2]]);
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(
+      await screen.findByText(
+        "This category is no longer active on Category, so its terms cannot be saved here.",
+      ),
+    ).toBeTruthy();
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+  });
+
+  it("finding 5: a name a save would rewrite is refused before any write", async () => {
+    api.listTermsCategories.mockResolvedValue([
+      category("cat-fashion", "Food  &  Drink"),
+      CATEGORIES[1],
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    // Accessible names fold runs of spaces, so match the start only.
+    await user.click(
+      await screen.findByRole("button", { name: /^Edit terms for Food/ }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: /^Terms: Food/ });
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    // Read the alert's own text: a text matcher would fold the double spaces.
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Saving terms here would rename “Food  &  Drink” to “Food & Drink”. Rename it on Category first.",
+    );
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+  });
+});
+
+describe("TermsPage: each rule has its own test (review round 1, finding 3)", () => {
+  it("M1 a failed category list is Could not load, never No categories yet", async () => {
+    api.listTermsCategories.mockRejectedValueOnce({
+      response: { data: { message: "Category list is down." } },
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Category list is down.")).toBeTruthy();
+    expect(screen.queryByText("No categories yet")).toBeNull();
+  });
+
+  it("M2 while the terms load, no category is drawn as Not written yet", async () => {
+    api.listCategoryPolicies.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await waitFor(() => {
+      expect(api.listTermsCategories).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("Loading terms")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("Not written yet")).toBeNull();
+  });
+
+  it("M3 a category missing from the summary is a dash, never 0 brands", async () => {
+    api.listTermsBrandCounts.mockResolvedValue({ "cat-travel": 1 });
+    const { dialog } = await openEditor("Fashion");
+    expect(
+      await within(dialog).findByText("Brands on these terms: —"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/^0 brands/)).toBeNull();
+  });
+
+  it("M4 Escape does not close the pop-up while it saves", async () => {
+    api.saveCategoryTerms.mockReturnValue(new Promise(() => {}));
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await within(dialog).findByRole("button", { name: "Saving…" });
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Terms: Fashion" })).toBeTruthy();
+  });
+
+  it("M5 a refusal of a save from the unsaved bar reopens the pop-up with the server's words", async () => {
+    api.saveCategoryTerms.mockRejectedValueOnce({
+      response: { status: 409, data: { message: "Category is busy." } },
+    });
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "Save terms for Fashion" }),
+    );
+    const again = await screen.findByRole("dialog", {
+      name: "Terms: Fashion",
+    });
+    expect(await within(again).findByText("Category is busy.")).toBeTruthy();
+    expect(termsBox(again).value).toBe("ใหม่");
+  });
+
+  it("M6 too-long English while Thai is shown switches the pop-up to English", async () => {
+    const { user, dialog } = await openEditor("Travel");
+    await user.click(within(dialog).getByRole("button", { name: "English" }));
+    fireEvent.change(termsBox(dialog), {
+      target: { value: "a".repeat(50_001) },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "ไทย · Thai" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(
+      screen.getByText("The English text is too long to save."),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to the text" }));
+    const back = screen.getByRole("dialog");
+    expect(
+      within(back)
+        .getByRole("button", { name: "English" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(termsBox(back).value).toHaveLength(50_001);
+  });
+
+  it("M7 a viewer is told the list is read-only", async () => {
+    perms.can = false;
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    expect(
+      screen.getByText(
+        "You can read this list. Changing terms needs worldwide Brands access.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("M8 closing with no changes leaves nothing to save behind", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBe(
+      null,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Travel" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Terms: Travel" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("dialog", { name: "Discard the unsaved terms?" }),
+    ).toBeNull();
+  });
+});
+
+describe("TermsPage: the lower findings of review round 1", () => {
+  it("finding 4: Escape after a refusal from the bar returns focus to the bar's Save", async () => {
+    api.saveCategoryTerms.mockRejectedValueOnce({
+      response: { status: 409, data: { message: "Category is busy." } },
+    });
+    const { user, dialog } = await openEditor("Travel");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "Save terms for Travel" }),
+    );
+    const again = await screen.findByRole("dialog", {
+      name: "Terms: Travel",
+    });
+    await within(again).findByText("Category is busy.");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Save terms for Travel" }),
+    ).toHaveFocus();
+  });
+
+  it("finding 4: Escape after 1E from the bar returns focus to the bar's Save", async () => {
+    const { user, dialog } = await openEditor("Travel");
+    fireEvent.change(termsBox(dialog), {
+      target: { value: "a".repeat(50_001) },
+    });
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "Save terms for Travel" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Back to the text" }),
+    ).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("button", { name: "Save terms for Travel" }),
+    ).toHaveFocus();
+  });
+
+  it("finding 6: the brand count is read only once Edit is pressed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    expect(api.listTermsBrandCounts).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Fashion" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Terms: Fashion",
+    });
+    expect(
+      await within(dialog).findByText("12 brands on these terms"),
+    ).toBeTruthy();
+    expect(api.listTermsBrandCounts).toHaveBeenCalledTimes(1);
+  });
+
+  it("finding 6: a viewer never reads the brand count", async () => {
+    perms.can = false;
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    expect(api.listTermsBrandCounts).not.toHaveBeenCalled();
+  });
+
+  it("finding 8: no read-only note while the session is still loading", async () => {
+    perms.can = false;
+    perms.ready = false;
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    expect(screen.queryByText(/You can read this list/)).toBeNull();
+  });
+});
+
+describe("TermsPage: the classic tab stays one press away (review round 1, finding 2)", () => {
+  it("a writer gets the classic Policy tab for Retire, Delete content, templates and other languages", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    expect(
+      screen.getByText(
+        /Retire a category, delete its content, start from a template, or change Japanese, Korean or Chinese terms on the/,
+      ),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: "classic Policy tab" });
+    expect(link.getAttribute("href")).toBe("/brands?tab=policy&classic=1");
   });
 });

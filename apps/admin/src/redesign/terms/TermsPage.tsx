@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 
 import CategoryIcon, {
@@ -42,9 +43,10 @@ import {
   filterTermsRows,
   firstTooLong,
   languagesLine,
-  mergedTranslations,
   savedLanguagesLine,
+  termsAfterSave,
   termsFrameCounts,
+  termsNameProblem,
   type CategoryPolicyEntry,
   type TermsDraft,
   type TermsFrame,
@@ -58,17 +60,47 @@ const CATEGORIES_KEY = [...TERMS_QUERY_ROOT, "categories"] as const;
 const POLICIES_KEY = [...TERMS_QUERY_ROOT, "policies"] as const;
 const COUNTS_KEY = [...TERMS_QUERY_ROOT, "brand-counts"] as const;
 
+/** Today's Policy Management tab: Retire, Delete content, templates, ja/ko/zh. */
+const CLASSIC_TERMS_HREF = "/brands?tab=policy&classic=1";
+
+const LINK_CLASS =
+  "text-ggc-accent focus-visible:outline-ggc-focus rounded-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2";
+
 type Editing = {
   categoryId: string;
+  /** The category as Edit read it. */
+  category: ResCategoryList;
+  /** The server's copy when Edit was pressed. */
   baseline: TermsDraft;
   draft: TermsDraft;
 };
 
 type SaveVars = {
-  input: Omit<SaveCategoryTermsInput, "requestKey">;
+  categoryId: string;
+  baseline: TermsDraft;
+  draft: TermsDraft;
+};
+
+type SaveResult = {
+  categoryName: string;
   /** "Thai and English": the languages the terms are in after the save. */
   languages: string;
 };
+
+/** A save this page stops before any write, with words for the admin. */
+class TermsSaveRefused extends Error {}
+
+type FreshCopy = {
+  categories: ResCategoryList[];
+  policies: CategoryPolicyEntry[];
+};
+
+function policyFor(
+  policies: readonly CategoryPolicyEntry[],
+  id: string,
+): CategoryPolicyEntry | undefined {
+  return policies.find((policy) => String(policy?.category_id) === id);
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
@@ -86,14 +118,20 @@ function writtenLine(row: TermsRow): string {
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=terms. Boards 1A list, 1B edit pop-up,
  * 1C unsaved changes, 1D saved, 1E too long, 1F loading, 1G could not load.
  *
- * Categories are made and retired on Category (page 33); this page writes
- * terms only, through the classic save command (`PUT /policy/aggregate`).
- * Until #4968 lands, a save reaches brands that pick the category from now
- * on; no wording here says it changes what existing brands show.
+ * Categories are made on Category (page 33); this page writes terms only,
+ * through the classic save command (`PUT /policy/aggregate`). Retire, Delete
+ * content, templates and Japanese, Korean or Chinese terms stay on the
+ * classic tab (`?classic=1`), which the page links to. Until #4968 lands, a
+ * save reaches brands that pick the category from now on; no wording here
+ * says it changes what existing brands show.
+ *
+ * The aggregate writes the category's name and icon and every stored
+ * language, so Edit and Save both read the server's copy first and a save
+ * lays only the boxes this admin changed over it (review round 1).
  */
 export default function TermsPage() {
   const queryClient = useQueryClient();
-  const { can, canMutateGlobal } = usePermissions();
+  const { can, canMutateGlobal, ready } = usePermissions();
   // The server asks for brands:manage and a worldwide admin (requireGlobalWrite).
   const mayWrite = can("brands:manage") && canMutateGlobal !== false;
 
@@ -107,21 +145,18 @@ export default function TermsPage() {
     queryFn: listCategoryPolicies,
     retry: false,
   });
+
+  const [editing, setEditing] = useState<Editing | null>(null);
+  // The count shows only in the pop-up, so it is read once Edit is pressed.
   const countsQ = useQuery({
     queryKey: COUNTS_KEY,
     queryFn: listTermsBrandCounts,
     retry: false,
+    enabled: mayWrite && editing !== null,
   });
 
   const categories = useMemo(() => categoriesQ.data ?? [], [categoriesQ.data]);
   const policies = useMemo(() => policiesQ.data ?? [], [policiesQ.data]);
-  const policyById = useMemo(() => {
-    const map = new Map<string, CategoryPolicyEntry>();
-    for (const policy of policies) {
-      if (policy?.category_id) map.set(String(policy.category_id), policy);
-    }
-    return map;
-  }, [policies]);
   const rows = useMemo(
     () => buildTermsRows(categories, policies),
     [categories, policies],
@@ -132,7 +167,7 @@ export default function TermsPage() {
   const [search, setSearch] = useState("");
   const visibleRows = filterTermsRows(rows, { frame, search });
 
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [opening, setOpening] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [locale, setLocale] = useState<TermsLocale>("th");
   const [tooLong, setTooLong] = useState<TooLongField | null>(null);
@@ -143,16 +178,59 @@ export default function TermsPage() {
   const request = useRef<{ signature: string; requestKey: string } | null>(
     null,
   );
+  // Focus targets for a pop-up whose opener has gone (finding 4).
+  const barRef = useRef<HTMLDivElement>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const lastEdited = useRef<string | null>(null);
 
   const categoryById = (id: string | null | undefined) =>
     id ? (categories.find((row) => row._id === id) ?? null) : null;
-  const editingCategory = categoryById(editing?.categoryId);
+  // The list's copy; the one Edit read if the category has left the list, so
+  // the pop-up and the admin's text stay while the save says why it stopped.
+  const editingCategory = editing
+    ? (categoryById(editing.categoryId) ?? editing.category)
+    : null;
   const changes = editing
     ? draftChangeCount(editing.draft, editing.baseline)
     : 0;
 
+  /** The server's category list and terms now, written into the page's cache. */
+  async function readFresh(): Promise<FreshCopy> {
+    const [freshCategories, freshPolicies] = await Promise.all([
+      listTermsCategories(),
+      listCategoryPolicies(),
+    ]);
+    queryClient.setQueryData(CATEGORIES_KEY, freshCategories);
+    queryClient.setQueryData(POLICIES_KEY, freshPolicies);
+    return { categories: freshCategories, policies: freshPolicies };
+  }
+
   const saveMutation = useMutation({
-    mutationFn: async ({ input }: SaveVars) => {
+    mutationFn: async ({
+      categoryId,
+      baseline,
+      draft,
+    }: SaveVars): Promise<SaveResult> => {
+      // The save starts from the server's copy, never this tab's.
+      const fresh = await readFresh();
+      const category = fresh.categories.find((row) => row._id === categoryId);
+      if (!category) {
+        throw new TermsSaveRefused(
+          "This category is no longer active on Category, so its terms cannot be saved here.",
+        );
+      }
+      const nameProblem = termsNameProblem(category.name);
+      if (nameProblem) throw new TermsSaveRefused(nameProblem);
+      const policy = policyFor(fresh.policies, categoryId);
+      const plan = buildTermsSavePlan({ categoryId, policy, baseline, draft });
+      if (!plan.ok) throw new TermsSaveRefused(plan.message);
+      const input: Omit<SaveCategoryTermsInput, "requestKey"> = {
+        categoryId,
+        categoryName: category.name,
+        iconKey: resolveCategoryIconKey(category.icon_key, category.name),
+        policy: plan.payload,
+        defaultBanner: draft.bannerFile,
+      };
       const signature = await policyAggregateSignature(input);
       const requestKey =
         request.current?.signature === signature
@@ -160,36 +238,81 @@ export default function TermsPage() {
           : newPolicyRequestKey();
       request.current = { signature, requestKey };
       await saveCategoryTerms({ ...input, requestKey });
+      return {
+        categoryName: category.name,
+        languages: savedLanguagesLine(termsAfterSave(policy, baseline, draft)),
+      };
     },
-    onSuccess: (_data, vars) => {
+    // The save stays running, and Edit off, until the list shows the saved
+    // copy; the brand count does not change with terms and is not read again.
+    onSuccess: async (result) => {
       request.current = null;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CATEGORIES_KEY }),
+        queryClient.invalidateQueries({ queryKey: POLICIES_KEY }),
+      ]);
       setEditing(null);
       setDialogOpen(false);
       setTooLong(null);
       setSaveError(null);
       setToast({
-        title: `Terms saved for ${vars.input.categoryName}`,
-        text: `${vars.languages ? `In ${vars.languages}. ` : ""}Brands that picked this category earlier keep their saved copy.`,
+        title: `Terms saved for ${result.categoryName}`,
+        text: `${result.languages ? `In ${result.languages}. ` : ""}Brands that picked this category earlier keep their saved copy.`,
       });
-      void queryClient.invalidateQueries({ queryKey: TERMS_QUERY_ROOT });
     },
     onError: (error) => {
-      setSaveError(getApiErrorMessage(error, "The terms could not be saved."));
+      setSaveError(
+        error instanceof TermsSaveRefused
+          ? error.message
+          : getApiErrorMessage(error, "The terms could not be saved."),
+      );
       setDialogOpen(true);
     },
   });
 
-  function startEdit(id: string) {
-    const base = draftFromPolicy(policyById.get(id));
+  async function startEdit(id: string) {
     request.current = null;
-    setEditing({ categoryId: id, baseline: base, draft: base });
+    lastEdited.current = id;
+    setOpening(true);
+    // Edit starts from the server's copy. If it cannot be read, the copy on
+    // screen is used; the save reads the server again either way.
+    let category = categoryById(id);
+    let policy = policyFor(policies, id);
+    try {
+      const fresh = await readFresh();
+      category = fresh.categories.find((row) => row._id === id) ?? null;
+      policy = policyFor(fresh.policies, id);
+    } catch {
+      // Keep the copy on screen.
+    }
+    setOpening(false);
+    if (!category) {
+      setToast({
+        title: "This category is no longer active",
+        text: "The list now shows the categories on Category.",
+      });
+      return;
+    }
+    const base = draftFromPolicy(policy);
+    setEditing({ categoryId: id, category, baseline: base, draft: base });
     setLocale("th");
     setTooLong(null);
     setSaveError(null);
     setDialogOpen(true);
   }
 
+  /** The 1C bar's Save when it is back, else the row's Edit. */
+  function focusAfterDialog(): HTMLElement | null {
+    const barButtons = barRef.current?.querySelectorAll("button");
+    if (barButtons && barButtons.length > 0) {
+      return barButtons[barButtons.length - 1];
+    }
+    const id = lastEdited.current;
+    return id ? (editButtons.current.get(id) ?? null) : null;
+  }
+
   function onEdit(id: string) {
+    if (opening) return;
     setToast(null);
     if (editing && changes > 0) {
       if (editing.categoryId === id) {
@@ -200,7 +323,7 @@ export default function TermsPage() {
       }
       return;
     }
-    startEdit(id);
+    void startEdit(id);
   }
 
   function closeDialog() {
@@ -227,33 +350,11 @@ export default function TermsPage() {
       setDialogOpen(true);
       return;
     }
-    const policy = policyById.get(editing.categoryId);
-    const plan = buildTermsSavePlan({
-      categoryId: editing.categoryId,
-      policy,
-      baseline: editing.baseline,
-      draft: editing.draft,
-    });
-    if (!plan.ok) {
-      setSaveError(plan.message);
-      setDialogOpen(true);
-      return;
-    }
     setSaveError(null);
     saveMutation.mutate({
-      input: {
-        categoryId: editingCategory._id,
-        categoryName: editingCategory.name,
-        iconKey: resolveCategoryIconKey(
-          editingCategory.icon_key,
-          editingCategory.name,
-        ),
-        policy: plan.payload,
-        defaultBanner: editing.draft.bannerFile,
-      },
-      languages: savedLanguagesLine(
-        mergedTranslations(policy?.terms, editing.draft.terms),
-      ),
+      categoryId: editing.categoryId,
+      baseline: editing.baseline,
+      draft: editing.draft,
     });
   }
 
@@ -306,9 +407,14 @@ export default function TermsPage() {
       align: "end",
       cell: (row) => (
         <Button
+          ref={(node: HTMLButtonElement | null) => {
+            if (node) editButtons.current.set(row.id, node);
+            else editButtons.current.delete(row.id);
+          }}
           variant="secondary"
           size="sm"
           aria-label={`Edit terms for ${row.name}`}
+          aria-busy={opening || undefined}
           disabled={saveMutation.isPending}
           onClick={() => onEdit(row.id)}
         >
@@ -454,23 +560,38 @@ export default function TermsPage() {
         subtitle="The terms and conditions members read on a brand page, written once per category in each language. A brand gets them when its program page picks the category."
       />
 
-      {!mayWrite && !loading && !failed ? (
+      {ready && !mayWrite && !loading && !failed ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
           You can read this list. Changing terms needs worldwide Brands access.
         </p>
       ) : null}
 
+      {mayWrite ? (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          Retire a category, delete its content, start from a template, or
+          change Japanese, Korean or Chinese terms on the{" "}
+          <Link href={CLASSIC_TERMS_HREF} className={LINK_CLASS}>
+            classic Policy tab
+          </Link>
+          .
+        </p>
+      ) : null}
+
       {body}
 
-      {mayWrite && editing && editingCategory && !dialogOpen ? (
-        <UnsavedBar
-          changes={changes}
-          saveWhat={`terms for ${editingCategory.name}`}
-          saving={saveMutation.isPending}
-          onSave={requestSave}
-          onDiscard={discard}
-        />
-      ) : null}
+      {/* `contents`: the bar stays sticky in the page column; the wrapper only
+          lets a closing pop-up find the bar's Save. */}
+      <div ref={barRef} className="contents">
+        {mayWrite && editing && editingCategory && !dialogOpen ? (
+          <UnsavedBar
+            changes={changes}
+            saveWhat={`terms for ${editingCategory.name}`}
+            saving={saveMutation.isPending}
+            onSave={requestSave}
+            onDiscard={discard}
+          />
+        ) : null}
+      </div>
 
       {mayWrite && editing && editingCategory && dialogOpen ? (
         <TermsDialog
@@ -495,6 +616,7 @@ export default function TermsPage() {
           error={saveError}
           onSave={requestSave}
           onClose={closeDialog}
+          returnFocus={focusAfterDialog}
         />
       ) : null}
 
@@ -507,7 +629,7 @@ export default function TermsPage() {
         onConfirm={() => {
           const next = pendingEdit;
           setPendingEdit(null);
-          if (next) startEdit(next);
+          if (next) void startEdit(next);
         }}
         onCancel={() => setPendingEdit(null)}
       />

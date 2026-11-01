@@ -14,7 +14,9 @@ import {
   firstTooLong,
   languagesLine,
   savedLanguagesLine,
+  termsAfterSave,
   termsFrameCounts,
+  termsNameProblem,
   type CategoryPolicyEntry,
   type TermsDraft,
 } from "./termsModel";
@@ -356,5 +358,108 @@ describe("termsModel: the save (board 1D)", () => {
       "Thai, English and Japanese",
     );
     expect(savedLanguagesLine({})).toBe("");
+  });
+});
+
+describe("termsModel: a save starts from the server's copy (review round 1)", () => {
+  // The copy this tab loaded, and the server's copy read again at save time.
+  const OLD: CategoryPolicyEntry = {
+    category_id: "cat-fashion",
+    terms: {
+      primary_locale: "en",
+      translations: { en: "Old English", th: "Old Thai" },
+    },
+    banner: { primary_locale: "en", translations: { en: "Shop" } },
+  };
+  const FRESH: CategoryPolicyEntry = {
+    category_id: "cat-fashion",
+    terms: {
+      primary_locale: "en",
+      translations: { en: "Old English", th: "Thai saved since", ja: "規約" },
+    },
+    banner: { primary_locale: "en", translations: { en: "Shop" } },
+  };
+
+  it("lays only the changed languages over the server's copy", () => {
+    const baseline = draftFromPolicy(OLD);
+    const plan = buildTermsSavePlan({
+      categoryId: "cat-fashion",
+      policy: FRESH,
+      baseline,
+      draft: { ...baseline, terms: { ...baseline.terms, en: "New English" } },
+    });
+    expect(plan.ok && plan.payload.terms?.translations).toEqual({
+      en: "New English",
+      th: "Thai saved since",
+      ja: "規約",
+    });
+  });
+
+  it("refuses a box the server changed after Edit instead of overwriting it", () => {
+    const baseline = draftFromPolicy(OLD);
+    expect(
+      buildTermsSavePlan({
+        categoryId: "cat-fashion",
+        policy: FRESH,
+        baseline,
+        draft: { ...baseline, terms: { ...baseline.terms, th: "My Thai" } },
+      }),
+    ).toEqual({
+      ok: false,
+      message:
+        "The saved Thai terms changed after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.",
+    });
+  });
+
+  it("refuses banner text the server changed after Edit", () => {
+    const baseline = draftFromPolicy(OLD);
+    const plan = buildTermsSavePlan({
+      categoryId: "cat-fashion",
+      policy: {
+        ...OLD,
+        banner: { primary_locale: "en", translations: { en: "Shop now" } },
+      },
+      baseline,
+      draft: { ...baseline, banner: { ...baseline.banner, en: "Mine" } },
+    });
+    expect(plan).toEqual({
+      ok: false,
+      message:
+        "The saved English banner text changed after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.",
+    });
+  });
+
+  it("a box the server changed to the same text is not a conflict", () => {
+    const baseline = draftFromPolicy(OLD);
+    const plan = buildTermsSavePlan({
+      categoryId: "cat-fashion",
+      policy: FRESH,
+      baseline,
+      draft: {
+        ...baseline,
+        terms: { ...baseline.terms, th: "Thai saved since" },
+      },
+    });
+    expect(plan.ok).toBe(true);
+  });
+
+  it("names the languages the terms are in after the save, from the server's copy", () => {
+    const baseline = draftFromPolicy(OLD);
+    expect(
+      termsAfterSave(FRESH, baseline, {
+        ...baseline,
+        terms: { ...baseline.terms, en: "New English" },
+      }),
+    ).toEqual({ en: "New English", th: "Thai saved since", ja: "規約" });
+  });
+
+  it("refuses a category name a save would rewrite, and passes a clean one", () => {
+    expect(termsNameProblem("Food & Drink")).toBeNull();
+    expect(termsNameProblem("Food  &  Drink")).toBe(
+      "Saving terms here would rename “Food  &  Drink” to “Food & Drink”. Rename it on Category first.",
+    );
+    expect(termsNameProblem(" Travel")).toBe(
+      "Saving terms here would rename “ Travel” to “Travel”. Rename it on Category first.",
+    );
   });
 });

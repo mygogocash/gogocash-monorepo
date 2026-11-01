@@ -4,6 +4,7 @@ import {
   parseStoredPolicy,
   type UnifiedPolicySavePlan,
 } from "@/lib/policyPayload";
+import { normalizePolicyCategoryName } from "@/lib/policyAggregateCommand";
 import type { ResCategoryList } from "@/types/category";
 
 /**
@@ -244,17 +245,71 @@ export function firstTooLong(draft: TermsDraft): TooLongField | null {
   return null;
 }
 
-/** Every stored language kept, with this page's Thai and English laid over it. */
-export function mergedTranslations(
+/**
+ * The server's copy with only the languages this admin changed laid over it.
+ * Every other language, Japanese, Korean and Chinese included, stays as the
+ * server holds it now, so a save never puts back text this tab read earlier.
+ */
+function mergedTranslations(
   raw: unknown,
   text: TermsText,
+  changed: readonly TermsLocale[],
 ): Record<string, string> {
-  return { ...parseStoredPolicy(raw).translations, ...text };
+  const merged = { ...parseStoredPolicy(raw).translations };
+  for (const code of changed) merged[code] = text[code];
+  return merged;
 }
 
-function block(raw: unknown, text: TermsText) {
+/** The terms in every language after the save, for the toast's language line. */
+export function termsAfterSave(
+  policy: CategoryPolicyEntry | undefined,
+  baseline: TermsDraft,
+  draft: TermsDraft,
+): Record<string, string> {
+  return mergedTranslations(
+    policy?.terms,
+    draft.terms,
+    changedLocales(draft.terms, baseline.terms),
+  );
+}
+
+/**
+ * The save writes the category name the way the server stores it (NFKC, one
+ * space between words). A name that would change is renamed on Category, not
+ * quietly here, because brands are matched to a category by its name.
+ */
+export function termsNameProblem(name: string): string | null {
+  const normalized = normalizePolicyCategoryName(name);
+  if (normalized === name) return null;
+  return `Saving terms here would rename “${name}” to “${normalized}”. Rename it on Category first.`;
+}
+
+/**
+ * A box this admin changed that the server changed too since Edit: saving
+ * would overwrite someone else's newer text, so the save is refused. A box
+ * the server changed to the very same text is not a conflict.
+ */
+function saveConflict(
+  policy: CategoryPolicyEntry | undefined,
+  baseline: TermsDraft,
+  draft: TermsDraft,
+): string | null {
+  const saved = draftFromPolicy(policy);
+  for (const field of ["terms", "banner"] as const) {
+    for (const code of changedLocales(draft[field], baseline[field])) {
+      const now = saved[field][code];
+      if (now !== baseline[field][code] && now !== draft[field][code]) {
+        const what = field === "terms" ? "terms" : "banner text";
+        return `The saved ${languageName(code)} ${what} changed after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.`;
+      }
+    }
+  }
+  return null;
+}
+
+function block(raw: unknown, text: TermsText, changed: readonly TermsLocale[]) {
   const stored = parseStoredPolicy(raw);
-  const translations = mergedTranslations(raw, text);
+  const translations = mergedTranslations(raw, text, changed);
   return asNonEmptyParsed({
     primary_locale:
       firstLanguage(stored.primary_locale, translations) ??
@@ -269,10 +324,13 @@ function block(raw: unknown, text: TermsText) {
 }
 
 /**
- * The `policy` part of `PUT /policy/aggregate`. Only changed blocks are sent,
- * so the other block is never overwritten. Terms can never be emptied here:
- * a category with no terms yet needs them first, and a written one keeps
- * text in at least one language.
+ * The `policy` part of `PUT /policy/aggregate`. `policy` is the server's copy
+ * read right before the save, and `baseline` the copy Edit started from: only
+ * the changed boxes are laid over the server's copy, and only changed blocks
+ * are sent, so the other block is never overwritten. A box someone else
+ * changed since Edit is refused. Terms can never be emptied here: a category
+ * with no terms yet needs them first, and a written one keeps text in at
+ * least one language.
  */
 export function buildTermsSavePlan({
   categoryId,
@@ -285,11 +343,15 @@ export function buildTermsSavePlan({
   baseline: TermsDraft;
   draft: TermsDraft;
 }): UnifiedPolicySavePlan {
+  const conflict = saveConflict(policy, baseline, draft);
+  if (conflict) return { ok: false, message: conflict };
   const isNewPolicy = !policy;
-  const termsDirty = changedLocales(draft.terms, baseline.terms).length > 0;
-  const bannerDirty = changedLocales(draft.banner, baseline.banner).length > 0;
-  const termsParsed = block(policy?.terms, draft.terms);
-  const bannerParsed = block(policy?.banner, draft.banner);
+  const termsChanged = changedLocales(draft.terms, baseline.terms);
+  const bannerChanged = changedLocales(draft.banner, baseline.banner);
+  const termsDirty = termsChanged.length > 0;
+  const bannerDirty = bannerChanged.length > 0;
+  const termsParsed = block(policy?.terms, draft.terms, termsChanged);
+  const bannerParsed = block(policy?.banner, draft.banner, bannerChanged);
   if (!termsParsed && (isNewPolicy || termsDirty)) {
     return { ok: false, message: TERMS_EMPTY_MESSAGE };
   }

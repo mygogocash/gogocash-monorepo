@@ -48,6 +48,12 @@ export type TermsDialogProps = {
   onSave: () => void;
   /** Close, Cancel and Escape: the page keeps any unsaved text (board 1C). */
   onClose: () => void;
+  /**
+   * Where focus goes on close when the opener has left the page: the 1C
+   * bar's Save is hidden while the pop-up is open, so a pop-up it opened
+   * hands focus to whatever the page names here.
+   */
+  returnFocus?: () => HTMLElement | null;
 };
 
 // Board 1B: "1216 × 400 px, under 2 MB" (the same rule as Category, page 33).
@@ -113,6 +119,7 @@ function OpenTermsDialog({
   error,
   onSave,
   onClose,
+  returnFocus,
 }: TermsDialogProps) {
   const titleId = useId();
   const termsId = useId();
@@ -120,8 +127,13 @@ function OpenTermsDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const lastTooLong = useRef<TooLongField | null>(null);
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  }, [returnFocus]);
 
-  // Opening moves focus to the terms; closing hands it back to the opener.
+  // Opening moves focus to the terms; closing hands it back to the opener,
+  // or to the page's fallback when the opener is gone.
   useEffect(() => {
     const opener =
       document.activeElement instanceof HTMLElement
@@ -134,7 +146,9 @@ function OpenTermsDialog({
     return () => {
       if (opener && opener !== document.body && opener.isConnected) {
         opener.focus();
+        return;
       }
+      returnFocusRef.current?.()?.focus();
     };
   }, []);
 
