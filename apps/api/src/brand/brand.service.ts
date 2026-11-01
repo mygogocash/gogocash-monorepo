@@ -3507,6 +3507,9 @@ export class BrandService {
         const brand = await this.brandModel.findById(brandId);
         if (!brand) throw new NotFoundException('Brand not found.');
         brand.disabled = true;
+        // #3981: a deleted brand keeps no switch-off record, so it can never
+        // be switched on again.
+        brand.switched_off = undefined;
         await brand.save();
         await this.offerModel.updateMany(
           { brand_id: brand._id },
@@ -3519,7 +3522,7 @@ export class BrandService {
           await guard(session);
           const brand = await this.brandModel.findByIdAndUpdate(
             brandId,
-            { $set: { disabled: true } },
+            { $set: { disabled: true }, $unset: { switched_off: 1 } },
             { returnDocument: 'after', session },
           );
           if (!brand) throw new NotFoundException('Brand not found.');
@@ -3684,9 +3687,10 @@ export class BrandService {
           brandNotSwitchedOffBody(name, current ?? brand),
         );
       }
-      // DELETE /brand/:id predates the switch and leaves its record, so a
-      // delete since the switch-off is read from the events the delete
-      // records. Switching on must not bring a deleted brand back.
+      // DELETE /brand/:id now clears the record, but a brand deleted before
+      // it did still carries one, so a delete since the switch-off is also
+      // read from the events the delete records. Switching on must not bring
+      // a deleted brand back.
       if (await this.deletedSince(brandId, cleared.at)) {
         throw new ConflictException(brandDeletedAfterSwitchOffBody(name));
       }

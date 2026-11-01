@@ -408,8 +408,8 @@ describe("ReferralPayoutsLedger CSV export", () => {
     ];
     expect(filename).toBe("referral-payouts.csv");
     expect(csv.split("\r\n")).toEqual([
-      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency",
-      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid,THB',
+      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency,taken_back",
+      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid,THB,',
     ]);
   });
 
@@ -433,7 +433,7 @@ describe("ReferralPayoutsLedger CSV export", () => {
     });
     const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
     expect(csv.split("\r\n")[1]).toBe(
-      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB",
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB,",
     );
   });
 
@@ -461,8 +461,53 @@ describe("ReferralPayoutsLedger CSV export", () => {
     });
     const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
     expect(csv.split("\r\n").slice(1)).toEqual([
-      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,1.5,paid,USD",
-      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,unknown",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,1.5,paid,USD,",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,unknown,",
+    ]);
+  });
+
+  /*
+   * 18B: a paid bonus the clawback took back exports as paid, as it stays,
+   * with `open` or `final` in a last `taken_back` column, so every column
+   * before it keeps its place. Any other bonus leaves it empty
+   * (founder, 1 Nov 2026, #4812).
+   */
+  it("given paid bonuses taken back open and final > then the last column says so, empty for the rest, and every earlier column keeps its place (founder, 1 Nov 2026, #4812)", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([
+        { ...ROW, id: "p6", takenBack: "open" },
+        { ...ROW, id: "p7", takenBack: "final" },
+        { ...ROW, id: "p8", state: "pending", paidAt: "" },
+      ]),
+    );
+    csvDownload.downloadCsv.mockClear();
+    renderLedger();
+    await screen.findAllByText("charlie_lee_3");
+
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => {
+      expect(csvDownload.downloadCsv).toHaveBeenCalledTimes(1);
+    });
+    const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
+    const [header, ...rows] = csv.split("\r\n");
+    expect(header?.split(",")).toEqual([
+      "paid_at",
+      "inviter",
+      "inviter_id",
+      "friend",
+      "friend_id",
+      "conversion_id",
+      "bonus",
+      "status",
+      "currency",
+      "taken_back",
+    ]);
+    expect(rows).toEqual([
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,THB,open",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,THB,final",
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB,",
     ]);
   });
 });

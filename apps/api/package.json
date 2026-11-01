@@ -38,6 +38,7 @@
     "audit:blank-unique-contacts": "node -r ./scripts/register-swc-runtime.cjs scripts/cleanup-blank-unique-contacts.ts --dry-run",
     "cleanup:blank-unique-contacts": "node -r ./scripts/register-swc-runtime.cjs scripts/cleanup-blank-unique-contacts.ts",
     "audit:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-legacy-mycashback-companions.ts",
+    "audit:wallet-linked-flag": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-wallet-linked-flag.ts",
     "audit:usermycashbacks-governance": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-usermycashbacks-governance.ts",
     "audit:shop-media": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-shop-media.ts",
     "audit:spend-compare-readiness": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-spend-compare-readiness.ts",

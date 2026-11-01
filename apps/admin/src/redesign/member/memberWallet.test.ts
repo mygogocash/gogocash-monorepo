@@ -350,8 +350,9 @@ describe("all conversions", () => {
     expect(lines[0]).toMatchObject({
       offer: "Referral bonus given back",
       sub: "",
-      type: { label: "Referral bonus given back", tone: "plus" },
-      status: { label: "Referral bonus given back", tone: "positive" },
+      // founder, 1 Nov 2026, #4812: short pill words; the offer keeps the title.
+      type: { label: "Bonus given back", tone: "plus" },
+      status: { label: "Given back", tone: "positive" },
       payout: "32.00",
       ggc: "0.00",
       user: "32.00",
@@ -359,8 +360,8 @@ describe("all conversions", () => {
     expect(lines[1]).toMatchObject({
       offer: "Referral bonus taken back",
       sub: "Referral bonus taken back: the friend's order 4419023 was rejected",
-      type: { label: "Referral bonus taken back", tone: "danger" },
-      status: { label: "Referral bonus taken back", tone: "danger" },
+      type: { label: "Bonus taken back", tone: "danger" },
+      status: { label: "Taken back", tone: "danger" },
       ggc: "0.00",
     });
     expect(lines[1]?.user).toBe(lines[1]?.payout);
@@ -382,7 +383,7 @@ describe("all conversions", () => {
     expect(
       filterConversions(
         lines,
-        { ...none, type: "Referral bonus taken back" },
+        { ...none, type: "Bonus taken back" },
         new Date(2026, 10, 1),
       ).map((line) => line.key),
     ).toEqual(["pr-adj-r1"]);

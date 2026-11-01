@@ -368,10 +368,11 @@ describe("WithdrawDetail > take-back and restore lines (#3107 D3-B follow-up 2)"
 });
 
 /*
- * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
- * (`partner_reversal_subject: "referral_bonus"`) reads its own title in the
- * Type and Status columns, in the partner line's colours, and its description
- * is never "Partner notice". A partner's line is pinned above, unchanged.
+ * 18B (#4812): an inviter's referral bonus take-back or give-back line
+ * (`partner_reversal_subject: "referral_bonus"`) reads the short pill words in
+ * the Type and Status columns, in the partner line's colours
+ * (founder, 1 Nov 2026, #4812). Its description keeps the full title and is
+ * never "Partner notice". A partner's line is pinned above, unchanged.
  */
 describe("WithdrawDetail > referral bonus take-back and give-back lines (18B #4812, R119)", () => {
   const referralLine = (kind: string) => ({
@@ -382,7 +383,7 @@ describe("WithdrawDetail > referral bonus take-back and give-back lines (18B #48
     offer_name: "Referral bonus",
   });
 
-  it("the Type, Status and Offer name columns read the referral bonus's own words (R119)", async () => {
+  it("the Type and Status columns read the short pill words and the Offer name keeps the full title (founder, 1 Nov 2026, #4812)", async () => {
     renderDetail();
     const columns = await waitFor(() => {
       const found = mocks.columnSets.find((set) =>
@@ -409,7 +410,7 @@ describe("WithdrawDetail > referral bonus take-back and give-back lines (18B #48
     expect([
       read("conversion_type", takeBack).text,
       read("conversion_type", restore).text,
-    ]).toEqual(["Referral bonus taken back", "Referral bonus given back"]);
+    ]).toEqual(["Bonus taken back", "Bonus given back"]);
 
     const takeBackStatus = read("conversion_status", takeBack);
     const restoreStatus = read("conversion_status", restore);
@@ -425,12 +426,8 @@ describe("WithdrawDetail > referral bonus take-back and give-back lines (18B #48
         restoreStatus.className.includes("text-green-600"),
       ],
     }).toEqual({
-      takeBack: [
-        "Referral bonus taken back",
-        "Referral bonus taken back",
-        true,
-      ],
-      restore: ["Referral bonus given back", "Referral bonus given back", true],
+      takeBack: ["Taken back", "Taken back", true],
+      restore: ["Given back", "Given back", true],
     });
 
     // R119: the offer name is the API's label, and the line under it says what
