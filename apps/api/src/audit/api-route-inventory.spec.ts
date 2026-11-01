@@ -664,6 +664,9 @@ describe('API route inventory', () => {
     // 2026-11-01 (#4201 BE-15): GET /admin/rejection-reasons/mapped on the
     //   same controller (+1 path, +1 total, +1 role_gated). `viewer`,
     //   HQ-only. Saved note→type rows for the redesign Rejection notes page.
+    // 2026-11-01 (#4246 BE-14): GET /point/admin-quest/{id}/live-scoring on
+    //   PointController (+1 path, +1 total, +1 role_gated). `viewer`. Quest
+    //   home live-scoring flag; same 400/404/503 words as score-status.
     // 2026-10-21 (#3132, ports archive d2bb9ff1a): UniversalSearchController
     //   (+1 controller) with GET /admin/universal-search (+1 path, +1 total,
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
@@ -900,12 +903,17 @@ describe('API route inventory', () => {
       //   Read only, not MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-11-01 (#4201): GET
       //   /admin/rejection-reasons/mapped, described above.
-      total: 672,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4246 BE-14): GET
+      //   /point/admin-quest/{id}/live-scoring, `viewer`. The Quest home
+      //   live-scoring flag (configured + mode + live). Same 400/404/503
+      //   words as score-status; that Super Admin route keeps job counts.
+      //   Read only, not MCP-allowlisted.
+      total: 673,
       controllers: 114,
-      paths: 583,
+      paths: 584,
       public: 97,
       authenticated: 149,
-      role_gated: 413,
+      role_gated: 414,
       partner_scoped: 1,
       internal: 12,
     });

@@ -4367,6 +4367,16 @@ export class PointService {
     return this.questProvisionalScore.adminStatus(id);
   }
 
+  /** Viewer-safe live-scoring flag for Quest home (#4246 BE-14). */
+  async getQuestLiveScoring(id: string) {
+    if (!this.questProvisionalScore) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score status is unavailable',
+      );
+    }
+    return this.questProvisionalScore.liveScoring(id);
+  }
+
   async getQuestAdmin(access: AdminGeoAccess = HQ_ACCESS) {
     const filter = {
       // status: 'open',

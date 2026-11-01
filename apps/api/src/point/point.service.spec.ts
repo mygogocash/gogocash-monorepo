@@ -2906,6 +2906,40 @@ describe('PointService', () => {
     const questId = new Types.ObjectId().toHexString();
     const offerObjectId = new Types.ObjectId();
 
+    it('includes a future quest in GET admin-get-quest (no date filter) (#4246)', async () => {
+      const futureStart = new Date('2099-06-01T00:00:00.000Z');
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: questId,
+            name: 'Future month',
+            start_date: futureStart,
+            end_date: new Date('2099-07-01T00:00:00.000Z'),
+            tasks: [],
+          },
+        ]),
+      );
+
+      const quests = await service.getQuestAdmin();
+      expect(quests).toHaveLength(1);
+      expect(quests[0]).toEqual(
+        expect.objectContaining({
+          _id: expect.anything(),
+          start_date: futureStart,
+        }),
+      );
+      expect(new Date(quests[0].start_date).getTime()).toBeGreaterThan(
+        Date.now(),
+      );
+    });
+
+    it('getQuestLiveScoring > given no provisional score module > then 503 with score-status words (#4246)', async () => {
+      await expect(service.getQuestLiveScoring(questId)).rejects.toMatchObject({
+        status: 503,
+        message: 'Quest provisional score status is unavailable',
+      });
+    });
+
     it('maps a missing-model legacy offer task to canonical brand_purchase on read', async () => {
       questModel.find.mockReturnValue(
         makeQuery([

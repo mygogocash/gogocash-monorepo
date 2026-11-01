@@ -1072,3 +1072,59 @@ describe('Brands list summary carries the list viewer bar (#3971)', () => {
     expect(runSummary({ sub: 'support-1', role: 'support' })).toBe(true);
   });
 });
+
+/**
+ * #4246 BE-14: GET /point/admin-quest/:id/live-scoring is every admin role
+ * (`viewer`). Checked with the REAL RolesGuard on the REAL route metadata so
+ * dropping `@Roles('viewer')` (or narrowing it) fails here. `score-status`
+ * stays Super Admin.
+ */
+describe('BE-14 live-scoring is viewer like the quest list (#4246)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = PointController;
+  const live = 'getQuestLiveScoring';
+  const list = 'getAdminQuestOpen';
+  const scoreStatus = 'getQuestProvisionalScoreStatus';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => PointController,
+    } as unknown as ExecutionContext);
+
+  it('GET /point/admin-quest/:id/live-scoring declares viewer like GET /point/admin-get-quest', () => {
+    expect(handlerOf(live)).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(
+      Reflect.getMetadata(ROLES_KEY, handlerOf(list)),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(['viewer']);
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(scoreStatus))).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('lets every built-in admin role read', () => {
+    for (const role of [
+      'viewer',
+      'support',
+      'approver',
+      'superadmin',
+      'accountant',
+    ]) {
+      expect(run(live, { sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a custom role', () => {
+    expect(() =>
+      run(live, {
+        sub: 'custom-1',
+        role: 'quest_reader',
+        permissions: ['users:view'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
