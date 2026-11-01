@@ -273,6 +273,67 @@ describe('GolinkResolveService.resolve', () => {
     });
   });
 
+  describe('ShopeeFood links (#4951)', () => {
+    // ShopeeFood is a separate programme: a Shopee marketplace link cannot
+    // track a food order, so these are refused before any catalog read.
+    it.each([
+      'https://spf.shopee.co.th/9zXyAbC12',
+      'https://SPF.Shopee.co.th/share?id=1',
+      'https://shopee.co.th/now-food/shop/1234567',
+      'https://www.shopee.co.th/now-food',
+      'https://shopee.co.th/now-food/',
+    ])('refuses %s as not supported and mints nothing', async (url) => {
+      const { service, filters, findShopCoverage } = build({
+        tokenRows: [SHOPEE],
+      });
+      await expect(
+        service.resolve(url, { country: 'TH', preview: preview(null) }),
+      ).resolves.toEqual({
+        status: 'unmatched',
+        reason: 'shopee_food_not_supported',
+        brand_token: 'shopee',
+        was_short_link: false,
+        offer: null,
+      });
+      expect(filters).toHaveLength(0);
+      expect(findShopCoverage).not.toHaveBeenCalled();
+    });
+
+    it('refuses a short link whose destination is a ShopeeFood page', async () => {
+      const { service, findShopCoverage } = build({ tokenRows: [SHOPEE] });
+      await expect(
+        service.resolve('https://s.shopee.co.th/8KpFUUfV1s', {
+          country: 'TH',
+          preview: preview('https://shopee.co.th/now-food/shop/1234567'),
+        }),
+      ).resolves.toEqual({
+        status: 'unmatched',
+        reason: 'shopee_food_not_supported',
+        brand_token: 'shopee',
+        was_short_link: true,
+        offer: null,
+      });
+      expect(findShopCoverage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['https://shopee.co.th/', null, 'matched', 'catalog_match'],
+      ['https://shopee.co.th/search?keyword=now-food', null, 'matched', 'catalog_match'],
+      ['https://shopee.co.th/now-foodie-shop', null, 'matched', 'catalog_match'],
+      ['https://shopee.co.th/product/123/456', null, 'product_not_covered', 'no_xtra_coverage'],
+      ['https://s.shopee.co.th/abc', 'https://shopee.co.th/opaanlp', 'matched', 'catalog_match'],
+      ['https://shp.ee/abc', 'https://shopee.co.th/opaanlp', 'matched', 'catalog_match'],
+    ])(
+      'still judges the Shopee marketplace link %s normally',
+      async (url, resolvedUrl, status, reason) => {
+        const { service } = build({ tokenRows: [SHOPEE] });
+        await expect(
+          service.resolve(url, { country: 'TH', preview: preview(resolvedUrl) }),
+        ).resolves.toMatchObject({ status, reason, brand_token: 'shopee' });
+      },
+    );
+  });
+
   describe('Shopee TH product coverage', () => {
     const PRODUCT = 'https://shopee.co.th/opaanlp/12700335/43081183143';
 

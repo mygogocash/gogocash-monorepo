@@ -99,6 +99,13 @@ const SERVER_CASES: ReadonlyArray<{
     retryable: false,
   },
   {
+    decision: { status: "unmatched", reason: "shopee_food_not_supported" },
+    settled: { status: "unmatched", reason: "shopee_food_not_supported" },
+    title: "ShopeeFood links aren't supported by GoGoLink yet.",
+    body: "GoGoLink can't track cashback on ShopeeFood orders.",
+    retryable: false,
+  },
+  {
     decision: { status: "invalid_url", reason: "invalid_url" },
     settled: { status: "unmatched", reason: "invalid_url" },
     title: "This doesn't look like a shop link.",

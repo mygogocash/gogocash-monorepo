@@ -8,6 +8,7 @@ import {
   buildGoLinkXtraShopQuery,
   goLinkBrandToken,
   goLinkBrandTokenFromUrl,
+  isShopeeFoodGoLinkUrl,
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
   parseShopeeShopIdFromUrl,
@@ -146,6 +147,38 @@ describe("matchGoLinkOffer", () => {
     const href = "https://shopee.co.th/product/1/2";
     expect(matchGoLinkOffer(href, thPage1WithoutShopee)).toBeNull();
     expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+});
+
+describe("isShopeeFoodGoLinkUrl (#4951)", () => {
+  // Mirrors the API's `isShopeeFoodUrl`: ShopeeFood is a separate programme a
+  // Shopee marketplace link cannot track, so GoGoLink refuses it.
+  it.each([
+    "https://spf.shopee.co.th/9zXyAbC12",
+    "https://SPF.Shopee.co.th/share?id=1",
+    "spf.shopee.co.th/9zXyAbC12",
+    "https://shopee.co.th/now-food/shop/1234567",
+    "https://www.shopee.co.th/now-food",
+    "https://shopee.co.th/now-food/",
+  ])("recognises %s as a ShopeeFood link", (url) => {
+    expect(isShopeeFoodGoLinkUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "https://shopee.co.th/",
+    "https://shopee.co.th/shop/123456",
+    "https://shopee.co.th/product/123/456",
+    "https://shopee.co.th/Some-Item-i.123.456",
+    "https://shopee.co.th/search?keyword=now-food",
+    "https://shopee.co.th/now-foodie-shop",
+    "https://s.shopee.co.th/8KpFUUfV1s",
+    "https://shp.ee/abc",
+    "https://now-food.example.com/now-food",
+    "https://spf.shopee.co.th.evil.com/x",
+    "not a url",
+    "",
+  ])("leaves %j to the marketplace rules", (url) => {
+    expect(isShopeeFoodGoLinkUrl(url)).toBe(false);
   });
 });
 

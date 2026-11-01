@@ -301,3 +301,82 @@ describe("settleGoLinkServerDecision", () => {
     });
   });
 });
+
+describe("useGoLinkResolution — ShopeeFood is not supported (#4951)", () => {
+  const SHOPEE_FOOD_REFUSAL = {
+    offer: null,
+    status: "unmatched",
+    reason: "shopee_food_not_supported",
+  } as const;
+
+  it.each([
+    "https://spf.shopee.co.th/9zXyAbC12",
+    "https://shopee.co.th/now-food/shop/1234567",
+  ])("given the client fallback > then refuses %s and mints nothing", async (href) => {
+    const hook = await settle(href);
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(fetchGoLinkPreview).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
+    });
+  });
+
+  it("given the client fallback > then refuses a short link that expands to ShopeeFood", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce({
+      ...PREVIEW,
+      resolvedUrl: "https://shopee.co.th/now-food/shop/1234567",
+    });
+
+    const hook = await settle("https://s.shopee.co.th/8KpFUUfV1s");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: true,
+    });
+  });
+
+  it.each(["https://s.shopee.co.th/8KpFUUfV1s", "https://shp.ee/abc"])(
+    "given the client fallback > then still matches the Shopee short link %s",
+    async (href) => {
+      fetchGoLinkPreview.mockResolvedValueOnce({
+        ...PREVIEW,
+        resolvedUrl: "https://shopee.co.th/opaanlp",
+      });
+
+      const hook = await settle(href);
+
+      expect(hook.result.current.match).toEqual({ offer: CLIENT_OFFER, status: "matched" });
+    },
+  );
+
+  it("given the client fallback > then still judges a Shopee product link as a product", async () => {
+    const hook = await settle("https://shopee.co.th/product/123/456");
+
+    expect(hook.result.current.match.status).toBe("product_not_covered");
+    expect(hook.result.current.match.reason).toBeUndefined();
+  });
+
+  it("given the flag is on > then renders the server's ShopeeFood refusal", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER", "1");
+    fetchGoLinkServerResolution.mockResolvedValueOnce(
+      serverResolution({ status: "unmatched", reason: "shopee_food_not_supported", offer: null }),
+    );
+
+    const hook = await settle("https://spf.shopee.co.th/9zXyAbC12");
+
+    expect(hook.result.current.match).toEqual(SHOPEE_FOOD_REFUSAL);
+    expect(catalogFetch).not.toHaveBeenCalled();
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({
+      status: "unmatched",
+      brandToken: "shopee",
+      wasShortLink: false,
+    });
+  });
+});
