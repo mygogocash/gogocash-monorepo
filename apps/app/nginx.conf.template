@@ -300,18 +300,20 @@ server {
     # Host + SNI must match the upstream — PostHog returns 401 otherwise.
     # Not on the NestJS API: that would turn an authenticated business API into
     # an open relay and make every PostHog outage look like an API outage.
-    # Cookie is cleared and Referer is cut to the site origin (#4941). PostHog
-    # needs neither the cookies nor the page path or query. The browser sends
-    # both with every same-origin call, which handed PostHog the member's
-    # app-origin cookies and the page address, sign-in codes included. The
-    # origin still tells PostHog which site sent the call.
+    # Cookie and Referer are cleared (#4941). PostHog needs neither, and the
+    # browser sends both with every same-origin call, which handed PostHog the
+    # member's app-origin cookies and the page address, sign-in codes included.
+    # Not an origin built from the request's Host header: that header is
+    # client-controlled (semgrep request-host-used). PostHog's old replay
+    # "Authorized domains" list reads Referer, so it must stay empty in the
+    # project (an empty list allows all).
     location ^~ /ingest/static/ {
         limit_req zone=posthog_ingest burst=40 nodelay;
         proxy_pass https://us-assets.i.posthog.com/static/;
         proxy_set_header Host us-assets.i.posthog.com;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
-        proxy_set_header Referer "https://$host/";
+        proxy_set_header Referer "";
         proxy_ssl_server_name on;
         proxy_ssl_name us-assets.i.posthog.com;
         client_max_body_size 1m;
@@ -323,7 +325,7 @@ server {
         proxy_set_header Host us.i.posthog.com;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "";
-        proxy_set_header Referer "https://$host/";
+        proxy_set_header Referer "";
         proxy_ssl_server_name on;
         proxy_ssl_name us.i.posthog.com;
         client_max_body_size 1m;
