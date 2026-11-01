@@ -406,6 +406,31 @@ describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
   });
 });
 
+describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
+  const rankPrizesLine = () =>
+    visibleFrameSections(allowAll, "superadmin")
+      .flatMap((section) => section.groups.flatMap((group) => group.items))
+      .find((item) => item.label === "Rank prizes");
+
+  it("given rank-prizes on > then the line opens /quest/rank-prizes, the page it is current on", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,rank-prizes");
+    expect(rankPrizesLine()?.path).toBe("/quest/rank-prizes");
+    const sections = visibleFrameSections(allowAll, "superadmin");
+    expect(
+      resolveFrameLocation(sections, "/quest/rank-prizes", "")?.item.label,
+    ).toBe("Rank prizes");
+  });
+
+  it("given rank-prizes off > then the line still opens the classic editor's rewards panel", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(rankPrizesLine()?.path).toBe("/quest?panel=rewards");
+  });
+
+  it("given the variable missing > then classic too (fails closed)", () => {
+    expect(rankPrizesLine()?.path).toBe("/quest?panel=rewards");
+  });
+});
+
 describe("FRAME_SECTIONS > Unclaimed (#3108)", () => {
   it("lists it under Conversions To check after Held conversions", () => {
     const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
@@ -597,8 +622,11 @@ describe("frameBreadcrumbTrail", () => {
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
   it("given every permission and every piece on > then the whole menu shows", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    // Rank prizes opens its redesigned page while its piece is on (#4252).
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS),
+      framePaths(FRAME_SECTIONS).map((path) =>
+        path === "/quest?panel=rewards" ? "/quest/rank-prizes" : path,
+      ),
     );
   });
 

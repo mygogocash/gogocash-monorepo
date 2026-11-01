@@ -17,11 +17,12 @@ import type { FrameIconName } from "./frameIcons";
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
  * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Winners and Rank prizes have no page of
- * their own until pages 61–62 ship (#4251, #4252); Quest tasks (#4250) opens `/quest/tasks`
- * while its piece is on and is hidden while it is off (#5128). Winners and
- * Rank prizes open the quest list; the redesigned list has a Winners link per
- * row, and Rank prizes has no page of its own yet.
+ * 2026; blankPages.test.tsx pins them). Winners has no page of its own until
+ * page 61 ships (#4251); Quest tasks (#4250) opens `/quest/tasks`
+ * while its piece is on and is hidden while it is off (#5128). Winners opens
+ * the quest list; the redesigned list has a Winners link per row. Rank prizes
+ * opens `/quest/rank-prizes` while its piece is on and the classic editor's
+ * rewards panel while it is off (#4252).
  * Each of those tickets changes only its own line (#4354). Test orders and
  * Shop orders watch sit under Conversions
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
@@ -506,6 +507,23 @@ function pieceIsOn(item: FrameNavItem): boolean {
   return !piece || isAdminDesignMixOn(piece);
 }
 
+/**
+ * Lines that open their redesigned page while its piece is on, and the classic
+ * page otherwise (#4252). The gates above read the classic path.
+ */
+const PIECE_ROUTED_PATHS: Readonly<
+  Record<string, { piece: "rank-prizes"; path: string }>
+> = {
+  "/quest?panel=rewards": { piece: "rank-prizes", path: "/quest/rank-prizes" },
+};
+
+function pieceRoute(item: FrameNavItem): FrameNavItem {
+  const routed = PIECE_ROUTED_PATHS[item.path];
+  return routed && isAdminDesignMixOn(routed.piece)
+    ? { ...item, path: routed.path }
+    : item;
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
  *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
  *  sections are dropped. */
@@ -522,7 +540,9 @@ export function visibleFrameSections(
           group.items.filter((item) =>
             isNavSubItemVisible(frameGate(item.path), can, apiRole),
           ),
-        ).filter(pieceIsOn),
+        )
+          .filter(pieceIsOn)
+          .map(pieceRoute),
       }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0);
