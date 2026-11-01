@@ -22,6 +22,8 @@ import {
   formatBillingAmount,
   membershipCard,
   scoreChart,
+  scoreHistoryQuery,
+  historyFromScorePoints,
   subscriptionCard,
   tierStat,
   type BillingLine,
@@ -323,6 +325,45 @@ describe("score history chart", () => {
   it("fewer than two points > no chart", () => {
     expect(scoreChart(history.slice(0, 1), "6M")).toBeNull();
     expect(scoreChart([], "All")).toBeNull();
+  });
+
+  it("alreadyRanged > draws every point the history API returned", () => {
+    const chart = scoreChart(history.slice(0, 3), "6M", {
+      alreadyRanged: true,
+    });
+    expect(chart?.xLabels).toEqual(["May", "Jun", "Jul"]);
+    expect(chart?.note).toBe("Last 6 months");
+  });
+});
+
+describe("score history query (#3480)", () => {
+  it("3M / 6M / 1Y send from and to; All leaves from out", () => {
+    const now = new Date("2026-11-01T12:00:00.000Z");
+    expect(scoreHistoryQuery("3M", now)).toEqual({
+      from: "2026-09",
+      to: "2026-11",
+    });
+    expect(scoreHistoryQuery("6M", now)).toEqual({
+      from: "2026-06",
+      to: "2026-11",
+    });
+    expect(scoreHistoryQuery("1Y", now)).toEqual({
+      from: "2025-12",
+      to: "2026-11",
+    });
+    expect(scoreHistoryQuery("All", now)).toEqual({});
+  });
+
+  it("maps API points to chart rows dated on the first of the month", () => {
+    expect(
+      historyFromScorePoints([
+        { month: "2026-04", score: 310 },
+        { month: "2026-05", score: 355 },
+      ]),
+    ).toEqual([
+      { date: "2026-04-01", score: 310 },
+      { date: "2026-05-01", score: 355 },
+    ]);
   });
 });
 

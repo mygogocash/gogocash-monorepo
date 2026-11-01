@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
@@ -29,6 +30,8 @@ import {
       { name: ProductAccessGrant.name, schema: ProductAccessGrantSchema },
       { name: User.name, schema: UserSchema },
     ]),
+    // #4703: the grants list writes an admin access-log entry per read.
+    AdminActivityModule,
   ],
   controllers: [AdminProductAccessController, ProductAccessMeController],
   providers: [

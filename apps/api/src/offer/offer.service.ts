@@ -92,6 +92,12 @@ import {
   StoredMediaService,
 } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER, type MediaFolder } from 'src/media/media-folders.config';
+import {
+  applyAutoBrandCardTags,
+  autoExtraCashbackTag,
+  autoGrabCouponTag,
+} from './auto-brand-card-tags';
+import { isAutoBrandCardTagsEnabled } from './auto-brand-card-tags.enabled';
 import { parseOfferDisplayTagsField } from './offer-display-tags.util';
 import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
@@ -1169,10 +1175,13 @@ export class OfferService implements OnApplicationBootstrap {
       preserveAdminPartnerFallback: admin,
       customerName: !admin,
     });
+    const tagged = admin
+      ? presented
+      : await this.withAutoBrandCardTags(presented);
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
-      ? await this.attachMintability(presented)
-      : presented.map((offer) =>
+      ? await this.attachMintability(tagged)
+      : tagged.map((offer) =>
           pickPublicOfferListItem(offer as unknown as Record<string, any>),
         );
     const total = await this.offerModel.countDocuments(listFilter);
@@ -1390,7 +1399,8 @@ export class OfferService implements OnApplicationBootstrap {
       dataExtra,
       CUSTOMER_NAME,
     );
-    return presented.map((offer) =>
+    const tagged = await this.withAutoBrandCardTags(presented);
+    return tagged.map((offer) =>
       pickPublicOfferListItem(offer as unknown as Record<string, any>),
     );
   }
@@ -1416,9 +1426,8 @@ export class OfferService implements OnApplicationBootstrap {
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
-    const [presentedOffer] = await this.projectLinkedBrandPresentation(
-      [offer],
-      CUSTOMER_NAME,
+    const [presentedOffer] = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation([offer], CUSTOMER_NAME),
     );
     const picked = pickPublicOfferDetail(
       presentedOffer as Record<string, any> | null,
@@ -2361,9 +2370,8 @@ export class OfferService implements OnApplicationBootstrap {
         (offer): offer is Record<string, unknown> =>
           typeof offer === 'object' && offer !== null && '_id' in offer,
       );
-    const presentedOffers = await this.projectLinkedBrandPresentation(
-      populatedOffers,
-      CUSTOMER_NAME,
+    const presentedOffers = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(populatedOffers, CUSTOMER_NAME),
     );
     // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
     const publicOffers = presentedOffers.map((offer) =>
@@ -2573,6 +2581,66 @@ export class OfferService implements OnApplicationBootstrap {
         return [String(row._id), toTopBrandCard(offer, brand)];
       }),
     );
+  }
+
+  /**
+   * #3984 — when `AUTO_BRAND_CARD_TAGS_ENABLED=1`, replace the two app tags
+   * on customer offer payloads with live Upsize / Grab Coupon answers. Off
+   * means the stored hand-set switches are unchanged. Brand info rollups are
+   * computed separately on the brand page and are not gated by this switch.
+   */
+  private async withAutoBrandCardTags<T>(offers: readonly T[]): Promise<T[]> {
+    if (!isAutoBrandCardTagsEnabled() || offers.length === 0) {
+      return [...offers];
+    }
+    const now = new Date();
+    const nowMs = now.getTime();
+    const rows = offers as unknown as Array<Record<string, unknown>>;
+    const offerIds = rows
+      .map((row) => row._id)
+      .filter(
+        (id): id is Types.ObjectId | string =>
+          Boolean(id) && Types.ObjectId.isValid(String(id)),
+      )
+      .map((id) =>
+        id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)),
+      );
+    const coupons =
+      offerIds.length === 0
+        ? []
+        : ((await this.couponModel
+            .find({
+              archived_at: { $exists: false },
+              offer_id: { $in: offerIds },
+            })
+            .lean()) as unknown as Record<string, unknown>[]);
+    const couponsByOffer = new Map<string, Record<string, unknown>[]>();
+    for (const coupon of coupons) {
+      const offerId =
+        coupon.offer_id &&
+        typeof coupon.offer_id === 'object' &&
+        coupon.offer_id !== null &&
+        '_id' in (coupon.offer_id as object)
+          ? String((coupon.offer_id as { _id: unknown })._id)
+          : String(coupon.offer_id ?? '');
+      if (!offerId || offerId === 'undefined') continue;
+      const list = couponsByOffer.get(offerId) ?? [];
+      list.push(coupon);
+      couponsByOffer.set(offerId, list);
+    }
+    return rows.map((row) => {
+      const id = String(row._id ?? '');
+      const forOffer = couponsByOffer.get(id) ?? [];
+      return {
+        ...row,
+        offer_display_tags: applyAutoBrandCardTags({
+          stored: row.offer_display_tags,
+          autoEnabled: true,
+          extraCashback: autoExtraCashbackTag(row, nowMs),
+          grabCoupon: autoGrabCouponTag(forOffer, now),
+        }),
+      };
+    }) as T[];
   }
 
   /**
@@ -3209,9 +3277,8 @@ export class OfferService implements OnApplicationBootstrap {
         } as any)
         .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
-      const presentedOffers = await this.projectLinkedBrandPresentation(
-        offers,
-        CUSTOMER_NAME,
+      const presentedOffers = await this.withAutoBrandCardTags(
+        await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
       );
       const offerById = new Map(
         presentedOffers.map((offer) => [String((offer as any)._id), offer]),
@@ -3261,9 +3328,8 @@ export class OfferService implements OnApplicationBootstrap {
       .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    const presented = await this.projectLinkedBrandPresentation(
-      offers,
-      CUSTOMER_NAME,
+    const presented = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
     );
     return presented.map((offer) => {
       const row = offer as unknown as Record<string, any>;

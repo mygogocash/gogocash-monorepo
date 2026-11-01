@@ -733,6 +733,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "Link owner answers that it is switched off. The contested list still works.",
   },
+  auto_brand_card_tags: {
+    label: "Automatic Grab Coupon and Extra cashback tags",
+    enabled: false,
+    when_off:
+      "App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {

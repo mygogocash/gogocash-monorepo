@@ -22,6 +22,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { ReferralsController } from './referrals.controller';
@@ -91,6 +92,7 @@ describe('GET /admin/referral-payouts/summary over HTTP (#4361)', () => {
       providers: [
         Reflector,
         { provide: ReferralsService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         { provide: AdminScopeService, useValue: scope },
       ],
     })
@@ -224,6 +226,7 @@ describe('ReferralsController.listPayoutsSummary (#4361)', () => {
     };
     const controller = new ReferralsController(
       service as never,
+      { appendRead: jest.fn() } as never,
       scope as never,
     );
     const query = { search: '700003', from: '2026-11-01' };
@@ -240,6 +243,7 @@ describe('ReferralsController.listPayoutsSummary (#4361)', () => {
     const scope = { resolveFromRequest: jest.fn(async () => HQ_ACCESS) };
     const controller = new ReferralsController(
       service as never,
+      { appendRead: jest.fn() } as never,
       scope as never,
     );
     await expect(
@@ -254,7 +258,10 @@ describe('ReferralsController.listPayoutsSummary (#4361)', () => {
 
   it('fails closed with no scope service: nothing is counted as head office', async () => {
     const service = { referralPayoutsSummary: jest.fn(async () => ANSWER) };
-    const controller = new ReferralsController(service as never);
+    const controller = new ReferralsController(
+      service as never,
+      { appendRead: jest.fn() } as never,
+    );
     await expect(
       controller.listPayoutsSummary(
         {} as never,
@@ -277,7 +284,11 @@ describe('ReferralsController.listPayoutsSummary (#4361)', () => {
         r === req ? VN_ONLY : HQ_ACCESS,
       ),
     };
-    const controller = new ReferralsController(service, scope as never);
+    const controller = new ReferralsController(
+      service,
+      { appendRead: jest.fn() } as never,
+      scope as never,
+    );
     await expect(
       controller.listPayoutsSummary({} as never, req as never),
     ).rejects.toThrow(new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE));
@@ -322,6 +333,7 @@ describe('GET /admin/referral-payouts/summary with the real AdminScopeService (#
           useValue: { findById: jest.fn() },
         },
         { provide: ReferralsService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
       ],
     })
       .overrideGuard(AuthAdminGuard)

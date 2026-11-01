@@ -4,6 +4,7 @@ import { isBrandAffiliateRoutingEnabled } from 'src/brand/brand.service';
 import { areRevenueCatEntitlementsEnabled } from 'src/customer-billing/revenuecat.options';
 import { isFloatingWidgetEnabled } from 'src/floating-widget/floating-widget-enabled';
 import { areNotificationCampaignsEnabled } from 'src/notification-campaign/notification-campaign-enabled';
+import { isAutoBrandCardTagsEnabled } from 'src/offer/auto-brand-card-tags.enabled';
 import { isMissingOrderEvidenceEnabled } from 'src/offer/missing-order-evidence.constraints';
 import { isQuestRevisionWorkflowEnabled } from 'src/point/quest-revision-readiness';
 import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
@@ -20,7 +21,8 @@ export type AdminFeatureKey =
   | 'partner_reread'
   | 'support_chat'
   | 'gogopass'
-  | 'mycashback_adjudication';
+  | 'mycashback_adjudication'
+  | 'auto_brand_card_tags';
 
 export type AdminFeatureStatus = {
   key: AdminFeatureKey;
@@ -113,6 +115,13 @@ const FEATURES: readonly FeatureDefinition[] = [
     when_off:
       'Link owner answers that it is switched off. The contested list still works.',
     isEnabled: () => isMyCashbackAdjudicationEnabled(),
+  },
+  {
+    key: 'auto_brand_card_tags',
+    label: 'Automatic Grab Coupon and Extra cashback tags',
+    when_off:
+      'App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.',
+    isEnabled: () => isAutoBrandCardTagsEnabled(),
   },
 ];
 

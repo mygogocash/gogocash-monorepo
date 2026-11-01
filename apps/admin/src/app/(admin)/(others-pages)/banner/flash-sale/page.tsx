@@ -2,6 +2,8 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import FlashSaleManager from "@/components/flash-sale/FlashSaleManager";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import FlashSalePage from "@/redesign/flash-sale/FlashSalePage";
 import type { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -20,8 +22,13 @@ const items: BreadcrumbItem[] = [
   { label: "Flash Sale" },
 ];
 
+/**
+ * Flash Sale — classic manager, or redesign tab 51 (#4240) when
+ * `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `flash-sale`.
+ */
 export default async function BannerFlashSalePage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("flash-sale")) return <FlashSalePage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="Flash Sale" items={items} />

@@ -233,4 +233,76 @@ describe('MarketAvailabilityService.applyPatch', () => {
       }),
     );
   });
+
+  it('applyPatch > close with holdReason > puts reason on launch_changed (#3960)', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    find.mockReturnValue(
+      leanExec([
+        {
+          market: 'VN',
+          launched: true,
+          withdrawals_enabled: true,
+          hold_reason: '',
+        },
+      ]),
+    );
+    const service = await buildService();
+
+    await service.applyPatch(
+      { market: 'VN', launched: false, holdReason: 'KYC review' },
+      ACTOR,
+    );
+
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'market_availability.launch_changed',
+        metadata: {
+          market: 'VN',
+          changes: [
+            { field: 'launched', from: true, to: false },
+            { field: 'hold_reason', from: null, to: 'KYC review' },
+          ],
+        },
+      }),
+    );
+  });
+
+  it('applyPatch > pause withdrawals with holdReason > puts reason on withdrawals_changed (#3960)', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    find.mockReturnValue(
+      leanExec([
+        {
+          market: 'VN',
+          launched: true,
+          withdrawals_enabled: true,
+          hold_reason: 'prior',
+        },
+      ]),
+    );
+    const service = await buildService();
+
+    await service.applyPatch(
+      {
+        market: 'VN',
+        withdrawalsEnabled: false,
+        holdReason: 'partner outage',
+      },
+      ACTOR,
+    );
+
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'market_availability.withdrawals_changed',
+        metadata: {
+          market: 'VN',
+          changes: [
+            { field: 'withdrawals_enabled', from: true, to: false },
+            { field: 'hold_reason', from: 'prior', to: 'partner outage' },
+          ],
+        },
+      }),
+    );
+  });
 });

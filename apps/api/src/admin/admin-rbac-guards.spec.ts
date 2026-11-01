@@ -21,6 +21,7 @@ import { FindCampaignController } from './find-campaign/find-campaign.controller
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
+import { BrandPagesController } from './brand-pages/brand-pages.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1031,6 +1032,98 @@ describe('BE-26 Find campaign carries Create brand guards (#3890)', () => {
         sub: 'custom-1',
         role: 'inbox_reader',
         permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #3971: Brands list summary takes the list's viewer bar (market check is in
+ * the service). Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Brands list summary carries the list viewer bar (#3971)', () => {
+  const brandPagesProto = BrandPagesController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const summaryHandler = brandPagesProto.summary;
+  const listHandler = brandPagesProto.list;
+  const guard = new RolesGuard(new Reflector());
+  const runSummary = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => summaryHandler,
+      getClass: () => BrandPagesController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/brand-pages/summary declares viewer like GET /admin/brand-pages', () => {
+    expect(summaryHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, summaryHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, listHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, summaryHandler)).toEqual(['viewer']);
+    expect(
+      Reflect.getMetadata(PERMISSIONS_KEY, summaryHandler),
+    ).toBeUndefined();
+  });
+
+  it('lets a viewer and support through', () => {
+    expect(runSummary({ sub: 'viewer-1', role: 'viewer' })).toBe(true);
+    expect(runSummary({ sub: 'support-1', role: 'support' })).toBe(true);
+  });
+});
+
+/**
+ * #4246 BE-14: GET /point/admin-quest/:id/live-scoring is every admin role
+ * (`viewer`). Checked with the REAL RolesGuard on the REAL route metadata so
+ * dropping `@Roles('viewer')` (or narrowing it) fails here. `score-status`
+ * stays Super Admin.
+ */
+describe('BE-14 live-scoring is viewer like the quest list (#4246)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = PointController;
+  const live = 'getQuestLiveScoring';
+  const list = 'getAdminQuestOpen';
+  const scoreStatus = 'getQuestProvisionalScoreStatus';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => PointController,
+    } as unknown as ExecutionContext);
+
+  it('GET /point/admin-quest/:id/live-scoring declares viewer like GET /point/admin-get-quest', () => {
+    expect(handlerOf(live)).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(
+      Reflect.getMetadata(ROLES_KEY, handlerOf(list)),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(['viewer']);
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(scoreStatus))).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('lets every built-in admin role read', () => {
+    for (const role of [
+      'viewer',
+      'support',
+      'approver',
+      'superadmin',
+      'accountant',
+    ]) {
+      expect(run(live, { sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a custom role', () => {
+    expect(() =>
+      run(live, {
+        sub: 'custom-1',
+        role: 'quest_reader',
+        permissions: ['users:view'],
       }),
     ).toThrow(ForbiddenException);
   });

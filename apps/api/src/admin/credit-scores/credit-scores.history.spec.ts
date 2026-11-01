@@ -21,6 +21,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -904,6 +905,7 @@ describe('GET /admin/credit-scores/:userId/history over HTTP (#3480)', () => {
       providers: [
         Reflector,
         { provide: CreditScoresService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         { provide: AdminScopeService, useValue: scope },
       ],
     })

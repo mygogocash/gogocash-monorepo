@@ -67,6 +67,29 @@ const ACTION_LABELS: Record<string, string> = {
   "wallet.frozen": "Wallet frozen",
   "wallet.unfrozen": "Wallet unfrozen",
   "wallet.adjusted": "Wallet adjusted",
+  "market_availability.launch_changed": "Market launch changed",
+  "market_availability.withdrawals_changed": "Market withdrawals changed",
+  "market_availability.hold_reason_changed": "Market hold reason changed",
+  "search_featured_term.created": "Featured search term added",
+  "search_featured_term.updated": "Featured search term updated",
+  "search_featured_term.deleted": "Featured search term deleted",
+  "search_featured_term.reordered": "Featured search terms reordered",
+  "search_blacklist.created": "Search blacklist term added",
+  "search_blacklist.deleted": "Search blacklist term deleted",
+  "search_blacklist.imported": "Search blacklist imported",
+  "search_rule.created": "Search rule created",
+  "search_rule.updated": "Search rule updated",
+  "search_rule.deleted": "Search rule deleted",
+  "banner.home.updated": "Home banners updated",
+  "banner.page.updated": "Page banners updated",
+  "app_open_popups.replaced": "Pop-ups replaced",
+  "category.updated": "Category updated",
+  "discover_item.added": "Discover item added",
+  "discover_item.updated": "Discover item updated",
+  "discover_item.deleted": "Discover item deleted",
+  "discover_item.reordered": "Discover items reordered",
+  "quest.created": "Quest created",
+  "quest.updated": "Quest updated",
 };
 
 /** Plain name for a raw action code; falls back to the summary or the code. */
@@ -89,6 +112,11 @@ const AREA_BY_PREFIX: { prefix: string; area: ActivityArea }[] = [
   { prefix: "flash_sale.", area: "Brands" },
   { prefix: "category.", area: "Brands" },
   { prefix: "offer.", area: "Brands" },
+  { prefix: "banner.", area: "Brands" },
+  { prefix: "app_open_popups.", area: "Brands" },
+  { prefix: "discover_item.", area: "Brands" },
+  { prefix: "search_", area: "Brands" },
+  { prefix: "quest.", area: "Brands" },
   { prefix: "admin_", area: "Admin access" },
   { prefix: "activity.", area: "Admin access" },
   { prefix: "universal_search.", area: "Admin access" },
@@ -98,6 +126,7 @@ const AREA_BY_PREFIX: { prefix: string; area: ActivityArea }[] = [
   { prefix: "legal.", area: "Legal" },
   { prefix: "rejection_reason.", area: "Settings" },
   { prefix: "market.", area: "Settings" },
+  { prefix: "market_availability.", area: "Settings" },
   { prefix: "feature.", area: "Settings" },
 ];
 
@@ -155,6 +184,31 @@ export const ACTIVITY_ACTION_FILTERS: ReadonlyArray<{
     area: "Settings",
     action: "rejection_reason.note_mapped",
     label: "Rejection note mapped",
+  },
+  {
+    area: "Settings",
+    action: "market_availability.launch_changed",
+    label: "Market launch changed",
+  },
+  {
+    area: "Settings",
+    action: "market_availability.withdrawals_changed",
+    label: "Market withdrawals changed",
+  },
+  {
+    area: "Settings",
+    action: "market_availability.hold_reason_changed",
+    label: "Market hold reason changed",
+  },
+  {
+    area: "Brands",
+    action: "search_featured_term.created",
+    label: "Featured search term added",
+  },
+  {
+    area: "Brands",
+    action: "search_blacklist.created",
+    label: "Search blacklist term added",
   },
 ];
 

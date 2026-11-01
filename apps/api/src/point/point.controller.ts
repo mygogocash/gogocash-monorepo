@@ -496,6 +496,19 @@ export class PointController {
     return this.pointService.getQuestProvisionalScoreStatus(id);
   }
 
+  /**
+   * Viewer-safe live-scoring flag for Quest home (#4246 BE-14). Same 400/404/503
+   * words as `score-status`; that Super Admin route keeps job counts and leases.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @Get('admin-quest/:id/live-scoring')
+  getQuestLiveScoring(@Param('id') id: string) {
+    return this.pointService.getQuestLiveScoring(id);
+  }
+
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()

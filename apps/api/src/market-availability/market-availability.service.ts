@@ -209,50 +209,84 @@ export class MarketAvailabilityService {
 
     // After the write, so an audit row never claims a change that failed to
     // persist. A dropped row is a gap in history; a fabricated one is worse.
+    const nextHoldReason = wantsHoldReason
+      ? dto.holdReason.trim().length > 0
+        ? dto.holdReason.trim()
+        : ''
+      : null;
+    const holdReasonChanged =
+      nextHoldReason !== null && previousHoldReason !== nextHoldReason;
+    // Close / pause rows carry the reason on the same event (#3960), so Platform
+    // activity shows why — not only a separate hold_reason_changed row.
+    const bundleHoldReason =
+      holdReasonChanged && (wantsLaunchChange || wantsBrakeChange);
+
+    type FieldChange = {
+      field: string;
+      from: boolean | string | null;
+      to: boolean | string | null;
+    };
     const events: {
       action: string;
       summary: string;
-      from: boolean | string | null;
-      to: boolean | string | null;
+      changes: FieldChange[];
     }[] = [];
     if (wantsLaunchChange) {
-      events.push({
-        action: 'market_availability.launch_changed',
-        summary: `${dto.market} is now ${dto.launched ? 'open' : 'closed'} to account placement`,
-        from: previous[dto.market]?.launched ?? null,
-        to: dto.launched as boolean,
-      });
-    }
-    if (wantsBrakeChange) {
-      events.push({
-        action: 'market_availability.withdrawals_changed',
-        summary: `${dto.market} withdrawal intake is now ${dto.withdrawalsEnabled ? 'running' : 'paused'}`,
-        from: previous[dto.market]?.withdrawalsEnabled ?? null,
-        to: dto.withdrawalsEnabled as boolean,
-      });
-    }
-    if (wantsHoldReason) {
-      const trimmed = dto.holdReason.trim();
-      const nextHoldReason = trimmed.length > 0 ? trimmed : '';
-      if (previousHoldReason !== nextHoldReason) {
-        events.push({
-          action: 'market_availability.hold_reason_changed',
-          summary: `${dto.market} hold reason updated`,
+      const changes: FieldChange[] = [
+        {
+          field: 'launched',
+          from: previous[dto.market]?.launched ?? null,
+          to: dto.launched as boolean,
+        },
+      ];
+      if (bundleHoldReason) {
+        changes.push({
+          field: 'hold_reason',
           from: previousHoldReason || null,
           to: nextHoldReason || null,
         });
       }
+      events.push({
+        action: 'market_availability.launch_changed',
+        summary: `${dto.market} is now ${dto.launched ? 'open' : 'closed'} to account placement`,
+        changes,
+      });
+    }
+    if (wantsBrakeChange) {
+      const changes: FieldChange[] = [
+        {
+          field: 'withdrawals_enabled',
+          from: previous[dto.market]?.withdrawalsEnabled ?? null,
+          to: dto.withdrawalsEnabled as boolean,
+        },
+      ];
+      if (bundleHoldReason) {
+        changes.push({
+          field: 'hold_reason',
+          from: previousHoldReason || null,
+          to: nextHoldReason || null,
+        });
+      }
+      events.push({
+        action: 'market_availability.withdrawals_changed',
+        summary: `${dto.market} withdrawal intake is now ${dto.withdrawalsEnabled ? 'running' : 'paused'}`,
+        changes,
+      });
+    }
+    if (holdReasonChanged && !bundleHoldReason) {
+      events.push({
+        action: 'market_availability.hold_reason_changed',
+        summary: `${dto.market} hold reason updated`,
+        changes: [
+          {
+            field: 'hold_reason',
+            from: previousHoldReason || null,
+            to: nextHoldReason || null,
+          },
+        ],
+      });
     }
     for (const event of events) {
-      const metadata =
-        event.action === 'market_availability.hold_reason_changed'
-          ? {
-              market: dto.market,
-              changes: [
-                { field: 'hold_reason', from: event.from, to: event.to },
-              ],
-            }
-          : { market: dto.market, from: event.from, to: event.to };
       await this.activity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -261,7 +295,7 @@ export class MarketAvailabilityService {
         entity_type: 'market_availability',
         entity_id: dto.market,
         summary: event.summary,
-        metadata,
+        metadata: { market: dto.market, changes: event.changes },
       });
     }
 

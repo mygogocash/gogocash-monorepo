@@ -133,6 +133,31 @@ export class QuestProvisionalScoreReadService {
     ]);
   }
 
+  /**
+   * Viewer-safe live-scoring flag for Quest home (#4246 BE-14). Same 400/404
+   * words as `adminStatus` / `score-status`, without job counts or leases.
+   */
+  async liveScoring(questId: string): Promise<{
+    quest_id: string;
+    configured: boolean;
+    mode: ReturnType<typeof provisionalScoreMode>;
+    live: boolean;
+  }> {
+    if (!Types.ObjectId.isValid(questId)) {
+      throw new BadRequestException('Invalid quest id');
+    }
+    const quest = await this.questModel.findById(questId).lean();
+    if (!quest) throw new NotFoundException('Quest not found');
+    const configured = Boolean(this.configuredMetadata(quest));
+    const mode = provisionalScoreMode();
+    return {
+      quest_id: questId,
+      configured,
+      mode,
+      live: configured && mode === 'live',
+    };
+  }
+
   async adminStatus(questId: string): Promise<Record<string, unknown>> {
     if (!Types.ObjectId.isValid(questId)) {
       throw new BadRequestException('Invalid quest id');

@@ -93,6 +93,7 @@ import {
   mockAdminV2MemberDeletion,
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
+import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
@@ -100,6 +101,7 @@ import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2Conve
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
+import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -4735,6 +4737,7 @@ const mockMarketAvailabilityRows: {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: string;
   updated_by?: string;
 }[] = [
@@ -5278,9 +5281,16 @@ async function handleMockPATCH(
       typeof b.withdrawalsEnabled === "boolean"
         ? b.withdrawalsEnabled
         : undefined;
-    if (launched === undefined && withdrawalsEnabled === undefined) {
+    const holdReason =
+      typeof b.holdReason === "string" ? b.holdReason : undefined;
+    if (
+      launched === undefined &&
+      withdrawalsEnabled === undefined &&
+      holdReason === undefined
+    ) {
       return jsonErr(400, {
-        message: "Name at least one of launched or withdrawalsEnabled.",
+        message:
+          "Name at least one of launched, withdrawalsEnabled, or holdReason. An empty edit would record an audit row for a change that did not happen.",
       });
     }
     // The API's 409, using the contract's own message rather than a paraphrase —
@@ -5311,6 +5321,8 @@ async function handleMockPATCH(
       market,
       launched: launched ?? existing?.launched,
       withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      hold_reason:
+        holdReason !== undefined ? holdReason.trim() : existing?.hold_reason,
       updated_at: new Date().toISOString(),
       updated_by: "mock-operator",
     };
@@ -6626,6 +6638,11 @@ function requiredWritePermission(
   }
   if (p0 === "brand" && path[2] === "countries") return "brands:manage";
 
+  // #4379 slice 4: mockAdminV2MemberMerge checks the merge (Super Admin only).
+  // Skipping the fail-closed adminUsers:manage check keeps every other role
+  // on that module's envelope.
+  if (m === "POST" && joined === "admin/member-merges") return null;
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -7066,6 +7083,11 @@ export async function handleMockApiRequest(
   });
   if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
 
+  // #4379 slice 4. Its own module so the GoGoPass reads can keep editing the
+  // members-quest mock. No shared routes, so this order does not matter.
+  const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
+  if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
+
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
   // else. It shares no routes with Phase 1, so their order does not matter.
@@ -7092,6 +7114,11 @@ export async function handleMockApiRequest(
   // returns null for everything else and shares no route with Phases 1 and 2.
   const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
   if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
+
+  // #4225: Program rules report for the redesign page (empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
+  const programmeRulesHit = tryMockProgrammeRulesRequest(input);
+  if (programmeRulesHit) return programmeRulesHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

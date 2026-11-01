@@ -104,7 +104,11 @@ import {
 } from './bulk-attach-commission';
 import {
   lookupStemFromBrand,
+  brandSlugConflictMessage,
+  brandSlugTakenFilter,
   normalizeBrandSlugInput,
+  shopSlugConflictMessage,
+  shopSlugTakenFilter,
   slugifyBrandName,
 } from './brand-slug';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
@@ -626,29 +630,23 @@ export class BrandService {
     session?: ClientSession,
   ): Promise<void> {
     if (brandSlug) {
-      let query = this.brandModel.findOne({
-        brand_slug: brandSlug,
-        ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
-      });
+      let query = this.brandModel.findOne(
+        brandSlugTakenFilter(brandSlug, excludeBrandId),
+      );
       if (session) query = query.session(session);
       const existing = await query.lean();
       if (existing) {
-        throw new ConflictException(
-          `A brand with slug "${brandSlug}" already exists. Pass a different brand_slug or update the existing record.`,
-        );
+        throw new ConflictException(brandSlugConflictMessage(brandSlug));
       }
     }
     if (shopSlug) {
-      let query = this.brandModel.findOne({
-        shop_slug: shopSlug,
-        ...(excludeBrandId ? { _id: { $ne: excludeBrandId } } : {}),
-      });
+      let query = this.brandModel.findOne(
+        shopSlugTakenFilter(shopSlug, excludeBrandId),
+      );
       if (session) query = query.session(session);
       const existing = await query.lean();
       if (existing) {
-        throw new ConflictException(
-          `Shop slug "${shopSlug}" is already used by another brand.`,
-        );
+        throw new ConflictException(shopSlugConflictMessage(shopSlug));
       }
     }
   }
@@ -1169,7 +1167,10 @@ export class BrandService {
     userCountry: string | null,
   ): Promise<BrandResolveResponse> {
     const rawBrand = await this.brandModel
-      .findOne({ brand_slug: brandSlug, disabled: false })
+      .findOne({
+        disabled: false,
+        $or: [{ brand_slug: brandSlug }, { former_slugs: brandSlug }],
+      })
       .lean();
     if (!rawBrand) throw new NotFoundException('Brand not found.');
     const brand = rawBrand as BrandLean;
@@ -3321,6 +3322,20 @@ export class BrandService {
           throw new BadRequestException('brand_slug cannot be empty.');
         }
         patch.brand_slug = nextBrandSlug;
+        // #3980 — keep the old slug so customer links still resolve, and so
+        // nobody else can take it. Drop the new slug from the retained list.
+        const retained = [
+          ...new Set(
+            [
+              ...((existing as { former_slugs?: string[] } | null)
+                ?.former_slugs ?? []),
+              current,
+            ]
+              .map((s) => s.trim())
+              .filter((s) => s && s !== nextBrandSlug),
+          ),
+        ];
+        (patch as { former_slugs?: string[] }).former_slugs = retained;
       }
     }
     if (dto.default_country !== undefined)
