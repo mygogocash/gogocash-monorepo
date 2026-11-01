@@ -2,6 +2,8 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import FloatingWidgetSetForm from "@/components/floating-widget/FloatingWidgetSetForm";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import FloatingWidgetPage from "@/redesign/floating-widget/FloatingWidgetPage";
 import type { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -24,6 +26,8 @@ export default async function BannerFloatingWidgetPage(
   props: DefaultAppPageProps,
 ) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 56 (#4245), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=floating-widget.
+  if (isAdminDesignMixOn("floating-widget")) return <FloatingWidgetPage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="Floating widget" items={items} />
