@@ -20,8 +20,9 @@ import {
  * App Review rejected iOS submission 64251591-0394-46a3-a9d5-10d3111b83bd on
  * 2026-08-13 under Guideline 5.1.2(i): the native consent prompt used the
  * website's cookie wording, so the reviewer read it as a tracking consent and
- * asked for App Tracking Transparency. The iOS binary has no WebView and sets no
- * cookies; the wording was the whole defect.
+ * asked for App Tracking Transparency. The app's own code sets no cookies, and
+ * the Learn Center guide runs in a private web view that keeps none. The
+ * wording was the whole defect.
  *
  * These are the assertions that keep it fixed. The cookie-free sweep is the one
  * that encodes Apple's remediation directly — it fails the moment any native
@@ -72,7 +73,7 @@ describe("consent banner copy", () => {
       "GoGoCash ใช้การวิเคราะห์ในแอปเพื่อพัฒนาแอป การวิเคราะห์นี้ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และเราไม่ขายข้อมูลของคุณให้นายหน้าข้อมูล หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
     );
     expect(translateCopy(iosConsentBanner.bodyPart1, "vi")).toBe(
-      "GoGoCash dùng phân tích trong ứng dụng để cải thiện ứng dụng. Phân tích này không theo dõi bạn trên ứng dụng hay trang web của các công ty khác, và chúng tôi không bán dữ liệu cho bên môi giới dữ liệu. Để xem chúng tôi thu thập gì và thay đổi lựa chọn của bạn, vui lòng đọc ",
+      "GoGoCash dùng phân tích trong ứng dụng để cải thiện ứng dụng. Phân tích này không theo dõi bạn trên ứng dụng hay trang web của các công ty khác, và chúng tôi không bao giờ bán dữ liệu của bạn cho bên môi giới dữ liệu. Để xem chúng tôi thu thập gì và thay đổi lựa chọn của bạn, vui lòng đọc ",
     );
   });
 

@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { captureHandledException } from "@mobile/observability/client";
 
 import {
+  defaultTrackingPromptDeps,
   shouldAskTrackingOnLaunch,
   startTrackingPromptOnLaunch,
   toTrackingPromptStatus,
@@ -9,6 +12,36 @@ import {
   type TrackingPromptOnLaunchDeps,
   type TrackingPromptStatus,
 } from "./trackingPromptOnLaunch";
+
+// The real dependencies read these modules, so each one is replaced here.
+const native = vi.hoisted(() => ({
+  appState: { addEventListener: vi.fn(), currentState: "active" },
+  platform: { OS: "ios" },
+}));
+const flags = vi.hoisted(() => ({ isRewardedAdsEnabled: vi.fn(() => true) }));
+const tracking = vi.hoisted(() => ({
+  getTrackingPermissionsAsync: vi.fn(async () => ({ status: "undetermined" })),
+  requestTrackingPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
+}));
+
+vi.mock("react-native", () => ({
+  AppState: native.appState,
+  Platform: native.platform,
+}));
+vi.mock("@mobile/config/featureFlags", () => ({
+  isRewardedAdsEnabled: flags.isRewardedAdsEnabled,
+}));
+vi.mock("expo-tracking-transparency", () => tracking);
+vi.mock("@mobile/observability/client", () => ({
+  captureHandledException: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  native.platform.OS = "ios";
+  native.appState.currentState = "active";
+  flags.isRewardedAdsEnabled.mockReturnValue(true);
+});
 
 type Listener = (state: string) => void;
 
@@ -167,27 +200,60 @@ describe("startTrackingPromptOnLaunch", () => {
     stop();
   });
 
-  it("given requestPrompt keeps returning undetermined > then it retries only on later active events, at most three asks in total", async () => {
+  it("given requestPrompt keeps returning undetermined while the app stays active > then it asks again after the settle wait, with no new active event, and stops at three asks", async () => {
     const fake = fakeDeps({
       getStatus: vi.fn(async () => "undetermined" as const),
       requestPrompt: vi.fn(async () => "undetermined" as const),
     });
     const stop = startTrackingPromptOnLaunch(fake.deps);
     await settle();
-    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
-    expect(fake.listenerCount()).toBe(1);
+    expect(fake.deps.wait).toHaveBeenCalledTimes(3);
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(3);
+    expect(fake.listenerCount()).toBe(0);
 
     for (let round = 0; round < 6; round += 1) {
       fake.emit("background");
       fake.emit("active");
       await settle();
     }
-    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(
-      TRACKING_PROMPT_MAX_ATTEMPTS,
-    );
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it("given the module is stopped while requestPrompt is pending > then an undetermined answer starts no further ask", async () => {
+    let stopModule: () => void = () => undefined;
+    const fake = fakeDeps({
+      requestPrompt: vi.fn(async () => {
+        stopModule();
+        return "undetermined" as const;
+      }),
+    });
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    stopModule = stop;
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(fake.deps.wait).toHaveBeenCalledTimes(1);
     expect(fake.listenerCount()).toBe(0);
+    stop();
+  });
+
+  it("given the app leaves active while requestPrompt is pending > then an undetermined answer waits for the next active event", async () => {
+    let emit: (state: string) => void = () => undefined;
+    const fake = fakeDeps({
+      requestPrompt: vi.fn(async () => {
+        emit("background");
+        return "undetermined" as const;
+      }),
+    });
+    emit = fake.emit;
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+    expect(fake.listenerCount()).toBe(1);
+
+    emit("active");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(2);
     stop();
   });
 
@@ -222,6 +288,26 @@ describe("startTrackingPromptOnLaunch", () => {
     expect(fake.listenerCount()).toBe(0);
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("given getStatus rejects > then it reports the error once, never asks, and unsubscribes", async () => {
+    const failure = new Error(
+      "Cannot find native module ExpoTrackingTransparency",
+    );
+    const fake = fakeDeps({
+      getStatus: vi.fn(async (): Promise<TrackingPromptStatus> => {
+        throw failure;
+      }),
+    });
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(captureHandledException).toHaveBeenCalledTimes(1);
+    expect(captureHandledException).toHaveBeenCalledWith(failure, {
+      area: "tracking_prompt_on_launch",
+    });
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    expect(fake.listenerCount()).toBe(0);
     stop();
   });
 
@@ -266,5 +352,71 @@ describe("toTrackingPromptStatus", () => {
     expect(toTrackingPromptStatus("denied")).toBe("denied");
     expect(toTrackingPromptStatus("undetermined")).toBe("undetermined");
     expect(toTrackingPromptStatus("not-a-status")).toBe("undetermined");
+  });
+});
+
+describe("tracking prompt constants", () => {
+  it("given the launch prompt > then it settles for one second and asks at most three times", () => {
+    expect(TRACKING_PROMPT_SETTLE_MS).toBe(1000);
+    expect(TRACKING_PROMPT_MAX_ATTEMPTS).toBe(3);
+  });
+});
+
+describe("defaultTrackingPromptDeps", () => {
+  it("given the device > then platformOS comes from react-native and adsEnabled from the rewarded-ads flag", () => {
+    native.platform.OS = "android";
+    flags.isRewardedAdsEnabled.mockReturnValue(false);
+    const androidWithAdsOff = defaultTrackingPromptDeps();
+    expect(androidWithAdsOff.platformOS).toBe("android");
+    expect(androidWithAdsOff.adsEnabled).toBe(false);
+
+    native.platform.OS = "ios";
+    flags.isRewardedAdsEnabled.mockReturnValue(true);
+    const iosWithAdsOn = defaultTrackingPromptDeps();
+    expect(iosWithAdsOn.platformOS).toBe("ios");
+    expect(iosWithAdsOn.adsEnabled).toBe(true);
+  });
+
+  for (const status of ["granted", "denied", "undetermined"] as const) {
+    it(`given the OS reports ${status} > then getStatus maps it from getTrackingPermissionsAsync`, async () => {
+      tracking.getTrackingPermissionsAsync.mockResolvedValueOnce({ status });
+      await expect(defaultTrackingPromptDeps().getStatus()).resolves.toBe(
+        status,
+      );
+      expect(tracking.getTrackingPermissionsAsync).toHaveBeenCalledTimes(1);
+      expect(tracking.requestTrackingPermissionsAsync).not.toHaveBeenCalled();
+    });
+
+    it(`given the OS answers ${status} > then requestPrompt maps it from requestTrackingPermissionsAsync`, async () => {
+      tracking.requestTrackingPermissionsAsync.mockResolvedValueOnce({
+        status,
+      });
+      await expect(defaultTrackingPromptDeps().requestPrompt()).resolves.toBe(
+        status,
+      );
+      expect(tracking.requestTrackingPermissionsAsync).toHaveBeenCalledTimes(1);
+      expect(tracking.getTrackingPermissionsAsync).not.toHaveBeenCalled();
+    });
+  }
+
+  it("given a listener > then it subscribes to the change event, and the unsubscribe removes that subscription", () => {
+    const remove = vi.fn();
+    native.appState.addEventListener.mockReturnValueOnce({ remove });
+    const listener = vi.fn();
+    const unsubscribe = defaultTrackingPromptDeps().onAppStateChange(listener);
+    expect(native.appState.addEventListener).toHaveBeenCalledWith(
+      "change",
+      listener,
+    );
+    expect(remove).not.toHaveBeenCalled();
+    unsubscribe();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("given the app in the background > then currentAppState reads AppState.currentState", () => {
+    native.appState.currentState = "background";
+    expect(defaultTrackingPromptDeps().currentAppState()).toBe("background");
+    native.appState.currentState = "active";
+    expect(defaultTrackingPromptDeps().currentAppState()).toBe("active");
   });
 });

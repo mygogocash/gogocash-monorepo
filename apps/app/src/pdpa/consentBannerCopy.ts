@@ -5,12 +5,13 @@
 // 10d3111b83bd on 2026-08-13 under Guideline 5.1.2(i): the consent prompt said
 // "We use cookies in the delivery of our services" and offered "Accept all
 // cookies", so the reviewer read it as a tracking consent and asked for App
-// Tracking Transparency. The iOS build has no WebView and no in-app browser
-// (click-outs go through Linking.openURL to Safari), so it sets no cookies at
-// all — the wording was simply inaccurate. Cookie language stays banned on
-// native. From 1.0.8 the iOS binary DOES ship AdMob + ATT, so iosConsentBanner
-// names AdMob instead of claiming the app does not track. Android copy is
-// unchanged. The same codebase still serves app.gogocash.co, where cookie
+// Tracking Transparency. The app's own code sets no cookies: click-outs go
+// through Linking.openURL to Safari, and the Learn Center guide runs in a
+// private web view that keeps none (incognito). So the wording was simply
+// inaccurate. Cookie language stays banned on native. From 1.0.8 the iOS
+// binary ships AdMob + ATT, but iosConsentBanner names neither: it scopes the
+// no-tracking line to the in-app analytics (see its doc comment). Android copy
+// is unchanged. The same codebase still serves app.gogocash.co, where cookie
 // wording is correct and PDPA-required.
 //
 // DESIGN. `webCookieConsentBanner` and `webPrivacyCenterPage` are NOT modified.

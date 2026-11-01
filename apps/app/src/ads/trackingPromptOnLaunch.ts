@@ -1,6 +1,7 @@
 import { AppState, Platform } from "react-native";
 
 import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
+import { captureHandledException } from "@mobile/observability/client";
 
 /**
  * Asks iOS for App Tracking Transparency once, on first launch.
@@ -12,10 +13,11 @@ import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
  * answered. The Watch-time ask stays as the fallback.
  *
  * WHY IT WAITS FOR "active". iOS shows the prompt only while the app is in the
- * foreground and active. Each "active" event therefore starts an attempt, and
- * while the status stays undetermined (iOS did not show the prompt, for example
- * because another system alert was up) the module keeps listening and tries
- * again on the next "active" event, up to TRACKING_PROMPT_MAX_ATTEMPTS asks.
+ * foreground and active. Each "active" event therefore starts an attempt. While
+ * the status stays undetermined (iOS did not show the prompt, for example
+ * because another system alert was up) and the app stays active, the module
+ * waits the settle time and asks again. It also keeps listening for later
+ * "active" events. Asks are capped at TRACKING_PROMPT_MAX_ATTEMPTS.
  */
 
 export type TrackingPromptStatus = "granted" | "denied" | "undetermined";
@@ -64,6 +66,7 @@ export function startTrackingPromptOnLaunch(
 
   const attempt = async () => {
     inFlight = true;
+    let retry = false;
     try {
       await deps.wait(TRACKING_PROMPT_SETTLE_MS);
       if (stopped || deps.currentAppState() !== "active") return;
@@ -79,13 +82,23 @@ export function startTrackingPromptOnLaunch(
       const result = await deps.requestPrompt();
       if (result !== "undetermined" || asks >= TRACKING_PROMPT_MAX_ATTEMPTS) {
         stop();
+        return;
       }
-    } catch {
-      // An old binary or Expo Go has no native module. Finish quietly; the
-      // Watch-time ask is the fallback.
+      retry = true;
+    } catch (error) {
+      // Report the failure, then finish. An old binary or Expo Go has no native
+      // module; the Watch-time ask is the fallback.
+      captureHandledException(error, { area: "tracking_prompt_on_launch" });
       stop();
     } finally {
       inFlight = false;
+    }
+
+    // Retry only after `inFlight` is cleared, so an "active" event dropped
+    // while the ask was pending cannot strand it. The cap above bounds the
+    // total asks.
+    if (retry && !stopped && deps.currentAppState() === "active") {
+      void attempt();
     }
   };
 

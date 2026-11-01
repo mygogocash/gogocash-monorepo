@@ -79,10 +79,13 @@ describe("learn center in-app viewer", () => {
     expect(web).toContain("<iframe");
   });
 
-  it("viewer native content > given the phone app > then it renders the real WebView", () => {
+  it("viewer native content > given the phone app > then it renders the real WebView in a private data store", () => {
     const native = readMobileFile("src/components/GuideWebContent.native.tsx");
 
     expect(native).toContain('from "react-native-webview"');
+    // App Review 5.1.2(i): the guide keeps no cookies or website data after
+    // it closes.
+    expect(native).toMatch(/<WebView\b(?:(?!\/>)[\s\S])*?\n\s*incognito\b/);
   });
 
   it("external links > given two openers existed > then both cards and LINE share one helper", () => {
