@@ -20,6 +20,7 @@ import {
   conversionOrderIds,
   conversionPartner,
   conversionStatusPill,
+  WAITING_ON_SERVER,
   type ConversionRow,
 } from "./conversionListModel";
 
@@ -36,10 +37,26 @@ export function ConversionStatus({ row }: { row: ConversionRow }) {
 /** "Read again from the partner", for an admin the API lets do it. */
 export type ReadAgain = {
   onRun: () => void;
+  /** A re-read is running (for this conversion or another): one at a time. */
   pending: boolean;
-  /** The server's words when the last try failed. */
+  /** The server's words when the last try on this conversion failed. */
   error: string | null;
+  /**
+   * The re-read worked but this conversion could not be read back, so what
+   * the panel shows may be older than what the partner sends now.
+   */
+  stale: string | null;
 };
+
+/** A date the list route does not send yet waits on the server, never a dash. */
+function serverDate(
+  label: string,
+  value: ConversionRow["createdAt"],
+): KeyValueItem {
+  return value === undefined || value === null
+    ? { label, value: WAITING_ON_SERVER, tone: "muted" }
+    : { label, value: formatDateTimeLine(value) };
+}
 
 type Props = {
   row: ConversionRow | null;
@@ -119,6 +136,11 @@ export default function ConversionPanel({ row, onClose, readAgain }: Props) {
               {`Could not read it again. ${readAgain.error}`}
             </p>
           ) : null}
+          {readAgain?.stale ? (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {`Read again, but the latest could not be loaded, so this may be out of date. ${readAgain.stale}`}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {readAgain ? (
               <Button
@@ -153,14 +175,8 @@ export default function ConversionPanel({ row, onClose, readAgain }: Props) {
                 label: "Ordered",
                 value: formatDateTimeLine(row.datetime_conversion),
               },
-              {
-                label: "Created here",
-                value: formatDateTimeLine(row.createdAt),
-              },
-              {
-                label: "Last update",
-                value: formatDateTimeLine(row.updatedAt),
-              },
+              serverDate("Created here", row.createdAt),
+              serverDate("Last update", row.updatedAt),
             ],
           },
         ]}

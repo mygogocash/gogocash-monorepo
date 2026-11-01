@@ -8,7 +8,6 @@ import ConversionPageClient from "@/app/(admin)/(others-pages)/conversion/Conver
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import CreatedConversionsRoute from "@/redesign/created-conversions/route";
 
-import ConversionListsPage from "./ConversionListsPage";
 import ConversionsRoute from "./route";
 
 const search = vi.hoisted(() => ({ tab: null as string | null }));
@@ -130,9 +129,5 @@ describe("/conversion: the design-mix switch for conversion lists (#4205)", () =
     expect(
       (crumb?.props as { pageTitle?: string } | undefined)?.pageTitle,
     ).toBe("Conversion");
-  });
-
-  it("ConversionListsPage is the redesigned module the lists tab mounts", () => {
-    expect(ConversionListsPage).toBeTypeOf("function");
   });
 });

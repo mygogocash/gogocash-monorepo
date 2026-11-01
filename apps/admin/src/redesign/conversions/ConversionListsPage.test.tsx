@@ -43,6 +43,8 @@ const perms = vi.hoisted(() => ({
 
 const url = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+
 vi.mock("@/lib/api", () => ({
   apiClient: { getConversion: api.getConversion },
 }));
@@ -62,8 +64,9 @@ vi.mock("@/lib/axios/client", () => ({ default: http }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({
     get: (key: string) => url.params[key] ?? null,
+    toString: () => new URLSearchParams(url.params).toString(),
   }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => nav,
   usePathname: () => "/conversion",
 }));
 
@@ -145,6 +148,15 @@ const ROW_B: ConversionRow = {
   source: undefined,
 };
 
+/** A row as `GET /admin/conversion-all` sends it today: no `createdAt`, `updatedAt` or `source`. */
+function asTheApiSendsIt(row: ConversionRow): ConversionRow {
+  const copy: Partial<ConversionRow> = { ...row };
+  delete copy.createdAt;
+  delete copy.updatedAt;
+  delete copy.source;
+  return copy as ConversionRow;
+}
+
 function listOf(
   rows: ConversionRow[],
   total = rows.length,
@@ -152,7 +164,9 @@ function listOf(
   return {
     status: "success",
     message: "ok",
-    data: rows,
+    // `ResponseConversion` says every row has both dates; the real route sends
+    // neither (see `asTheApiSendsIt`), so the rows go in as the page reads them.
+    data: rows as ResponseConversion["data"],
     pagination: { page: 1, limit: 10, total, totalPages: 1 },
   };
 }
@@ -174,20 +188,46 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <ConversionListsPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const utils = render(tree());
+  // The same page after a navigation to its own route (a new `url.params`).
+  return { ...utils, navigate: () => utils.rerender(tree()) };
 }
 
 async function table() {
   return screen.findByRole("table", { name: "Conversions" });
 }
 
+/** The list reads only: the one-row read back after Read again is left out. */
+function listCalls() {
+  return api.getConversion.mock.calls
+    .map((call) => call[0] as Record<string, unknown>)
+    .filter((query) => query.limit !== 1);
+}
+
 function lastListQuery() {
-  const calls = api.getConversion.mock.calls;
-  return calls[calls.length - 1]?.[0] as Record<string, unknown>;
+  const calls = listCalls();
+  return calls[calls.length - 1];
+}
+
+/** The cell of `row` under the column headed `header`. */
+function cellUnder(list: HTMLElement, row: HTMLElement, header: string) {
+  const headers = within(list)
+    .getAllByRole("columnheader")
+    .map((cell) => cell.textContent?.trim());
+  const index = headers.indexOf(header);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return within(row).getAllByRole("cell")[index];
+}
+
+/** The value a KeyValueList shows next to `label`. */
+function valueOf(scope: HTMLElement, label: string) {
+  const term = within(scope).getByText(label, { selector: "dt" });
+  return (term.nextElementSibling?.textContent ?? "").trim();
 }
 
 beforeEach(() => {
@@ -195,6 +235,10 @@ beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.countrySet = "all";
   url.params = {};
+  nav.push.mockReset();
+  nav.replace.mockReset();
+  // Dates print in the viewer's zone, and admins work in Bangkok.
+  vi.stubEnv("TZ", "Asia/Bangkok");
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
   api.getConversion.mockReset().mockResolvedValue(listOf([ROW_A, ROW_B]));
   api.getConversionListSummary.mockReset().mockResolvedValue(SUMMARY);
@@ -251,9 +295,15 @@ describe("1A Conversion lists", () => {
     expect(a.getByText("600100")).toBeTruthy();
     expect(a.getByText("Thailand")).toBeTruthy();
     expect(a.getByText(MEMBER_A)).toBeTruthy();
-    expect(a.getByText("1,290.00 THB")).toBeTruthy();
-    expect(a.getByText("SO-77812")).toBeTruthy();
-    expect(a.getByText("64.50 THB")).toBeTruthy();
+    // Each amount sits under its own header: the sale under Order, with the
+    // partner's order ID, and the commission under Commission.
+    const orderA = cellUnder(list, rows[1], "Order");
+    expect(within(orderA).getByText("1,290.00 THB")).toBeTruthy();
+    expect(within(orderA).getByText("SO-77812")).toBeTruthy();
+    expect(within(orderA).queryByText("64.50 THB")).toBeNull();
+    expect(cellUnder(list, rows[1], "Commission").textContent?.trim()).toBe(
+      "64.50 THB",
+    );
     expect(a.getByText("Approved")).toBeTruthy();
     expect(
       a.getByRole("button", { name: "View conversion 600100" }),
@@ -262,7 +312,12 @@ describe("1A Conversion lists", () => {
     const b = within(rows[2]);
     // An Optimise User ID loses its prefix; money is cut, never rounded.
     expect(b.getByText(MEMBER_B)).toBeTruthy();
-    expect(b.getByText("24.95 USD")).toBeTruthy();
+    expect(
+      within(cellUnder(list, rows[2], "Order")).getByText("84.10 USD"),
+    ).toBeTruthy();
+    expect(cellUnder(list, rows[2], "Commission").textContent?.trim()).toBe(
+      "24.95 USD",
+    );
     expect(b.getByText("Pending")).toBeTruthy();
     expect(b.getByText("Vietnam")).toBeTruthy();
 
@@ -374,7 +429,7 @@ describe("1A Conversion lists", () => {
     });
     const [fileName, csv] = api.downloadCsv.mock.calls[0] as [string, string];
     expect(fileName).toMatch(/^conversions-\d{4}-\d{2}-\d{2}\.csv$/);
-    expect(csv.startsWith("﻿")).toBe(true);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(await screen.findByText("Export done")).toBeTruthy();
   });
 
@@ -424,10 +479,10 @@ describe("1B One opened", () => {
       p.getByRole("link", { name: "Open member" }).getAttribute("href"),
     ).toBe(`/withdraw/${MEMBER_A}`);
 
-    // Dates.
-    expect(p.getByText("Ordered")).toBeTruthy();
-    expect(p.getByText("Created here")).toBeTruthy();
-    expect(p.getByText("Last update")).toBeTruthy();
+    // Dates, each under its own label, in Bangkok time.
+    expect(valueOf(panel, "Ordered")).toBe("14/10/2026 · 17:41");
+    expect(valueOf(panel, "Created here")).toBe("14/10/2026 · 18:00");
+    expect(valueOf(panel, "Last update")).toBe("15/10/2026 · 15:00");
 
     // Order IDs from the partner and the category.
     expect(p.getByText("Order ID 1")).toBeTruthy();
@@ -437,13 +492,10 @@ describe("1B One opened", () => {
     expect(p.getByText("Category")).toBeTruthy();
     expect(p.getByText("electronics")).toBeTruthy();
 
-    // Sale amount, commission and the member's cashback, side by side.
-    expect(p.getByText("Sale amount")).toBeTruthy();
-    expect(p.getByText("1,290.00 THB")).toBeTruthy();
-    expect(p.getByText("Commission")).toBeTruthy();
-    expect(p.getByText("64.50 THB")).toBeTruthy();
-    expect(p.getByText("Member's cashback")).toBeTruthy();
-    expect(p.getByText("51.60 THB")).toBeTruthy();
+    // Sale amount, commission and the member's cashback, each by its label.
+    expect(valueOf(panel, "Sale amount")).toBe("1,290.00 THB");
+    expect(valueOf(panel, "Commission")).toBe("64.50 THB");
+    expect(valueOf(panel, "Member's cashback")).toBe("51.60 THB");
 
     expect(p.getByText(/No admin sets a status by hand/)).toBeTruthy();
     expect(
@@ -484,6 +536,54 @@ describe("1B One opened", () => {
     expect(p.getByText("24.95 USD")).toBeTruthy();
     const cashback = p.getByText("Member's cashback").closest("div");
     expect(cashback?.textContent).toContain("—");
+  });
+
+  it("a row as the real API sends it: the two dates it lacks wait on the server, never a dash", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockResolvedValue(listOf([asTheApiSendsIt(ROW_A)]));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Banana IT TH - CPS",
+    });
+
+    expect(valueOf(panel, "Ordered")).toBe("14/10/2026 · 17:41");
+    expect(valueOf(panel, "Created here")).toBe("Waiting on the server");
+    expect(valueOf(panel, "Last update")).toBe("Waiting on the server");
+    expect(
+      within(panel).getByText("Partner waiting on the server · Thailand"),
+    ).toBeTruthy();
+  });
+
+  it("the panel follows the list: a reload that changes the row changes the panel", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockImplementation(
+      async (query: Record<string, unknown>) =>
+        query.market === "TH"
+          ? listOf([{ ...ROW_A, conversion_status: "rejected" }])
+          : listOf([ROW_A, ROW_B]),
+    );
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Banana IT TH - CPS",
+    });
+    expect(within(panel).getByText("Approved")).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "TH" },
+    });
+
+    await waitFor(() =>
+      expect(within(panel).getByText("Rejected")).toBeTruthy(),
+    );
+    expect(within(panel).queryByText("Approved")).toBeNull();
   });
 
   it("Read again from the partner re-pulls this one conversion and reloads the list", async () => {
@@ -535,6 +635,179 @@ describe("1B One opened", () => {
     expect(alert.textContent).toMatch(/Could not read it again/);
     expect(alert.textContent).toMatch(/Forbidden resource/);
   });
+
+  it("after Read again, the panel shows what the partner sends now, even when the row leaves a filtered list", async () => {
+    const user = userEvent.setup();
+    const approvedNow: ConversionRow = {
+      ...ROW_B,
+      conversion_status: "approved",
+      payout: "30.00",
+    };
+    let reread = false;
+    api.getConversion.mockImplementation(
+      async (query: Record<string, unknown>) => {
+        if (query.key === "conversion_id") {
+          return listOf([reread ? approvedNow : ROW_B]);
+        }
+        if (query.status === "pending") return listOf(reread ? [] : [ROW_B]);
+        return listOf([ROW_A, ROW_B]);
+      },
+    );
+    http.patch.mockImplementation(async () => {
+      reread = true;
+      return { data: { message: "ok" } };
+    });
+    renderPage();
+    const list = await table();
+
+    // Pick a status, open one, refresh it from the partner.
+    await user.click(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    );
+    await waitFor(() =>
+      expect(within(list).getAllByRole("row")).toHaveLength(2),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600101" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Adidas VN - CPS",
+    });
+    expect(within(panel).getByText("Pending")).toBeTruthy();
+
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Conversion 600101 shows what the partner sends now.",
+      ),
+    ).toBeTruthy();
+    // The partner approved it, so the Pending list no longer has it ...
+    expect(
+      await screen.findByText("No conversions match these filters"),
+    ).toBeTruthy();
+    // ... and the panel shows the partner's latest, not the old snapshot.
+    expect(within(panel).getByText("Approved")).toBeTruthy();
+    expect(within(panel).queryByText("Pending")).toBeNull();
+    expect(valueOf(panel, "Commission")).toBe("30.00 USD");
+    expect(api.getConversion).toHaveBeenCalledWith({
+      page: 1,
+      limit: 1,
+      key: "conversion_id",
+      search: "600101",
+    });
+  });
+
+  it("when the latest cannot be read back, the panel says so instead of claiming it is current", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockImplementation(
+      async (query: Record<string, unknown>) => {
+        if (query.key === "conversion_id") {
+          throw apiError(503, "Conversion store is offline.");
+        }
+        return listOf([ROW_A, ROW_B]);
+      },
+    );
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toMatch(/could not be loaded/);
+    expect(alert.textContent).toMatch(/Conversion store is offline/);
+    expect(
+      screen.queryByText("Conversion 600100 shows what the partner sends now."),
+    ).toBeNull();
+  });
+
+  it("a refused read again on one conversion is not shown on the next one opened", async () => {
+    const user = userEvent.setup();
+    http.patch.mockRejectedValue(apiError(403, "Forbidden resource"));
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const first = await screen.findByRole("dialog");
+    await user.click(
+      within(first).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+    await within(first).findByRole("alert");
+
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600101" }),
+    );
+    const next = await screen.findByRole("dialog", {
+      name: "Adidas VN - CPS",
+    });
+    expect(within(next).queryByRole("alert")).toBeNull();
+
+    // Opened again, the first one starts clean too.
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const again = await screen.findByRole("dialog", {
+      name: "Banana IT TH - CPS",
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  it("while one read again runs, every Read again waits, and its outcome is reported with its ID", async () => {
+    const user = userEvent.setup();
+    let refuse: (error: unknown) => void = () => undefined;
+    http.patch.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600100" }),
+    );
+    const first = await screen.findByRole("dialog");
+    await user.click(
+      within(first).getByRole("button", {
+        name: "Read again from the partner",
+      }),
+    );
+
+    // Another conversion opened while the first one is still being read.
+    await user.click(
+      screen.getByRole("button", { name: "View conversion 600101" }),
+    );
+    const next = await screen.findByRole("dialog", {
+      name: "Adidas VN - CPS",
+    });
+    const again = within(next).getByRole("button", {
+      name: "Read again from the partner",
+    }) as HTMLButtonElement;
+    expect(again.disabled).toBe(true);
+
+    refuse(apiError(502, "Involve did not answer."));
+
+    // The first one's failure is reported with its ID, whatever is open.
+    expect(
+      await screen.findByText("Conversion 600100: Involve did not answer."),
+    ).toBeTruthy();
+    expect(within(next).queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(again.disabled).toBe(false));
+    expect(http.patch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("1C No match", () => {
@@ -571,6 +844,120 @@ describe("1C No match", () => {
     renderPage();
     expect(await screen.findByText("No conversions yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("an admin with no country in scope is told so, and nothing is read", async () => {
+    perms.countrySet = [];
+    renderPage();
+
+    expect(await screen.findByText("No country to show")).toBeTruthy();
+    expect(
+      screen.getByText(/Your admin account has no country in its scope/),
+    ).toBeTruthy();
+    expect(screen.queryByText("No conversions yet")).toBeNull();
+    expect(api.getConversion).not.toHaveBeenCalled();
+    expect(api.getConversionListSummary).not.toHaveBeenCalled();
+    // No frames (not even loading ones) and nothing to export.
+    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+    expect(screen.queryByText("Loading the status counts")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+});
+
+describe("paging", () => {
+  it("a frame press or a Country change starts again at page 1", async () => {
+    const user = userEvent.setup();
+    api.getConversion.mockResolvedValue(listOf([ROW_A, ROW_B], 25));
+    renderPage();
+    await table();
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListQuery().page).toBe(2));
+    await user.click(
+      await screen.findByRole("button", { name: /Rejected\s*757/ }),
+    );
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        status: "rejected",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListQuery().page).toBe(2));
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "VN" },
+    });
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        status: "rejected",
+        market: "VN",
+      }),
+    );
+  });
+});
+
+describe("the address follows the filters", () => {
+  it("a Country, Status or search change is written to the address", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    expect(nav.replace).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "VN" },
+    });
+    await waitFor(() =>
+      expect(nav.replace).toHaveBeenLastCalledWith("/conversion?market=VN", {
+        scroll: false,
+      }),
+    );
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "yet to consume" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Search by" }), {
+      target: { value: "conversion_id" },
+    });
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search conversions" }),
+      "600101",
+    );
+    await waitFor(() =>
+      expect(nav.replace).toHaveBeenLastCalledWith(
+        "/conversion?key=conversion_id&market=VN&search=600101&status=yet+to+consume",
+        { scroll: false },
+      ),
+    );
+  });
+
+  it("a link to this page while it is open (the global search) takes its filters", async () => {
+    const page = renderPage();
+    await table();
+    expect(lastListQuery()).toEqual({ page: 1, limit: 10 });
+
+    url.params = { key: "conversion_id", search: "600101" };
+    page.navigate();
+
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        search: "600101",
+        key: "conversion_id",
+      }),
+    );
+    const box = screen.getByRole("searchbox", {
+      name: "Search conversions",
+    }) as HTMLInputElement;
+    expect(box.value).toBe("600101");
+    const searchBy = screen.getByRole("combobox", {
+      name: "Search by",
+    }) as HTMLSelectElement;
+    expect(searchBy.value).toBe("conversion_id");
   });
 });
 
@@ -618,6 +1005,26 @@ describe("1E Could not load", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/You do not have access to this market/);
   });
+
+  it("status counts that do not load say so, with Try again, and the list still shows", async () => {
+    const user = userEvent.setup();
+    api.getConversionListSummary.mockRejectedValue(
+      apiError(500, "Counts store is offline."),
+    );
+    renderPage();
+    await table();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Could not load the status counts/);
+    expect(alert.textContent).toMatch(/Counts store is offline/);
+    expect(screen.queryByRole("button", { name: /^Pending/ })).toBeNull();
+
+    api.getConversionListSummary.mockResolvedValue(SUMMARY);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: /Pending\s*1,834/ }),
+    ).toBeTruthy();
+  });
 });
 
 describe("parts waiting on the server (real API)", () => {
@@ -635,6 +1042,17 @@ describe("parts waiting on the server (real API)", () => {
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByText("0")).toBeNull();
     expect(api.exportConversionListCsv).not.toHaveBeenCalled();
+  });
+
+  it("each greyed part names what is waiting, for a screen reader", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    renderPage();
+    await table();
+
+    const counts = screen.getByRole("group", { name: "Status counts" });
+    expect(within(counts).getByText("Waiting on the server")).toBeTruthy();
+    const exporting = screen.getByRole("group", { name: "Export" });
+    expect(within(exporting).getByText("Waiting on the server")).toBeTruthy();
   });
 });
 
@@ -723,18 +1141,14 @@ describe("permissions", () => {
       screen.getByRole("button", { name: "View conversion 600100" }),
     );
     await screen.findByRole("dialog");
-    for (const control of [
-      ...screen.getAllByRole("button"),
-      ...screen.getAllByRole("combobox"),
-      ...screen.getAllByRole("link"),
-    ]) {
-      const name = (
-        control.getAttribute("aria-label") ??
-        control.closest("label")?.textContent ??
-        control.textContent ??
-        ""
-      ).trim();
-      expect(name.length).toBeGreaterThan(0);
+    // Testing Library's own accessible-name computation: every control of
+    // each role is also found when a non-blank name is required.
+    for (const role of ["button", "combobox", "link", "searchbox"] as const) {
+      const all = screen.getAllByRole(role);
+      expect(all.length).toBeGreaterThan(0);
+      expect(screen.getAllByRole(role, { name: /\S/ })).toHaveLength(
+        all.length,
+      );
     }
   });
 });

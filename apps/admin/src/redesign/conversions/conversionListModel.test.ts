@@ -18,10 +18,13 @@ import {
   conversionMoney,
   conversionOrderIds,
   conversionPartner,
+  conversionListHref,
   conversionStatusPill,
   exportFileName,
   exportQuery,
+  filtersFromUrl,
   pressedFrame,
+  sameAddress,
   searchKeyFromUrl,
   summaryQuery,
   type ConversionRow,
@@ -226,6 +229,15 @@ describe("filters", () => {
       "Yet to consume",
       "Invalid",
     ]);
+    // The words the API's `status` filter folds and matches (stored spelling).
+    expect(STATUS_FILTER_OPTIONS.map((o) => o.value)).toEqual([
+      "",
+      "pending",
+      "approved",
+      "rejected",
+      "yet to consume",
+      "invalid",
+    ]);
   });
 
   it("a frame is pressed only for its own status", () => {
@@ -270,6 +282,73 @@ describe("filters", () => {
     expect(exportFileName(new Date("2026-11-01T03:00:00.000Z"))).toBe(
       "conversions-2026-11-01.csv",
     );
+  });
+
+  it("dates the file by the Bangkok day, not the UTC one", () => {
+    // 1 Nov 2026 01:30 in Bangkok is still 31 Oct in UTC.
+    expect(exportFileName(new Date("2026-10-31T18:30:00.000Z"))).toBe(
+      "conversions-2026-11-01.csv",
+    );
+    // 23:59 in Bangkok stays that day.
+    expect(exportFileName(new Date("2026-11-01T16:59:00.000Z"))).toBe(
+      "conversions-2026-11-01.csv",
+    );
+  });
+});
+
+describe("the address", () => {
+  const params = (query: Record<string, string>) => {
+    const search = new URLSearchParams(query);
+    return (name: string) => search.get(name);
+  };
+
+  it("reads the filters a link carries, and ignores what it does not know", () => {
+    expect(
+      filtersFromUrl(
+        params({
+          search: " 600101 ",
+          key: "conversion_id",
+          status: "yet to consume",
+          market: "VN",
+        }),
+      ),
+    ).toEqual({
+      search: "600101",
+      key: "conversion_id",
+      status: "yet to consume",
+      market: "VN",
+    });
+    expect(
+      filtersFromUrl(params({ key: "email", status: "paid", market: "x" })),
+    ).toEqual({ search: "", key: "aff_sub1", status: "", market: "" });
+  });
+
+  it("writes the filters back in one order, keeping the tab and dropping defaults", () => {
+    expect(
+      conversionListHref(null, {
+        search: "",
+        key: "aff_sub1",
+        status: "",
+        market: "",
+      }),
+    ).toBe("/conversion");
+    expect(
+      conversionListHref("lists", {
+        search: "SO-1",
+        key: "adv_sub1",
+        status: "pending",
+        market: "TH",
+      }),
+    ).toBe(
+      "/conversion?key=adv_sub1&market=TH&search=SO-1&status=pending&tab=lists",
+    );
+  });
+
+  it("is the same address whatever order its parts came in", () => {
+    expect(sameAddress("/conversion?b=2&a=1", "/conversion?a=1&b=2")).toBe(
+      true,
+    );
+    expect(sameAddress("/conversion?a=1", "/conversion")).toBe(false);
   });
 });
 

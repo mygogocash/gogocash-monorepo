@@ -5,6 +5,7 @@
  */
 import {
   ADMIN_V2_CONVERSION_SEARCH_KEYS,
+  bangkokDayKey,
   cutMoney2,
   type AdminV2ConversionExportQuery,
   type AdminV2ConversionSearchKey,
@@ -27,14 +28,20 @@ import type { StatusName, StatusTone } from "../ui/statusTones";
 
 /**
  * A list row as the API sends it. `payoutNew` (the member's cashback, #2848)
- * is projected today; `source` and `memberName` (#3667) are read only when a
- * row carries them.
+ * is projected today. `GET /admin/conversion-all` does not project `source`,
+ * `createdAt` or `updatedAt` yet, so the panel shows those as waiting on the
+ * server until it does; `memberName` (#3667) is read only when a row carries it.
  */
-export type ConversionRow = DataConversion & {
+export type ConversionRow = Omit<DataConversion, "createdAt" | "updatedAt"> & {
+  createdAt?: DataConversion["createdAt"] | string | null;
+  updatedAt?: DataConversion["updatedAt"] | string | null;
   payoutNew?: number | string | null;
   source?: string | null;
   memberName?: AdminV2MemberName | null;
 };
+
+/** The words for a part the server does not send yet (guideline section 6). */
+export const WAITING_ON_SERVER = "Waiting on the server";
 
 /* ---------- Filters ---------- */
 
@@ -77,6 +84,9 @@ export const SEARCH_BY_OPTIONS: readonly {
   { value: "adv_sub4", label: "Order ID 4" },
 ];
 
+/** "Search by" when a link names no field: User ID, as today's page. */
+const DEFAULT_SEARCH_KEY: AdminV2ConversionSearchKey = "aff_sub1";
+
 /**
  * The URL's `?key=`, or User ID: links from other pages send `?search=<user id>`
  * alone, as they did to today's page.
@@ -87,7 +97,7 @@ export function searchKeyFromUrl(
   const keys: readonly string[] = ADMIN_V2_CONVERSION_SEARCH_KEYS;
   return value && keys.includes(value)
     ? (value as AdminV2ConversionSearchKey)
-    : "aff_sub1";
+    : DEFAULT_SEARCH_KEY;
 }
 
 export type ConversionFilters = {
@@ -97,6 +107,58 @@ export type ConversionFilters = {
   /** One ISO-2 market, or "" for every country the admin has. */
   market: string;
 };
+
+/* ---------- The address ---------- */
+
+/**
+ * The filters a `/conversion` link carries (`?search=&key=&status=&market=`).
+ * A value the page does not offer reads as no filter, so an old or mistyped
+ * link never filters by something the admin cannot see or clear.
+ */
+export function filtersFromUrl(
+  get: (name: string) => string | null,
+): ConversionFilters {
+  const status = get("status") ?? "";
+  return {
+    search: get("search")?.trim() ?? "",
+    key: searchKeyFromUrl(get("key")),
+    status: STATUS_FILTER_OPTIONS.some((option) => option.value === status)
+      ? (status as StatusFilter)
+      : "",
+    market: parseMarketFilter(get("market")) ?? "",
+  };
+}
+
+/**
+ * The address for these filters, so a filtered list is linkable and survives
+ * a refresh (#1890). Keeps the tab; leaves out what is not set and the default
+ * "Search by"; the parts are in name order, so one view has one address.
+ */
+export function conversionListHref(
+  tab: string | null,
+  filters: ConversionFilters,
+): string {
+  const params = new URLSearchParams();
+  if (filters.key !== DEFAULT_SEARCH_KEY) params.set("key", filters.key);
+  if (filters.market) params.set("market", filters.market);
+  if (filters.search) params.set("search", filters.search);
+  if (filters.status) params.set("status", filters.status);
+  if (tab) params.set("tab", tab);
+  params.sort();
+  const query = params.toString();
+  return query ? `/conversion?${query}` : "/conversion";
+}
+
+/** Two addresses with the same path and the same parts, in any order. */
+export function sameAddress(a: string, b: string): boolean {
+  const split = (href: string) => {
+    const [path, query = ""] = href.split("?");
+    const params = new URLSearchParams(query);
+    params.sort();
+    return `${path}?${params.toString()}`;
+  };
+  return split(a) === split(b);
+}
 
 /** The export takes the list's filters, without page and limit (#4364). */
 export function exportQuery(
@@ -126,9 +188,13 @@ export function summaryQuery(filters: ConversionFilters): AdminV2SummaryQuery {
   return query;
 }
 
-/** `conversions-<yyyy-mm-dd>.csv`, the name the API's export sends. */
+/**
+ * `conversions-<yyyy-mm-dd>.csv`, the name the API's export sends, dated by
+ * the Bangkok day: an export at 01:30 in Bangkok is that day's, not the UTC
+ * day before.
+ */
 export function exportFileName(now: Date): string {
-  return `conversions-${now.toISOString().slice(0, 10)}.csv`;
+  return `conversions-${bangkokDayKey(now) ?? "undated"}.csv`;
 }
 
 /* ---------- Server gates ---------- */

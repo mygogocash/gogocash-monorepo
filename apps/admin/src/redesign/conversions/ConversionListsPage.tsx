@@ -10,7 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
@@ -20,7 +20,7 @@ import { exportConversionListCsv } from "@/lib/api/adminV2ConversionsPartnersApi
 import { getConversionListSummary } from "@/lib/api/adminV2SharedApi";
 import { downloadCsv } from "@/lib/csvExport";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
+import { marketDisplayName } from "@/lib/marketFilter";
 import { conversionDisplayName } from "@/lib/offerDisplay";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import type { ConversionQuery, ResponseConversion } from "@/types/api";
@@ -38,7 +38,7 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import ConversionPanel, { ConversionStatus } from "./ConversionPanel";
-import { readConversionAgain } from "./conversionListApi";
+import { readConversionAgain, readOneConversion } from "./conversionListApi";
 import {
   SEARCH_BY_OPTIONS,
   STATUS_FILTER_OPTIONS,
@@ -49,13 +49,15 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionListHref,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
   exportFileName,
   exportQuery,
+  filtersFromUrl,
   pressedFrame,
-  searchKeyFromUrl,
+  sameAddress,
   summaryQuery,
   type ConversionFilters,
   type ConversionRow,
@@ -67,6 +69,13 @@ import {
 const QUERY_ROOT = ["conversion", "lists"] as const;
 const SEARCH_DEBOUNCE_MS = 300;
 const COUNT = new Intl.NumberFormat("en-US");
+const NO_ANSWER = "the server did not answer.";
+/** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
+const BOM = "\uFEFF";
+
+/** What a re-read brought back: the conversion now, or why it could not be read. */
+type ReadBack =
+  { row: ConversionRow; reason: null } | { row: null; reason: string };
 
 const FRAMES: readonly {
   key: StatusFrame;
@@ -111,6 +120,7 @@ function frameTypes(counts: AdminV2ConversionListCounts | null): SummaryType[] {
  */
 export default function ConversionListsPage() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { apiRole, can, countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
@@ -122,21 +132,57 @@ export default function ConversionListsPage() {
   const mayReadAgain = canReadAgainFromPartner(apiRole, can);
 
   // Links from other pages: `?search=<user id>`, `?key=conversion_id&search=`.
-  const [searchInput, setSearchInput] = useState(
-    () => searchParams?.get("search")?.trim() ?? "",
-  );
-  const [search, setSearch] = useState(searchInput);
-  const [key, setKey] = useState<AdminV2ConversionSearchKey>(() =>
-    searchKeyFromUrl(searchParams?.get("key")),
-  );
-  const [status, setStatus] = useState<StatusFilter>("");
-  const [market, setMarket] = useState(
-    () => parseMarketFilter(searchParams?.get("market")) ?? "",
-  );
+  const fromUrl = filtersFromUrl((name) => searchParams?.get(name) ?? null);
+  const tab = searchParams?.get("tab") ?? null;
+  const currentQuery = searchParams?.toString() ?? "";
+  const currentHref = currentQuery
+    ? `/conversion?${currentQuery}`
+    : "/conversion";
+  const [searchInput, setSearchInput] = useState(fromUrl.search);
+  const [search, setSearch] = useState(fromUrl.search);
+  const [key, setKey] = useState<AdminV2ConversionSearchKey>(fromUrl.key);
+  const [status, setStatus] = useState<StatusFilter>(fromUrl.status);
+  const [market, setMarket] = useState(fromUrl.market);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [opened, setOpened] = useState<ConversionRow | null>(null);
+  const [stale, setStale] = useState<{ id: number; reason: string } | null>(
+    null,
+  );
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // A link to this page while it is open (the global search's
+  // `/conversion?key=conversion_id&search=N`) changes only the address: take
+  // its filters. The page's own writes below come back equal, so they change
+  // nothing here.
+  const urlFilters = conversionListHref(tab, fromUrl);
+  const [seenUrl, setSeenUrl] = useState(urlFilters);
+  if (urlFilters !== seenUrl) {
+    setSeenUrl(urlFilters);
+    if (fromUrl.search !== search) {
+      setSearchInput(fromUrl.search);
+      setSearch(fromUrl.search);
+    }
+    if (fromUrl.key !== key) setKey(fromUrl.key);
+    if (fromUrl.status !== status) setStatus(fromUrl.status);
+    if (fromUrl.market !== market) setMarket(fromUrl.market);
+    if (
+      fromUrl.key !== key ||
+      fromUrl.status !== status ||
+      fromUrl.market !== market
+    ) {
+      setPage(1);
+    }
+  }
+
+  // The address follows the filters, so a filtered list is linkable and
+  // survives a refresh; a part the page does not offer is dropped (#1890).
+  const href = conversionListHref(tab, { search, key, status, market });
+  useEffect(() => {
+    if (!sameAddress(href, currentHref)) {
+      router.replace(href, { scroll: false });
+    }
+  }, [href, currentHref, router]);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -178,14 +224,50 @@ export default function ConversionListsPage() {
     retry: false,
   });
 
+  // One re-read at a time, whichever conversion is open: switching rows never
+  // re-enables the button or loses the first one's outcome.
   const readAgain = useMutation({
-    mutationFn: (conversionId: number) => readConversionAgain(conversionId),
-    onSuccess: async (_data, conversionId) => {
+    mutationFn: async (conversionId: number): Promise<ReadBack> => {
+      await readConversionAgain(conversionId);
+      // The re-pull worked. Reload this page's reads, then read this one
+      // conversion back: it may have left a filtered list (a pending order the
+      // partner has since approved), and the panel must not keep the old copy.
+      await queryClient.invalidateQueries({ queryKey: QUERY_ROOT });
+      return readOneConversion(conversionId).then(
+        (row): ReadBack =>
+          row
+            ? { row, reason: null }
+            : { row: null, reason: "The server did not return it." },
+        (error: unknown): ReadBack => ({
+          row: null,
+          reason: getApiErrorMessage(error, NO_ANSWER),
+        }),
+      );
+    },
+    onSuccess: (readBack, conversionId) => {
+      if (readBack.row) {
+        const now = readBack.row;
+        setOpened((current) =>
+          current && current.conversion_id === conversionId ? now : current,
+        );
+        setStale((was) => (was?.id === conversionId ? null : was));
+        setToast({
+          title: "Conversion read again",
+          text: `Conversion ${conversionId} shows what the partner sends now.`,
+        });
+        return;
+      }
+      setStale({ id: conversionId, reason: readBack.reason });
       setToast({
         title: "Conversion read again",
-        text: `Conversion ${conversionId} shows what the partner sends now.`,
+        text: `Conversion ${conversionId}: the latest could not be loaded. ${readBack.reason}`,
       });
-      await queryClient.invalidateQueries({ queryKey: QUERY_ROOT });
+    },
+    onError: (error, conversionId) => {
+      setToast({
+        title: "Could not read it again",
+        text: `Conversion ${conversionId}: ${getApiErrorMessage(error, NO_ANSWER)}`,
+      });
     },
   });
 
@@ -193,7 +275,7 @@ export default function ConversionListsPage() {
     mutationFn: () => exportConversionListCsv(exportQuery(filters)),
     onSuccess: (csv) => {
       const fileName = exportFileName(new Date());
-      downloadCsv(fileName, csv.startsWith("﻿") ? csv : `﻿${csv}`);
+      downloadCsv(fileName, csv.startsWith(BOM) ? csv : `${BOM}${csv}`);
       setToast({ title: "Export done", text: fileName });
     },
   });
@@ -206,17 +288,30 @@ export default function ConversionListsPage() {
     ? (rows.find((row) => row.conversion_id === opened.conversion_id) ?? opened)
     : null;
   const filtered = Boolean(search || status || market);
+  // The re-read outcome that belongs to the open conversion, if any.
+  const readAgainFailed =
+    shown && readAgain.isError && readAgain.variables === shown.conversion_id
+      ? getApiErrorMessage(readAgain.error, NO_ANSWER)
+      : null;
+  const shownStale =
+    shown && stale?.id === shown.conversion_id ? stale.reason : null;
 
   const pickStatus = (next: StatusFilter) => {
     setStatus(next);
     setPage(1);
   };
+  // A finished re-read's outcome is cleared on a new row; a running one is
+  // kept, so its result still arrives (as a toast) and the button stays off.
+  const forgetFinishedReadAgain = () => {
+    if (!readAgain.isPending) readAgain.reset();
+    setStale(null);
+  };
   const open = (row: ConversionRow) => {
-    readAgain.reset();
+    forgetFinishedReadAgain();
     setOpened(row);
   };
   const close = () => {
-    readAgain.reset();
+    forgetFinishedReadAgain();
     setOpened(null);
   };
   const clearFilters = () => {
@@ -336,26 +431,33 @@ export default function ConversionListsPage() {
   ];
 
   let frames: ReactNode;
-  if (!countsReady) {
+  if (!canFetch) {
+    // No country in scope: nothing to count, so no frames to press.
+    frames = null;
+  } else if (!countsReady) {
+    // The group names what waits, so a screen reader hears more than the
+    // kit's "Waiting on the server" twice.
     frames = (
-      <StateBlock variant="waiting">
-        <SummaryFrames
-          totals={[]}
-          types={frameTypes(null)}
-          typeMinWidth={180}
-        />
-      </StateBlock>
+      <div role="group" aria-label="Status counts">
+        <StateBlock variant="waiting">
+          <SummaryFrames
+            totals={[]}
+            types={frameTypes(null)}
+            typeMinWidth={180}
+          />
+        </StateBlock>
+      </div>
     );
   } else if (countsQ.isError) {
     frames = (
       <StateBlock
         variant="error"
         what="the status counts"
-        reason={getApiErrorMessage(countsQ.error, "the server did not answer.")}
+        reason={getApiErrorMessage(countsQ.error, NO_ANSWER)}
         onRetry={() => void countsQ.refetch()}
       />
     );
-  } else if (canFetch && !countsQ.data) {
+  } else if (!countsQ.data) {
     frames = (
       <StateBlock
         variant="loading"
@@ -379,7 +481,7 @@ export default function ConversionListsPage() {
   }
 
   let exportControl: ReactNode = null;
-  if (mayExport) {
+  if (mayExport && canFetch) {
     exportControl = exportReady ? (
       <Button
         variant="secondary"
@@ -390,16 +492,26 @@ export default function ConversionListsPage() {
         Export
       </Button>
     ) : (
-      <StateBlock variant="waiting">
-        <Button variant="secondary" icon="download" disabled>
-          Export
-        </Button>
-      </StateBlock>
+      <div role="group" aria-label="Export">
+        <StateBlock variant="waiting">
+          <Button variant="secondary" icon="download" disabled>
+            Export
+          </Button>
+        </StateBlock>
+      </div>
     );
   }
 
   let body: ReactNode;
-  if (canFetch && listQ.isPending) {
+  if (!canFetch) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title="No country to show"
+        text="Your admin account has no country in its scope. Ask a super admin to add one."
+      />
+    );
+  } else if (listQ.isPending) {
     body = (
       <StateBlock
         variant="loading"
@@ -413,7 +525,7 @@ export default function ConversionListsPage() {
       <StateBlock
         variant="error"
         what="conversions"
-        reason={getApiErrorMessage(listQ.error, "the server did not answer.")}
+        reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
         onRetry={() => void listQ.refetch()}
       />
     );
@@ -509,7 +621,7 @@ export default function ConversionListsPage() {
         </div>
         {exporter.isError ? (
           <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-            {`Could not export. ${getApiErrorMessage(exporter.error, "the server did not answer.")}`}
+            {`Could not export. ${getApiErrorMessage(exporter.error, NO_ANSWER)}`}
           </p>
         ) : null}
         {body}
@@ -522,14 +634,13 @@ export default function ConversionListsPage() {
           readAgain={
             mayReadAgain && shown
               ? {
-                  onRun: () => readAgain.mutate(shown.conversion_id),
+                  onRun: () => {
+                    setStale(null);
+                    readAgain.mutate(shown.conversion_id);
+                  },
                   pending: readAgain.isPending,
-                  error: readAgain.isError
-                    ? getApiErrorMessage(
-                        readAgain.error,
-                        "the server did not answer.",
-                      )
-                    : null,
+                  error: readAgainFailed,
+                  stale: shownStale,
                 }
               : null
           }
