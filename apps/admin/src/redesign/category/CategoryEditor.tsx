@@ -14,6 +14,7 @@ import {
   CATEGORY_BANNER_MAX_BYTES,
   CATEGORY_BANNER_TYPES,
   CATEGORY_BOARD_ICON_KEYS,
+  categoryBrandCountLabel,
   categoryIconLabel,
 } from "./categoryModel";
 
@@ -37,11 +38,17 @@ export type CategoryEditorProps = {
   error?: string | null;
   /** Board 1C: name already used — red line, Add/Save stays off. */
   nameClash?: boolean;
+  /**
+   * Live brand count from the category summary (#4361). `null` keeps the
+   * Brands block greyed with "Waiting on the server".
+   */
+  brandCount?: number | null;
 };
 
 /**
  * Add / Edit category side panel (boards 1B–1D). Roomy 440px.
- * Icon glyph write and brand count wait on the server (#4216 / category API).
+ * Icon glyph write still waits on a category write path for `icon_key`.
+ * Brand count reads from the live summary when provided.
  */
 export default function CategoryEditor({
   open,
@@ -54,6 +61,7 @@ export default function CategoryEditor({
   readOnly = false,
   error = null,
   nameClash = false,
+  brandCount = null,
 }: CategoryEditorProps) {
   const title =
     mode === "add" ? "Add a category" : draft.name.trim() || "One on edit mode";
@@ -179,11 +187,17 @@ export default function CategoryEditor({
         </DetailPanelSection>
 
         <DetailPanelSection title="Brands in this category">
-          <StateBlock variant="waiting">
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              How many brands are in it
+          {brandCount == null ? (
+            <StateBlock variant="waiting">
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                How many brands are in it
+              </p>
+            </StateBlock>
+          ) : (
+            <p className="text-ggc-body text-ggc-ink m-0 tabular-nums">
+              {categoryBrandCountLabel(brandCount)}
             </p>
-          </StateBlock>
+          )}
         </DetailPanelSection>
       </form>
     </DetailPanel>

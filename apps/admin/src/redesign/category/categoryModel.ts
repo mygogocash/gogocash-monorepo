@@ -19,6 +19,8 @@ export type CategoryListRow = {
   iconSrc: string | null;
   bannerSrc: string | null;
   hasBanner: boolean;
+  /** Live brands in the category from the summary; null until the summary answers. */
+  brandCount: number | null;
 };
 
 export function categoryIconLabel(key: CategoryIconKey): string {
@@ -27,9 +29,12 @@ export function categoryIconLabel(key: CategoryIconKey): string {
 
 export function buildCategoryListRow(
   category: ResCategoryList,
+  brandCounts?: Record<string, number> | null,
 ): CategoryListRow {
   const iconKey =
     typeof category.icon_key === "string" ? category.icon_key : null;
+  const brandCount =
+    brandCounts == null ? null : (brandCounts[category._id] ?? 0);
   return {
     id: category._id,
     name: category.name?.trim() || "Untitled category",
@@ -37,7 +42,36 @@ export function buildCategoryListRow(
     iconSrc: category.image?.trim() || null,
     bannerSrc: category.banner?.trim() || null,
     hasBanner: Boolean(category.banner?.trim()),
+    brandCount,
   };
+}
+
+/** Sentence-case brand count for the edit panel (board 1B). */
+export function categoryBrandCountLabel(count: number): string {
+  return count === 1 ? "1 brand" : `${count.toLocaleString()} brands`;
+}
+
+/**
+ * Apply a drag order to the loaded list. Unknown ids are dropped; categories
+ * missing from the order keep their relative place at the end.
+ */
+export function orderCategoriesByIds(
+  categories: readonly ResCategoryList[],
+  orderIds: readonly string[],
+): ResCategoryList[] {
+  const byId = new Map(categories.map((row) => [row._id, row]));
+  const seen = new Set<string>();
+  const ordered: ResCategoryList[] = [];
+  for (const id of orderIds) {
+    const row = byId.get(id);
+    if (!row || seen.has(id)) continue;
+    ordered.push(row);
+    seen.add(id);
+  }
+  for (const row of categories) {
+    if (!seen.has(row._id)) ordered.push(row);
+  }
+  return ordered;
 }
 
 export function countMissingBanners(
