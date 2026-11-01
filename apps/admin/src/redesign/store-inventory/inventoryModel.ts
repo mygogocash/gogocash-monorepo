@@ -12,7 +12,7 @@ import {
 } from "@gogocash/contracts";
 
 /** Running low shows at this available count or fewer (D1, page-side). */
-export const RUNNING_LOW_AT = 3;
+const RUNNING_LOW_AT = 3;
 
 /** Fetch cap: the page loads this many newest products, then filters locally. */
 export const INVENTORY_FETCH_LIMIT = ADMIN_V2_CATALOG_PRODUCTS_MAX_LIMIT;
