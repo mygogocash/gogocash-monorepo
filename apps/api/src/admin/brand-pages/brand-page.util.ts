@@ -99,9 +99,7 @@ export const DEFAULT_BRAND_PAGE_FEE_PERCENT = 30;
  * Fee Structure % → net factor. Non-finite / out-of-range fees fall back to 30,
  * matching `useSystemFeePercent` / `reversePlatformFee` on the admin.
  */
-export function resolveBrandPageFeePercent(
-  systemFee: unknown,
-): number {
+export function resolveBrandPageFeePercent(systemFee: unknown): number {
   if (
     typeof systemFee === 'number' &&
     Number.isFinite(systemFee) &&
@@ -130,9 +128,7 @@ export function partnerRateFromMember(
 }
 
 /** Positive finite max cap, else null ("No max cap"). */
-export function programmeMaxCap(offer: {
-  max_cap?: unknown;
-}): number | null {
+export function programmeMaxCap(offer: { max_cap?: unknown }): number | null {
   const value = offer.max_cap;
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
@@ -197,7 +193,9 @@ function positiveIntOrNull(value: unknown): number | null {
 }
 
 /** Basename from a stored original_name or URL path; nothing invented. */
-export function mediaFileName(asset: BrandMediaAssetFields | null | undefined): string | null {
+export function mediaFileName(
+  asset: BrandMediaAssetFields | null | undefined,
+): string | null {
   if (!asset) return null;
   const original =
     typeof asset.original_name === 'string' ? asset.original_name.trim() : '';
@@ -225,7 +223,13 @@ export function mediaFileView(
   const width = positiveIntOrNull(asset.width);
   const height = positiveIntOrNull(asset.height);
   const size_bytes = positiveIntOrNull(asset.size_bytes);
-  if (!name && !uploaded_at && width == null && height == null && size_bytes == null) {
+  if (
+    !name &&
+    !uploaded_at &&
+    width == null &&
+    height == null &&
+    size_bytes == null
+  ) {
     return null;
   }
   return { name, uploaded_at, width, height, size_bytes };

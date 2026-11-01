@@ -146,7 +146,9 @@ function MediaRow({
               Not saved yet
             </span>
           ) : details ? (
-            <span className="text-ggc-caption text-ggc-ink-faint">{source}</span>
+            <span className="text-ggc-caption text-ggc-ink-faint">
+              {source}
+            </span>
           ) : null}
         </span>
         {canEdit ? (
