@@ -9343,7 +9343,13 @@ describe('AdminService', () => {
           actor,
         );
 
-        expect(adminActivity.append).not.toHaveBeenCalled();
+        // #3982 may audit the rate change itself; the member-rate-over-partner
+        // flag must stay quiet when the save sits at the 70% cut.
+        expect(
+          adminActivity.append.mock.calls.map(
+            ([row]: [{ action: string }]) => row.action,
+          ),
+        ).not.toContain('offer.member_rate.above_partner');
       });
     });
 

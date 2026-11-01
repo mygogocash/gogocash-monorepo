@@ -22,6 +22,14 @@ function makeService(
     find: jest.fn(() => ({
       lean: () => Promise.resolve(options.transitions ?? []),
     })),
+    // #3982: commercial before-read on each campaign upsert.
+    findOne: jest.fn(() => {
+      const query = {
+        select: jest.fn(() => query),
+        lean: jest.fn(() => ({ exec: () => Promise.resolve(null) })),
+      };
+      return query;
+    }),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),

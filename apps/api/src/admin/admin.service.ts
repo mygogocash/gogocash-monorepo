@@ -2935,6 +2935,7 @@ export class AdminService {
         offerId: id,
         before: programmeBefore as unknown as Record<string, unknown>,
         after: updated as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
         actor,
         access,
       });
@@ -2944,16 +2945,33 @@ export class AdminService {
 
   /**
    * #3982 — one activity row for programme field changes on an admin save.
-   * Skips when nothing audited changed (media-only saves stay quiet).
+   * Only fields present on the PATCH are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs.
    */
   private async recordOfferProgrammeActivity(input: {
     offerId: string;
     before: Record<string, unknown>;
     after: Record<string, unknown>;
+    patch: Record<string, unknown>;
     actor: AdminActor;
     access: AdminGeoAccess;
   }): Promise<void> {
-    const changes = diffOfferProgrammeFields(input.before, input.after);
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
+      Object.prototype.hasOwnProperty.call(input.patch, field),
+    );
+    if (fields.length === 0) return;
+    // Diff the intended patch values against the before snapshot — not the
+    // lean after document, which may omit unchanged keys in tests and in
+    // projected returns.
+    const afterForDiff: Record<string, unknown> = { ...input.before };
+    for (const field of fields) {
+      afterForDiff[field] = input.patch[field];
+    }
+    const changes = diffOfferProgrammeFields(
+      input.before,
+      afterForDiff,
+      fields,
+    );
     if (changes.length === 0) return;
     const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
     const program = programmeDisplayName(input.after);
