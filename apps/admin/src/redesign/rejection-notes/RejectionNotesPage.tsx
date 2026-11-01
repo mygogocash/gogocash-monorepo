@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
   AdminV2SavedRejectionNote,
@@ -69,8 +69,9 @@ type Failure = { input: MapInput; reason: string | null };
  * Page 19 · Conversions › Rejection notes (#4204). Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=rejection-notes on `/conversion/rejection-notes`.
  *
- * Boards: 1A notes waiting for a type; 1B saved (the message names the type
- * and the order count, and the row leaves); 1C could not save (pop-up,
+ * Boards: 1A notes waiting for a type; 1B saved (the message names the type,
+ * says it applies from now on and that the orders already seen keep Other,
+ * and the row leaves); 1C could not save (pop-up,
  * nothing changed, Try again); 1D Saved notes with Change; 1E nothing
  * waiting; 1F loading; 1G could not load.
  *
@@ -93,6 +94,14 @@ export default function RejectionNotesPage() {
     text: string;
   } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+
+  // A Save leaves with its row, and the Could not save pop-up hands focus
+  // back to that gone button, so either way focus would fall to the page
+  // body. Move it to the message instead, which also reads it out.
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done) doneRef.current?.focus();
+  }, [done]);
 
   const waitingQ = useQuery({
     queryKey: WAITING_KEY,
@@ -119,6 +128,8 @@ export default function RejectionNotesPage() {
               tab: "waiting",
               text: savedMessage({
                 type: answer.type,
+                // Set when another admin saved this note first.
+                previous_type: answer.previous_type,
                 sightings: input.sightings,
               }),
             }
@@ -316,7 +327,9 @@ export default function RejectionNotesPage() {
       {header}
       <Notice tone="rule">{canMap ? RULE : `${RULE} ${VIEWER_RULE}`}</Notice>
       {done && done.tab === tab ? (
-        <Notice tone="confirmation">{done.text}</Notice>
+        <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
+          {done.text}
+        </Notice>
       ) : null}
       {body}
       <ConfirmDialog

@@ -65,6 +65,16 @@ describe("rejectionNotesModel (#4204)", () => {
     expect(waitingTotals([])).toEqual({ notes: 0, orders: 0 });
   });
 
+  it("never lets a negative or broken order count pull the orders frame down", () => {
+    expect(
+      waitingTotals([
+        note({ sightings: 10 }),
+        note({ sightings: -4 }),
+        note({ sightings: Number.NaN }),
+      ]),
+    ).toEqual({ notes: 3, orders: 10 });
+  });
+
   it("writes the note's line: partner, order count with commas, last seen", () => {
     expect(noteSummary(note({}))).toMatch(
       /^Involve Asia · 1,476 orders · Last seen \d{2}\/\d{2}\/2026 · \d{2}:\d{2}$/,
@@ -114,12 +124,63 @@ describe("rejectionNotesModel (#4204)", () => {
     );
   });
 
-  it("1B message names the type and how many rejected orders now show it", () => {
-    expect(savedMessage({ type: "repeat", sightings: 1476 })).toBe(
-      "Saved as “Repeat order”. 1,476 rejected orders with this note now show it.",
+  it("finds a note by its matched key too, not only the partner's words", () => {
+    const rows = [
+      note({
+        note_key: "commission not applicable",
+        sample_note: "Not eligible",
+      }),
+    ];
+    expect(
+      filterWaitingNotes(rows, { partner: "", search: "applicable" }),
+    ).toHaveLength(1);
+  });
+
+  // M1 (review round 1): a saved type only types orders ingested after the
+  // save (`mapNote`); the orders already stored keep `other` until the
+  // backfill re-types them. The message must not say they show it now.
+  it("1B message names the type, says it applies from now on, and that the orders already seen keep Other", () => {
+    expect(
+      savedMessage({ type: "repeat", previous_type: null, sightings: 1476 }),
+    ).toBe(
+      "Saved as “Repeat order”. Rejected orders with this note get it from now on. The 1,476 already seen keep “Other” until they are re-typed.",
     );
-    expect(savedMessage({ type: "other", sightings: 1 })).toBe(
-      "Saved as “Other”. 1 rejected order with this note now shows it.",
+    expect(
+      savedMessage({
+        type: "cancelled_or_returned",
+        previous_type: null,
+        sightings: 1,
+      }),
+    ).toBe(
+      "Saved as “Cancelled or returned”. Rejected orders with this note get it from now on. The 1 already seen keeps “Other” until it is re-typed.",
+    );
+  });
+
+  it("1B message has no stored-orders line when there are none, or when the type is Other", () => {
+    expect(
+      savedMessage({ type: "repeat", previous_type: null, sightings: 0 }),
+    ).toBe(
+      "Saved as “Repeat order”. Rejected orders with this note get it from now on.",
+    );
+    expect(
+      savedMessage({ type: "other", previous_type: null, sightings: 37 }),
+    ).toBe(
+      "Saved as “Other”. Rejected orders with this note get it from now on.",
+    );
+  });
+
+  // L3 (review round 1): another admin saved this note first; the server
+  // answers with the type it replaced.
+  it("1B message names the type another admin had saved first", () => {
+    expect(
+      savedMessage({ type: "other", previous_type: "repeat", sightings: 37 }),
+    ).toBe(
+      "Saved as “Other”. It was “Repeat order”. Rejected orders with this note get it from now on.",
+    );
+    expect(
+      savedMessage({ type: "repeat", previous_type: "repeat", sightings: 0 }),
+    ).toBe(
+      "Saved as “Repeat order”. Rejected orders with this note get it from now on.",
     );
   });
 

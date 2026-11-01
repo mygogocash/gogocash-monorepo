@@ -23,6 +23,7 @@ import {
   noteSummary,
   partnerOptions,
   quotedNote,
+  waitingOrdersFoot,
   waitingTotals,
 } from "./rejectionNotesModel";
 
@@ -95,7 +96,7 @@ export default function WaitingNotes({
       label: "Rejected orders behind them",
       value: formatCount(totals.orders),
       unit: totals.orders === 1 ? "order" : "orders",
-      foot: "Members see “Other” on these until the note has a type",
+      foot: waitingOrdersFoot(rows.length),
     },
   ];
 
@@ -144,6 +145,8 @@ export default function WaitingNotes({
         const note = quotedNote(row.sample_note);
         const choice = choices[row.note_key] ?? "";
         const saving = savingKey === row.note_key;
+        // One save at a time: the other rows' Save is grey until it is answered.
+        const waitingOnOther = savingKey !== null && !saving;
         return (
           <span className="flex w-full min-w-0 items-start gap-2">
             <ReasonTypeSelect
@@ -156,11 +159,12 @@ export default function WaitingNotes({
             <Button
               variant="primary"
               size="sm"
-              aria-label={`Save the reason type for ${note}`}
-              disabled={!choice}
+              aria-label={`${saving ? "Saving" : "Save"} the reason type for ${note}`}
+              // The saving row is not disabled, so focus stays here for the
+              // Could not save pop-up to hand back; a second press is ignored.
+              aria-disabled={saving || undefined}
+              disabled={!choice || waitingOnOther}
               onClick={() => {
-                // Not disabled while saving, so focus stays here for the
-                // Could not save pop-up to hand back.
                 if (!choice || savingKey !== null) return;
                 onSave(row, choice);
               }}

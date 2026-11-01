@@ -109,10 +109,73 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <RejectionNotesPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
+  );
+  const view = render(tree());
+  // Draws the page again with the same cache, as a tab press does.
+  return { ...view, redraw: () => view.rerender(tree()) };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** A save the server answers only when the test says so. */
+function holdNextSave() {
+  const gate = deferred<void>();
+  h.mapRejectionNoteType.mockImplementationOnce(
+    async (body: { note: string; type: string }) => {
+      await gate.promise;
+      h.waiting = (h.waiting as AdminV2UnmappedRejectionNote[]).filter(
+        (row) => row.note_key !== body.note,
+      );
+      return { note_key: body.note, type: body.type, previous_type: null };
+    },
+  );
+  return gate.resolve;
+}
+
+function manyWaiting(count: number): AdminV2UnmappedRejectionNote[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...WAITING[1],
+    note_key: `note ${index}`,
+    sample_note: `Note ${index}`,
+    sightings: 2,
+    example_conversion_ids: [],
+  }));
+}
+
+function manySaved(count: number): AdminV2SavedRejectionNote[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...SAVED[0],
+    note_key: `saved ${index}`,
+    sample_note: `Saved ${index}`,
+  }));
+}
+
+const FRAUD_SAVED =
+  "Saved as “Repeat order”. Rejected orders with this note get it from now on. The 1,476 already seen keep “Other” until they are re-typed.";
+const DUPLICATE_SAVED =
+  "Saved as “Repeat order”. Rejected orders with this note get it from now on. The 37 already seen keep “Other” until they are re-typed.";
+
+async function chooseAndSave(
+  user: ReturnType<typeof userEvent.setup>,
+  note: string,
+  type: string,
+) {
+  await user.selectOptions(
+    screen.getByLabelText(`Reason type for “${note}”`),
+    type,
+  );
+  await user.click(
+    screen.getByRole("button", { name: `Save the reason type for “${note}”` }),
   );
 }
 
@@ -171,6 +234,11 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
     expect(screen.getByText("Notes waiting")).toBeTruthy();
     expect(screen.getByText("Rejected orders behind them")).toBeTruthy();
     expect(screen.getByText("1,513")).toBeTruthy();
+    // M1: a saved type does not re-type these stored orders.
+    expect(
+      screen.getByText("Members see “Other” on these orders"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/until the note has a type/)).toBe(null);
 
     expect(screen.getByRole("search")).toBeTruthy();
     expect(screen.getByLabelText("Partner")).toBeTruthy();
@@ -249,7 +317,7 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
     expect(screen.getByText("“Duplicate order”")).toBeTruthy();
   });
 
-  it("1B Saved: sends the row's note key, names the type and the order count, and the row leaves", async () => {
+  it("1B Saved: sends the row's note key, says the type applies from now on, the row leaves, and focus moves to the message", async () => {
     const user = userEvent.setup();
     renderPage();
     await waitForList();
@@ -270,17 +338,18 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
       note: "due to fraudulent activity detected",
       type: "repeat",
     });
-    expect(
-      await screen.findByText(
-        "Saved as “Repeat order”. 1,476 rejected orders with this note now show it.",
-      ),
-    ).toBeTruthy();
+    const message = await screen.findByText(FRAUD_SAVED);
     await waitFor(() => {
       expect(screen.queryByText("“Due to fraudulent activity detected.”")).toBe(
         null,
       );
     });
     expect(screen.getByText("“Duplicate order”")).toBeTruthy();
+    // L1: the Save pressed has left with its row; focus is not dropped on
+    // the page body.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(message);
+    });
   });
 
   it("1C Could not save: a pop-up says nothing changed, shows the reason, and Try again sends it again", async () => {
@@ -319,11 +388,11 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBe(null);
     });
-    expect(
-      await screen.findByText(
-        "Saved as “Repeat order”. 37 rejected orders with this note now show it.",
-      ),
-    ).toBeTruthy();
+    const message = await screen.findByText(DUPLICATE_SAVED);
+    // L1: the pop-up's opener left with its row; focus goes to the message.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(message);
+    });
   });
 
   it("1C Could not save: Esc closes the pop-up and nothing is sent again", async () => {
@@ -348,6 +417,11 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
       expect(screen.queryByRole("dialog")).toBe(null);
     });
     expect(h.mapRejectionNoteType).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", {
+        name: "Save the reason type for “Duplicate order”",
+      }),
+    );
   });
 
   it("1D Saved notes: who saved each type and when, and Change sends the row's note key", async () => {
@@ -391,11 +465,12 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
       note: "returned item",
       type: "repeat",
     });
-    expect(
-      await screen.findByText(
-        "Changed to “Repeat order”. It was “Cancelled or returned”.",
-      ),
-    ).toBeTruthy();
+    const message = await screen.findByText(
+      "Changed to “Repeat order”. It was “Cancelled or returned”.",
+    );
+    await waitFor(() => {
+      expect(document.activeElement).toBe(message);
+    });
   });
 
   it("1D on a server without the saved list: greyed with Waiting on the server, not Could not load", async () => {
@@ -463,6 +538,236 @@ describe("RejectionNotesPage: drawn boards (#4204)", () => {
   });
 });
 
+describe("RejectionNotesPage: review round 1 (#4204)", () => {
+  it("L2 one save at a time: the saving row says Saving…, and the other rows' Save is grey until it is answered", async () => {
+    const user = userEvent.setup();
+    const answer = holdNextSave();
+    renderPage();
+    await waitForList();
+    await user.selectOptions(
+      screen.getByLabelText("Reason type for “Duplicate order”"),
+      "other",
+    );
+    await chooseAndSave(user, "Due to fraudulent activity detected.", "repeat");
+
+    const saving = await screen.findByRole("button", {
+      name: "Saving the reason type for “Due to fraudulent activity detected.”",
+    });
+    expect(saving.textContent).toBe("Saving…");
+    expect(saving.getAttribute("aria-disabled")).toBe("true");
+    const other = screen.getByRole("button", {
+      name: "Save the reason type for “Duplicate order”",
+    }) as HTMLButtonElement;
+    expect(other.disabled).toBe(true);
+    await user.click(other);
+    expect(h.mapRejectionNoteType).toHaveBeenCalledTimes(1);
+
+    answer();
+    await screen.findByText(FRAUD_SAVED);
+    await waitFor(() => {
+      expect(other.disabled).toBe(false);
+    });
+  });
+
+  it("L2 one change at a time on Saved notes", async () => {
+    const user = userEvent.setup();
+    h.search = "tab=saved";
+    const answer = holdNextSave();
+    renderPage();
+    await screen.findByText("“Returned item”");
+    await user.selectOptions(
+      screen.getByLabelText("Reason type for “Returned item”"),
+      "repeat",
+    );
+    await user.selectOptions(
+      screen.getByLabelText(
+        "Reason type for “commission not applicable for this product”",
+      ),
+      "other",
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Change the reason type for “Returned item”",
+      }),
+    );
+
+    const saving = await screen.findByRole("button", {
+      name: "Saving the reason type for “Returned item”",
+    });
+    expect(saving.textContent).toBe("Saving…");
+    const other = screen.getByRole("button", {
+      name: "Change the reason type for “commission not applicable for this product”",
+    }) as HTMLButtonElement;
+    expect(other.disabled).toBe(true);
+    await user.click(other);
+    expect(h.mapRejectionNoteType).toHaveBeenCalledTimes(1);
+    answer();
+    await screen.findByText(/^Changed to “Repeat order”/);
+  });
+
+  it("L3 saved over a type another admin saved first: the message names the type it replaced", async () => {
+    const user = userEvent.setup();
+    h.mapRejectionNoteType.mockResolvedValueOnce({
+      note_key: "duplicate order",
+      type: "other",
+      previous_type: "repeat",
+    });
+    renderPage();
+    await waitForList();
+    await chooseAndSave(user, "Duplicate order", "other");
+
+    expect(
+      await screen.findByText(
+        "Saved as “Other”. It was “Repeat order”. Rejected orders with this note get it from now on.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("L4 Waiting at the 200 cap: both frames say they count only the notes shown", async () => {
+    h.perms.apiRole = "viewer";
+    h.perms.denied.add("conversion:manage");
+    h.waiting = manyWaiting(200);
+    renderPage();
+    await screen.findByText("“Note 0”");
+
+    expect(screen.getByText("Showing the 200 most recently seen")).toBeTruthy();
+    expect(screen.getByText("Counted from the 200 notes shown")).toBeTruthy();
+    expect(screen.getByText("400")).toBeTruthy();
+  });
+
+  it("L4 Saved notes at the 200 cap says only the most recent show; under it, nothing is said", async () => {
+    h.search = "tab=saved";
+    h.getSavedRejectionNotes.mockResolvedValue({ items: manySaved(200) });
+    const view = renderPage();
+    await screen.findByText("“Saved 0”");
+    expect(
+      screen.getByText("Showing the 200 most recently saved"),
+    ).toBeTruthy();
+    view.unmount();
+
+    h.getSavedRejectionNotes.mockResolvedValue({ items: manySaved(199) });
+    renderPage();
+    await screen.findByText("“Saved 0”");
+    expect(screen.queryByText(/most recently saved/)).toBe(null);
+  });
+
+  it("1B the row leaves as soon as the save is answered, before the list is read again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    // The re-read never answers, so only the page can take the row off.
+    h.getUnmappedRejectionNotes.mockReturnValue(new Promise(() => undefined));
+    await chooseAndSave(user, "Due to fraudulent activity detected.", "repeat");
+
+    await screen.findByText(FRAUD_SAVED);
+    expect(screen.queryByText("“Due to fraudulent activity detected.”")).toBe(
+      null,
+    );
+    expect(screen.getByText("“Duplicate order”")).toBeTruthy();
+  });
+
+  it("1B the last message goes as soon as the next save starts", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    await chooseAndSave(user, "Due to fraudulent activity detected.", "repeat");
+    await screen.findByText(FRAUD_SAVED);
+    const next = screen.getByRole("button", {
+      name: "Save the reason type for “Duplicate order”",
+    }) as HTMLButtonElement;
+    await user.selectOptions(
+      screen.getByLabelText("Reason type for “Duplicate order”"),
+      "repeat",
+    );
+    await waitFor(() => {
+      expect(next.disabled).toBe(false);
+    });
+
+    holdNextSave();
+    await user.click(next);
+    await waitFor(() => {
+      expect(screen.queryByText(/^Saved as/)).toBe(null);
+    });
+  });
+
+  it("1B the message shows only on the tab it was made from", async () => {
+    const user = userEvent.setup();
+    const view = renderPage();
+    await waitForList();
+    await chooseAndSave(user, "Due to fraudulent activity detected.", "repeat");
+    await screen.findByText(FRAUD_SAVED);
+
+    h.search = "tab=saved";
+    view.redraw();
+    expect(await screen.findByText("“Returned item”")).toBeTruthy();
+    expect(screen.queryByText(/^Saved as/)).toBe(null);
+  });
+
+  it("1A a partner whose last note is saved falls back to All partners", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForList();
+    await user.selectOptions(screen.getByLabelText("Partner"), "optimise");
+    await chooseAndSave(user, "Duplicate order", "repeat");
+
+    await screen.findByText(DUPLICATE_SAVED);
+    expect(
+      await screen.findByText("“Due to fraudulent activity detected.”"),
+    ).toBeTruthy();
+    expect((screen.getByLabelText("Partner") as HTMLSelectElement).value).toBe(
+      "",
+    );
+  });
+
+  it("1D Saved notes, nothing saved yet", async () => {
+    h.search = "tab=saved";
+    h.getSavedRejectionNotes.mockResolvedValue({ items: [] });
+    renderPage();
+
+    expect(await screen.findByText("No saved notes yet")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "A note shows here once someone saves a reason type for it.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("1D Saved notes loading", () => {
+    h.search = "tab=saved";
+    h.getSavedRejectionNotes.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+
+    expect(screen.getByText("Loading saved notes")).toBeTruthy();
+    expect(h.getUnmappedRejectionNotes).not.toHaveBeenCalled();
+  });
+
+  it("1D Could not change: the pop-up says the note keeps the type it had", async () => {
+    const user = userEvent.setup();
+    h.search = "tab=saved";
+    h.mapRejectionNoteType.mockRejectedValueOnce(
+      refusal(500, "Internal server error"),
+    );
+    renderPage();
+    await screen.findByText("“Returned item”");
+    await user.selectOptions(
+      screen.getByLabelText("Reason type for “Returned item”"),
+      "repeat",
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Change the reason type for “Returned item”",
+      }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "Nothing changed. “Returned item” keeps the type it had.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
 describe("RejectionNotesPage: permissions (#4204)", () => {
   it("a viewer (analyst@gogocash.co) reads the list but gets no type box, Save or Change", async () => {
     h.perms.apiRole = "viewer";
@@ -494,6 +799,28 @@ describe("RejectionNotesPage: permissions (#4204)", () => {
     h.perms.denied.add("conversion:manage");
     renderPage();
     await waitForList();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBe(null);
+  });
+
+  it("a custom role with conversion management gets the type box and Save", async () => {
+    h.perms.apiRole = "ops_custom";
+    renderPage();
+    await waitForList();
+    expect(
+      screen.getByRole("button", {
+        name: "Save the reason type for “Duplicate order”",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("a custom role without conversion management gets no type box or Save", async () => {
+    h.perms.apiRole = "ops_custom";
+    h.perms.denied.add("conversion:manage");
+    renderPage();
+    await waitForList();
+    expect(screen.queryByRole("combobox", { name: /Reason type for/ })).toBe(
+      null,
+    );
     expect(screen.queryByRole("button", { name: /^Save/ })).toBe(null);
   });
 

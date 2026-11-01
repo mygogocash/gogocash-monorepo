@@ -17,6 +17,7 @@ import {
   reasonTypeLabel,
   savedByLine,
   savedNoteText,
+  savedNotesCapLine,
 } from "./rejectionNotesModel";
 
 type Props = {
@@ -45,23 +46,29 @@ export default function SavedNotes({
   const [choices, setChoices] = useState<
     Readonly<Record<string, ConversionRejectionReasonType>>
   >({});
+  const capLine = savedNotesCapLine(rows.length);
 
   return (
-    <DataTable
-      title="Saved notes"
-      columns={savedNoteColumns({
-        canMap,
-        savingKey,
-        choices,
-        onChoose: (row, type) =>
-          setChoices((prev) => ({ ...prev, [row.note_key]: type })),
-        onChange,
-      })}
-      rows={rows}
-      rowKey={(row) => row.note_key}
-      minWidth={canMap ? 960 : 720}
-      density="list"
-    />
+    <div className="flex flex-col gap-2">
+      <DataTable
+        title="Saved notes"
+        columns={savedNoteColumns({
+          canMap,
+          savingKey,
+          choices,
+          onChoose: (row, type) =>
+            setChoices((prev) => ({ ...prev, [row.note_key]: type })),
+          onChange,
+        })}
+        rows={rows}
+        rowKey={(row) => row.note_key}
+        minWidth={canMap ? 960 : 720}
+        density="list"
+      />
+      {capLine ? (
+        <p className="text-ggc-caption text-ggc-ink-faint m-0">{capLine}</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -109,6 +116,9 @@ export function savedNoteColumns(input: {
         const note = quotedNote(savedNoteText(row));
         const choice = input.choices[row.note_key] ?? row.type;
         const changed = choice !== row.type;
+        const saving = input.savingKey === row.note_key;
+        // One change at a time: the other rows' Change is grey until it is answered.
+        const waitingOnOther = input.savingKey !== null && !saving;
         return (
           <span className="flex w-full min-w-0 items-start gap-2">
             <ReasonTypeSelect
@@ -119,16 +129,17 @@ export function savedNoteColumns(input: {
             <Button
               variant="secondary"
               size="sm"
-              aria-label={`Change the reason type for ${note}`}
-              disabled={!changed}
+              aria-label={`${saving ? "Saving" : "Change"} the reason type for ${note}`}
+              // The saving row is not disabled, so focus stays here for the
+              // Could not save pop-up to hand back; a second press is ignored.
+              aria-disabled={saving || undefined}
+              disabled={!changed || waitingOnOther}
               onClick={() => {
-                // Not disabled while saving, so focus stays here for the
-                // Could not save pop-up to hand back.
                 if (!changed || input.savingKey !== null) return;
                 input.onChange(row, choice);
               }}
             >
-              {input.savingKey === row.note_key ? "Saving…" : "Change"}
+              {saving ? "Saving…" : "Change"}
             </Button>
           </span>
         );

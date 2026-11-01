@@ -128,18 +128,45 @@ export function filterWaitingNotes(
   });
 }
 
-/** 1B: the type and how many rejected orders now show it. */
+/**
+ * 1B: the type, the type it replaced when another admin saved this note
+ * first, and what the save reaches. The server types only orders ingested
+ * after the save (`mapNote`); the orders already seen were stored as Other
+ * and keep it until the backfill re-types them, so the message says so.
+ */
 export function savedMessage(input: {
   type: ConversionRejectionReasonType;
+  previous_type: ConversionRejectionReasonType | null;
   sightings: number;
 }): string {
-  const orders = countWords(
-    input.sightings,
-    "rejected order",
-    "rejected orders",
-  );
-  const verb = input.sightings === 1 ? "shows" : "show";
-  return `Saved as ${quotedNote(reasonTypeLabel(input.type))}. ${orders} with this note now ${verb} it.`;
+  const parts = [`Saved as ${quotedNote(reasonTypeLabel(input.type))}.`];
+  if (input.previous_type && input.previous_type !== input.type) {
+    parts.push(`It was ${quotedNote(reasonTypeLabel(input.previous_type))}.`);
+  }
+  parts.push("Rejected orders with this note get it from now on.");
+  const seen = Number.isFinite(input.sightings) ? input.sightings : 0;
+  if (seen > 0 && input.type !== "other") {
+    parts.push(
+      seen === 1
+        ? `The 1 already seen keeps ${quotedNote(reasonTypeLabel("other"))} until it is re-typed.`
+        : `The ${formatCount(seen)} already seen keep ${quotedNote(reasonTypeLabel("other"))} until they are re-typed.`,
+    );
+  }
+  return parts.join(" ");
+}
+
+/** The orders frame's foot: the cap first, else what members see. */
+export function waitingOrdersFoot(noteCount: number): string {
+  return noteCount >= REJECTION_NOTES_LIMIT
+    ? `Counted from the ${REJECTION_NOTES_LIMIT} notes shown`
+    : "Members see “Other” on these orders";
+}
+
+/** Under Saved notes when the list is cut at the cap; the newest saves come first. */
+export function savedNotesCapLine(noteCount: number): string | null {
+  return noteCount >= REJECTION_NOTES_LIMIT
+    ? `Showing the ${REJECTION_NOTES_LIMIT} most recently saved`
+    : null;
 }
 
 /** 1D: the new type and the one it replaced. */
