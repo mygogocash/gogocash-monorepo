@@ -2,7 +2,7 @@
 
 This page lists every file in the four component folders of the customer app and the admin: how many files import it, which screens reach it, and whether the old design, the new design or both use it. It then maps where the old parts, the v2 parts and the design guide kit do the same job, lists the dead candidates with the searches behind them, names every user of `@gogocash/brand-shell`, and maps each old admin `components/ui` part to its redesign kit part. It is Phase 0a (#3344) of the shared components epic #3343 and feeds #3351, #3352, the admin retire tickets #4381 to #4392 and the parked library decision #3360. It only reads code; nothing was changed to make it.
 
-Every number comes from `main` at `f6cbbda94` (1 Nov 2026, 13:32 ICT). The sibling Phase 0 pages are the [frontend performance baseline](perf-baseline.md) (#3346) and the token drift audit, `docs/frontend/token-drift-audit.md` (#3345, in review when this page was written).
+Every number comes from `main` at `f6cbbda94` (1 Nov 2026, 13:32 ICT). The sibling Phase 0 pages are the [frontend performance baseline](perf-baseline.md) (#3346) and the [token drift audit](token-drift-audit.md) (#3345).
 
 ## Summary
 
@@ -15,13 +15,13 @@ Every number comes from `main` at `f6cbbda94` (1 Nov 2026, 13:32 ICT). The sibli
 
 "Both designs" means a route reaches the file with every design piece on and also with every piece off; the columns are defined under [Old design, new design, both](#old-design-new-design-both). In the customer app the new design is what production ships. In the admin it is the reverse: production runs the classic admin, and "every piece on" is the end state of the switch-over.
 
-- **Nothing in the four folders is unused.** Every one of the 186 files has a run-time importer except `BirthDateField.types.ts`, which holds only types. The duplicates hide behind the design checks: 77 `isDesignMixOn(...)` calls on 76 lines in 47 files of `apps/app` (outside `designMix.ts` itself).
-- **Desktop web still draws the old design.** Most guide pages switch on only below 1024 px (`!isDesktop && isDesignMixOn(...)`), so the old pages stay live on desktop. That is why 109 of the 113 old `components/` files are reached in both designs. Nine of them are drawn on phones only in the old design and stay in use on desktop ([table](#old-phone-design-only-still-drawn-on-desktop)).
+- **Nothing in the four folders is unused.** Every one of the 186 files has a run-time importer except `BirthDateField.types.ts`, which holds only types. The duplicates hide behind the design checks: 77 `isDesignMixOn(...)` calls on 76 lines in 47 files of `apps/app`, counting run-time code only (tests and `designMix.ts` itself left out; with tests, a search finds 85 on 84 lines in 51 files).
+- **Desktop web still draws the old design.** Most guide pages switch on only below 1024 px (`!isDesktop && isDesignMixOn(...)`), so the old pages stay live on desktop. Of the 109 old `components/` files reached in both designs, 98 are also reached on phones in the new design; 9 are reached on phones only in the old design and stay in use on desktop ([table](#old-phone-design-only-still-drawn-on-desktop)); and 2 are desktop-only in both designs.
 - **The v2 folder is new-design only.** 28 of its 29 files are reached only with design pieces on; the 29th, `shops/shopListV2Model.ts`, is a list model the old shop lists also call.
-- **Dead candidates.** In the four folders: `components/WalletRevealOverlay.tsx` (drawn only by the old dock) and, in the admin, `dropdown/Dropdown.tsx` and `dropdown/DropdownItem.tsx` (classic header only, so still live in production until the admin frame switches). Inside live files, 21 exports in 7 files are used nowhere. Outside the folders, 20 more files turned up on the way ([list](#found-outside-the-four-folders)).
+- **Dead candidates.** In the four folders: `components/WalletRevealOverlay.tsx` (drawn only by the old dock) and, in the admin, `dropdown/Dropdown.tsx` and `dropdown/DropdownItem.tsx` (classic header only, so still live in production until the admin frame switches). Inside live files, 21 exports in 7 files are used nowhere. Outside the folders, 19 more files turned up on the way ([list](#found-outside-the-four-folders)).
 - **Overlaps.** 14 jobs have two or three implementations across the old parts, v2 and the guide kit. The guide kit has no card, status chip, skeleton or page header part, so guide pages draw those inline.
 - **brand-shell.** `apps/app` imports it at run time in 5 files, all reached from the root layout, and in 6 test files; it reads navigation, destinations, theme preference and social icons, but no tokens. `apps/admin` does not use it.
-- **Admin.** With every admin piece on, two redesign files still reach old parts: `member/MemberReferralsPage.tsx` imports the old `Modal` and reuses a classic panel built on the old `CopyButton`, and `brands/brandPage/BrandInfoSection.tsx` reuses a classic card built on the old `Control`. Five admin routes that use old parts are in no retire ticket's route list.
+- **Admin.** With every admin piece on, two redesign files still reach old parts: `member/MemberReferralsPage.tsx` imports the old `Modal` and reuses a classic panel built on the old `CopyButton`, and `brands/brandPage/BrandInfoSection.tsx` imports two helpers and a type from the classic `components/brand/BrandInfoCard.tsx`, which imports the old `Control`. Five admin routes that use old parts are in no retire ticket's route list.
 
 ## How the numbers were made
 
@@ -33,14 +33,14 @@ Every number comes from `main` at `f6cbbda94` (1 Nov 2026, 13:32 ICT). The sibli
 | Input | `git archive` of `apps/`, `packages/` and `scripts/` at that commit, so only tracked files |
 | Parser | TypeScript 6.0.3 compiler API (`createSourceFile` only: no type checking, nothing executed), Node.js v26.13.0 |
 | Files parsed | 7,447 code files (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`) in `apps/app`, `apps/admin`, `apps/api`, `packages` and `scripts` |
-| Script | A Node script kept with the #3344 planning notes, outside the repository. The rules below are what it does; every count can be re-derived by search, as the spot checks show. |
+| Scripts | The analysis scripts (Node, on the TypeScript parser) are not in the repository. The importer, test-file and design-check counts can be re-derived by search; the spot checks below show how. The Design and Screens columns cannot: they come from the reachability walk, whose exact rules are the next three sections. |
 
 ### What counts as an importer
 
 - A **run-time importer** is a file outside the tests that names the file in a static `import`, a dynamic `import("...")` or a `require("...")`, and uses at least one imported binding as a value. `@mobile/*` (apps/app) and `@/*` (apps/admin) resolve through each app's tsconfig `paths`. A specifier without a platform suffix counts for every variant that exists: `@mobile/components/BirthDateField` counts for both `BirthDateField.tsx` and `BirthDateField.native.tsx`.
 - An import whose bindings are only used as types, or an `import type`, is **type-only** and is shown apart.
 - `export { X } from "..."` re-exports: the re-exporting file is shown as "re-exported by", and a file that imports the re-exported name counts as **via re-export**. Six files re-export one to four names each from these folders; none is an index barrel.
-- **Test files** are `__tests__/`, `*.test.*`, `*.spec.*`, `e2e/`, `test-support/`, `lint-fixtures/` and the vitest and Playwright configs. The "Test files" column counts test files that import the file, mock it (`vi.mock`, `jest.mock`), or name its path in a string (tests that read source text). Tests that walk a whole folder are not counted per file: most are guards that look for a pattern and pass whether a file exists or not, but `home-design-parity.test.ts` is not (see `BottomNavIcon.tsx` under [Found outside the four folders](#found-outside-the-four-folders)).
+- **Test files** are `__tests__/`, `*.test.*`, `*.spec.*`, `e2e/`, `test-support/`, `lint-fixtures/` and the vitest and Playwright configs. The "Test files" column counts test files that import the file, mock it (`vi.mock`, `jest.mock`), or name its path in a string: a string literal, or the literal text of a template, that contains the file's path below the app's `src/` folder, with or without the extension, at the start or after a `/` and not running on into a longer name. So `components/Toast.tsx`, `../components/Toast.tsx`, `${root}/src/components/Toast.tsx` and `from "@mobile/components/Toast"` all name `components/Toast.tsx`. Tests that walk a whole folder are not counted per file: most are guards that look for a pattern and pass whether a file exists or not, but `home-design-parity.test.ts` is not (see `BottomNavIcon.tsx` under [Found outside the four folders](#found-outside-the-four-folders)).
 - `apps/api` and the root `scripts/` count as **tooling**. Nothing in the four folders is used there.
 - **Lines** are newline counts (`wc -l`).
 
@@ -53,7 +53,7 @@ Every number comes from `main` at `f6cbbda94` (1 Nov 2026, 13:32 ICT). The sibli
 
 ### Old design, new design, both
 
-The customer design mix (`apps/app/src/design/designMix.ts`) is fixed at build time. Production builds leave `EXPO_PUBLIC_DESIGN_MIX` empty, which turns every piece on: the new design, the default since 23 Oct (#3915). `none` turns every piece off: the old design, which both app vitest configs pin. For every run-time import the script records the condition under which the importer uses it: `if`/`else`, early returns, `? :`, `&&` and `||`, local components and local constants. It then walks the graph with every `isDesignMixOn(...)` check true and again with every check false, each time once for phones and once for desktop (every `isDesktop` in the app means `width >= mobileShellLayout.desktopBreakpoint`, 1024). Any other condition (a feature flag, a prop, `Platform.OS`) stays free, so a branch counts as reachable when some value of it reaches the file.
+The customer design mix (`apps/app/src/design/designMix.ts`) is fixed at build time. Production builds leave `EXPO_PUBLIC_DESIGN_MIX` empty, which turns every piece on: the new design, the default since 23 Oct (#3915). `none` turns every piece off: the old design, which both app vitest configs pin. For every run-time import the script records the condition under which the importer uses an imported binding, from these constructs only: `if`/`else`; an `if` without `else` whose branch always ends in `return` or `throw`, which guards the statements after it; `? :`; `&&`, `||` and `!`; a local `const` whose value contains a design check (followed up to five steps); a named local function or component, which runs under the conditions of the places that use it (an inline callback runs where it is written); and JSX, `dynamic(...)` or `lazy(...)` held in a local `const`, which render or load where the constant is used. `switch` statements and props passed between files are not followed. The script then walks the graph with every `isDesignMixOn(...)` check true and again with every check false, each time once for phones and once for desktop (every `isDesktop` in the app means `width >= mobileShellLayout.desktopBreakpoint`, 1024). Every other condition (a feature flag, a prop, `Platform.OS`) is free: an import counts when some choice of the free conditions makes its condition true, judged one import at a time, and an import with more than 16 free conditions counts as used.
 
 | Design | Meaning |
 | --- | --- |
@@ -67,13 +67,13 @@ The customer design mix (`apps/app/src/design/designMix.ts`) is fixed at build t
 
 Two facts about the code are built in. Only `app/golink.tsx` provides the v2 shell context, so `useCustomerShellVariant()` answers "v2" only there, with `goLink` on, below 1024 px. And a prop of a local component counts as known when every call site in that file passes a string literal; this is how `<ShopExploreRelated variant="v2" />` in `CustomerShopDetailScreen.tsx` is resolved.
 
-The admin walk is the same with `isAdminDesignMixOn(...)` (`apps/admin/src/config/adminDesignMix.ts`, 43 calls in 35 files): every piece off is the classic admin that production runs, every piece on is the end state of the switch-over.
+The admin walk is the same with `isAdminDesignMixOn(...)` (`apps/admin/src/config/adminDesignMix.ts`; 43 calls in 35 files outside tests, 46 in 36 with them): every piece off is the classic admin that production runs, every piece on is the end state of the switch-over.
 
 Limits. Free conditions make "both" and the screen lists upper bounds: the walk can reach a file through a branch no real user sees, such as a feature flag that is off on every lane. A screen that picks its body from a route prop counts as reaching every file any of its branches uses: `CustomerDiscoveryScreen.tsx` serves `/brand`, `/category`, `/coupons`, `/discover` and `/shops` through one `switch`, and `CustomerMoneyActionScreen.tsx` serves `/withdraw`, `/withdraw/my-cashback` and `/method/create` by `mode`, so their routes share one screen list. "old only", "new only" and "neither" are firm: no path exists in the other setting. Counting is per file, not per export, so a file is reached when any of its exports is used; [exports nothing uses](#exports-nothing-uses-inside-live-files) are listed separately.
 
 ### Spot checks
 
-Three counts from the tables, re-derived with `git grep` (direct importers, tests left out):
+Four counts from this page, re-derived with `git grep` (tests left out): three direct-importer counts and the design checks.
 
 ```sh
 git grep -l -E "['\"](@mobile/components/MotionPressable|\.{1,2}/([.][.]/)*(components/)?MotionPressable)['\"]" f6cbbda94 -- apps/app \
@@ -82,6 +82,8 @@ git grep -l -E "['\"](@mobile/design/guide/GuideControls|\./GuideControls)['\"]"
   | grep -v -E "__tests__|\.test\.|/e2e/" | wc -l   # 58; the table adds 1 importer via a re-export
 git grep -l -E "['\"](@/components/ui/modal|(\.\./)+ui/modal|\.\./modal)['\"]" f6cbbda94 -- apps/admin \
   | grep -v -E "\.test\." | wc -l                    # 26
+git grep -n "isDesignMixOn(" f6cbbda94 -- apps/app ":(exclude)apps/app/src/design/designMix.ts" \
+  ":(exclude)**/__tests__/**" ":(exclude)**/*.test.*" | wc -l   # 76 lines; with -l, 47 files
 ```
 
 ## Customer app: `src/components/` (113 files)
@@ -90,58 +92,58 @@ git grep -l -E "['\"](@/components/ui/modal|(\.\./)+ui/modal|\.\./modal)['\"]" f
 
 | File | Lines | Run-time importers | Test files | Design | Screens that reach it |
 | --- | ---: | ---: | ---: | --- | --- |
-| `AccountPageShell.tsx` | 1329 | 18 (re-exported by 1) | 26 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
+| `AccountPageShell.tsx` | 1329 | 18 (re-exported by 1) | 31 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
 | `AmountStillOwedNotice.tsx` | 56 | 2 | 0 | both | 18: `/credit-score`, `/language`, `/login`, `/membership` +14 |
-| `AppearanceSection.tsx` | 173 | 1 | 1 | both; phones: old design only | 1: `/language` |
-| `AppOpenPopupModal.tsx` | 354 | 1 | 1 | both | 1: `/` |
+| `AppearanceSection.tsx` | 173 | 1 | 3 | both; phones: old design only | 1: `/language` |
+| `AppOpenPopupModal.tsx` | 354 | 1 | 2 | both | 1: `/` |
 | `BiometricUnlockSection.tsx` | 256 | 2 | 1 | both | 1: `/language` |
 | `BirthDateField.native.tsx` | 97 | 4 | 0 | both | 5: `/age-verification`, `/missing-orders`, `/profile`, `/profile/info` +1 |
 | `BirthDateField.tsx` | 89 | 4 | 0 | both | 5: `/age-verification`, `/missing-orders`, `/profile`, `/profile/info` +1 |
 | `BirthDateField.types.ts` | 32 | 0 (+2 type-only) | 0 | types only | none |
 | `bottomNavScrollCollapse.ts` | 296 | 13 | 2 | both | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
-| `BrandCard.tsx` | 634 | 11 | 11 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
+| `BrandCard.tsx` | 634 | 11 | 19 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
 | `brandCardMetrics.ts` | 425 | 7 (+4 via re-export, re-exported by 1) | 20 | both | all (root layout) |
 | `BrandDetailLink.tsx` | 32 | 12 | 0 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
-| `BrandLogoTile.tsx` | 204 | 8 | 4 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
+| `BrandLogoTile.tsx` | 204 | 8 | 6 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
 | `CarouselDots.tsx` | 129 | 3 | 2 | both | 6: `/`, `/brand`, `/category`, `/coupons` +2 |
 | `CarouselRail.tsx` | 91 | 1 | 1 | both | 1: `/` |
-| `CategoryGlyph.tsx` | 32 | 8 | 1 | both | 8: `/`, `/brand`, `/category`, `/category/[name]` +4 |
-| `ContactSupportSection.tsx` | 60 | 3 | 3 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
-| `CustomerCookieConsentBanner.tsx` | 672 | 5 | 7 | both | 7: `/`, `/login`, `/privacy-notice`, `/profile` +3 |
-| `CustomerDesktopBrandLink.tsx` | 95 | 2 | 3 | both | all (root layout) |
-| `CustomerDesktopFooter.tsx` | 405 | 10 | 4 | both | all (root layout) |
-| `CustomerDesktopFooterSlot.tsx` | 45 | 13 | 2 | both | all (root layout) |
-| `CustomerDesktopHeader.tsx` | 482 | 6 | 2 | both | all (root layout) |
+| `CategoryGlyph.tsx` | 32 | 8 | 2 | both | 8: `/`, `/brand`, `/category`, `/category/[name]` +4 |
+| `ContactSupportSection.tsx` | 60 | 3 | 4 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
+| `CustomerCookieConsentBanner.tsx` | 672 | 5 | 9 | both | 7: `/`, `/login`, `/privacy-notice`, `/profile` +3 |
+| `CustomerDesktopBrandLink.tsx` | 95 | 2 | 4 | both | all (root layout) |
+| `CustomerDesktopFooter.tsx` | 405 | 10 | 5 | both | all (root layout) |
+| `CustomerDesktopFooterSlot.tsx` | 45 | 13 | 3 | both | all (root layout) |
+| `CustomerDesktopHeader.tsx` | 482 | 6 | 3 | both | all (root layout) |
 | `CustomerDesktopRouteChrome.tsx` | 79 | 1 | 4 | both | all (root layout) |
 | `CustomerFaqAccordion.tsx` | 206 | 3 (+5 type-only) | 2 | both; phones: old design only | 3: `/faqs`, `/missing-orders`, `/referral` |
 | `CustomerLineOfficialFab.tsx` | 117 | 3 | 2 | both; desktop only | 3: `/`, `/privacy-notice`, `/terms-of-service` |
 | `CustomerLocaleRegionControl.tsx` | 273 | 1 | 3 | both | all (root layout) |
 | `CustomerLocaleRegionSheet.tsx` | 151 | 2 | 1 | both | 2: `/`, `/language` |
-| `CustomerMobileBottomNav.tsx` | 1188 | 12 (re-exported by 1) | 21 | both | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
+| `CustomerMobileBottomNav.tsx` | 1188 | 12 (re-exported by 1) | 25 | both | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
 | `CustomerProfileBar.tsx` | 167 | 1 | 2 | both | all (root layout) |
-| `CustomerProfileMenu.tsx` | 533 | 1 | 7 | both | all (root layout) |
+| `CustomerProfileMenu.tsx` | 533 | 1 | 8 | both | all (root layout) |
 | `CustomerProfileNav.tsx` | 157 | 1 | 1 | both | all (root layout) |
-| `CustomerRouteState.tsx` | 478 | 25 | 7 | both | all (root layout) |
-| `CustomerSectionTabs.tsx` | 196 | 8 | 5 | both | 12: `/method/create`, `/missing-invite`, `/missing-orders`, `/privacy-notice` +8 |
+| `CustomerRouteState.tsx` | 478 | 25 | 10 | both | all (root layout) |
+| `CustomerSectionTabs.tsx` | 196 | 8 | 8 | both | 12: `/method/create`, `/missing-invite`, `/missing-orders`, `/privacy-notice` +8 |
 | `CustomerSignInNavGraphic.tsx` | 50 | 1 | 1 | both | all (root layout) |
-| `DesktopHeaderSearch.tsx` | 241 | 1 | 6 | both | all (root layout) |
-| `FavoriteBrandsHero.tsx` | 173 | 1 | 3 | both; phones: old design only | 1: `/favorite` |
+| `DesktopHeaderSearch.tsx` | 241 | 1 | 7 | both | all (root layout) |
+| `FavoriteBrandsHero.tsx` | 173 | 1 | 5 | both; phones: old design only | 1: `/favorite` |
 | `FeatureBetaBadge.tsx` | 39 | 3 | 0 | both | all (root layout) |
-| `GoGoPassAvatar.tsx` | 100 | 4 | 1 | both | all (root layout) |
+| `GoGoPassAvatar.tsx` | 100 | 4 | 2 | both | all (root layout) |
 | `GoGoPassBadge.tsx` | 45 | 2 | 2 | both | all (root layout) |
 | `GoGoPassMark.tsx` | 62 | 3 | 2 | both | all (root layout) |
-| `golink/GoLinkGuidelineIllustrations.tsx` | 243 | 1 | 1 | both | 2: `/`, `/golink` |
-| `goLinkNavTab.tsx` | 56 | 1 | 1 | both | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
-| `GradientFill.tsx` | 83 | 17 (+2 type-only) | 1 | both | all (root layout) |
+| `golink/GoLinkGuidelineIllustrations.tsx` | 243 | 1 | 2 | both | 2: `/`, `/golink` |
+| `goLinkNavTab.tsx` | 56 | 1 | 2 | both | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
+| `GradientFill.tsx` | 83 | 17 (+2 type-only) | 3 | both | all (root layout) |
 | `gradientStop.ts` | 17 | 1 | 1 | new only | 4: `/`, `/golink`, `/shop/[id]`, `/wallet/updates` |
 | `guideUrlPolicy.ts` | 72 | 1 | 1 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
 | `GuideWebContent.native.tsx` | 82 | 1 | 3 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
-| `GuideWebContent.tsx` | 96 | 1 | 1 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
+| `GuideWebContent.tsx` | 96 | 1 | 4 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
 | `HapticsSection.tsx` | 89 | 1 | 1 | both; phones: old design only | 1: `/language` |
-| `InviteCodeField.tsx` | 359 | 2 | 2 | both | 4: `/login`, `/profile`, `/register`, `/wallet` |
+| `InviteCodeField.tsx` | 359 | 2 | 3 | both | 4: `/login`, `/profile`, `/register`, `/wallet` |
 | `InviteRecordSection.tsx` | 203 | 1 | 1 | both | 1: `/privacy-center` |
-| `KeyboardAwareScreen.tsx` | 82 | 15 | 1 | both | 44: `/account-setup`, `/activity`, `/age-verification`, `/auth/action` +40 |
-| `LanguageRegionSection.tsx` | 172 | 1 | 2 | both; phones: old design only | 1: `/language` |
+| `KeyboardAwareScreen.tsx` | 82 | 15 | 7 | both | 44: `/account-setup`, `/activity`, `/age-verification`, `/auth/action` +40 |
+| `LanguageRegionSection.tsx` | 172 | 1 | 3 | both; phones: old design only | 1: `/language` |
 | `layout/DualPaneLayout.tsx` | 134 | 3 | 1 | both | 3: `/dev/dual-pane-preview`, `/gototrack/merchant/[id]`, `/shop/[id]` |
 | `layout/GoGoTrackDualPaneList.tsx` | 115 | 1 | 1 | both | 1: `/gototrack/merchant/[id]` |
 | `layout/ShopDualPaneList.tsx` | 105 | 1 | 1 | both | 1: `/shop/[id]` |
@@ -151,29 +153,29 @@ git grep -l -E "['\"](@/components/ui/modal|(\.\./)+ui/modal|\.\./modal)['\"]" f
 | `LineMiniAppStoreLaunchCard.tsx` | 292 | 2 | 1 | both | 1: `/` |
 | `LinkMyCashbackConnectorDots.tsx` | 104 | 1 | 2 | both | 2: `/link-mycashback`, `/link-mycashback/my-cashback-sign-in` |
 | `LinkMyCashbackConnectorRow.tsx` | 82 | 2 | 2 | both | 2: `/link-mycashback`, `/link-mycashback/my-cashback-sign-in` |
-| `ListFilterBar.tsx` | 336 | 5 | 5 | both | 5: `/favorite`, `/missing-invite`, `/missing-orders`, `/referral` +1 |
-| `ListPagination.tsx` | 174 | 5 | 0 | both | 4: `/activity`, `/missing-orders`, `/referral`, `/wallet` |
-| `LocaleRegionPrimitives.tsx` | 96 | 4 (re-exported by 1) | 1 | both | all (root layout) |
+| `ListFilterBar.tsx` | 336 | 5 | 7 | both | 5: `/favorite`, `/missing-invite`, `/missing-orders`, `/referral` +1 |
+| `ListPagination.tsx` | 174 | 5 | 1 | both | 4: `/activity`, `/missing-orders`, `/referral`, `/wallet` |
+| `LocaleRegionPrimitives.tsx` | 96 | 4 (re-exported by 1) | 2 | both | all (root layout) |
 | `logoRetryPolicy.ts` | 24 | 1 | 1 | both | 15: `/`, `/brand`, `/category`, `/category/[name]` +11 |
-| `LogoutConfirmCard.tsx` | 180 | 2 | 2 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
-| `MaskedUserIdRow.tsx` | 124 | 1 | 2 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
+| `LogoutConfirmCard.tsx` | 180 | 2 | 3 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
+| `MaskedUserIdRow.tsx` | 124 | 1 | 4 | both | 45: `/activity`, `/age-verification`, `/brand`, `/category` +41 |
 | `MissingFriendReportList.tsx` | 164 | 1 | 1 | both | 1: `/missing-invite` |
 | `MissingInviterClaimCard.tsx` | 259 | 1 | 3 | both | 1: `/missing-invite` |
 | `MotionPressable.tsx` | 219 | 158 | 4 | both | all (root layout) |
-| `NavigationBarSection.tsx` | 189 | 2 | 1 | both | 1: `/language` |
-| `openExternalUrl.ts` | 15 | 12 | 8 | both | 30: `/auth/line-callback`, `/credit-score`, `/faqs`, `/favorite` +26 |
-| `OsGrantChecklistSection.tsx` | 277 | 3 | 1 | both | 2: `/language`, `/privacy-center` |
+| `NavigationBarSection.tsx` | 189 | 2 | 3 | both | 1: `/language` |
+| `openExternalUrl.ts` | 15 | 12 | 10 | both | 30: `/auth/line-callback`, `/credit-score`, `/faqs`, `/favorite` +26 |
+| `OsGrantChecklistSection.tsx` | 277 | 3 | 2 | both | 2: `/language`, `/privacy-center` |
 | `PaidOnlyWithdrawNotice.tsx` | 57 | 4 | 1 | both | 21: `/credit-score`, `/language`, `/login`, `/membership` +17 |
 | `PayoutDetailCorrectionPanel.tsx` | 282 | 1 | 6 | both | 1: `/wallet` |
-| `PayoutMethodCard.tsx` | 343 | 2 | 3 | both | 1: `/method` |
-| `ProfileAvatarImage.tsx` | 70 | 8 | 1 | both | all (root layout) |
-| `ProfileHeroCard.tsx` | 504 | 1 | 7 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
-| `ProfileInfoPanel.tsx` | 2075 | 3 (re-exported by 1) | 20 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
+| `PayoutMethodCard.tsx` | 343 | 2 | 6 | both | 1: `/method` |
+| `ProfileAvatarImage.tsx` | 70 | 8 | 2 | both | all (root layout) |
+| `ProfileHeroCard.tsx` | 504 | 1 | 9 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
+| `ProfileInfoPanel.tsx` | 2075 | 3 (re-exported by 1) | 25 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
 | `profileMenuIcons.ts` | 65 | 4 | 4 | both | all (root layout) |
-| `ProfileMyCashbackLinkSection.tsx` | 199 | 1 | 3 | both | 1: `/profile/mycashback` |
-| `ProfileSocialBrandIcons.tsx` | 109 | 2 (+1 type-only) | 0 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
-| `ProfileStatusPill.tsx` | 106 | 1 | 2 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
-| `ProfileSubPageFrame.tsx` | 448 | 27 | 12 | both | 35: `/activity`, `/age-verification`, `/brand`, `/category` +31 |
+| `ProfileMyCashbackLinkSection.tsx` | 199 | 1 | 5 | both | 1: `/profile/mycashback` |
+| `ProfileSocialBrandIcons.tsx` | 109 | 2 (+1 type-only) | 1 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
+| `ProfileStatusPill.tsx` | 106 | 1 | 4 | both | 3: `/profile`, `/profile/info`, `/profile/mycashback` |
+| `ProfileSubPageFrame.tsx` | 448 | 27 | 17 | both | 35: `/activity`, `/age-verification`, `/brand`, `/category` +31 |
 | `PushPermissionPrimer.tsx` | 230 | 2 | 2 | both | 1: `/language` |
 | `QuestCoinIcon.tsx` | 53 | 2 | 0 | both | 5: `/`, `/quest`, `/quest/[questId]`, `/quest/history` +1 |
 | `QuestListCard.tsx` | 303 | 1 | 2 | both | 1: `/quest` |
@@ -184,25 +186,25 @@ git grep -l -E "['\"](@/components/ui/modal|(\.\./)+ui/modal|\.\./modal)['\"]" f
 | `shop/catalogCopy.ts` | 5 | 3 | 0 | both | 1: `/shop/[id]` |
 | `shop/ShopCashbackTipsPanel.tsx` | 83 | 1 | 1 | both | 1: `/shop/[id]` |
 | `shop/shopCashbackTipsTypes.ts` | 51 | 2 (+4 type-only) | 1 | both | 1: `/shop/[id]` |
-| `shop/ShopCouponDeals.tsx` | 766 | 2 | 3 | both | 6: `/brand`, `/category`, `/coupons`, `/discover` +2 |
+| `shop/ShopCouponDeals.tsx` | 766 | 2 | 7 | both | 6: `/brand`, `/category`, `/coupons`, `/discover` +2 |
 | `shop/useShopCouponEngagement.ts` | 92 | 1 | 0 | new only | 1: `/shop/[id]` |
-| `ShopRedirectOverlay.tsx` | 409 | 3 | 5 | both | 3: `/`, `/golink`, `/shop/[id]` |
-| `ShortcutCard.tsx` | 279 | 3 | 2 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
+| `ShopRedirectOverlay.tsx` | 409 | 3 | 8 | both | 3: `/`, `/golink`, `/shop/[id]` |
+| `ShortcutCard.tsx` | 279 | 3 | 3 | both | 11: `/credit-score`, `/faqs`, `/favorite`, `/language` +7 |
 | `ShortcutCardGroup.tsx` | 136 | 8 | 5 | both | 10: `/credit-score`, `/faqs`, `/favorite`, `/language` +6 |
 | `SignOutEverywhereSection.tsx` | 251 | 2 | 1 | both | 1: `/language` |
-| `Skeleton.tsx` | 352 | 8 | 1 | both | all (root layout) |
+| `Skeleton.tsx` | 352 | 8 | 2 | both | all (root layout) |
 | `SocialBrandIcons.tsx` | 59 | 1 | 0 | both; phones: old design only | 1: `/referral` |
-| `SpendDatePicker.tsx` | 558 | 1 | 3 | both | 1: `/spend` |
+| `SpendDatePicker.tsx` | 558 | 1 | 5 | both | 1: `/spend` |
 | `SpendMediaPermissionPrimer.tsx` | 179 | 1 | 1 | both | 1: `/spend` |
-| `SpendNewCategorySheet.tsx` | 377 | 1 | 2 | both | 1: `/spend` |
+| `SpendNewCategorySheet.tsx` | 377 | 1 | 3 | both | 1: `/spend` |
 | `SponsoredMissionCard.tsx` | 136 | 1 | 1 | both; phones: old design only | 4: `/quest`, `/quest/[questId]`, `/quest/history`, `/quest/leaderboard` |
 | `SponsoredMissionsSection.tsx` | 35 | 1 | 1 | both; phones: old design only | 4: `/quest`, `/quest/[questId]`, `/quest/history`, `/quest/leaderboard` |
 | `SpringPressable.tsx` | 93 | 43 | 0 | both | 32: `/`, `/credit-score`, `/faqs`, `/favorite` +28 |
-| `StatusPill.tsx` | 114 | 4 | 3 | both | 4: `/missing-invite`, `/missing-orders`, `/referral`, `/wallet` |
+| `StatusPill.tsx` | 114 | 4 | 4 | both | 4: `/missing-invite`, `/missing-orders`, `/referral`, `/wallet` |
 | `TabletFrame.tsx` | 47 | 2 | 0 | both; desktop only | 2: `/privacy-notice`, `/terms-of-service` |
-| `Toast.tsx` | 338 | 2 | 114 | both | all (root layout) |
+| `Toast.tsx` | 338 | 2 | 115 | both | all (root layout) |
 | `WalletRevealOverlay.tsx` | 67 | 1 | 1 | **old only** | 51: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +47 |
-| `WithdrawMethodEmptyIllustration.tsx` | 130 | 1 | 0 | both | 1: `/method` |
+| `WithdrawMethodEmptyIllustration.tsx` | 130 | 1 | 1 | both | 1: `/method` |
 
 ## Customer app: `src/components/v2/` (29 files)
 
@@ -242,13 +244,13 @@ The v2 shell switch is gone (#3915); these parts now show only where a design pi
 
 ## Customer app: `src/design/guide/` (27 files)
 
-The design guide kit the owner approved on 8 Oct (#3561). Half of it is reached in both designs because screens that do not branch on the design use it directly, for example `src/howItWorks/HowItWorksScreen.tsx` and the LINE sign-in callback (`src/screens/CustomerLineAuthCallbackScreen.tsx`).
+The design guide kit the owner approved on 8 Oct (#3561). 18 of its 27 files are reached in both designs because screens that do not branch on the design use them directly, for example `src/howItWorks/HowItWorksScreen.tsx` and the LINE sign-in callback (`src/screens/CustomerLineAuthCallbackScreen.tsx`).
 
 | File | Lines | Run-time importers | Test files | Design | Screens that reach it |
 | --- | ---: | ---: | ---: | --- | --- |
 | `countUpModel.ts` | 56 | 2 | 2 | new only | 8: `/credit-score`, `/method/create`, `/quest`, `/quest/[questId]` +4 |
 | `GuideAnimatedNumber.tsx` | 122 | 4 | 2 | new only | 5: `/credit-score`, `/quest`, `/quest/[questId]`, `/quest/history` +1 |
-| `GuideBlocks.tsx` | 322 | 19 | 7 | both | 27: `/credit-score`, `/faqs`, `/favorite`, `/gototrack` +23 |
+| `GuideBlocks.tsx` | 322 | 19 | 8 | both | 27: `/credit-score`, `/faqs`, `/favorite`, `/gototrack` +23 |
 | `GuideCollapse.tsx` | 103 | 4 | 1 | new only | 6: `/faqs`, `/membership`, `/method/create`, `/referral` +2 |
 | `GuideControls.tsx` | 379 | 58 (+1 via re-export, re-exported by 1) | 3 | both | 48: `/`, `/age-verification`, `/auth/action`, `/auth/line-callback` +44 |
 | `GuideCouponCard.tsx` | 71 | 2 | 0 | new only | 2: `/`, `/shop/[id]` |
@@ -262,11 +264,11 @@ The design guide kit the owner approved on 8 Oct (#3561). Half of it is reached 
 | `guideShareCopy.ts` | 19 | 5 | 1 | both | 7: `/quest`, `/quest/[questId]`, `/quest/history`, `/quest/leaderboard` +3 |
 | `guideShareModel.ts` | 53 | 4 | 1 | both | 7: `/quest`, `/quest/[questId]`, `/quest/history`, `/quest/leaderboard` +3 |
 | `GuideShareSheet.tsx` | 292 | 4 | 2 | both | 7: `/quest`, `/quest/[questId]`, `/quest/history`, `/quest/leaderboard` +3 |
-| `GuideSheet.tsx` | 326 | 37 | 7 | both | 40: `/`, `/age-verification`, `/auth/line-callback`, `/brand` +36 |
+| `GuideSheet.tsx` | 326 | 37 | 8 | both | 40: `/`, `/age-verification`, `/auth/line-callback`, `/brand` +36 |
 | `guideSheetModel.ts` | 17 | 1 | 1 | both | 40: `/`, `/age-verification`, `/auth/line-callback`, `/brand` +36 |
 | `GuideShops.tsx` | 162 | 9 | 2 | both | 17: `/`, `/brand`, `/category`, `/category/[name]` +13 |
 | `guideStopColor.ts` | 12 | 1 | 1 | both | all (root layout) |
-| `GuideText.tsx` | 27 | 83 | 4 | both | 62: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +58 |
+| `GuideText.tsx` | 27 | 83 | 5 | both | 62: `(tabs)/_layout`, `/`, `/activity`, `/age-verification` +58 |
 | `guideToastCopy.ts` | 11 | 3 | 1 | both | 21: `/`, `/brand`, `/category`, `/category/[name]` +17 |
 | `guideTokens.ts` | 200 | 66 (+16 type-only) | 15 | both | all (root layout) |
 | `useCountUp.ts` | 131 | 5 | 1 | new only | 8: `/credit-score`, `/method/create`, `/quest`, `/quest/[questId]` +4 |
@@ -400,7 +402,7 @@ The same walk over the rest of `apps/app` found these. They are outside this inv
 | `src/screens/home/BottomNavIcon.tsx` (18) | no importer | `git grep -n -w BottomNavIcon f6cbbda94 -- apps` finds this file, comments in two tests, and a local `function BottomNavIcon` at `src/components/CustomerMobileBottomNav.tsx:846`, which is the one in use. One test keeps the file alive: `home-design-parity.test.ts:526` expects the Home sources to contain `BottomNavIcon`, and `src/test-support/homeSource.ts` reads every file in `src/screens/home/`. Update that test when deleting. | high |
 | `src/screens/home/MyCashbackSetupNudgeBanner.tsx` (134) and `src/account/mycashbackSetupNudgeStorage.ts` (29) | no importer; the storage module is used only by the banner and its own test | `src/__tests__/home-primary-cta.test.ts:108-109` asserts that the Home header and the router do not contain `MyCashbackSetupNudgeBanner`. | high |
 | `src/screens/home/CustomerMobileBottomNav.tsx` (6) | a one-line re-export kept for tests | Only `bottom-nav-unify.test.ts`, `feature-hide-flags.test.ts` and `remaining-customer-route-parity.test.ts` import or read it. | medium: the tests pin it on purpose |
-| `src/screens/v2/auth/AuthEmailStepV2.tsx`, `AuthOtpStepV2.tsx`, `AuthPhoneStepV2.tsx`, `AuthConsentRowsV2.tsx`, `AuthCountrySheetV2.tsx`, `AuthLegalNoticeV2.tsx`, `OtpCountdownRing.tsx`, `otpCountdown.ts`, `authV2ViewModel.ts` (1,961 lines) | unrouted: the v2 sign-in steps | No route reaches them. The three step screens are imported only by `src/__tests__/mobile-input-box-parity.test.ts`; the next five only by those steps (`AuthCountrySheetV2.tsx` also lends its `AuthV2Country` type to `screens/guide/signin/SignInCountrySheet.tsx`); `authV2ViewModel.ts` by nothing. The rest of the folder is live (`AuthBannersV2.tsx`, `AuthPrimaryButtonV2.tsx`, `authV2Parts.tsx`, `youreInLatch.ts`). | high |
+| `src/screens/v2/auth/AuthEmailStepV2.tsx`, `AuthOtpStepV2.tsx`, `AuthPhoneStepV2.tsx`, `AuthConsentRowsV2.tsx`, `AuthCountrySheetV2.tsx`, `AuthLegalNoticeV2.tsx`, `OtpCountdownRing.tsx`, `otpCountdown.ts` (1,855 lines) | unrouted: the v2 sign-in steps | No route reaches them at run time. The three step screens have no run-time importer, and `src/__tests__/mobile-input-box-parity.test.ts` reads them as text; the other five are used at run time only by those steps. Their types are live, so they move first: `authV2ViewModel.ts` in the same folder holds only types (like `BirthDateField.types.ts`), imports the three steps' Props types, and is imported for its types by the live `screens/guide/signin/SignInGuide.tsx`, `screens/guide/signin/SignInWelcomeBack.tsx` and `screens/v2/auth/AuthBannersV2.tsx`; `SignInGuide.tsx` and `SignInCountrySheet.tsx` also use the `AuthV2Country` type from `AuthCountrySheetV2.tsx`. Deleting the eight files before moving those types fails the typecheck. The rest of the folder stays (`authV2ViewModel.ts` for its types, `AuthBannersV2.tsx`, `AuthPrimaryButtonV2.tsx`, `authV2Parts.tsx`, `youreInLatch.ts`). | high, once the types move |
 
 ## brand-shell users
 
@@ -418,7 +420,7 @@ All five files are reached from the root layout (`apps/app/app/_layout.tsx`), so
 | `src/theme/themePreference.ts` | re-exports `DEFAULT_THEME_PREFERENCE` and `parseThemePreference`, which `src/theme/ThemeProvider.tsx` and `src/theme/themePreferenceStorage.ts` use | theme |
 | `src/theme/themePreferenceStorage.ts` | `buildThemePreferenceCookie`, `readThemePreferenceFromDocumentCookie`, `THEME_PREFERENCE_COOKIE_NAME` | themeCookie, theme |
 
-`webDesignParity.ts` also re-exports 20 brand-shell values "while consumers migrate", every token export among them. No run-time file imports any of them from it; one test (`desktop-footer-unification.test.ts`) imports three navigation values through it. So the app never reads brand-shell's colours, spacing, type, radii or breakpoints: `theme/colorPalettes.ts` re-types the hex values and `brand-palette-equality.test.ts` keeps the two equal. That is the gap #3347 closes.
+`webDesignParity.ts` also re-exports 20 brand-shell values "while consumers migrate", among them seven of the eight token exports (all but `brandWindowLayout`). No run-time file imports any of them from it; one test (`desktop-footer-unification.test.ts`) imports three navigation values through it. So the app never reads brand-shell's colours, spacing, type, radii or breakpoints: `theme/colorPalettes.ts` re-types the hex values and `brand-palette-equality.test.ts` keeps the two equal. That is the gap #3347 closes.
 
 ### `apps/app` in tests only
 
@@ -461,9 +463,9 @@ The admin redesign kit is `apps/admin/src/redesign/ui/` (32 components and `stat
 | `button/SupportButton.tsx` | `ButtonLink variant="secondary" size="sm"`; the `DataTable` pager for Previous and Next | 36 tall, 28 from `lg`; the kit is 36 at every width. | #4381, #4382, #4383, #4384, #4385, #4386, #4387, #4388, #4389 | `/brands/[id]`, `/quest/[questId]/edit` |
 | `button/SearchBar.tsx` | the `FilterBar` search box, or `FormField` | An unlabelled 36-tall input; the kit requires a label (`searchLabel`). | #4382, #4383, #4384, #4386, #4387, #4388 | `/quest/[questId]/edit` |
 | `button/SortByDropdown.tsx` | the `FilterBar` selects, or `FormField as="select"` | A bare `<select>`; the kit's selects are labelled. | #4382, #4383, #4384, #4387, #4388 | `/quest/[questId]/edit` |
-| `control/Control.tsx` | `Button`, `ButtonLink`, `IconButton`, `FormField` | `role` (primary, secondary, danger, ghost) becomes `variant`; sizes `L` and `S` become `md`, `header` and `sm`, all 36 tall. | #4382, #4383, #4384, #4386, #4387, #4388, #4390 | `/brands/[id]`, `/brands/brand/[brandId]/[country]`, `/quest/[questId]/edit`; redesign `brands/brandPage/BrandInfoSection.tsx`, through the classic `components/brand/BrandInfoCard.tsx` |
+| `control/Control.tsx` | `Button`, `ButtonLink`, `IconButton`, `FormField` | `role` (primary, secondary, danger, ghost) becomes `variant`; sizes `L` and `S` become `md`, `header` and `sm`, all 36 tall. | #4382, #4383, #4384, #4386, #4387, #4388, #4390 | `/brands/[id]`, `/brands/brand/[brandId]/[country]`, `/quest/[questId]/edit`; redesign `brands/brandPage/BrandInfoSection.tsx`, which imports two helpers and a type from the classic `components/brand/BrandInfoCard.tsx`, the file that imports `Control` |
 | `control/controlTokens.ts` | `buttonClasses()` in `Button.tsx` and the `ggc` tokens (pinned by `kitTokens.test.ts`) | Its values come from `apps/admin/scripts/control-system.mjs`, which the `lint:control-system` gate also reads, so the gate's rule file outlives this module. | as `Control.tsx` | as `Control.tsx` |
-| `dropdown/Dropdown.tsx`, `dropdown/DropdownItem.tsx` | `redesign/frame/FrameProfileMenu.tsx` (frame code, not a kit part) | The classic header's user and notification menus; the new top bar has no alerts bell. | #4392 | `app/not-found.tsx` (through the admin layout), classic only |
+| `dropdown/Dropdown.tsx`, `dropdown/DropdownItem.tsx` | `redesign/frame/FrameProfileMenu.tsx` (frame code, not a kit part) | The classic header's user and notification menus; the new top bar has no alerts bell. | #4392 | `app/not-found.tsx`, only with `errors` on and `frame` off: its `redesign/errors/NotFoundRoute.tsx` renders the admin layout |
 | `modal/index.tsx` | `ConfirmDialog` for a confirmation; `DetailPanel` for a record beside its list | `isOpen` becomes `open`; one generic box becomes parts with a purpose; the kit has no generic modal. | #4381, #4382, #4383, #4384, #4386, #4387, #4388, #4389 | `/quest/[questId]/edit`; redesign `member/MemberReferralsPage.tsx` imports it directly |
 | `table/index.tsx` | `DataTable` with `TextCell`, `DateTimeCell`, `MemberCell` | Thin `<table>` wrappers become one part with columns, a pager and row states. | #4382, #4383, #4385, #4388 | `/quest/[questId]/edit` |
 | `table/RowActionsMenu.tsx` | none yet | The kit's `IconButton` draws "More actions", but no menu opens (`redesign/member/MemberHub.tsx`, line 463). The kit needs a menu part before this can go. | #4381, #4382, #4383, #4384, #4386, #4387, #4388, #4389 | `/brands/[id]`, `/quest/[questId]/edit` |
@@ -471,7 +473,7 @@ The admin redesign kit is `apps/admin/src/redesign/ui/` (32 components and `stat
 What this means for the retire tickets:
 
 - Only `button/TextButton.tsx` (#4387) and the two dropdown files (#4392) belong to a single ticket. Every other part is shared by several sections, so it can go only with the last of them; #4392, which runs last, is the natural place for the final sweep of `components/ui/`.
-- Two redesign files keep old parts alive with every piece on: `redesign/member/MemberReferralsPage.tsx` (the old `Modal`, and `CopyButton` through `ReferralReceiptPanel.tsx`) for #4387, and `redesign/brands/brandPage/BrandInfoSection.tsx` (`Control` and `controlTokens.ts` through `BrandInfoCard.tsx`) for #4383. `redesign/errors/NotFoundRoute.tsx` renders the admin layout, so it shows the classic header's dropdowns only while `frame` is off.
+- Two redesign files keep old parts alive with every piece on. `redesign/member/MemberReferralsPage.tsx` (#4387) imports the old `Modal` and renders the classic `ReferralReceiptPanel.tsx`, which uses the old `CopyButton`. `redesign/brands/brandPage/BrandInfoSection.tsx` (#4383) imports two helpers (`brandInfoDraft`, `changedBrandInfo`) and the `BrandInfoDraft` type from the classic `components/brand/BrandInfoCard.tsx`, which imports the old `Control` (and through it `controlTokens.ts`); those three move before the card can go. `redesign/errors/NotFoundRoute.tsx` renders the admin layout, so `app/not-found.tsx` shows the classic header's dropdowns only with `errors` on and `frame` off.
 - These routes reach old parts but are in no retire ticket's route list, so the "knip clean" criterion would fail without them:
 
 | Route file | Today | Old parts it reaches | Suggested ticket |
@@ -480,11 +482,11 @@ What this means for the retire tickets:
 | `app/(admin)/(others-pages)/brands/brand/[brandId]/[country]/page.tsx` | switches on `brands` to `redesign/brands/brandPage/BrandPage.tsx` | `Badge`, `Control`, `controlTokens` | #4383 |
 | `app/(admin)/(others-pages)/quest/[questId]/edit/page.tsx` | no switch; renders the classic `QuestPageClient` | `CopyButton`, `Badge`, `SearchBar`, `SortByDropdown`, `SupportButton`, `Control`, `controlTokens`, `Modal`, `RowActionsMenu`, `table` | #4388 |
 | `app/(admin)/(others-pages)/conversion/test-orders/page.tsx` | no switch | `SecondaryButton` | #4381 |
-| `app/not-found.tsx` | switches on `errors` to `redesign/errors/NotFoundRoute.tsx` | `Dropdown`, `DropdownItem` (through the admin layout while `frame` is off) | #4392 |
+| `app/not-found.tsx` | switches on `errors` to `redesign/errors/NotFoundRoute.tsx` | `Dropdown`, `DropdownItem`, only with `errors` on and `frame` off (through the admin layout) | #4392 |
 
 ## Proposed shared names
 
-For #3343's Phase 2 (#3351, #3352), posted on #3343 for agreement. Proposed rules:
+For #3343's Phase 2 (#3351, #3352), to be posted on #3343 for agreement. Proposed rules:
 
 1. **One name per job across the customer app and the admin.** Where the admin redesign kit already has the part, its name wins: the owner approved that kit (#4393), and #3343 closed its own admin phases as duplicates of it.
 2. **Drop the `Guide` prefix and the `V2` suffix** when #3351 renames the surviving parts (its step 4). The guide kit keeps its names until then.
