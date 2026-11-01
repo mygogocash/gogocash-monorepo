@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+
+import { formatDateTimeLine } from "../format";
+import {
+  FIXTURE_FINAL_FIXED_AT,
+  FIXTURE_FINAL_QUEST,
+  FIXTURE_NOW_MS,
+  FIXTURE_ROWS,
+  FIXTURE_RUNNING_QUEST,
+  FIXTURE_SETTLING_LOCKS_AT,
+  FIXTURE_SETTLING_QUEST,
+} from "./questWinnersFixtures";
+import {
+  bonusLine,
+  canPayQuestPrize,
+  defaultQuestId,
+  orderedQuests,
+  paidWords,
+  questOptionLabel,
+  questPrizeKey,
+  questPrizeRequest,
+  QUEST_PRIZE_REASON_LIVE,
+  winnerEmails,
+  winnersGate,
+  winnersOrderFixedAt,
+} from "./questWinnersModel";
+
+describe("winnersGate (#4251)", () => {
+  it("given a settled round > then final, the green line and the time the order was fixed", () => {
+    const gate = winnersGate(FIXTURE_FINAL_QUEST, FIXTURE_NOW_MS);
+    expect(gate.final).toBe(true);
+    expect(gate.line).toEqual({
+      tone: "confirmation",
+      text: `Final: safe to announce. The order was fixed on ${formatDateTimeLine(FIXTURE_FINAL_FIXED_AT)}.`,
+    });
+  });
+
+  it("given a settled round with an account + purchase referral > then the late-referral caveat", () => {
+    const gate = winnersGate(
+      {
+        ...FIXTURE_FINAL_QUEST,
+        tasks: [
+          {
+            task_key: "t_ref",
+            task_type: "friend_referral",
+            completion_rule: "first_earning_conversion",
+            points: 100,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+      },
+      FIXTURE_NOW_MS,
+    );
+    expect(gate.final).toBe(true);
+    expect(gate.line.text).toContain(
+      "A referral second half can still land and move the order.",
+    );
+  });
+
+  it("given a round still settling > then not final, amber, and when the order locks (1B)", () => {
+    const gate = winnersGate(FIXTURE_SETTLING_QUEST, FIXTURE_NOW_MS);
+    expect(gate.final).toBe(false);
+    expect(gate.line).toEqual({
+      tone: "rule",
+      text: `Not final yet: the order locks on ${formatDateTimeLine(FIXTURE_SETTLING_LOCKS_AT)}. Emails stay hidden until then.`,
+    });
+  });
+
+  it("given a running round > then not final with the end and the lock", () => {
+    const gate = winnersGate(FIXTURE_RUNNING_QUEST, FIXTURE_NOW_MS);
+    expect(gate.final).toBe(false);
+    expect(gate.line.tone).toBe("rule");
+    expect(gate.line.text).toContain("Not final yet: the round runs until");
+  });
+
+  it("given prizes sent > then final and the record line", () => {
+    const gate = winnersGate(
+      { ...FIXTURE_SETTLING_QUEST, reward_status: true },
+      FIXTURE_NOW_MS,
+    );
+    expect(gate.final).toBe(true);
+    expect(gate.line.text).toMatch(/^Prizes sent: /);
+  });
+
+  it("given unreadable dates > then shut (fails closed)", () => {
+    const gate = winnersGate(
+      { ...FIXTURE_FINAL_QUEST, end_date: "not a date" },
+      FIXTURE_NOW_MS,
+    );
+    expect(gate.final).toBe(false);
+    expect(gate.line.text).toBe(
+      "This round's dates can't be read, so emails stay hidden.",
+    );
+  });
+
+  it("given a delay of 0 > then the order was fixed at the end itself", () => {
+    expect(
+      winnersOrderFixedAt({
+        ...FIXTURE_FINAL_QUEST,
+        reward_distribution_delay_days: 0,
+      })?.getTime(),
+    ).toBe(Date.parse(FIXTURE_FINAL_QUEST.end_date as string));
+  });
+});
+
+describe("quest picker", () => {
+  it("lists the latest end first and opens on the newest round that has started", () => {
+    const quests = [
+      FIXTURE_FINAL_QUEST,
+      FIXTURE_RUNNING_QUEST,
+      FIXTURE_SETTLING_QUEST,
+    ];
+    expect(orderedQuests(quests).map((quest) => quest._id)).toEqual([
+      "q_nov_2026",
+      "q_oct_2026",
+      "q_sep_2026",
+    ]);
+    expect(
+      defaultQuestId(quests, Date.parse("2026-10-20T12:00:00+07:00")),
+    ).toBe("q_oct_2026");
+    expect(defaultQuestId([], FIXTURE_NOW_MS)).toBe("");
+  });
+
+  it("names a quest without a name by its dates", () => {
+    expect(questOptionLabel(FIXTURE_FINAL_QUEST)).toBe("GGQ September 2026");
+    expect(questOptionLabel({ ...FIXTURE_FINAL_QUEST, name: " " })).toBe(
+      "Quest 01/09/2026 to 30/09/2026",
+    );
+  });
+});
+
+describe("rows", () => {
+  it("reads Paid, Unpaid and No prize as the classic payout cell", () => {
+    expect(FIXTURE_ROWS.map(paidWords)).toEqual([
+      "Paid",
+      "Unpaid",
+      "Unpaid",
+      "Unpaid",
+      "Paid",
+      "No prize",
+    ]);
+  });
+
+  it("keeps bonus points to one small line", () => {
+    expect(bonusLine(FIXTURE_ROWS[0])).toBe(
+      "Quest 150 · Referral 50 · Social 25",
+    );
+  });
+
+  it("copies the emails of members holding a prize, rank order, once each", () => {
+    expect(winnerEmails([...FIXTURE_ROWS].reverse())).toEqual([
+      "ploy@example.com",
+      "krit@example.com",
+      "nok@example.com",
+      "arm@example.com",
+      "mew@example.com",
+    ]);
+  });
+});
+
+describe("Pay into wallet", () => {
+  it("is for a Super Admin or the Accountant only", () => {
+    expect(canPayQuestPrize("super_admin", "superadmin")).toBe(true);
+    expect(canPayQuestPrize("accountant", "accountant")).toBe(true);
+    expect(canPayQuestPrize("admin", "approver")).toBe(false);
+    expect(canPayQuestPrize("editor", "support")).toBe(false);
+    expect(canPayQuestPrize("viewer", "viewer")).toBe(false);
+    expect(canPayQuestPrize(undefined, undefined)).toBe(false);
+  });
+
+  it("sends the classic page's payout key", () => {
+    expect(questPrizeKey("q_sep_2026", 2, "65a000000000000000000002")).toBe(
+      "legacy:quest:q_sep_2026:rank:2:user:65a000000000000000000002",
+    );
+  });
+
+  it("leaves the reason out while #4368 is not on main", () => {
+    expect(QUEST_PRIZE_REASON_LIVE).toBe(false);
+    expect(
+      questPrizeRequest("q_sep_2026", FIXTURE_ROWS[1], "THB", "Late payout"),
+    ).toEqual({
+      quest_id: "q_sep_2026",
+      rank: 2,
+      user: FIXTURE_ROWS[1].user_id,
+      expected_amount: 800,
+      expected_currency: "THB",
+    });
+  });
+});
