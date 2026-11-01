@@ -1,12 +1,20 @@
 "use client";
 
-import { useParams, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 
+import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import { useFramePageCrumbs, useFramePagePlace } from "../frame/pageCrumbs";
+import MemberMergePage from "../merge/MemberMergePage";
 
 import MemberActivityPage from "./MemberActivityPage";
 import MemberBenefitsPage from "./MemberBenefitsPage";
@@ -40,22 +48,34 @@ const SECTION_CRUMBS: Readonly<Record<string, readonly string[]>> = {
   login: ["Login and tracking history"],
   referrals: ["Referrals"],
   delete: ["Delete personal data"],
+  merge: ["Merge two accounts"],
 };
 
 /**
  * `/withdraw/[id]` with the `member` design-mix piece on. `?classic=1` keeps
  * today's page, including its tabs. Slice 1 is the hub and profile details.
+ * `merge` is the `merge` piece (#4337): More actions › Merge with another
+ * account and `?section=merge`, for Super Admins only.
  */
-export default function MemberRoute({ legacy }: { legacy: ReactNode }) {
+export default function MemberRoute({
+  legacy,
+  merge = false,
+}: {
+  legacy: ReactNode;
+  merge?: boolean;
+}) {
   const params = useParams();
   const searchParams = useSearchParams();
   const userId = typeof params.id === "string" ? params.id : "";
   if (searchParams.get("classic") === "1") return <>{legacy}</>;
+  const section = searchParams.get("section");
   return (
     <MemberRedesign
       userId={userId}
       from={searchParams.get("from")}
-      section={searchParams.get("section")}
+      // With the piece off, `?section=merge` is just the hub.
+      section={section === "merge" && !merge ? null : section}
+      merge={merge}
     />
   );
 }
@@ -64,11 +84,25 @@ function MemberRedesign({
   userId,
   from,
   section,
+  merge,
 }: {
   userId: string;
   from: string | null;
   section: string | null;
+  merge: boolean;
 }) {
+  const router = useRouter();
+  const pathname = usePathname() || "";
+  // The merge routes are @Roles('superadmin') on the API (#4336), so only a
+  // Super Admin is offered the item or the page; anyone else who opens
+  // `?section=merge` gets Access denied, named as the guards name it.
+  const { apiRole, ready } = usePermissions();
+  const superAdmin = isSuperadminApiRole(apiRole);
+  const mergeDenied = section === "merge" && ready && !superAdmin;
+  useEffect(() => {
+    if (mergeDenied)
+      router.replace(`/403?from=${encodeURIComponent(pathname)}`);
+  }, [mergeDenied, pathname, router]);
   const record = useMemberRecord(userId, from);
   const name =
     record.phase === "ready" ? memberHeading(record.source.user) : "";
@@ -85,7 +119,10 @@ function MemberRedesign({
   useFramePageCrumbs(
     name ? [name, ...(SECTION_CRUMBS[section ?? ""] ?? [])] : [],
   );
-  if (record.phase === "loading") {
+  if (mergeDenied) {
+    return <p className="text-ggc-body text-ggc-ink-muted m-0">Redirecting…</p>;
+  }
+  if (record.phase === "loading" || (section === "merge" && !ready)) {
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>;
   }
   if (record.phase === "error") {
@@ -106,6 +143,18 @@ function MemberRedesign({
         chip={profile.chip}
         links={links}
         figures={record.source}
+      />
+    );
+  }
+  if (section === "merge") {
+    const profile = buildMemberProfile(record.source);
+    return (
+      <MemberMergePage
+        userId={profile.userId}
+        from={from}
+        heading={profile.heading}
+        chip={profile.chip}
+        links={links}
       />
     );
   }
@@ -195,6 +244,7 @@ function MemberRedesign({
       model={buildMemberHub(record.source)}
       links={links}
       sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+      mergeHref={merge && superAdmin ? links.merge : null}
     />
   );
 }

@@ -21,6 +21,8 @@ export type MemberLinks = {
   login: string;
   referrals: string;
   deleteData: string;
+  /** Merge two accounts (#4337), behind the `merge` piece. */
+  merge: string;
 };
 
 function withQuery(
@@ -81,5 +83,6 @@ export function memberLinks(
     login: withQuery(userId, { ...kept, section: "login" }),
     referrals: withQuery(userId, { ...kept, section: "referrals" }),
     deleteData: withQuery(userId, { ...kept, section: "delete" }),
+    merge: withQuery(userId, { ...kept, section: "merge" }),
   };
 }

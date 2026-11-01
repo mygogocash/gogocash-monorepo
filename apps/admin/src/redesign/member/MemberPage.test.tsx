@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PageCrumbsProvider, PagePlaceProvider } from "../frame/pageCrumbs";
@@ -13,12 +20,16 @@ import { buildMemberHub, type MemberSource } from "./memberModel";
 const h = vi.hoisted(() => ({
   search: "",
   record: { phase: "loading" } as unknown,
+  apiRole: "admin" as string | undefined,
+  ready: true,
+  replace: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "user-1" }),
+  usePathname: () => "/withdraw/user-1",
   useSearchParams: () => new URLSearchParams(h.search),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: h.replace }),
 }));
 
 vi.mock("./useMemberRecord", () => ({
@@ -76,7 +87,12 @@ vi.mock("@/lib/query/questQueries", () => ({
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: "admin", can: () => true, isHq: true }),
+  usePermissions: () => ({
+    apiRole: h.apiRole,
+    ready: h.ready,
+    can: () => true,
+    isHq: true,
+  }),
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -86,6 +102,9 @@ vi.mock("next-auth/react", () => ({
 afterEach(() => {
   cleanup();
   h.search = "";
+  h.apiRole = "admin";
+  h.ready = true;
+  h.replace.mockReset();
 });
 
 const ready: MemberSource = {
@@ -323,7 +342,7 @@ describe("MemberHub", () => {
 /** Where the route tells the frame the member page lives in the menu. */
 const placed = vi.fn();
 
-function renderRoute() {
+function renderRoute({ merge }: { merge?: boolean } = {}) {
   const publish = vi.fn();
   render(
     <QueryClientProvider
@@ -335,7 +354,7 @@ function renderRoute() {
     >
       <PagePlaceProvider value={placed}>
         <PageCrumbsProvider value={publish}>
-          <MemberRoute legacy={<p>Old member page</p>} />
+          <MemberRoute legacy={<p>Old member page</p>} merge={merge} />
         </PageCrumbsProvider>
       </PagePlaceProvider>
     </QueryClientProvider>,
@@ -492,6 +511,116 @@ describe("MemberRoute", () => {
     expect(
       screen.queryByRole("heading", { name: "Somchai Jaidee" }),
     ).toBeNull();
+  });
+});
+
+describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
+  const more = () => screen.getByRole("button", { name: "More actions" });
+
+  it("given the merge piece off > then More actions stays disabled, and section=merge shows the hub", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    const publish = renderRoute();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeNull();
+    expect(more().getAttribute("aria-disabled")).toBe("true");
+    expect(more().getAttribute("aria-haspopup")).toBeNull();
+    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
+  it("given a Super Admin with the piece on > then More actions opens a menu with Merge with another account", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    expect(more().getAttribute("aria-disabled")).toBeNull();
+    expect(more().getAttribute("aria-haspopup")).toBe("menu");
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    expect(more().className).toContain("h-9");
+    fireEvent.click(more());
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    const item = within(menu).getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(item.getAttribute("href")).toBe("/withdraw/user-1?section=merge");
+  });
+
+  it("given the menu open > then Esc closes it and focus returns to More actions", () => {
+    h.apiRole = "super_admin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(more());
+  });
+
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
+    "given the %s role with the piece on > then no Merge item: More actions stays disabled and the hub loads",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      renderRoute({ merge: true });
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+      ).toBeTruthy();
+      expect(more().getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(more());
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.queryByText("Merge with another account")).toBeNull();
+    },
+  );
+
+  it.each(["approver", "support", "viewer", "accountant"])(
+    "given the %s role on section=merge > then Access denied names the member page (/403?from=)",
+    (role) => {
+      h.apiRole = role;
+      h.record = { phase: "ready", source: ready };
+      h.search = "section=merge";
+      renderRoute({ merge: true });
+      expect(h.replace).toHaveBeenCalledWith("/403?from=%2Fwithdraw%2Fuser-1");
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+      ).toBeNull();
+    },
+  );
+
+  it("given the session still loading on section=merge > then it waits and sends nobody to Access denied", () => {
+    h.apiRole = undefined;
+    h.ready = false;
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    renderRoute({ merge: true });
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeNull();
+  });
+
+  it("given a Super Admin on section=merge > then board 10A, and the breadcrumb ends Merge two accounts", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    h.search = "section=merge";
+    const publish = renderRoute({ merge: true });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Merge two accounts" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Other account" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
+    ).toBe("/withdraw/user-1");
+    expect(publish).toHaveBeenLastCalledWith([
+      "Somchai Jaidee",
+      "Merge two accounts",
+    ]);
+    expect(h.replace).not.toHaveBeenCalled();
   });
 });
 
