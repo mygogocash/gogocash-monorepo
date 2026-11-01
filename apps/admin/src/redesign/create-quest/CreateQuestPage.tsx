@@ -1,7 +1,7 @@
 "use client";
 
 import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 
@@ -11,7 +11,10 @@ import {
 } from "@/components/quest/questBannerFields";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { questManagementCapabilitiesQueryKey } from "@/lib/query/questQueries";
+import {
+  questListQueryKey,
+  questManagementCapabilitiesQueryKey,
+} from "@/lib/query/questQueries";
 import { formatMoney } from "@/redesign/format";
 
 import PageHeader from "../PageHeader";
@@ -60,6 +63,7 @@ const LOCK_LINE =
  */
 export default function CreateQuestPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { can, canMutateGlobal } = usePermissions();
   const mayWrite = can("quest:manage") && (canMutateGlobal ?? true);
 
@@ -81,6 +85,9 @@ export default function CreateQuestPage() {
     mutationFn: () => launchCreateQuest(draft),
     onSuccess: ({ questId }) => {
       setLaunchError(null);
+      // The cached quest list lacks the new quest and is not refetched on
+      // mount, so the editor would say "Quest not found". Drop it first.
+      queryClient.removeQueries({ queryKey: questListQueryKey, exact: true });
       // /quest/<id> has no page; the quest's edit page is the one that opens.
       router.push(`/quest/${encodeURIComponent(questId)}/edit`);
     },

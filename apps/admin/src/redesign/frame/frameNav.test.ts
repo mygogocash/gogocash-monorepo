@@ -387,31 +387,22 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
 });
 
 describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
-  const questTasksPath = () =>
-    visibleFrameSections(allowAll, "superadmin")
-      .flatMap((s) => s.groups.flatMap((g) => g.items))
-      .find((i) => i.label === "Quest tasks")?.path;
+  const visiblePaths = () =>
+    framePaths(visibleFrameSections(allowAll, "superadmin"));
 
-  it("given quest-tasks off > then the line opens the classic list's tasks shortcut, not a blank page", () => {
+  it("given quest-tasks off > then the line is hidden, so no blank page opens", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
-    expect(questTasksPath()).toBe("/quest?panel=tasks");
+    expect(visiblePaths()).not.toContain("/quest/tasks");
+    expect(visiblePaths()).toContain("/quest/create");
   });
 
-  it("given quest-tasks unset > then the same fallback (fails closed)", () => {
-    expect(questTasksPath()).toBe("/quest?panel=tasks");
+  it("given quest-tasks unset > then hidden too (fails closed)", () => {
+    expect(visiblePaths()).not.toContain("/quest/tasks");
   });
 
-  it("given quest-tasks on > then /quest/tasks", () => {
+  it("given quest-tasks on > then the line opens /quest/tasks", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
-    expect(questTasksPath()).toBe("/quest/tasks");
-  });
-
-  it("given quest-tasks off > then the fallback is a page the app has and no two lines share it", () => {
-    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
-    const paths = framePaths(visibleFrameSections(allowAll, "superadmin"));
-    const routes = new Set(appRoutes());
-    for (const path of paths) expect(routes.has(path.split("?")[0])).toBe(true);
-    expect(new Set(paths).size).toBe(paths.length);
+    expect(visiblePaths()).toContain("/quest/tasks");
   });
 });
 

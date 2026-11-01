@@ -123,7 +123,7 @@ export default function QuestListPage() {
       {
         key: "tasks",
         header: "Tasks",
-        width: "88px",
+        width: "160px",
         cell: (quest) => {
           const count = enabledTaskCount(quest);
           return (
@@ -154,14 +154,24 @@ export default function QuestListPage() {
         width: "88px",
         align: "end",
         cell: (quest) => (
-          <ButtonLink
-            href={`/quest/${encodeURIComponent(quest._id)}/edit`}
-            variant="text"
-            size="sm"
-            aria-label={`Edit ${questListName(quest)}`}
-          >
-            Edit
-          </ButtonLink>
+          <span className="inline-flex gap-1">
+            <ButtonLink
+              href={`/quest/${encodeURIComponent(quest._id)}/edit?panel=winners`}
+              variant="text"
+              size="sm"
+              aria-label={`Winners of ${questListName(quest)}`}
+            >
+              Winners
+            </ButtonLink>
+            <ButtonLink
+              href={`/quest/${encodeURIComponent(quest._id)}/edit`}
+              variant="text"
+              size="sm"
+              aria-label={`Edit ${questListName(quest)}`}
+            >
+              Edit
+            </ButtonLink>
+          </span>
         ),
       },
     ],

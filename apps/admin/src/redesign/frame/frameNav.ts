@@ -20,7 +20,9 @@ import type { FrameIconName } from "./frameIcons";
  * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
  * open the classic quest list (`/quest?panel=…`; the classic editor has them
  * per quest) until pages 61–62 ship; Quest tasks (#4250) opens `/quest/tasks`
- * while its piece is on and `/quest?panel=tasks` while it is off (#5128).
+ * while its piece is on and is hidden while it is off (#5128). Winners and
+ * Rank prizes open the quest list; the redesigned list has a Winners link per
+ * row, and Rank prizes has no page of its own yet.
  * Each of those tickets changes only its own line (#4354). Test orders and
  * Shop orders watch sit under Conversions
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
@@ -493,20 +495,16 @@ function frameGate(path: string): NavSubItem {
 }
 
 /**
- * A line whose page is built behind its own piece. While the piece is off the
- * route renders nothing, so the line opens the classic page that has the same
- * job (#5128). Keyed by the line's path in FRAME_SECTIONS.
+ * Lines whose page is built behind its own piece. The route renders nothing
+ * while the piece is off, so the line is hidden until it is on (#5128).
  */
-const PIECE_FALLBACK_PATHS: Readonly<
-  Record<string, { piece: "quest-tasks"; fallback: string }>
-> = {
-  "/quest/tasks": { piece: "quest-tasks", fallback: "/quest?panel=tasks" },
+const PIECE_GATED_PATHS: Readonly<Record<string, "quest-tasks">> = {
+  "/quest/tasks": "quest-tasks",
 };
 
-function pathForPieces(item: FrameNavItem): FrameNavItem {
-  const rule = PIECE_FALLBACK_PATHS[item.path];
-  if (!rule || isAdminDesignMixOn(rule.piece)) return item;
-  return { ...item, path: rule.fallback };
+function pieceIsOn(item: FrameNavItem): boolean {
+  const piece = PIECE_GATED_PATHS[item.path];
+  return !piece || isAdminDesignMixOn(piece);
 }
 
 /** The frame menu this admin may open, with the sidebar's own gates: role
@@ -525,7 +523,7 @@ export function visibleFrameSections(
           group.items.filter((item) =>
             isNavSubItemVisible(frameGate(item.path), can, apiRole),
           ),
-        ).map(pathForPieces),
+        ).filter(pieceIsOn),
       }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0);
