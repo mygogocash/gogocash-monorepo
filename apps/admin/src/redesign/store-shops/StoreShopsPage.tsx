@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
+import { checkShopSlug } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { CatalogShop } from "@/types/catalog";
 
@@ -16,6 +17,7 @@ import DetailPanelDock from "../ui/DetailPanelDock";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
+  listStoreBrands,
   listStoreProducts,
   listStoreShops,
   productsForShop,
@@ -42,7 +44,7 @@ type PanelMode = { kind: "make" } | { kind: "edit"; id: string };
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=store-shops.
  *
  * Boards: 1A list, 1B make, 1C edit, 1D hide confirm, 1E could not save.
- * Link-name as-you-type check stays greyed until #4255.
+ * Link-name check and shops-only list land with #4255.
  */
 export default function StoreShopsPage() {
   const queryClient = useQueryClient();
@@ -55,6 +57,12 @@ export default function StoreShopsPage() {
     retry: false,
   });
 
+  const brandsQ = useQuery({
+    queryKey: ["catalog", "brands"],
+    queryFn: listStoreBrands,
+    retry: false,
+  });
+
   const productsQ = useQuery({
     queryKey: ["catalog", "products"],
     queryFn: listStoreProducts,
@@ -63,7 +71,11 @@ export default function StoreShopsPage() {
 
   const allRows = listQ.data ?? [];
   const shops = useMemo(() => shopsOnly(allRows), [allRows]);
-  const makeBrandOptions = useMemo(() => brandOptions(allRows), [allRows]);
+  const makeBrandOptions = useMemo(
+    () => brandOptions(brandsQ.data ?? allRows),
+    [brandsQ.data, allRows],
+  );
+  const [linkCheckMessage, setLinkCheckMessage] = useState<string | null>(null);
 
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [draft, setDraft] = useState<ShopDraft>(emptyDraft);
@@ -83,6 +95,44 @@ export default function StoreShopsPage() {
     );
   }, [hideTarget, productsQ.data]);
 
+  useEffect(() => {
+    if (panel === null) {
+      setLinkCheckMessage(null);
+      return;
+    }
+    const slug = draft.link_name.trim();
+    if (!slug) {
+      setLinkCheckMessage(null);
+      return;
+    }
+    let cancelled = false;
+    const handle = window.setTimeout(() => {
+      void checkShopSlug({
+        slug,
+        ...(draft.brand_id ? { brand_id: draft.brand_id } : {}),
+      })
+        .then((answer) => {
+          if (cancelled) return;
+          if (answer.available) {
+            setLinkCheckMessage(`“${answer.slug}” is free`);
+            return;
+          }
+          if (answer.reason === "empty") {
+            setLinkCheckMessage("Enter a link name with letters or numbers");
+            return;
+          }
+          setLinkCheckMessage(`“${answer.slug}” is already taken`);
+        })
+        .catch(() => {
+          if (!cancelled) setLinkCheckMessage(null);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [panel, draft.link_name, draft.brand_id]);
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!draft.brand_id.trim()) {
@@ -94,6 +144,7 @@ export default function StoreShopsPage() {
       setSaveError(null);
       setPanel(null);
       await queryClient.invalidateQueries({ queryKey: ["catalog", "shops"] });
+      await queryClient.invalidateQueries({ queryKey: ["catalog", "brands"] });
     },
     onError: (error) => {
       setSaveError(getApiErrorMessage(error, "Could not save"));
@@ -296,7 +347,8 @@ export default function StoreShopsPage() {
           busy={saveMutation.isPending}
           readOnly={!mayWrite}
           error={saveError}
-          linkNameCheckWaiting
+          linkNameCheckWaiting={false}
+          linkNameCheckMessage={linkCheckMessage}
         />
       </DetailPanelDock>
 

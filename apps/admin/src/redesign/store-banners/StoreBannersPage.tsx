@@ -40,7 +40,7 @@ type PanelMode = { kind: "add" } | { kind: "edit"; id: string };
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=store-banners.
  *
  * Boards: 1A list, 1B edit panel, 1C archive confirm, 1D country read-only,
- * 1E empty, 1F could not save. Picture upload stays greyed until #4255.
+ * 1E empty, 1F could not save. Picture upload uses catalog media (#4255).
  */
 export default function StoreBannersPage() {
   const queryClient = useQueryClient();
@@ -306,7 +306,7 @@ export default function StoreBannersPage() {
           busy={saveMutation.isPending}
           readOnly={!mayWrite}
           error={saveError}
-          pictureWaiting
+          pictureWaiting={false}
         />
       </DetailPanelDock>
 

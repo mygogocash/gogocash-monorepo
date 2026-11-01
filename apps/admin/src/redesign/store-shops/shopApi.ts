@@ -1,9 +1,17 @@
 import client, { fetcher } from "@/lib/axios/client";
 import type { CatalogProduct, CatalogShop } from "@/types/catalog";
 
-/** List catalog shops (and brands until #4255 filters shops-only). */
+/** List catalog shops (#4255: server returns shops-only). */
 export function listStoreShops(): Promise<CatalogShop[]> {
   return fetcher("/admin/catalog/shops") as Promise<CatalogShop[]>;
+}
+
+/**
+ * #4255: brand picker for Make a shop — every brand (not shops-only), so a
+ * brand without a shop link can still be chosen.
+ */
+export function listStoreBrands(): Promise<CatalogShop[]> {
+  return fetcher("/admin/catalog/brands") as Promise<CatalogShop[]>;
 }
 
 /** List catalog products — used to name products that hide with a shop. */

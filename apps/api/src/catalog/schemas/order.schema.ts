@@ -40,6 +40,43 @@ export class CommerceOrderItem {
   image_url?: string;
 }
 
+/** #4255: who took a step on the order panel. */
+@Schema({ _id: false })
+export class CommerceOrderHistoryActor {
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['member', 'system', 'admin'],
+  })
+  kind!: 'member' | 'system' | 'admin';
+
+  @Prop({ type: String, default: null })
+  admin_id!: string | null;
+
+  @Prop({ type: String, default: null })
+  label!: string | null;
+}
+
+/** #4255: one step of an order's life (oldest first on the document). */
+@Schema({ _id: false })
+export class CommerceOrderHistoryEntry {
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['made', 'paid', 'packing', 'sent', 'cancelled', 'refunded'],
+  })
+  step!: 'made' | 'paid' | 'packing' | 'sent' | 'cancelled' | 'refunded';
+
+  @Prop({ type: Date, required: true })
+  at!: Date;
+
+  @Prop({ type: CommerceOrderHistoryActor, required: true })
+  actor!: CommerceOrderHistoryActor;
+
+  @Prop({ type: String, default: null })
+  note!: string | null;
+}
+
 @Schema({ collection: 'commerce_orders', timestamps: true })
 export class CommerceOrder {
   @Prop({ required: true, unique: true, index: true, trim: true })
@@ -106,6 +143,10 @@ export class CommerceOrder {
 
   @Prop({ type: Date })
   fulfilled_at?: Date;
+
+  /** #4255: every status step, oldest first. Absent on pre-change orders. */
+  @Prop({ type: [CommerceOrderHistoryEntry], default: [] })
+  history!: CommerceOrderHistoryEntry[];
 }
 
 export const CommerceOrderSchema = SchemaFactory.createForClass(CommerceOrder);

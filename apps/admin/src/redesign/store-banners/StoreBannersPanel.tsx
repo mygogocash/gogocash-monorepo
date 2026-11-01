@@ -8,6 +8,9 @@ import FormField from "../ui/FormField";
 import ImageUpload from "../ui/ImageUpload";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import { uploadStoreBannerPicture } from "./bannerApi";
 import {
   DEVICE_OPTIONS,
   LANGUAGE_OPTIONS,
@@ -32,8 +35,8 @@ export type StoreBannersPanelProps = {
   /** Server or client refusal shown above Save. */
   error?: string | null;
   /**
-   * Until catalog picture upload is proven on preview (#4255), the picture
-   * slot stays greyed with "Waiting on the server".
+   * When true, the picture slot stays greyed. #4255 turns this off once the
+   * catalog media upload route is live.
    */
   pictureWaiting?: boolean;
 };
@@ -55,6 +58,8 @@ export default function StoreBannersPanel({
 }: StoreBannersPanelProps) {
   const liveId = useId();
   const [picked, setPicked] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const title =
     mode === "add"
       ? "Add a banner"
@@ -74,9 +79,22 @@ export default function StoreBannersPanel({
       file={picked}
       onFile={(file) => {
         setPicked(file);
-        onChange({ ...draft, image_url: URL.createObjectURL(file) });
+        setUploadError(null);
+        setUploading(true);
+        void uploadStoreBannerPicture(file)
+          .then((url) => {
+            onChange({ ...draft, image_url: url });
+          })
+          .catch((err: unknown) => {
+            setUploadError(
+              getApiErrorMessage(err, "Could not upload this picture"),
+            );
+          })
+          .finally(() => {
+            setUploading(false);
+          });
       }}
-      disabled={readOnly || busy}
+      disabled={readOnly || busy || uploading}
     />
   );
 
@@ -124,7 +142,19 @@ export default function StoreBannersPanel({
           {pictureWaiting ? (
             <StateBlock variant="waiting">{picture}</StateBlock>
           ) : (
-            picture
+            <>
+              {picture}
+              {uploading ? (
+                <p className="text-ggc-caption text-ggc-ink-muted m-0 mt-2">
+                  Uploading…
+                </p>
+              ) : null}
+              {uploadError ? (
+                <p className="text-ggc-caption text-ggc-danger m-0 mt-2">
+                  {uploadError}
+                </p>
+              ) : null}
+            </>
           )}
         </DetailPanelSection>
 

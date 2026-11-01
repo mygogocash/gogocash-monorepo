@@ -148,7 +148,7 @@ describe("StoreShopsPage: drawn states", () => {
     expect(panel.className).toContain("w-[440px]");
     expect(within(panel).getByLabelText("Brand")).toHaveValue("");
     expect(within(panel).getByLabelText("Link name")).toHaveValue("");
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(panel).getByRole("switch", { name: "Shown to members" }),
     ).toHaveAttribute("aria-checked", "true");
@@ -174,7 +174,7 @@ describe("StoreShopsPage: drawn states", () => {
       "support@gogocash.co",
     );
     expect(within(panel).getByText(/Last saved/i)).toBeTruthy();
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
     expect(
       within(panel).getByRole("switch", { name: "Shown to members" }),
     ).toHaveAttribute("aria-checked", "true");

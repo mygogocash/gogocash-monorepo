@@ -28,11 +28,11 @@ export type StoreShopsPanelProps = {
   /** Server or client refusal shown above Save. */
   error?: string | null;
   /**
-   * Until Nest ships the shop link-name check (#4255), the as-you-type check
-   * stays greyed with "Waiting on the server". The link name field itself
-   * stays editable so Make / Edit can still save.
+   * When true, the as-you-type check stays greyed. #4255 turns this off.
    */
   linkNameCheckWaiting?: boolean;
+  /** Live check line under the link name (free / taken / empty). */
+  linkNameCheckMessage?: string | null;
 };
 
 /**
@@ -50,6 +50,7 @@ export default function StoreShopsPanel({
   readOnly = false,
   error = null,
   linkNameCheckWaiting = true,
+  linkNameCheckMessage = null,
 }: StoreShopsPanelProps) {
   const shownId = useId();
   const title =
@@ -159,6 +160,10 @@ export default function StoreShopsPanel({
                   Checking if this link name is free
                 </p>
               </StateBlock>
+            ) : linkNameCheckMessage ? (
+              <p className="text-ggc-caption text-ggc-ink-muted m-0">
+                {linkNameCheckMessage}
+              </p>
             ) : null}
 
             <FormField

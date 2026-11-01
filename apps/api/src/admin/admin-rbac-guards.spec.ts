@@ -24,6 +24,7 @@ import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { AdminCatalogController } from 'src/catalog/catalog.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops

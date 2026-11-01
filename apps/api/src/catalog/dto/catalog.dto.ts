@@ -400,3 +400,14 @@ export class CreateMediaUploadDto {
   @IsEnum(['banner', 'brand', 'shop', 'product'])
   folder!: 'banner' | 'brand' | 'shop' | 'product';
 }
+
+/** #4255: `GET /admin/catalog/shops/slug-check`. */
+export class ShopSlugCheckQueryDto {
+  @IsString()
+  @MaxLength(120)
+  slug!: string;
+
+  @IsOptional()
+  @IsMongoId()
+  brand_id?: string;
+}

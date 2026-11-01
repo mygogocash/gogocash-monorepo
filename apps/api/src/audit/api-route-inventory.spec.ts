@@ -926,12 +926,16 @@ describe('API route inventory', () => {
       //   (`viewer` / `approver`+conversion:manage); POST
       //   partner-refresh/preview|apply. Apply fail-closed behind
       //   ADMIN_PARTNER_REFRESH_APPLY_ENABLED.
-      total: 680,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4255): GET
+      //   /admin/catalog/shops/slug-check on AdminCatalogController. `viewer`
+      //   like GET /admin/catalog/shops. Shop link name availability for the
+      //   redesign shops form; no personal data, not MCP-allowlisted.
+      total: 681,
       controllers: 115,
-      paths: 590,
+      paths: 591,
       public: 97,
       authenticated: 149,
-      role_gated: 421,
+      role_gated: 422,
       partner_scoped: 1,
       internal: 12,
     });

@@ -144,7 +144,7 @@ describe("StoreBannersPage: drawn states", () => {
       "aria-checked",
       "true",
     );
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    expect(within(panel).queryByText("Waiting on the server")).toBeNull();
     expect(within(panel).getByRole("button", { name: "Save" })).toBeTruthy();
   });
 
