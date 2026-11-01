@@ -4,6 +4,11 @@
 export type MyOfferRecord = {
   _id?: string;
   createdAt?: string;
+  /**
+   * #4938 — false on Shopee TH rows (chat-app sharing prohibited). Absent on
+   * older API builds; the app treats missing as true.
+   */
+  copy_allowed?: boolean;
   deeplink?: string;
   merchant_id?: number;
   offer_id?: number | string;

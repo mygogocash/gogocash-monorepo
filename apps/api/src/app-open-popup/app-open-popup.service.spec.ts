@@ -238,6 +238,21 @@ describe('AppOpenPopupService', () => {
       expect(findOne).not.toHaveBeenCalledWith({ key: APP_OPEN_POPUP_SET_KEY });
     });
 
+    it('replaceAll > given a partner tracking link > then 400 and writes nothing (#4938)', async () => {
+      const service = await buildService();
+      await expect(
+        service.replaceAll({
+          popups: [inputItem({ link: 'https://invl.me/clk123' })],
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringContaining('partner tracking link'),
+          statusCode: 400,
+        }),
+      });
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('replaceAll > given market TW > then 400 and writes nothing', async () => {
       const service = await buildService();
       await expect(

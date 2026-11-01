@@ -8,6 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 
+import { assertNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
 
@@ -220,8 +221,12 @@ export class AppOpenPopupService {
     const registered = await this.countries.listIso2Codes();
     const parsed: AdminCmsMarket = requireAdminCmsMarket(market, registered);
     const previousPopups = await this.readSetForAdmin(market);
+    // #4938 — each popup destination must not be a partner tracking hop
+    // (DTO also has @IsNotPartnerTrackingUrl; this covers direct service calls).
+    for (const item of dto.popups) {
+      assertNotPartnerTrackingUrl(item.link);
+    }
     const popups = dto.popups.slice(0, MAX_APP_OPEN_POPUPS).map(toStored);
-
     const doc =
       parsed.kind === 'market'
         ? await this.setModel

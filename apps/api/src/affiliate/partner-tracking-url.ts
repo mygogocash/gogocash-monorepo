@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   registerDecorator,
   type ValidationArguments,
@@ -118,6 +119,18 @@ function textNamesPartnerTrackingLink(text: string, nested: boolean): boolean {
 export function isPartnerTrackingUrl(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   return textNamesPartnerTrackingLink(value, true);
+}
+
+/**
+ * Service-level refusal for paths that do not go through ValidationPipe
+ * (or that want a second check after DTO validation). Empty / relative /
+ * in-app values pass through — same rule as `isPartnerTrackingUrl`.
+ */
+export function assertNotPartnerTrackingUrl(value: unknown): void {
+  if (!isPartnerTrackingUrl(linkTextOf(value))) return;
+  throw new BadRequestException(
+    `This ${PARTNER_TRACKING_URL_REFUSAL}`,
+  );
 }
 
 /** A field's link text: the value itself, or the `url` of a link object (the floating widget link). */

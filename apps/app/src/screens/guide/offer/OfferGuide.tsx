@@ -74,20 +74,23 @@ export function OfferGuide({ onBack, onCopyLink, rows }: OfferGuideProps) {
                     </GText>
                   ) : null}
                 </View>
-                <MotionPressable
-                  accessibilityLabel={tc(COPY.copyLink)}
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  hoverLift={false}
-                  onPress={() => onCopyLink(row.deeplink)}
-                  pressScale={0.94}
-                  style={styles.copyHit}
-                >
-                  <Copy color={g.greenText} size={18} />
-                  <GText bold color={g.greenText} size={14}>
-                    {tc(COPY.copyLink)}
-                  </GText>
-                </MotionPressable>
+                {row.copyAllowed !== false ? (
+                  <MotionPressable
+                    accessibilityLabel={tc(COPY.copyLink)}
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    hoverLift={false}
+                    onPress={() => onCopyLink(row.deeplink)}
+                    pressScale={0.94}
+                    style={styles.copyHit}
+                    testID={`offer-copy-${row.offer_id || row.id}`}
+                  >
+                    <Copy color={g.greenText} size={18} />
+                    <GText bold color={g.greenText} size={14}>
+                      {tc(COPY.copyLink)}
+                    </GText>
+                  </MotionPressable>
+                ) : null}
               </View>
             ))}
           </View>

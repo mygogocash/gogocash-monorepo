@@ -3962,8 +3962,46 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { offer_id: 7, user_id: userId, offer_name: 'Shopee' },
+        {
+          offer_id: 7,
+          user_id: userId,
+          offer_name: 'Shopee',
+          // #4938 — non-Shopee-TH rows keep Copy.
+          copy_allowed: true,
+        },
       ]);
+    });
+
+    it('findMyOffer > given a Shopee TH row > then copy_allowed is false (#4938)', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([{ offer_id: 577, user_id: userId, source: 'involve' }]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 577,
+            offer_name: 'Shopee TH - CPS',
+            source: 'involve',
+            merchant_domains: ['shopee.co.th'],
+          },
+        ]),
+      );
+
+      const [row] = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(row).toMatchObject({
+        offer_id: 577,
+        offer_name: 'Shopee TH - CPS',
+        copy_allowed: false,
+      });
+      expect(offerModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ offer_id: { $in: [577] } }),
+      );
     });
 
     /*
@@ -4104,7 +4142,7 @@ describe('OfferService', () => {
         offer_id: { $in: [7, 9] },
       });
       expect(offerQuery.select).toHaveBeenCalledWith(
-        'offer_id offer_name source',
+        'offer_id offer_name source merchant_domains',
       );
       expect(offerQuery.lean).toHaveBeenCalledTimes(1);
       expect(offerModel.findOne).not.toHaveBeenCalled();
@@ -4164,18 +4202,19 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { ...rows[0], offer_name: 'Shopee' },
-        { ...rows[1], offer_name: undefined },
-        { ...rows[2], offer_name: 'Lazada' },
+        { ...rows[0], offer_name: 'Shopee', copy_allowed: true },
+        { ...rows[1], offer_name: undefined, copy_allowed: true },
+        { ...rows[2], offer_name: 'Lazada', copy_allowed: true },
       ]);
-      // Same keys as the per-row version: offer_name is present even when no
-      // offer matched, so the serialized JSON is unchanged.
+      // Same keys as the per-row version: offer_name and copy_allowed are
+      // present even when no offer matched, so the serialized JSON is stable.
       expect(Object.keys(result[1])).toEqual([
         '_id',
         'offer_id',
         'user_id',
         'deeplink',
         'offer_name',
+        'copy_allowed',
       ]);
     });
 

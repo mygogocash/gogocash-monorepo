@@ -518,6 +518,11 @@ describe('FloatingWidgetService', () => {
         /widgets\[0\]\.link/,
       ],
       [
+        'a partner tracking external link (#4938)',
+        input({ link: { kind: 'external', url: 'https://invl.me/clk123' } }),
+        /partner tracking link/,
+      ],
+      [
         'a window that ends before it starts',
         input({
           startsAt: '2026-09-29T00:00:00+07:00',

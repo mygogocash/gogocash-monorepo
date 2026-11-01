@@ -25,6 +25,7 @@ import {
   assertInScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { assertNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { CountriesService } from 'src/countries/countries.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
@@ -321,6 +322,10 @@ export class FloatingWidgetService {
     const valid = widgets as FloatingWidgetInput[];
     const host = resolveFloatingWidgetMediaHost();
     valid.forEach((widget, index) => {
+      // #4938 — external destinations must not be a partner tracking hop.
+      if (widget.link?.kind === 'external') {
+        assertNotPartnerTrackingUrl(widget.link.url);
+      }
       if (!isFloatingWidgetMediaUrl(widget.imageStaticUrl, host, 'static')) {
         throw new BadRequestException(
           mediaHostMessage(`widgets[${index}].imageStaticUrl`, 'static'),

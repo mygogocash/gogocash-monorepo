@@ -3,6 +3,8 @@ import { isMyOfferList, type MyOfferRecord } from "@mobile/api/offersTypes";
 
 // View-model row matching the screen's fixture shape (myOfferRows).
 export type MyOfferRow = {
+  /** #4938 — false hides Copy (Shopee TH chat-app ban). Default true. */
+  copyAllowed: boolean;
   createdAt: string;
   deeplink: string;
   id: string;
@@ -26,6 +28,8 @@ function formatRowDate(createdAt: string | undefined): string {
 
 export function mapMyOffersToRows(records: MyOfferRecord[]): MyOfferRow[] {
   return records.map((record, index) => ({
+    // Older APIs omit the mark; keep Copy until the API says otherwise.
+    copyAllowed: record.copy_allowed !== false,
     createdAt: formatRowDate(record.createdAt),
     deeplink: record.deeplink ?? "",
     id: record._id || `my-offer-${index}`,

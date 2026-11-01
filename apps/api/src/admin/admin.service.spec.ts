@@ -10239,6 +10239,27 @@ describe('AdminService', () => {
       expect(update.$set.link_kind_5).toBe('app');
     });
 
+    it('updateBannerHome > given a partner tracking link > then it refuses with 400 and writes nothing (#4938)', async () => {
+      bannerModel.findOne.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateBannerHome({
+          link_1: 'https://invl.me/clk123',
+          image_1: null,
+          image_2: null,
+          image_3: null,
+          image_4: null,
+          image_5: null,
+        } as never),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: expect.stringContaining('partner tracking link'),
+          statusCode: 400,
+        }),
+      });
+      expect(bannerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('updateBannerHome > given no link_kind sent > then a slot defaults to external', async () => {
       bannerModel.findOne.mockReturnValue(makeQuery(null));
       bannerModel.findOneAndUpdate.mockReturnValue(

@@ -199,6 +199,7 @@ import {
 } from '../affiliate/member-tag';
 import { isAccesstradeTrackingLink } from '../affiliate/tracking-link-authority';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import { isShopeeThOffer } from './shopee-th-offer';
 import {
   parsePartnerProgrammeName,
   resolveCustomerOfferName,
@@ -2284,20 +2285,23 @@ export class OfferService implements OnApplicationBootstrap {
     const offerIds = [...new Set(list.map((item) => item.offer_id))];
     const offers = await this.offerModel
       .find({ offer_id: { $in: offerIds } })
-      .select('offer_id offer_name source')
+      .select('offer_id offer_name source merchant_domains')
       .lean();
     const offerKey = (source: string | undefined, offerId: unknown) =>
       `${source ?? 'involve'}:${String(offerId)}`;
-    const offerNames = new Map(
-      offers.map((offer) => [
-        offerKey(offer.source, offer.offer_id),
-        offer.offer_name,
-      ]),
+    const offerByKey = new Map(
+      offers.map((offer) => [offerKey(offer.source, offer.offer_id), offer]),
     );
-    return list.map((item) => ({
-      ...withMemberTaggedXtraClickLink(item, user._id),
-      offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
-    }));
+    return list.map((item) => {
+      const offer = offerByKey.get(offerKey(item.source, item.offer_id));
+      return {
+        ...withMemberTaggedXtraClickLink(item, user._id),
+        offer_name: offer?.offer_name,
+        // #4938 — Shopee TH CPS prohibits sharing in chat apps; the app hides
+        // Copy when this is false. Default true so older clients keep working.
+        copy_allowed: !isShopeeThOffer(offer ?? {}),
+      };
+    });
   }
 
   async favoriteOfferByUser(

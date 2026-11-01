@@ -257,11 +257,12 @@ import {
   accesstradeLinkRefused,
   assertGoLiveLinkCarriesMemberTag,
 } from 'src/affiliate/member-tag';
-import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { assertNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import {
   checkShopNowUrl,
   SHOP_NOW_PAGE_REFUSED_CODE,
 } from 'src/affiliate/shop-now-url';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   assertCashbackAllowedAnswered,
@@ -4775,10 +4776,14 @@ export class AdminService {
     for (let slot = 1; slot <= 5; slot += 1) {
       const linkKey = `link_${slot}`;
       const kindKey = `link_kind_${slot}`;
-      const link = resolveSlotLink(
-        updateData[linkKey as keyof UpdateBannerHomeDto],
-        current[linkKey],
-      );
+      // #4938 — refuse a newly pasted partner tracking hop. Existing stored
+      // values are listed by the read-only audit; they do not block a save
+      // that does not re-send them.
+      const providedLink = updateData[linkKey as keyof UpdateBannerHomeDto];
+      if (providedLink !== undefined && providedLink !== null) {
+        assertNotPartnerTrackingUrl(providedLink);
+      }
+      const link = resolveSlotLink(providedLink, current[linkKey]);
       linkUpdates[linkKey] = link;
       linkUpdates[kindKey] = resolveSlotLinkKind(
         updateData[kindKey as keyof UpdateBannerHomeDto],
@@ -5633,6 +5638,9 @@ export class AdminService {
     const rails = normalizeLandingRailsForSave(input?.rails);
 
     for (const rail of rails) {
+      // #4938 — landing-rail `link` may be a relative path or a full URL; only
+      // a partner tracking hop is refused.
+      assertNotPartnerTrackingUrl(rail.link);
       if (
         rail.brandsDesktop.length > MAX_LANDING_RAIL_BRANDS ||
         rail.brandsMobile.length > MAX_LANDING_RAIL_BRANDS

@@ -15,6 +15,7 @@ const liveDeeplink = {
 
 const demoRows: readonly MyOfferRow[] = [
   {
+    copyAllowed: true,
     createdAt: "28 Mar 2026",
     deeplink: "https://gogoca.sh/offer/agoda-summer",
     id: "row-1",
@@ -22,6 +23,7 @@ const demoRows: readonly MyOfferRow[] = [
     offer_name: "Agoda Summer Cashback",
   },
   {
+    copyAllowed: true,
     createdAt: "22 Mar 2026",
     deeplink: "https://gogoca.sh/offer/shopee-daily",
     id: "row-2",
@@ -46,6 +48,7 @@ describe("mapMyOffersToRows", () => {
   it("given lean deeplink docs > then maps to the screen row shape", () => {
     expect(mapMyOffersToRows([liveDeeplink])).toEqual([
       {
+        copyAllowed: true,
         createdAt: "28 Mar 2026",
         deeplink: "https://invol.co/aff_m?offer_id=1024&url=...",
         id: "684a40ffddc06da72b9852bb",
@@ -59,12 +62,24 @@ describe("mapMyOffersToRows", () => {
     const rows = mapMyOffersToRows([{ _id: "x1", deeplink: "https://gogoca.sh/d" }]);
 
     expect(rows[0]).toEqual({
+      copyAllowed: true,
       createdAt: "",
       deeplink: "https://gogoca.sh/d",
       id: "x1",
       offer_id: "",
       offer_name: "",
     });
+  });
+
+  it("given copy_allowed false (#4938) > then the row hides Copy", () => {
+    const rows = mapMyOffersToRows([
+      {
+        ...liveDeeplink,
+        copy_allowed: false,
+        offer_name: "Shopee TH - CPS",
+      },
+    ]);
+    expect(rows[0]?.copyAllowed).toBe(false);
   });
 });
 
@@ -86,6 +101,7 @@ describe("resolveMyOfferRows", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.offer_name).toBe("Agoda Summer Cashback");
     expect(rows[0]?.offer_id).toBe("1024");
+    expect(rows[0]?.copyAllowed).toBe(true);
   });
 
   it("backend envelope or null > then returns empty — never Agoda/Shopee demos", () => {

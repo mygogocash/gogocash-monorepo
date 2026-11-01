@@ -20,6 +20,7 @@ import {
   UpdateCatalogProductDto,
   UpdateShopDto,
 } from './dto/catalog.dto';
+import { assertNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -202,6 +203,8 @@ export class CatalogService {
   ) {
     assertCanMutateGlobal(access);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
+    // #4938 — catalogue CTA free-text must not carry a partner tracking hop.
+    assertNotPartnerTrackingUrl(dto.cta_value);
     return this.bannerModel.create({
       ...dto,
       created_by: actor?.email || actor?.userId,
@@ -745,6 +748,8 @@ export class CatalogService {
     if (dto.device !== undefined) fields.device = dto.device;
     if (dto.cta_type !== undefined) fields.cta_type = dto.cta_type;
     if (dto.cta_value !== undefined) {
+      // #4938 — refuse a partner tracking hop in the free-text CTA.
+      assertNotPartnerTrackingUrl(dto.cta_value);
       fields.cta_value = requireTrimmedString(dto.cta_value, 500, 'cta value');
     }
     if (dto.priority !== undefined) fields.priority = dto.priority;
