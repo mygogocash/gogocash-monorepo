@@ -3,6 +3,8 @@ import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
 import AppOpenPopupLiveStrip from "@/components/banner/AppOpenPopupLiveStrip";
 import AppOpenPopupSettingsForm from "@/components/banner/AppOpenPopupSettingsForm";
 import BannerSubNav from "@/components/banner/BannerSubNav";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import RedesignedPopupsPage from "@/redesign/popups/PopupsPage";
 import type { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -10,7 +12,7 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Modal popups | GoGoCash Admin",
+  title: "Modal pop-ups | GoGoCash Admin",
   description: "Configure app-open modal popups and redirect links.",
 };
 
@@ -20,10 +22,15 @@ const items: BreadcrumbItem[] = [
   { label: "Modal popups" },
 ];
 
+/**
+ * Modal pop-ups — classic form, or redesign tab 54 (#4243) when
+ * `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `popups`.
+ */
 export default async function BannerModalPopupsPage(
   props: DefaultAppPageProps,
 ) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("popups")) return <RedesignedPopupsPage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="Modal popups" items={items} />
