@@ -96,8 +96,7 @@ export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBr
         // the coupon toggle OFF was falsely showing "Grab Coupon".
         showGrabCoupon: offer.offer_display_tags?.grab_coupon_tag === true,
         expireInDays: resolveExpireInDays(offer),
-        // #3885 — Brand info tags. List may omit is_platform until the public
-        // allowlist includes it; treat missing as off.
+        // #3885 — Brand info tags from the public offer allowlist.
         isPlatform: offer.is_platform === true,
         isTopBrand: offer.extra_store === true,
         logo: resolveLogo(offer),

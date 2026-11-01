@@ -72,8 +72,36 @@ describe('MemoryRateLimitHitStore', () => {
 });
 
 describe('process-wide shared store', () => {
-  it('two guards with different Reflectors share the process store after it is installed', () => {
+  const originalEnv = process.env.NODE_ENV;
+
+  afterEach(() => {
+    process.env.NODE_ENV = originalEnv;
+    setSharedRateLimitStore(undefined);
+  });
+
+  /**
+   * Install through RateLimitSharedModule.onModuleInit — the production path —
+   * so the guard reads the same module-scoped processStore that AppModule
+   * loads. Calling setSharedRateLimitStore from this file alone can hit a
+   * Jest dual-instance of rate-limit.store when AppModule is imported first.
+   */
+  async function installSharedStore(
+    store: Pick<MongoRateLimitHitStore, 'ensureIndexes' | 'tryConsume'>,
+  ): Promise<RateLimitSharedModule> {
+    process.env.NODE_ENV = 'production';
+    const module = new RateLimitSharedModule(
+      store as unknown as MongoRateLimitHitStore,
+    );
+    await module.onModuleInit();
+    return module;
+  }
+
+  it('two guards with different Reflectors share the process store after it is installed', async () => {
     const shared = new MemoryRateLimitHitStore();
+    const module = await installSharedStore({
+      ensureIndexes: jest.fn().mockResolvedValue(undefined),
+      tryConsume: shared.tryConsume.bind(shared),
+    });
     const guardA = new RateLimitGuard(new Reflector());
     const guardB = new RateLimitGuard(new Reflector());
     const handler = () => undefined;
@@ -83,16 +111,14 @@ describe('process-wide shared store', () => {
       handler,
     );
 
-    // Install AFTER construction — production boot order: Nest constructs
-    // guards, then RateLimitSharedModule.onModuleInit sets the store.
-    setSharedRateLimitStore(shared);
-
     expect(
       guardA.canActivate(makeContext(handler, '/admin/login', '1.2.3.4')),
     ).toBe(true);
     expect(() =>
       guardB.canActivate(makeContext(handler, '/admin/login', '1.2.3.4')),
     ).toThrow(HttpException);
+
+    module.onModuleDestroy();
   });
 
   it('async tryConsume still shares one budget across two guards', async () => {
@@ -101,7 +127,10 @@ describe('process-wide shared store', () => {
       tryConsume: (key, now, windowMs, max) =>
         Promise.resolve(inner.tryConsume(key, now, windowMs, max)),
     };
-    setSharedRateLimitStore(asyncStore);
+    const module = await installSharedStore({
+      ensureIndexes: jest.fn().mockResolvedValue(undefined),
+      tryConsume: asyncStore.tryConsume.bind(asyncStore),
+    });
     const guardA = new RateLimitGuard(new Reflector());
     const guardB = new RateLimitGuard(new Reflector());
     const handler = () => undefined;
@@ -117,6 +146,8 @@ describe('process-wide shared store', () => {
     await expect(
       guardB.canActivate(makeContext(handler, '/admin/login', '1.2.3.4')),
     ).rejects.toBeInstanceOf(HttpException);
+
+    module.onModuleDestroy();
   });
 });
 

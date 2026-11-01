@@ -176,6 +176,7 @@ describe('staging-money-contract-qa safety guards', () => {
       CUSTOMER_JWT: 'customer-secret-token',
       INVALID_SUB_CUSTOMER_JWT: invalidSubToken,
       QA_COUPON_ID: '0123456789abcdef01234567',
+      // Cloud shells often export MONGO_URI; this case must still fail closed.
       MONGO_URI: '',
     });
     const output = `${result.stdout}${result.stderr}`;
