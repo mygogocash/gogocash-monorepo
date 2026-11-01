@@ -15,6 +15,7 @@ import {
   proofUrl,
   purchaseDay,
   stageCounts,
+  stageFilterCaption,
   statusSub,
   submittedLine,
   trackingNote,
@@ -514,6 +515,169 @@ describe("claimProgress: the money rule's order", () => {
       "todo",
     ]);
   });
+
+  // Review round 2 (M1): a claim stays Submitted until the partner-record
+  // sync writes (dry-run since R73), while the API already sends the
+  // partner's conversion. Steps 3 to 5 follow that conversion, as Partner's
+  // answer does; the stored stage still names the pill.
+  const SUBMITTED = claim({
+    status: "under_review",
+    partnerSubmittedAt: at(10, 10, 7, 0),
+    partnerSubmittedByName: "ploy.k",
+  });
+
+  it("given a Submitted claim the partner already paid > then every step done, as Partner's answer says, and the pill stays Submitted", () => {
+    const paid = claim({
+      ...SUBMITTED,
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: true,
+        withdrawable: true,
+      }),
+    });
+    expect(claimStage(paid)).toBe("submitted");
+    expect(statusSub(paid)).toBe("10/10/2026");
+    expect(states(paid)).toEqual(["done", "done", "done", "done", "done"]);
+    const steps = claimProgress(paid);
+    expect(steps[1].sub).toBe(
+      "Submitted to the partner by ploy.k · 10/10/2026 · 07:00",
+    );
+    // Step 4 carries when the partner's status changed; step 3 names the
+    // conversion only, so the one time is not read as the approval time.
+    expect(steps[2].sub).toBe("Conversion 990000041");
+    expect(steps[3].sub).toBe("14/10/2026 · 03:20");
+    expect(steps[4].sub).toBe("39.00 THB cashback is withdrawable");
+    expect(partnerAnswer(paid)?.status).toBe("Paid");
+  });
+
+  it("given a Submitted claim the partner approved and has not paid > then step 3 done with its conversion and time, and the partner's payment next", () => {
+    const approved = claim({
+      ...SUBMITTED,
+      partnerSettlement: settlement({ withdrawable: true }),
+    });
+    expect(claimStage(approved)).toBe("submitted");
+    expect(states(approved)).toEqual([
+      "done",
+      "done",
+      "done",
+      "current",
+      "todo",
+    ]);
+    const steps = claimProgress(approved);
+    expect(steps[2].sub).toBe("Conversion 990000041 · 14/10/2026 · 03:20");
+    expect(steps[3].sub).toBe("Only after this is the member paid");
+    expect(steps[4].sub).toBe("Never paid from this page");
+  });
+
+  it("given a Submitted claim whose conversion the partner rejected > then step 3 failed, nothing after it, and no cashback", () => {
+    const rejected = claim({
+      ...SUBMITTED,
+      partnerSettlement: settlement({ payment: "rejected", cashback: 39 }),
+    });
+    expect(claimStage(rejected)).toBe("submitted");
+    expect(states(rejected)).toEqual([
+      "done",
+      "done",
+      "failed",
+      "todo",
+      "todo",
+    ]);
+    expect(claimProgress(rejected)[2].sub).toBe(
+      "Rejected · Conversion 990000041",
+    );
+    expect(partnerAnswer(rejected)).toMatchObject({
+      status: "Rejected",
+      cashback: null,
+    });
+  });
+
+  it("given a Submitted claim whose conversion is still pending, or no conversion yet > then the partner decides next", () => {
+    for (const sent of [
+      SUBMITTED,
+      claim({
+        ...SUBMITTED,
+        partnerSettlement: settlement({ payment: "pending" }),
+      }),
+    ]) {
+      expect(states(sent)).toEqual(["done", "done", "current", "todo", "todo"]);
+      expect(claimProgress(sent)[2].sub).toBe(
+        "The partner decides, on its own conversion",
+      );
+    }
+  });
+
+  it("given a Tracking claim over two order lines, the newest rejected and the other paid > then the steps read the settlement's line, as Partner's answer does (L3)", () => {
+    const tracked = claim({
+      trackedConversions: [
+        {
+          conversionId: "990000062",
+          status: "rejected",
+          offerName: "Shopee",
+          convertedAt: at(10, 12, 9, 12),
+        },
+        {
+          conversionId: "990000061",
+          status: "approved",
+          offerName: "Shopee",
+          convertedAt: at(10, 12, 9, 12),
+        },
+      ],
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: true,
+        withdrawable: true,
+        conversionIds: ["990000061", "990000062"],
+      }),
+    });
+    expect(claimStage(tracked)).toBe("tracking");
+    expect(states(tracked)).toEqual(["done", "done", "done", "done", "done"]);
+    expect(claimProgress(tracked)[2].sub).toBe("Approved");
+    expect(partnerAnswer(tracked)?.status).toBe("Paid");
+  });
+
+  it("given a Tracking claim whose newest line is approved but the settlement says rejected > then the steps follow the settlement", () => {
+    const tracked = claim({
+      trackedConversions: [
+        {
+          conversionId: "990000071",
+          status: "approved",
+          offerName: "Shopee",
+          convertedAt: at(10, 12, 9, 12),
+        },
+      ],
+      partnerSettlement: settlement({
+        payment: "rejected",
+        conversionIds: ["990000071"],
+      }),
+    });
+    expect(states(tracked)).toEqual(["done", "done", "failed", "todo", "todo"]);
+    expect(claimProgress(tracked)[2].sub).toBe("Rejected");
+    expect(partnerAnswer(tracked)?.cashback).toBeNull();
+  });
+
+  it("given a settlement that says paid without the known paid word > then steps 4 and 5 stay ahead, never done (L2)", () => {
+    // Not sent by today's API (paid is always known), but the rule is
+    // `partnerPaid`, not the payment word.
+    const unknown = claim({
+      status: "approved",
+      resolvedAt: at(10, 12, 2, 5),
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: false,
+        withdrawable: true,
+      }),
+    });
+    expect(states(unknown)).toEqual([
+      "done",
+      "done",
+      "done",
+      "current",
+      "todo",
+    ]);
+    expect(claimProgress(unknown)[3].sub).toBe(
+      "Only after this is the member paid",
+    );
+  });
 });
 
 describe("partnerAnswer", () => {
@@ -712,6 +876,94 @@ describe("partnerAnswer", () => {
     ).toEqual(["990000021"]);
   });
 
+  it("given a paid claim the wallet holds back > then the partner paid, so 'not withdrawable yet', never 'until the partner pays' (L2)", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          ...PAID,
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: true,
+            withdrawable: false,
+          }),
+        }),
+      )?.cashback,
+    ).toEqual({ text: "39.00 THB · not withdrawable yet" });
+  });
+
+  it("given a Submitted or Tracking claim whose partner conversion was rejected > then no cashback line, priced or not (L2)", () => {
+    const rejectedConversion = settlement({
+      payment: "rejected",
+      cashback: 39,
+    });
+    expect(
+      partnerAnswer(
+        claim({
+          status: "under_review",
+          partnerSettlement: rejectedConversion,
+        }),
+      )?.cashback,
+    ).toBeNull();
+    expect(
+      partnerAnswer(
+        claim({
+          trackedConversions: [
+            {
+              conversionId: "990000041",
+              status: "rejected",
+              offerName: "Shopee",
+              convertedAt: at(10, 12, 9, 12),
+            },
+          ],
+          partnerSettlement: rejectedConversion,
+        }),
+      )?.cashback,
+    ).toBeNull();
+  });
+
+  it("given a settlement that says paid without the known paid word > then Approved, never Paid (L2)", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          status: "approved",
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: false,
+          }),
+        }),
+      )?.status,
+    ).toBe("Approved");
+  });
+
+  it("given a settlement with no update time > then the tracked conversion's time on a Tracking claim, the link time on a linked one (L2)", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          trackedConversions: [
+            {
+              conversionId: "990000004",
+              status: "approved",
+              offerName: "Shopee",
+              convertedAt: at(10, 12, 9, 12),
+            },
+          ],
+          partnerSettlement: settlement({
+            conversionIds: ["990000004"],
+            updatedAt: null,
+          }),
+        }),
+      ),
+    ).toMatchObject({ dateLabel: "Converted", date: at(10, 12, 9, 12) });
+    expect(
+      partnerAnswer(
+        claim({
+          ...APPROVED,
+          partnerSettlement: settlement({ updatedAt: null }),
+        }),
+      ),
+    ).toMatchObject({ dateLabel: "Linked", date: at(10, 13, 2, 10) });
+  });
+
   it("given a Tracking claim > then the conversion the partner tracked before the claim", () => {
     expect(
       partnerAnswer(
@@ -811,6 +1063,15 @@ describe("the Status filter", () => {
       "rejected",
       "no_answer",
     ]);
+  });
+
+  it("given a filed range > then the caption names it, the no-answer view too (L4)", () => {
+    expect(stageFilterCaption("no_answer", "7 days")).toBe(
+      "Claims submitted 30 or more days ago with no partner answer filed in the last 7 days, oldest submitted first. Sale amounts are what the member paid the shop, not cashback.",
+    );
+    expect(stageFilterCaption("paid", "30 days")).toBe(
+      "Paid claims filed in the last 30 days, newest filed first. Sale amounts are what the member paid the shop, not cashback.",
+    );
   });
 });
 

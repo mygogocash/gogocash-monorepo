@@ -158,8 +158,13 @@ export function submittedLine(claim: MissingOrderClaim): string | null {
     : head;
 }
 
+/**
+ * A conversion's status as a pill. A settlement's `paid` without the known
+ * paid word reads Approved: Paid needs `partnerPaid` (`partnerAnswer`).
+ */
 const CONVERSION_PILL: Record<string, StatusName> = {
   approved: "Approved",
+  paid: "Approved",
   rejected: "Rejected",
   pending: "Pending",
 };
@@ -323,12 +328,41 @@ function conversionWord(ids: readonly string[]): string | null {
   return `${ids.length > 1 ? "Conversions" : "Conversion"} ${ids.join(", ")}`;
 }
 
+/** What the partner decided on its own conversion, for step 3. */
+type PartnerDecision = "approved" | "rejected" | "pending";
+
+/**
+ * The settlement's reading of the order (`payment`, the API's combined
+ * reading of every line: paid over approved over pending over rejected), so
+ * the steps and "Partner's answer" read the same line. Null with no
+ * settlement. Paid is approved here; steps 4 and 5 follow `paidSteps`.
+ */
+function settlementDecision(claim: MissingOrderClaim): PartnerDecision | null {
+  const payment = claim.partnerSettlement?.payment;
+  if (!payment) return null;
+  return payment === "paid" ? "approved" : payment;
+}
+
+/** A tracked conversion's status (`paid` reads as `approved`). */
+function trackedDecision(
+  tracked: MissingOrderTrackedConversion | null,
+): PartnerDecision {
+  if (tracked?.status === "approved") return "approved";
+  if (tracked?.status === "rejected") return "rejected";
+  return "pending";
+}
+
 /**
  * The five steps, always in the money rule's order: filed, the partner has
  * the order, the partner approved, the partner paid GoGoCash, the member can
  * withdraw. A Tracking claim follows the conversion the partner already
- * reported, so step 2 reads "Tracked automatically, before the claim". Steps
- * 4 and 5 are done only on the partner's known paid word (`paidSteps`).
+ * reported, so step 2 reads "Tracked automatically, before the claim". A
+ * Submitted claim follows the partner's conversion too: it stays Submitted
+ * until the partner-record sync links the record, while the API already
+ * sends that conversion (R73 keeps the sync in dry-run). Tracking and
+ * Submitted steps read `partnerSettlement` first, the same line "Partner's
+ * answer" shows. Steps 4 and 5 are done only on the partner's known paid
+ * word (`paidSteps`).
  */
 export function claimProgress(claim: MissingOrderClaim): ProgressStep[] {
   const stage = claimStage(claim);
@@ -347,11 +381,12 @@ export function claimProgress(claim: MissingOrderClaim): ProgressStep[] {
     step2 = tracked?.conversionId
       ? `Tracked automatically, before the claim · conversion ${tracked.conversionId}`
       : "Tracked automatically, before the claim";
-    if (tracked?.status === "approved") {
+    const decision = settlementDecision(claim) ?? trackedDecision(tracked);
+    if (decision === "approved") {
       reached = 3;
       step3 = "Approved";
       if (paid) ({ reached, step4, step5 } = paid);
-    } else if (tracked?.status === "rejected") {
+    } else if (decision === "rejected") {
       reached = 2;
       failed = true;
       step3 = "Rejected";
@@ -370,8 +405,29 @@ export function claimProgress(claim: MissingOrderClaim): ProgressStep[] {
     step2 = submittedLine(claim) ?? undefined;
     const ids = conversionWord(claim.partnerRecord?.conversionIds ?? []);
     if (stage === "submitted") {
-      reached = 2;
-      step3 = STEP_DECIDES;
+      const settlement = claim.partnerSettlement;
+      const decision = settlementDecision(claim) ?? "pending";
+      const settled = conversionWord(
+        settlement?.conversionIds.filter(Boolean) ?? [],
+      );
+      if (decision === "approved") {
+        reached = 3;
+        // Step 4 carries the time a paid conversion changed; on an approved
+        // one that time is the approval.
+        const when =
+          settlement?.payment === "approved" && settlement.updatedAt
+            ? formatDateTimeLine(settlement.updatedAt)
+            : null;
+        step3 = [settled ?? "Approved", when].filter(Boolean).join(" · ");
+        if (paid) ({ reached, step4, step5 } = paid);
+      } else if (decision === "rejected") {
+        reached = 2;
+        failed = true;
+        step3 = ["Rejected", settled].filter(Boolean).join(" · ");
+      } else {
+        reached = 2;
+        step3 = STEP_DECIDES;
+      }
     } else if (stage === "approved" || stage === "paid") {
       reached = 3;
       const when = claim.resolvedAt

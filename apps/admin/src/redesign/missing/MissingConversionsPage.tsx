@@ -190,7 +190,7 @@ function MissingConversionsPage() {
         error={statsQ.isError ? statsQ.error : null}
         onRetry={() => void statsQ.refetch()}
         pressed={stage}
-        onToggle={(key) => pickStage(stage === key ? "" : (key as StageFilter))}
+        onToggle={(key) => pickStage(stage === key ? "" : key)}
       />
 
       <section
@@ -394,6 +394,10 @@ function columns(
 
 type Stats = Awaited<ReturnType<typeof getMissingOrderStats>>;
 
+/** A small frame's key is the API stage it filters by, so a wrong key does not compile. */
+type FrameStage = Exclude<StageFilter, "" | "no_answer">;
+type StageFrame = SummaryType & { key: FrameStage };
+
 /**
  * The summary frames (#3502 `byStage`, all time; they ignore the list's
  * filters). Open is to send, submitted and approved but not paid yet;
@@ -413,7 +417,7 @@ function Counts({
   error: unknown;
   onRetry: () => void;
   pressed: StageFilter;
-  onToggle: (key: string) => void;
+  onToggle: (stage: FrameStage) => void;
 }) {
   if (error) {
     return (
@@ -475,7 +479,7 @@ function Counts({
     },
   ];
   const oldest = stats?.oldestPendingAt;
-  const types: SummaryType[] = [
+  const types: StageFrame[] = [
     {
       key: "to_send",
       label: "To send",
@@ -540,7 +544,10 @@ function Counts({
       types={types}
       typeMinWidth={180}
       pressedKey={pressed || null}
-      onToggle={onToggle}
+      onToggle={(key) => {
+        const frame = types.find((type) => type.key === key);
+        if (frame) onToggle(frame.key);
+      }}
     />
   );
 }

@@ -541,6 +541,83 @@ describe("Missing conversions: the claims list", () => {
     expect(screen.queryByText(/0 paid/)).toBeNull();
   });
 
+  it("given every frame in turn > then each sends its own stage and is the only frame pressed (L1)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    const FRAMES = [
+      [/^To send/, "to_send"],
+      [/^Submitted/, "submitted"],
+      [/^Approved/, "approved"],
+      [/^Paid/, "paid"],
+      [/^Rejected/, "rejected"],
+    ] as const;
+    for (const [name, stage] of FRAMES) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => expect(lastListCall()).toMatchObject({ stage }));
+      for (const [other] of FRAMES) {
+        expect(
+          screen
+            .getByRole("button", { name: other })
+            .getAttribute("aria-pressed"),
+        ).toBe(other === name ? "true" : "false");
+      }
+      expect(
+        (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+          .value,
+      ).toBe(stage);
+    }
+  });
+
+  it("given the counts still loading > then every frame reads a dash, never 0 (L4)", async () => {
+    api.getMissingOrderStats.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    for (const name of [
+      /^To send/,
+      /^Submitted/,
+      /^Approved/,
+      /^Paid/,
+      /^Rejected/,
+    ]) {
+      const frame = screen.getByRole("button", { name });
+      expect(frame.textContent).toContain("—");
+      expect(frame.textContent).not.toMatch(/\d/);
+    }
+    expect(totalValue("Open claims")).toBe("—");
+    expect(totalValue("Closed claims")).toBe("—");
+  });
+
+  it("given the stats > then each bar names every stage for a screen reader and draws its share (L4)", async () => {
+    renderPage();
+    const open = await screen.findByRole("img", {
+      name: "To send 7, submitted 12, approved 13",
+    });
+    const closed = screen.getByRole("img", { name: "Paid 9, rejected 9" });
+    // Open is 7 + 12 + 13 = 32: approved is its last segment, 13 of 32.
+    const widths = (bar: HTMLElement) =>
+      [...bar.children].map((part) => (part as HTMLElement).style.width);
+    expect(widths(open)).toEqual(["21.875%", "37.5%", "40.625%"]);
+    expect(widths(closed)).toEqual(["50%", "50%"]);
+  });
+
+  it("given an API whose stage counts have no no-answer count > then the no-answer view shows no number, never 0 (L4)", async () => {
+    const { noAnswer: _noAnswer, ...byStage } = STATS.byStage;
+    api.getMissingOrderStats.mockResolvedValue({ ...STATS, byStage });
+    renderPage();
+    const submitted = await screen.findByRole("button", {
+      name: /^Submitted/,
+    });
+    await waitFor(() => expect(submitted.textContent).toContain("12"));
+    expect(submitted.textContent).toContain("no answer yet");
+    expect(submitted.textContent).not.toContain("over 30 days");
+    const status = screen.getByRole("combobox", { name: "Status" });
+    expect(
+      within(status).getByRole("option", {
+        name: "No partner answer (30+ days)",
+      }),
+    ).toBeTruthy();
+  });
+
   it("given the status select > then the list reads that stage", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Claims" });
@@ -1029,6 +1106,46 @@ describe("Missing conversions: the drawn boards", () => {
     ).toBeNull();
   });
 
+  it("2D Submitted, the partner already paid > Submitted stays the pill, and the steps say what Partner's answer says (M1)", async () => {
+    // The claim stays Submitted until the partner-record sync writes (dry-run
+    // since R73); the API already sends the partner's paid conversion.
+    const paidSent = claim({
+      ...SENT,
+      partnerSettlement: {
+        payment: "paid",
+        paymentKnown: true,
+        partnerPaid: true,
+        conversionIds: ["990000081"],
+        updatedAt: at(10, 14, 3, 20),
+        cashback: 39,
+        currency: "THB",
+        withdrawable: true,
+      },
+    });
+    api.getMissingOrders.mockResolvedValue(page([paidSent]));
+    renderPage();
+    const panel = await openClaim("LZ-5502987110", paidSent);
+    const answer = await partnersAnswer(panel);
+    const header = within(panel).getByRole("heading", {
+      name: "Lazada TH · 1,150.00 THB",
+    }).parentElement!;
+    expect(within(header).getByText("Submitted")).toBeTruthy();
+    expect(within(answer).getByText("Paid")).toBeTruthy();
+    expect(within(answer).getByText("39.00 THB · withdrawable")).toBeTruthy();
+    const steps = within(panel).getByRole("list", { name: "Progress" });
+    expect(steps.textContent).not.toContain(
+      "The partner decides, on its own conversion",
+    );
+    expect(steps.textContent).not.toContain("(next step)");
+    expect(steps.textContent).toContain("Conversion 990000081");
+    expect(steps.textContent).toContain("39.00 THB cashback is withdrawable");
+    // Submit stays one-way: the record line, never a box.
+    expect(within(panel).queryByRole("checkbox")).toBeNull();
+    expect(
+      within(panel).getByText("Submitted by ploy.k · 13/10/2026 · 10:20"),
+    ).toBeTruthy();
+  });
+
   it("2E Approved > the partner's answer with cashback the wallet holds until the partner pays", async () => {
     api.getMissingOrders.mockResolvedValue(page([APPROVED]));
     renderPage();
@@ -1042,8 +1159,8 @@ describe("Missing conversions: the drawn boards", () => {
     expect(
       within(answer).getByText(
         "51.60 THB · not withdrawable until the partner pays",
-      ),
-    ).toBeTruthy();
+      ).className,
+    ).not.toContain("text-ggc-accent-strong");
     const steps = within(panel).getByRole("list", { name: "Progress" });
     expect(steps.textContent).toContain("Partner paid GoGoCash");
     expect(steps.textContent).toContain("(next step)");
@@ -1088,7 +1205,10 @@ describe("Missing conversions: the drawn boards", () => {
     expect(within(answer).getByText("990000041")).toBeTruthy();
     expect(within(answer).getByText("Paid")).toBeTruthy();
     expect(within(answer).getByText("14/10/2026 · 03:20")).toBeTruthy();
-    expect(within(answer).getByText("39.00 THB · withdrawable")).toBeTruthy();
+    // The amount the member can withdraw is the one accent value (L2).
+    expect(
+      within(answer).getByText("39.00 THB · withdrawable").className,
+    ).toContain("text-ggc-accent-strong");
     const steps = within(panel).getByRole("list", { name: "Progress" });
     expect(steps.textContent).toContain("39.00 THB cashback is withdrawable");
     expect(steps.textContent).not.toContain("(next step)");
