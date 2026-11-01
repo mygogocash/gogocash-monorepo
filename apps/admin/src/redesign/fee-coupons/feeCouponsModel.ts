@@ -1,6 +1,16 @@
+import {
+  changedFeeCouponFields,
+  feeCouponDayOf,
+  feeCouponEndAt,
+  feeCouponStartAt,
+} from "@/lib/withdrawFeeCouponWire";
 import { formatDateTimeLine, formatMoney } from "@/redesign/format";
 
-import type { FeeCoupon, FeeDiscountMode } from "./feeCouponApi";
+import type {
+  FeeCoupon,
+  FeeCouponEditBody,
+  FeeDiscountMode,
+} from "./feeCouponApi";
 
 export type FeeCouponStatusWords =
   "Live" | "Starts later" | "Ended" | "Off" | "Run out";
@@ -23,10 +33,9 @@ export type FeeCouponForm = {
 };
 
 export function emptyFeeCouponForm(now = new Date()): FeeCouponForm {
-  const start = now.toISOString().slice(0, 10);
-  const end = new Date(now.getTime() + 30 * 86400000)
-    .toISOString()
-    .slice(0, 10);
+  // Bangkok days (#5157): between 00:00 and 07:00 the UTC day is yesterday.
+  const start = feeCouponDayOf(now);
+  const end = feeCouponDayOf(now.getTime() + 30 * 86400000);
   return {
     code: "",
     codeSource: "generate",
@@ -44,8 +53,11 @@ export function emptyFeeCouponForm(now = new Date()): FeeCouponForm {
 }
 
 /** Classic “12 free withdrawals” preset — keep currency as THB for a new coupon. */
-export function twelveFreeWithdrawalsForm(code: string): FeeCouponForm {
-  const base = emptyFeeCouponForm();
+export function twelveFreeWithdrawalsForm(
+  code: string,
+  now = new Date(),
+): FeeCouponForm {
+  const base = emptyFeeCouponForm(now);
   return {
     ...base,
     code,
@@ -54,7 +66,7 @@ export function twelveFreeWithdrawalsForm(code: string): FeeCouponForm {
     discount_mode: "waive",
     discount_value: "0",
     currency: "THB",
-    end_at: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
+    end_at: feeCouponDayOf(now.getTime() + 365 * 86400000),
     usage_per_user: "12",
     unlimited_quantity: true,
   };
@@ -69,8 +81,8 @@ export function feeCouponToForm(row: FeeCoupon): FeeCouponForm {
     discount_value: String(row.discount_value),
     // Keep the coupon's own currency — do not force THB (#4784).
     currency: row.currency || "THB",
-    start_at: row.start_at.slice(0, 10),
-    end_at: row.end_at.slice(0, 10),
+    start_at: feeCouponDayOf(row.start_at),
+    end_at: feeCouponDayOf(row.end_at),
     usage_per_user: String(row.usage_per_user),
     unlimited_quantity: row.unlimited_quantity,
     quantity: String(row.quantity ?? 100),
@@ -182,8 +194,8 @@ export function buildFeeCouponSavePayload(
     discount_value:
       form.discount_mode === "waive" ? 0 : Number(form.discount_value) || 0,
     currency: (form.currency || "THB").trim().toUpperCase() || "THB",
-    start_at: new Date(`${form.start_at}T00:00:00.000Z`).toISOString(),
-    end_at: new Date(`${form.end_at}T23:59:59.000Z`).toISOString(),
+    start_at: feeCouponStartAt(form.start_at),
+    end_at: feeCouponEndAt(form.end_at),
     unlimited_quantity: form.unlimited_quantity,
     quantity: form.unlimited_quantity ? undefined : Number(form.quantity) || 0,
     usage_per_user: Number(form.usage_per_user) || 1,
@@ -191,6 +203,33 @@ export function buildFeeCouponSavePayload(
     applies_to: ["bank_transfer"],
     ...(editingId ? {} : { code }),
   };
+}
+
+/** What an edit compares: the save body less `code` and `applies_to`. */
+function feeCouponEditFields(form: FeeCouponForm, editingId: string) {
+  const {
+    applies_to: _appliesTo,
+    code: _code,
+    ...fields
+  } = buildFeeCouponSavePayload(form, { editingId });
+  return fields;
+}
+
+/**
+ * An edit's PATCH body: only the keys whose value differs from the coupon as
+ * it was loaded when Edit was pressed (#5157). Both sides go through
+ * `buildFeeCouponSavePayload`, so an untouched box is never re-sent because of
+ * formatting. A stale form cannot switch a coupon back on, and a coupon saved
+ * on UTC days keeps its window until a date box changes. `applies_to` has no
+ * control, so an edit never sends it.
+ */
+export function buildFeeCouponEditBody(
+  form: FeeCouponForm,
+  from: FeeCouponForm,
+  editingId: string,
+): FeeCouponEditBody {
+  const next = feeCouponEditFields(form, editingId);
+  return changedFeeCouponFields(next, feeCouponEditFields(from, editingId));
 }
 
 export function formCanSave(

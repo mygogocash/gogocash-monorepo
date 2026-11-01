@@ -6181,10 +6181,9 @@ async function handleMockPATCH(
         typeof b.unlimited_quantity === "boolean"
           ? b.unlimited_quantity
           : current.unlimited_quantity,
-      quantity:
-        b.unlimited_quantity === false && typeof b.quantity === "number"
-          ? b.quantity
-          : current.quantity,
+      // As the API (#5157): an edit that changes only Total uses sends
+      // `quantity` alone.
+      quantity: typeof b.quantity === "number" ? b.quantity : current.quantity,
       usage_per_user:
         typeof b.usage_per_user === "number"
           ? b.usage_per_user

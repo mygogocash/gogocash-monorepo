@@ -20,12 +20,14 @@ import type { StatusTone } from "../ui/statusTones";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
 import FeeCouponEditor from "./FeeCouponEditor";
 import {
+  createFeeCoupon,
   getFeeCouponsSummary,
   listFeeCoupons,
-  saveFeeCoupon,
+  updateFeeCoupon,
   type FeeCoupon,
 } from "./feeCouponApi";
 import {
+  buildFeeCouponEditBody,
   buildFeeCouponSavePayload,
   emptyFeeCouponForm,
   feeCouponStatusWords,
@@ -52,7 +54,8 @@ const STATUS_TONE: Record<FeeCouponStatusWords, StatusTone> = {
   "Run out": "warning",
 };
 
-type PanelMode = { kind: "add" } | { kind: "edit"; id: string };
+type PanelMode =
+  { kind: "add" } | { kind: "edit"; id: string; from: FeeCouponForm };
 
 /**
  * Page 49 · Withdraw fee coupons (#4238).
@@ -75,6 +78,7 @@ export default function FeeCouponsPage() {
   const [form, setForm] = useState<FeeCouponForm>(emptyFeeCouponForm());
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
 
   const listQ = useQuery({
     queryKey: ["fee-coupons", "list", search],
@@ -162,10 +166,15 @@ export default function FeeCouponsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const editingId = panel?.kind === "edit" ? panel.id : null;
-      return saveFeeCoupon(
-        buildFeeCouponSavePayload(form, { editingId }),
-        editingId,
+      if (panel?.kind === "edit") {
+        // Only what the admin changed since Edit was pressed (#5157).
+        return updateFeeCoupon(
+          panel.id,
+          buildFeeCouponEditBody(form, panel.from, panel.id),
+        );
+      }
+      return createFeeCoupon(
+        buildFeeCouponSavePayload(form, { editingId: null }),
       );
     },
     onSuccess: async () => {
@@ -176,6 +185,22 @@ export default function FeeCouponsPage() {
     },
     onError: (error) => {
       setSaveError(getApiErrorMessage(error, "Could not save"));
+    },
+  });
+
+  // Switch off / Switch on sends `{ disabled }` alone, as the classic row's
+  // Disable does (#5157), so it never rewrites the rest of the coupon.
+  const switchMutation = useMutation({
+    mutationFn: (row: FeeCoupon) =>
+      updateFeeCoupon(row._id, { disabled: !row.disabled }),
+    onMutate: () => {
+      setSwitchError(null);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["fee-coupons"] });
+    },
+    onError: (error) => {
+      setSwitchError(getApiErrorMessage(error, "Could not switch this coupon"));
     },
   });
 
@@ -254,21 +279,33 @@ export default function FeeCouponsPage() {
     {
       key: "actions",
       header: "Actions",
-      width: "88px",
+      width: "168px",
       cell: (row) =>
         mayWrite ? (
-          <Button
-            type="button"
-            variant="text"
-            size="sm"
-            onClick={() => {
-              setSaveError(null);
-              setForm(feeCouponToForm(row));
-              setPanel({ kind: "edit", id: row._id });
-            }}
-          >
-            Edit
-          </Button>
+          <div className="flex flex-wrap gap-1">
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              onClick={() => {
+                setSaveError(null);
+                const loaded = feeCouponToForm(row);
+                setForm(loaded);
+                setPanel({ kind: "edit", id: row._id, from: loaded });
+              }}
+            >
+              Edit
+            </Button>
+            <Button
+              type="button"
+              variant="text"
+              size="sm"
+              disabled={switchMutation.isPending}
+              onClick={() => switchMutation.mutate(row)}
+            >
+              {row.disabled ? "Switch on" : "Switch off"}
+            </Button>
+          </div>
         ) : null,
     },
   ];
@@ -321,6 +358,12 @@ export default function FeeCouponsPage() {
       />
 
       {saved ? <Notice tone="confirmation">Saved {saved}.</Notice> : null}
+
+      {switchError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {switchError}
+        </p>
+      ) : null}
 
       {summaryQ.isLoading && listQ.isLoading ? (
         <StateBlock
