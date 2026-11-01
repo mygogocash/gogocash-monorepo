@@ -58,12 +58,7 @@ export type BrandPagesQuery = {
   /** #3971: Waiting for review / Paused / other programme-state frames. */
   state?: ProgrammeState;
   /** #3971: partner source key (involve, accesstrade, …). */
-  partner?:
-    | "involve"
-    | "accesstrade"
-    | "optimise"
-    | "impact"
-    | "manual";
+  partner?: "involve" | "accesstrade" | "optimise" | "impact" | "manual";
   /** #3971: `name` (default) or live first then highest rate. */
   sort?: "name" | "live_rate";
 };
