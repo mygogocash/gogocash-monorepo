@@ -20,28 +20,33 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 | --- | --- | --- | --- |
 | Name, Email Address, Phone Number, Other Financial Info | App Functionality | Yes | No |
 | User ID | App Functionality, Analytics | Yes | No |
-| Device ID | Analytics, Third-Party Advertising | Yes | Yes |
-| Product Interaction | Analytics, Third-Party Advertising | Yes | Yes |
-| Advertising Data | Third-Party Advertising, Analytics | Yes | Yes |
 | Coarse Location | Third-Party Advertising, Analytics | Yes | No |
-| Crash Data, Other Diagnostic Data | Analytics, App Functionality | Yes | No |
-| Performance Data | Analytics, App Functionality | No | No |
+| Device ID | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
+| Product Interaction | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
+| Advertising Data | Third-Party Advertising, Analytics | Yes | Yes |
+| Crash Data, Performance Data, Other Diagnostic Data | Analytics, App Functionality | Yes | No |
 
 - Other Financial Info is the PromptPay or bank payout method for withdrawals.
 - Device ID: IDFA is read only if the member allows tracking under ATT.
-- Diagnostic data sources: EAS Observe, Google Mobile Ads, Facebook and
-  Firebase. Crash Data and Other Diagnostic Data are linked because handled
-  errors also go to PostHog Error Tracking, which identifies the member once
-  they allow analytics. Performance Data is not linked.
-- Sentry is not named as a source above. `SENTRY_DISABLE_AUTO_UPLOAD=true` turns
-  off source-map auto-upload on the store profiles.
+- Diagnostic and identifier sources: EAS Observe, Google Mobile Ads,
+  reCAPTCHA Enterprise (phone sign-in), Facebook, Firebase, and PostHog
+  (handled errors and API latency, under the identified member, after the
+  member allows analytics).
+- Crash Data, Performance Data and Other Diagnostic Data are all linked,
+  because reCAPTCHA Enterprise and PostHog link them to the member.
+- Sentry is inert because the production EAS environment sets no DSN. It starts
+  only when a DSN is set. `SENTRY_DISABLE_AUTO_UPLOAD=true` turns off source-map
+  auto-upload on the store profiles.
 
 ### Not collected in this store binary
 
 - Precise Location
 - Contacts, Photos, Camera, Microphone
 - Browsing History
-- Purchases (no App Store IAP / GoGoPass is **off**)
+- Purchases: GoGoSpend ships in the binary, but production product access is
+  Allowlist with no grants (1 Nov 2026), so no purchase data is collected.
+  - Declare Purchase History (linked, App Functionality) before anyone is
+    granted GoGoSpend.
 - Other Usage Data from installed apps — **GoGoTrack is off**; no Usage Access on iOS store path
 
 Coarse Location is not listed here because it is now declared above: Google
@@ -49,7 +54,7 @@ Mobile Ads' own privacy manifest declares it.
 
 ---
 
-## Facebook Login (1.0.12+) — DRAFT, owner review before submitting
+## Facebook Login (1.0.12+)
 
 Native Facebook sign-in uses Meta's SDK with **Limited Login** on iOS: no
 tracking permission is requested and no Graph access token is used (the OIDC
@@ -60,9 +65,10 @@ collection and SDK auto-init are off; the SDK starts only after consent.
   as in the table above, **not used for tracking**.
 - User ID stays **not used for tracking** although Facebook's login kit manifest
   declares it, because the app uses Limited Login with auto events off.
-- **Open before submit:** check the Facebook SDK's own privacy manifest
-  (`PrivacyInfo.xcprivacy` in the shipped FBSDK pods) for any data type it
-  declares that this table does not, and add it. Do not submit from this draft alone.
+- The declarations above are published in App Store Connect (1 Nov 2026).
+- The Facebook SDK privacy manifests also list **Other Data Types** (not linked,
+  Analytics). These are not declared because the app uses Limited Login with
+  automatic app events and advertiser ID collection off.
 
 ---
 

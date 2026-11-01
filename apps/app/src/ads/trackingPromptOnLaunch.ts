@@ -86,10 +86,11 @@ export function startTrackingPromptOnLaunch(
       }
       retry = true;
     } catch (error) {
-      // Report the failure, then finish. An old binary or Expo Go has no native
-      // module; the Watch-time ask is the fallback.
-      captureHandledException(error, { area: "tracking_prompt_on_launch" });
+      // Stop first, so a report that throws cannot keep the listener alive. An
+      // old binary or Expo Go has no native module; the Watch-time ask is the
+      // fallback.
       stop();
+      captureHandledException(error, { area: "tracking_prompt_on_launch" });
     } finally {
       inFlight = false;
     }

@@ -344,6 +344,98 @@ describe("startTrackingPromptOnLaunch", () => {
     expect(fake.listenerCount()).toBe(0);
     expect(() => stop()).not.toThrow();
   });
+
+  it("given an ask is in flight > then an active event starts no second ask, the retry waits for the flag to clear, and at most one ask is pending with three in total", async () => {
+    const answers: Array<(status: TrackingPromptStatus) => void> = [];
+    let pendingNow = 0;
+    let maxPending = 0;
+    const fake = fakeDeps({
+      requestPrompt: vi.fn(
+        () =>
+          new Promise<TrackingPromptStatus>((resolve) => {
+            pendingNow += 1;
+            maxPending = Math.max(maxPending, pendingNow);
+            answers.push((status) => {
+              pendingNow -= 1;
+              resolve(status);
+            });
+          }),
+      ),
+    });
+    const answer = (status: TrackingPromptStatus) => {
+      const next = answers.shift();
+      if (!next) throw new Error("no ask is pending");
+      next(status);
+    };
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+
+    fake.emit("active");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(1);
+
+    answer("undetermined");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(2);
+
+    fake.emit("active");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(2);
+
+    answer("undetermined");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(3);
+
+    answer("undetermined");
+    await settle();
+    expect(fake.deps.requestPrompt).toHaveBeenCalledTimes(3);
+    expect(maxPending).toBe(1);
+    expect(fake.listenerCount()).toBe(0);
+    stop();
+  });
+
+  it("given the module is stopped while getStatus is pending > then an undetermined answer starts no ask", async () => {
+    let answerStatus: (status: TrackingPromptStatus) => void = () => undefined;
+    const fake = fakeDeps({
+      getStatus: vi.fn(
+        () =>
+          new Promise<TrackingPromptStatus>((resolve) => {
+            answerStatus = resolve;
+          }),
+      ),
+    });
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(fake.deps.getStatus).toHaveBeenCalledTimes(1);
+
+    stop();
+    answerStatus("undetermined");
+    await settle();
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    expect(fake.listenerCount()).toBe(0);
+  });
+
+  it("given the failure report runs > then the listener is already removed, so a report that throws cannot keep it alive", async () => {
+    // The reporter records the listener count when it is called. A throwing
+    // mock would leave attempt() rejecting unhandled, which Vitest reports as a
+    // run error, so this mock returns normally and checks the order instead.
+    let listenersWhenReported = -1;
+    const fake = fakeDeps({
+      getStatus: vi.fn(async (): Promise<TrackingPromptStatus> => {
+        throw new Error("Cannot find native module ExpoTrackingTransparency");
+      }),
+    });
+    vi.mocked(captureHandledException).mockImplementationOnce(() => {
+      listenersWhenReported = fake.listenerCount();
+    });
+    const stop = startTrackingPromptOnLaunch(fake.deps);
+    await settle();
+    expect(captureHandledException).toHaveBeenCalledTimes(1);
+    expect(listenersWhenReported).toBe(0);
+    expect(fake.deps.requestPrompt).not.toHaveBeenCalled();
+    stop();
+  });
 });
 
 describe("toTrackingPromptStatus", () => {

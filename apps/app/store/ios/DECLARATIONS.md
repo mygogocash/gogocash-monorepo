@@ -136,7 +136,7 @@ SIGN-IN (required, Guideline 2.1)
 
 1. First launch shows the App Tracking Transparency request, then may show
    the analytics notice. Either choice continues.
-2. Open the Profile tab and tap Sign in. Tick BOTH checkboxes:
+2. Open the Profile tab; it shows Sign in. Tick BOTH checkboxes:
    - Privacy Notice and Terms of Service
    - Age 20+ / legal capacity under Thai law
    Sign in stays disabled until both are ticked. That is expected.
