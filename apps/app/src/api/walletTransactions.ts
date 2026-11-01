@@ -322,6 +322,9 @@ const PARTNER_TAKE_BACK_REASON_BY_TYPE: Readonly<
 
 /** A restore: the partner confirmed the order again, so the amount is back. */
 const PARTNER_RESTORE_REASON = "Confirmed again";
+/** 18B (#4812): the inviter's referral bonus taken back, or given back. */
+const REFERRAL_BONUS_TAKEN_BACK = "Referral bonus taken back";
+const REFERRAL_BONUS_GIVEN_BACK = "Referral bonus given back";
 
 /** A partner note in the form FAILED_ORDER_REASON_BY_NOTE is keyed by. */
 function partnerNoteKey(note: string): string {
@@ -836,6 +839,33 @@ function mapPartnerReversalLine(raw: unknown, i: number): WalletTxRow | null {
         : FAILED_ORDER_REASON_FALLBACK;
   const ts = tsOf(line.createdAt);
   const conversionId = idStr(line.conversion_id);
+  // 18B (#4812): the inviter's referral bonus taken back or given back is worded
+  // as the bonus, like its own earn row: no shop and no partner notice, and the
+  // reference is the friend's purchase. An API without `subject` keeps the
+  // partner wording below.
+  if (str(line.subject) === "referral_bonus") {
+    return {
+      amount: formatSigned(amount, kind === "take_back" ? "-" : "+"),
+      brand: "Referral bonus",
+      brandIsLabel: true,
+      currency: str(line.currency).trim().toUpperCase() || "THB",
+      dateLabel: dateLabel(ts),
+      id: `adj-${idStr(line._id) || i}`,
+      identifiers: conversionId
+        ? [{ title: "Friend's Conversion ID", value: conversionId }]
+        : [],
+      info:
+        kind === "take_back"
+          ? REFERRAL_BONUS_TAKEN_BACK
+          : REFERRAL_BONUS_GIVEN_BACK,
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+      kind: "adjustment",
+      status: "success",
+      statusLabel: STATUS_LABEL.success,
+      ts,
+    };
+  }
   return {
     amount: formatSigned(amount, kind === "take_back" ? "-" : "+"),
     brand,

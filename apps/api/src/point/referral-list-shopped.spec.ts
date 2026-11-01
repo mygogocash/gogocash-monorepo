@@ -63,9 +63,30 @@ function makeService(opts: {
           ),
       }),
     }),
-    find: jest.fn().mockReturnValue({
-      lean: jest.fn().mockResolvedValue(opts.bonusRows ?? []),
-    }),
+    // Reads only the projected fields, as MongoDB does, so a dropped projection
+    // shows here (18B slice 3b).
+    find: jest
+      .fn()
+      .mockImplementation((_filter: unknown, projection: unknown) => {
+        const fields = String(projection ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
+        return {
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              (opts.bonusRows ?? []).map((row) =>
+                fields.length === 0
+                  ? row
+                  : Object.fromEntries(
+                      Object.entries(row).filter(([key]) =>
+                        fields.includes(key),
+                      ),
+                    ),
+              ),
+            ),
+        };
+      }),
   };
   const referralPayoutModel = {
     find: jest.fn().mockReturnValue({
@@ -256,5 +277,51 @@ describe('getListReferral > the purchase query > then payouts are excluded from 
     const rows = await service.getListReferral(REFERRER.toHexString());
 
     expect(rows).toEqual([]);
+  });
+});
+
+describe('getListReferral > a taken-back bonus (18B slice 3b, #4812) > then it stays earned, and only a final one frees its dot', () => {
+  const key = (n: number) =>
+    `referral:bonus:v1:source:legacy:purchase:conversion:${n}`;
+
+  it('keeps all three in bonus_earned, frees the final dot, and counts both take-backs', async () => {
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      approvedPurchaserIds: [SHOPPER],
+      payouts: [1, 2, 3].map((n) => ({
+        referee_id: SHOPPER,
+        bonus_amount: n * 10,
+        idempotency_key: key(n),
+      })),
+      bonusRows: [
+        {
+          referral_bonus_payout_key: key(1),
+          conversion_status: 'approved',
+        },
+        {
+          referral_bonus_payout_key: key(2),
+          conversion_status: 'approved',
+          referral_bonus_reversal_open_at: new Date('2026-11-03T17:00:05.000Z'),
+        },
+        {
+          referral_bonus_payout_key: key(3),
+          conversion_status: 'approved',
+          referral_bonus_reversal_open_at: new Date('2026-11-03T17:00:05.000Z'),
+          referral_bonus_reversal_final_at: new Date(
+            '2026-11-03T17:00:05.000Z',
+          ),
+        },
+      ],
+      currency: 'THB',
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      SHOPPER,
+    );
+
+    expect(row.bonus_earned).toBe(60);
+    expect(row.bonus_conversion_count).toBe(2);
+    expect(row.bonus_taken_back_count).toBe(2);
   });
 });

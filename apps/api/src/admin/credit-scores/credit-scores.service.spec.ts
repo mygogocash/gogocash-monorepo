@@ -984,6 +984,75 @@ describe('CreditScoresService', () => {
       ).toBe(validId);
     });
 
+    /**
+     * #4070 OD1 (founder, 31 Oct 2026): while an override holds and the tier
+     * bands change so the stored score would map to a different name, keep
+     * the stored tier name. Do not recompute from the new bands.
+     */
+    it('OD1 > given an override holds and the bands now map the score to another name > then the read keeps the stored tier name and writes nothing', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      // Old bands had Gold at 501–800 (override stored Gold for 700). New
+      // bands move Gold to 850+, so a recompute would rename 700 to Silver.
+      creditScoreConfigModel.exec.mockResolvedValue({
+        tiers: [
+          { name: 'Bronze', min_score: 0, max_score: 200 },
+          { name: 'Silver', min_score: 201, max_score: 849 },
+          { name: 'Gold', min_score: 850, max_score: 1000 },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+      userModel.findById.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: validId,
+            credit_score: 700,
+            credit_tier: 'Gold',
+            email_verified: true,
+            mobile: '+66810000000',
+            username: 'demo',
+            birthdate: '1990-01-01',
+            createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+          }),
+        }),
+      });
+      userModel.countDocuments.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(2),
+      });
+      conversionModel.countDocuments.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(4),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([{ total: 5000 }]),
+      });
+      latestAuditExec.mockResolvedValue({
+        change_type: 'manual_override',
+        new_score: 700,
+        new_tier: 'Gold',
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      // Mutant that recomputes from the new bands returns Silver for 700.
+      expect(
+        service.determineTier(700, [
+          { name: 'Bronze', min_score: 0, max_score: 200 },
+          { name: 'Silver', min_score: 201, max_score: 849 },
+          { name: 'Gold', min_score: 850, max_score: 1000 },
+        ]),
+      ).toBe('Silver');
+      expect(result.score).toBe(700);
+      expect(result.tier).toBe('Gold');
+      expect(result.tier).not.toBe('Silver');
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+      expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
+    });
+
     it('given the newest override no longer matches the stored score > then the read recomputes as before', async () => {
       const validId = new Types.ObjectId().toHexString();
       memberWithStoredScore(validId, 0, 'none');

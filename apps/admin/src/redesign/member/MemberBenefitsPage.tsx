@@ -11,6 +11,7 @@ import {
   putMembershipUserAction,
   putSubscriptionAction,
 } from "@/lib/api/adminModulesApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { Subscription, UserMembership } from "@/types/adminModules";
 
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -18,13 +19,15 @@ import StatusPill from "../ui/StatusPill";
 
 import MemberBenefitCard from "./MemberBenefitCard";
 import {
-  billingLines,
+  BILLING_EMPTY_STATE,
+  billingHistoryLines,
   filterBillingLines,
   membershipCard,
   subscriptionCard,
   type BillingFilter,
   type BillingLine,
 } from "./memberBenefits";
+import { memberBillingQuery, memberDetailQuery } from "./memberQueries";
 import { DrillBlock, DrillHeader } from "./MemberDrill";
 import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
@@ -109,6 +112,13 @@ export default function MemberBenefitsPage({
     queryKey: ["admin", "subscription", "plans"],
     queryFn: getSubscriptionPlans,
   });
+  const billingQ = useQuery(memberBillingQuery(userId));
+  // The route already loaded this member. Read the cached record for the
+  // erasure flag; don't force another list-check refetch from this section.
+  const memberQ = useQuery({
+    ...memberDetailQuery(userId),
+    refetchOnMount: false,
+  });
 
   const membership =
     (membershipsQ.data?.data ?? []).find(
@@ -123,7 +133,16 @@ export default function MemberBenefitsPage({
     (row) => row.id === subscription?.planId,
   );
 
-  const lines = billingLines(membership, tier, subscription);
+  const anonymized = Boolean(memberQ.data?.user?.anonymizedAt);
+  const erasurePending = memberQ.isPending && memberQ.data === undefined;
+  const billingSettled = billingQ.isSuccess && !erasurePending;
+  // An erased account gets no ledger facts: no rows, and the trial line stays
+  // unknown until the member record says the account is still intact.
+  const trialStatus =
+    erasurePending || anonymized ? "unknown" : billingQ.data?.trialStatus;
+  const lines = billingSettled
+    ? billingHistoryLines(billingQ.data.rows, { userId, anonymized })
+    : [];
   const shown = filterBillingLines(lines, filter);
   const set = (key: keyof BillingFilter) => (value: string) =>
     setFilter((current) => ({ ...current, [key]: value }));
@@ -147,7 +166,7 @@ export default function MemberBenefitsPage({
               noun="Membership"
             />
             <MemberBenefitCard
-              card={subscriptionCard(subscription, plan)}
+              card={subscriptionCard(subscription, plan, trialStatus)}
               actionId={subscription?.id ?? null}
               act={putSubscriptionAction}
               refreshKey={subscriptionKey}
@@ -174,7 +193,7 @@ export default function MemberBenefitsPage({
                   label: "Status",
                   all: "All statuses",
                   value: filter.status,
-                  options: ["Paid", "Scheduled", "Failed"],
+                  options: unique(lines.map((line) => line.status)),
                   onChange: set("status"),
                 },
                 {
@@ -187,10 +206,20 @@ export default function MemberBenefitsPage({
               ]}
             />
           )}
-          {lines.length === 0 ? (
+          {!billingSettled && !billingQ.isError ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No billing records yet. Billing history needs a billing source
-              (#4069).
+              Loading billing history…
+            </p>
+          ) : billingQ.isError ? (
+            <p className="text-ggc-body text-ggc-danger m-0" role="alert">
+              {getApiErrorMessage(
+                billingQ.error,
+                "Couldn't load billing history.",
+              )}
+            </p>
+          ) : lines.length === 0 ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {BILLING_EMPTY_STATE}
             </p>
           ) : shown.length === 0 ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">

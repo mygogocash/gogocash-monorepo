@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import StatusPill from "./StatusPill";
 import {
+  personRoleLabel,
   STATUS_TONE_CLASSES,
   STATUS_TONES,
   type StatusName,
@@ -51,8 +52,11 @@ describe("redesign StatusPill", () => {
   });
 
   it("renders a free-text neutral pill for a partner source or admin", () => {
-    render(<StatusPill label="ploy.k · Approver" tone="neutral" />);
-    expect(screen.getByText("ploy.k · Approver").className).toContain(
+    // D4: role word first, then the person's name ("Admin · krit.s").
+    const label = personRoleLabel("admin", "krit.s");
+    expect(label).toBe("Admin · krit.s");
+    render(<StatusPill label={label} tone="neutral" />);
+    expect(screen.getByText("Admin · krit.s").className).toContain(
       "bg-ggc-subtle text-ggc-ink-muted",
     );
   });
@@ -106,6 +110,45 @@ describe("redesign status tones", () => {
     // that can't go live is Inactive with the reason on the line under it.
     expect(Object.keys(STATUS_TONES)).not.toContain("Hidden by partner");
     expect(Object.keys(STATUS_TONES)).not.toContain("Cashback not allowed");
+  });
+
+  it("maps every #4350 status word to one tone", () => {
+    const words = {
+      Showing: "neutral",
+      "Starts later": "info",
+      Ended: "neutral",
+      "Needs a picture": "warning",
+      "Switched off": "neutral",
+      Live: "positive",
+      Draft: "neutral",
+      Archived: "neutral",
+      Running: "positive",
+      "Not final": "warning",
+      Locked: "danger",
+      "Prizes sent": "positive",
+      "Free trial": "info",
+      "Payment failed": "danger",
+      "Waiting for approval": "warning",
+      "Waiting for payment": "info",
+      Waiting: "info",
+      Following: "info",
+      Muted: "neutral",
+      Blocked: "danger",
+    } as const;
+    for (const [word, tone] of Object.entries(words)) {
+      expect(STATUS_TONES[word as StatusName], word).toBe(tone);
+    }
+  });
+
+  it("personRoleLabel puts the role word before the name (D4)", () => {
+    expect(personRoleLabel("admin", "krit.s")).toBe("Admin · krit.s");
+    expect(personRoleLabel("superadmin", "ploy.k")).toBe(
+      "Super admin · ploy.k",
+    );
+    // Staff never see the API rank "approver"; the pill says Approver.
+    expect(personRoleLabel("approver", "mali.t")).toBe("Approver · mali.t");
+    expect(personRoleLabel("support", "nuch")).toBe("Support · nuch");
+    expect(personRoleLabel("viewer", "guest")).toBe("Viewer · guest");
   });
 
   it("only ever names guide tokens", () => {

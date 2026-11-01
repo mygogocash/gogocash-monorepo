@@ -13,10 +13,16 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { migrateMoneyCollectionIndexes } from 'src/withdraw/schemas/money-collection-index.migration';
 import { signedWalletAdjustment } from 'src/withdraw/withdraw-wallet-ledger';
+import { buildReferralBonusClawbackNotifyHook } from 'src/notification/reward-notify.hooks';
+import {
+  NotificationDelivery,
+  NotificationDeliverySchema,
+} from 'src/notification/schemas/notification-delivery.schema';
 
 import {
   clawBackReferralBonuses,
   type ReferralBonusClawbackMode,
+  type ReferralBonusClawbackNotifyHook,
 } from './referral-bonus-clawback';
 import {
   ReferralPayout,
@@ -46,6 +52,7 @@ describeWithMongo(
     let conversions: mongoose.Model<Conversion>;
     let payouts: mongoose.Model<ReferralPayout>;
     let adjustments: mongoose.Model<WalletAdjustment>;
+    let deliveries: mongoose.Model<NotificationDelivery>;
     const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
     beforeAll(async () => {
@@ -63,6 +70,11 @@ describeWithMongo(
       await conversions.init();
       await payouts.init();
       await adjustments.init(); // builds uniq_wallet_adjustment_user_command
+      deliveries = connection.model(
+        NotificationDelivery.name,
+        NotificationDeliverySchema,
+      );
+      await deliveries.init(); // builds uniq_notification_delivery_idempotency_key
       await migrateMoneyCollectionIndexes(connection.db as never, {
         apply: true,
       });
@@ -77,6 +89,7 @@ describeWithMongo(
         conversions.deleteMany({}),
         payouts.deleteMany({}),
         adjustments.deleteMany({}),
+        deliveries.deleteMany({}),
       ]);
     });
 
@@ -125,15 +138,48 @@ describeWithMongo(
         { conversion_id: 701, legacy_point_payout_key: friendKey(701) },
         update,
       );
-    const run = (mode: ReferralBonusClawbackMode, now: Date) =>
+    const run = (
+      mode: ReferralBonusClawbackMode,
+      now: Date,
+      notify?: ReferralBonusClawbackNotifyHook,
+    ) =>
       clawBackReferralBonuses(
         {
           conversionModel: conversions as never,
           referralPayoutModel: payouts as never,
           walletAdjustmentModel: adjustments as never,
           logger,
+          notify,
         },
         { mode, now },
+      );
+    /**
+     * The notification ledger's email claim on its real schema: the dispatcher
+     * inserts `<event>:email:<occurrence>` before it sends, and the unique index
+     * refuses a second claim (notification.service.ts).
+     */
+    const ledgerDispatch = () =>
+      jest.fn(
+        async (input: {
+          userId: string;
+          event: string;
+          occurrenceId: string;
+          vars?: unknown;
+        }) => {
+          try {
+            await deliveries.create({
+              user_id: new Types.ObjectId(input.userId),
+              event_key: input.event,
+              channel: 'email',
+              idempotency_key: `${input.event}:email:${input.occurrenceId}`,
+            });
+            return { status: 'sent' };
+          } catch (error) {
+            if ((error as { code?: unknown }).code === 11000)
+              return { status: 'duplicate' };
+            throw error;
+          }
+        },
       );
     /** The inviter's withdrawable before its clamp: approved rows plus every signed line. */
     async function inviterBalance(): Promise<number> {
@@ -226,12 +272,16 @@ describeWithMongo(
       expect([await tenCount(), await inviterBalance()]).toEqual([1, 10.5]);
     });
 
-    it('M3 two overlapping runs > exactly one debit and one winner', async () => {
+    it('M3 two overlapping runs > exactly one debit, one winner, and one notice keyed by the stored line', async () => {
       await seed();
       await friendSays({ $set: { conversion_status: 'rejected' } });
+      const dispatch = ledgerDispatch();
+      const notify = buildReferralBonusClawbackNotifyHook({
+        dispatch,
+      } as never);
       const [first, second] = await Promise.all([
-        run('apply', NIGHT_1),
-        run('apply', NIGHT_1),
+        run('apply', NIGHT_1, notify),
+        run('apply', NIGHT_1, notify),
       ]);
       expect([
         first.tookBack + second.tookBack,
@@ -240,6 +290,65 @@ describeWithMongo(
       expect([await adjustments.countDocuments({}), await tenCount()]).toEqual([
         1, 0,
       ]);
+      // The run that wrote the line tells the inviter whatever its marker write
+      // says; a run that finishes from the line repeats it under the same key,
+      // and the ledger keeps one claim.
+      const [stored] = await adjustments.find({}).lean();
+      expect(dispatch).toHaveBeenCalled();
+      expect(
+        new Set(dispatch.mock.calls.map(([input]) => input.occurrenceId)),
+      ).toEqual(new Set([stored.idempotency_key]));
+      expect(
+        (await deliveries.find({}).lean()).map((row) => row.idempotency_key),
+      ).toEqual([`referral.bonus_taken_back:email:${stored.idempotency_key}`]);
+    });
+
+    it('M4 a take-back line a crashed run left without its notice > the next run sends it once under the line key; finishing it again adds no claim', async () => {
+      const bonusId = await seed();
+      await friendSays({ $set: { conversion_status: 'rejected' } });
+      await run('apply', NIGHT_1);
+      // The crash came after the line and before the marker: no notice went out.
+      const crash = {
+        $unset: {
+          referral_bonus_reversal_open_at: '',
+          referral_bonus_reversal_count: '',
+          referral_bonus_reversal_final_at: '',
+        },
+      };
+      await conversions.collection.updateOne({ _id: bonusId }, crash);
+      const dispatch = ledgerDispatch();
+      const notify = buildReferralBonusClawbackNotifyHook({
+        dispatch,
+      } as never);
+      expect(await run('apply', NIGHT_2, notify)).toMatchObject({
+        tookBack: 1,
+        failed: 0,
+      });
+      // The friend's conversion id comes from the line as read, so this also
+      // pins the lines read projecting it.
+      const [stored] = await adjustments.find({}).lean();
+      expect(
+        dispatch.mock.calls.map(([input]) => [
+          input.event,
+          input.occurrenceId,
+          input.vars,
+        ]),
+      ).toEqual([
+        [
+          'referral.bonus_taken_back',
+          stored.idempotency_key,
+          { amount: '10.50', currency: 'THB', reference: '701' },
+        ],
+      ]);
+      await conversions.collection.updateOne({ _id: bonusId }, crash);
+      expect(await run('apply', NIGHT_2, notify)).toMatchObject({
+        tookBack: 1,
+        failed: 0,
+      });
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(
+        (await deliveries.find({}).lean()).map((row) => row.idempotency_key),
+      ).toEqual([`referral.bonus_taken_back:email:${stored.idempotency_key}`]);
     });
   },
 );

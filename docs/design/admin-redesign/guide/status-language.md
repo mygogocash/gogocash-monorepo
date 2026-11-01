@@ -52,7 +52,7 @@ Giveaway is the one reward type drawn in a state colour (`accent-strong`). The b
 | Gold tier | `gold` on `gold-soft` | The credit tier beside the credit score. Tiers: Bronze 0–200, Silver 201–500, Gold 501–800, Platinum 801–1000. |
 | Frozen / Unfrozen | Frozen: `#C2410C` on `#FDEDE6`, as on Page 2. Unfrozen: `accent-strong` on `accent-soft`. | Wallet freeze log entries. |
 | Partner source (Involve, Optimise…) | `ink-muted` on `subtle` | Where a conversion came from. |
-| Admin and role ("ploy.k · Approver") | `ink-muted` on `subtle` | Who gave a reward or made a change. |
+| Admin and role ("Admin · krit.s") | `ink-muted` on `subtle` | Who gave a reward or made a change. Role word first, then the person's name (D4 / #4348); never the raw API rank alone. |
 
 ## Conversion types and referrals (Page 3)
 

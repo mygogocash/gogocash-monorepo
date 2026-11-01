@@ -25,7 +25,12 @@ describe("Sponsor MVP-E Quest board wiring (#2465)", () => {
 
   it("SponsorGoScreen recovers from mint fail without opening a raw merchant URL", () => {
     const screen = read("src/screens/CustomerSponsorGoScreen.tsx");
-    expect(screen).toContain("Try again");
+    const opening = read("src/screens/guide/gototrack/GoGoTrackOpeningGuide.tsx");
+    const openingCopy = read("src/screens/guide/gototrack/gototrackOpeningCopy.ts");
+    // Drawing A (#3671): retry lives on the shared opening frame; hand-off is unchanged.
+    expect(screen).toContain("GoGoTrackOpeningGuide");
+    expect(openingCopy).toContain('"Try again"');
+    expect(opening).toContain("onRetry");
     expect(screen).toContain("trackAffiliateLinkFailed");
     expect(screen).toContain("sponsored_quest_login_then_mint");
     expect(screen).not.toContain("continued_without_cashback");

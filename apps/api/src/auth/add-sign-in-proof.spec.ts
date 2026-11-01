@@ -625,6 +625,48 @@ describe('POST /auth/reauth/add-sign-in: one proof per add route (#4417)', () =>
     expect(proofModel.rows).toHaveLength(0);
   });
 
+  it('#4661: issues a single-use payout_wallet proof bound to the member, for POST /withdraw/request-manual', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const result = await service.proveForSignInAdd({
+      userId: MEMBER_PW.toHexString(),
+      purpose: 'payout_wallet' as never,
+      firebaseIdToken: 'pw-main',
+    });
+
+    expect(result).toMatchObject({
+      purpose: 'payout_wallet',
+      reauth_proof: expect.any(String),
+      expires_at: expect.any(String),
+    });
+    expect(proofModel.rows).toHaveLength(1);
+    expect(proofModel.rows[0]).toMatchObject({
+      purpose: 'payout_wallet',
+      method: 'password',
+      status: 'issued',
+      subject_hash: hashReauthSubject(MEMBER_PW.toHexString()),
+    });
+  });
+
+  it('#4661: tells a member with no proof that counts to contact support, in words for a withdrawal to another wallet', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveForSignInAdd({
+        userId: MEMBER_LINE_ONLY.toHexString(),
+        purpose: 'payout_wallet' as never,
+        firebaseIdToken: 'pw-main',
+      }),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'SUPPORT_REQUIRED',
+      message:
+        'To withdraw to a different wallet, contact GoGoCash support so we can confirm it is you.',
+    });
+    expect(proofModel.rows).toHaveLength(0);
+  });
+
   it('refuses a Google sign-in and points to the email code without naming a phone number', async () => {
     const { service } = makeHarness();
 

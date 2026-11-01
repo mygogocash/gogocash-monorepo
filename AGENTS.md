@@ -10,6 +10,12 @@ file — **read the concept before acting on its subject**, and read
 
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
+**Lessons loop:** before meaningful work, skim
+[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
+When you learn something reusable, add a dated entry in the **same PR** (or
+write `none` in the PR template). See
+[agent-lessons](knowledge/practice/agent-lessons.md).
+
 ## Hard rules
 
 Money-path concepts. Getting these wrong costs real money.
@@ -160,6 +166,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## practice
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
+- **Agent lessons loop** — Every agent reads docs/agents/LESSONS.md before work and adds a reusable lesson in the same PR. `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`

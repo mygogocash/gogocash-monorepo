@@ -18,6 +18,7 @@ import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { CreditScoresService } from './credit-scores.service';
 import {
+  CreditScoreHistoryQueryDto,
   CreditScoreQueryDto,
   UpdateCreditScoreConfigDto,
   OverrideCreditScoreDto,
@@ -91,6 +92,25 @@ export class CreditScoresController {
   async getAudit(@Param('userId') userId: string, @Req() req?: Request) {
     return this.creditScoresService.getAudit(
       userId,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /**
+   * #3480 (BE-25, board 3A): the member's credit score by Bangkok month, for
+   * the Score history range filter. The audit route's guards, lookup and
+   * market scope. Read only.
+   */
+  @Roles('viewer')
+  @Get(':userId/history')
+  async getScoreHistory(
+    @Param('userId') userId: string,
+    @Query() query: CreditScoreHistoryQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.creditScoresService.getScoreHistory(
+      userId,
+      query,
       await this.resolveAccess(req),
     );
   }

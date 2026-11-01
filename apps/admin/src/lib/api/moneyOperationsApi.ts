@@ -55,6 +55,7 @@ export type HeldReleaseRefusal =
   | "original_status_missing"
   | "original_status_not_releasable"
   | "integrity_hold"
+  | "programme_hold"
   | "refused_earlier";
 
 export type HeldConversionRow = {
@@ -282,6 +283,7 @@ export type ClaimAttachRefusal =
   | "original_status_missing"
   | "original_status_not_releasable"
   | "integrity_hold"
+  | "programme_hold"
   | "user_not_found"
   | "user_disabled"
   | "user_deletion_pending"

@@ -407,7 +407,7 @@ describe("Admin v2 Phase 6 mock matches the contract (#4380)", () => {
     expectShape(created.body, fields(CONTRACT, "AdminV2Role"), "created role");
   });
 
-  it("message catalog matches the API's 15 messages", async () => {
+  it("message catalog matches the API's 17 messages", async () => {
     const res = await call("GET", "admin/emails/catalog");
     expect(res.status).toBe(200);
     expectShape(

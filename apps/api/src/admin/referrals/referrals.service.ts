@@ -27,7 +27,9 @@ import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import {
   referralBonusPaidAt,
   referralBonusStateOf,
+  referralBonusTakenBackOf,
   type ReferralBonusState,
+  type ReferralBonusTakenBack,
 } from 'src/point/referral-bonus-state';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { dashboardRange } from '../dashboard/dashboard-range';
@@ -203,12 +205,19 @@ export type ReferralInsights = {
     currency: string;
     count: number;
     amount: number;
+    /** 18B (#4812): how many of them were taken back; sent only when one was. */
+    taken_back_count?: number;
   }[];
   /**
    * #4361: paid bonuses whose currency cannot be read (no bonus row, or a
    * code that is not three letters), in no total. Sent only when there is one.
    */
   bonus_paid_currency_unknown?: number;
+  /**
+   * 18B (#4812): of the THB bonuses in `bonus_paid`, how many the clawback took
+   * back. They stay in `bonus_paid`, which is gross. Sent only when there is one.
+   */
+  bonus_paid_taken_back?: number;
 };
 
 type ReferralInsightPeopleRow = {
@@ -356,6 +365,8 @@ function payoutBonusCurrencyOf(
 type PayoutWithState = Record<string, unknown> & {
   state: ReferralBonusState;
   bonus_currency: string | null;
+  /** 18B (#4812): a paid bonus taken back; it stays paid and in every total. */
+  taken_back?: ReferralBonusTakenBack;
 };
 
 /**
@@ -399,6 +410,23 @@ function paidByCurrencyOf(rows: readonly PayoutWithState[]): {
     others,
     unknown,
   };
+}
+
+/**
+ * 18B (#4812): how many paid bonuses the clawback took back, per currency, for
+ * the insights to show beside Bonus paid. It follows `paidByCurrencyOf`: a
+ * bonus whose currency cannot be read joins no count, as it joins no total.
+ */
+function takenBackByCurrencyOf(
+  rows: readonly PayoutWithState[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.state !== 'paid' || row.taken_back === undefined) continue;
+    if (row.bonus_currency === null) continue;
+    counts.set(row.bonus_currency, (counts.get(row.bonus_currency) ?? 0) + 1);
+  }
+  return counts;
 }
 
 @Injectable()
@@ -1365,7 +1393,9 @@ export class ReferralsService {
       ),
       inviterId
         ? this.userModel
-            .findById(inviterId)
+            // The inviter can live in another market. An admin who cannot see
+            // that market gets no header rather than the inviter's name.
+            .findOne(mergeMarketScope({ _id: inviterId }, access.countrySet))
             .select('username')
             .lean()
             .exec()
@@ -1614,11 +1644,14 @@ export class ReferralsService {
     ]);
     // #4361: Bonus paid is THB only; a bonus credited in another currency is
     // listed apart, and one whose currency cannot be read is counted apart.
-    const paid = paidByCurrencyOf(
-      await this.payoutsWithStates(
-        payouts as unknown as Record<string, unknown>[],
-      ),
+    const withStates = await this.payoutsWithStates(
+      payouts as unknown as Record<string, unknown>[],
     );
+    const paid = paidByCurrencyOf(withStates);
+    // 18B (#4812): of the paid bonuses, how many the clawback took back, split
+    // by currency as Bonus paid is. They stay in Bonus paid, which is gross
+    // (founder, R119).
+    const takenBack = takenBackByCurrencyOf(withStates);
 
     const row = people[0];
     const friendsJoined = countOf(row?.friends_joined);
@@ -1642,11 +1675,20 @@ export class ReferralsService {
               currency: other.currency,
               count: other.count,
               amount: other.minor / 100,
+              // 18B (#4812): sent only when one of them was taken back.
+              ...(takenBack.has(other.currency)
+                ? { taken_back_count: takenBack.get(other.currency) }
+                : {}),
             })),
           }
         : {}),
       ...(paid.unknown > 0
         ? { bonus_paid_currency_unknown: paid.unknown }
+        : {}),
+      // 18B (#4812): of the THB bonuses in Bonus paid, how many were taken
+      // back; sent only when there is one.
+      ...(takenBack.has(REFERRAL_CURRENCY)
+        ? { bonus_paid_taken_back: takenBack.get(REFERRAL_CURRENCY) }
         : {}),
     };
   }
@@ -1751,6 +1793,10 @@ export class ReferralsService {
           state: referralBonusStateOf(input),
           // Set only for a paid bonus: a waiting or voided one has no paid date.
           paid_at: referralBonusPaidAt(input),
+          // 18B (#4812): a paid bonus taken back stays paid; this says so.
+          ...(referralBonusTakenBackOf(input)
+            ? { taken_back: referralBonusTakenBackOf(input) }
+            : {}),
           conversion_id: (r as { source_conversion_id?: number })
             .source_conversion_id,
           inviter: party((r as { referrer_id?: unknown }).referrer_id),
@@ -1906,7 +1952,7 @@ export class ReferralsService {
     const read = this.conversionModel
       .find(
         { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
-        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency',
+        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
       )
       .lean();
     // #4361: the summary bounds this read; every other caller reads unbounded.
@@ -1936,7 +1982,13 @@ export class ReferralsService {
       const state = referralBonusStateOf({ bonus, payout: row });
       // Minted after the cut-over with no bonus row: damaged data, read as waiting.
       if (!bonus && state === 'pending') unbacked += 1;
-      return { ...row, state, bonus_currency: payoutBonusCurrencyOf(bonus) };
+      const takenBack = referralBonusTakenBackOf({ bonus, payout: row });
+      return {
+        ...row,
+        state,
+        bonus_currency: payoutBonusCurrencyOf(bonus),
+        ...(takenBack ? { taken_back: takenBack } : {}),
+      };
     });
     if (unbacked > 0) {
       this.logger.warn(
