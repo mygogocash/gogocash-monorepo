@@ -15,7 +15,15 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 export default function AdminAccountSettingsForm() {
   const { data: session, update } = useSession();
-  const [username, setUsername] = useState(session?.user?.name ?? "");
+  // The box shows the name the server holds (the last save's answer, else
+  // GET /admin/profile's, else the session's until the profile answers)
+  // unless the admin has typed. Typed text stays until a save lands, so a
+  // slow profile answer can no longer replace it (#5147).
+  const [profileName, setProfileName] = useState("");
+  const [savedName, setSavedName] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const currentName = savedName ?? (profileName || session?.user?.name || "");
+  const username = nameDraft ?? currentName;
   const [nameSaving, setNameSaving] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -27,7 +35,7 @@ export default function AdminAccountSettingsForm() {
     void (async () => {
       try {
         const profile = await apiClient.getProfile();
-        if (!cancelled && profile.username) setUsername(profile.username);
+        if (!cancelled && profile.username) setProfileName(profile.username);
       } catch {
         // Keep the session name if the profile fetch fails.
       }
@@ -47,7 +55,8 @@ export default function AdminAccountSettingsForm() {
     setNameSaving(true);
     try {
       const saved = await apiClient.updateProfile({ username: next });
-      setUsername(saved.username);
+      setSavedName(saved.username);
+      setNameDraft(null);
       await update({ name: saved.username });
       toast.success("Display name saved.");
     } catch (error) {
@@ -125,7 +134,7 @@ export default function AdminAccountSettingsForm() {
             name="username"
             value={username}
             maxLength={80}
-            onChange={(event) => setUsername(event.target.value)}
+            onChange={(event) => setNameDraft(event.target.value)}
             autoComplete="nickname"
           />
         </div>

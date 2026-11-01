@@ -117,6 +117,20 @@ async function openPage() {
   await waitFor(() => expect(getProfile).toHaveBeenCalled());
 }
 
+type ProfileAnswer = { _id: string; username: string; email: string };
+
+/** Holds GET /admin/profile until the test answers it (#5147). */
+function holdProfile() {
+  let answer: (profile: ProfileAnswer) => void = () => {};
+  getProfile.mockImplementationOnce(
+    () =>
+      new Promise<ProfileAnswer>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  return (profile: ProfileAnswer) => answer(profile);
+}
+
 beforeEach(() => {
   transport.direct = false;
   getProfile.mockResolvedValue({
@@ -336,6 +350,10 @@ describe("2C · Password not changed (page 83, #4335)", () => {
       expect(
         screen.queryByRole("button", { name: "Finish signing out" }),
       ).toBeNull();
+      // The admin can correct a box and try again (#5147).
+      const button = screen.getByRole("button", { name: "Update password" });
+      expect(button).toBeEnabled();
+      expect(button).toHaveTextContent("Update password");
     },
   );
 
@@ -515,5 +533,205 @@ describe("2D · Signed out after a password change (page 83, #4335, #5110)", () 
     expect(window.localStorage.getItem("mock_authenticated")).toBeNull();
     expect(changePassword).toHaveBeenCalledTimes(1);
     expect(logoutDirectAdminSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("2A · The name box keeps what the admin typed (page 83, #5147)", () => {
+  it("given the admin types before the profile answer lands > then the box keeps the typed name and Save sends it", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "Somchai Ops",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Kunanon");
+    const save = screen.getByRole("button", { name: "Save display name" });
+    expect(save).toBeEnabled();
+    fireEvent.submit(save.closest("form")!);
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledTimes(1));
+    expect(updateProfile).toHaveBeenCalledWith({ username: "Kunanon" });
+  });
+
+  it("given nothing typed > then the box shows the session's name, then the API's once it lands, and Save stays off", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+    expect(nameBox).toHaveValue("analyst");
+
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "Somchai Ops",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Somchai Ops");
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeDisabled();
+  });
+
+  it("given a save lands before a stale profile answer > then the box keeps the saved name and Save stays off", async () => {
+    const answerProfile = holdProfile();
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon " } });
+    fireEvent.submit(
+      screen
+        .getByRole("button", { name: "Save display name" })
+        .closest("form")!,
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile).toHaveBeenCalledWith({ username: "Kunanon" });
+    expect(nameBox).toHaveValue("Kunanon");
+
+    await act(async () => {
+      answerProfile({
+        _id: "a4",
+        username: "analyst",
+        email: "analyst@gogocash.co",
+      });
+    });
+
+    expect(nameBox).toHaveValue("Kunanon");
+    expect(
+      screen.getByRole("button", { name: "Save display name" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("2B to 2D · One save and one password change at a time (page 83, #5147)", () => {
+  it("given two name submits before the page re-renders > then one save is sent", async () => {
+    let accept: (value: ProfileAnswer) => void = () => {};
+    updateProfile.mockImplementationOnce(
+      () =>
+        new Promise<ProfileAnswer>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await openPage();
+    fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
+      target: { value: "Kunanon" },
+    });
+    const form = screen
+      .getByRole("button", { name: "Save display name" })
+      .closest("form")!;
+
+    // Both submits run before React re-renders, as two requestSubmit() calls
+    // in one task would, so both see the page as not busy.
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      accept({ _id: "a4", username: "Kunanon", email: "analyst@gogocash.co" });
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a refused name > then the next submit saves the corrected name", async () => {
+    updateProfile
+      .mockRejectedValueOnce(
+        refusedThroughApi("Display name must be between 2 and 80 characters"),
+      )
+      .mockResolvedValueOnce({
+        _id: "a4",
+        username: "Kunanon J",
+        email: "analyst@gogocash.co",
+      });
+    await openPage();
+    const nameBox = screen.getByRole("textbox", { name: "Display name" });
+    const form = screen
+      .getByRole("button", { name: "Save display name" })
+      .closest("form")!;
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon" } });
+    fireEvent.submit(form);
+    expect(
+      await screen.findByText(
+        "Display name must be between 2 and 80 characters",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.change(nameBox, { target: { value: "Kunanon J" } });
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Display name saved.",
+    );
+    expect(updateProfile.mock.calls).toEqual([
+      [{ username: "Kunanon" }],
+      [{ username: "Kunanon J" }],
+    ]);
+  });
+
+  it("given two password submits before the page re-renders > then one change is sent", async () => {
+    let accept: (value: { message: string }) => void = () => {};
+    changePassword.mockImplementationOnce(
+      () =>
+        new Promise<{ message: string }>((resolve) => {
+          accept = resolve;
+        }),
+    );
+    await openPage();
+    fireEvent.change(box("Current password"), {
+      target: { value: "old-secret" },
+    });
+    fireEvent.change(box("New password"), { target: { value: "new-secret1" } });
+    fireEvent.change(box("Confirm new password"), {
+      target: { value: "new-secret1" },
+    });
+    const form = screen
+      .getByRole("button", { name: "Update password" })
+      .closest("form")!;
+
+    // As above: both submits see the page as not busy.
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      accept({ message: "Password updated. Please sign in again." });
+    });
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    expect(logoutBffAdminSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a refused change > then the next submit sends the corrected change", async () => {
+    changePassword.mockRejectedValueOnce(
+      refusedThroughApi("Current password is incorrect"),
+    );
+    await openPage();
+    submitPasswords("wrong-secret", "new-secret1");
+    expect(
+      await screen.findByText("Current password is incorrect"),
+    ).toBeInTheDocument();
+
+    submitPasswords("old-secret", "new-secret1");
+
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(changePassword.mock.calls).toEqual([
+      [{ currentPassword: "wrong-secret", password: "new-secret1" }],
+      [{ currentPassword: "old-secret", password: "new-secret1" }],
+    ]);
   });
 });

@@ -60,7 +60,7 @@ describe("admin self-profile", () => {
     "username",
   ];
 
-  it("GET /admin/profile > then it answers the API's top-level shape with the role's permissions (#5112)", async () => {
+  it("GET /admin/profile > then it answers every AdminProfileResponse key at the top level, with the role's permissions (#5112)", async () => {
     const res = await call("GET", ["admin", "profile"], { role: "viewer" });
     expect(res.status).toBe(200);
     const body = res.body as Record<string, unknown>;

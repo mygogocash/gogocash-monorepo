@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
 
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
@@ -46,16 +46,27 @@ function signOutWords(error: unknown): string {
  */
 export default function AccountSettingsPage() {
   const { data: session, update } = useSession();
-  const [savedName, setSavedName] = useState(session?.user?.name ?? "");
-  const [username, setUsername] = useState(session?.user?.name ?? "");
+  // The box shows the name the server holds (the last save's answer, else
+  // GET /admin/profile's, else the session's until the profile answers)
+  // unless the admin has typed. Typed text stays until a save lands, so a
+  // slow profile answer can no longer replace it (#5147).
+  const [profileName, setProfileName] = useState("");
+  const [savedName, setSavedName] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const currentName = savedName ?? (profileName || session?.user?.name || "");
+  const username = nameDraft ?? currentName;
   const [nameSaving, setNameSaving] = useState(false);
   const [nameSaved, setNameSaved] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  // Two submits that arrive before React re-renders both see the old busy
+  // state, so each handler also holds a ref while its request runs (#5147).
+  const nameInFlight = useRef(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const passwordInFlight = useRef(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   // Set when the change was accepted but this browser's sign-out was not
   // confirmed (#5110): the words shown above Finish signing out.
@@ -67,10 +78,7 @@ export default function AccountSettingsPage() {
     void (async () => {
       try {
         const profile = await apiClient.getProfile();
-        if (!cancelled && profile.username) {
-          setSavedName(profile.username);
-          setUsername(profile.username);
-        }
+        if (!cancelled && profile.username) setProfileName(profile.username);
       } catch {
         // Keep the session name if the profile fetch fails.
       }
@@ -80,7 +88,7 @@ export default function AccountSettingsPage() {
     };
   }, []);
 
-  const nameDirty = username.trim() !== savedName.trim();
+  const nameDirty = username.trim() !== currentName.trim();
   const passwordDirty =
     currentPassword.length > 0 ||
     newPassword.length > 0 ||
@@ -88,18 +96,20 @@ export default function AccountSettingsPage() {
 
   async function handleNameSave(event: FormEvent) {
     event.preventDefault();
+    if (nameInFlight.current) return;
     const next = username.trim();
     if (next.length < 2) {
       setNameError("Display name must be at least 2 characters.");
       setNameSaved(false);
       return;
     }
+    nameInFlight.current = true;
     setNameSaving(true);
     setNameError(null);
     try {
       const saved = await apiClient.updateProfile({ username: next });
       setSavedName(saved.username);
-      setUsername(saved.username);
+      setNameDraft(null);
       setNameSaved(true);
       // The profile write already succeeded; a session refresh failure must
       // not hide the confirmation or look like the save failed.
@@ -117,6 +127,7 @@ export default function AccountSettingsPage() {
         ),
       );
     } finally {
+      nameInFlight.current = false;
       setNameSaving(false);
     }
   }
@@ -152,6 +163,7 @@ export default function AccountSettingsPage() {
 
   async function handlePasswordSave(event: FormEvent) {
     event.preventDefault();
+    if (passwordInFlight.current) return;
     if (newPassword.length < 8) {
       setPasswordError("New password must be at least 8 characters.");
       return;
@@ -160,6 +172,7 @@ export default function AccountSettingsPage() {
       setPasswordError("New password and confirmation do not match.");
       return;
     }
+    passwordInFlight.current = true;
     setPasswordSaving(true);
     setPasswordError(null);
     try {
@@ -175,6 +188,7 @@ export default function AccountSettingsPage() {
           "Couldn't update your password. Please try again, or contact an administrator if it continues.",
         ),
       );
+      passwordInFlight.current = false;
       setPasswordSaving(false);
       return;
     }
@@ -183,6 +197,7 @@ export default function AccountSettingsPage() {
     setNewPassword("");
     setConfirmPassword("");
     await finishSignOut();
+    passwordInFlight.current = false;
     setPasswordSaving(false);
   }
 
@@ -225,7 +240,7 @@ export default function AccountSettingsPage() {
             maxLength={80}
             autoComplete="nickname"
             onChange={(event) => {
-              setUsername(event.target.value);
+              setNameDraft(event.target.value);
               setNameSaved(false);
               setNameError(null);
             }}
