@@ -252,7 +252,7 @@ The same JavaScript by single source file:
 | 14 | `packages/i18n/messages/en.json` | 81 KB | 0.9% |
 | 15 | `apps/app/src/screens/CustomerAuthScreen.tsx` | 75 KB | 0.8% |
 
-The Thai catalogue's module is 451 KB from a 273 KB source file, because the bundle writes each of its 63,678 Thai characters as a six-byte `\u0eXX` escape. Brotli removes almost all of that difference: all the Thai text in `__common` (106,790 escapes across the two Thai catalogues) costs about 6 KB of what a visitor downloads.
+The Thai catalogue's module is 451 KB from a 273 KB source file, because the bundle writes each of its 63,678 Thai characters as a six-byte `\u0eXX` escape. Brotli removes almost all of that difference: all the Thai text in `__common` (106,790 escapes, 97,618 of them in the two Thai catalogues) costs about 6 KB of what a visitor downloads.
 
 Some libraries span several packages. Their totals in Home's first load:
 
