@@ -190,9 +190,9 @@ describe('UntaggedOrdersWeeklyService', () => {
       expect(
         report.rows.find((row) => row.offer_id === 5030)?.brand_page_id,
       ).toBeNull();
-      expect(
-        report.rows.find((row) => row.offer_id === 7)?.brand_page_id,
-      ).toBe('brand-shopee');
+      expect(report.rows.find((row) => row.offer_id === 7)?.brand_page_id).toBe(
+        'brand-shopee',
+      );
     });
 
     it('lists every week newest first, quiet ones included, with a total', async () => {

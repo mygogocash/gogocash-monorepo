@@ -90,10 +90,7 @@ export class RejectionReasonsAdminController {
   /** #4201 / BE-15 — saved notes with a type, newest save first. */
   @Roles('viewer')
   @Get('mapped')
-  async listMapped(
-    @Req() request: Request,
-    @Query('limit') limitRaw?: string,
-  ) {
+  async listMapped(@Req() request: Request, @Query('limit') limitRaw?: string) {
     await this.requireHq(request);
     const limit = Number.parseInt(String(limitRaw ?? ''), 10);
     const rows = await this.rejectionReasons.listMapped(
@@ -167,9 +164,7 @@ export class RejectionReasonsAdminController {
    * Platform-activity style admin label: email preferred, else username.
    * Missing admins stay null so the page can still show the saved type.
    */
-  private async adminLabels(
-    ids: string[],
-  ): Promise<Map<string, string>> {
+  private async adminLabels(ids: string[]): Promise<Map<string, string>> {
     const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     const labels = new Map<string, string>();
     if (unique.length === 0) return labels;
@@ -188,10 +183,7 @@ export class RejectionReasonsAdminController {
               ],
             }
           : {
-              $or: [
-                { email: { $in: unique } },
-                { username: { $in: unique } },
-              ],
+              $or: [{ email: { $in: unique } }, { username: { $in: unique } }],
             },
         { email: 1, username: 1 },
       )
