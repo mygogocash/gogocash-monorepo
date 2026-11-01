@@ -4154,6 +4154,27 @@ describe('OfferService', () => {
           destination_url: 'https://s.shopee.co.th/abc',
         },
       ],
+      [
+        'a GoGoTrack row on the Shopee TH KOL programme (offer 5030)',
+        { offer_id: 5030, merchant_id: 103876, source: 'involve' },
+      ],
+      [
+        'a row with no source on merchant 103876 alone',
+        { offer_id: 6001, merchant_id: 103876 },
+      ],
+      [
+        'offer 5031 alone, with a null source',
+        { offer_id: 5031, merchant_id: 1, source: null },
+      ],
+      [
+        'a page on shopee.co.th written with a trailing dot',
+        {
+          offer_id: 11,
+          merchant_id: 110,
+          source: 'accesstrade',
+          destination_url: 'https://shopee.co.th./flash_sale',
+        },
+      ],
     ])(
       'findMyOffer > given %s > then it is marked and carries no link',
       async (_label, stored) => {
@@ -4202,6 +4223,28 @@ describe('OfferService', () => {
           source: 'involve',
           destination_url: 'https://shopee.sg/flash_sale',
         },
+      ],
+      [
+        'a look-alike host ending in shopee.co.th',
+        {
+          offer_id: 12,
+          merchant_id: 120,
+          source: 'involve',
+          destination_url: 'https://notshopee.co.th/x',
+        },
+      ],
+      [
+        'a host that only starts with shopee.co.th',
+        {
+          offer_id: 13,
+          merchant_id: 130,
+          source: 'involve',
+          destination_url: 'https://shopee.co.th.example.com/x',
+        },
+      ],
+      [
+        'offer id 5030 on another network',
+        { offer_id: 5030, merchant_id: 103876, source: 'optimise' },
       ],
     ])(
       'findMyOffer > given %s > then share_restricted is false and the link is served',
