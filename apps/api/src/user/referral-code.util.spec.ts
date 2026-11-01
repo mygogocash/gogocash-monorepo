@@ -143,4 +143,83 @@ describe('resolveReferralCodeToUserId', () => {
 
     expect(findOne.mock.calls[0][2]).toEqual({ session });
   });
+
+  describe('a code still held by a closed (merged) account (#4336 slice C)', () => {
+    /** `users` by referral code and by id, the way the two lookups read it. */
+    function usersWith(rows: Record<string, unknown>[]) {
+      return jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          _projection?: unknown,
+          _options?: unknown,
+        ) => {
+          const [[key, wanted]] = Object.entries(filter);
+          return (
+            rows.find((row) => String(row[key]) === String(wanted)) ?? null
+          );
+        },
+      );
+    }
+
+    it('given the owner was merged into another account > then the kept account, read in the same session', async () => {
+      const kept = new Types.ObjectId();
+      const findOne = usersWith([
+        { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: kept },
+        { _id: kept, referral_code: 'AAAAAA' },
+      ]);
+      const session = { id: 'txn' };
+
+      const resolved = await resolveReferralCodeToUserId(
+        { findOne } as never,
+        'K7M2QX',
+        session as never,
+      );
+
+      expect(resolved?.toHexString()).toBe(kept.toHexString());
+      expect(findOne.mock.calls[1][2]).toEqual({ session });
+    });
+
+    it('given A into B, then B into C (pointer stored as a string) > then C', async () => {
+      const b = new Types.ObjectId();
+      const c = new Types.ObjectId();
+      const findOne = usersWith([
+        { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: b },
+        { _id: b, merged_into_user_id: c.toHexString() },
+        { _id: c },
+      ]);
+
+      const resolved = await resolveReferralCodeToUserId(
+        { findOne } as never,
+        'K7M2QX',
+      );
+      expect(resolved?.toHexString()).toBe(c.toHexString());
+    });
+
+    it.each([
+      ['a malformed pointer', 'Somchai'],
+      ['a pointer to no account', new Types.ObjectId()],
+    ])(
+      'given the owner holds %s > then null (no referral)',
+      async (_l, ptr) => {
+        const findOne = usersWith([
+          { _id: owner, referral_code: 'K7M2QX', merged_into_user_id: ptr },
+        ]);
+
+        await expect(
+          resolveReferralCodeToUserId({ findOne } as never, 'K7M2QX'),
+        ).resolves.toBeNull();
+      },
+    );
+
+    it('given an owner that was never merged > then its own id, with one read', async () => {
+      const findOne = usersWith([{ _id: owner, referral_code: 'K7M2QX' }]);
+
+      const resolved = await resolveReferralCodeToUserId(
+        { findOne } as never,
+        'K7M2QX',
+      );
+      expect(resolved?.equals(owner)).toBe(true);
+      expect(findOne).toHaveBeenCalledTimes(1);
+    });
+  });
 });

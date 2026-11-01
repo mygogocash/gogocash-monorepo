@@ -17,6 +17,10 @@ import {
   secondaryLoginRefused,
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import {
+  followMergedAccount,
+  readMergedPointer,
+} from 'src/user/merged-account';
 import { firebaseSocialIdentityField } from './social-link-policy';
 import { passwordSignInRetired } from './retired-password-login';
 import {
@@ -133,15 +137,28 @@ export class FirebaseAuthGuard implements CanActivate {
     let version: number | null = null;
     try {
       const stored = (await this.userModel
-        .findOne({ _id: subject }, { disabled: 1, session_version: 1 })
+        .findOne(
+          { _id: subject },
+          { disabled: 1, session_version: 1, merged_into_user_id: 1 },
+        )
         .lean()
-        .exec()) as { disabled?: unknown; session_version?: unknown } | null;
+        .exec()) as {
+        disabled?: unknown;
+        session_version?: unknown;
+        merged_into_user_id?: unknown;
+      } | null;
       // A disabled account is refused on the same read. `disabled` used to be
       // checked only at refresh, so disabling an account left its live access
       // tokens working for up to 24 hours; null here means "refuse", which is
       // exactly the treatment a missing account already gets.
+      // #4336 slice C: so is a closed (merged) account, whatever its pointer
+      // holds. Its money moved to the kept account, and every sign-in opens
+      // that one, so no session may act on the closed one even if a path
+      // ever minted it one.
       version =
-        stored && stored.disabled !== true
+        stored &&
+        stored.disabled !== true &&
+        readMergedPointer(stored.merged_into_user_id).state === 'none'
           ? readSessionVersion(stored.session_version)
           : null;
     } catch (error) {
@@ -162,6 +179,48 @@ export class FirebaseAuthGuard implements CanActivate {
       version,
     });
     return version;
+  }
+
+  /**
+   * #4336 slice C: the account a Firebase login acts as. Its own account when
+   * that was never merged (no read); otherwise the end of the merge chain.
+   * Throws (and the caller refuses) when the chain cannot be followed, or the
+   * kept account is disabled or signed out everywhere after this login.
+   */
+  private async forwardMergedLogin(
+    user: { _id: unknown; merged_into_user_id?: unknown },
+    authTime: unknown,
+  ): Promise<string> {
+    if (readMergedPointer(user.merged_into_user_id).state === 'none') {
+      return String(user._id);
+    }
+    const { account: kept } = await followMergedAccount<{
+      _id: unknown;
+      merged_into_user_id?: unknown;
+      disabled?: unknown;
+      anonymized_at?: unknown;
+      sessions_revoked_at?: unknown;
+    }>(user, async (id) =>
+      this.userModel
+        .findOne(
+          { _id: id },
+          {
+            _id: 1,
+            merged_into_user_id: 1,
+            disabled: 1,
+            anonymized_at: 1,
+            sessions_revoked_at: 1,
+          },
+        )
+        .lean(),
+    );
+    if (kept.disabled === true || kept.anonymized_at) {
+      throw new UnauthorizedException('Account is disabled');
+    }
+    if (firebaseLoginPredatesRevocation(authTime, kept.sessions_revoked_at)) {
+      throw new UnauthorizedException('Firebase login predates sign out');
+    }
+    return String(kept._id);
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -313,6 +372,7 @@ export class FirebaseAuthGuard implements CanActivate {
             sessions_revoked_at: 1,
             verified_phone_e164: 1,
             provider: 1,
+            merged_into_user_id: 1,
           },
         )
         .lean();
@@ -414,7 +474,12 @@ export class FirebaseAuthGuard implements CanActivate {
         );
       }
 
-      const sub = String(user._id);
+      // #4336 slice C: a login of an account merged into another one acts as
+      // the kept account (AC 12), after every refusal above that belongs to
+      // this login. The kept account's own state is checked on its row:
+      // disabled or erased, and SEC-7 against its sign-out-everywhere time. A
+      // pointer that cannot be followed throws, and the catch below refuses.
+      const sub = await this.forwardMergedLogin(user, decoded.auth_time);
       cacheSet(token, {
         sub,
         firebaseId: decoded.uid,

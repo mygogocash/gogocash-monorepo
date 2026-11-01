@@ -39,6 +39,8 @@ type Member = {
   address: string;
   disabled: boolean;
   anonymized_at: Date | null;
+  /** #4336 slice C: set on an account merged into another one. */
+  merged_into_user_id?: Types.ObjectId;
 };
 
 const DOMAIN = 'app.gogocash.co';
@@ -51,6 +53,7 @@ const WALLET_DISABLED = testWallet('c2');
 const WALLET_REENABLED = testWallet('c3');
 const WALLET_PURGED = testWallet('c4');
 const WALLET_LIVE = testWallet('c5');
+const WALLET_MERGED = testWallet('c6');
 const lower = (signer: ethers.Wallet) => signer.address.toLowerCase();
 
 const oid = (suffix: string) => new Types.ObjectId(suffix.padStart(24, '0'));
@@ -59,6 +62,7 @@ const MEMBER_DISABLED = oid('e2');
 const MEMBER_REENABLED = oid('e3');
 const MEMBER_PURGED = oid('e4');
 const MEMBER_LIVE = oid('e5');
+const MEMBER_MERGED = oid('e6');
 
 /** Evaluates a filter the way Mongo would, for the operators these fakes get. */
 function matches(row: Row, filter: Row): boolean {
@@ -201,6 +205,16 @@ function makeHarness() {
       disabled: false,
       anonymized_at: null,
     },
+    // #4336 slice C: a MiniPay sign-up merged into the live member.
+    {
+      _id: MEMBER_MERGED,
+      id_firebase: `minipay:${lower(WALLET_MERGED)}`,
+      provider: 'minipay',
+      address: lower(WALLET_MERGED),
+      disabled: false,
+      anonymized_at: null,
+      merged_into_user_id: MEMBER_LIVE,
+    },
   ];
   const identity = (
     member: Types.ObjectId,
@@ -216,6 +230,7 @@ function makeHarness() {
     identity(MEMBER_DISABLED, WALLET_DISABLED),
     identity(MEMBER_REENABLED, WALLET_REENABLED),
     identity(MEMBER_LIVE, WALLET_LIVE),
+    identity(MEMBER_MERGED, WALLET_MERGED),
   ]);
   const byId = (id: Types.ObjectId) =>
     members.find((member) => member._id.equals(id));
@@ -415,6 +430,27 @@ describe('MiniPay sign-in never writes to a disabled or erased account (#4644)',
         address: lower(WALLET_LIVE),
         provider: 'minipay',
       });
+    },
+  );
+});
+
+describe('MiniPay sign-in to a merged account (#4336 slice C)', () => {
+  it.each(['off', 'on'] as const)(
+    'with the read canary %s, the wallet of an account merged into another opens the kept account, and nothing is written',
+    async (canary) => {
+      setReadCanary(canary);
+      const harness = makeHarness();
+
+      const session = await signInWith(harness, WALLET_MERGED);
+
+      expect(session.user._id.equals(MEMBER_LIVE)).toBe(true);
+      expect(session.is_new_user).toBe(false);
+      expect(harness.update).not.toHaveBeenCalled();
+      expect(harness.identities.link).not.toHaveBeenCalled();
+      const minted = harness.jwtSign.mock.calls.map(
+        (call) => (call as unknown as [{ userId?: unknown }])[0].userId,
+      );
+      expect(new Set(minted)).toEqual(new Set([MEMBER_LIVE.toHexString()]));
     },
   );
 });

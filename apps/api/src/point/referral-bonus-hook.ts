@@ -1,5 +1,10 @@
 import { Model, Types } from 'mongoose';
 import type { User } from 'src/user/schemas/user.schema';
+import {
+  resolveMergedUserId,
+  storedObjectId,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
@@ -46,6 +51,13 @@ import {
  * Referral bonus switch as it stood the day they created their account. Only
  * the two booleans are answers; anything else, most of all a missing stamp on
  * an account created before stamps existed, is `null`: unknown, not "off".
+ *
+ * #4336 slice C: the referrer follows the merge pointer (AC 10). An inviter
+ * merged into another account is paid as that account, never as the closed
+ * one, and a kept account invited by its own closed account names ITSELF as
+ * its referrer, so the writer's `self_referral` refusal stops a bonus on the
+ * member's own purchases. A link that cannot be followed throws: the purchase
+ * stays "inviter bonus owed" and the nightly sweep retries it.
  */
 export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
@@ -69,10 +81,34 @@ export async function resolveReferee(
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
   const stamp = row?.referral_bonus_eligible;
   return {
-    referrerId: trimmed ? trimmed : null,
+    referrerId: trimmed
+      ? await forwardMergedReferrer(userModel, trimmed)
+      : null,
     joinedAt: readStoredDate(row?.createdAt),
     bonusStamp: typeof stamp === 'boolean' ? stamp : null,
   };
+}
+
+/**
+ * #4336 slice C: the account a stored referrer id ends on after merges. A
+ * value that is not an id is returned as it is (there is no pointer to
+ * follow, and the writer's own checks apply); so is an id with no account.
+ */
+async function forwardMergedReferrer(
+  userModel: Pick<Model<User>, 'findById'>,
+  referrerId: string,
+): Promise<string> {
+  if (!storedObjectId(referrerId)) return referrerId;
+  const kept = await resolveMergedUserId(
+    referrerId,
+    async (id) =>
+      (await userModel
+        .findById(id, '_id merged_into_user_id')
+        .lean()) as MergeLinkRow | null,
+  );
+  return kept.toHexString() === referrerId.toLowerCase()
+    ? referrerId
+    : kept.toHexString();
 }
 
 /**

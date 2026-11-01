@@ -20,6 +20,12 @@ describe('AccountRegistrationService', () => {
       referrer?: Record<string, unknown> | null;
       /** Owner of a looked-up short referral code; default none. */
       codeOwner?: Record<string, unknown> | null;
+      /**
+       * #4336 slice C: accounts an `_id` lookup finds by id (a merge chain).
+       * When set, an `_id` lookup answers from this list, and an id not in it
+       * is no account.
+       */
+      accounts?: Record<string, unknown>[];
       topologyError?: Error;
       pointWriteError?: Error;
       acceptanceWriteError?: Error;
@@ -54,6 +60,13 @@ describe('AccountRegistrationService', () => {
       findOne: jest.fn().mockImplementation(async (filter) => {
         if (filter.id_firebase) return options.existing ?? null;
         if (filter.referral_code) return options.codeOwner ?? null;
+        if (options.accounts && filter._id) {
+          return (
+            options.accounts.find(
+              (account) => String(account._id) === String(filter._id),
+            ) ?? null
+          );
+        }
         return options.referrer === undefined
           ? { _id: referrerId, disabled: false }
           : options.referrer;
@@ -938,6 +951,90 @@ describe('AccountRegistrationService', () => {
     );
     // Attribution is the whole effect — no signup bonus rides along with it.
     expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  describe('an invite from a closed (merged) account (#4336 slice C)', () => {
+    const keptId = new Types.ObjectId();
+    const closedId = new Types.ObjectId();
+    const middleId = new Types.ObjectId();
+
+    it('given the short code of a closed account > then the friend is attributed to the kept account', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      delete process.env.MEMBER_MERGE_ENABLED;
+      const mocks = makeService({
+        codeOwner: { _id: closedId, merged_into_user_id: keptId },
+        accounts: [{ _id: keptId }],
+      });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: 'K7M2QX',
+      });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ referred_by: keptId.toHexString() })],
+        expect.anything(),
+      );
+    });
+
+    it('given an invite link naming a closed account in a chain (A into B, B into C) > then the friend is attributed to C', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService({
+        accounts: [
+          { _id: closedId, merged_into_user_id: middleId.toHexString() },
+          { _id: middleId, merged_into_user_id: keptId },
+          { _id: keptId },
+        ],
+      });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: closedId.toHexString(),
+      });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ referred_by: keptId.toHexString() })],
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['a malformed pointer', 'Somchai'],
+      ['a pointer to no account', new Types.ObjectId()],
+    ])(
+      'given the inviter holds %s > then no referral, and the sign-up still succeeds',
+      async (_label, pointer) => {
+        process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+        const viaCode = makeService({
+          codeOwner: { _id: closedId, merged_into_user_id: pointer },
+          accounts: [],
+        });
+        await expect(
+          viaCode.service.registerVerified({
+            ...input(),
+            referral_id: 'K7M2QX',
+          }),
+        ).resolves.toMatchObject({ created: true });
+        expect(viaCode.userModel.create).toHaveBeenCalledWith(
+          [expect.not.objectContaining({ referred_by: expect.anything() })],
+          expect.anything(),
+        );
+
+        const viaLink = makeService({
+          accounts: [{ _id: closedId, merged_into_user_id: pointer }],
+        });
+        await expect(
+          viaLink.service.registerVerified({
+            ...input(),
+            referral_id: closedId.toHexString(),
+          }),
+        ).resolves.toMatchObject({ created: true });
+        expect(viaLink.userModel.create).toHaveBeenCalledWith(
+          [expect.not.objectContaining({ referred_by: expect.anything() })],
+          expect.anything(),
+        );
+      },
+    );
   });
 
   it('ignores an unknown short code without blocking account creation', async () => {

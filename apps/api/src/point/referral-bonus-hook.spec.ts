@@ -30,8 +30,10 @@ describe('resolveReferee', () => {
     const captured: any = {};
     const userModel = {
       findById: jest.fn((id: any, projection: any) => {
-        captured.id = id;
-        captured.projection = projection;
+        // The first read is the friend's; the referrer's own row is read
+        // after it, for the merge pointer (#4336 slice C).
+        captured.id ??= id;
+        captured.projection ??= projection;
         return { lean: async () => ({ referred_by: referrer.toHexString() }) };
       }),
     };
@@ -677,13 +679,22 @@ describe('the referral bonus stops at one link (#2352)', () => {
 
   const chainDeps = () => {
     const lookedUp: string[] = [];
+    const projections: Array<[string, string]> = [];
     const minted: Array<Record<string, unknown>> = [];
     return {
       lookedUp,
+      projections,
       minted,
       deps: {
         userModel: {
-          findById: jest.fn((id: unknown) => {
+          findById: jest.fn((id: unknown, projection?: unknown) => {
+            projections.push([String(id), String(projection ?? '')]);
+            // #4336 slice C: the referrer's own row is read for its merge
+            // pointer only. That is not a step up the referral chain, so it
+            // is not counted as one here; reading B's inviter would be.
+            if (!String(projection ?? '').includes('referred_by')) {
+              return { lean: async () => ({ _id: id }) };
+            }
             lookedUp.push(String(id));
             return {
               lean: async () => ({
@@ -713,7 +724,7 @@ describe('the referral bonus stops at one link (#2352)', () => {
   };
 
   it('given C shops > B is paid, and nothing reaches A', async () => {
-    const { deps, minted, lookedUp } = chainDeps();
+    const { deps, minted, lookedUp, projections } = chainDeps();
     const hook = buildReferralBonusHook(deps);
 
     await hook({
@@ -730,6 +741,9 @@ describe('the referral bonus stops at one link (#2352)', () => {
     // would turn this into a pyramid, so it must never happen.
     expect(lookedUp).toEqual([C.toHexString()]);
     expect(lookedUp).not.toContain(B.toHexString());
+    // #4336 slice C: B's row is read for its merge pointer, never its inviter.
+    const readsOfB = projections.filter(([id]) => id === B.toHexString());
+    expect(readsOfB).toEqual([[B.toHexString(), '_id merged_into_user_id']]);
   });
 
   it('the row it mints can never be read as a purchase', async () => {

@@ -3,6 +3,7 @@ import {
   generateReferralCode,
   normalizeReferralCode,
 } from 'src/common/referral-code';
+import { followMergedAccount, type MergeLinkRow } from './merged-account';
 import { User } from './schemas/user.schema';
 
 /** Random candidates to try before giving up on allocating a free code. */
@@ -69,6 +70,11 @@ export async function ensureUserReferralCode(
  * Folds typos (lowercase, separators, O→0, I/L→1) before lookup. Returns null
  * for unknown/junk codes and on database errors — a referral that cannot be
  * resolved must degrade to "no referral", never fail the sign-up.
+ *
+ * #4336 slice C: a code still held by a closed (merged) account resolves to
+ * the account it was merged into, so a friend using it lands on the kept
+ * account (AC 10). A merge link that cannot be followed resolves to null, the
+ * same "no referral": no inviter is ever credited on a guess.
  */
 export async function resolveReferralCodeToUserId(
   userModel: Pick<Model<User>, 'findOne'>,
@@ -84,9 +90,33 @@ export async function resolveReferralCodeToUserId(
     const owner = await userModel.findOne({ referral_code: code }, null, {
       session,
     });
-    const id = (owner as { _id?: unknown } | null)?._id;
-    return id ? new Types.ObjectId(String(id)) : null;
+    if (!(owner as { _id?: unknown } | null)?._id) return null;
+    return await forwardMergedInviter(
+      userModel,
+      owner as MergeLinkRow,
+      session,
+    );
   } catch {
     return null;
   }
+}
+
+/**
+ * #4336 slice C: the account an inviter row ends on after merges: the row's
+ * own id when it was never merged (no read). Throws when the merge link
+ * cannot be followed; callers treat that as "no referral".
+ */
+export async function forwardMergedInviter(
+  userModel: Pick<Model<User>, 'findOne'>,
+  inviter: MergeLinkRow,
+  session?: ClientSession,
+): Promise<Types.ObjectId> {
+  const { account } = await followMergedAccount<MergeLinkRow>(
+    inviter,
+    async (id) =>
+      (await userModel.findOne({ _id: id }, null, {
+        session,
+      })) as MergeLinkRow | null,
+  );
+  return new Types.ObjectId(String(account._id));
 }

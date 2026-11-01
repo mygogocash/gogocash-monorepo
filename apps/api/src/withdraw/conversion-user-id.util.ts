@@ -154,6 +154,45 @@ export function enrichConversionWithUserId<
   return { ...conversion, user_id: new Types.ObjectId(parsed) };
 }
 
+/**
+ * #4336: the attribution of a conversion whose owner `from` was merged into
+ * `to`. One rule for the merge's move of stored rows and for ingest's
+ * forwarding of later partner rows, so the two write the same identity and a
+ * re-pull of a moved order matches it (`user_id` and `aff_sub1` are immutable
+ * on a stored row, and a mismatch parks the write as a conflict):
+ *
+ * - `user_id` becomes `to` when it names `from`, or is missing and `aff_sub1`
+ *   names `from`;
+ * - `aff_sub1` becomes `to`'s tag only when it is `from`'s tag. A row tagged
+ *   for anyone else, or not tagged, keeps its `aff_sub1`.
+ *
+ * Both fields move together because every user-scoped read matches either
+ * one (`buildUserConversionScopeFilter`): a row left tagged for `from` would
+ * still count on the closed account, and `resolveConversionUserId` refuses a
+ * row whose two fields disagree. A postback row keeps the partner's own tag
+ * in `raw`, and ingest logs every row it forwards.
+ */
+export function mergedConversionAttribution(
+  row: { user_id?: unknown; aff_sub1?: unknown },
+  from: Types.ObjectId,
+  to: Types.ObjectId,
+): { user_id?: Types.ObjectId; aff_sub1?: string } {
+  const fromHex = from.toHexString();
+  const direct =
+    row.user_id === undefined || row.user_id === null
+      ? ''
+      : String(row.user_id).trim().toLowerCase();
+  const tagged =
+    typeof row.aff_sub1 === 'string'
+      ? parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase()
+      : undefined;
+  const ownsDirect = direct === fromHex || (!direct && tagged === fromHex);
+  return {
+    ...(ownsDirect ? { user_id: to } : {}),
+    ...(tagged === fromHex ? { aff_sub1: affSub1ForUserId(to) } : {}),
+  };
+}
+
 /** Backfill helper: derive indexed user_id from a legacy conversion row. */
 export function resolveBackfillUserObjectId(
   affSub1: string | null | undefined,

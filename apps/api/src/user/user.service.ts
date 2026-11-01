@@ -115,7 +115,14 @@ import {
   accountDeletionRequestFilter,
   accountDeletionRequestUpdate,
 } from './account-deletion-schedule';
-import { User } from './schemas/user.schema';
+import { User, type UserDocument } from './schemas/user.schema';
+import {
+  MERGE_CHAIN_MAX_HOPS,
+  MergedAccountUnresolvedError,
+  followMergedAccount,
+  mergedIntoAnyFilter,
+  readMergedPointer,
+} from './merged-account';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { UserIdentityService } from './user-identity.service';
@@ -2620,6 +2627,110 @@ export class UserService {
     return stillPending;
   }
 
+  /**
+   * #4336 slice C (#5165 L8): erasure follows `merged_into_user_id` both
+   * ways, because a closed (merged) account and the account it was merged
+   * into are one person. Both directions keep the existing rules: money
+   * records stay, personal data goes, and a deletion the member can still
+   * cancel gets its 30 days.
+   *
+   * - Down the link: every account merged into a due account, straight or
+   *   along a chain, is erased in the same run. Its deletion is stamped due
+   *   first, so a step that fails retries it on the next run like any due
+   *   account, even after the kept account is anonymized. Its grace was the
+   *   kept account's: the member asked, and could cancel, there.
+   * - Up the link: a due account that was itself merged (a deletion started
+   *   on the closed account directly; the admin action starts it on the kept
+   *   account instead) starts the kept account's deletion with the usual 30
+   *   days, so the member sees it in the app and can cancel it. A merge link
+   *   that cannot be followed is logged as an error for engineering, and the
+   *   due account is still erased.
+   *
+   * Never blocks the due accounts' own erasure: a failure here is logged and
+   * the run goes on. Returns the accounts to erase with them.
+   */
+  private async mergedAccountsErasedWith(
+    due: UserDocument[],
+    now: Date,
+  ): Promise<UserDocument[]> {
+    const added: UserDocument[] = [];
+    const seen = new Set(due.map((user) => String(user._id)));
+    let frontier = due.map((user) => new Types.ObjectId(String(user._id)));
+    try {
+      for (
+        let hop = 0;
+        frontier.length > 0 && hop < MERGE_CHAIN_MAX_HOPS;
+        hop += 1
+      ) {
+        const merged = (await this.userModel
+          .find({ ...mergedIntoAnyFilter(frontier), anonymized_at: null })
+          .exec()) as UserDocument[];
+        frontier = [];
+        for (const account of merged) {
+          const idHex = String(account._id);
+          if (seen.has(idHex)) continue;
+          seen.add(idHex);
+          const requestedAt = account.deletion_requested_at ?? now;
+          await this.userModel.updateOne(
+            { _id: account._id, anonymized_at: null },
+            {
+              $set: {
+                deletion_requested_at: requestedAt,
+                deletion_scheduled_for: now,
+              },
+            },
+          );
+          account.deletion_requested_at = requestedAt;
+          account.deletion_scheduled_for = now;
+          this.deletionLogger.log(
+            `Erasing merged account ${idHex} with the account it was merged into (#4336)`,
+          );
+          added.push(account);
+          frontier.push(new Types.ObjectId(idHex));
+        }
+      }
+    } catch (error) {
+      this.deletionLogger.error(
+        'Merged-account erasure lookup failed; the due accounts are still erased (#4336)',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
+    for (const user of due) {
+      if (readMergedPointer(user.merged_into_user_id).state === 'none') {
+        continue;
+      }
+      const userIdHex = String(user._id);
+      try {
+        const { account: kept } = await followMergedAccount<UserDocument>(
+          user,
+          async (id) =>
+            (await this.userModel
+              .findOne({ _id: id })
+              .exec()) as UserDocument | null,
+        );
+        const started = await this.userModel.findOneAndUpdate(
+          accountDeletionRequestFilter(new Types.ObjectId(String(kept._id))),
+          accountDeletionRequestUpdate(now),
+          { returnDocument: 'after' },
+        );
+        if (started) {
+          this.deletionLogger.log(
+            `Started the deletion of kept account ${String(kept._id)} with merged account ${userIdHex} (#4336)`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          error instanceof MergedAccountUnresolvedError
+            ? `Merged account ${userIdHex} is erased, but its kept account could not be found: ${error.message} (#4336)`
+            : `Starting the kept account's deletion failed for merged account ${userIdHex} (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+    return added;
+  }
+
   async purgeDueAccountDeletions(now: Date): Promise<number> {
     const tally: ErasureTally = {
       due: 0,
@@ -2656,6 +2767,9 @@ export class UserService {
         anonymized_at: null,
       })
       .exec();
+    // #4336 slice C (#5165 L8): the accounts merged into a due account are
+    // the same person, and are erased in this run with it.
+    due.push(...(await this.mergedAccountsErasedWith(due, now)));
     tally.due = due.length;
 
     for (const user of due) {

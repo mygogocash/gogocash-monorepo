@@ -22,6 +22,10 @@ import {
   accountDeletionRequestFilter,
   accountDeletionRequestUpdate,
 } from 'src/user/account-deletion-schedule';
+import {
+  MergedAccountUnresolvedError,
+  followMergedAccount,
+} from 'src/user/merged-account';
 import { User } from 'src/user/schemas/user.schema';
 
 /** What the admin "Delete personal data" action did (#4066). */
@@ -39,7 +43,15 @@ type ErasureStateRow = {
   deletion_requested_at?: Date | null;
   deletion_scheduled_for?: Date | null;
   anonymized_at?: Date | null;
+  merged_into_user_id?: unknown;
 };
+
+/**
+ * #4336 slice C: the answer when the requested account was merged into
+ * another one and the merge link cannot be followed. Nothing is scheduled.
+ */
+export const MERGED_ERASURE_LINK_BROKEN_MESSAGE =
+  "This account was merged into another account, but the link between them can't be read, so its personal data can't be scheduled for deletion yet. Ask engineering to check the merge.";
 
 function isoOrNull(value: Date | null | undefined): string | null {
   return value instanceof Date && !Number.isNaN(value.getTime())
@@ -75,10 +87,20 @@ export class AdminMemberErasureService {
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
   ): Promise<AdminErasureResult> {
-    const userId = requireObjectId(rawUserId, 'user id');
-    const before = await this.readState(userId);
-    if (!before) throw new NotFoundException('User not found');
-    assertInScope(marketCodesOf(before), access.countrySet);
+    const requestedId = requireObjectId(rawUserId, 'user id');
+    const requested = await this.readState(requestedId);
+    if (!requested) throw new NotFoundException('User not found');
+    assertInScope(marketCodesOf(requested), access.countrySet);
+    // #4336 slice C (#5165 L8): a closed (merged) account and the account it
+    // was merged into are one person, so the deletion is started on the kept
+    // account, at the end of the merge chain. That is the account the member
+    // signs in to, sees the 30 days on, and can cancel from; the nightly
+    // purge then erases every account merged into it with it
+    // (`UserService.purgeDueAccountDeletions`).
+    const before = await this.erasureTarget(requested);
+    const userId = new Types.ObjectId(String(before._id));
+    const forwarded = !userId.equals(requestedId);
+    if (forwarded) assertInScope(marketCodesOf(before), access.countrySet);
     if (before.anonymized_at || before.deletion_requested_at) {
       return this.existingResult(before);
     }
@@ -108,6 +130,14 @@ export class AdminMemberErasureService {
               deletion_scheduled_for:
                 update.deletion_scheduled_for.toISOString(),
               grace_days: ACCOUNT_DELETION_GRACE_DAYS,
+              // #4336 slice C: asked on a closed account, started on the
+              // kept one. Listed under both accounts' activity.
+              ...(forwarded
+                ? {
+                    requested_user_id: requestedId.toHexString(),
+                    subject_ids: [requestedId.toHexString()],
+                  }
+                : {}),
             },
           },
           session,
@@ -166,10 +196,32 @@ export class AdminMemberErasureService {
     return this.userModel
       .findById(userId)
       .select(
-        '_id market deletion_requested_at deletion_scheduled_for anonymized_at',
+        '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id',
       )
       .lean<ErasureStateRow>()
       .exec();
+  }
+
+  /**
+   * #4336 slice C: the account a deletion is started on: the requested one,
+   * or the end of its merge chain. A chain that cannot be followed refuses
+   * the request (#5165 L4): starting it on the closed account alone would
+   * leave the same person's kept account untouched with nothing to show it.
+   */
+  private async erasureTarget(
+    requested: ErasureStateRow,
+  ): Promise<ErasureStateRow> {
+    try {
+      return (
+        await followMergedAccount<ErasureStateRow>(requested, (id) =>
+          this.readState(id),
+        )
+      ).account;
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      this.logger.error(`Erasure refused: ${error.message} (#4336)`);
+      throw new ConflictException(MERGED_ERASURE_LINK_BROKEN_MESSAGE);
+    }
   }
 
   private existingResult(row: ErasureStateRow): AdminErasureResult {

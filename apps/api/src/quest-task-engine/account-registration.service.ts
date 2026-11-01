@@ -18,8 +18,10 @@ import {
 } from 'mongoose';
 import { Point } from 'src/point/schemas/point.schema';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
+import type { MergeLinkRow } from 'src/user/merged-account';
 import {
   ensureUserReferralCode,
+  forwardMergedInviter,
   resolveReferralCodeToUserId,
 } from 'src/user/referral-code.util';
 import { toIso2Server } from 'src/utils/country';
@@ -591,7 +593,20 @@ export class AccountRegistrationService {
     const referrer = await this.userModel.findOne({ _id: referrerId }, null, {
       session,
     });
-    return referrer ? referrerId : undefined;
+    if (!referrer) return undefined;
+    // #4336 slice C: an invite link naming a closed (merged) account lands
+    // on the kept account. A link that cannot be followed is "no referral",
+    // never a guess, and never a failed sign-up.
+    try {
+      const kept = await forwardMergedInviter(
+        this.userModel,
+        referrer as unknown as MergeLinkRow,
+        session,
+      );
+      return kept.equals(userId) ? undefined : kept;
+    } catch {
+      return undefined;
+    }
   }
 
   private async registerLegacyCompatible(

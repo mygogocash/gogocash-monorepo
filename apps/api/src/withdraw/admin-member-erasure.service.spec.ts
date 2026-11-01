@@ -9,7 +9,10 @@ import { projectEventPayload } from '@gogocash/analytics-schema';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
-import { AdminMemberErasureService } from './admin-member-erasure.service';
+import {
+  AdminMemberErasureService,
+  MERGED_ERASURE_LINK_BROKEN_MESSAGE,
+} from './admin-member-erasure.service';
 
 const USER = '69520564e1e210338c1d2b87';
 const NOW = new Date('2026-10-28T10:00:00.000Z');
@@ -350,5 +353,138 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     expect(logged).not.toContain(USER);
     expect(logged).not.toContain(message);
     errors.mockRestore();
+  });
+
+  /**
+   * #4336 slice C (#5165 L8): a closed (merged) account and the account it
+   * was merged into are one person. The deletion starts on the kept account,
+   * the one the member signs in to and can cancel from; the purge erases the
+   * merged accounts with it.
+   */
+  describe('a closed (merged) account (#4336 slice C)', () => {
+    const KEPT = '69520564e1e210338c1d2b88';
+    const MIDDLE = '69520564e1e210338c1d2b89';
+
+    /** `findById` answers by id from `rows`. */
+    function accounts(rows: Record<string, unknown>[]) {
+      userModel.findById.mockImplementation((id: unknown) =>
+        chain(rows.find((row) => String(row._id) === String(id)) ?? null),
+      );
+    }
+
+    it('given the requested account was merged > then the kept account deletion starts, and the event names both', async () => {
+      accounts([
+        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+      ]);
+
+      await expect(
+        service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toEqual({
+        status: 'scheduled',
+        deletionScheduledFor: IN_30_DAYS,
+        anonymizedAt: null,
+      });
+      const [filter] = userModel.findOneAndUpdate.mock.calls[0];
+      expect(String(filter._id)).toBe(KEPT);
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entity_id: KEPT,
+          metadata: {
+            deletion_scheduled_for: IN_30_DAYS,
+            grace_days: 30,
+            requested_user_id: USER,
+            subject_ids: [USER],
+          },
+        }),
+        session,
+      );
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'data_deletion_requested',
+        expect.objectContaining({ userId: KEPT }),
+        expect.anything(),
+      );
+    });
+
+    it('given a chain (requested into B, B into C; one pointer a string) > then C deletion starts', async () => {
+      accounts([
+        { ...untouched, merged_into_user_id: MIDDLE },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(MIDDLE),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+        },
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+      ]);
+
+      await service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW);
+
+      const [filter] = userModel.findOneAndUpdate.mock.calls[0];
+      expect(String(filter._id)).toBe(KEPT);
+    });
+
+    it('given the kept account deletion already started > then its date is reported and nothing is written', async () => {
+      accounts([
+        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(KEPT),
+          deletion_requested_at: new Date('2026-10-20T00:00:00.000Z'),
+          deletion_scheduled_for: new Date('2026-11-19T00:00:00.000Z'),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toEqual({
+        status: 'already_scheduled',
+        deletionScheduledFor: '2026-11-19T00:00:00.000Z',
+        anonymizedAt: null,
+      });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given the kept account is outside the admin countries > then 403 and nothing is written', async () => {
+      accounts([
+        { ...untouched, merged_into_user_id: new Types.ObjectId(KEPT) },
+        { ...untouched, _id: new Types.ObjectId(KEPT), market: 'MY' },
+      ]);
+
+      await expect(
+        service.scheduleErasure(
+          USER,
+          ACTOR,
+          { ...HQ_ACCESS, countrySet: ['TH'] },
+          NOW,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(connection.startSession).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a malformed pointer', 'Somchai'],
+      ['a pointer to no account', new Types.ObjectId()],
+    ])(
+      'given the requested account holds %s > then 409 with a plain message and nothing is written (#5165 L4)',
+      async (_label, pointer) => {
+        const errors = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+        accounts([{ ...untouched, merged_into_user_id: pointer }]);
+
+        const error = await service
+          .scheduleErasure(USER, ACTOR, HQ_ACCESS, NOW)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as Error).message).toBe(
+          MERGED_ERASURE_LINK_BROKEN_MESSAGE,
+        );
+        expect(connection.startSession).not.toHaveBeenCalled();
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+        errors.mockRestore();
+      },
+    );
   });
 });

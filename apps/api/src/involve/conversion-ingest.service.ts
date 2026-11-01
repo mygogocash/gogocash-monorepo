@@ -45,8 +45,14 @@ import {
 import {
   enrichConversionWithUserId,
   isGuestAffSub,
+  mergedConversionAttribution,
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
+import {
+  resolveMergedUserId,
+  storedObjectId,
+  type MergeLinkRow,
+} from 'src/user/merged-account';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
 import { NotificationService } from 'src/notification/notification.service';
@@ -2725,8 +2731,13 @@ export class ConversionIngestService {
     };
 
     const linked = await this.applyActivationLinkage(payload);
+    // #4336 slice C: after the click is linked to the account that made it,
+    // a row for a closed (merged) account is re-owned by the kept account,
+    // before its market is stamped and before anything is persisted.
     const enriched = await this.stampTapSnapshot(
-      await this.stampRowMarket(enrichConversionWithUserId(linked)),
+      await this.stampRowMarket(
+        await this.forwardMergedOwner(enrichConversionWithUserId(linked)),
+      ),
     );
 
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
@@ -3302,6 +3313,48 @@ export class ConversionIngestService {
         }`,
       );
     }
+  }
+
+  /**
+   * #4336 slice C (AC 7, 16): a partner order for a click of an account that
+   * was merged into another one lands on the kept account. Without this, the
+   * nightly pull and every postback would put conversions back on the closed
+   * account, and a re-pull of a moved order would conflict with the row the
+   * merge re-owned (`user_id` and `aff_sub1` are immutable once stored).
+   *
+   * Runs on the single funnel, after `user_id` is resolved and before the
+   * market stamp and every write, so all four writers are covered. Follows
+   * chains (A into B, then B into C lands on C). `mergedConversionAttribution`
+   * is the one rule for which fields move, shared with the merge itself.
+   *
+   * Reads one `users` row by `_id` per attributed row, and one more per merge
+   * followed. An owner with no account is left as it is. A merge link that
+   * cannot be followed throws (#5165 L4): the write is refused, so a pull
+   * retries it next cycle and a postback answers 5xx, rather than land money
+   * on a closed account or on a guess.
+   */
+  private async forwardMergedOwner<
+    T extends Record<string, unknown> & { user_id?: Types.ObjectId },
+  >(conversion: T): Promise<T> {
+    // Not an id: nothing to follow, and the writers' own rules apply.
+    const from = storedObjectId(conversion.user_id);
+    if (!from) return conversion;
+    const kept = await resolveMergedUserId(
+      from,
+      async (id) =>
+        (await this.userModel
+          .findById(id, { _id: 1, merged_into_user_id: 1 })
+          .lean()
+          .exec()) as MergeLinkRow | null,
+    );
+    if (kept.equals(from)) return conversion;
+    this.logger.warn(
+      `conversion_owner_forwarded conversion_id=${String(conversion.conversion_id)} from=${from.toHexString()} to=${kept.toHexString()} (#4336)`,
+    );
+    return {
+      ...conversion,
+      ...mergedConversionAttribution(conversion, from, kept),
+    };
   }
 
   /**

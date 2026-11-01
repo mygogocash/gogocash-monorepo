@@ -12,6 +12,7 @@ import {
   buildUserConversionScopeFilter,
   buildWithdrawableUserConversionsFilter,
   enrichConversionWithUserId,
+  mergedConversionAttribution,
   parseUserIdFromAffSub1,
   resolveBackfillUserObjectId,
 } from './conversion-user-id.util';
@@ -306,5 +307,57 @@ describe('buildWithdrawableUserConversionsFilter (#3107 D3)', () => {
         process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previous;
       }
     }
+  });
+});
+
+describe('mergedConversionAttribution (#4336)', () => {
+  const from = new Types.ObjectId();
+  const to = new Types.ObjectId();
+  const other = new Types.ObjectId();
+
+  it('given a row owned and tagged by the closed account > then both fields name the kept account', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: from, aff_sub1: affSub1ForUserId(from) },
+        from,
+        to,
+      ),
+    ).toEqual({ user_id: to, aff_sub1: affSub1ForUserId(to) });
+  });
+
+  it('given an aff_sub1-only row (no user_id) tagged by the closed account > then both fields name the kept account', () => {
+    expect(
+      mergedConversionAttribution(
+        { aff_sub1: `user_id:${from.toHexString().toUpperCase()}` },
+        from,
+        to,
+      ),
+    ).toEqual({ user_id: to, aff_sub1: affSub1ForUserId(to) });
+  });
+
+  it('given a user_id stored as the hex string (#2867) and no tag > then only user_id moves', () => {
+    expect(
+      mergedConversionAttribution({ user_id: from.toHexString() }, from, to),
+    ).toEqual({ user_id: to });
+  });
+
+  it('given a row owned by the closed account but tagged for someone else > then only user_id moves', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: from, aff_sub1: affSub1ForUserId(other) },
+        from,
+        to,
+      ),
+    ).toEqual({ user_id: to });
+  });
+
+  it('given a row of another member > then nothing moves', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: other, aff_sub1: affSub1ForUserId(other) },
+        from,
+        to,
+      ),
+    ).toEqual({});
   });
 });
