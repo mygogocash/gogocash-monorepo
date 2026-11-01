@@ -220,10 +220,25 @@ export default function AdminUsersPage() {
       if (!countriesUser || !countriesDraft) {
         throw new Error("No admin selected.");
       }
+      // PATCH /admin/:id refuses a body with no role (400), so the role goes
+      // back unchanged. Read it from the API now, not from when the panel
+      // opened: a role changed since, on this page or by another admin, must
+      // not be written back (#5159 review M-1).
+      const found = await listAdminUsers({
+        search: countriesUser.email,
+        limit: 12,
+        page: 1,
+      });
+      const current = found.data.find((user) => user._id === countriesUser._id);
+      if (!current) {
+        throw new Error(
+          "Could not find this admin. Refresh the list and try again.",
+        );
+      }
       return updateAdminUser(countriesUser._id, {
-        // PATCH /admin/:id refuses a body with no role (400), so the stored
-        // role goes back as stored, as on the classic page.
-        role: countriesUser.role ?? "viewer",
+        // A missing role ranks as viewer at the API. A blank one ranks below
+        // it, so it goes back as it is and the API refuses it (400).
+        role: current.role ?? "viewer",
         scope: inviteScopeFromKind({
           kind: countriesDraft.scopeKind,
           regionIds: countriesDraft.regionIds,

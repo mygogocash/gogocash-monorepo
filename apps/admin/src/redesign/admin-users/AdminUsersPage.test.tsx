@@ -740,3 +740,205 @@ describe("AdminUsersPage writes and refusals (#5159)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+/**
+ * An in-memory API behind the list and PATCH: a role written on this page, or
+ * straight into the store "by another admin", shows on the next read. The list
+ * ignores search, page and limit, so the tests pin those arguments instead.
+ */
+function serveUsers(rows: DataAdminUsers[]) {
+  const store = rows.map((row) => ({ ...row }));
+  api.listAdminUsers.mockImplementation(async () => ({
+    data: store.map((row) => ({ ...row })),
+    pagination: { page: 1, limit: 12, total: store.length, totalPages: 1 },
+  }));
+  api.updateAdminUser.mockImplementation(
+    async (id: string, patch: Partial<DataAdminUsers>) => {
+      const row = store.find((admin) => admin._id === id);
+      if (!row) throw apiRefusal(404, "Admin user not found.");
+      Object.assign(row, patch);
+      return { ...row };
+    },
+  );
+  return store;
+}
+
+/** A second Super Admin, so the API would accept demoting krit.s. */
+const OPS_HEAD: DataAdminUsers = {
+  _id: "a7",
+  username: "ops.head",
+  email: "ops.head@gogocash.co",
+  role: "super_admin",
+  status: "active",
+  scope: { kind: "hq" },
+  createdAt: new Date("2026-09-02T03:00:00.000Z"),
+  updatedAt: new Date("2026-09-02T03:00:00.000Z"),
+  __v: 0,
+};
+
+describe("AdminUsersPage Change countries sends the role held at save time (#5159 M-1)", () => {
+  it("T16 a role changed in the row select while the panel is open is not written back", async () => {
+    serveUsers([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    // The panel does not cover the list, so the row select still works.
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for krit.s")).toHaveValue("viewer");
+    });
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledTimes(2);
+    });
+    expect(api.updateAdminUser).toHaveBeenNthCalledWith(1, "a1", {
+      role: "viewer",
+    });
+    expect(api.updateAdminUser).toHaveBeenNthCalledWith(2, "a1", {
+      role: "viewer",
+      scope: { kind: "country", countryCodes: ["TH"] },
+    });
+    expect(api.listAdminUsers).toHaveBeenCalledWith({
+      search: "krit.s@gogocash.co",
+      limit: 12,
+      page: 1,
+    });
+  });
+
+  it("T17 a role another admin changed since the list loaded is not written back", async () => {
+    const store = serveUsers(USERS);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    // Another Super Admin demotes mali.t; this page's list is not refetched.
+    store.find((admin) => admin._id === "a2")!.role = "viewer";
+    expect(screen.getByLabelText("Role for mali.t")).toHaveValue("editor");
+    await user.click(within(panel).getByRole("checkbox", { name: "Vietnam" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a2", {
+        role: "viewer",
+        scope: { kind: "country", countryCodes: ["TH", "VN"] },
+      });
+    });
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    expect(api.listAdminUsers).toHaveBeenCalledWith({
+      search: "mali.t@gogocash.co",
+      limit: 12,
+      page: 1,
+    });
+  });
+
+  it("T18 a row stored with no role goes back as viewer, which it already ranks as", async () => {
+    serveUsers([
+      ...USERS,
+      {
+        _id: "a8",
+        username: "legacy.ops",
+        email: "legacy.ops@gogocash.co",
+        status: "active",
+        scope: { kind: "hq" },
+        createdAt: new Date("2026-08-01T03:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T03:00:00.000Z"),
+        __v: 0,
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "legacy.ops");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a8", {
+        role: "viewer",
+        scope: { kind: "country", countryCodes: ["TH"] },
+      });
+    });
+  });
+
+  it("T19 a blank stored role goes back blank, never raised to viewer by a countries edit", async () => {
+    // A blank role ranks below viewer at the API, so sending viewer would give
+    // a locked-out admin read access. The API refuses the blank role (400).
+    serveUsers([
+      ...USERS,
+      {
+        _id: "a9",
+        username: "blank.ops",
+        email: "blank.ops@gogocash.co",
+        role: "",
+        status: "active",
+        scope: { kind: "hq" },
+        createdAt: new Date("2026-08-02T03:00:00.000Z"),
+        updatedAt: new Date("2026-08-02T03:00:00.000Z"),
+        __v: 0,
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "blank.ops");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a9", {
+        role: "",
+        scope: { kind: "country", countryCodes: ["TH"] },
+      });
+    });
+  });
+
+  it("T20 an admin removed since the list loaded is not written, and the panel says so", async () => {
+    const store = serveUsers(USERS);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    // Another Super Admin removes mali.t.
+    store.splice(
+      store.findIndex((admin) => admin._id === "a2"),
+      1,
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "Could not find this admin. Refresh the list and try again.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+
+  it("T21 when the current role cannot be read, nothing is written", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    api.listAdminUsers.mockRejectedValue(
+      apiRefusal(503, "The server is busy. Try again in a minute."),
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "The server is busy. Try again in a minute.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+});
