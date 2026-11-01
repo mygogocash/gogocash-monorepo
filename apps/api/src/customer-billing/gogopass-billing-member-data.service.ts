@@ -13,8 +13,11 @@ import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
 /** Rows on one admin page by default, and the most one page may hold. */
 export const GOGOPASS_BILLING_PAGE_DEFAULT = 20;
 export const GOGOPASS_BILLING_PAGE_MAX = 100;
-/** The highest page the reader serves, the same bound as the admin query. */
-const GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE = 1_000;
+/**
+ * Highest page number the member-billing reader serves. The admin query DTO
+ * must use this same bound so ValidationPipe and the reader cannot drift.
+ */
+export const GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE = 1_000;
 
 /**
  * The only ledger fields a member read loads. Never the RevenueCat event id,
