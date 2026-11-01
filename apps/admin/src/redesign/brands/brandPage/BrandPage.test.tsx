@@ -300,8 +300,12 @@ describe("redesign brand page", () => {
       .getByRole("heading", { name: "Brand info" })
       .closest("section");
     expect(brandInfo).not.toBeNull();
-    expect(within(brandInfo as HTMLElement).getByText("Scheduled")).toBeInTheDocument();
-    expect(within(brandInfo as HTMLElement).getByText("2 live")).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByText("Scheduled"),
+    ).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByText("2 live"),
+    ).toBeInTheDocument();
     expect(
       within(brandInfo as HTMLElement).getByText("Shopee TH - CPS"),
     ).toBeInTheDocument();

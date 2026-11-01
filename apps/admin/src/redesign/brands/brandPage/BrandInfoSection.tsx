@@ -170,9 +170,7 @@ export default function BrandInfoSection({
         .filter(Boolean)
         .join(" · ")
     : "";
-  const couponValue = coupon
-    ? `${coupon.live_count} live`
-    : "None";
+  const couponValue = coupon ? `${coupon.live_count} live` : "None";
   const couponNote = coupon?.program ?? "";
 
   return (
