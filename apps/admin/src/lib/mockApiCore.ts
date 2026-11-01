@@ -103,6 +103,7 @@ import {
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { tryMockAdminV2RewardsRequest } from "@/lib/mockAdminV2Rewards";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
@@ -6653,6 +6654,23 @@ function requiredWritePermission(
   // on that module's envelope.
   if (m === "POST" && joined === "admin/member-merges") return null;
 
+  // #4378 BE-12: mockAdminV2Rewards checks the list give and the cancel of a
+  // later payout with the API's guard (a Super Admin, or the Accountant
+  // through `@MoneyApproval()`). Skipping the fail-closed adminUsers:manage
+  // check keeps the Accountant allowed and every other role on that module's
+  // envelope.
+  if (m === "POST" && joined === "admin/rewards/give") return null;
+  if (
+    m === "POST" &&
+    p0 === "admin" &&
+    p1 === "rewards" &&
+    path[2] === "scheduled" &&
+    path[4] === "cancel" &&
+    path.length === 5
+  ) {
+    return null;
+  }
+
   // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
   // fail-closed adminUsers:manage check keeps a viewer/editor on that
   // module's refusal body instead of the wrong permission message.
@@ -7080,8 +7098,16 @@ export async function handleMockApiRequest(
     });
   }
 
-  // Admin redesign v2 Phase 1 contracts (#4375). First, because it owns routes
-  // older modules also answer; it returns null for everything else.
+  // Admin redesign v2 Phase 4 BE-12 (#4378): the list give, the cancel of a
+  // later payout, and `GET admin/rewards` only when it carries the NEW
+  // `status`. Before Phase 1, which answers `GET admin/rewards` without
+  // `status` (today's answer); it returns null for everything else.
+  const adminV2RewardsHit = tryMockAdminV2RewardsRequest(input);
+  if (adminV2RewardsHit) return adminV2RewardsHit;
+
+  // Admin redesign v2 Phase 1 contracts (#4375). Before the older modules,
+  // because it owns routes they also answer; it returns null for everything
+  // else.
   const adminV2SharedHit = tryMockAdminV2SharedRequest(input);
   if (adminV2SharedHit) return adminV2SharedHit;
 

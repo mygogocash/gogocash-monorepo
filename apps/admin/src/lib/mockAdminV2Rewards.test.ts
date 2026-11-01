@@ -1,0 +1,676 @@
+/**
+ * #4378 BE-12: the rewards mock's stories. Every row outcome of a list give
+ * (decision A on #3504: each reward pays on its own), a later payout and its
+ * cancel, the worker paying a due payout, and every refusal the page draws.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_V2_REWARD_ACTOR_MESSAGE,
+  ADMIN_V2_REWARD_ALREADY_PAID_MESSAGE,
+  ADMIN_V2_REWARD_BAD_SCHEDULED_ID_MESSAGE,
+  ADMIN_V2_REWARD_CANCEL_REASON_MESSAGE,
+  ADMIN_V2_REWARD_COMPENSATION_MESSAGE,
+  ADMIN_V2_REWARD_FORBIDDEN_MESSAGE,
+  ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
+  ADMIN_V2_REWARD_LIST_OFF_MESSAGE,
+  ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
+  ADMIN_V2_REWARD_NOT_SCHEDULED_MESSAGE,
+  ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
+  ADMIN_V2_REWARD_SCHEDULED_NOT_FOUND_MESSAGE,
+  ADMIN_V2_REWARD_STATUS_MESSAGE,
+  adminV2RewardRowMessage,
+  type AdminV2RewardGiveResponse,
+  type AdminV2RewardHistoryResponse,
+  type AdminV2RewardHistoryRow,
+} from "@gogocash/contracts";
+import { handleMockApiRequest } from "@/lib/mockApiCore";
+import {
+  __resetMockAdminV2RewardsForTest,
+  tryMockAdminV2RewardsRequest,
+} from "@/lib/mockAdminV2Rewards";
+
+const SOMCHAI = "665f0c0ffee00000000000a1";
+const NOK_FROZEN = "665f0c0ffee00000000000a2";
+const TWIN_A = "665f0c0ffee00000000000a4";
+const TWIN_B = "665f0c0ffee00000000000a5";
+const UNKNOWN = "665f0c0ffee00000000000ff";
+const BUSY = "665f0c0ffee00000000000f1";
+const SEED_SCHEDULED = "665f0c0ffee0e00000000001";
+const SEED_CANCELLED = "665f0c0ffee0e00000000003";
+const SEED_NOT_GIVEN = "665f0c0ffee0e00000000004";
+const SEED_FAILED = "665f0c0ffee0e00000000005";
+const SEED_PAID = "665f0c0ffee0e00000000006";
+const SEED_RECORD = "665f0c0ffee0f00000000001";
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+let keyCount = 0;
+
+function row(overrides: Record<string, unknown> = {}) {
+  keyCount += 1;
+  return {
+    key: `test-key-${keyCount}`,
+    user: SOMCHAI,
+    reward_kind: "giveaway",
+    reason: "November campaign",
+    amount: "100.00",
+    currency: "THB",
+    ...overrides,
+  };
+}
+
+function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  query: Record<string, string> = {},
+  role = "super_admin",
+) {
+  const result = tryMockAdminV2RewardsRequest({
+    method,
+    path: path.split("/"),
+    searchParams: new URLSearchParams(query),
+    body,
+    role,
+  });
+  expect(result, `the mock owns ${method} ${path}`).not.toBeNull();
+  return result!;
+}
+
+const give = (rows: unknown, role = "super_admin") =>
+  request("POST", "admin/rewards/give", { rows }, {}, role);
+
+const cancel = (id: string, reason: unknown = "Sent to the wrong member.") =>
+  request("POST", `admin/rewards/scheduled/${id}/cancel`, { reason });
+
+function history(query: Record<string, string> = {}, role = "super_admin") {
+  return request("GET", "admin/rewards", undefined, query, role);
+}
+
+function rowsOf(status: string, query: Record<string, string> = {}) {
+  const result = history({ status, limit: "100", ...query });
+  expect(result.status).toBe(200);
+  return (result.body as AdminV2RewardHistoryResponse).data;
+}
+
+function results(rows: unknown) {
+  const result = give(rows);
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  return result.body as AdminV2RewardGiveResponse;
+}
+
+function refusal(result: { status: number; body: unknown }) {
+  return result.body as { statusCode: number; message: string; code?: string };
+}
+
+const offset = (ms: number) => {
+  // The +07:00 form an admin in Bangkok sends.
+  const local = new Date(ms + 7 * 60 * MINUTE).toISOString();
+  return `${local.slice(0, 19)}+07:00`;
+};
+
+beforeEach(() => {
+  __resetMockAdminV2RewardsForTest();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("a list of rewards pays each reward on its own (decision A)", () => {
+  it("pays a known member, and the reward shows in Given rewards", () => {
+    const before = rowsOf("given").length;
+    const answer = results([row({ amount: "0.29", reference: "  CAMP-11 " })]);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 0 });
+    const [paid] = answer.results;
+    expect(paid).toMatchObject({
+      user: SOMCHAI,
+      outcome: "paid",
+      replayed: false,
+    });
+    expect(paid.record_id).toMatch(/^[0-9a-f]{24}$/);
+    const given = rowsOf("given");
+    expect(given).toHaveLength(before + 1);
+    expect(given[0]).toMatchObject({
+      status: "given",
+      source: "wallet_adjustment",
+      source_id: paid.record_id,
+      user_id: SOMCHAI,
+      username: "somchai.k",
+      reward_kind: "giveaway",
+      reason: "November campaign",
+      reference: "CAMP-11",
+      amount: 0.29,
+      currency: "THB",
+      given_by: "Super Admin",
+    });
+  });
+
+  it("refuses a frozen wallet and an unknown member per row, and pays the rest", () => {
+    const answer = results([
+      row({ user: NOK_FROZEN }),
+      row({ user: UNKNOWN }),
+      row({ user: TWIN_A, amount: "20.00", currency: "USD" }),
+    ]);
+    expect(
+      answer.results.map(({ outcome, code }) => [outcome, code ?? null]),
+    ).toEqual([
+      ["not_given", "wallet_frozen"],
+      ["not_given", "member_not_found"],
+      ["paid", null],
+    ]);
+    expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 2 });
+    // Nothing is kept for a row that was not given: no record, no key.
+    expect(
+      rowsOf("all").filter((entry) => entry.user_id === NOK_FROZEN),
+    ).toHaveLength(1); // only the seeded payout refused at pay time
+  });
+
+  it("a row whose write fails is not_given/failed, and the same list again retries it", () => {
+    const busy = row({ user: BUSY });
+    const first = results([busy]);
+    expect(first.results[0]).toMatchObject({
+      outcome: "not_given",
+      code: "failed",
+      replayed: false,
+    });
+    const again = results([busy]);
+    expect(again.results[0].replayed).toBe(false);
+  });
+
+  it("the same list again pays nothing new: every row answers replayed", () => {
+    const list = [
+      row(),
+      row({ user: TWIN_B, amount: "5.5" }),
+      row({ pay_at: offset(Date.now() + DAY) }),
+    ];
+    const first = results(list);
+    const givenBefore = rowsOf("given").length;
+    const scheduledBefore = rowsOf("scheduled").length;
+    const second = results(list);
+    expect(second.results.map((result) => result.replayed)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(
+      second.results.map(({ record_id, scheduled_id }) => [
+        record_id,
+        scheduled_id,
+      ]),
+    ).toEqual(
+      first.results.map(({ record_id, scheduled_id }) => [
+        record_id,
+        scheduled_id,
+      ]),
+    );
+    expect(second.counts).toEqual(first.counts);
+    expect(rowsOf("given")).toHaveLength(givenBefore);
+    expect(rowsOf("scheduled")).toHaveLength(scheduledBefore);
+  });
+
+  it("a key used for another reward to that member is key_conflict; the same reward is replayed", () => {
+    // The seed paid 500.00 THB to somchai.k under story-paid-1.
+    const seed = rowsOf("given").find(
+      (entry) => entry.source_id === SEED_RECORD,
+    );
+    expect(seed).toMatchObject({ amount: 500, reference: "QUEST-OCT-2" });
+    const same = row({
+      key: "story-paid-1",
+      reward_kind: "prize",
+      reason: "October quest, 2nd place",
+      reference: "QUEST-OCT-2",
+      amount: "500",
+    });
+    const outcome = (rows: unknown[]) => {
+      const [first] = results(rows).results;
+      return [
+        first.outcome,
+        first.code ?? null,
+        first.replayed,
+        first.record_id ?? null,
+      ];
+    };
+    expect(outcome([{ ...same, amount: "499.99" }])).toEqual([
+      "not_given",
+      "key_conflict",
+      false,
+      null,
+    ]);
+    // "500" and "500.00" are the same amount: compared in whole satang.
+    expect(outcome([same])).toEqual(["paid", null, true, SEED_RECORD]);
+    // Keys are kept per member, as the reward record's index.
+    expect(outcome([{ ...same, user: TWIN_A }])).toEqual([
+      "paid",
+      null,
+      false,
+      expect.stringMatching(/^[0-9a-f]{24}$/),
+    ]);
+  });
+
+  it("checks the time only for a row whose key is new, so a replay never turns into a 400", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 10, 1, 3, 0, 0));
+    __resetMockAdminV2RewardsForTest();
+    const later = row({ pay_at: "2026-11-01T10:30:00+07:00" });
+    expect(results([later]).results[0].outcome).toBe("scheduled");
+    vi.setSystemTime(Date.UTC(2026, 10, 1, 4, 20, 0));
+    // The payout came due and the worker paid it; its pay_at is now 50
+    // minutes behind, which a new row could not send.
+    const replay = results([later]);
+    expect(replay.results[0]).toMatchObject({
+      outcome: "scheduled",
+      replayed: true,
+    });
+    expect(
+      rowsOf("given").find(
+        (entry) => entry.scheduled_id === replay.results[0].scheduled_id,
+      ),
+    ).toMatchObject({ status: "given", late: true });
+  });
+});
+
+describe("a later payout (S2)", () => {
+  it("schedules a row with a later pay_at, stored in UTC, and moves no money", () => {
+    const at = Date.now() + 3 * DAY;
+    const givenBefore = rowsOf("given").length;
+    const answer = results([row({ pay_at: offset(at) })]);
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 1, not_given: 0 });
+    const [scheduled] = answer.results;
+    expect(scheduled.outcome).toBe("scheduled");
+    expect(scheduled.record_id).toBeUndefined();
+    expect(scheduled.pay_at).toBe(
+      new Date(Math.floor(at / 1000) * 1000).toISOString(),
+    );
+    expect(rowsOf("given")).toHaveLength(givenBefore);
+    const waiting = rowsOf("scheduled").find(
+      (entry) => entry.scheduled_id === scheduled.scheduled_id,
+    );
+    expect(waiting).toMatchObject({
+      status: "scheduled",
+      source: "scheduled_reward",
+      source_id: scheduled.scheduled_id,
+      given_at: null,
+      pay_at: scheduled.pay_at,
+      amount: 100,
+    });
+  });
+
+  it("pays now a pay_at up to 5 minutes past, and refuses one earlier or more than 90 days ahead", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 10, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    expect(
+      results([row({ pay_at: offset(now - 4 * MINUTE) })]).results[0].outcome,
+    ).toBe("paid");
+    const early = give([row(), row({ pay_at: offset(now - 6 * MINUTE) })]);
+    expect(early.status).toBe(400);
+    expect(refusal(early).message).toBe(
+      adminV2RewardRowMessage(1, "pay_at must be now or later."),
+    );
+    const far = give([row({ pay_at: offset(now + 91 * DAY) })]);
+    expect(refusal(far).message).toBe(
+      adminV2RewardRowMessage(0, "pay_at must be at most 90 days ahead."),
+    );
+  });
+
+  it("refuses a later payout to a frozen wallet or an unknown member at once", () => {
+    const later = offset(Date.now() + DAY);
+    const answer = results([
+      row({ user: NOK_FROZEN, pay_at: later }),
+      row({ user: UNKNOWN, pay_at: later }),
+    ]);
+    expect(answer.results.map((result) => result.code)).toEqual([
+      "wallet_frozen",
+      "member_not_found",
+    ]);
+    expect(answer.counts.scheduled).toBe(0);
+  });
+
+  it("the worker pays a due payout within 5 minutes; later than that it is marked late", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const [onTime, busy] = results([
+      row({ pay_at: offset(now + 2 * MINUTE) }),
+      row({ pay_at: offset(now + 2 * MINUTE), user: BUSY }),
+    ]).results;
+    vi.setSystemTime(now + 3 * MINUTE);
+    const first = rowsOf("given").find(
+      (entry) => entry.scheduled_id === onTime.scheduled_id,
+    );
+    expect(first).toMatchObject({
+      status: "given",
+      late: false,
+      given_at: new Date(now + 3 * MINUTE).toISOString(),
+    });
+    // Looked at only 16 minutes after its time: the worker was off.
+    const [delayed] = results([
+      row({ pay_at: offset(now + 4 * MINUTE), user: TWIN_B }),
+    ]).results;
+    vi.setSystemTime(now + 20 * MINUTE);
+    expect(
+      rowsOf("given").find(
+        (entry) => entry.scheduled_id === delayed.scheduled_id,
+      ),
+    ).toMatchObject({ late: true });
+    expect(
+      rowsOf("failed").find(
+        (entry) => entry.scheduled_id === busy.scheduled_id,
+      ),
+    ).toMatchObject({ status: "failed", given_at: null });
+  });
+
+  it("the seeded stories cover every status the list shows", () => {
+    const all = rowsOf("all");
+    const byId = (id: string) => all.find((entry) => entry.scheduled_id === id);
+    expect(byId(SEED_SCHEDULED)).toMatchObject({ status: "scheduled" });
+    expect(byId(SEED_CANCELLED)).toMatchObject({
+      status: "cancelled",
+      cancelled_by: "krit.n",
+      cancel_reason: "Wrong amount; sent again as 57.00.",
+    });
+    expect(byId(SEED_NOT_GIVEN)).toMatchObject({
+      status: "not_given",
+      not_given_code: "wallet_frozen",
+      user_id: NOK_FROZEN,
+    });
+    expect(byId(SEED_FAILED)).toMatchObject({ status: "failed" });
+    expect(byId(SEED_PAID)).toMatchObject({ status: "given", late: false });
+    expect(all.some((entry) => entry.late === true)).toBe(true);
+  });
+});
+
+describe("cancel a later payout", () => {
+  it("cancels a waiting payout with a reason; it never pays", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now());
+    __resetMockAdminV2RewardsForTest();
+    const answer = cancel(SEED_SCHEDULED, "  Sent to the wrong member.  ");
+    expect(answer.status).toBe(200);
+    expect(answer.body).toMatchObject({
+      status: "cancelled",
+      scheduled_id: SEED_SCHEDULED,
+      cancel_reason: "Sent to the wrong member.",
+      cancelled_by: "Super Admin",
+      cancelled_at: new Date(Date.now()).toISOString(),
+    } satisfies Partial<AdminV2RewardHistoryRow>);
+    vi.setSystemTime(Date.now() + 30 * DAY);
+    expect(
+      rowsOf("given").some((entry) => entry.scheduled_id === SEED_SCHEDULED),
+    ).toBe(false);
+    expect(refusal(cancel(SEED_SCHEDULED))).toMatchObject({
+      statusCode: 409,
+      code: "REWARD_NOT_SCHEDULED",
+      message: ADMIN_V2_REWARD_NOT_SCHEDULED_MESSAGE,
+    });
+  });
+
+  it("answers 409 for a payout that is paid, refused or failed", () => {
+    expect(refusal(cancel(SEED_PAID))).toMatchObject({
+      statusCode: 409,
+      code: "REWARD_ALREADY_PAID",
+      message: ADMIN_V2_REWARD_ALREADY_PAID_MESSAGE,
+    });
+    for (const id of [SEED_CANCELLED, SEED_NOT_GIVEN, SEED_FAILED]) {
+      expect(refusal(cancel(id)), id).toMatchObject({
+        statusCode: 409,
+        code: "REWARD_NOT_SCHEDULED",
+      });
+    }
+  });
+
+  it("answers 400 for a bad id or reason and 404 for an unknown payout", () => {
+    expect(refusal(cancel("not-an-id"))).toMatchObject({
+      statusCode: 400,
+      message: ADMIN_V2_REWARD_BAD_SCHEDULED_ID_MESSAGE,
+    });
+    for (const body of [
+      { reason: "   " },
+      { reason: "x".repeat(201) },
+      { reason: 42 },
+      {},
+      undefined,
+    ]) {
+      const result = request(
+        "POST",
+        `admin/rewards/scheduled/${SEED_SCHEDULED}/cancel`,
+        body,
+      );
+      expect(refusal(result), JSON.stringify(body)).toMatchObject({
+        statusCode: 400,
+        message: ADMIN_V2_REWARD_CANCEL_REASON_MESSAGE,
+      });
+    }
+    expect(cancel(SEED_SCHEDULED, "x".repeat(200)).status).toBe(200);
+    expect(refusal(cancel(UNKNOWN))).toMatchObject({
+      statusCode: 404,
+      message: ADMIN_V2_REWARD_SCHEDULED_NOT_FOUND_MESSAGE,
+    });
+  });
+});
+
+describe("refusals: nothing in the list is given", () => {
+  it("names the first row that fails, in row order", () => {
+    const cases: [unknown[], number, string][] = [
+      [[row(), row({ amount: "1.005" })], 1, "amount"],
+      [[row({ amount: 5 })], 0, "amount"],
+      [[row({ user: "u1" })], 0, "user"],
+      [[row({ currency: "EUR" })], 0, "currency"],
+      [[row({ reason: "  " })], 0, "reason"],
+      [[row({ reference: "r".repeat(201) })], 0, "reference"],
+      [[row({ pay_at: "2026-11-01T10:00:00" })], 0, "pay_at"],
+      [[row({ key: "has space" })], 0, "key"],
+      [[row({ note: "extra" })], 0, "note"],
+    ];
+    for (const [rows, index, field] of cases) {
+      const result = give(rows);
+      expect(result.status, field).toBe(400);
+      expect(refusal(result).message, field).toMatch(
+        new RegExp(`^Row ${index + 1}: .*${field}`),
+      );
+      expect(refusal(result).code, field).toBeUndefined();
+    }
+  });
+
+  it("a repeated key names both rows; a compensation uses the single give's words", () => {
+    const first = row();
+    expect(
+      refusal(give([first, row(), { ...first, user: TWIN_A }])).message,
+    ).toBe(adminV2RewardRowMessage(2, "key is already used by row 1."));
+    expect(refusal(give([row({ reward_kind: "compensation" })])).message).toBe(
+      adminV2RewardRowMessage(0, ADMIN_V2_REWARD_COMPENSATION_MESSAGE),
+    );
+  });
+
+  it("refuses an empty list, more than 50 rows and an unknown body key", () => {
+    expect(refusal(give([])).message).toBe(ADMIN_V2_REWARD_LIST_ROWS_MESSAGE);
+    expect(refusal(give(Array.from({ length: 51 }, () => row()))).message).toBe(
+      ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
+    );
+    expect(give(Array.from({ length: 50 }, () => row())).status).toBe(200);
+    const extra = request("POST", "admin/rewards/give", {
+      rows: [row()],
+      dryRun: true,
+    });
+    expect(refusal(extra)).toMatchObject({
+      statusCode: 400,
+      message: "property dryRun should not exist",
+    });
+  });
+
+  it("an invalid list writes nothing, even its valid rows", () => {
+    const before = rowsOf("all").length;
+    expect(give([row(), row({ amount: "10000.01" })]).status).toBe(400);
+    expect(rowsOf("all")).toHaveLength(before);
+  });
+
+  it("with the list switch off answers 503 and writes nothing", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "reward-give:off");
+    const before = rowsOf("all").length;
+    expect(refusal(give([row()]))).toMatchObject({
+      statusCode: 503,
+      code: "REWARD_BATCH_DISABLED",
+      message: ADMIN_V2_REWARD_LIST_OFF_MESSAGE,
+    });
+    expect(rowsOf("all")).toHaveLength(before);
+  });
+
+  it("with the schedule switch off, a later row stops the whole list; a list paying now still pays", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "reward-give:schedule-off");
+    const before = rowsOf("all").length;
+    expect(
+      refusal(give([row(), row({ pay_at: offset(Date.now() + DAY) })])),
+    ).toMatchObject({
+      statusCode: 503,
+      code: "REWARD_SCHEDULE_DISABLED",
+      message: ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
+    });
+    expect(rowsOf("all")).toHaveLength(before);
+    expect(results([row()]).counts.paid).toBe(1);
+    // Cancel only stops a payout, so it works with the switch off.
+    expect(cancel(SEED_SCHEDULED).status).toBe(200);
+  });
+});
+
+describe("roles, states and the history list", () => {
+  it("gives and cancels for a Super Admin or the Accountant only", async () => {
+    for (const role of ["admin", "editor", "viewer", "support"]) {
+      expect(refusal(give([row()], role)), role).toMatchObject({
+        statusCode: 403,
+        message: ADMIN_V2_REWARD_FORBIDDEN_MESSAGE,
+      });
+    }
+    expect(give([row()], "accountant").status).toBe(200);
+    // Through the core: its classic write check must not refuse the Accountant first.
+    const viaCore = await handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "rewards", "give"],
+      searchParams: new URLSearchParams(),
+      body: { rows: [row()] },
+      role: "accountant",
+    });
+    expect(viaCore.status).toBe(200);
+    const cancelViaCore = await handleMockApiRequest({
+      method: "POST",
+      path: ["admin", "rewards", "scheduled", SEED_SCHEDULED, "cancel"],
+      searchParams: new URLSearchParams(),
+      body: { reason: "Duplicate." },
+      role: "editor",
+    });
+    expect(refusal(cancelViaCore)).toMatchObject({
+      statusCode: 403,
+      message: ADMIN_V2_REWARD_FORBIDDEN_MESSAGE,
+    });
+  });
+
+  it("the drawn error and refused states answer in the API's envelope", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
+    expect(give([row()]).status).toBe(500);
+    expect(cancel(SEED_SCHEDULED).status).toBe(500);
+    expect(history({ status: "all" }).status).toBe(500);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    expect(refusal(give([row()])).message).toBe(
+      ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
+    );
+    expect(refusal(cancel(SEED_SCHEDULED)).message).toBe(
+      ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
+    );
+    expect(refusal(history({ status: "all" })).statusCode).toBe(403);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "reward-history:empty");
+    expect(history({ status: "all" }).body).toEqual({
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    });
+  });
+
+  it("filters by status, member and kind; the waiting list is soonest first", () => {
+    expect(refusal(history({ status: "paid" }))).toMatchObject({
+      statusCode: 400,
+      message: ADMIN_V2_REWARD_STATUS_MESSAGE,
+    });
+    const waiting = rowsOf("scheduled");
+    expect(waiting.length).toBeGreaterThan(1);
+    const times = waiting.map((entry) => Date.parse(entry.pay_at!));
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    for (const status of ["given", "cancelled", "not_given", "failed"]) {
+      expect(
+        rowsOf(status).every((entry) => entry.status === status),
+        status,
+      ).toBe(true);
+    }
+    expect(
+      rowsOf("all", { user: TWIN_A }).every(
+        (entry) => entry.user_id === TWIN_A,
+      ),
+    ).toBe(true);
+    expect(
+      rowsOf("all", { kind: "prize" }).every(
+        (entry) => entry.reward_kind === "prize",
+      ),
+    ).toBe(true);
+    const page = history({ status: "all", page: "2", limit: "3" });
+    expect((page.body as AdminV2RewardHistoryResponse).meta).toMatchObject({
+      page: 2,
+      limit: 3,
+      total: rowsOf("all").length,
+    });
+    // A viewer reads the list; a custom role is refused, as on the API.
+    expect(history({ status: "all" }, "viewer").status).toBe(200);
+    expect(history({ status: "all" }, "custom_role_x").status).toBe(403);
+  });
+
+  it("leaves today's routes alone: no status, the givers and the summary are not this mock's", () => {
+    const route = (path: string, query: Record<string, string> = {}) =>
+      tryMockAdminV2RewardsRequest({
+        method: "GET",
+        path: path.split("/"),
+        searchParams: new URLSearchParams(query),
+        body: undefined,
+        role: "super_admin",
+      });
+    expect(route("admin/rewards")).toBeNull();
+    expect(route("admin/rewards/givers")).toBeNull();
+    expect(route("admin/rewards/summary")).toBeNull();
+    expect(
+      tryMockAdminV2RewardsRequest({
+        method: "POST",
+        path: ["withdraw", "create-conversion-reward"],
+        searchParams: new URLSearchParams(),
+        body: {},
+        role: "super_admin",
+      }),
+    ).toBeNull();
+  });
+
+  it("its members agree with the member lookup mock, so a found member pays and a frozen one does not", async () => {
+    for (const [id, frozen] of [
+      [SOMCHAI, false],
+      [NOK_FROZEN, true],
+      [TWIN_A, false],
+      [TWIN_B, false],
+    ] as const) {
+      const lookup = await handleMockApiRequest({
+        method: "GET",
+        path: ["admin", "members", "lookup"],
+        searchParams: new URLSearchParams({ q: id }),
+        body: undefined,
+        role: "super_admin",
+      });
+      const member = (lookup.body as { member: { walletFrozen: boolean } })
+        .member;
+      expect(member.walletFrozen, id).toBe(frozen);
+      const [result] = results([row({ user: id })]).results;
+      expect(result.code ?? null, id).toBe(frozen ? "wallet_frozen" : null);
+    }
+  });
+
+  it("the actor header words are the single give's", () => {
+    expect(ADMIN_V2_REWARD_ACTOR_MESSAGE).toBe(
+      "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+    );
+  });
+});
