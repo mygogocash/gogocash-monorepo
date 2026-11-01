@@ -212,6 +212,17 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('usermycashback.summary_viewed')).toBe(true);
   });
 
+  it('isAdminReadAction > registers the viewer member lists (#4703)', () => {
+    for (const action of [
+      'credit_score.list_viewed',
+      'wallet.list_viewed',
+      'referral.list_viewed',
+      'product_access.grant_list_viewed',
+    ]) {
+      expect(isAdminReadAction(action)).toBe(true);
+    }
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);

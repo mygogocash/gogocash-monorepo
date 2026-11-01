@@ -347,6 +347,42 @@ export const USER_LIST_PROJECTION = {
   market: 1,
 } as const;
 
+/** #4703: the most rows one GET /user page returns. */
+const USER_LIST_MAX_LIMIT = 100;
+/** #4703: the page size when a request names none, 0, or not a number. */
+const USER_LIST_DEFAULT_LIMIT = 10;
+
+/**
+ * #4703: the page GET /user serves. Each row carries the member's email and
+ * the route is open to the viewer tier, so one request must never return
+ * the member base. The route reads `limit` and `page` through the global
+ * ValidationPipe, which hands over `+value`: `limit=abc` arrives as NaN and
+ * `limit=` as 0, and MongoDB reads a limit of 0 as no limit at all (a
+ * negative one as a single batch of that many rows). Held here, inside the
+ * service, so every caller is covered: the admin members table, the
+ * product-access picker, the dashboard search and the admin MCP.
+ *
+ * Same formula as the credit score, wallet and referral lists:
+ * - limit: a fraction is dropped; missing, 0 or not a number reads 10; a
+ *   negative number reads 1; above 100 reads 100.
+ * - page: a fraction is dropped; missing, below 1 or not a finite number
+ *   reads 1.
+ */
+function userListPaging(
+  page: unknown,
+  limit: unknown,
+): { page: number; limit: number } {
+  const requestedLimit = Math.trunc(Number(limit));
+  const requestedPage = Math.trunc(Number(page));
+  return {
+    limit: Math.min(
+      USER_LIST_MAX_LIMIT,
+      Math.max(1, requestedLimit || USER_LIST_DEFAULT_LIMIT),
+    ),
+    page: Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1,
+  };
+}
+
 /** #2781 — what one night's account erasure got through, for the ops alert. */
 type ErasureTally = {
   due: number;
@@ -1318,8 +1354,8 @@ export class UserService {
   }
 
   async findAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     /**
      * #1890 — optional launch-market scope. An unsupported or absent value
@@ -1328,6 +1364,8 @@ export class UserService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #4703: every caller gets at most 100 rows from a real page.
+    const { page, limit } = userListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {

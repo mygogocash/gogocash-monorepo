@@ -18,6 +18,10 @@ import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ReferralsService } from './referrals.service';
 import {
   ReferralInsightsQueryDto,
@@ -39,6 +43,7 @@ import {
 export class ReferralsController {
   constructor(
     private readonly referralsService: ReferralsService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -48,10 +53,32 @@ export class ReferralsController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #4703: referred members' and their inviters' emails, up to 100 a page, to
+   * the viewer tier. GET /user's rate limit, and each read writes one admin
+   * access-log entry (the count, page and member ids; never the search). The
+   * ids name the members on the page first, then the inviters whose emails
+   * the page also shows. If that write fails, the read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('referrals')
   async findAll(@Query() query: ReferralQueryDto, @Req() req?: Request) {
-    return this.referralsService.findAll(query, await this.resolveAccess(req));
+    const result = await this.referralsService.findAll(
+      query,
+      await this.resolveAccess(req),
+    );
+    const members = result.data.map((row) => ({ _id: row._id }));
+    const inviters = result.data.map((row) => ({ _id: row.referred_by }));
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'referral.list_viewed',
+      entity_type: 'referral',
+      summary: 'Viewed referral list',
+      search: query.search,
+      result: { data: [...members, ...inviters], pagination: result.meta },
+    });
+    return result;
   }
 
   /*

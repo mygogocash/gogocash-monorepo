@@ -1793,6 +1793,134 @@ describe('UserService', () => {
       );
     });
 
+    // #4703: GET /user sends each member's email to the viewer tier. The
+    // global ValidationPipe hands the service `+value` (`limit=abc` is NaN,
+    // `limit=` is 0) and MongoDB reads a limit of 0 as no limit, so the page
+    // is held to 1-100 rows inside the service, where every caller passes.
+    describe('row cap (#4703)', () => {
+      const chainOf = () =>
+        find.mock.results[0].value as { skip: jest.Mock; limit: jest.Mock };
+
+      beforeEach(() => {
+        countDocuments.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(250),
+        });
+      });
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        [
+          'limit=1000000',
+          1,
+          1_000_000,
+          { page: 1, limit: 100, skip: 0, totalPages: 3 },
+        ],
+        [
+          'limit=abc (NaN after the pipe)',
+          1,
+          Number.NaN,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0, totalPages: 250 }],
+        [
+          'limit=Infinity',
+          1,
+          Number.POSITIVE_INFINITY,
+          { page: 1, limit: 100, skip: 0, totalPages: 3 },
+        ],
+        [
+          'limit=12.9',
+          1,
+          12.9,
+          { page: 1, limit: 12, skip: 0, totalPages: 21 },
+        ],
+        [
+          'limit="12" (a string, if the pipe ever stops converting)',
+          1,
+          '12' as unknown as number,
+          { page: 1, limit: 12, skip: 0, totalPages: 21 },
+        ],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0, totalPages: 25 }],
+        [
+          'page=abc (NaN after the pipe)',
+          Number.NaN,
+          10,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        [
+          'page=Infinity',
+          Number.POSITIVE_INFINITY,
+          10,
+          { page: 1, limit: 10, skip: 0, totalPages: 25 },
+        ],
+        ['page=2.5', 2.5, 10, { page: 2, limit: 10, skip: 10, totalPages: 25 }],
+      ])(
+        'findAll > given %s > then it reads at most 100 rows from a real page',
+        async (_label, page, limit, expected) => {
+          const result = await service.findAll(page, limit);
+
+          expect(chainOf().limit).toHaveBeenCalledWith(expected.limit);
+          expect(chainOf().skip).toHaveBeenCalledWith(expected.skip);
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: expected.totalPages,
+          });
+          expect(Number.isFinite(result.pagination.totalPages)).toBe(true);
+        },
+      );
+
+      // PIN: today's screens ask for 12, 10 or 5 rows; the admin MCP sends a
+      // page only. Each must still read exactly its rows.
+      it.each([
+        ['the members table (page 2 of 12 rows)', 2, 12, 12, 12],
+        ['the product-access picker (10 rows)', 1, 10, 0, 10],
+        ['the dashboard search (5 rows)', 1, 5, 0, 5],
+        ['the largest page (100 rows)', 1, 100, 0, 100],
+        ['the admin MCP search_users (page only)', 3, undefined, 20, 10],
+      ])(
+        'findAll > %s > then it reads exactly the rows asked for',
+        async (_label, page, limit, skip, rows) => {
+          const docs = Array.from({ length: rows }, (_, i) => ({
+            _id: `row-${i}`,
+          }));
+          find.mockReturnValue({
+            select: jest.fn().mockReturnThis(),
+            skip: jest.fn().mockReturnThis(),
+            limit: jest.fn().mockReturnThis(),
+            exec: jest.fn().mockResolvedValue(docs),
+          });
+
+          const result = await service.findAll(page, limit, 'ann');
+
+          expect(chainOf().limit).toHaveBeenCalledWith(rows);
+          expect(chainOf().skip).toHaveBeenCalledWith(skip);
+          expect(result.data).toHaveLength(rows);
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('findAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served', async () => {
+        const result = await service.findAll(0, 0, undefined, undefined, {
+          scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+          countrySet: [] as const,
+        });
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(find).not.toHaveBeenCalled();
+      });
+    });
+
     describe('geo scope', () => {
       const TH_ACCESS = {
         scope: { kind: 'country' as const, countryCodes: ['TH'] },

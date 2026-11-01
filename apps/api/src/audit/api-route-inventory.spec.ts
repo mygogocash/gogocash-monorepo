@@ -2590,17 +2590,41 @@ describe('API route inventory', () => {
   });
 
   // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
-  // list's guards; the services apply the country scope.
+  // list's guards; the services apply the country scope. #4703: the credit
+  // score list carries GET /user's rate limit, so its summary does too.
   it('classifies the BE-02 list summaries as viewer reads (#4361)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/customer-inbox/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4703: the viewer member lists carry GET /user's guards, its rate limit
+  // included (on the handler; their class guards are unchanged).
+  it('classifies the viewer member lists exactly like GET /user (#4703)', () => {
+    const memberList = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    };
+    expect(findRoute(inventory, 'GET', '/user')).toMatchObject(memberList);
     for (const path of [
-      '/admin/credit-scores/summary',
-      '/admin/customer-inbox/summary',
+      '/admin/credit-scores',
+      '/admin/wallets',
+      '/admin/referrals',
+      '/admin/product-access/{product}/grants',
     ]) {
-      expect(findRoute(inventory, 'GET', path)).toMatchObject({
-        classification: 'role-gated',
-        guards: ['AuthAdminGuard', 'RolesGuard'],
-        roles: ['viewer'],
-      });
+      expect(findRoute(inventory, 'GET', path)).toMatchObject(memberList);
     }
   });
 

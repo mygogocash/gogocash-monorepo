@@ -38,6 +38,13 @@ export const ADMIN_READ_ACTIONS = [
   // #4361 BE-02: the MyCashback users counts (page 24). A search makes a
   // count an existence check, so every view is logged, like the list's.
   'usermycashback.summary_viewed',
+  // #4703: the member lists the viewer tier reads with each member's email
+  // (credit scores, wallets, referrals) or email and phone (product access
+  // grants), logged like the customer list.
+  'credit_score.list_viewed',
+  'wallet.list_viewed',
+  'referral.list_viewed',
+  'product_access.grant_list_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
