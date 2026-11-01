@@ -199,10 +199,12 @@ describe("WithdrawFeeCouponTable", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     const payload = api.post.mock.calls[0][1] as {
+      currency: string;
       discount_mode: string;
       usage_per_user: number;
       name: string;
     };
+    expect(payload.currency).toBe("THB");
     expect(payload.discount_mode).toBe("waive");
     expect(payload.usage_per_user).toBe(12);
     expect(payload.name).toBe("12 free withdrawals");
@@ -225,6 +227,40 @@ describe("WithdrawFeeCouponTable", () => {
         expect.objectContaining({ name: "Save ten still" }),
       ),
     );
+  });
+
+  it("keeps a USD coupon in USD when only its name is edited (#4784)", async () => {
+    permissions.can.mockReturnValue(true);
+    const usdCoupon: WithdrawFeeCoupon = {
+      ...activeCoupon,
+      _id: "coupon-usd",
+      code: "USD5",
+      currency: "USD",
+      discount_value: 5,
+      name: "Five dollars off",
+    };
+    api.get.mockResolvedValue({
+      data: { data: [usdCoupon], limit: 25, page: 1, total: 1 },
+    });
+    renderTable();
+
+    expect(await screen.findByText("5.00 USD off fee")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByDisplayValue("Five dollars off"), {
+      target: { value: "Five dollars off (renamed)" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    const [url, payload] = api.patch.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(url).toBe("/admin/withdraw-fee-coupons/coupon-usd");
+    expect(payload.name).toBe("Five dollars off (renamed)");
+    // The form has no currency control, so an edit must not send one: the
+    // API keeps the stored currency when the field is absent.
+    expect(payload.currency).toBeUndefined();
   });
 });
 
