@@ -181,6 +181,47 @@ export type TripcomMigrationReport = {
   exitCode: number;
 };
 
+/**
+ * The write filter. It names the full FROM pair, so the update can only ever
+ * land on a row still at the retired identity: a row moved by anyone else in
+ * the gap since the read matches nothing and the run reports failure.
+ */
+export function tripcomMigrationFilter() {
+  return {
+    brand_slug: TRIPCOM_BRAND_SLUG,
+    offer_id: TRIPCOM_FROM.offer_id,
+    network_merchant_id: TRIPCOM_FROM.network_merchant_id,
+  };
+}
+
+export type TripcomMerchantCollection = {
+  updateOne(
+    filter: Record<string, unknown>,
+    update: { $set: TripcomMigrationSet },
+  ): Promise<{ matchedCount?: number; modifiedCount?: number }>;
+};
+
+/**
+ * One `updateOne`, no options: never an upsert, never a multi-row update, and
+ * `$set` carries only the three planned fields (never `enabled`).
+ */
+export async function applyTripcomMigrationTo(
+  collection: TripcomMerchantCollection,
+  set: TripcomMigrationSet,
+): Promise<{ matchedCount: number; modifiedCount: number }> {
+  const result = await collection.updateOne(tripcomMigrationFilter(), {
+    $set: {
+      offer_id: set.offer_id,
+      network_merchant_id: set.network_merchant_id,
+      cashback_rate: set.cashback_rate,
+    },
+  });
+  return {
+    matchedCount: result.matchedCount ?? 0,
+    modifiedCount: result.modifiedCount ?? 0,
+  };
+}
+
 export async function runTripcomMigration(
   port: TripcomMigrationPort,
   options: TripcomMigrationOptions,
@@ -259,20 +300,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
           const row = index.get(offerId) ?? null;
           return row && Number(row.offer_id) === offerId ? row : null;
         },
-        async applyMigration(set) {
-          const result = await merchants.updateOne(
-            {
-              brand_slug: TRIPCOM_BRAND_SLUG,
-              offer_id: TRIPCOM_FROM.offer_id,
-              network_merchant_id: TRIPCOM_FROM.network_merchant_id,
-            },
-            { $set: set },
-          );
-          return {
-            matchedCount: result.matchedCount ?? 0,
-            modifiedCount: result.modifiedCount ?? 0,
-          };
-        },
+        applyMigration: (set) => applyTripcomMigrationTo(merchants, set),
       };
 
       const report = await runTripcomMigration(port, options);

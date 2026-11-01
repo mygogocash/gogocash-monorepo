@@ -11,6 +11,7 @@ import {
   TRIPCOM_BRAND_SLUG,
   TRIPCOM_FROM,
   TRIPCOM_TO_OFFER_ID,
+  applyTripcomMigrationTo,
   main,
   parseTripcomMigrationOptions,
   planTripcomMigration,
@@ -18,6 +19,18 @@ import {
   type TripcomMigrationPort,
 } from '../../scripts/migrate-gototrack-tripcom-offer';
 import { defaultGototrackMerchants } from './seeds/default-gototrack-merchants';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+
+// main() requires mongoose lazily; the mock proves the target rails refuse
+// before any connection is attempted. Nothing in this spec reaches a database.
+const mockMongooseConnect = jest.fn(async () => {
+  throw new Error('test: connect reached');
+});
+jest.mock('mongoose', () => ({
+  connect: (...args: unknown[]) => mockMongooseConnect(...(args as [])),
+  disconnect: jest.fn(async () => undefined),
+}));
 
 const liveOffer5103 = {
   offer_id: 5103,
@@ -176,7 +189,7 @@ describe('Trip.com offer migration — refusals', () => {
     ).toEqual({ action: 'refuse', reason: 'offer_unresolved' });
   });
 
-  it.each([undefined, 0, -1, 'abc'])(
+  it.each([undefined, null, '', 0, -1, 'abc', 103949.5, Infinity])(
     'refuses when the live offer carries merchant id %p',
     (merchantId) => {
       expect(
@@ -308,6 +321,8 @@ describe('Trip.com offer migration — option and target rails', () => {
       else process.env.MONGO_URI = original;
     });
 
+    beforeEach(() => mockMongooseConnect.mockClear());
+
     it('refuses an apply whose confirm target names another database, before connecting', async () => {
       process.env.MONGO_URI = 'mongodb://user:pw@mongo.internal:27017/test';
 
@@ -316,6 +331,17 @@ describe('Trip.com offer migration — option and target rails', () => {
       ).rejects.toThrow(
         'Apply requires --confirm-target=mongo.internal:27017/test.',
       );
+      expect(mockMongooseConnect).not.toHaveBeenCalled();
+    });
+
+    it('reaches the connection only when the confirm target matches the parsed URI', async () => {
+      process.env.MONGO_URI =
+        'mongodb://user:pw@Mongo.Internal:27017/test?authSource=admin';
+
+      await expect(
+        main(['--apply', '--confirm-target=mongo.internal:27017/test']),
+      ).rejects.toThrow('test: connect reached');
+      expect(mockMongooseConnect).toHaveBeenCalledTimes(1);
     });
 
     it('refuses an apply against a URI with no explicit database', async () => {
@@ -324,6 +350,75 @@ describe('Trip.com offer migration — option and target rails', () => {
       await expect(
         main(['--apply', '--confirm-target=mongo.internal:27017/test']),
       ).rejects.toThrow(/explicit database name/);
+      expect(mockMongooseConnect).not.toHaveBeenCalled();
     });
   });
+});
+
+describe('Trip.com offer migration — guarded write', () => {
+  it('updates one row matched on the full retired pair, $set only, no options', async () => {
+    const updateOne = jest.fn(async () => ({
+      matchedCount: 1,
+      modifiedCount: 1,
+    }));
+    const set = {
+      offer_id: 5103,
+      network_merchant_id: 103949,
+      cashback_rate: '2.1%',
+    };
+
+    const result = await applyTripcomMigrationTo({ updateOne }, set);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    const call = updateOne.mock.calls[0] as unknown[];
+    expect(call).toHaveLength(2); // no options object: never upsert
+    expect(call[0]).toStrictEqual({
+      brand_slug: 'trip-com',
+      offer_id: 4216,
+      network_merchant_id: 103062,
+    });
+    expect(call[1]).toStrictEqual({ $set: set });
+    expect(result).toEqual({ matchedCount: 1, modifiedCount: 1 });
+  });
+
+  it('passes only the planned fields even if the set carries extras', async () => {
+    const updateOne = jest.fn(async () => ({}));
+
+    const result = await applyTripcomMigrationTo({ updateOne }, {
+      offer_id: 5103,
+      network_merchant_id: 103949,
+      cashback_rate: '2.1%',
+      enabled: true,
+    } as never);
+
+    const call = updateOne.mock.calls[0] as unknown[];
+    expect(Object.keys((call[1] as { $set: object }).$set).sort()).toEqual([
+      'cashback_rate',
+      'network_merchant_id',
+      'offer_id',
+    ]);
+    expect(result).toEqual({ matchedCount: 0, modifiedCount: 0 });
+  });
+});
+
+describe('Trip.com offer migration — entrypoint', () => {
+  it('runs only its own main(); importing the Shopee helpers runs nothing', () => {
+    const apiRoot = path.resolve(__dirname, '../..');
+    const env = { ...process.env };
+    delete env.MONGO_URI;
+    const run = spawnSync(
+      process.execPath,
+      [
+        '-r',
+        './scripts/register-swc-runtime.cjs',
+        'scripts/migrate-gototrack-tripcom-offer.ts',
+        '--dry-run',
+      ],
+      { cwd: apiRoot, env, encoding: 'utf8', timeout: 60_000 },
+    );
+
+    // Both mains abort identically without MONGO_URI; one line means one main.
+    expect(run.stderr.match(/MONGO_URI is not set/g)).toHaveLength(1);
+    expect(run.status).toBe(1);
+  }, 70_000);
 });
