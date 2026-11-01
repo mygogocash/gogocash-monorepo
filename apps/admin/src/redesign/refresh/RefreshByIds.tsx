@@ -2,8 +2,6 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
 import Button from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import FormField from "../ui/FormField";
@@ -13,6 +11,7 @@ import { rereadConversion } from "./refreshApi";
 import {
   MAX_REREAD_IDS,
   PARTNER_NAME,
+  idFailureWords,
   parseConversionIds,
 } from "./refreshModel";
 
@@ -42,8 +41,10 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
 
 /**
  * Page 22's second way in (board 1A, bottom): read a few conversions again
- * right now, one request per ID, in the order typed. An ID the server cannot
- * read shows the server's own words; the rest still run.
+ * right now, one request per ID, in the order typed. An ID the server refuses
+ * shows the server's own words, an ID it cannot read says so in the page's
+ * words, and the rest still run. The page keeps this box mounted in every
+ * state, so a running batch is never cut short by a preview.
  */
 export default function RefreshByIds() {
   const headingId = useId();
@@ -77,14 +78,7 @@ export default function RefreshByIds() {
         await rereadConversion(id);
         answered.push({ id, ok: true, words: "" });
       } catch (failure) {
-        answered.push({
-          id,
-          ok: false,
-          words: getApiErrorMessage(
-            failure,
-            `${PARTNER_NAME} could not read this conversion.`,
-          ),
-        });
+        answered.push({ id, ok: false, words: idFailureWords(failure) });
       }
       if (!alive.current) return;
       setResults([...answered]);

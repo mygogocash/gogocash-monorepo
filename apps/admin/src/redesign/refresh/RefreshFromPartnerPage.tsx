@@ -1,7 +1,16 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
@@ -32,6 +41,7 @@ import RefreshPreview from "./RefreshPreview";
 import {
   PARTNER_NAME,
   PARTNER_OPTIONS,
+  applyFailure,
   applyOutcome,
   confirmConsequence,
   countWords,
@@ -41,6 +51,7 @@ import {
   previewFrames,
   reasonProblem,
   refreshGates,
+  sentence,
   type ApplyOutcome,
 } from "./refreshModel";
 
@@ -59,19 +70,16 @@ type PreviewAnswer = {
   readAt: Date;
 };
 
-function hasServerAnswer(error: unknown): boolean {
-  return Boolean(
-    error &&
-    typeof error === "object" &&
-    "response" in error &&
-    (error as { response?: unknown }).response,
-  );
-}
+/**
+ * Which state the page body is in. When it changes and the control that had
+ * focus went with it, focus moves to the new state's own anchor instead of
+ * dropping to the page body.
+ */
+type View =
+  "loading" | "reading" | "error" | "nothing" | "report" | "notice" | "pick";
 
-/** "Insufficient role" > "Insufficient role." */
-function sentence(words: string): string {
-  return /[.!?]$/.test(words) ? words : `${words}.`;
-}
+/** A programmatic focus target: reachable by script, not by Tab. */
+const ANCHOR = "outline-none";
 
 /**
  * Page 22 · Refresh from partner (#4207). Behind
@@ -85,7 +93,7 @@ function sentence(words: string): string {
  * Admin, with a reason saved in Platform activity.
  */
 export default function RefreshFromPartnerPage() {
-  const { isHq, can, apiRole } = usePermissions();
+  const { isHq, can, apiRole, ready } = usePermissions();
   const gates = refreshGates({ isHq, apiRole, can });
   const featureStatus = useFeatureStatus();
 
@@ -107,8 +115,17 @@ export default function RefreshFromPartnerPage() {
         readAt: new Date(),
       };
     },
+    // A preview is one decision, so one request id for it. Closing and
+    // reopening the dialog keeps it; only a server answer replaces it.
+    onSuccess: () => setAttemptKey(newIdempotencyKey()),
   });
   const apply = useMutation({ mutationFn: applyPartnerRefresh });
+
+  // The one element the current state hands focus to (see `View`).
+  const anchorRef = useRef<HTMLElement | null>(null);
+  const anchor = useCallback((node: HTMLElement | null) => {
+    anchorRef.current = node;
+  }, []);
 
   const answer = preview.data;
   const summary = answer?.summary;
@@ -133,7 +150,6 @@ export default function RefreshFromPartnerPage() {
 
   function openConfirm() {
     setConfirmError(null);
-    setAttemptKey(newIdempotencyKey());
     setConfirmOpen(true);
   }
 
@@ -149,7 +165,7 @@ export default function RefreshFromPartnerPage() {
       setConfirmError(problem);
       return;
     }
-    if (!summary || !answer?.previewToken) return;
+    if (!summary || !answer?.previewToken || !attemptKey) return;
     const month = summary.cohort;
     setConfirmError(null);
     apply.mutate(
@@ -173,50 +189,92 @@ export default function RefreshFromPartnerPage() {
           }
         },
         onError: (error) => {
-          setConfirmError(
-            getApiErrorMessage(
-              error,
-              "The refresh was not applied. Nothing was written.",
-            ),
-          );
-          // The server answered: the next press is a new attempt. No answer:
-          // the retry is the same attempt, so the server replays it.
-          if (hasServerAnswer(error)) setAttemptKey(newIdempotencyKey());
+          const failure = applyFailure(error);
+          setConfirmError(failure.words);
+          // The server answered: the next press is a new attempt. No answer
+          // (a dropped connection, a gateway timeout): the retry is the same
+          // attempt, so the server replays it instead of running it twice.
+          if (failure.answered) setAttemptKey(newIdempotencyKey());
         },
       },
     );
   }
 
+  let view: View;
+  if (!ready) view = "loading";
+  else if (preview.isPending) view = "reading";
+  else if (preview.isError) view = "error";
+  else if (summary && nothingWouldChange(summary)) view = "nothing";
+  else if (summary) view = "report";
+  else if (notice) view = "notice";
+  else view = "pick";
+
+  // A state change that took the focused control with it (Preview changes,
+  // Try again, Pick another month, an apply that closed the dialog) hands
+  // focus to the new state's anchor. Focus that still sits on something on
+  // the page stays where it is, and the first draw never takes focus.
+  const lastView = useRef(view);
+  useEffect(() => {
+    const before = lastView.current;
+    if (before === view) return;
+    lastView.current = view;
+    if (before === "loading") return;
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active.isConnected
+    ) {
+      return;
+    }
+    anchorRef.current?.focus();
+  }, [view]);
+
   let body: ReactNode;
-  if (preview.isPending) {
-    body = <ReadingPartner month={preview.variables} />;
-  } else if (preview.isError) {
-    const month = preview.variables;
+  if (view === "loading") {
     body = (
       <StateBlock
-        variant="error"
-        what={PARTNER_NAME}
-        reason={`${sentence(
-          getApiErrorMessage(
-            preview.error,
-            `The partner did not answer for ${monthWords(month)}`,
-          ),
-        )} Nothing was changed for ${monthWords(month)}.`}
-        onRetry={() => runPreview(month)}
+        variant="loading"
+        shape="lines"
+        count={3}
+        label="Loading your access"
       />
     );
-  } else if (answer && summary && nothingWouldChange(summary)) {
+  } else if (view === "reading") {
     body = (
-      <StateBlock
-        variant="empty"
-        title="Nothing would change"
-        text={`${PARTNER_NAME} reports the same statuses we have for ${monthWords(summary.cohort)}. ${countWords(previewFrames(summary).read)} rows read.`}
-        action={
-          <Button variant="secondary" onClick={() => preview.reset()}>
-            Pick another month
-          </Button>
-        }
-      />
+      <ReadingPartner month={preview.variables ?? cohort} focusRef={anchor} />
+    );
+  } else if (view === "error") {
+    const month = preview.variables ?? cohort;
+    body = (
+      <div ref={anchor} tabIndex={-1} className={ANCHOR}>
+        <StateBlock
+          variant="error"
+          what={PARTNER_NAME}
+          reason={`${sentence(
+            getApiErrorMessage(
+              preview.error,
+              `The partner did not answer for ${monthWords(month)}`,
+            ),
+          )} Nothing was changed for ${monthWords(month)}.`}
+          onRetry={() => runPreview(month)}
+        />
+      </div>
+    );
+  } else if (view === "nothing" && summary) {
+    body = (
+      <div ref={anchor} tabIndex={-1} className={ANCHOR}>
+        <StateBlock
+          variant="empty"
+          title="Nothing would change"
+          text={`${PARTNER_NAME} reports the same statuses we have for ${monthWords(summary.cohort)}. ${countWords(previewFrames(summary).read)} rows read.`}
+          action={
+            <Button variant="secondary" onClick={() => preview.reset()}>
+              Pick another month
+            </Button>
+          }
+        />
+      </div>
     );
   } else {
     const steps: NumberedStep[] = [
@@ -230,6 +288,7 @@ export default function RefreshFromPartnerPage() {
             cohort={cohort}
             onPick={pickMonth}
             onPreview={() => runPreview(cohort)}
+            previewRef={view === "pick" ? anchor : undefined}
           />
         ) : (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -246,7 +305,15 @@ export default function RefreshFromPartnerPage() {
         state: summary ? "done" : "todo",
         content:
           answer && summary ? (
-            <RefreshPreview summary={summary} readAt={answer.readAt} />
+            <div
+              ref={anchor}
+              tabIndex={-1}
+              role="group"
+              aria-label={`What ${PARTNER_NAME} reports now · ${monthWords(summary.cohort)}`}
+              className={ANCHOR}
+            >
+              <RefreshPreview summary={summary} readAt={answer.readAt} />
+            </div>
           ) : undefined,
       },
       {
@@ -266,12 +333,7 @@ export default function RefreshFromPartnerPage() {
         ) : undefined,
       },
     ];
-    body = (
-      <>
-        <NumberedSteps steps={steps} label="Refresh from partner, steps" />
-        {gates.mayPreview ? <RefreshByIds /> : null}
-      </>
-    );
+    body = <NumberedSteps steps={steps} label="Refresh from partner, steps" />;
   }
 
   return (
@@ -284,12 +346,24 @@ export default function RefreshFromPartnerPage() {
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
       {notice ? (
-        <Notice tone="rule">
-          <p className="text-ggc-body m-0 font-bold">{notice.title}</p>
-          <p className="text-ggc-body m-0">{notice.text}</p>
-        </Notice>
+        // Announced, and focus moves here after the apply: a refusal as an
+        // alert, a partial run as a status.
+        <div
+          ref={view === "notice" ? anchor : undefined}
+          tabIndex={-1}
+          role={notice.kind === "refusal" ? "alert" : "status"}
+          className={ANCHOR}
+        >
+          <Notice tone="rule">
+            <p className="text-ggc-body m-0 font-bold">{notice.title}</p>
+            <p className="text-ggc-body m-0">{notice.text}</p>
+          </Notice>
+        </div>
       ) : null}
       {body}
+      {/* Outside the state switch, so a running batch, its results and the
+          typed IDs survive a preview, an apply and every state between. */}
+      {ready && gates.mayPreview ? <RefreshByIds /> : null}
       <ConfirmDialog
         open={confirmOpen && summary !== undefined}
         title={`Apply the refresh for ${summary ? monthWords(summary.cohort) : ""}?`}
@@ -312,11 +386,14 @@ function PickMonth({
   cohort,
   onPick,
   onPreview,
+  previewRef,
 }: {
   months: readonly { value: string; label: string }[];
   cohort: string;
   onPick: (month: string) => void;
   onPreview: () => void;
+  /** Focus lands on Preview changes after an apply or "Pick another month". */
+  previewRef?: Ref<HTMLButtonElement>;
 }) {
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -339,7 +416,7 @@ function PickMonth({
         options={months}
         onChange={(event) => onPick(event.target.value)}
       />
-      <Button type="submit" disabled={!cohort}>
+      <Button ref={previewRef} type="submit" disabled={!cohort}>
         Preview changes
       </Button>
     </form>
@@ -395,12 +472,21 @@ function ApplyStep({
 }
 
 /** Board 1D: the partner is being read; the frames and rows load. */
-function ReadingPartner({ month }: { month: string }) {
+function ReadingPartner({
+  month,
+  focusRef,
+}: {
+  month: string;
+  /** The status line takes focus from the Preview changes or Try again it replaced. */
+  focusRef: Ref<HTMLDivElement>;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <div
+        ref={focusRef}
+        tabIndex={-1}
         role="status"
-        className="rounded-ggc-2xl border-ggc-line bg-ggc-surface flex items-start gap-3 border px-6 py-5"
+        className={`rounded-ggc-2xl border-ggc-line bg-ggc-surface flex items-start gap-3 border px-6 py-5 ${ANCHOR}`}
       >
         <FrameIcon
           name="refresh"

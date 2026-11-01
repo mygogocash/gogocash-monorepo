@@ -2,17 +2,23 @@
  * Page 22 · Refresh from partner (#4207): the words and numbers the boards
  * draw from the server's preview and apply answers.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   FIXTURE_APPLY_DONE,
   FIXTURE_PREVIEW_NOTHING,
   FIXTURE_SUMMARY,
+  apiFailure,
+  noAnswer,
+  serverAnswer,
 } from "./refreshFixtures";
 import {
   MAX_REREAD_IDS,
+  applyFailure,
   applyOutcome,
   changeRows,
+  confirmConsequence,
+  idFailureWords,
   monthOptions,
   monthWords,
   moneyWords,
@@ -26,12 +32,28 @@ import {
   utcMonth,
 } from "./refreshModel";
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("refreshModel: months (#4207)", () => {
   it("utcMonth > then the server's own month, in UTC", () => {
     // 1 Nov 06:00 in Bangkok is still 31 Oct in UTC; the server refuses a
     // month after its own, so the newest choice follows UTC.
     expect(utcMonth(new Date("2026-10-31T23:00:00.000Z"))).toBe("2026-10");
     expect(utcMonth(new Date("2026-11-01T00:00:00.000Z"))).toBe("2026-11");
+  });
+
+  it("utcMonth and monthOptions > never read the machine's local month, whatever its zone", () => {
+    // Under TZ=UTC the local and UTC getters agree, so a zone test alone
+    // cannot tell them apart. The local getters lie here instead.
+    vi.spyOn(Date.prototype, "getMonth").mockReturnValue(0);
+    vi.spyOn(Date.prototype, "getFullYear").mockReturnValue(1999);
+    const now = new Date("2026-11-01T05:00:00.000Z");
+    expect(utcMonth(now)).toBe("2026-11");
+    const options = monthOptions(now);
+    expect(options[0]).toEqual({ value: "2026-11", label: "November 2026" });
+    expect(options[23]).toEqual({ value: "2024-12", label: "December 2024" });
   });
 
   it("monthOptions > then 24 months, newest first, named in words", () => {
@@ -80,6 +102,40 @@ describe("refreshModel: the preview (#4207)", () => {
     );
     expect(moneyWords({})).toBe("—");
     expect(moneyWords(undefined)).toBe("—");
+  });
+
+  it("moneyWords > given fractional satang > then cut to 2 decimals, never rounded (#3106 owner call 3)", () => {
+    expect(moneyWords({ THB: "14880.405" })).toBe("14,880.40 THB");
+    expect(moneyWords({ THB: "0.999" })).toBe("0.99 THB");
+    expect(moneyWords({ THB: "1234.5678", USD: "7.129" })).toBe(
+      "1,234.56 THB · 7.12 USD",
+    );
+    expect(moneyWords({ THB: "-12.349" })).toBe("-12.34 THB");
+    // A cut to zero never prints "-0.00".
+    expect(moneyWords({ THB: "-0.004" })).toBe("0.00 THB");
+    expect(moneyWords({ THB: "not money" })).toBe("—");
+  });
+
+  it("previewFrames and the confirm sentence > given fractional satang > then the cut figure", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      transitions: {
+        "pending→approved": {
+          count: 312,
+          payout_by_currency: { THB: "14880.405" },
+        },
+      },
+      new_rows: 0,
+      newly_approved: {
+        count: 312,
+        payout_by_currency: { THB: "14880.405" },
+      },
+    };
+    expect(previewFrames(summary).approvedMoney).toBe("14,880.40 THB");
+    expect(changeRows(summary)[0]?.money).toBe("14,880.40 THB");
+    expect(confirmConsequence(summary)).toContain(
+      "with 14,880.40 THB commission",
+    );
   });
 
   it("changeRows > then one row per from > to change, then the new rows", () => {
@@ -149,11 +205,25 @@ describe("refreshModel: the preview (#4207)", () => {
     ]);
   });
 
+  it("quietLine > given a month inside the 4-month window > then no final-rows line, even with final rows skipped", () => {
+    expect(
+      quietLine({ ...FIXTURE_SUMMARY, in_lookback: true, skipped_final: 7 }),
+    ).toEqual([
+      "Unchanged: 18,044",
+      "Held, our checks decide: 5",
+      "Skipped, would move a final status back: 3",
+    ]);
+  });
+
   it("nothingWouldChange > only when nothing moves and the whole month was read", () => {
     expect(nothingWouldChange(FIXTURE_PREVIEW_NOTHING.summary)).toBe(true);
     expect(nothingWouldChange(FIXTURE_SUMMARY)).toBe(false);
     expect(
       nothingWouldChange({ ...FIXTURE_SUMMARY, transitions: {}, new_rows: 1 }),
+    ).toBe(false);
+    // Only new rows, none approved and no moves: the apply still brings them in.
+    expect(
+      nothingWouldChange({ ...FIXTURE_PREVIEW_NOTHING.summary, new_rows: 3 }),
     ).toBe(false);
     // The preview stopped at its page cap: the apply reads further, so the
     // page cannot say nothing would change.
@@ -207,6 +277,36 @@ describe("refreshModel: who may do what (#4207)", () => {
     ).toEqual({ mayPreview: false, mayApply: false });
   });
 
+  it("an Editor (API rank support) holding conversion:manage > then neither: the server's floor is approver, and a built-in role passes on rank alone", () => {
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "support",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "editor",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+  });
+
+  it("a custom role > then preview only with conversion:manage, as the server's permission check decides", () => {
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "ops_lead",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: true, mayApply: false });
+    expect(
+      refreshGates({ isHq: true, apiRole: "ops_lead", can: can([]) }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+  });
+
   it("a country admin, even a Super Admin > then neither (the server is head office only)", () => {
     expect(
       refreshGates({
@@ -237,14 +337,39 @@ describe("refreshModel: the confirm step (#4207)", () => {
     });
   });
 
-  it("applyOutcome > given a replay > then it says nothing ran twice", () => {
+  it("applyOutcome > given a replay > then it says nothing ran twice, and what that run did", () => {
     expect(
       applyOutcome({ ...FIXTURE_APPLY_DONE, replayed: true }, "2026-10"),
     ).toEqual({
       kind: "toast",
       title: "October 2026 was already refreshed",
-      text: "This request ran before, so nothing ran twice. Saved in Platform activity.",
+      text: "This request ran before, so nothing ran twice. 18,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
     });
+  });
+
+  it("applyOutcome > given a replay of a partial run > then still the amber notice with every warning, never the success toast", () => {
+    expect(
+      applyOutcome(
+        {
+          ...FIXTURE_APPLY_DONE,
+          replayed: true,
+          skipped_backwards: 0,
+          partner_read_failed: true,
+          failed_rows: 40,
+        },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "notice",
+      title: "October 2026 refreshed in part",
+      text: "This request ran before, so nothing ran twice. 18,417 rows read again, 40 rows failed and are tried again tonight, Involve Asia could not be read; the nightly run tries again. Saved in Platform activity.",
+    });
+    expect(
+      applyOutcome(
+        { ...FIXTURE_APPLY_DONE, replayed: true, deferred: true },
+        "2026-10",
+      ).kind,
+    ).toBe("notice");
   });
 
   it("applyOutcome > given the partner could not be read or rows failed > then a notice, never a success toast", () => {
@@ -291,7 +416,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
         "2026-10",
       ),
     ).toEqual({
-      kind: "notice",
+      kind: "refusal",
       title: "October 2026 was not refreshed",
       text: "Involve reconciliation is switched off on this server. Nothing was written.",
     });
@@ -301,14 +426,89 @@ describe("refreshModel: the confirm step (#4207)", () => {
         "2026-10",
       ),
     ).toEqual({
-      kind: "notice",
+      kind: "refusal",
       title: "October 2026 was not refreshed",
       text: "locked. Nothing was written.",
     });
   });
 });
 
+describe("refreshModel: an apply that failed (#4207)", () => {
+  const NO_ANSWER =
+    "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
+
+  it("applyFailure > given no answer at all > then it says what is known, and the retry is the same attempt", () => {
+    expect(applyFailure(noAnswer())).toEqual({
+      answered: false,
+      words: NO_ANSWER,
+    });
+    expect(applyFailure(new Error("Request timed out."))).toEqual({
+      answered: false,
+      words: NO_ANSWER,
+    });
+  });
+
+  it("applyFailure > given a gateway or proxy answer (502, 503, 504, 524) > then the same: the run may still be going behind it", () => {
+    for (const status of [502, 503, 504, 524]) {
+      expect(
+        applyFailure(
+          serverAnswer(status, "<html><body>Gateway Time-out</body></html>"),
+        ),
+      ).toEqual({ answered: false, words: NO_ANSWER });
+    }
+  });
+
+  it("applyFailure > given the server refused (4xx) > then its own words, and the next press is a new attempt", () => {
+    expect(
+      applyFailure(
+        apiFailure("That preview has expired. Preview the change again.", 409),
+      ),
+    ).toEqual({
+      answered: true,
+      words: "That preview has expired. Preview the change again.",
+    });
+    // A refusal with no words: it was refused, so nothing was written.
+    expect(applyFailure(serverAnswer(400, ""))).toEqual({
+      answered: true,
+      words: "The refresh was not applied. Nothing was written.",
+    });
+  });
+
+  it("applyFailure > given the server stopped with an error (500) > then never 'Nothing was written'", () => {
+    expect(applyFailure(apiFailure("Internal server error", 500))).toEqual({
+      answered: true,
+      words:
+        "Internal server error. Part of the month may already be refreshed; check Platform activity before you apply again.",
+    });
+  });
+
+  it("applyFailure > given a raw AxiosError shape > then its nested status is read too", () => {
+    expect(
+      applyFailure({ response: { status: 409, data: { message: "Locked" } } })
+        .answered,
+    ).toBe(true);
+  });
+});
+
 describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
+  it("idFailureWords > given the 500 an unknown ID really gets > then the page's own words, not 'Internal server error'", () => {
+    expect(idFailureWords(apiFailure("Internal server error", 500))).toBe(
+      "Involve Asia has no such conversion, or could not read it.",
+    );
+  });
+
+  it("idFailureWords > given a refusal (4xx) > then the server's own words", () => {
+    expect(idFailureWords(apiFailure("Insufficient role", 403))).toBe(
+      "Insufficient role",
+    );
+  });
+
+  it("idFailureWords > given no answer > then the transport's own words", () => {
+    expect(idFailureWords(noAnswer())).toBe(
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  });
+
   it("parseConversionIds > then the IDs split on | , spaces or new lines, each once", () => {
     expect(parseConversionIds("670041412 | 671101377")).toEqual({
       ids: ["670041412", "671101377"],

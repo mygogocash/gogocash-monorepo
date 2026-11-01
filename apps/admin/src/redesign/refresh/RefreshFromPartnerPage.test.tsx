@@ -25,6 +25,8 @@ import {
   FIXTURE_PREVIEW_NOTHING,
   FIXTURE_SUMMARY,
   apiFailure,
+  noAnswer,
+  serverAnswer,
 } from "./refreshFixtures";
 
 const api = vi.hoisted(() => ({
@@ -55,6 +57,7 @@ const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string,
   role: "super_admin" as string,
   isHq: true,
+  ready: true,
   denied: new Set<string>(),
 }));
 
@@ -94,6 +97,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     isHq: perms.isHq,
     apiRole: perms.apiRole,
     role: perms.role,
+    ready: perms.ready,
   }),
 }));
 
@@ -108,6 +112,16 @@ vi.mock("next/link", () => ({
 import RefreshFromPartnerPage from "./RefreshFromPartnerPage";
 
 const REASON = "Involve fixed the October approvals (ticket IA-88213).";
+
+const NO_ANSWER =
+  "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
+
+/** The request id each apply carried, in order. */
+function applyKeys(): string[] {
+  return api.applyPartnerRefresh.mock.calls.map(
+    ([body]) => (body as { idempotency_key: string }).idempotency_key,
+  );
+}
 
 function renderPage() {
   const client = new QueryClient({
@@ -146,6 +160,7 @@ beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.role = "super_admin";
   perms.isHq = true;
+  perms.ready = true;
   perms.denied.clear();
   feature.data = [
     {
@@ -340,10 +355,9 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("1C > given the server answered, a second try > then a new request id; given no answer > then the same one", async () => {
+  it("1C > given the server answered (the client's real rejection shape) > then the next press is a new request id", async () => {
     api.applyPartnerRefresh
       .mockRejectedValueOnce(apiFailure("Try again in a moment.", 409))
-      .mockRejectedValueOnce(new Error("Network Error"))
       .mockResolvedValueOnce(FIXTURE_APPLY_DONE);
     const user = userEvent.setup();
     renderPage();
@@ -353,15 +367,130 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     await user.click(apply);
     await within(dialog).findByText("Try again in a moment.");
     await user.click(apply);
-    await within(dialog).findByText("Network Error");
+    await screen.findByText("October 2026 refreshed");
+
+    const keys = applyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it("1C > given no answer > then it says the refresh may still be running, never that nothing was written, and the retry is the same request id", async () => {
+    api.applyPartnerRefresh
+      .mockRejectedValueOnce(noAnswer())
+      .mockResolvedValueOnce(FIXTURE_APPLY_DONE);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    const apply = within(dialog).getByRole("button", { name: "Apply refresh" });
+    await user.click(apply);
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert").textContent).toBe(NO_ANSWER);
+    });
     await user.click(apply);
     await screen.findByText("October 2026 refreshed");
 
-    const keys = api.applyPartnerRefresh.mock.calls.map(
-      ([body]) => body.idempotency_key,
+    const keys = applyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("1C > given a gateway timeout with an HTML body > then the same words and the same request id", async () => {
+    api.applyPartnerRefresh
+      .mockRejectedValueOnce(
+        serverAnswer(504, "<html><body>504 Gateway Time-out</body></html>"),
+      )
+      .mockResolvedValueOnce(FIXTURE_APPLY_DONE);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    const apply = within(dialog).getByRole("button", { name: "Apply refresh" });
+    await user.click(apply);
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert").textContent).toBe(NO_ANSWER);
+    });
+    await user.click(apply);
+    await screen.findByText("October 2026 refreshed");
+    const keys = applyKeys();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("1C > given no answer, then Cancel and Apply again > then still the same request id, so the server replays it", async () => {
+    api.applyPartnerRefresh
+      .mockRejectedValueOnce(noAnswer())
+      .mockResolvedValueOnce(FIXTURE_APPLY_DONE);
+    const user = userEvent.setup();
+    renderPage();
+    let dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
     );
+    await within(dialog).findByText(NO_ANSWER);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(
+      screen.getByRole("button", { name: "Apply refresh for October 2026" }),
+    );
+    dialog = await screen.findByRole("dialog");
+    // Reopening starts clean: the last error does not linger.
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await screen.findByText("October 2026 refreshed");
+    const keys = applyKeys();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("1C > given a new preview after an apply > then a new request id", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await screen.findByText("October 2026 refreshed");
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      preview_token: "preview-oct-2026-second",
+    });
+    dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await waitFor(() => {
+      expect(api.applyPartnerRefresh).toHaveBeenCalledTimes(2);
+    });
+    const keys = applyKeys();
     expect(keys[1]).not.toBe(keys[0]);
-    expect(keys[2]).toBe(keys[1]);
+    expect(api.applyPartnerRefresh.mock.calls[1][0].preview_token).toBe(
+      "preview-oct-2026-second",
+    );
+  });
+
+  it("1C > given a replay of a partial run > then the amber notice, never the success toast", async () => {
+    api.applyPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_APPLY_DONE,
+      replayed: true,
+      partner_read_failed: true,
+      failed_rows: 40,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    expect(
+      await screen.findByText("October 2026 refreshed in part"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/already refreshed/)).toBeNull();
   });
 
   it("1C > given the partner could not be read during the apply > then a notice, not a success toast", async () => {
@@ -630,10 +759,11 @@ describe("RefreshFromPartnerPage: guards (#4207)", () => {
 });
 
 describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
-  it("reads each ID again, one at a time, and shows the server's words for one it cannot read", async () => {
-    // The first ID fails: the second is still read.
+  it("reads each ID again, one at a time, and says why for one it cannot read", async () => {
+    // The first ID fails as the route really fails it (an unknown ID is a
+    // plain server error, sanitised to 500): the second is still read.
     http.patch
-      .mockRejectedValueOnce(apiFailure("Conversion not found", 404))
+      .mockRejectedValueOnce(apiFailure("Internal server error", 500))
       .mockResolvedValueOnce({ data: { fetched: 1 } });
     const user = userEvent.setup();
     renderPage();
@@ -663,7 +793,12 @@ describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
     const rows = within(results).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("670041412")).toBeTruthy();
     expect(within(rows[0]).getByText("Not read")).toBeTruthy();
-    expect(within(rows[0]).getByText("Conversion not found")).toBeTruthy();
+    expect(
+      within(rows[0]).getByText(
+        "Involve Asia has no such conversion, or could not read it.",
+      ),
+    ).toBeTruthy();
+    expect(rows[0].textContent).not.toMatch(/Internal server error/);
     expect(within(rows[1]).getByText("671101377")).toBeTruthy();
     expect(within(rows[1]).getByText("Read again")).toBeTruthy();
     expect(
@@ -705,5 +840,320 @@ describe("RefreshFromPartnerPage: Refresh these conversion IDs (#4207)", () => {
     expect(
       screen.queryByRole("button", { name: "Read these again" }),
     ).toBeNull();
+  });
+
+  it("given IDs being read when Preview changes is pressed > then every ID is still read and its result kept", async () => {
+    let release: (value: unknown) => void = () => {};
+    http.patch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ data: { fetched: 1 } });
+    const user = userEvent.setup();
+    renderPage();
+    const section = screen.getByRole("region", {
+      name: "Refresh these conversion IDs",
+    });
+    await user.type(
+      within(section).getByRole("textbox", {
+        name: "Conversion IDs, one or many",
+      }),
+      "670041412 | 671101377",
+    );
+    await user.click(
+      within(section).getByRole("button", { name: "Read these again" }),
+    );
+    // While the IDs run, the button cannot start a second batch.
+    expect(
+      (
+        within(section).getByRole("button", {
+          name: "Read these again",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await previewOctober(user);
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    release({ data: { fetched: 1 } });
+    await waitFor(() => expect(http.patch).toHaveBeenCalledTimes(2));
+    const box = screen.getByRole("region", {
+      name: "Refresh these conversion IDs",
+    });
+    const table = await within(box).findByRole("table", {
+      name: "Read again",
+    });
+    await waitFor(() => {
+      expect(within(table).getAllByRole("row")).toHaveLength(3);
+    });
+    expect(
+      (
+        within(box).getByRole("textbox", {
+          name: "Conversion IDs, one or many",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("670041412 | 671101377");
+  });
+
+  it("given nothing would change (1E) > then the IDs box is still there", async () => {
+    api.previewPartnerRefresh.mockResolvedValue(FIXTURE_PREVIEW_NOTHING);
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByText("Nothing would change");
+    expect(
+      screen.getByRole("region", { name: "Refresh these conversion IDs" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("RefreshFromPartnerPage: review round 1 (#4207)", () => {
+  it("an Editor (API rank support) holding conversion:manage > then no Preview and no IDs box: the server would refuse both", () => {
+    perms.apiRole = "support";
+    perms.role = "editor";
+    renderPage();
+    expect(
+      screen.queryByRole("button", { name: "Preview changes" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Refresh these conversion IDs" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "Reading the partner again needs head office access and permission to manage conversions.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("while the session loads > then a loading block, not the no-access sentence or the form", () => {
+    perms.ready = false;
+    perms.apiRole = "viewer";
+    perms.role = "viewer";
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Refresh from partner" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Loading your access")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Reading the partner again needs head office access and permission to manage conversions.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Month" })).toBeNull();
+  });
+
+  it("given a preview with no token > then Apply is drawn but cannot be pressed", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      preview_token: undefined,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    const apply = await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect((apply as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("given a partial apply, then a new preview > then the old notice goes", async () => {
+    api.applyPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_APPLY_DONE,
+      partner_read_failed: true,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await screen.findByText("October 2026 refreshed in part");
+    // October is still picked: Preview changes alone, no month change.
+    await user.click(screen.getByRole("button", { name: "Preview changes" }));
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect(screen.queryByText("October 2026 refreshed in part")).toBeNull();
+  });
+
+  it("while the apply runs > then Escape does not close the dialog", async () => {
+    api.applyPartnerRefresh.mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await waitFor(() => {
+      expect(dialog.getAttribute("aria-busy")).toBe("true");
+    });
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("the Sample data chip > shown only when no real API is set", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    renderPage();
+    expect(screen.getByText("Sample data")).toBeTruthy();
+    cleanup();
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+    renderPage();
+    expect(screen.queryByText("Sample data")).toBeNull();
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("RefreshFromPartnerPage: focus and announcements (#4207)", () => {
+  async function applyWith(
+    user: ReturnType<typeof userEvent.setup>,
+    result: unknown,
+  ) {
+    api.applyPartnerRefresh.mockResolvedValue(result);
+    const dialog = await openConfirm(user);
+    await user.type(within(dialog).getByRole("textbox"), REASON);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Apply refresh" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  it("when the session finishes loading > then the page draws the form but does not take focus", async () => {
+    perms.ready = false;
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <RefreshFromPartnerPage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    perms.ready = true;
+    rerender(tree());
+    expect(
+      await screen.findByRole("button", { name: "Preview changes" }),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("given a partial apply > then the notice is a status, and focus moves to it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await applyWith(user, {
+      ...FIXTURE_APPLY_DONE,
+      partner_read_failed: true,
+    });
+    const title = await screen.findByText("October 2026 refreshed in part");
+    const notice = title.closest('[role="status"]');
+    expect(notice).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+  });
+
+  it("given a refused apply > then the notice is an alert, and focus moves to it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await applyWith(user, {
+      operation_status: "refused",
+      replayed: false,
+      reason: "reconciliation_disabled",
+    });
+    const title = await screen.findByText("October 2026 was not refreshed");
+    const notice = title.closest('[role="alert"]');
+    expect(notice).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(notice));
+  });
+
+  it("given a clean apply > then the toast, and focus goes to Preview changes, not the page body", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await applyWith(user, FIXTURE_APPLY_DONE);
+    await screen.findByText("October 2026 refreshed");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Preview changes" }),
+      ),
+    );
+  });
+
+  it("Preview changes > then focus follows to the reading line, then to what the partner reports", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.previewPartnerRefresh.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    const reading = (await screen.findByText("Reading the partner")).closest(
+      '[role="status"]',
+    );
+    await waitFor(() => expect(document.activeElement).toBe(reading));
+    answer(FIXTURE_PREVIEW);
+    const report = await screen.findByRole("group", {
+      name: "What Involve Asia reports now · October 2026",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(report));
+  });
+
+  it("given the admin moved on to the IDs box while the partner was read > then the answer does not take focus from it", async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.previewPartnerRefresh.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByText("Reading the partner");
+    const ids = screen.getByRole("textbox", {
+      name: "Conversion IDs, one or many",
+    });
+    await user.click(ids);
+    answer(FIXTURE_PREVIEW);
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect(document.activeElement).toBe(ids);
+  });
+
+  it("Pick another month (1E) > then focus goes to Preview changes", async () => {
+    api.previewPartnerRefresh.mockResolvedValue(FIXTURE_PREVIEW_NOTHING);
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Pick another month" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Preview changes" }),
+      ),
+    );
+  });
+
+  it("Try again (1F) > then focus is never left on the page body", async () => {
+    api.previewPartnerRefresh
+      .mockRejectedValueOnce(apiFailure("Involve did not answer in time.", 502))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    const reading = (await screen.findByText("Reading the partner")).closest(
+      '[role="status"]',
+    );
+    await waitFor(() => expect(document.activeElement).toBe(reading));
   });
 });

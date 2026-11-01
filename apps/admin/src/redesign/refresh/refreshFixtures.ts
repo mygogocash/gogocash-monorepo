@@ -88,10 +88,30 @@ export const FIXTURE_APPLY_DONE: PartnerRefreshResult = {
   deferred: false,
 };
 
-/** An axios-like refusal carrying the server's own words. */
+/**
+ * A server answer as `@/lib/axios/client` really rejects it: its response
+ * interceptor rejects with the response itself (`{status, data, ...}`), not an
+ * AxiosError with a `response` field.
+ */
 export function apiFailure(message: string, status = 400) {
-  return Object.assign(new Error(message), {
-    isAxiosError: true,
-    response: { status, data: { message } },
-  });
+  return serverAnswer(status, { statusCode: status, message });
+}
+
+/** Any server or gateway answer, in the interceptor's shape. */
+export function serverAnswer(status: number, data: unknown) {
+  return {
+    status,
+    statusText: "Error",
+    data,
+    headers: {},
+    config: {},
+    request: {},
+  };
+}
+
+/** No answer at all: the interceptor throws a plain Error with its own words. */
+export function noAnswer() {
+  return new Error(
+    "Couldn't reach the server. Check your connection and try again.",
+  );
 }

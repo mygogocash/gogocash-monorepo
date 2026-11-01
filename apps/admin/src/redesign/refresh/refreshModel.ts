@@ -9,6 +9,8 @@ import type {
   PartnerRefreshResult,
   PartnerRefreshSummary,
 } from "@/lib/api/moneyOperationsApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole, meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
 import type { FormFieldOption } from "../ui/FormField";
@@ -80,12 +82,27 @@ export function monthOptions(now: Date): FormFieldOption[] {
   });
 }
 
-/** "1,920.00 THB · 7.50 USD": each currency as it came, never summed. */
+/** A plain decimal string: its whole part, then up to 2 decimals kept. */
+const TO_SATANG = /^(-?\d+)(\.\d{1,2})?\d*$/;
+
+/**
+ * "14880.405" > "14880.40": cut to 2 decimals as text, never rounded (#3106
+ * owner call 3). The server keeps fractional satang on purpose, so this is
+ * string work only; nothing becomes a float. A cut to zero drops its minus,
+ * so it never prints "-0.00". Anything else comes back as it came, and
+ * `formatMoney` prints it as the empty mark.
+ */
+function cutToSatang(amount: string): string {
+  const cut = amount.trim().replace(TO_SATANG, "$1$2");
+  return /^-0(?:\.0*)?$/.test(cut) ? cut.slice(1) : cut;
+}
+
+/** "1,920.00 THB · 7.50 USD": each currency as it came, cut, never summed. */
 export function moneyWords(amounts: MoneyAmounts | undefined): string {
   const entries = Object.entries(amounts ?? {});
   if (entries.length === 0) return EMPTY_VALUE;
   return entries
-    .map(([currency, amount]) => formatMoney(amount, currency))
+    .map(([currency, amount]) => formatMoney(cutToSatang(amount), currency))
     .join(" · ");
 }
 
@@ -232,17 +249,12 @@ export function nothingWouldChange(summary: PartnerRefreshSummary): boolean {
 }
 
 /**
- * The API names the role `superadmin`; the mock sign-in carries the admin's
- * own word, `super_admin` (as BrandFirstCreateForm reads it).
- */
-const SUPER_ADMIN_API_ROLES: ReadonlySet<string> = new Set([
-  "superadmin",
-  "super_admin",
-]);
-
-/**
- * Who may do what, as the server decides it: the preview is `approver` with
- * conversion:manage, the apply is `superadmin`; both are head office only.
+ * Who may do what, as the server's RolesGuard decides it. The preview and
+ * the per-ID re-read are `@Roles('approver')` with conversion:manage: a
+ * built-in role passes on rank alone (so an Editor, API rank `support`, is
+ * refused even though the admin matrix lists conversion:manage for it), and
+ * a custom role passes only with the permission. The apply is `superadmin`
+ * (the mock sign-in calls it `super_admin`). Both are head office only.
  */
 export function refreshGates(input: {
   isHq: boolean;
@@ -250,8 +262,12 @@ export function refreshGates(input: {
   can: (permission: "conversion:manage") => boolean;
 }): { mayPreview: boolean; mayApply: boolean } {
   return {
-    mayPreview: input.isHq && input.can("conversion:manage"),
-    mayApply: input.isHq && SUPER_ADMIN_API_ROLES.has(input.apiRole ?? ""),
+    mayPreview:
+      input.isHq &&
+      meetsApiRoleFloor(input.apiRole, "approver", () =>
+        input.can("conversion:manage"),
+      ),
+    mayApply: input.isHq && isSuperadminApiRole(input.apiRole),
   };
 }
 
@@ -268,8 +284,11 @@ export function reasonProblem(reason: string): string | null {
 }
 
 export type ApplyOutcome = {
-  /** `toast`: it worked. `notice`: something did not, and stays on the page. */
-  kind: "toast" | "notice";
+  /**
+   * `toast`: it worked. `notice`: it ran in part, and stays on the page.
+   * `refusal`: the server refused it; it stays on the page as an alert.
+   */
+  kind: "toast" | "notice" | "refusal";
   title: string;
   text: string;
 };
@@ -281,9 +300,14 @@ const REFUSAL_WORDS: Record<string, string> = {
     "Involve reconciliation is switched off on this server",
 };
 
+const REPLAYED = "This request ran before, so nothing ran twice.";
+
 /**
  * Board 1C from the apply's answer. The answer says how many rows were read
- * again, not how many became approved, so the words say only that.
+ * again, not how many became approved, so the words say only that. A replay
+ * is the stored answer of the run that already happened, warnings included:
+ * it adds one sentence and, when that run was clean, its own title, but a
+ * partial run stays the amber notice either way.
  */
 export function applyOutcome(
   result: PartnerRefreshResult,
@@ -293,16 +317,9 @@ export function applyOutcome(
   if (result.operation_status === "refused") {
     const reason = result.reason ?? "refused";
     return {
-      kind: "notice",
+      kind: "refusal",
       title: `${month} was not refreshed`,
       text: `${REFUSAL_WORDS[reason] ?? reason}. Nothing was written.`,
-    };
-  }
-  if (result.replayed) {
-    return {
-      kind: "toast",
-      title: `${month} was already refreshed`,
-      text: `This request ran before, so nothing ran twice. ${SAVED}`,
     };
   }
   const parts = [`${countWords(result.ingested ?? 0)} rows read again`];
@@ -334,10 +351,93 @@ export function applyOutcome(
   if (result.truncated || result.deferred) {
     warnings.push("stopped at the per-run limit; the nightly run carries on");
   }
-  const text = `${[...parts, ...warnings].join(", ")}. ${SAVED}`;
-  return warnings.length > 0
-    ? { kind: "notice", title: `${month} refreshed in part`, text }
-    : { kind: "toast", title: `${month} refreshed`, text };
+  const ran = `${[...parts, ...warnings].join(", ")}. ${SAVED}`;
+  const text = result.replayed ? `${REPLAYED} ${ran}` : ran;
+  if (warnings.length > 0) {
+    return { kind: "notice", title: `${month} refreshed in part`, text };
+  }
+  return {
+    kind: "toast",
+    title: result.replayed
+      ? `${month} was already refreshed`
+      : `${month} refreshed`,
+    text,
+  };
+}
+
+/** "Insufficient role" > "Insufficient role." */
+export function sentence(words: string): string {
+  return /[.!?]$/.test(words) ? words : `${words}.`;
+}
+
+/**
+ * The HTTP status the server answered with, if any. `@/lib/axios/client`
+ * rejects with the response itself (`{status, data}`); a raw AxiosError
+ * carries it under `response`. A transport failure or a timeout is a plain
+ * Error with no status: no answer came back.
+ */
+function answerStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const flat = (error as { status?: unknown }).status;
+  if (typeof flat === "number") return flat;
+  const nested = (error as { response?: { status?: unknown } }).response
+    ?.status;
+  return typeof nested === "number" ? nested : undefined;
+}
+
+/**
+ * Gateway and proxy answers (Cloudflare's 524 among them): the request was
+ * cut off in front of the server, which may still be running it.
+ */
+const NO_ANSWER_STATUSES: ReadonlySet<number> = new Set([502, 503, 504, 524]);
+
+const NO_ANSWER_WORDS =
+  "We did not hear back from the server. The refresh may still be running; check Platform activity before you apply again.";
+
+/**
+ * What the confirm dialog says when the apply fails, and whether the server
+ * answered. With no answer the retry is the same attempt (same request id),
+ * so the server replays it instead of running it twice, and the words never
+ * claim nothing was written: the run may still be going.
+ */
+export function applyFailure(error: unknown): {
+  answered: boolean;
+  words: string;
+} {
+  const status = answerStatus(error);
+  if (status === undefined || NO_ANSWER_STATUSES.has(status)) {
+    return { answered: false, words: NO_ANSWER_WORDS };
+  }
+  if (status >= 500) {
+    return {
+      answered: true,
+      words: `${sentence(getApiErrorMessage(error, "The server stopped with an error"))} Part of the month may already be refreshed; check Platform activity before you apply again.`,
+    };
+  }
+  return {
+    answered: true,
+    words: getApiErrorMessage(
+      error,
+      "The refresh was not applied. Nothing was written.",
+    ),
+  };
+}
+
+/**
+ * Why one conversion ID was not read again. An unknown or mistyped ID makes
+ * the re-read throw a plain error, which the server sanitises to a 500
+ * "Internal server error"; the page says what that means instead. A refusal
+ * (4xx) keeps the server's own words.
+ */
+export function idFailureWords(error: unknown): string {
+  const status = answerStatus(error);
+  if (status !== undefined && status >= 500) {
+    return `${PARTNER_NAME} has no such conversion, or could not read it.`;
+  }
+  return getApiErrorMessage(
+    error,
+    `${PARTNER_NAME} could not read this conversion.`,
+  );
 }
 
 /** Letters, digits, "_" and "-": what a partner conversion ID is made of. */
