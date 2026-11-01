@@ -546,13 +546,15 @@ const CHAT = "66f6a1b2c3d4e5f6a7b8c9d0";
 const LINE_CHAT = "507f1f77bcf86cd7994390aa";
 const MEMBER = "66f6a1b2c3d4e5f6a7b8c9d1";
 const PAGED = { paged: "1" };
-/** The thread keys `serializeThread` does not send yet (#4273 adds them). */
+/**
+ * The thread keys `serializeThread` does not send yet (#4273 adds them).
+ * `memberName` left this list when #4959 filled it on the API serializer.
+ */
 const NEW_THREAD_KEYS = [
   "alertsMuted",
   "block",
   "following",
   "lastMessage",
-  "memberName",
   "topic",
   "unread",
 ];
@@ -855,7 +857,7 @@ describe("Admin v2 Phase 6 inbox mock matches the contract (#4380, #4273)", () =
   it("Q5 today's thread, message and send fields are the API's serializers", () => {
     const thread = apiBlock(
       API_INBOX_SERVICE,
-      "  private serializeThread(row: ThreadRow) {",
+      "  private serializeThread(\n    row: ThreadRow,\n    usernames: Map<string, string> = new Map(),\n  ) {",
       "\n  }\n",
     );
     const message = apiBlock(
