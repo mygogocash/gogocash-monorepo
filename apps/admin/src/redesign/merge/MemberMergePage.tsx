@@ -54,6 +54,7 @@ import TickConfirm from "../ui/TickConfirm";
 import {
   forgetSessionMergeId,
   isSameMember,
+  markMergeSent,
   memberMergeEndpointsReady,
   mergeAfter,
   mergeBlockView,
@@ -65,6 +66,7 @@ import {
   pictureTypeOf,
   sessionMergeId,
   toMergeRequest,
+  unansweredMergeKept,
   type MergeAfterLine,
   type MergeBlockView,
   type MergePicture,
@@ -234,7 +236,12 @@ export default function MemberMergePage({
 
   function post(input: WriteInput): boolean {
     if (writeOut()) return false;
+    const { keptUserId, closedUserId } = input.body;
+    // The same two accounts the other way round have no answer yet: never a
+    // second merge beside it (review F1 on #5160).
+    if (otherSideUnanswered(keptUserId, closedUserId) !== null) return false;
     inFlight.current = true;
+    markMergeSent(keptUserId, closedUserId);
     write.mutate(input);
     return true;
   }
@@ -347,6 +354,25 @@ function retryable(status: number | undefined): boolean {
   );
 }
 
+/**
+ * The kept account of a merge of these two that went out with no answer yet,
+ * when it is not `keptUserId` (review F1 on #5160). After a network error or
+ * a timeout the server may still be doing it; this side would go out with its
+ * own new id, the other way round, so idempotency could not stop it.
+ */
+function otherSideUnanswered(
+  keptUserId: string,
+  closedUserId: string,
+): string | null {
+  const sentKept = unansweredMergeKept(keptUserId, closedUserId);
+  return sentKept !== null && sentKept !== keptUserId ? sentKept : null;
+}
+
+/** A merge of the pair went out and got no answer (review F1 on #5160). */
+function unansweredText(keptName: string): string {
+  return `A merge that keeps ${keptName} was sent and got no answer, so it may still go through. To send it again, keep ${keptName}: it is the same merge, so nothing moves twice.`;
+}
+
 /** What the write sends: the body, and the closed account's name for 10D. */
 type WriteInput = { body: AdminV2MemberMergeRequest; closedName: string };
 
@@ -375,7 +401,9 @@ type Writer = {
 type Stop =
   | { kind: "changed" }
   | { kind: "no-id" }
-  | { kind: "read-failed"; reason: string };
+  | { kind: "read-failed"; reason: string }
+  /** The other kept side has no answer yet; `name` is the one it keeps. */
+  | { kind: "other-side"; name: string };
 
 // `crypto.randomUUID` exists only in a secure context, so the fix is https.
 const NO_ID_MESSAGE =
@@ -471,6 +499,19 @@ function PreviewSheet({
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
   const locked = writer.busy;
+  // A merge of these two that went out with no answer yet, from this visit or
+  // an earlier one (review F1 on #5160): named, so the admin knows it may
+  // still go through and which side sends it again.
+  const sentKept = unansweredMergeKept(
+    preview.member.userId,
+    preview.other.userId,
+  );
+  const unansweredName =
+    sentKept === null
+      ? null
+      : sentKept === preview.member.userId
+        ? preview.member.name
+        : preview.other.name;
 
   /** Ends a press before the write: says why, and clears the tick. */
   function stopPress(why: Stop | null) {
@@ -480,6 +521,12 @@ function PreviewSheet({
 
   async function onMerge() {
     const seen = preview;
+    // The other way round has no answer yet: refused before the id and the
+    // re-read, so no logged preview read is spent (review F1 on #5160).
+    if (otherSideUnanswered(kept.userId, closed.userId) !== null) {
+      stopPress({ kind: "other-side", name: closed.name });
+      return;
+    }
     // The id first (the pair and side can't change from here): without a
     // random id there is no merge, so no logged preview read is spent.
     try {
@@ -524,6 +571,13 @@ function PreviewSheet({
       return;
     }
     const pair = mergePair(fresh.data, keep);
+    // Again at the send: a merge the other way round may have gone out and
+    // ended with no answer during the re-read.
+    if (otherSideUnanswered(pair.kept.userId, pair.closed.userId) !== null) {
+      writer.end();
+      stopPress({ kind: "other-side", name: pair.closed.name });
+      return;
+    }
     const sent = writer.send({
       body: toMergeRequest({
         keptUserId: pair.kept.userId,
@@ -584,7 +638,16 @@ function PreviewSheet({
                 <p role="alert" className={RED_BOX}>
                   {`Could not check the two accounts again, so nothing was sent. ${stop.reason}`}
                 </p>
-              ) : writer.error === null ? null : writer.failed ? (
+              ) : stop?.kind === "other-side" ? (
+                <p role="alert" className={RED_BOX}>
+                  {`Nothing was sent. ${unansweredText(stop.name)}`}
+                </p>
+              ) : writer.error === null ? (
+                // Not while a write is out: "Merging…" says it is on its way.
+                unansweredName === null || writer.busy ? null : (
+                  <Notice tone="rule">{unansweredText(unansweredName)}</Notice>
+                )
+              ) : writer.failed ? (
                 <div
                   role="alert"
                   className={`${RED_BOX} flex flex-col items-start gap-2`}

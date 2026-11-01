@@ -285,6 +285,7 @@ import {
   enforceMemberRateCeiling,
   memberRateRefuseMode,
   type MemberRateRefuseMode,
+  refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
 import {
   INVOLVE_SHOP_SOURCE,
@@ -6053,16 +6054,22 @@ export class AdminService {
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
+    const check = memberRateCheck(
+      {
+        ...offer,
+        xtra_shops: await this.xtraShopsForOffer(offer._id),
+      },
+      await this.memberRateFeePercent(),
+    );
     return {
-      ...memberRateCheck(
-        {
-          ...offer,
-          xtra_shops: await this.xtraShopsForOffer(offer._id),
-        },
-        await this.memberRateFeePercent(),
+      ...check,
+      // #4939, #5176: the brand page says new saves above the limit are
+      // refused only on a row whose saves the switch refuses.
+      refuses_above: refusesAboveLimit(
+        memberRateRefuseMode(),
+        offer,
+        check.findings,
       ),
-      // #4939: the brand page says new saves above the limit are refused.
-      refuses_above: memberRateRefuseMode() === 'refuse',
     };
   }
 

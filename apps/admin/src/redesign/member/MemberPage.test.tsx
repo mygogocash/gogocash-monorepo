@@ -595,6 +595,35 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("given the menu open > then a blur with no new target keeps it open, so a click on More actions closes it (Safari, review L2 on #5141)", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    // Safari does not focus a clicked button: a click on More actions first
+    // blurs the item with no new target, then toggles the menu.
+    fireEvent.focusOut(screen.getByRole("menuitem"), { relatedTarget: null });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.click(more());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("given the menu open > then Shift+Tab from the item closes it and focus goes back to More actions (review L3 on #5141)", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    const item = screen.getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(document.activeElement).toBe(item);
+    fireEvent.keyDown(item, { key: "Tab", shiftKey: true });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(more());
+  });
+
   it.each(["approver", "admin", "support", "viewer", "accountant"])(
     "given the %s role with the piece on > then no Merge item: More actions stays disabled and the hub loads",
     (role) => {

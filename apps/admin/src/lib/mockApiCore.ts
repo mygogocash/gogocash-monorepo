@@ -107,6 +107,7 @@ import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2Settin
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
@@ -7139,6 +7140,11 @@ export async function handleMockApiRequest(
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
+
+  // #4202: Held conversions board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
+  const heldConversionsHit = tryMockHeldConversionsRequest(input);
+  if (heldConversionsHit) return heldConversionsHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

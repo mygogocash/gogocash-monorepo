@@ -361,17 +361,53 @@ export function sessionMergeId(
   return fresh;
 }
 
+/**
+ * Pairs and kept sides whose write went out and has no definite answer yet
+ * (#5178, review F1 on #5160). A network error or a timeout leaves the result
+ * unknown while the server may still be doing it, and leaving the page drops
+ * what that page showed. While one side is here, the other kept side of the
+ * same two accounts is refused: it would go out with its own new id, so
+ * idempotency could not stop a second merge. Dropped with the id, after a
+ * definite answer; a reload starts empty, as the ids do.
+ */
+const unansweredMerges = new Set<string>();
+
+/** As the write goes out. */
+export function markMergeSent(keptUserId: string, closedUserId: string): void {
+  unansweredMerges.add(sessionKey(keptUserId, closedUserId));
+}
+
+/**
+ * The kept account of a merge of these two that went out with no definite
+ * answer yet, in either direction, or null.
+ */
+export function unansweredMergeKept(
+  oneUserId: string,
+  otherUserId: string,
+): string | null {
+  if (unansweredMerges.has(sessionKey(oneUserId, otherUserId))) {
+    return oneUserId;
+  }
+  if (unansweredMerges.has(sessionKey(otherUserId, oneUserId))) {
+    return otherUserId;
+  }
+  return null;
+}
+
 /** After a definite answer: the next merge of this pair and side gets a new id. */
 export function forgetSessionMergeId(
   keptUserId: string,
   closedUserId: string,
 ): void {
-  sessionMergeIds.delete(sessionKey(keptUserId, closedUserId));
+  const key = sessionKey(keptUserId, closedUserId);
+  sessionMergeIds.delete(key);
+  unansweredMerges.delete(key);
 }
 
 /** Tests only: the store lasts for the module's life. */
 export function __resetSessionMergeIdsForTest(): void {
   sessionMergeIds.clear();
+  unansweredMerges.clear();
 }
 
 /** "Why you are merging" as the write needs it: trimmed, 1 to 500 characters. */
