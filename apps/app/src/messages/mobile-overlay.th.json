@@ -1321,6 +1321,8 @@
   "mobileGoLinkBrandNamePasted": "GoGoLink ต้องใช้ลิงก์สินค้าหรือร้านค้า หากต้องการค้นหาร้านด้วยชื่อ ให้ใช้ช่องค้นหาด้านบนของหน้าแรก",
   "mobileFooterProductHunt": "ค้นหา GoGoCash บน Product Hunt",
   "mobileShopUpsizedPill": "อัปไซซ์",
+  "mobilePlatformBrandTag": "แบรนด์แพลตฟอร์ม",
+  "mobileTopBrandTag": "แบรนด์ยอดนิยม",
   "mobileShopUpsizeNowTo": "วันนี้ถึง {date}",
   "couponOffUpTo": "{discount} สูงสุด {cap}",
   "couponNoMinimumSpend": "ไม่มีขั้นต่ำ",

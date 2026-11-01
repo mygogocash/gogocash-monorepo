@@ -34,6 +34,9 @@ export type BrandDirectoryStore = {
   showGrabCoupon: boolean;
   // #724-adjacent — "Expire in {n} days" tag; absent/null on stores without it.
   expireInDays?: number | null;
+  // #3885 — Brand info tags; absent/false when off or the list omits the field.
+  isPlatform?: boolean;
+  isTopBrand?: boolean;
   shopType: string;
   tint: string;
   // #586 — true for an Involve Commission Xtra shop; drives the "Xtra" boosted-

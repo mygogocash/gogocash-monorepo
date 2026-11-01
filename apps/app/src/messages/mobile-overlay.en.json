@@ -1321,6 +1321,8 @@
   "mobileGoLinkBrandNamePasted": "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home.",
   "mobileFooterProductHunt": "Find GoGoCash on Product Hunt",
   "mobileShopUpsizedPill": "Upsized",
+  "mobilePlatformBrandTag": "Platform brand",
+  "mobileTopBrandTag": "Top brand",
   "mobileShopUpsizeNowTo": "Now to {date}",
   "couponOffUpTo": "{discount}, up to {cap}",
   "couponNoMinimumSpend": "No minimum spend",
