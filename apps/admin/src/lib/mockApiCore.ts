@@ -6634,6 +6634,10 @@ function requiredWritePermission(
   // #4377: the category order members see. The API is support +
   // brands:manage, head office only, as update-category.
   if (p0 === "admin" && p1 === "category-order") return "brands:manage";
+  // #3890: Find campaign from a pasted tracking link — support + brands:manage
+  // like Create brand. Without this the fail-closed admin rule would demand
+  // adminUsers:manage.
+  if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";

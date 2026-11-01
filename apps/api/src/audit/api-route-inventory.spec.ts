@@ -885,12 +885,17 @@ describe('API route inventory', () => {
       //   MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-10-31 (#3981): PATCH
       //   /brand/{id}/switch, described above.
-      total: 669,
-      controllers: 113,
-      paths: 580,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#3890):
+      //   FindCampaignController with POST /admin/find-campaign. `support` +
+      //   brands:manage like POST /brand. Reads synced partner campaigns by
+      //   pasted tracking link; Optimise cashback from one live lookup. No
+      //   write, not MCP-allowlisted.
+      total: 670,
+      controllers: 114,
+      paths: 581,
       public: 97,
       authenticated: 149,
-      role_gated: 410,
+      role_gated: 411,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1659,6 +1664,10 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'DELETE', '/brand/{id}').roles).toEqual([
       'support',
     ]);
+    expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
     expect(
       findRoute(
         inventory,

@@ -10,6 +10,7 @@ import {
   ADMIN_V2_BRAND_LIST_PATH,
   ADMIN_V2_BRAND_LIST_SUMMARY_PATH,
   ADMIN_V2_CATEGORY_ORDER_PATH,
+  ADMIN_V2_FIND_CAMPAIGN_PATH,
   adminV2BrandPath,
   adminV2BrandSwitchPath,
   type AdminV2BrandListQuery,
@@ -22,6 +23,8 @@ import {
   type AdminV2BrandSwitchState,
   type AdminV2CategoryOrderRequest,
   type AdminV2CategoryOrderResponse,
+  type AdminV2FindCampaignRequest,
+  type AdminV2FindCampaignResponse,
   type AdminV2SummaryResponse,
 } from "@gogocash/contracts";
 
@@ -81,4 +84,15 @@ export async function getBrandSwitchState(
     disabled: data?.disabled === true,
     switched_off: data?.switched_off ?? null,
   };
+}
+
+/** #3890: find a partner campaign from a pasted tracking link. */
+export async function findCampaign(
+  body: AdminV2FindCampaignRequest,
+): Promise<AdminV2FindCampaignResponse> {
+  const { data } = await client.post<AdminV2FindCampaignResponse>(
+    ADMIN_V2_FIND_CAMPAIGN_PATH,
+    body,
+  );
+  return data;
 }
