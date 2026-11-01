@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -14,6 +18,20 @@ import {
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
 import { DiscoverSection } from './schemas/discover-section.schema';
+
+/** The four sections the admin Discover page edits; nothing else may be created. */
+const DISCOVER_SECTION_TYPES = [
+  'hero_banner',
+  'featured_merchant',
+  'featured_category',
+  'trending_offer',
+] as const;
+
+type ItemLike = { _id?: { toString(): string }; offer_id?: string };
+
+function discoverItemKey(item: ItemLike): string {
+  return item._id?.toString() ?? String(item.offer_id ?? '');
+}
 
 function discoverItemSnapshot(item: Record<string, unknown> | null) {
   if (!item) return null;
@@ -44,19 +62,35 @@ export class DiscoverService {
   ) {
     assertCanMutateGlobal(access);
     const section = await this.sectionModel.findOne({ type });
-    if (!section) return { success: false, message: 'Section not found' };
-    const previousOrder = (section.items ?? []).map(
-      (item: { _id?: { toString(): string }; offer_id?: string }) =>
-        item._id?.toString() ?? String(item.offer_id ?? ''),
-    );
-    const reordered = order
-      .map((id, i) => {
-        const item = section.items?.find(
-          (it: any) => it._id?.toString() === id || it.offer_id === id,
+    if (!section) throw new NotFoundException('Discover section not found.');
+    const current = (section.items ?? []) as unknown as ItemLike[];
+    const previousOrder = current.map(discoverItemKey);
+    // The list must be exactly the current items, each once. Anything else
+    // would delete the items left out or duplicate a repeated one.
+    const remaining = new Map<string, ItemLike[]>();
+    for (const item of current) {
+      const key = discoverItemKey(item);
+      remaining.set(key, [...(remaining.get(key) ?? []), item]);
+    }
+    const reordered: unknown[] = [];
+    for (const [i, id] of order.entries()) {
+      const item = remaining.get(id)?.shift();
+      if (!item) {
+        throw new BadRequestException(
+          'Reorder must list every item in the section exactly once.',
         );
-        return item ? { ...item, sort_order: i } : null;
-      })
-      .filter(Boolean);
+      }
+      const plain =
+        typeof (item as { toObject?: unknown }).toObject === 'function'
+          ? (item as unknown as { toObject(): object }).toObject()
+          : item;
+      reordered.push({ ...plain, sort_order: i });
+    }
+    if (reordered.length !== current.length) {
+      throw new BadRequestException(
+        'Reorder must list every item in the section exactly once.',
+      );
+    }
     section.items = reordered as any;
     await section.save();
     if (actor?.id && JSON.stringify(previousOrder) !== JSON.stringify(order)) {
@@ -88,6 +122,9 @@ export class DiscoverService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
+    if (!(DISCOVER_SECTION_TYPES as readonly string[]).includes(type)) {
+      throw new BadRequestException('Unknown Discover section type.');
+    }
     const result = await this.sectionModel.findOneAndUpdate(
       { type },
       {

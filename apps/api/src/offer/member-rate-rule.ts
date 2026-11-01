@@ -19,11 +19,13 @@ import { cutMoney2 } from '@gogocash/contracts';
  *   customers can see it needs a member rate on the row
  *   (`assertMemberRateForGoLive`, 409 `MEMBER_RATE_MISSING`). Without one the
  *   app's shop page falls back to the partner's full rate.
- * - FLAG, NOT BLOCK. A member rate above the ceiling is saved as the admin
- *   typed it, flagged in the admin activity log and shown on the brand page.
- *   Nothing here changes a stored rate or a payout. Upsize rates and Xtra
- *   shops are flagged the same way (#3129 item 4): the stored partner
- *   fraction on an Xtra shop is never rewritten.
+ * - FLAG, THEN REFUSE (D10). A member rate above the ceiling is flagged in
+ *   the admin activity log and shown on the brand page. While
+ *   MEMBER_RATE_CEILING_REFUSE_ENABLED is off (the default) it is saved as
+ *   the admin typed it; at `1` an admin save that raises one is refused
+ *   (`member-rate-refusal.ts`, #4939). Nothing here changes a stored rate or
+ *   a payout. Upsize rates and Xtra shops are flagged the same way (#3129
+ *   item 4): the stored partner fraction on an Xtra shop is never rewritten.
  *
  * Everything in this file is pure. The read-only audit
  * (`scripts/audit-member-rate-over-partner.ts`) imports the classifier from

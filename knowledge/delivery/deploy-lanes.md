@@ -1,9 +1,9 @@
 ---
 type: Policy
 title: Deploy lanes
-description: What actually deploys what, and the Depot CI gate that guards it.
+description: What actually deploys what, and the Depot CI gate that guards it. Automerge refuses founder-locked paths.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-11-01T00:00:00Z
 ---
 
 # Deploy lanes
@@ -62,8 +62,16 @@ steps:
 
 **The release path is one label and one button.** Labeling a PR `automerge`
 (.depot/workflows/automerge.yml) squash-merges it once every check is
-terminal and a passing `CI gate` exists on the head SHA. Every main push then
-auto-promotes to preview (.depot/workflows/promote.yml) after
+terminal and a passing `CI gate` exists on the head SHA. Before that merge,
+the job runs `scripts/risk-tier.mjs --founder-locked` from a checkout of
+`main`. It refuses when any changed path matches a `founderLocked: true` glob
+in `scripts/risk-tier.config.json`, or when the path is `.depot/**` or
+`scripts/risk-tier.*`. A changed-file list that cannot be computed, or more
+than 100 changed files, is treated as locked. The job logs and comments
+`founder-locked path; founder merges` and leaves the PR open for the founder.
+Tests and docs are not exempt. The `CI gate` check is still required.
+
+Every main push then auto-promotes to preview (.depot/workflows/promote.yml) after
 release-readiness passes on the tip. Production stays human-triggered: the
 `Promote` workflow's dispatch takes the exact preview SHA you reviewed,
 re-verifies readiness plus a green `Pre-deploy verify` on that commit, and

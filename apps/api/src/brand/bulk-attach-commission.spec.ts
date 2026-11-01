@@ -5,6 +5,7 @@ import {
   parseBulkCommissionIntent,
   resolveBulkFeePercent,
 } from './bulk-attach-commission';
+import { memberCeiling, parsePartnerRate } from '../offer/member-rate-rule';
 
 describe('bulk-attach-commission fee math', () => {
   it('applyBulkPlatformFee > 10% raw at 30% fee → 7 commission_store', () => {
@@ -123,6 +124,40 @@ describe('buildBulkCommissionPatch', () => {
       fee_percent: 30,
       max_rate: 15,
     });
+  });
+
+  // #5126 / #4939 AC 9: the member rate comes from the partner rate as stored
+  // (cut to 2 decimals), so it is never above partner x (1 - fee), cut. From
+  // the uncut 4.259 it was cut(2.9813) = 2.98, 0.01 above the 2.97 limit.
+  it('percent → member rate from the stored, cut partner rate (4.259% at 30% → 4.25% and 2.97)', () => {
+    const built = buildBulkCommissionPatch(
+      { type: 'percent', defaultRate: 4.259 },
+      30,
+    );
+    expect(built).toEqual({
+      ok: true,
+      type: 'percent',
+      commissions: [{ Commission: '4.25%' }],
+      commission_store: 2.97,
+      fee_percent: 30,
+    });
+  });
+
+  it('percent → the member rate is exactly the member-rate rule limit of the stored partner rate', () => {
+    for (const fee of [0, 25, 30, 33.3]) {
+      for (const rate of [0.019, 1.059, 4.259, 9.1, 12.345, 99.999]) {
+        const built = buildBulkCommissionPatch(
+          { type: 'percent', defaultRate: rate },
+          fee,
+        );
+        if (!built.ok || built.type !== 'percent') throw new Error('percent');
+        const stored = parsePartnerRate(built.commissions[0]?.Commission);
+        expect(stored?.kind).toBe('percent');
+        expect(built.commission_store).toBe(
+          memberCeiling(stored?.value ?? Number.NaN, fee),
+        );
+      }
+    }
   });
 
   it('flat → commissions with currency, no commission_store, flat – manual note', () => {

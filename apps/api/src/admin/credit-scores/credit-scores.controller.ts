@@ -85,10 +85,33 @@ export class CreditScoresController {
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('summary')
   async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
-    return this.creditScoresService.summary(
-      query,
-      await this.resolveAccess(req),
-    );
+    const access = await this.resolveAccess(req);
+    // Either read failing fails the view, so no entry is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.creditScoresService.summary(query, access),
+      this.creditScoresService.summaryMatchedIds(query, access),
+    ]);
+    // #5041: a search makes these counts an existence check, so every view
+    // writes one admin access-log entry, like the MyCashback users counts: the
+    // kind and length of the search, the members counted and, for a search,
+    // the members it matched (at most 100), never the search. If that write
+    // fails, the read fails.
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'credit_score.summary_viewed',
+      entity_type: 'credit_score',
+      summary: 'Viewed credit score counts',
+      search: query.search,
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: {
+          total: Object.values(result.summary.counts).reduce(
+            (sum, count) => sum + count,
+            0,
+          ),
+        },
+      },
+    });
+    return result;
   }
 
   @Roles('viewer')

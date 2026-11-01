@@ -6,6 +6,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { linkEmail } from "@/lib/linkEmail";
 
 import Button, { ButtonLink } from "../ui/Button";
 import FormField from "../ui/FormField";
@@ -21,7 +22,7 @@ export const ACCOUNT_READY = "Account ready";
 function AcceptInviteForm() {
   const params = useSearchParams();
   const token = (params.get("token") ?? "").trim();
-  const email = (params.get("email") ?? "").trim();
+  const email = linkEmail(params.get("email")) ?? "";
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

@@ -1,0 +1,738 @@
+// @vitest-environment happy-dom
+/**
+ * GoGoPass redesign (#4214): one render test per drawn state 1A–1F, and one
+ * per acceptance criterion of the 1 Nov 2026 refined spec (AC 2 to 14).
+ *
+ * The shared mock reports the `gogopass` switch off, so these tests stub
+ * `useFeatureStatus` (pattern FloatingWidgetPage.test.tsx) and the three
+ * GoGoPass reads with local fixtures.
+ */
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { formatDateTimeParts } from "../format";
+import {
+  FIXTURE_GOGOPASS_MEMBERS,
+  FIXTURE_GOGOPASS_MEMBER_U1,
+  FIXTURE_GOGOPASS_SUMMARY,
+  FIXTURE_GOGOPASS_SUMMARY_EMPTY,
+  MEMBER_ID_U1,
+  MEMBER_ID_U4,
+  MEMBER_ID_U7,
+  SERVER_FORBIDDEN_MESSAGE,
+  apiFailure,
+  membersPage,
+} from "./gogopassFixtures";
+
+const api = vi.hoisted(() => ({
+  getGoGoPassSummary: vi.fn(),
+  getGoGoPassMembers: vi.fn(),
+  getGoGoPassMember: vi.fn(),
+}));
+
+const http = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+}));
+
+type FeatureRow = {
+  key: string;
+  label: string;
+  enabled: boolean;
+  whenOff: string;
+};
+
+const feature = vi.hoisted(() => ({
+  data: undefined as FeatureRow[] | undefined,
+  isPending: false,
+  isError: false,
+  error: null as unknown,
+  refetch: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({ role: "super_admin" as string }));
+
+vi.mock("@/lib/api/adminV2MembersQuestApi", () => ({
+  getGoGoPassSummary: api.getGoGoPassSummary,
+  getGoGoPassMembers: api.getGoGoPassMembers,
+  getGoGoPassMember: api.getGoGoPassMember,
+}));
+
+vi.mock("@/lib/axios/client", () => ({ default: http }));
+
+vi.mock("@/lib/api/featureStatusApi", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/api/featureStatusApi")
+  >("@/lib/api/featureStatusApi");
+  return {
+    ...actual,
+    useFeatureStatus: () => ({
+      data: feature.data,
+      isPending: feature.isPending,
+      isLoading: feature.isPending,
+      isError: feature.isError,
+      error: feature.error,
+      refetch: feature.refetch,
+    }),
+  };
+});
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        email:
+          perms.role === "viewer" ? "analyst@gogocash.co" : "admin@gogocash.co",
+        role: perms.role,
+        apiRole: perms.role === "viewer" ? "viewer" : "superadmin",
+      },
+    },
+  }),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) =>
+      perms.role !== "viewer" || permission.endsWith(":view"),
+    canMutateGlobal: perms.role !== "viewer",
+    apiRole: perms.role === "viewer" ? "viewer" : "superadmin",
+    role: perms.role,
+    countrySet: "all",
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import GoGoPassPage from "./GoGoPassPage";
+
+const SWITCH_ON: FeatureRow = {
+  key: "gogopass",
+  label: "GoGoPass purchases",
+  enabled: true,
+  whenOff: "Members cannot buy GoGoPass.",
+};
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <GoGoPassPage />
+    </QueryClientProvider>,
+  );
+}
+
+function lastMembersQuery(): unknown {
+  return api.getGoGoPassMembers.mock.calls.at(-1)?.[0];
+}
+
+async function membersTable() {
+  return screen.findByRole("table", { name: "Members" });
+}
+
+function bodyRows(table: HTMLElement): HTMLElement[] {
+  return within(table).getAllByRole("row").slice(1);
+}
+
+function frameOf(label: string): HTMLElement {
+  const node = screen.getByText(label).parentElement;
+  if (!node) throw new Error(`no frame for ${label}`);
+  return node;
+}
+
+const never = () => new Promise<never>(() => {});
+
+beforeEach(() => {
+  perms.role = "super_admin";
+  feature.data = [SWITCH_ON];
+  feature.isPending = false;
+  feature.isError = false;
+  feature.error = null;
+  api.getGoGoPassSummary.mockResolvedValue(FIXTURE_GOGOPASS_SUMMARY);
+  api.getGoGoPassMembers.mockResolvedValue(membersPage());
+  api.getGoGoPassMember.mockResolvedValue(FIXTURE_GOGOPASS_MEMBER_U1);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("GoGoPassPage: drawn states (#4214)", () => {
+  it("1A GoGoPass > the 3 frames show the API's numbers (AC 3)", async () => {
+    renderPage();
+    await membersTable();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "GoGoPass" }),
+    ).toBeInTheDocument();
+    expect(frameOf("Members in the pilot")).toHaveTextContent(
+      "Members in the pilot4of 100",
+    );
+    expect(
+      screen.getByRole("img", { name: "4 of 100 pilot places taken" }),
+    ).toBeInTheDocument();
+    expect(frameOf("Free withdrawals this month")).toHaveTextContent(
+      "Free withdrawals this month3used47.90 THB waived",
+    );
+    expect(frameOf("Extra Quest points given")).toHaveTextContent(
+      "Extra Quest points given38points",
+    );
+  });
+
+  it("1A GoGoPass > What a member gets, read-only from benefits (AC 4)", async () => {
+    renderPage();
+    await membersTable();
+    const block = screen
+      .getByRole("heading", { level: 3, name: "What a member gets" })
+      .closest("section");
+    if (!block) throw new Error("no benefits block");
+    expect(within(block).getByText("20% more Quest points")).toBeVisible();
+    expect(
+      within(block).getByText(
+        "2 free withdrawals a month, up to 20.00 THB each",
+      ),
+    ).toBeInTheDocument();
+    expect(within(block).getByText("Pilot cap")).toBeInTheDocument();
+    expect(within(block).getByText("100 members")).toBeInTheDocument();
+    expect(within(block).queryByRole("button")).toBeNull();
+    expect(within(block).queryByRole("textbox")).toBeNull();
+  });
+
+  it("1A GoGoPass > the members table, its columns in API order (AC 5)", async () => {
+    renderPage();
+    const table = await membersTable();
+    const rows = bodyRows(table);
+    expect(rows).toHaveLength(5);
+
+    const first = rows[0]!;
+    const joined = formatDateTimeParts(FIXTURE_GOGOPASS_MEMBERS[0]!.joinedAt);
+    expect(within(first).getByText("mali_srisuk_7")).toBeInTheDocument();
+    expect(within(first).getByText(MEMBER_ID_U7)).toBeInTheDocument();
+    expect(
+      within(first).getByRole("button", {
+        name: "Copy user ID of mali_srisuk_7",
+      }),
+    ).toBeInTheDocument();
+    expect(within(first).getByText(joined.date)).toBeInTheDocument();
+    expect(within(first).getByText(joined.time)).toBeInTheDocument();
+    expect(within(first).getByText("Google Play")).toBeInTheDocument();
+    expect(within(first).getByText("Grace period")).toBeInTheDocument();
+    expect(within(first).getByText("0")).toBeInTheDocument();
+    expect(
+      within(first).getByRole("button", { name: "View mali_srisuk_7" }),
+    ).toHaveTextContent("View");
+
+    // API order, words for every status and store.
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("mali_srisuk_7"),
+      expect.stringContaining(MEMBER_ID_U4),
+      expect.stringContaining("niran_chai_2"),
+      expect.stringContaining("somchai_dee_1"),
+      expect.stringContaining("ploy_wong_8"),
+    ]);
+    expect(within(rows[1]!).getByText("Payment failed")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("App Store")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText("Cancelled")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText("2")).toBeInTheDocument();
+    expect(within(rows[3]!).getByText("Active")).toBeInTheDocument();
+    expect(within(rows[4]!).getByText("Expired")).toBeInTheDocument();
+    expect(table).toHaveTextContent("Free withdrawals used");
+  });
+
+  it("1A GoGoPass > a member with no username shows the ID alone with Copy (D3)", async () => {
+    renderPage();
+    const table = await membersTable();
+    const row = bodyRows(table)[1]!;
+    expect(within(row).getByText(MEMBER_ID_U4)).toBeInTheDocument();
+    expect(
+      within(row).getByRole("button", { name: `Copy user ID ${MEMBER_ID_U4}` }),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByRole("button", { name: `View ${MEMBER_ID_U4}` }),
+    ).toBeInTheDocument();
+  });
+
+  it("1B One member opened > the 440px panel and the member's facts (AC 7)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    expect(api.getGoGoPassMember).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "View somchai_dee_1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    expect(api.getGoGoPassMember).toHaveBeenCalledTimes(1);
+    expect(api.getGoGoPassMember).toHaveBeenCalledWith(MEMBER_ID_U1);
+    expect(panel.className).toContain("w-[440px]");
+
+    await within(panel).findByText("Not recorded yet");
+    const joined = formatDateTimeParts(FIXTURE_GOGOPASS_MEMBER_U1.joinedAt);
+    const facts = within(panel);
+    expect(facts.getByText(MEMBER_ID_U1)).toBeInTheDocument();
+    expect(facts.getByText("Joined").nextElementSibling).toHaveTextContent(
+      `${joined.date} · ${joined.time}`,
+    );
+    expect(facts.getByText("Bought in").nextElementSibling).toHaveTextContent(
+      "App Store",
+    );
+    expect(facts.getByText("Renews").nextElementSibling).toHaveTextContent(
+      "Not recorded yet",
+    );
+    expect(facts.getByText("Status").nextElementSibling).toHaveTextContent(
+      "Active",
+    );
+    expect(
+      facts.getByText("Free withdrawals used").nextElementSibling,
+    ).toHaveTextContent("1");
+    expect(facts.getByText("Fees waived").nextElementSibling).toHaveTextContent(
+      "15.50 THB",
+    );
+    expect(
+      facts.getByText("Extra Quest points").nextElementSibling,
+    ).toHaveTextContent("30");
+    expect(
+      facts.getByText(
+        "Nothing is charged here. Members buy and cancel in the app store.",
+      ),
+    ).toBeInTheDocument();
+
+    const row = screen
+      .getByRole("button", { name: "View somchai_dee_1" })
+      .closest("tr");
+    expect(row).toHaveAttribute("aria-current", "true");
+  });
+
+  it("1B One member opened > Renews shows the date when renewsAt is set (AC 7)", async () => {
+    const renewsAt = "2027-01-15T00:00:00.000Z";
+    api.getGoGoPassMember.mockResolvedValue({
+      ...FIXTURE_GOGOPASS_MEMBER_U1,
+      renewalsRecorded: true,
+      renewsAt,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai_dee_1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    const { date, time } = formatDateTimeParts(renewsAt);
+    await waitFor(() => {
+      expect(
+        within(panel).getByText("Renews").nextElementSibling,
+      ).toHaveTextContent(`${date} · ${time}`);
+    });
+  });
+
+  it("1B One member opened > Renews says Will not renew when recorded and null (AC 7)", async () => {
+    api.getGoGoPassMember.mockResolvedValue({
+      ...FIXTURE_GOGOPASS_MEMBER_U1,
+      renewalsRecorded: true,
+      renewsAt: null,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai_dee_1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    expect(await within(panel).findByText("Will not renew")).toBeVisible();
+  });
+
+  it("1B One member opened > a 404 shows the server's words: no GoGoPass membership (AC 8)", async () => {
+    api.getGoGoPassMember.mockRejectedValue(
+      apiFailure(404, "This member has no GoGoPass membership."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai_dee_1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    expect(
+      await within(panel).findByText("This member has no GoGoPass membership."),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("Could not load this member")).toBeVisible();
+  });
+
+  it("1B One member opened > a 400 or 404 User not found shows the server's words (AC 8)", async () => {
+    api.getGoGoPassMember.mockRejectedValue(apiFailure(400, "User not found"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: `View ${MEMBER_ID_U4}` }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "GoGoPass member",
+    });
+    expect(await within(panel).findByText("User not found")).toBeVisible();
+  });
+
+  it("1C Switched off > the server's label, no counts and no gogopass call (AC 2)", async () => {
+    feature.data = [{ ...SWITCH_ON, enabled: false }];
+    renderPage();
+    expect(
+      screen.getByText("Switched off: GoGoPass purchases"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Members in the pilot")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("What a member gets")).toBeNull();
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
+    expect(api.getGoGoPassMembers).not.toHaveBeenCalled();
+    expect(api.getGoGoPassMember).not.toHaveBeenCalled();
+  });
+
+  it("1C Switched off > a gogopass key missing from an older API is off too (AC 2)", async () => {
+    feature.data = [
+      {
+        key: "floating_widget",
+        label: "Floating bubble",
+        enabled: true,
+        whenOff: "",
+      },
+    ];
+    renderPage();
+    expect(
+      screen.getByText("Switched off: GoGoPass purchases"),
+    ).toBeInTheDocument();
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
+    expect(api.getGoGoPassMembers).not.toHaveBeenCalled();
+  });
+
+  it("1D No members yet > frames at 0, benefits and cap still shown, No members yet (AC 9)", async () => {
+    api.getGoGoPassSummary.mockResolvedValue(FIXTURE_GOGOPASS_SUMMARY_EMPTY);
+    api.getGoGoPassMembers.mockResolvedValue(membersPage([]));
+    renderPage();
+    expect(await screen.findByText("No members yet")).toBeInTheDocument();
+    expect(frameOf("Members in the pilot")).toHaveTextContent(
+      "Members in the pilot0of 100",
+    );
+    expect(frameOf("Free withdrawals this month")).toHaveTextContent(
+      "0used0.00 THB waived",
+    );
+    expect(frameOf("Extra Quest points given")).toHaveTextContent("0points");
+    expect(screen.getByText("20% more Quest points")).toBeInTheDocument();
+    expect(screen.getByText("100 members")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("1D No members yet > a search with no rows says so, with Clear filters (AC 9)", async () => {
+    renderPage();
+    await membersTable();
+    api.getGoGoPassMembers.mockResolvedValue(membersPage([]));
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "expired" },
+    });
+    expect(
+      await screen.findByText("No members match this search"),
+    ).toBeInTheDocument();
+    api.getGoGoPassMembers.mockResolvedValue(membersPage());
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await membersTable();
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    });
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+  });
+
+  it("1E Loading > frames and rows shapes, aria-busy on the list (AC 10)", async () => {
+    api.getGoGoPassSummary.mockImplementation(never);
+    api.getGoGoPassMembers.mockImplementation(never);
+    const { container } = renderPage();
+    await waitFor(() => {
+      expect(api.getGoGoPassMembers).toHaveBeenCalled();
+    });
+    expect(screen.getByText("Loading the GoGoPass pilot")).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-block="frame"]')).toHaveLength(3);
+    expect(
+      container.querySelectorAll('[data-block="row"]').length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Loading GoGoPass members").closest("[aria-busy]"),
+    ).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("1E Loading > while the switch read is pending (AC 2)", () => {
+    feature.data = undefined;
+    feature.isPending = true;
+    const { container } = renderPage();
+    expect(container.querySelectorAll('[data-block="frame"]')).toHaveLength(3);
+    expect(
+      screen.getByText("Loading GoGoPass members").closest("[aria-busy]"),
+    ).toHaveAttribute("aria-busy", "true");
+    expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
+    expect(api.getGoGoPassMembers).not.toHaveBeenCalled();
+  });
+
+  it("1F Could not load > the switch read failed: the server's reason and Try again (AC 2)", () => {
+    feature.data = undefined;
+    feature.isError = true;
+    feature.error = apiFailure(500, "Feature status read timed out.");
+    renderPage();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the GoGoPass switch");
+    expect(alert).toHaveTextContent("Feature status read timed out.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(feature.refetch).toHaveBeenCalledTimes(1);
+    expect(api.getGoGoPassSummary).not.toHaveBeenCalled();
+  });
+
+  it("1F Could not load > a 500 on the summary, for that part only (AC 11)", async () => {
+    api.getGoGoPassSummary.mockRejectedValue(
+      apiFailure(500, "Summary read failed."),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the GoGoPass pilot");
+    expect(alert).toHaveTextContent("Summary read failed.");
+    expect(await membersTable()).toBeInTheDocument();
+    api.getGoGoPassSummary.mockResolvedValue(FIXTURE_GOGOPASS_SUMMARY);
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Members in the pilot")).toBeInTheDocument();
+    expect(api.getGoGoPassSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("1F Could not load > a 500 on the members list, for that part only (AC 11)", async () => {
+    api.getGoGoPassMembers.mockRejectedValue(
+      apiFailure(500, "Members read failed."),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load GoGoPass members");
+    expect(alert).toHaveTextContent("Members read failed.");
+    expect(
+      within(alert).getByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+    expect(screen.getByText("Members in the pilot")).toBeInTheDocument();
+    expect(
+      screen.getByRole("searchbox", { name: "Search members" }),
+    ).toBeVisible();
+  });
+
+  it("1F Could not load > a 403 shows the server's words (AC 11)", async () => {
+    api.getGoGoPassMembers.mockRejectedValue(
+      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(SERVER_FORBIDDEN_MESSAGE);
+  });
+
+  it("Waiting on the server > a 404 on /admin/gogopass greys the frames, never 0 (AC 12)", async () => {
+    api.getGoGoPassSummary.mockRejectedValue(
+      apiFailure(404, "Cannot GET /admin/gogopass"),
+    );
+    renderPage();
+    expect(await screen.findByText("Waiting on the server")).toBeVisible();
+    expect(await membersTable()).toBeInTheDocument();
+    const frame = frameOf("Members in the pilot");
+    expect(frame.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(frame).not.toHaveTextContent(/\d/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Cannot GET /admin/gogopass")).toBeNull();
+  });
+
+  it("Waiting on the server > a 404 on /admin/gogopass/members greys the table, never empty (AC 12)", async () => {
+    api.getGoGoPassMembers.mockRejectedValue(
+      apiFailure(404, "Cannot GET /admin/gogopass/members"),
+    );
+    renderPage();
+    expect(await screen.findByText("Waiting on the server")).toBeVisible();
+    expect(screen.queryByRole("table", { name: "Members" })).toBeNull();
+    const greyed = screen.getByRole("table", { name: "Members", hidden: true });
+    expect(greyed.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByText("No members yet")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(frameOf("Members in the pilot")).toHaveTextContent("4of 100");
+  });
+});
+
+describe("GoGoPassPage: search, status and pager (AC 6)", () => {
+  it("search sends q after a typing pause, trimmed; left out when empty", async () => {
+    renderPage();
+    await membersTable();
+    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      {
+        target: { value: "  somchai  " },
+      },
+    );
+    // Not on every key: nothing new until the pause.
+    expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({
+        q: "somchai",
+        page: 1,
+        limit: 20,
+      });
+    });
+  });
+
+  it("status sends status, All statuses leaves it out, and both go back to page 1", async () => {
+    api.getGoGoPassMembers.mockResolvedValue(
+      membersPage(undefined, { total: 45 }),
+    );
+    renderPage();
+    await membersTable();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+    });
+    const status = screen.getByRole("combobox", { name: "Status" });
+    fireEvent.change(status, { target: { value: "cancelled" } });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({
+        status: "cancelled",
+        page: 1,
+        limit: 20,
+      });
+    });
+    fireEvent.change(status, { target: { value: "" } });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 1, limit: 20 });
+    });
+  });
+
+  it("the pager sends page and limit 20; a new search goes back to page 1", async () => {
+    api.getGoGoPassMembers.mockResolvedValue(
+      membersPage(undefined, { total: 45 }),
+    );
+    renderPage();
+    await membersTable();
+    expect(
+      screen.getByText("Showing 1 to 20 of 45 results"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+    });
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      {
+        target: { value: "niran" },
+      },
+    );
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({
+        q: "niran",
+        page: 1,
+        limit: 20,
+      });
+    });
+  });
+
+  it("a 400 shows the server's words", async () => {
+    renderPage();
+    await membersTable();
+    api.getGoGoPassMembers.mockRejectedValue(
+      apiFailure(
+        400,
+        "Search by a username or a member id, up to 80 characters.",
+      ),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      {
+        target: { value: "x".repeat(81) },
+      },
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Search by a username or a member id, up to 80 characters.",
+    );
+    // The search box stays, so the admin can fix the search.
+    expect(
+      screen.getByRole("searchbox", { name: "Search members" }),
+    ).toBeVisible();
+  });
+});
+
+describe("GoGoPassPage: permissions and accessibility", () => {
+  it("a viewer (analyst@gogocash.co) loads the page: read controls only, no write call (AC 13)", async () => {
+    perms.role = "viewer";
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.click(
+      screen.getByRole("button", { name: "View somchai_dee_1" }),
+    );
+    await screen.findByText("Not recorded yet");
+    const allowed = /^(View .+|Copy user ID .+|Previous|Next|Close member)$/;
+    for (const button of screen.getAllByRole("button")) {
+      const name = button.getAttribute("aria-label") ?? button.textContent;
+      expect(name).toMatch(allowed);
+    }
+    expect(http.post).not.toHaveBeenCalled();
+    expect(http.put).not.toHaveBeenCalled();
+    expect(http.patch).not.toHaveBeenCalled();
+    expect(http.delete).not.toHaveBeenCalled();
+  });
+
+  it("every control has an accessible name (AC 14)", async () => {
+    renderPage();
+    await membersTable();
+    for (const button of screen.getAllByRole("button")) {
+      const name =
+        button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "";
+      expect(name.length).toBeGreaterThan(0);
+    }
+    expect(
+      screen.getByRole("searchbox", { name: "Search members" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Status" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Members pages" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Esc closes the panel and focus returns to its View button (AC 14)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const view = screen.getByRole("button", { name: "View somchai_dee_1" });
+    await user.click(view);
+    await screen.findByRole("dialog", { name: "somchai_dee_1" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(view);
+  });
+
+  it("shows the Sample data chip while the admin talks to the mock, as WithdrawPage", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    renderPage();
+    await membersTable();
+    expect(screen.getByText("Sample data")).toBeInTheDocument();
+    cleanup();
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+    renderPage();
+    await membersTable();
+    expect(screen.queryByText("Sample data")).toBeNull();
+  });
+});

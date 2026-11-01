@@ -223,6 +223,42 @@ describe('admin-activity-read', () => {
     }
   });
 
+  it('isAdminReadAction > registers the #5041 viewer reads', () => {
+    for (const action of [
+      'missing_order.list_viewed',
+      'missing_order.detail_viewed',
+      'credit_score.summary_viewed',
+    ]) {
+      expect(isAdminReadAction(action)).toBe(true);
+    }
+  });
+
+  // #5041 (#4703 delta review): an entry names at most 200 members. The cap
+  // is applied in two places; each is pinned, so removing or changing either
+  // turns a test red.
+  const IDS_250 = Array.from({ length: 250 }, (_, i) =>
+    String(i + 1).padStart(24, '0'),
+  );
+
+  it('subjectIdsFrom > given 250 rows > then keeps the first 200 ids, in order (#5041)', () => {
+    expect(subjectIdsFrom({ data: IDS_250.map((_id) => ({ _id })) })).toEqual(
+      IDS_250.slice(0, 200),
+    );
+  });
+
+  it('sanitizeReadMetadata > given 250 subject ids > then keeps the first 200, in order (#5041)', () => {
+    expect(sanitizeReadMetadata({ subject_ids: IDS_250 }).subject_ids).toEqual(
+      IDS_250.slice(0, 200),
+    );
+  });
+
+  it('buildReadMetadata > given a 250-row page > then the entry names the first 200 members (#5041)', () => {
+    expect(
+      buildReadMetadata({ result: { data: IDS_250.map((_id) => ({ _id })) } })
+        .subject_ids,
+    ).toEqual(IDS_250.slice(0, 200));
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);

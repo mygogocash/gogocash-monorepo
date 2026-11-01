@@ -14,6 +14,12 @@ const api = vi.hoisted(() => ({
   launchCreateQuest: vi.fn(),
 }));
 
+const nav = vi.hoisted(() => ({
+  push: vi.fn(),
+  ready: false,
+  building: false,
+}));
+
 const perms = vi.hoisted(() => ({
   role: "admin" as string,
   canMutateGlobal: true,
@@ -23,6 +29,31 @@ const perms = vi.hoisted(() => ({
 vi.mock("./createQuestApi", () => ({
   fetchQuestManagementCapabilities: api.fetchQuestManagementCapabilities,
 }));
+
+vi.mock("./createQuestModel", async () => {
+  const actual =
+    await vi.importActual<typeof import("./createQuestModel")>(
+      "./createQuestModel",
+    );
+  const fixtures = await vi.importActual<
+    typeof import("./createQuestFixtures")
+  >("./createQuestFixtures");
+  return {
+    ...actual,
+    emptyCreateQuestDraft: (
+      ...args: Parameters<typeof actual.emptyCreateQuestDraft>
+    ) => {
+      if (!nav.ready || nav.building)
+        return actual.emptyCreateQuestDraft(...args);
+      nav.building = true;
+      try {
+        return fixtures.fixtureDraftReadyToLaunch();
+      } finally {
+        nav.building = false;
+      }
+    },
+  };
+});
 
 vi.mock("./createQuestLaunch", async () => {
   const actual = await vi.importActual<typeof import("./createQuestLaunch")>(
@@ -35,7 +66,7 @@ vi.mock("./createQuestLaunch", async () => {
 });
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: nav.push }),
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -93,6 +124,7 @@ async function goToStep(
 }
 
 beforeEach(() => {
+  nav.ready = false;
   perms.role = "admin";
   perms.canMutateGlobal = true;
   perms.denied.clear();
@@ -235,5 +267,22 @@ describe("CreateQuestPage: permissions", () => {
     expect(
       screen.getByRole("button", { name: "Back to quest list" }),
     ).toBeTruthy();
+  });
+});
+
+describe("CreateQuestPage: after Launch (#5128)", () => {
+  it("opens the new quest's edit page, a route the app has", async () => {
+    nav.ready = true;
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Next: tasks" })).toBeTruthy();
+    });
+    await goToStep(user, "Next: tasks");
+    await goToStep(user, "Next: prizes");
+    await goToStep(user, "Next: check and launch");
+    await user.click(screen.getByRole("button", { name: "Launch quest" }));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledTimes(1));
+    expect(nav.push).toHaveBeenCalledWith("/quest/q-new/edit");
   });
 });

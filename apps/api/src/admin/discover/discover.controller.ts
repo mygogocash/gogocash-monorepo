@@ -29,7 +29,8 @@ import {
 @ApiTags('Discover')
 @Controller('admin/discover')
 @UseGuards(AuthAdminGuard, RolesGuard)
-@Roles('support') // controls what users see in Discover (content/UX)
+// Reads are viewer-open with brands:view; every write below stays
+// support + brands:manage per route (the SearchController split, #279).
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class DiscoverController {
@@ -45,11 +46,14 @@ export class DiscoverController {
   }
 
   @Get('sections')
+  @Roles('viewer')
+  @RequirePermission('brands:view')
   getSections() {
     return this.discoverService.getSections();
   }
 
   @Put('sections/:type/reorder')
+  @Roles('support')
   @RequirePermission('brands:manage')
   async reorderItems(
     @Param('type') type: string,
@@ -65,6 +69,7 @@ export class DiscoverController {
   }
 
   @Post('sections/:type/items')
+  @Roles('support')
   @RequirePermission('brands:manage')
   async addItem(
     @Param('type') type: string,
@@ -80,6 +85,7 @@ export class DiscoverController {
   }
 
   @Put('sections/:type/items/:id')
+  @Roles('support')
   @RequirePermission('brands:manage')
   async updateItem(
     @Param('type') type: string,
@@ -97,6 +103,7 @@ export class DiscoverController {
   }
 
   @Delete('sections/:type/items/:id')
+  @Roles('support')
   @RequirePermission('brands:manage')
   async deleteItem(
     @Param('type') type: string,

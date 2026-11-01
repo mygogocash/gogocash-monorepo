@@ -45,6 +45,12 @@ export const ADMIN_READ_ACTIONS = [
   'wallet.list_viewed',
   'referral.list_viewed',
   'product_access.grant_list_viewed',
+  // #5041: the missing-order claims list and one claim (each claimant's email
+  // and phone), and the credit score counts (a search makes a count an
+  // existence check).
+  'missing_order.list_viewed',
+  'missing_order.detail_viewed',
+  'credit_score.summary_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

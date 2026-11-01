@@ -44,4 +44,8 @@ export const FEATURE_ERROR_CODES = [
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
+  // Admin save that raises a member rate above the partner limit (#4939,
+  // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
+  // message, which carries the numbers.
+  'MEMBER_RATE_ABOVE_PARTNER',
 ] as const;

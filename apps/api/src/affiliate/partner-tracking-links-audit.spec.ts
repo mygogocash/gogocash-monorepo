@@ -2,6 +2,8 @@ import {
   PARTNER_LINK_FIELDS,
   flaggedPartnerLinkFields,
   formatPartnerTrackingLinksReport,
+  partnerTrackingHostsInEffect,
+  partnerTrackingLinksAuditOutput,
   runPartnerTrackingLinksAudit,
 } from '../../scripts/audit-partner-tracking-links';
 import type { ReadOnlyAuditDb } from '../../scripts/read-only-audit-cli';
@@ -172,5 +174,112 @@ describe('formatPartnerTrackingLinksReport (#4938)', () => {
     expect(
       formatPartnerTrackingLinksReport({ total: 0, collections: [] }),
     ).toContain('Nothing to fix');
+  });
+});
+
+/*
+ * #4938 slice 1 review (L5): the rule reads the *_TRACKING_HOSTS settings of
+ * the machine that runs the audit, not production's, so the audit prints the
+ * hosts it checked, as hosts only, before the rows.
+ */
+const HOST_SETTINGS = {
+  INVOLVE_TRACKING_HOSTS: 'WWW.Go.Example-Involve.com',
+  ACCESSTRADE_TRACKING_HOSTS:
+    'https://track.example-at.com/c?token=secret-token, not a host',
+};
+
+const HOSTS_BLOCK = [
+  "Hosts checked, from this machine's *_TRACKING_HOSTS settings (export production's values first):",
+  '  involve_asia: invol.co, invl.me, invl.us, invl.app, invle.co, invl.io, miniurl.app',
+  '    + INVOLVE_TRACKING_HOSTS: go.example-involve.com',
+  '  accesstrade: atth.me, accesstrade.in.th, accesstrade.co.id, asean-accesstrade.net',
+  '    + ACCESSTRADE_TRACKING_HOSTS: track.example-at.com',
+  '  optimise: omgt1.com, omguk.com, omgrefer.com',
+  '    + OPTIMISE_TRACKING_HOSTS: (none)',
+  '  impact: sjv.io, pxf.io, 7eer.net, evyy.net, impact.com',
+  '    + IMPACT_TRACKING_HOSTS: (none)',
+  "  Also refused on any host: our Impact account's click path.",
+].join('\n');
+
+const SUMMARY = {
+  total: 1,
+  collections: [
+    {
+      collection: 'banners',
+      count: 1,
+      rows: [{ _id: ROW_ID, fields: ['link_2'] }],
+    },
+  ],
+};
+
+describe('partnerTrackingHostsInEffect (#4938 review L5)', () => {
+  it('lists, per network, the built-in hosts and the hosts its setting adds, as hosts only', () => {
+    expect(partnerTrackingHostsInEffect(HOST_SETTINGS)).toEqual([
+      {
+        network: 'involve_asia',
+        setting: 'INVOLVE_TRACKING_HOSTS',
+        builtIn: [
+          'invol.co',
+          'invl.me',
+          'invl.us',
+          'invl.app',
+          'invle.co',
+          'invl.io',
+          'miniurl.app',
+        ],
+        fromSetting: ['go.example-involve.com'],
+      },
+      {
+        network: 'accesstrade',
+        setting: 'ACCESSTRADE_TRACKING_HOSTS',
+        builtIn: [
+          'atth.me',
+          'accesstrade.in.th',
+          'accesstrade.co.id',
+          'asean-accesstrade.net',
+        ],
+        fromSetting: ['track.example-at.com'],
+      },
+      {
+        network: 'optimise',
+        setting: 'OPTIMISE_TRACKING_HOSTS',
+        builtIn: ['omgt1.com', 'omguk.com', 'omgrefer.com'],
+        fromSetting: [],
+      },
+      {
+        network: 'impact',
+        setting: 'IMPACT_TRACKING_HOSTS',
+        builtIn: ['sjv.io', 'pxf.io', '7eer.net', 'evyy.net', 'impact.com'],
+        fromSetting: [],
+      },
+    ]);
+  });
+});
+
+describe('partnerTrackingLinksAuditOutput (#4938 review L5)', () => {
+  it('prints the hosts checked, then the report', () => {
+    expect(
+      partnerTrackingLinksAuditOutput(
+        SUMMARY,
+        partnerTrackingHostsInEffect(HOST_SETTINGS),
+        false,
+      ),
+    ).toBe(`${HOSTS_BLOCK}\n\n${formatPartnerTrackingLinksReport(SUMMARY)}`);
+  });
+
+  it('carries the hosts checked in the JSON output', () => {
+    const hosts = partnerTrackingHostsInEffect(HOST_SETTINGS);
+    expect(
+      JSON.parse(partnerTrackingLinksAuditOutput(SUMMARY, hosts, true)),
+    ).toEqual({ audit: 'partner-tracking-links', hosts, ...SUMMARY });
+  });
+
+  it("never prints a setting's path or query", () => {
+    const hosts = partnerTrackingHostsInEffect(HOST_SETTINGS);
+    for (const json of [false, true]) {
+      const printed = partnerTrackingLinksAuditOutput(SUMMARY, hosts, json);
+      expect(printed).not.toContain('secret-token');
+      expect(printed).not.toContain('/c?');
+    }
   });
 });

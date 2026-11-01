@@ -406,6 +406,15 @@ describe('#4703 viewer member lists write one access-log entry per read', () => 
     );
   });
 
+  // #5041 (#4703 delta review): the entry names the product the service
+  // read, trimmed and lowercased, so /SPEND/grants logs `spend`.
+  it('GET /admin/product-access/:product/grants logs the product trimmed and lowercased (#5041)', async () => {
+    await readGrants({ product: ' SPEND ' });
+
+    expect(appendRead).toHaveBeenCalledTimes(1);
+    expect(appendRead.mock.calls[0][0].entity_id).toBe('spend');
+  });
+
   it.each([
     ['GET /admin/credit-scores', readCreditScores],
     ['GET /admin/wallets', readWallets],
