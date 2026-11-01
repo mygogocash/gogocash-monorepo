@@ -432,6 +432,8 @@ describe('brandPageMedia', () => {
           logo: 'https://media.gogocash.co/brand.png',
           banner: 'https://media.gogocash.co/brand-cover.webp',
           logo_asset: {
+            provider: 'r2',
+            ownership: 'command-owned',
             url: 'https://media.gogocash.co/brand.png',
             original_name: 'brand.png',
             uploaded_at: new Date('2026-10-22T00:00:00.000Z'),
@@ -440,6 +442,8 @@ describe('brandPageMedia', () => {
             size_bytes: 25_600,
           },
           banner_asset: {
+            provider: 'r2',
+            ownership: 'command-owned',
             url: 'https://media.gogocash.co/brand-cover.webp',
             original_name: 'brand-cover.webp',
             uploaded_at: new Date('2026-10-22T00:00:00.000Z'),
