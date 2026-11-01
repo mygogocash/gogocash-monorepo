@@ -25,6 +25,7 @@ import {
   formatReferralEarned,
   referralFriendTally,
   referralInviteProgress,
+  referralInviteTakenBack,
 } from "@mobile/referral/referralInviteRow";
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
@@ -967,6 +968,14 @@ function ReferralInviteRow({ friendPurchaseLimit, row }: { friendPurchaseLimit: 
           {formatReferralEarned(row.bonusEarned, row.bonusCurrency)}
         </Text>
         <Text style={styles.inviteEarnedCaption}>{tc("earned")}</Text>
+        {referralInviteTakenBack(row) ? (
+          <Text
+            style={styles.inviteEarnedCaption}
+            testID="referral-invite-taken-back"
+          >
+            {tc("Taken back")}
+          </Text>
+        ) : null}
       </View>
     </View>
   );

@@ -1414,6 +1414,7 @@
   "walletTxKindBalanceAdjustment": "Balance adjustment",
   "walletTxReferralBonusTakenBack": "Referral bonus taken back",
   "walletTxReferralBonusGivenBack": "Referral bonus given back",
+  "referralInviteTakenBack": "Taken back",
   "walletAmountStillOwedNotice": "Amount still owed: {amount}. It comes off your next cashback. You do not need to do anything.",
   "activityEmptyTitle": "Nothing yet.",
   "activityEmptyBody": "Shop with cashback on to see activity here.",

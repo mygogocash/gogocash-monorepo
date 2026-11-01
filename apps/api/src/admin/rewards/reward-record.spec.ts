@@ -236,3 +236,30 @@ describe('partner reversal lines (#3107 review r2 LOW 5)', () => {
     ).toBeNull();
   });
 });
+
+describe('partnerReversalRowFromAdjustment > a referral bonus line (18B slice 3b, #4812)', () => {
+  it('carries the subject for a bonus line, and none for a partner line', () => {
+    const line = (subject?: string) => ({
+      _id: 'a1',
+      type: 'debit',
+      amount: 10.5,
+      currency: 'THB',
+      partner_reversal: {
+        kind: 'take_back',
+        conversion_id: '701',
+        brand: 'Referral bonus',
+        ...(subject ? { subject } : {}),
+      },
+    });
+    expect(
+      partnerReversalRowFromAdjustment(line('referral_bonus')),
+    ).toMatchObject({
+      row_kind: 'partner_reversal',
+      partner_reversal_kind: 'take_back',
+      partner_reversal_subject: 'referral_bonus',
+    });
+    expect(partnerReversalRowFromAdjustment(line())).not.toHaveProperty(
+      'partner_reversal_subject',
+    );
+  });
+});

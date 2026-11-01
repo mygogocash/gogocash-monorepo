@@ -4,9 +4,9 @@
 
 Built 30 Oct 2026 by a read-only research pass, as the evidence base for a founder decision-making skill. Nothing in the repository, on GitHub or in production was changed.
 
-**Counts.** 118 catalogue rows. Some rows are batches: R40 (9 security items), R44 (D1 to D34), R48 (D35, D36), R58 (4 P1 items), R59 (#3054 a to e) and R111 (4 design decisions for 18B). R41, R42 and R45 to R47 are single items pulled out of a batch for detail. In all, the rows cover about 166 individual answers.
+**Counts.** 119 catalogue rows. Some rows are batches: R40 (9 security items), R44 (D1 to D34), R48 (D35, D36), R58 (4 P1 items), R59 (#3054 a to e), R111 (4 design decisions for 18B) and R119 (3 display decisions for 18B slice 3b). R41, R42 and R45 to R47 are single items pulled out of a batch for detail. In all, the rows cover about 169 individual answers.
 
-**Recommendation match.** 93 answers have a recorded recommendation. He took 87 as written (94%), took 3 in part (R45, R74, R89) and overrode 3 (R02, R64, R66). The rest have no recommendation in the sources.
+**Recommendation match.** 94 answers have a recorded recommendation. He took 88 as written (94%), took 3 in part (R45, R74, R89) and overrode 3 (R02, R64, R66). The rest have no recommendation in the sources.
 
 **Conventions**
 
@@ -157,6 +157,7 @@ Built 30 Oct 2026 by a read-only research pass, as the evidence base for a found
 | R116 2026-11-01 | #4361 slice 8, page 27 Subscription | What does "On a free trial" show? | A: "Not available" (subscription records have no trial marker, and nothing creates subscription records); B: an estimate from each plan's trial days; C: GoGoPass trials (mixes two products) | The same reply, read as A | Yes | Rec: any number would be invented or always 0 | rec, batch, smallest, owner-call | RPT01N; GH #4361 (questions of 31 Oct) |
 | R117 2026-11-01 | Two findings from the #4361 slice 7 research | File two tickets: with Product access set to "Everyone", any signed-in member in any country can use the Spend API; a Super Admin limited to one country can close sign-ups or pause withdrawals for any country? | Yes / no | The same reply, read as yes; filed on 1 Nov as #4921 (which also covers GoGoCompare) and #4922 | Yes | Rec: both are latent server-side authorization gaps | rec, batch, owner-call | RPT01N; GH #4921, #4922 |
 | R118 2026-11-01 | Referral bonuses on USD purchases (after the R108 count) | Park the question, and run the same count again before the referral bonus switch goes on? | Yes / no | The same reply, read as yes | Yes | Rec: the count found 0 invited friends and no referral purchases in any currency, so there is no data either way | rec, batch, measure-first, park, owner-call | RPT01N; GH #4361 (note of 1 Nov); USD31 |
+| R119 2026-11-01 | #4812 audit 18B slice 3b: how a taken-back referral bonus shows | Three display calls: the "Bonus paid" totals, the friend's progress dot after a final take-back, the wallet detail sheet | 1: keep the totals gross and show "Paid, taken back" beside the amount, or subtract final take-backs; 2: free the dot after a final take-back, or leave it; 3: say "taken back" or "given back" in the row and the detail sheet, or in the row only | "Approve all defaults" (#4812, slice 3b decisions) | Yes (3 of 3) | Rec: the bonus was paid at the time, so a gross total stays true and the take-back shows as its own line; the server already frees the slot; the sheet should say what the row says | rec, batch | GH #4812 |
 
 ## 2. Patterns
 

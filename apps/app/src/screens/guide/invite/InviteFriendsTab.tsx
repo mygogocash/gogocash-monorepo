@@ -9,7 +9,11 @@ import { GuideSelectedFill } from "@mobile/design/guide/GuideMotion";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND } from "@mobile/design/guide/guideTokens";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { formatReferralEarned, referralInviteProgress } from "@mobile/referral/referralInviteRow";
+import {
+  formatReferralEarned,
+  referralInviteProgress,
+  referralInviteTakenBack,
+} from "@mobile/referral/referralInviteRow";
 import { CircleUserRound } from "@mobile/theme/icons";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
 import { useGuide } from "@mobile/design/guide/useGuide";
@@ -95,6 +99,11 @@ function FriendRow({ friendPurchaseLimit, last, row }: { friendPurchaseLimit?: n
         <GText color={g.ink3} size={12}>
           {tc("earned")}
         </GText>
+        {referralInviteTakenBack(row) ? (
+          <GText color={g.ink3} size={12} testID="invite-friend-taken-back">
+            {tc("Taken back")}
+          </GText>
+        ) : null}
       </View>
     </View>
   );

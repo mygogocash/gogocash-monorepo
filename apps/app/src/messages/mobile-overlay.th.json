@@ -1414,6 +1414,7 @@
   "walletTxKindBalanceAdjustment": "ปรับยอด",
   "walletTxReferralBonusTakenBack": "โบนัสแนะนำเพื่อนถูกเรียกคืน",
   "walletTxReferralBonusGivenBack": "โบนัสแนะนำเพื่อนได้รับคืนแล้ว",
+  "referralInviteTakenBack": "ถูกเรียกคืน",
   "walletAmountStillOwedNotice": "ยอดที่ยังค้างอยู่: {amount} จะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องทำอะไรเพิ่มเติม",
   "activityEmptyTitle": "ยังไม่มีรายการ",
   "activityEmptyBody": "ช้อปโดยเปิดแคชแบ็กไว้ แล้วรายการจะแสดงที่นี่",

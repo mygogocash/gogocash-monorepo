@@ -48,6 +48,7 @@ describe("mapReferralPointsToInviteRows", () => {
         // the row still has to render a number next to a member's money.
         bonusConversionCount: 0,
         bonusEarned: 0,
+        bonusTakenBackCount: 0,
         bonusCurrency: "",
       },
     ]);
