@@ -3962,7 +3962,12 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { offer_id: 7, user_id: userId, offer_name: 'Shopee' },
+        {
+          offer_id: 7,
+          user_id: userId,
+          offer_name: 'Shopee',
+          share_restricted: false,
+        },
       ]);
     });
 
@@ -4078,6 +4083,152 @@ describe('OfferService', () => {
       expect(creative.deeplink).toBe('https://atth.me/tagged-creative');
     });
 
+    /*
+     * #4938 (founder decision D12): Shopee TH's terms forbid sharing its links
+     * in chat apps. A Shopee TH row is marked so the app hides Copy, and its
+     * link is left out so no app version can copy it.
+     */
+    it('findMyOffer > given an Involve Shopee TH row (offer 5031) > then it is marked share_restricted and its link is left out', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          {
+            offer_id: 5031,
+            merchant_id: 103877,
+            user_id: userId,
+            source: 'involve',
+            deeplink: 'https://invl.me/shopee-th-member',
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 5031, offer_name: 'Shopee TH', source: 'involve' },
+        ]),
+      );
+
+      const [row] = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(row).toMatchObject({
+        offer_id: 5031,
+        offer_name: 'Shopee TH',
+        share_restricted: true,
+      });
+      expect(row).not.toHaveProperty('deeplink');
+    });
+
+    it.each([
+      [
+        'a row with no source on merchant 103877',
+        { offer_id: 6000, merchant_id: 103877 },
+      ],
+      [
+        'an Xtra click row on the Shopee TH programme',
+        {
+          offer_id: 5031,
+          merchant_id: 103877,
+          source: 'involve_xtra_click',
+          deeplink: 'https://invl.me/xtra-shop?shop=1',
+        },
+      ],
+      [
+        'an AccessTrade row whose page is on shopee.co.th',
+        {
+          offer_id: 520,
+          merchant_id: 520,
+          source: 'accesstrade',
+          destination_url: 'https://shopee.co.th/flash_sale',
+          deeplink: 'https://atth.me/tagged-creative',
+        },
+      ],
+      [
+        'a row whose page is a Shopee TH share link',
+        {
+          offer_id: 7,
+          merchant_id: 70,
+          source: 'involve',
+          destination_url: 'https://s.shopee.co.th/abc',
+        },
+      ],
+    ])(
+      'findMyOffer > given %s > then it is marked and carries no link',
+      async (_label, stored) => {
+        const userId = new Types.ObjectId();
+        userModel.findOne.mockResolvedValue({ _id: userId });
+        deeplinkModel.find.mockReturnValue(
+          makeQuery([
+            {
+              user_id: userId,
+              deeplink: 'https://invl.me/member-link',
+              ...stored,
+            },
+          ]),
+        );
+        offerModel.find.mockReturnValue(makeQuery([]));
+
+        const [row] = await service.findMyOffer(userId.toHexString(), {
+          page: 1,
+          limit: 10,
+        });
+
+        expect(row.share_restricted).toBe(true);
+        expect(row).not.toHaveProperty('deeplink');
+      },
+    );
+
+    it.each([
+      [
+        'a Lazada row',
+        {
+          offer_id: 9,
+          merchant_id: 90,
+          source: 'involve',
+          destination_url: 'https://www.lazada.co.th/products/x.html',
+        },
+      ],
+      [
+        'offer id 5031 on another network',
+        { offer_id: 5031, merchant_id: 103877, source: 'optimise' },
+      ],
+      [
+        'a Shopee row in another market',
+        {
+          offer_id: 8,
+          merchant_id: 80,
+          source: 'involve',
+          destination_url: 'https://shopee.sg/flash_sale',
+        },
+      ],
+    ])(
+      'findMyOffer > given %s > then share_restricted is false and the link is served',
+      async (_label, stored) => {
+        const userId = new Types.ObjectId();
+        userModel.findOne.mockResolvedValue({ _id: userId });
+        deeplinkModel.find.mockReturnValue(
+          makeQuery([
+            {
+              user_id: userId,
+              deeplink: 'https://invl.me/member-link',
+              ...stored,
+            },
+          ]),
+        );
+        offerModel.find.mockReturnValue(makeQuery([]));
+
+        const [row] = await service.findMyOffer(userId.toHexString(), {
+          page: 1,
+          limit: 10,
+        });
+
+        expect(row.share_restricted).toBe(false);
+        expect(row.deeplink).toBe('https://invl.me/member-link');
+      },
+    );
+
     it('findMyOffer > given many links > then one offer query serves the page, not one per link', async () => {
       const userId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userId });
@@ -4164,9 +4315,9 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { ...rows[0], offer_name: 'Shopee' },
-        { ...rows[1], offer_name: undefined },
-        { ...rows[2], offer_name: 'Lazada' },
+        { ...rows[0], offer_name: 'Shopee', share_restricted: false },
+        { ...rows[1], offer_name: undefined, share_restricted: false },
+        { ...rows[2], offer_name: 'Lazada', share_restricted: false },
       ]);
       // Same keys as the per-row version: offer_name is present even when no
       // offer matched, so the serialized JSON is unchanged.
@@ -4176,6 +4327,7 @@ describe('OfferService', () => {
         'user_id',
         'deeplink',
         'offer_name',
+        'share_restricted',
       ]);
     });
 

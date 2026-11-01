@@ -1,3 +1,7 @@
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+
+import { XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+
 /**
  * #2835 — the Shopee shop behind an Involve Shopee TH order.
  *
@@ -58,6 +62,47 @@ function isInvolveShopeeTh(row: Record<string, unknown>): boolean {
     Number(row.offer_id) === SHOPEE_TH_OFFER_ID ||
     Number(row.merchant_id) === SHOPEE_TH_MERCHANT_ID
   );
+}
+
+/** Shopee's Thai storefront host; its share links live on `s.shopee.co.th`. */
+const SHOPEE_TH_HOST = 'shopee.co.th';
+
+/** A page on shopee.co.th or one of its subdomains. */
+function isShopeeThPage(value: unknown): boolean {
+  const safe = safeTrackingUrlOrNull(value);
+  if (!safe) return false;
+  const host = new URL(safe).hostname.toLowerCase().replace(/\.$/, '');
+  return host === SHOPEE_TH_HOST || host.endsWith(`.${SHOPEE_TH_HOST}`);
+}
+
+/**
+ * #4938 (founder decision D12, 25 Oct 2026): whether a member's link row
+ * (POST /offer/my-offers) is a Shopee TH link. Shopee TH's terms forbid
+ * sharing its links in chat apps, so My offers marks the row and leaves its
+ * link out. True for the Involve Shopee TH programme (offer 5031 or merchant
+ * 103877), an Xtra click row on it included, and for a row of any network
+ * whose minted page is on shopee.co.th.
+ */
+export function isShopeeThLinkRow(row: {
+  source?: unknown;
+  offer_id?: unknown;
+  merchant_id?: unknown;
+  destination_url?: unknown;
+}): boolean {
+  const source = row.source;
+  const involveRow =
+    source === undefined ||
+    source === null ||
+    source === 'involve' ||
+    source === XTRA_CLICK_SOURCE;
+  if (
+    involveRow &&
+    (Number(row.offer_id) === SHOPEE_TH_OFFER_ID ||
+      Number(row.merchant_id) === SHOPEE_TH_MERCHANT_ID)
+  ) {
+    return true;
+  }
+  return isShopeeThPage(row.destination_url);
 }
 
 /** Exactly three `|` parts in the shapes above, or null: never a guess. */

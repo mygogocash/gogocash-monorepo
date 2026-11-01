@@ -27,6 +27,7 @@ import {
   Deeplink,
   XTRA_CLICK_SOURCE,
 } from 'src/involve/schemas/deeplink.schema';
+import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -2294,10 +2295,19 @@ export class OfferService implements OnApplicationBootstrap {
         offer.offer_name,
       ]),
     );
-    return list.map((item) => ({
-      ...withMemberTaggedXtraClickLink(item, user._id),
-      offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
-    }));
+    return list.map((item) => {
+      const row = withMemberTaggedXtraClickLink(item, user._id);
+      // #4938 (founder decision D12): Shopee TH's terms forbid sharing its
+      // links in chat apps. A Shopee TH row is marked so the app hides Copy,
+      // and its link is left out so no app version, old or new, can copy it.
+      const shareRestricted = isShopeeThLinkRow(item);
+      const { deeplink: _restricted, ...withoutLink } = row;
+      return {
+        ...(shareRestricted ? (withoutLink as typeof row) : row),
+        offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
+        share_restricted: shareRestricted,
+      };
+    });
   }
 
   async favoriteOfferByUser(
