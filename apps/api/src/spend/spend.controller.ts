@@ -51,6 +51,8 @@ import {
   SPEND_TX_TYPES,
 } from '@gogocash/contracts';
 
+import { AppChromeService } from 'src/app-chrome/app-chrome.service';
+import { isProductOnInCountry } from 'src/product-access/country-switch';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { isSpendParseFail, parseSpendUpload } from './mappers/parse-spend-file';
 import { SpendBankLinkService } from './spend-bank-link.service';
@@ -158,6 +160,7 @@ export class SpendController {
     private readonly imports: SpendImportService,
     private readonly bankLink: SpendBankLinkService,
     private readonly productAccess: ProductAccessService,
+    private readonly appChrome: AppChromeService,
   ) {}
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -424,13 +427,26 @@ export class SpendController {
     });
   }
 
+  /**
+   * Product access (Off / Allowlist / Everyone) and the per-country switch for
+   * the member's stored country must both say yes (#4921). Either refusal is
+   * the same bare 404, so an old build or a direct call from a country with
+   * Spend off sees exactly what the hidden tab implies.
+   */
   private async requireAllowlisted(req: Request): Promise<string> {
     const user = req['user'] as { sub?: string } | undefined;
     const sub = user?.sub?.trim();
     if (!sub) {
       throw new UnauthorizedException('Authenticated subject missing');
     }
-    if (!(await this.productAccess.canUse('spend', sub))) {
+    const [allowed, country] = await Promise.all([
+      this.productAccess.canUse('spend', sub),
+      this.productAccess.memberCountry(sub),
+    ]);
+    if (
+      !allowed ||
+      !(await isProductOnInCountry(this.appChrome, 'spend', country))
+    ) {
       throw new NotFoundException();
     }
     return sub;

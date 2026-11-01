@@ -237,6 +237,23 @@ export class ProductAccessService implements OnApplicationBootstrap {
     return { spend, compare };
   }
 
+  /**
+   * The country stored on a member, or null when none is stored. Spend and
+   * Compare judge the per-country switch with it (#4921); `toMarket` turns
+   * null into Thailand there. A subject that is not a user id is not looked
+   * up, so it cannot raise a cast error.
+   */
+  async memberCountry(userId: string): Promise<string | null> {
+    const id = userId.trim();
+    if (!/^[a-f0-9]{24}$/i.test(id)) return null;
+    const row = (await this.userModel
+      .findById(id)
+      .select({ country: 1 })
+      .lean()) as { country?: unknown } | null;
+    const country = row?.country;
+    return typeof country === 'string' && country.trim() ? country : null;
+  }
+
   private requireProduct(product: string): ProductAccessProduct {
     const named = product.trim().toLowerCase();
     if (!isProductAccessProduct(named)) {

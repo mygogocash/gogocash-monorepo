@@ -12,6 +12,8 @@ import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
+import { AppChromeService } from 'src/app-chrome/app-chrome.service';
+import { isProductOnInCountry } from 'src/product-access/country-switch';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 
 import { isCompareEnabled } from './compare-enabled';
@@ -24,6 +26,7 @@ export class CompareController {
   constructor(
     private readonly compareService: CompareService,
     private readonly productAccess: ProductAccessService,
+    private readonly appChrome: AppChromeService,
   ) {}
 
   @Post('rank')
@@ -35,10 +38,7 @@ export class CompareController {
     @Req() req: { user?: { sub?: string; userId?: string } },
   ) {
     if (!isCompareEnabled()) {
-      throw new NotFoundException({
-        code: 'COMPARE_DISABLED',
-        message: 'Not found',
-      });
+      throw compareNotFound();
     }
     const userId = req.user?.sub ?? req.user?.userId;
     const allowed = await this.productAccess.canUse(
@@ -47,10 +47,18 @@ export class CompareController {
       { allowGuestWhenEveryone: true },
     );
     if (!allowed) {
-      throw new NotFoundException({
-        code: 'COMPARE_DISABLED',
-        message: 'Not found',
-      });
+      throw compareNotFound();
+    }
+    // #4921: the per-country switch must be on too. A signed-in member is
+    // judged by their stored country; a visitor (let in only under Everyone)
+    // by the country on the request. Thailand when none.
+    const memberId =
+      typeof userId === 'string' && userId.trim() ? userId : null;
+    const country = memberId
+      ? await this.productAccess.memberCountry(memberId)
+      : body.country;
+    if (!(await isProductOnInCountry(this.appChrome, 'compare', country))) {
+      throw compareNotFound();
     }
     return this.compareService.rank({
       items: body.items,
@@ -58,4 +66,12 @@ export class CompareController {
       authenticated: typeof userId === 'string' && userId.length > 0,
     });
   }
+}
+
+/** One answer for every refusal, so a caller cannot tell why it was refused. */
+function compareNotFound(): NotFoundException {
+  return new NotFoundException({
+    code: 'COMPARE_DISABLED',
+    message: 'Not found',
+  });
 }

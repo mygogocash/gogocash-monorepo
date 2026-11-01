@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AppChromeModule } from 'src/app-chrome/app-chrome.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
@@ -38,6 +39,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
  */
 @Module({
   imports: [
+    AppChromeModule,
     LegalDocumentModule,
     ProductAccessModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AppChromeModule } from 'src/app-chrome/app-chrome.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -15,6 +16,7 @@ import { CompareService } from './compare.service';
 
 @Module({
   imports: [
+    AppChromeModule,
     ProductAccessModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
