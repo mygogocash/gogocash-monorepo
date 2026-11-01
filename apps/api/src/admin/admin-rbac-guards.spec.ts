@@ -1196,3 +1196,19 @@ describe('BE-16 category order and search clash-check guards (#4216)', () => {
     );
   });
 });
+
+/**
+ * #4255: shop link-name check is a viewer catalog read (no write permission).
+ */
+describe('GET /admin/catalog/shops/slug-check (#4255)', () => {
+  const handler = AdminCatalogController.prototype.checkShopSlug;
+
+  it('inherits viewer from AdminCatalogController with no extra permission', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, AdminCatalogController)).toEqual([
+      'viewer',
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+});
