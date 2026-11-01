@@ -17,8 +17,10 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import {
+  AUTOMERGE_LOCK_EXTRA_GLOBS,
   classifyPaths,
   evaluateFounderLock,
+  FOUNDER_LOCKED_FILE_CAP,
   formatReport,
   loadConfig,
   matchGlob,
@@ -285,11 +287,13 @@ test('founder-lock matches founderLocked globs even when an earlier rule is unlo
 });
 
 test('founder-lock blocks when more than 100 files change and allows exactly 100', () => {
-  const oneHundred = Array.from({ length: 100 }, (_, i) => `docs/founder-lock-cap-${i}.md`);
+  assert.equal(FOUNDER_LOCKED_FILE_CAP, 100);
+  assert.deepEqual([...AUTOMERGE_LOCK_EXTRA_GLOBS], ['.depot/**', 'scripts/risk-tier.*']);
+  const oneHundred = Array.from({ length: FOUNDER_LOCKED_FILE_CAP }, (_, i) => `docs/founder-lock-cap-${i}.md`);
   const allowed = runFounderLock(['--files', ...oneHundred]);
   assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
 
-  const tooMany = runFounderLock(['--files', ...oneHundred, 'docs/founder-lock-cap-100.md']);
+  const tooMany = runFounderLock(['--files', ...oneHundred, 'docs/founder-lock-cap-extra.md']);
   const output = `${tooMany.stdout}\n${tooMany.stderr}`;
   assert.notEqual(tooMany.status, 0, output);
   assert.match(tooMany.stderr, /founder-lock: too-many-files/);
