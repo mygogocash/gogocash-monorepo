@@ -123,7 +123,7 @@ export default function QuestListPage() {
       {
         key: "tasks",
         header: "Tasks",
-        width: "160px",
+        width: "88px",
         cell: (quest) => {
           const count = enabledTaskCount(quest);
           return (
@@ -151,7 +151,7 @@ export default function QuestListPage() {
         key: "actions",
         header: "Actions",
         hideHeader: true,
-        width: "88px",
+        width: "140px",
         align: "end",
         cell: (quest) => (
           <span className="inline-flex gap-1">

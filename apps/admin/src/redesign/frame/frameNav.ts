@@ -17,9 +17,8 @@ import type { FrameIconName } from "./frameIcons";
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
  * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
- * open the classic quest list (`/quest?panel=…`; the classic editor has them
- * per quest) until pages 61–62 ship; Quest tasks (#4250) opens `/quest/tasks`
+ * 2026; blankPages.test.tsx pins them). Winners and Rank prizes have no page of
+ * their own until pages 61–62 ship (#4251, #4252); Quest tasks (#4250) opens `/quest/tasks`
  * while its piece is on and is hidden while it is off (#5128). Winners and
  * Rank prizes open the quest list; the redesigned list has a Winners link per
  * row, and Rank prizes has no page of its own yet.
