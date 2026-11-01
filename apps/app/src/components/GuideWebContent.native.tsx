@@ -41,6 +41,9 @@ export function GuideWebContent({ url }: { title: string; url: string }) {
     <View style={styles.holder}>
       <WebView
         cacheEnabled={false}
+        // A private, non-persistent data store: the guide keeps no cookies or
+        // website data after the viewer closes (App Review 5.1.2(i)).
+        incognito
         key={mountKey}
         onLoadStart={(event) => {
           // Backstop: on Android the native side lets a load proceed when the

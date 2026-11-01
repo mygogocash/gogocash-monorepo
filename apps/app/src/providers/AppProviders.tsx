@@ -44,6 +44,7 @@ import { useAccountTreeKeyForSession } from "@mobile/providers/accountTreeKey";
 import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
 import { ClickoutLiveActivityLifecycle } from "@mobile/liveactivity/ClickoutLiveActivityLifecycle";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
+import { TrackingPromptOnLaunch } from "@mobile/providers/TrackingPromptOnLaunch";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { loadDesignMixLightFont } from "@mobile/design/designMixFonts";
@@ -189,6 +190,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <PublicCatalogRefetchOnFocus />
       <AppLifecycleTracker />
       <ClickoutLiveActivityLifecycle />
+      <TrackingPromptOnLaunch />
       <ToastProvider>
         <FavoriteBrandsProvider key={accountTreeKey}>
           {children}
