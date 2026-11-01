@@ -25,6 +25,7 @@ import {
   mergeDoneView,
   mergePair,
   mergeReasonCheck,
+  pictureTypeOf,
   toMergeRequest,
   type MergePicture,
 } from "./memberMergeModel";
@@ -413,6 +414,33 @@ describe("mergeReasonCheck > Why you are merging: trimmed, 1 to 500 characters",
       invalid: true,
       help: "501 of 500 characters. Shorten it to 500 or fewer.",
     });
+  });
+});
+
+describe("pictureTypeOf > a picture's type from its first bytes, not its name", () => {
+  it("JPEG starts FF D8 FF; PNG starts with its 8-byte signature", () => {
+    expect(pictureTypeOf(new Uint8Array([0xff, 0xd8, 0xff, 0xdb]))).toBe(
+      "image/jpeg",
+    );
+    expect(
+      pictureTypeOf(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]),
+      ),
+    ).toBe("image/png");
+  });
+
+  it("anything else, or too short to tell > null", () => {
+    // GIF89a, a WebP's RIFF, a PDF, half a PNG signature, nothing.
+    for (const bytes of [
+      [0x47, 0x49, 0x46, 0x38, 0x39, 0x61],
+      [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
+      [0x25, 0x50, 0x44, 0x46],
+      [0x89, 0x50, 0x4e, 0x47],
+      [0xff, 0xd8],
+      [],
+    ]) {
+      expect(pictureTypeOf(new Uint8Array(bytes))).toBeNull();
+    }
   });
 });
 

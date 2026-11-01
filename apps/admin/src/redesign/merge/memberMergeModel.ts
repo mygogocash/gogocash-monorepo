@@ -372,6 +372,29 @@ export type MergePicture = {
   dataUrl: string;
 };
 
+const JPEG_START = [0xff, 0xd8, 0xff] as const;
+const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+function startsWith(bytes: Uint8Array, start: readonly number[]): boolean {
+  return (
+    bytes.length >= start.length &&
+    start.every((byte, index) => bytes[index] === byte)
+  );
+}
+
+/**
+ * What a picture is, from its first bytes. The browser's `File.type` comes
+ * from the file name, so a HEIC, WebP or PDF renamed to .png would pass it.
+ * Null for anything that is not a JPEG or a PNG.
+ */
+export function pictureTypeOf(
+  bytes: Uint8Array,
+): AdminV2MemberMergePictureType | null {
+  if (startsWith(bytes, JPEG_START)) return "image/jpeg";
+  if (startsWith(bytes, PNG_START)) return "image/png";
+  return null;
+}
+
 /** The contract wants standard base64, with no `data:<type>;base64,` in front. */
 function base64Of(dataUrl: string): string {
   if (!dataUrl.startsWith("data:")) return dataUrl;

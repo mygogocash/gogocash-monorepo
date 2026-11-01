@@ -60,6 +60,7 @@ import {
   mergeFactLabels,
   mergePair,
   mergeReasonCheck,
+  pictureTypeOf,
   toMergeRequest,
   type MergeAfterLine,
   type MergeBlockView,
@@ -174,6 +175,86 @@ export default function MemberMergePage({
       merged.result.closedUserId,
     ]);
   }
+
+  // The write lives here, not in the sheet, so nothing that draws the sheet
+  // again can drop a write in flight or its Try again.
+  // True while a press reads the pair again before the write.
+  const [checking, setChecking] = useState(false);
+  // Refused writes so far: part of the tick's reset key, so each refusal
+  // clears the tick.
+  const [refusals, setRefusals] = useState(0);
+  // A merge the server may still be doing. Set and read synchronously, so no
+  // second POST starts (a double click on Try again, a press from a sheet
+  // drawn again) until the first one settles.
+  const inFlight = useRef(false);
+  const write = useMutation({
+    mutationFn: ({ body }: WriteInput) => mergeMemberAccounts(body),
+    // A failed write is never sent again on its own: Try again is the
+    // admin's call, and it sends the same body with the same mergeId.
+    retry: false,
+    onSuccess: (result, { closedName }) => onMerged({ result, closedName }),
+    onError: (error) => {
+      const status = statusOf(error);
+      if (retryable(status)) return;
+      setRefusals((count) => count + 1);
+      // The server re-checks at merge time. A 409 means it found a block
+      // this page did not show (a wallet frozen meanwhile): read the pair
+      // again so it shows as 10C.
+      if (status === 409 && found) {
+        void queryClient.refetchQueries({
+          queryKey: [...PREVIEW_KEY, userId, found.userId],
+          exact: true,
+        });
+      }
+    },
+    onSettled: () => {
+      inFlight.current = false;
+    },
+  });
+  const failed = write.isError && retryable(statusOf(write.error));
+  // While a press checks, the write is out, or it waits for Try again, what
+  // is on screen is what gets sent: the find field, the keep controls, the
+  // reason, the pictures and the tick are all locked.
+  const busy = checking || write.isPending || failed;
+
+  function post(input: WriteInput) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    write.mutate(input);
+  }
+
+  const writer: Writer = {
+    busy,
+    sending: checking || write.isPending,
+    error: write.isError ? write.error : null,
+    failed,
+    refusals,
+    begin: () => {
+      if (inFlight.current) return false;
+      write.reset();
+      setChecking(true);
+      return true;
+    },
+    end: () => setChecking(false),
+    send: (input) => {
+      setChecking(false);
+      post(input);
+    },
+    // The same body, so the same mergeId: a write the server already did
+    // answers `duplicate`, and the money never moves twice.
+    tryAgain: () => {
+      if (write.variables) post(write.variables);
+    },
+  };
+
+  function onMemberChange(member: AdminV2MemberLookupHit | null) {
+    // While busy the page holds its pair: the field is disabled, and nothing
+    // else may draw a new sheet (and a second Merge accounts) under a write.
+    if (busy || inFlight.current) return;
+    write.reset();
+    setFound(member);
+  }
+
   const same = found !== null && isSameMember(found.userId, userId);
   const other = same ? null : found;
   return (
@@ -194,8 +275,9 @@ export default function MemberMergePage({
                 label="Other account"
                 value={text}
                 onValueChange={setText}
-                onMemberChange={setFound}
+                onMemberChange={onMemberChange}
                 frozenNote="Accounts can't be merged while a wallet is frozen."
+                disabled={busy}
               />
               {same ? (
                 <p role="alert" className={RED_BOX}>
@@ -212,7 +294,7 @@ export default function MemberMergePage({
                 otherUserId={other.userId}
                 from={from}
                 mergeIdFor={mergeIdFor}
-                onMerged={onMerged}
+                writer={writer}
               />
             ) : (
               <WaitingSheet heading={heading} userId={userId} other={other} />
@@ -245,6 +327,29 @@ function retryable(status: number | undefined): boolean {
 /** What the write sends: the body, and the closed account's name for 10D. */
 type WriteInput = { body: AdminV2MemberMergeRequest; closedName: string };
 
+/** The page's write, as the sheet sees it (MemberMergePage owns it). */
+type Writer = {
+  /** A press is checking, the write is out, or it waits for Try again. */
+  busy: boolean;
+  /** A press is checking or the write is out: "Merging…". */
+  sending: boolean;
+  /** The last write's error, or null. */
+  error: unknown;
+  /** The last write failed in a way Try again can fix. */
+  failed: boolean;
+  /** Refused writes so far, for the tick's reset key. */
+  refusals: number;
+  /** Starts a press. False while another write is still in flight. */
+  begin: () => boolean;
+  /** Ends a press that will not write. */
+  end: () => void;
+  send: (input: WriteInput) => void;
+  tryAgain: () => void;
+};
+
+const NO_ID_MESSAGE =
+  "This browser could not start the merge. Reload the page and try again.";
+
 /**
  * The compare sheet and the confirm for one pair. Each preview is a logged
  * personal-data read (`member.merge_preview_viewed`), so it is read once per
@@ -258,23 +363,28 @@ function PreviewSheet({
   otherUserId,
   from,
   mergeIdFor,
-  onMerged,
+  writer,
 }: {
   userId: string;
   otherUserId: string;
   from: string | null;
+  /** Throws when the browser has no random id (`crypto.randomUUID`). */
   mergeIdFor: (keptUserId: string, closedUserId: string) => string;
-  onMerged: (merged: MergeResult) => void;
+  writer: Writer;
 }) {
   const [keep, setKeep] = useState<MergeSide>("member");
   const [reason, setReason] = useState("");
   const [pictures, setPictures] = useState<MergePicture[]>([]);
-  // Part of the tick's reset key. A refused write and a re-read that found
-  // the accounts changed each add one, which clears the tick, so Merge
-  // accounts stays off until the admin ticks again.
-  const [unticks, setUnticks] = useState(0);
-  const [changed, setChanged] = useState(false);
-  const [checking, setChecking] = useState(false);
+  // Pictures still being read: Merge accounts waits for them.
+  const [reading, setReading] = useState(0);
+  // One counter for the sheet's life, so a picture added after the confirm
+  // is drawn again never reuses a key.
+  const pictureCount = useRef(0);
+  // Presses that stopped before the write (the accounts changed, or no id
+  // could be made). With the page's refusal count they make the tick's reset
+  // key, so each one clears the tick until the admin ticks again.
+  const [restarts, setRestarts] = useState(0);
+  const [stop, setStop] = useState<"changed" | "no-id" | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -290,22 +400,6 @@ function PreviewSheet({
     refetchOnReconnect: false,
     // One read per press: Try again is the admin's call, never a silent retry.
     retry: false,
-  });
-  const write = useMutation({
-    mutationFn: ({ body }: WriteInput) => mergeMemberAccounts(body),
-    // A failed write is never sent again on its own: Try again is the
-    // admin's call, and it sends the same body with the same mergeId.
-    retry: false,
-    onSuccess: (result, { closedName }) => onMerged({ result, closedName }),
-    onError: (error) => {
-      const status = statusOf(error);
-      if (retryable(status)) return;
-      setUnticks((count) => count + 1);
-      // The server re-checks at merge time. A 409 means it found a block
-      // this page did not show (a wallet frozen meanwhile): read the pair
-      // again so it shows as 10C.
-      if (status === 409) void query.refetch();
-    },
   });
 
   if (query.isPending || (query.isError && query.isFetching)) {
@@ -344,50 +438,57 @@ function PreviewSheet({
   const preview = query.data;
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
-  const writeError = write.isError ? write.error : null;
-  const failed = writeError !== null && retryable(statusOf(writeError));
-  // While the write is out, or waiting for Try again, what is on screen is
-  // what gets sent: nothing in the sheet can change.
-  const locked = checking || write.isPending || failed;
+  const locked = writer.busy;
 
   async function onMerge() {
+    if (!writer.begin()) return;
     const seen = query.data;
-    write.reset();
-    setChanged(false);
-    setChecking(true);
+    setStop(null);
     // Read the pair again at the moment of the merge (review L1 on #5141), so
     // a wallet frozen since the compare is caught here and not only by the
     // server. Merge accounts stays locked meanwhile.
     const fresh = await query.refetch();
-    if (!alive.current) return;
-    setChecking(false);
-    // A failed read shows its own error; a block shows as 10C.
-    if (!fresh.isSuccess || mergeBlockView(fresh.data)) return;
+    // A sheet gone, a failed read (it shows its own error) or a block (10C):
+    // no write.
+    if (!alive.current || !fresh.isSuccess || mergeBlockView(fresh.data)) {
+      writer.end();
+      return;
+    }
     // Anything else that changed: the admin confirmed what they saw, so they
     // check the new figures and tick again. Equal answers keep the same
     // object (React Query's structural sharing), so this is a deep compare.
     if (fresh.data !== seen) {
-      setChanged(true);
-      setUnticks((count) => count + 1);
+      writer.end();
+      setStop("changed");
+      setRestarts((count) => count + 1);
       return;
     }
     const pair = mergePair(fresh.data, keep);
-    write.mutate({
+    let mergeId: string;
+    try {
+      mergeId = mergeIdFor(pair.kept.userId, pair.closed.userId);
+    } catch {
+      // No random id outside a secure context: say so, never hang.
+      writer.end();
+      setStop("no-id");
+      setRestarts((count) => count + 1);
+      return;
+    }
+    writer.send({
       body: toMergeRequest({
         keptUserId: pair.kept.userId,
         closedUserId: pair.closed.userId,
         reason,
-        mergeId: mergeIdFor(pair.kept.userId, pair.closed.userId),
+        mergeId,
         pictures,
       }),
       closedName: pair.closed.name,
     });
   }
 
-  function tryAgain() {
-    // The same body, so the same mergeId: a write the server already did
-    // answers `duplicate`, and the money never moves twice.
-    if (write.variables) write.mutate(write.variables);
+  function newPictureKey(): string {
+    pictureCount.current += 1;
+    return `picture-${pictureCount.current}`;
   }
 
   const check = mergeReasonCheck(reason);
@@ -411,26 +512,36 @@ function PreviewSheet({
             onReason={setReason}
             pictures={pictures}
             onPictures={setPictures}
+            reading={reading}
+            onReading={(change) => setReading((count) => count + change)}
+            newPictureKey={newPictureKey}
             locked={locked}
             message={
-              changed ? (
-                <Notice tone="rule">
-                  The two accounts changed since you opened them. Check them
-                  again, then tick the box.
-                </Notice>
-              ) : writeError === null ? null : failed ? (
+              stop === "changed" ? (
+                // Announced: the tick just cleared under the admin's focus.
+                <div role="alert">
+                  <Notice tone="rule">
+                    The two accounts changed since you opened them. Check them
+                    again, then tick the box.
+                  </Notice>
+                </div>
+              ) : stop === "no-id" ? (
+                <p role="alert" className={RED_BOX}>
+                  {NO_ID_MESSAGE}
+                </p>
+              ) : writer.error === null ? null : writer.failed ? (
                 <div
                   role="alert"
                   className={`${RED_BOX} flex flex-col items-start gap-2`}
                 >
-                  <p className="m-0">{getApiErrorMessage(writeError)}</p>
+                  <p className="m-0">{getApiErrorMessage(writer.error)}</p>
                   <p className="text-ggc-caption m-0">
                     Try again sends the same merge, so nothing moves twice.
                   </p>
                   <Button
                     variant="secondary"
-                    disabled={write.isPending}
-                    onClick={tryAgain}
+                    disabled={writer.sending}
+                    onClick={writer.tryAgain}
                   >
                     Try again
                   </Button>
@@ -438,7 +549,7 @@ function PreviewSheet({
               ) : (
                 // A refusal (400, 403, 404, 409, 413) in the server's words.
                 <p role="alert" className={RED_BOX}>
-                  {getApiErrorMessage(writeError)}
+                  {getApiErrorMessage(writer.error)}
                 </p>
               )
             }
@@ -446,12 +557,11 @@ function PreviewSheet({
               <TickConfirm
                 mode="unlocks"
                 text={`I checked both accounts belong to ${kept.name}`}
-                actionLabel={
-                  checking || write.isPending ? "Merging…" : MERGE_LABEL
-                }
+                actionLabel={writer.sending ? "Merging…" : MERGE_LABEL}
                 onAction={() => void onMerge()}
-                resetKey={`${kept.userId} ${closed.userId} ${unticks}`}
-                disabled={!check.ok}
+                resetKey={`${kept.userId} ${closed.userId} ${writer.refusals} ${restarts}`}
+                // A picture still being read would be left out of the body.
+                disabled={!check.ok || reading > 0}
               />
             }
           />
@@ -613,51 +723,75 @@ function AfterBox({
   );
 }
 
-/** The picked file as a data URL: the thumbnail's `src`, and the body's base64. */
-async function dataUrlOf(file: File, type: string): Promise<string> {
+/**
+ * Reads a picked file. Its first bytes decide what it is, not its name: a
+ * file renamed to .png is refused (null). Returns the type the bytes show and
+ * the data URL (the thumbnail's `src`, and the body's base64).
+ */
+async function readPicture(
+  file: File,
+): Promise<Pick<MergePicture, "contentType" | "dataUrl"> | null> {
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const contentType = pictureTypeOf(bytes);
+  if (!contentType) return null;
   let binary = "";
   // In slices, so a 1 MB picture never spreads a million arguments at once.
   for (let start = 0; start < bytes.length; start += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
   }
-  return `data:${type};base64,${btoa(binary)}`;
+  return { contentType, dataUrl: `data:${contentType};base64,${btoa(binary)}` };
 }
 
 /**
  * Optional proof pictures: JPG or PNG, at most 4, 1 MB each. `ImageUpload`
- * refuses a wrong type or size before anything is read, naming the rule; each
- * picture shows as a 100 × 76 `ProofPhoto` thumbnail with a Remove button.
+ * refuses a wrong type or size before anything is read, naming the rule; the
+ * bytes are checked too. Each picture shows as a 100 × 76 `ProofPhoto`
+ * thumbnail with a Remove button. While a picture is read, the sheet holds
+ * Merge accounts off (`reading`).
  */
 function PictureField({
   pictures,
   onPictures,
+  reading,
+  onReading,
+  newKey,
   disabled,
 }: {
   pictures: readonly MergePicture[];
   onPictures: Dispatch<SetStateAction<MergePicture[]>>;
+  reading: number;
+  onReading: (change: number) => void;
+  newKey: () => string;
   disabled: boolean;
 }) {
-  const next = useRef(0);
-  const [readError, setReadError] = useState<string | null>(null);
-  const full = pictures.length >= ADMIN_V2_MEMBER_MERGE_MAX_PICTURES;
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // A picture being read counts, so a fifth can't be picked meanwhile.
+  const full = pictures.length + reading >= ADMIN_V2_MEMBER_MERGE_MAX_PICTURES;
 
   function add(file: File) {
-    const contentType = ADMIN_V2_MEMBER_MERGE_PICTURE_TYPES.find(
-      (type) => type === file.type,
-    );
-    if (!contentType) return;
-    setReadError(null);
-    next.current += 1;
-    const key = `picture-${next.current}`;
-    dataUrlOf(file, contentType).then(
-      (dataUrl) =>
+    setRefusal(null);
+    const key = newKey();
+    onReading(1);
+    readPicture(file).then(
+      (read) => {
+        onReading(-1);
+        if (!read) {
+          // The kit's own words for a wrong type.
+          setRefusal(
+            `"${file.name}" is not JPG or PNG. Choose a JPG or PNG image.`,
+          );
+          return;
+        }
         onPictures((current) =>
           current.length >= ADMIN_V2_MEMBER_MERGE_MAX_PICTURES
             ? current
-            : [...current, { key, fileName: file.name, contentType, dataUrl }],
-        ),
-      () => setReadError(`"${file.name}" could not be read. Choose it again.`),
+            : [...current, { key, fileName: file.name, ...read }],
+        );
+      },
+      () => {
+        onReading(-1);
+        setRefusal(`"${file.name}" could not be read. Choose it again.`);
+      },
     );
   }
 
@@ -683,9 +817,16 @@ function PictureField({
           disabled={disabled}
         />
       )}
-      {readError ? (
+      {reading > 0 ? (
+        <p role="status" className="text-ggc-caption text-ggc-ink-muted m-0">
+          {reading === 1
+            ? "Reading the picture…"
+            : `Reading ${reading} pictures…`}
+        </p>
+      ) : null}
+      {refusal ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-          {readError}
+          {refusal}
         </p>
       ) : null}
       {pictures.length > 0 ? (
@@ -705,7 +846,7 @@ function PictureField({
               <IconButton
                 label={`Remove picture ${index + 1}`}
                 icon="close"
-                size={28}
+                size={36}
                 disabled={disabled}
                 onClick={() =>
                   onPictures((current) =>
@@ -731,6 +872,9 @@ function ConfirmBlock({
   onReason,
   pictures,
   onPictures,
+  reading,
+  onReading,
+  newPictureKey,
   locked,
   message,
   tick,
@@ -739,6 +883,9 @@ function ConfirmBlock({
   onReason: (value: string) => void;
   pictures: readonly MergePicture[];
   onPictures: Dispatch<SetStateAction<MergePicture[]>>;
+  reading: number;
+  onReading: (change: number) => void;
+  newPictureKey: () => string;
   locked: boolean;
   message: ReactNode;
   tick: ReactNode;
@@ -761,6 +908,9 @@ function ConfirmBlock({
         <PictureField
           pictures={pictures}
           onPictures={onPictures}
+          reading={reading}
+          onReading={onReading}
+          newKey={newPictureKey}
           disabled={locked}
         />
         {message}
@@ -773,7 +923,8 @@ function ConfirmBlock({
 /**
  * Board 10D: the merge is done. What moved, from the write's answer, a way
  * back to the kept account (even when the admin started on the one that
- * closed) and to Platform activity, where the merge is recorded.
+ * closed) and to Platform activity, where the merge is recorded. Focus moves
+ * to the heading: the button the admin pressed is gone.
  */
 function MergedSheet({
   merged,
@@ -783,12 +934,18 @@ function MergedSheet({
   from: string | null;
 }) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   const { result, closedName } = merged;
   const view = mergeDoneView(result, closedName);
   return (
     <section aria-labelledby={headingId} className={GREEN_BOX}>
       <h2
+        ref={headingRef}
         id={headingId}
+        tabIndex={-1}
         className="text-ggc-card-title text-ggc-accent-strong m-0 font-bold"
       >
         Accounts merged

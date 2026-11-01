@@ -16,7 +16,11 @@ import {
   type AdminV2MemberMergeRequest,
   type AdminV2MemberMergeResponse,
 } from "@gogocash/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -707,14 +711,54 @@ async function pressMerge() {
   await flush();
 }
 
-/** Four bytes of a PNG header: "iVBORw==" in base64. */
-function picture(name: string, type: string, size?: number): File {
-  const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, {
-    type,
-  });
+/** The first bytes that make a file a PNG: "iVBORw0KGgo=" in base64. */
+const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const PNG_BASE64 = "iVBORw0KGgo=";
+/** The first bytes of a JPEG. */
+const JPEG_BYTES = [0xff, 0xd8, 0xff, 0xe0];
+/** "GIF89a": what a GIF renamed to .png starts with. */
+const GIF_BYTES = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61];
+
+/** A file whose bytes match its type, unless `bytes` says otherwise. */
+function picture(
+  name: string,
+  type: string,
+  size?: number,
+  bytes: number[] = type === "image/jpeg"
+    ? JPEG_BYTES
+    : type === "image/png"
+      ? PNG_BYTES
+      : GIF_BYTES,
+): File {
+  const file = new File([new Uint8Array(bytes)], name, { type });
   if (size !== undefined) Object.defineProperty(file, "size", { value: size });
   return file;
 }
+
+/** A promise the test settles by hand. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+/** A PNG whose bytes arrive only when the test says so (a slow disk). */
+function slowPicture(name: string) {
+  const file = picture(name, "image/png");
+  const bytes = deferred<ArrayBuffer>();
+  Object.defineProperty(file, "arrayBuffer", { value: () => bytes.promise });
+  return {
+    file,
+    finish: () => bytes.resolve(new Uint8Array(PNG_BYTES).buffer),
+  };
+}
+
+const findBox = () =>
+  screen.getByRole("textbox", { name: "Other account" }) as HTMLInputElement;
 
 function pick(file: File) {
   fireEvent.change(screen.getByLabelText("Pictures"), {
@@ -836,7 +880,7 @@ describe("MemberMergePage > confirm (board 10A, AC 7)", () => {
     expect(thumbs[0].className).toContain("h-[76px]");
     expect(thumbs[0].className).toContain("w-[100px]");
     expect(thumbs[0].querySelector("img")?.getAttribute("src")).toBe(
-      "data:image/png;base64,iVBORw==",
+      `data:image/png;base64,${PNG_BASE64}`,
     );
     expect(
       screen.queryByRole("button", { name: "Choose file for pictures" }),
@@ -918,7 +962,7 @@ describe("MemberMergePage > the write (AC 8, AC 12)", () => {
       {
         fileName: "proof.png",
         contentType: "image/png",
-        dataBase64: "iVBORw==",
+        dataBase64: PNG_BASE64,
       },
     ]);
   });
@@ -1061,11 +1105,10 @@ describe("MemberMergePage > the pair is read again just before the write (review
     confirmMerge();
     await pressMerge();
     expect(writeCall).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(
-        "The two accounts changed since you opened them. Check them again, then tick the box.",
-      ),
-    ).toBeTruthy();
+    // Announced: the tick just cleared under the admin's focus.
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The two accounts changed since you opened them. Check them again, then tick the box.",
+    );
     expect(within(afterBox()).getByText("1,425.50 THB")).toBeTruthy();
     expect((tickBox() as HTMLInputElement).checked).toBe(false);
     expect(mergeButton().disabled).toBe(true);
@@ -1148,6 +1191,17 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       "Couldn't reach the server. Check your connection and try again.",
     ],
     ["a 500", refusal(500, "Internal server error"), "Internal server error"],
+    ["a 408", refusal(408, "Request timed out"), "Request timed out"],
+    [
+      "a 429",
+      refusal(429, "Too many requests. Wait a moment and try again."),
+      "Too many requests. Wait a moment and try again.",
+    ],
+    [
+      "a 503",
+      refusal(503, "The server is busy. Try again in a moment."),
+      "The server is busy. Try again in a moment.",
+    ],
   ])(
     "%s > the message and Try again, which resends the same body with the same mergeId",
     async (_name, error, message) => {
@@ -1166,6 +1220,7 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       const box = screen.getByRole("alert");
       expect(within(box).getByText(message)).toBeTruthy();
       // What is on screen is what Try again sends: nothing can change it.
+      expect(findBox().disabled).toBe(true);
       expect(mergeButton().disabled).toBe(true);
       expect((tickBox() as HTMLInputElement).disabled).toBe(true);
       expect((reasonBox() as HTMLTextAreaElement).disabled).toBe(true);
@@ -1194,4 +1249,323 @@ describe("MemberMergePage > a write that fails (AC 11)", () => {
       ).toBeTruthy();
     },
   );
+});
+
+/* ---------- Review round 1 on #5160 ---------- */
+
+/**
+ * What an admin could try while a merge is out: write a reason, tick and
+ * press, whatever the page lets them reach.
+ */
+async function tryToMergeAgain(name = "Alice Smith") {
+  const box = screen.queryByRole("checkbox", {
+    name: `I checked both accounts belong to ${name}`,
+  }) as HTMLInputElement | null;
+  if (box && !box.disabled && !box.checked) {
+    fireEvent.change(reasonBox(), { target: { value: "Pressed again" } });
+    fireEvent.click(box);
+  }
+  const again = screen.queryByRole("button", {
+    name: "Merge accounts",
+  }) as HTMLButtonElement | null;
+  if (again && !again.disabled) fireEvent.click(again);
+  await flush();
+}
+
+describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
+  it("P2: a write in flight > the find field is locked, the pair is held, and finding the same account again starts no second POST", async () => {
+    const pending = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(pending.promise);
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(findBox().disabled).toBe(true);
+
+    // The field is disabled, so this stands in for anything that changes
+    // the text anyway: the page keeps the pair and its form.
+    await find("BEN.merge@example.com");
+    expect((reasonBox() as HTMLTextAreaElement).value).toBe(REASON);
+    await tryToMergeAgain();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+
+    await act(async () => pending.resolve(merged()));
+    await flush();
+    expect(doneBox()).toBeTruthy();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("P3: a write in flight > swap stays locked, so no opposite merge goes out beside it", async () => {
+    const pending = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(pending.promise);
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    await find("BEN.merge@example.com");
+    expect(swapButton().disabled).toBe(true);
+    fireEvent.click(swapButton());
+    await tryToMergeAgain("Ben Lee");
+    await tryToMergeAgain("Alice Smith");
+    expect(sentBodies()).toHaveLength(1);
+    expect(sentBodies()[0]).toMatchObject({
+      keptUserId: "u1",
+      closedUserId: OTHER_ID,
+    });
+    await act(async () => pending.resolve(merged()));
+    await flush();
+    expect(sentBodies()).toHaveLength(1);
+  });
+
+  it("P9: a network error > the find field stays locked and Try again stays, sending the same body", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockRejectedValueOnce(
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    writeCall.mockResolvedValueOnce(merged({ duplicate: true }));
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(findBox().disabled).toBe(true);
+
+    await find("BEN.merge@example.com");
+    fireEvent.click(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "Try again",
+      }),
+    );
+    await flush();
+    const bodies = sentBodies();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(doneBox()).toBeTruthy();
+  });
+
+  it("L1: two quick clicks on Try again > one more POST, not two", async () => {
+    const retry = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockRejectedValueOnce(refusal(500, "Internal server error"));
+    writeCall.mockReturnValueOnce(retry.promise);
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    const again = within(screen.getByRole("alert")).getByRole("button", {
+      name: "Try again",
+    });
+    // No timer runs between the two clicks, as with a bouncy mouse.
+    fireEvent.click(again);
+    fireEvent.click(again);
+    await flush();
+    expect(writeCall).toHaveBeenCalledTimes(2);
+    await act(async () => retry.resolve(merged()));
+    await flush();
+    expect(doneBox()).toBeTruthy();
+    expect(writeCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("L8: no random id in this browser > a plain error, the tick clears, and nothing is sent", async () => {
+    uuid.mockImplementation(() => {
+      throw new Error("crypto.randomUUID needs a secure context");
+    });
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(writeCall).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This browser could not start the merge. Reload the page and try again.",
+    );
+    const box = tickBox() as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    expect(findBox().disabled).toBe(false);
+  });
+});
+
+describe("MemberMergePage > pictures (review L2 to L4, L6 on #5160)", () => {
+  it("L2: pictures added after the sheet comes back get their own keys, so Remove takes only that one", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall
+      .mockResolvedValueOnce(sheet(BEN))
+      .mockRejectedValueOnce(refusal(500, "Internal server error"))
+      .mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    pick(picture("one.png", "image/png"));
+    await flush();
+    pick(picture("two.png", "image/png"));
+    await flush();
+    confirmMerge();
+    await pressMerge();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+
+    pick(picture("three.png", "image/png"));
+    await flush();
+    expect(
+      screen.getAllByRole("button", { name: /^View picture/ }),
+    ).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Remove picture 3" }));
+    expect(
+      screen.getAllByRole("button", { name: /^View picture/ }),
+    ).toHaveLength(2);
+
+    fireEvent.click(tickBox());
+    await pressMerge();
+    expect(sentBodies()[0].pictures?.map((item) => item.fileName)).toEqual([
+      "one.png",
+      "two.png",
+    ]);
+  });
+
+  it("L3: a picture still being read > Merge accounts waits for it, then sends it", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    fireEvent.change(reasonBox(), { target: { value: REASON } });
+    const slow = slowPicture("slow.png");
+    pick(slow.file);
+    await flush();
+    expect(screen.getByText("Reading the picture…")).toBeTruthy();
+    expect((tickBox() as HTMLInputElement).disabled).toBe(true);
+    expect(mergeButton().disabled).toBe(true);
+
+    await act(async () => slow.finish());
+    await flush();
+    expect(screen.queryByText("Reading the picture…")).toBeNull();
+    fireEvent.click(tickBox());
+    await pressMerge();
+    expect(sentBodies()[0].pictures).toEqual([
+      {
+        fileName: "slow.png",
+        contentType: "image/png",
+        dataBase64: PNG_BASE64,
+      },
+    ]);
+  });
+
+  it("L3: a fourth picture still being read already counts > no fifth can be picked meanwhile", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    for (const name of ["a.png", "b.png", "c.png"]) {
+      pick(picture(name, "image/png"));
+      await flush();
+    }
+    const slow = slowPicture("d.png");
+    pick(slow.file);
+    await flush();
+    expect(
+      screen.queryByRole("button", { name: "Choose file for pictures" }),
+    ).toBeNull();
+    await act(async () => slow.finish());
+    await flush();
+    expect(
+      screen.getAllByRole("button", { name: /^View picture/ }),
+    ).toHaveLength(4);
+  });
+
+  it("L4: the bytes decide > a GIF named .png is refused with the rule; a JPEG named .png is sent as image/jpeg", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    pick(picture("fake.png", "image/png", undefined, GIF_BYTES));
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe(
+      '"fake.png" is not JPG or PNG. Choose a JPG or PNG image.',
+    );
+    expect(screen.queryByRole("button", { name: /^View picture/ })).toBeNull();
+
+    pick(picture("photo.png", "image/png", undefined, JPEG_BYTES));
+    await flush();
+    confirmMerge();
+    await pressMerge();
+    expect(sentBodies()[0].pictures).toEqual([
+      {
+        fileName: "photo.png",
+        contentType: "image/jpeg",
+        dataBase64: "/9j/4A==",
+      },
+    ]);
+  });
+
+  it("L6: Remove picture is a 36px control", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    renderPage();
+    await find("ben.merge@example.com");
+    pick(picture("one.png", "image/png"));
+    await flush();
+    const remove = screen.getByRole("button", { name: "Remove picture 1" });
+    expect(remove.className).toContain("h-9");
+    expect(remove.className).toContain("w-9");
+  });
+});
+
+describe("MemberMergePage > after the merge (review L5, L7 on #5160)", () => {
+  it("L5: focus moves to the Accounts merged heading", async () => {
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    renderPage();
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 2, name: "Accounts merged" }),
+    );
+  });
+
+  it("L7: a read of either member that is on screen is read again", async () => {
+    const client = makeQueryClient();
+    const read = vi.fn().mockResolvedValue({ balance: 1 });
+    function OnScreen() {
+      useQuery({ queryKey: ["getWithdrawDetail", "u1"], queryFn: read });
+      return null;
+    }
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    render(
+      <QueryClientProvider client={client}>
+        <OnScreen />
+        <MemberMergePage
+          userId="u1"
+          from={null}
+          heading="Alice Smith"
+          chip={{ initials: "AS", text: "Alice Smith · alice.s" }}
+          links={memberLinks("u1", null, false)}
+        />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(doneBox()).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
 });
