@@ -250,8 +250,12 @@ describe('summariseLegacyPartnerHidden (#3112)', () => {
     });
     const report = formatLegacyPartnerHiddenReport(summary);
     expect(summary.legacy).toEqual([]);
-    expect(report).toContain('None. Every unavailable programme has a saved reason.');
-    expect(report).toContain('With a saved hide reason (auto-return can see them): 1');
+    expect(report).toContain(
+      'None. Every unavailable programme has a saved reason.',
+    );
+    expect(report).toContain(
+      'With a saved hide reason (auto-return can see them): 1',
+    );
   });
 });
 
