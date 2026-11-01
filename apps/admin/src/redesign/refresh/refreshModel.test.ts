@@ -1,0 +1,346 @@
+/**
+ * Page 22 · Refresh from partner (#4207): the words and numbers the boards
+ * draw from the server's preview and apply answers.
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  FIXTURE_APPLY_DONE,
+  FIXTURE_PREVIEW_NOTHING,
+  FIXTURE_SUMMARY,
+} from "./refreshFixtures";
+import {
+  MAX_REREAD_IDS,
+  applyOutcome,
+  changeRows,
+  monthOptions,
+  monthWords,
+  moneyWords,
+  nothingWouldChange,
+  parseConversionIds,
+  previewFrames,
+  quietLine,
+  reasonProblem,
+  refreshGates,
+  statusWords,
+  utcMonth,
+} from "./refreshModel";
+
+describe("refreshModel: months (#4207)", () => {
+  it("utcMonth > then the server's own month, in UTC", () => {
+    // 1 Nov 06:00 in Bangkok is still 31 Oct in UTC; the server refuses a
+    // month after its own, so the newest choice follows UTC.
+    expect(utcMonth(new Date("2026-10-31T23:00:00.000Z"))).toBe("2026-10");
+    expect(utcMonth(new Date("2026-11-01T00:00:00.000Z"))).toBe("2026-11");
+  });
+
+  it("monthOptions > then 24 months, newest first, named in words", () => {
+    const options = monthOptions(new Date("2026-11-01T05:00:00.000Z"));
+    expect(options).toHaveLength(24);
+    expect(options[0]).toEqual({ value: "2026-11", label: "November 2026" });
+    expect(options[1]).toEqual({ value: "2026-10", label: "October 2026" });
+    expect(options[23]).toEqual({ value: "2024-12", label: "December 2024" });
+  });
+
+  it("monthWords > then the month in words; anything else as it came", () => {
+    expect(monthWords("2026-10")).toBe("October 2026");
+    expect(monthWords("2026-01")).toBe("January 2026");
+    expect(monthWords("2026-13")).toBe("2026-13");
+    expect(monthWords("")).toBe("");
+  });
+});
+
+describe("refreshModel: the preview (#4207)", () => {
+  it("previewFrames > then approved, other changes (rejected or newly found) and rows read", () => {
+    expect(previewFrames(FIXTURE_SUMMARY)).toEqual({
+      approved: 312,
+      approvedMoney: "14,880.40 THB",
+      other: 53,
+      read: 18417,
+    });
+  });
+
+  it("previewFrames > given new rows that arrive approved > then they count once, as approved", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      new_rows: 5,
+      transitions: {
+        "pending→approved": { count: 10, payout_by_currency: { THB: "10" } },
+      },
+      newly_approved: { count: 12, payout_by_currency: { THB: "12" } },
+    };
+    // 12 approved = 10 moved + 2 new; the other 3 new rows are other changes.
+    expect(previewFrames(summary)).toMatchObject({ approved: 12, other: 3 });
+  });
+
+  it("moneyWords > then each currency as the guide writes money, never summed", () => {
+    expect(moneyWords({ THB: "14880.40" })).toBe("14,880.40 THB");
+    expect(moneyWords({ THB: "1920", USD: "7.5" })).toBe(
+      "1,920.00 THB · 7.50 USD",
+    );
+    expect(moneyWords({})).toBe("—");
+    expect(moneyWords(undefined)).toBe("—");
+  });
+
+  it("changeRows > then one row per from > to change, then the new rows", () => {
+    expect(changeRows(FIXTURE_SUMMARY)).toEqual([
+      {
+        key: "pending→approved",
+        from: "pending",
+        to: "approved",
+        count: 312,
+        money: "14,880.40 THB",
+      },
+      {
+        key: "pending→rejected",
+        from: "pending",
+        to: "rejected",
+        count: 41,
+        money: "1,920.00 THB",
+      },
+      { key: "new", from: "new", to: null, count: 12, money: "—" },
+    ]);
+  });
+
+  it("statusWords > then the status pill's words and tone", () => {
+    expect(statusWords("pending")).toEqual({
+      label: "Pending",
+      tone: "warning",
+    });
+    expect(statusWords("approved")).toEqual({
+      label: "Approved",
+      tone: "positive",
+    });
+    expect(statusWords("rejected")).toEqual({
+      label: "Rejected",
+      tone: "danger",
+    });
+    expect(statusWords("reversed")).toEqual({
+      label: "Reversed",
+      tone: "danger",
+    });
+    expect(statusWords("new")).toEqual({ label: "New", tone: "info" });
+    expect(statusWords("")).toEqual({ label: "No status", tone: "neutral" });
+    expect(statusWords("on_hold")).toEqual({
+      label: "On hold",
+      tone: "neutral",
+    });
+  });
+
+  it("quietLine > then unchanged, held and skipped; the rarer skips only when there are some", () => {
+    expect(quietLine(FIXTURE_SUMMARY)).toEqual([
+      "Unchanged: 18,044",
+      "Held, our checks decide: 5",
+      "Skipped, would move a final status back: 3",
+    ]);
+    expect(
+      quietLine({
+        ...FIXTURE_SUMMARY,
+        in_lookback: false,
+        skipped_final: 7,
+        skipped_never_stored_before_floor: 2,
+      }),
+    ).toEqual([
+      "Unchanged: 18,044",
+      "Held, our checks decide: 5",
+      "Skipped, would move a final status back: 3",
+      "Final rows left alone, month older than 4 months: 7",
+      "Never stored before January 2026, not brought in: 2",
+    ]);
+  });
+
+  it("nothingWouldChange > only when nothing moves and the whole month was read", () => {
+    expect(nothingWouldChange(FIXTURE_PREVIEW_NOTHING.summary)).toBe(true);
+    expect(nothingWouldChange(FIXTURE_SUMMARY)).toBe(false);
+    expect(
+      nothingWouldChange({ ...FIXTURE_SUMMARY, transitions: {}, new_rows: 1 }),
+    ).toBe(false);
+    // The preview stopped at its page cap: the apply reads further, so the
+    // page cannot say nothing would change.
+    expect(
+      nothingWouldChange({
+        ...FIXTURE_PREVIEW_NOTHING.summary,
+        truncated: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("refreshModel: who may do what (#4207)", () => {
+  const can = (allowed: string[]) => (permission: string) =>
+    allowed.includes(permission);
+
+  it("a Super Admin at head office > then preview and apply", () => {
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "superadmin",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: true, mayApply: true });
+    // The mock sign-in carries the admin's word for the same role.
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "super_admin",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: true, mayApply: true });
+  });
+
+  it("an approver with conversion:manage > then preview only", () => {
+    expect(
+      refreshGates({
+        isHq: true,
+        apiRole: "approver",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: true, mayApply: false });
+  });
+
+  it("a viewer > then neither", () => {
+    expect(
+      refreshGates({ isHq: true, apiRole: "viewer", can: can([]) }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+    expect(
+      refreshGates({ isHq: true, apiRole: undefined, can: can([]) }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+  });
+
+  it("a country admin, even a Super Admin > then neither (the server is head office only)", () => {
+    expect(
+      refreshGates({
+        isHq: false,
+        apiRole: "superadmin",
+        can: can(["conversion:manage"]),
+      }),
+    ).toEqual({ mayPreview: false, mayApply: false });
+  });
+});
+
+describe("refreshModel: the confirm step (#4207)", () => {
+  it("reasonProblem > then the server's 10 to 500 characters, said before sending", () => {
+    expect(reasonProblem("too short")).toBe(
+      "Write at least 10 characters, so Platform activity says what you checked.",
+    );
+    expect(reasonProblem("Involve fixed the October approvals")).toBeNull();
+    expect(reasonProblem("x".repeat(501))).toBe(
+      "Keep the reason to 500 characters.",
+    );
+  });
+
+  it("applyOutcome > given a clean run > then a toast that names the month", () => {
+    expect(applyOutcome(FIXTURE_APPLY_DONE, "2026-10")).toEqual({
+      kind: "toast",
+      title: "October 2026 refreshed",
+      text: "18,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
+    });
+  });
+
+  it("applyOutcome > given a replay > then it says nothing ran twice", () => {
+    expect(
+      applyOutcome({ ...FIXTURE_APPLY_DONE, replayed: true }, "2026-10"),
+    ).toEqual({
+      kind: "toast",
+      title: "October 2026 was already refreshed",
+      text: "This request ran before, so nothing ran twice. Saved in Platform activity.",
+    });
+  });
+
+  it("applyOutcome > given the partner could not be read or rows failed > then a notice, never a success toast", () => {
+    expect(
+      applyOutcome(
+        {
+          ...FIXTURE_APPLY_DONE,
+          ingested: 0,
+          skipped_backwards: 0,
+          partner_read_failed: true,
+        },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "notice",
+      title: "October 2026 refreshed in part",
+      text: "0 rows read again, Involve Asia could not be read; the nightly run tries again. Saved in Platform activity.",
+    });
+    expect(
+      applyOutcome(
+        {
+          ...FIXTURE_APPLY_DONE,
+          skipped_backwards: 0,
+          failed_rows: 4,
+          truncated: "page_cap",
+        },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "notice",
+      title: "October 2026 refreshed in part",
+      text: "18,417 rows read again, 4 rows failed and are tried again tonight, stopped at the per-run limit; the nightly run carries on. Saved in Platform activity.",
+    });
+  });
+
+  it("applyOutcome > given a refusal > then a notice that nothing was written", () => {
+    expect(
+      applyOutcome(
+        {
+          operation_status: "refused",
+          replayed: false,
+          reason: "reconciliation_disabled",
+        },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "notice",
+      title: "October 2026 was not refreshed",
+      text: "Involve reconciliation is switched off on this server. Nothing was written.",
+    });
+    expect(
+      applyOutcome(
+        { operation_status: "refused", replayed: false, reason: "locked" },
+        "2026-10",
+      ),
+    ).toEqual({
+      kind: "notice",
+      title: "October 2026 was not refreshed",
+      text: "locked. Nothing was written.",
+    });
+  });
+});
+
+describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
+  it("parseConversionIds > then the IDs split on | , spaces or new lines, each once", () => {
+    expect(parseConversionIds("670041412 | 671101377")).toEqual({
+      ids: ["670041412", "671101377"],
+      error: null,
+    });
+    expect(parseConversionIds(" 670041412,671101377\n670041412 ")).toEqual({
+      ids: ["670041412", "671101377"],
+      error: null,
+    });
+  });
+
+  it("parseConversionIds > given nothing > then it asks for an ID", () => {
+    expect(parseConversionIds("  |  ")).toEqual({
+      ids: [],
+      error: "Enter at least one conversion ID.",
+    });
+  });
+
+  it("parseConversionIds > given something that is not an ID > then it names it", () => {
+    expect(parseConversionIds("670041412 67/00")).toEqual({
+      ids: [],
+      error: "Not a conversion ID: 67/00",
+    });
+  });
+
+  it(`parseConversionIds > given more than ${MAX_REREAD_IDS} > then it asks for fewer`, () => {
+    const many = Array.from({ length: MAX_REREAD_IDS + 1 }, (_, i) =>
+      String(600000 + i),
+    ).join(" ");
+    expect(parseConversionIds(many)).toEqual({
+      ids: [],
+      error: `Up to ${MAX_REREAD_IDS} IDs at a time. You entered ${MAX_REREAD_IDS + 1}.`,
+    });
+  });
+});
