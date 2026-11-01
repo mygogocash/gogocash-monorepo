@@ -296,6 +296,13 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.13: Expo SDK 58.0.22 and React Native 0.88.1 (#5161), so @expo/cli no
+  // longer pulls zod 3 (CVE-2023-54404). expo 58.0.7->58.0.22, expo-modules-core
+  // 58.0.15->58.0.29, expo-modules-jsi 58.0.10->58.0.21, expo-asset, expo-constants,
+  // expo-file-system and expo-font moved, react-native 0.88.0-rc.4->0.88.1 and
+  // hermes-compiler 260318099.0.4->.0.5. The module list is unchanged, but the
+  // native code changed: the 0.9.0 hazard above. runtimeVersion follows
+  // appVersion, so this bump keeps the new JS off 1.0.12 binaries.
   // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
   // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
   // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin
@@ -365,7 +372,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.12",
+  version: "1.0.13",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.

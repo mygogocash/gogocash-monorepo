@@ -258,6 +258,31 @@ test("manifest > csv-parse > override pins the patched floor", () => {
   );
 });
 
+// Dependabot #180 (CVE-2023-54404): zod before 4.6.6 records one issue per
+// failing array element with no cap, so an oversized array can exhaust memory.
+// There is no fixed 3.x, so this override is repo-wide on purpose, unlike the
+// narrow uuid overrides: a parent-scoped pin would let any future 3.x consumer
+// bring the CVE back. Every current consumer accepts zod 4 (#5161).
+test("lockfile > zod > no copy below 4.6.6 (Dependabot #180)", () => {
+  const stale = lockEntriesFor("zod").filter(
+    ({ version }) => compareVersions(version, "4.6.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "zod below 4.6.6 (CVE-2023-54404: memory exhaustion validating oversized arrays); keep the zod override and regenerate package-lock.json (see #5161)",
+  );
+});
+
+test("manifest > zod > override pins the patched floor", () => {
+  const override = manifest.overrides?.zod;
+  assert.equal(typeof override, "string", "zod must be overridden at the root (#5161)");
+  assert.ok(
+    compareVersions(override, "4.6.6") >= 0,
+    "the zod override must stay on 4.6.6 or later so the MCP SDK and lint tooling cannot keep a 3.x copy (#5161)",
+  );
+});
+
 test("lockfile > postcss > every copy is >= 8.5.10 (Dependabot #24)", () => {
   const stale = lockEntriesFor("postcss").filter(
     ({ version }) => compareVersions(version, "8.5.10") < 0,
@@ -506,12 +531,10 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
     {
       exceljs: manifest.overrides?.["exceljs@4.4.0"]?.uuid,
       gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
-      xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
     },
     {
       exceljs: "11.1.1",
       gaxios: "11.1.1",
-      xcode: "11.1.1",
     },
   );
 });

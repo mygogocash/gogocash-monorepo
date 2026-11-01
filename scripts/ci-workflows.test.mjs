@@ -2059,11 +2059,17 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * (follow-redirects 1.16.1) were retired. #4924 moved the lockfile to
  * node-forge 1.4.1 and follow-redirects 1.16.2, so neither purl is in the
  * tree, and the follow-redirects entry would have expired on 2026-11-02.
+ *
+ * 2026-11-01: CVE-2023-54404 (zod 3.25.76, Dependabot #180) was retired. #5161
+ * moved the app to Expo SDK 58.0.22, whose @expo/cli no longer depends on zod,
+ * and the root overrides pin zod 4.6.7, so no 3.x copy is left in the tree.
+ * The upgrade went in under a one-time min-release-age exception the founder
+ * approved for exactly 50 Expo and Meta versions published 2026-10-26 to
+ * 2026-10-31.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
-  { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {

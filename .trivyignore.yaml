@@ -40,24 +40,16 @@ vulnerabilities:
       entry with the upstream pin once a fixed version clears
       min-release-age=7.
 
-  - id: CVE-2023-54404
-    purls:
-      - "pkg:npm/zod@3.25.76"
-    expired_at: 2026-11-24
-    statement: >-
-      Security/CTO reviewed 2026-10-25: zod 3.25.76 can spend unbounded time
-      validating very large arrays. The only fixed line is zod 4 (4.6.6);
-      there is no fixed 3.x. The root 3.25.76 copy is required by @expo/cli
-      (^3.25.76, build tooling), eslint-plugin-react-hooks (lint),
-      zod-to-json-schema and zod-validation-error, and by
-      @modelcontextprotocol/sdk inside the two MCP servers, whose own tool
-      schemas use their zod 4.6.6 copies. No app, API or admin runtime code
-      imports zod. The MCP servers only parse requests from authenticated
-      operators or the member's own token, so an oversized array costs the
-      caller's own session. Residual risk accepted: a tooling or MCP process
-      slowed by its own caller. Re-review by 2026-11-24, or immediately when
-      @expo/cli moves to zod 4; replace this entry with an override then.
-
+# CVE-2023-54404 (zod 3.25.76, Dependabot #180) retired 2026-11-01. #5161 moved
+# the app to Expo SDK 58.0.22, whose @expo/cli 58.1.18 no longer depends on zod,
+# and the root overrides now pin zod 4.6.7, so the lockfile has a single zod
+# 4.6.7 and no 3.x copy (dependency-hygiene.test.mjs pins the 4.6.6 floor). The
+# upgrade went in under a one-time min-release-age exception the founder
+# approved on 2026-11-01 for exactly 50 versions published 2026-10-26 to
+# 2026-10-31: the Expo SDK packages, React Native 0.88.1 with its
+# @react-native/* tooling and hermes-compiler, and noxcturnal 0.1.11 with its
+# platform binaries. Every other package kept the seven-day window.
+#
 # CVE-2026-85393, CVE-2026-118779, CVE-2026-118782, CVE-2026-119187,
 # CVE-2026-119188 and CVE-2026-119190 (node-forge 1.4.0) and CVE-2026-116689
 # (follow-redirects 1.16.1) retired 2026-11-01. #4924 moved the lockfile to
