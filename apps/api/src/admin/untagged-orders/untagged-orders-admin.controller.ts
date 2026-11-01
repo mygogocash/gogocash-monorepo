@@ -8,14 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import {
-  IsBoolean,
-  IsInt,
-  IsOptional,
-  Max,
-  Min,
-  ValidateIf,
-} from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
 import { Request } from 'express';
 
 import { UntaggedOrderAlertSettingsService } from 'src/ops-alert/untagged-order-alert-settings.service';
@@ -42,10 +35,6 @@ export class PatchUntaggedOrdersSettingsDto {
   @IsOptional()
   @IsBoolean()
   alert_enabled?: boolean;
-
-  /** At least one field must be present — enforced in the service too. */
-  @ValidateIf((o: PatchUntaggedOrdersSettingsDto) => false)
-  _requireOne?: never;
 }
 
 /**
