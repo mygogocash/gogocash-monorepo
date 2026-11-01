@@ -57,10 +57,17 @@ export interface UntaggedShopWeek {
 
 /**
  * A shop-week as read, with the partner source the alert claims on. Internal:
- * the admin page gets `UntaggedShopWeek`, which leaves the source out.
+ * the admin page gets `UntaggedShopWeek` (no `source`; `brand_page_id` filled
+ * in `weeklyReport`).
  */
-interface ShopWeekRead extends UntaggedShopWeek {
+interface ShopWeekRead {
+  week: string;
   source: string;
+  network: string;
+  offer_id: number;
+  shop: string;
+  count: number;
+  previous_count: number;
 }
 
 export interface UntaggedWeeklyReport {
