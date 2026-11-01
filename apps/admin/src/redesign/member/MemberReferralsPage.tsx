@@ -4,14 +4,15 @@ import { cutMoney2 } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import InviteQrMark from "@/components/referral/InviteQrMark";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import { Modal } from "@/components/ui/modal";
 import {
   getReferralReceipt,
   getUserReferralSummary,
 } from "@/lib/api/adminModulesApi";
+import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
 
-import { FrameIcon } from "../frame/frameIcons";
 import { formatMoney } from "../format";
 import Button, { IconButton } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -278,26 +279,30 @@ export default function MemberReferralsPage({
                   {summary?.user.referralCode || "—"}
                 </span>
               </CardRow>
-              {/* Drawn, but the admin cannot make a QR code yet (#3482). */}
-              <CardRow
-                label="QR code"
-                tool={
-                  <IconButton
-                    icon="download"
-                    label="Download QR code"
-                    size={28}
-                    aria-disabled="true"
-                  />
-                }
-              >
-                <span
-                  role="img"
-                  aria-label="QR code, not available yet"
-                  className="border-ggc-line rounded-ggc-md bg-ggc-surface text-ggc-ink-faint flex h-[110px] w-[110px] items-center justify-center border"
+              {invite && canDrawInviteQr(invite.full) ? (
+                <CardRow
+                  label="QR code"
+                  tool={
+                    <IconButton
+                      icon="download"
+                      label="Download QR code"
+                      size={28}
+                      onClick={() => {
+                        void downloadInviteQrPng(
+                          invite.full,
+                          summary?.user.referralCode ?? "",
+                        );
+                      }}
+                    />
+                  }
                 >
-                  <FrameIcon name="grid" size={40} strokeWidth={1.5} />
-                </span>
-              </CardRow>
+                  <InviteQrMark
+                    inviteUrl={invite.full}
+                    size={110}
+                    className="border-ggc-line rounded-ggc-md border"
+                  />
+                </CardRow>
+              ) : null}
             </div>
             <div className={CARD}>
               <span className="text-ggc-body text-ggc-ink pb-1.5 font-bold">
