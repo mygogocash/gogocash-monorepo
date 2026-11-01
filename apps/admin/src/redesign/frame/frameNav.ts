@@ -524,6 +524,26 @@ function pieceRoute(item: FrameNavItem): FrameNavItem {
     : item;
 }
 
+/**
+ * The whole menu with each routed line listed at both of its paths, the
+ * classic one and the redesigned one, whatever its piece. For naming a page
+ * from an address that may be either (Access denied names `/quest/rank-prizes`
+ * "Rank prizes", not the quest list its prefix matches); never for drawing a
+ * menu.
+ */
+export function frameSectionsByAnyPath(): FrameNavSection[] {
+  return FRAME_SECTIONS.map((section) => ({
+    ...section,
+    groups: section.groups.map((group) => ({
+      ...group,
+      items: group.items.flatMap((item) => {
+        const routed = PIECE_ROUTED_PATHS[item.path];
+        return routed ? [item, { ...item, path: routed.path }] : [item];
+      }),
+    })),
+  }));
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
  *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
  *  sections are dropped. */

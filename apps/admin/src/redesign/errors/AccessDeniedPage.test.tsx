@@ -115,6 +115,25 @@ describe("1A · Access denied (page 82, #4334)", () => {
     ).toBeInTheDocument();
   });
 
+  it("given a role without quests sent from Rank prizes > then it names Rank prizes, not the quest list (#4252)", () => {
+    // The menu line reads `/quest?panel=rewards`; the redesigned page lives at
+    // `/quest/rank-prizes`, which only a prefix of the quest list matched.
+    session.user = { ...ANALYST, role: "country_lead_th", apiRole: undefined };
+    catalog.roles = [
+      {
+        id: "country_lead_th",
+        label: "Country lead TH",
+        system: false,
+        permissions: ["brands:view"],
+      },
+    ];
+    openFrom("/quest/rank-prizes");
+
+    expect(
+      screen.getByText("Your role, Country lead TH, cannot open Rank prizes."),
+    ).toBeInTheDocument();
+  });
+
   it("given a custom role the role list grants the page (a stale link) > then it says this page", () => {
     session.user = { ...ANALYST, role: "country_lead_th", apiRole: undefined };
     catalog.roles = [

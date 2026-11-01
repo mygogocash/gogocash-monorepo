@@ -41,20 +41,29 @@ import {
   pickerQuests,
   poolWords,
   prizeWords,
+  prizesFrozenBy,
   questPickerLabel,
   rankPrizesSaveError,
   rankPrizesSavePayload,
   rankPrizesStage,
   rankPrizesStageNow,
+  rankRemoval,
   refusalCode,
   sortedPrizes,
   withAddedRank,
   withPrize,
-  withoutRank,
 } from "./rankPrizesModel";
 
 type Panel =
   { kind: "add" } | { kind: "edit"; rank: number } | { kind: "payout" };
+
+/** What a dialog asks before a save goes. */
+type Ask = {
+  title: string;
+  consequence: string;
+  confirmLabel: string;
+  tone?: "primary" | "danger";
+};
 
 /** One save, as the page sends it, with the words for after and for asking. */
 type PendingSave = {
@@ -68,13 +77,27 @@ type PendingSave = {
   distribution: RewardDistributionDraft;
   /** The confirmation once it saved: "Rank 6 added: 150.00 THB." */
   done: string;
-  /** Board 1C: what the admin agrees to before a running quest changes. */
-  ask: { title: string; consequence: string; confirmLabel: string } | null;
+  /**
+   * Board 1C: what the admin agrees to before a running quest changes.
+   * Agreeing sends the server's consent.
+   */
+  ask: Ask | null;
+  /**
+   * Asked at any stage, without consent: a removal saves at once and moves
+   * the ranks below it up.
+   */
+  confirm?: Ask;
 };
+
+/** The open dialog: the save it holds, its words, and whether it is consent. */
+type Asking = { pending: PendingSave; dialog: Ask; acknowledgeLive: boolean };
 
 const TITLE = "Rank prizes";
 const SUBTITLE = "Set how much each winning rank gets and when it is paid.";
 const LOCK_READ_OFF = "Saves are off until the lock read works.";
+const LIST_READ_OFF = "Saves are off until the quest list loads again.";
+const QUEST_GONE =
+  "That quest is no longer in your list. Pick another quest to see its prizes.";
 /** setTimeout's longest wait; a longer one would fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -119,16 +142,18 @@ export default function RankPrizesPage() {
     refetchOnMount: "always",
   });
   const quests = listQ.data ?? [];
+  // The quest the admin picked or opened a panel on; until then the page
+  // shows the default one. Once set, it never falls back to another quest:
+  // if it drops out of a list read again, the page says so (QUEST_GONE).
   const [questId, setQuestId] = useState("");
-  const selectedId = quests.some((row) => row._id === questId)
-    ? questId
-    : defaultQuestId(quests, openedAtMs);
+  const selectedId = questId || defaultQuestId(quests, openedAtMs);
   const quest = quests.find((row) => row._id === selectedId) ?? null;
+  const questGone = questId !== "" && quest === null && quests.length > 0;
 
   const locksQ = useQuery({
     queryKey: questEffectiveTasksQueryKey(selectedId),
     queryFn: () => fetchQuestEffectiveTasks(selectedId),
-    enabled: Boolean(selectedId),
+    enabled: quest !== null,
     retry: false,
     staleTime: 0,
     refetchOnMount: "always",
@@ -157,9 +182,17 @@ export default function RankPrizesPage() {
   }, [nextChange, tick, selectedId, queryClient]);
 
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [asking, setAsking] = useState<PendingSave | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // The quest an open panel or ask belongs to has left the list: close them
+  // now, so nothing typed for it can be saved to another quest.
+  if (questGone && (panel !== null || asking !== null)) {
+    setPanel(null);
+    setAsking(null);
+    setSaveError(null);
+  }
 
   const saveM = useMutation({
     mutationFn: ({
@@ -207,7 +240,7 @@ export default function RankPrizesPage() {
       if (code === LIVE_CHANGE_UNCONFIRMED && pending.ask && !acknowledgeLive) {
         // It started between the lock read and the save: ask first (1C).
         setSaveError(null);
-        setAsking(pending);
+        setAsking({ pending, dialog: pending.ask, acknowledgeLive: true });
         return;
       }
       // The agreed change was built from an old list: close the ask, so the
@@ -225,7 +258,11 @@ export default function RankPrizesPage() {
     );
   }
 
-  if (listQ.isError) {
+  const listReadFailed = listQ.isError;
+
+  // Only a list never read replaces the page. A list read again that fails
+  // keeps the page, the open panel and what was typed (below).
+  if (listQ.isLoadingError) {
     return (
       <Shell>
         <StateBlock
@@ -237,6 +274,38 @@ export default function RankPrizesPage() {
           )}
           onRetry={() => void listQ.refetch()}
         />
+      </Shell>
+    );
+  }
+
+  function pickQuest(id: string) {
+    setQuestId(id);
+    setPanel(null);
+    setAsking(null);
+    setSaveError(null);
+    setNotice(null);
+  }
+
+  const pickerOptions = pickerQuests(quests).map((row) => ({
+    value: row._id,
+    label: questPickerLabel(row),
+  }));
+
+  if (questGone) {
+    return (
+      <Shell>
+        <FormField
+          as="select"
+          label="Quest"
+          className="max-w-md"
+          value=""
+          options={[
+            { value: "", label: "Pick a quest", disabled: true },
+            ...pickerOptions,
+          ]}
+          onChange={(event) => pickQuest(event.target.value)}
+        />
+        <Notice tone="rule">{QUEST_GONE}</Notice>
       </Shell>
     );
   }
@@ -254,15 +323,26 @@ export default function RankPrizesPage() {
   }
 
   const stage = rankPrizesStage(quest, capabilities, nowMs);
+  const frozenNow =
+    stage === "frozen"
+      ? frozenWords(
+          prizesFrozenBy(quest, capabilities, nowMs),
+          revisionsEnabled,
+        )
+      : "";
   const prizes = sortedPrizes(quest.rewards);
   const distribution = distributionFromQuest(quest);
   const payout = payoutSummary(quest, distribution);
   const locked = lockedRanks(quest, stage);
   const lockReadFailed = locksQ.isError;
-  // Edits wait for this page's own reads of the list and the locks: a page
-  // that guessed would offer a box the server refuses.
+  // Edits wait for this page's own reads of the list and the locks, and stop
+  // while the list cannot be read again: a page that guessed would offer a
+  // box the server refuses.
   const readsDone =
-    listQ.isFetchedAfterMount && locksQ.isFetchedAfterMount && locksQ.isSuccess;
+    listQ.isFetchedAfterMount &&
+    !listReadFailed &&
+    locksQ.isFetchedAfterMount &&
+    locksQ.isSuccess;
   const canEdit =
     mayWrite && readsDone && (stage === "before" || stage === "running");
   const rankToAdd = nextRank(prizes);
@@ -271,13 +351,12 @@ export default function RankPrizesPage() {
 
   /** Why an open panel cannot save right now; the typed value stays. */
   function blockedReason(rank?: number): string | null {
+    if (listReadFailed) return LIST_READ_OFF;
     if (!readsDone) return LOCK_READ_OFF;
     if (stage === "ended") {
       return "This quest has ended, so nothing here can change.";
     }
-    if (stage === "frozen") {
-      return frozenWords(capabilities?.freeze_reason, revisionsEnabled);
-    }
+    if (stage === "frozen") return frozenNow;
     if (rank !== undefined && locked.has(rank)) {
       return `Rank ${rank} is locked: the quest has started.`;
     }
@@ -285,6 +364,8 @@ export default function RankPrizesPage() {
   }
 
   function open(next: Panel) {
+    // Pin the quest: a panel never moves to another quest on its own.
+    if (quest) setQuestId(quest._id);
     setPanel(next);
     setSaveError(null);
     setNotice(null);
@@ -299,14 +380,19 @@ export default function RankPrizesPage() {
    * Adding a rank or changing how prizes are paid on a running quest asks
    * first; the server wants that consent. The stage is read again at the
    * click, so a page left open across the start still asks. Prize edits never
-   * ask: once the quest starts they are locked, and the server says so.
+   * ask: once the quest starts they are locked, and the server says so. A
+   * removal always asks, without consent: it saves at once and renumbers.
    */
   function send(pending: PendingSave) {
     if (!canEdit) return;
     setSaveError(null);
     const stageNow = rankPrizesStageNow(pending.quest, capabilities);
     if (pending.ask && stageNow === "running") {
-      setAsking(pending);
+      setAsking({ pending, dialog: pending.ask, acknowledgeLive: true });
+      return;
+    }
+    if (pending.confirm) {
+      setAsking({ pending, dialog: pending.confirm, acknowledgeLive: false });
       return;
     }
     saveM.mutate({ pending, acknowledgeLive: false });
@@ -341,12 +427,19 @@ export default function RankPrizesPage() {
 
   function removeRank(rank: number) {
     if (!quest) return;
+    const removal = rankRemoval(prizes, rank);
     send({
       quest,
-      prizes: withoutRank(prizes, rank),
+      prizes: removal.after,
       distribution,
-      done: `Rank ${rank} removed.`,
+      done: removal.done,
       ask: null,
+      confirm: {
+        title: `Remove rank ${rank}?`,
+        consequence: removal.consequence,
+        confirmLabel: `Remove rank ${rank}`,
+        tone: "danger",
+      },
     });
   }
 
@@ -419,20 +512,20 @@ export default function RankPrizesPage() {
           label="Quest"
           className="max-w-md"
           value={selectedId}
-          options={pickerQuests(quests).map((row) => ({
-            value: row._id,
-            label: questPickerLabel(row),
-          }))}
-          onChange={(event) => {
-            setQuestId(event.target.value);
-            setPanel(null);
-            setAsking(null);
-            setSaveError(null);
-            setNotice(null);
-          }}
+          options={pickerOptions}
+          onChange={(event) => pickQuest(event.target.value)}
         />
 
         {notice ? <Notice tone="confirmation">{notice}</Notice> : null}
+
+        {listReadFailed ? (
+          <StateBlock
+            variant="error"
+            what="the latest quest list"
+            reason={getApiErrorMessage(listQ.error, LIST_READ_OFF)}
+            onRetry={() => void listQ.refetch()}
+          />
+        ) : null}
 
         {stage === "running" ? (
           <Notice tone="rule">
@@ -440,11 +533,7 @@ export default function RankPrizesPage() {
             for them.{canAdd ? " You can still add a rank." : ""}
           </Notice>
         ) : null}
-        {stage === "frozen" ? (
-          <Notice tone="rule">
-            {frozenWords(capabilities?.freeze_reason, revisionsEnabled)}
-          </Notice>
-        ) : null}
+        {stage === "frozen" ? <Notice tone="rule">{frozenNow}</Notice> : null}
         {stage === "ended" ? (
           <Notice tone="rule">
             This quest has ended. The prizes are settled, so nothing here can
@@ -504,7 +593,11 @@ export default function RankPrizesPage() {
             <StateBlock
               variant="empty"
               title="No prizes yet"
-              text="Add a rank so the winners have something to win."
+              text={
+                canAdd
+                  ? "Add a rank so the winners have something to win."
+                  : "No prizes were set for this quest."
+              }
             />
           ) : (
             <DataTable
@@ -553,7 +646,7 @@ export default function RankPrizesPage() {
           currency={editing.currency}
           prizes={prizes}
           saving={saving}
-          error={saveError}
+          error={asking ? null : saveError}
           blockedReason={blockedReason(editing.rank)}
           onSave={(amount) => savePrize(editing, amount)}
           onRemove={() => removeRank(editing.rank)}
@@ -581,13 +674,18 @@ export default function RankPrizesPage() {
 
       <ConfirmDialog
         open={Boolean(asking)}
-        title={asking?.ask?.title ?? ""}
-        consequence={asking?.ask?.consequence ?? ""}
-        confirmLabel={asking?.ask?.confirmLabel ?? ""}
+        title={asking?.dialog.title ?? ""}
+        consequence={asking?.dialog.consequence ?? ""}
+        confirmLabel={asking?.dialog.confirmLabel ?? ""}
+        tone={asking?.dialog.tone}
         busy={saving}
         error={asking ? saveError : null}
         onConfirm={() => {
-          if (asking) saveM.mutate({ pending: asking, acknowledgeLive: true });
+          if (!asking) return;
+          saveM.mutate({
+            pending: asking.pending,
+            acknowledgeLive: asking.acknowledgeLive,
+          });
         }}
         onCancel={() => {
           setAsking(null);

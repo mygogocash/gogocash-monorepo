@@ -24,12 +24,14 @@ import {
   payoutSummary,
   pickerQuests,
   poolWords,
+  prizesFrozenBy,
   prizeWords,
   questPickerLabel,
   rankPrizesSaveError,
   rankPrizesSavePayload,
   rankPrizesStage,
   rankPrizesStageNow,
+  rankRemoval,
   sortedPrizes,
   withAddedRank,
   withPrize,
@@ -136,6 +138,38 @@ describe("rank prizes > typing a prize", () => {
     expect(withoutRank(saved, 2)).toEqual([
       { rank: 1, reward: 100.555, currency: "thb" },
     ]);
+  });
+
+  it("given rank 2 of 5 removed > then 3rd to 5th move up one place, so no place is left with nothing to win", () => {
+    // The payout reads prizes by rank (`leaderboard[rank - 1]`): a gap at 2
+    // would leave second place with no prize. The classic editor renumbers
+    // the same way (`renumberRewards`).
+    expect(withoutRank(FIXTURE_PRIZES, 2)).toEqual([
+      { rank: 1, reward: 1200, currency: "THB" },
+      { rank: 2, reward: 500, currency: "THB" },
+      { rank: 3, reward: 300, currency: "THB" },
+      { rank: 4, reward: 200, currency: "THB" },
+    ]);
+    expect(withoutRank(FIXTURE_PRIZES, 5)).toEqual(FIXTURE_PRIZES.slice(0, 4));
+  });
+
+  it("given a removal > then the ask says what goes, what moves up and the pool before and after", () => {
+    expect(rankRemoval(FIXTURE_PRIZES, 2)).toEqual({
+      after: withoutRank(FIXTURE_PRIZES, 2),
+      consequence:
+        "Rank 2 (800.00 THB) is removed. Ranks 3 to 5 become ranks 2 to 4, so rank 2 now wins 500.00 THB. The prize pool goes from 3,000.00 THB to 2,200.00 THB.",
+      done: "Rank 2 removed; ranks 3 to 5 moved up.",
+    });
+    expect(rankRemoval(FIXTURE_PRIZES, 4)).toMatchObject({
+      consequence:
+        "Rank 4 (300.00 THB) is removed. Rank 5 becomes rank 4, so rank 4 now wins 200.00 THB. The prize pool goes from 3,000.00 THB to 2,700.00 THB.",
+      done: "Rank 4 removed; rank 5 moved up.",
+    });
+    expect(rankRemoval(FIXTURE_PRIZES, 5)).toMatchObject({
+      consequence:
+        "Rank 5 (200.00 THB) is removed. The prize pool goes from 3,000.00 THB to 2,800.00 THB.",
+      done: "Rank 5 removed.",
+    });
   });
 });
 
@@ -346,15 +380,98 @@ describe("rank prizes > where the quest stands", () => {
       expect(rankPrizesStage(FIXTURE_QUEST_BEFORE, caps, FIXTURE_NOW_MS)).toBe(
         "frozen",
       );
-      // Once it runs, the server takes a new rank with consent again.
-      expect(rankPrizesStage(FIXTURE_QUEST_RUNNING, caps, FIXTURE_NOW_MS)).toBe(
-        "running",
-      );
     }
+    // Once a legacy quest with recorded points runs, the server takes a new
+    // rank with consent again.
+    expect(
+      rankPrizesStage(
+        FIXTURE_QUEST_RUNNING,
+        { ...CAPS_RUNNING, freeze_reason: "QUEST_HAS_EFFECTS" },
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe("running");
     // The server's clock says started while ours is a moment behind: running.
     expect(
       rankPrizesStage(FIXTURE_QUEST_BEFORE, CAPS_RUNNING, FIXTURE_NOW_MS),
     ).toBe("running");
+  });
+
+  it("given a published revision that runs > then still frozen: its save never matches a draft-only write", () => {
+    // `updateQuestRewards` adds `publication_status: 'draft'` to the write
+    // for a revision, so consent cannot unlock a published one at any stage
+    // before the end.
+    const published = {
+      ...FIXTURE_QUEST_RUNNING,
+      revision_of: "q_oct_2026",
+      revision_number: 2,
+      publication_status: "published" as const,
+    };
+    const caps = {
+      ...CAPS_RUNNING,
+      freeze_reason: "QUEST_REVISION_PUBLISHED" as const,
+    };
+    expect(rankPrizesStage(published, caps, FIXTURE_NOW_MS)).toBe("frozen");
+    expect(prizesFrozenBy(published, caps, FIXTURE_NOW_MS)).toBe(
+      "QUEST_REVISION_PUBLISHED",
+    );
+    // Points are recorded too, so the server names effects first; the quest
+    // itself still says it is a published revision.
+    const withEffects = {
+      ...CAPS_RUNNING,
+      freeze_reason: "QUEST_HAS_EFFECTS" as const,
+    };
+    expect(rankPrizesStage(published, withEffects, FIXTURE_NOW_MS)).toBe(
+      "frozen",
+    );
+    expect(prizesFrozenBy(published, withEffects, FIXTURE_NOW_MS)).toBe(
+      "QUEST_REVISION_PUBLISHED",
+    );
+    // A viewer has no lock read; the quest's own fields still say so.
+    expect(rankPrizesStage(published, undefined, FIXTURE_NOW_MS)).toBe(
+      "frozen",
+    );
+    // A draft revision is not frozen.
+    expect(
+      rankPrizesStage(
+        { ...published, publication_status: "draft" },
+        CAPS_RUNNING,
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe("running");
+    // Once it ends, it is ended.
+    expect(
+      rankPrizesStage(
+        { ...published, ...FIXTURE_QUEST_ENDED, revision_of: "q_sep_2026" },
+        CAPS_ENDED,
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe("ended");
+  });
+
+  it("given a task_v2 quest whose state froze > then frozen while it runs; a legacy quest is not", () => {
+    const frozenState = {
+      ...FIXTURE_QUEST_RUNNING,
+      reward_model: "task_v2" as const,
+      task_v2_state_frozen_at: "2026-11-01T01:00:00.000Z",
+    };
+    const caps = {
+      ...CAPS_RUNNING,
+      freeze_reason: "QUEST_HAS_EFFECTS" as const,
+    };
+    expect(rankPrizesStage(frozenState, caps, FIXTURE_NOW_MS)).toBe("frozen");
+    expect(prizesFrozenBy(frozenState, caps, FIXTURE_NOW_MS)).toBe(
+      "QUEST_HAS_EFFECTS",
+    );
+    expect(
+      rankPrizesStage(
+        { ...frozenState, reward_model: "legacy_v1" },
+        caps,
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe("running");
+    expect(
+      prizesFrozenBy(FIXTURE_QUEST_RUNNING, CAPS_RUNNING, FIXTURE_NOW_MS),
+    ).toBeNull();
   });
 
   it("given frozen prizes > then why, and the way out the revision switch allows", () => {
@@ -403,6 +520,22 @@ describe("rank prizes > where the quest stands", () => {
         [FIXTURE_QUEST_ENDED, FIXTURE_QUEST_BEFORE],
         FIXTURE_NOW_MS,
       ),
+    ).toBe(FIXTURE_QUEST_BEFORE._id);
+    // Two to come: the nearer one, not the furthest.
+    const january = {
+      ...FIXTURE_QUEST_BEFORE,
+      _id: "q_jan_2027",
+      start_date: "2027-01-01T00:00:00+07:00",
+      end_date: "2027-01-31T23:59:59+07:00",
+    };
+    expect(
+      defaultQuestId(
+        [FIXTURE_QUEST_ENDED, FIXTURE_QUEST_BEFORE, january],
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe(FIXTURE_QUEST_BEFORE._id);
+    expect(
+      defaultQuestId([january, FIXTURE_QUEST_BEFORE], FIXTURE_NOW_MS),
     ).toBe(FIXTURE_QUEST_BEFORE._id);
     // Only ended quests: the newest.
     const september = {

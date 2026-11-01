@@ -6,6 +6,7 @@
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -76,7 +77,10 @@ import {
   effectiveTasks,
 } from "./rankPrizesFixtures";
 import { makeQueryClient } from "@/lib/query/queryClient";
-import { questListQueryKey } from "@/lib/query/questQueries";
+import {
+  questEffectiveTasksQueryKey,
+  questListQueryKey,
+} from "@/lib/query/questQueries";
 import type {
   QuestMutationCapabilities,
   QuestReward,
@@ -120,6 +124,31 @@ function renderPage(
     </QueryClientProvider>,
   );
 }
+
+/** A promise the test answers when it chooses. */
+function held<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** setTimeout's longest wait; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+const JANUARY: ResponseQuestDate = {
+  ...FIXTURE_QUEST_BEFORE,
+  _id: "q_jan_2027",
+  name: "GGQ January 2027",
+  config_revision: 2,
+  start_date: "2027-01-01T00:00:00+07:00",
+  end_date: "2027-01-31T23:59:59+07:00",
+  rewards: [
+    { rank: 1, reward: 10, currency: "THB" },
+    { rank: 2, reward: 20, currency: "THB" },
+  ],
+};
 
 /** Lets the lock read answer, so an absent control is absent for good. */
 async function locksRead() {
@@ -355,7 +384,7 @@ describe("RankPrizesPage: editing", () => {
     expect(sent).toHaveLength(5);
   });
 
-  it("before the start, a rank can be removed", async () => {
+  it("before the start, a rank can be removed once the admin agrees", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
@@ -364,6 +393,11 @@ describe("RankPrizesPage: editing", () => {
     const panel = await screen.findByRole("dialog", { name: "Rank 5" });
     await user.click(
       within(panel).getByRole("button", { name: "Remove rank" }),
+    );
+    const ask = await screen.findByRole("dialog", { name: "Remove rank 5?" });
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+    await user.click(
+      within(ask).getByRole("button", { name: "Remove rank 5" }),
     );
     await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
     expect(api.saveQuestRewards.mock.calls[0][1].rewards).toEqual(
@@ -795,5 +829,522 @@ describe("RankPrizesPage: review round 1 (#4252)", () => {
       FIXTURE_QUEST_RUNNING._id,
       FIXTURE_QUEST_ENDED._id,
     ]);
+  });
+});
+
+describe("RankPrizesPage: review round 2 (#4252)", () => {
+  async function openEdit(rank: number) {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: `Edit rank ${rank}` }),
+    );
+    const panel = await screen.findByRole("dialog", { name: `Rank ${rank}` });
+    return { user, panel };
+  }
+
+  async function openPayout() {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit how prizes are paid" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "How prizes are paid",
+    });
+    return { user, panel };
+  }
+
+  it("M-1 removing a middle rank asks first, says what moves up, and sends a ladder with no gap", async () => {
+    const { user, panel } = await openEdit(2);
+    await user.click(
+      within(panel).getByRole("button", { name: "Remove rank" }),
+    );
+    const ask = await screen.findByRole("dialog", { name: "Remove rank 2?" });
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+    expect(
+      within(ask).getByText(
+        "Rank 2 (800.00 THB) is removed. Ranks 3 to 5 become ranks 2 to 4, so rank 2 now wins 500.00 THB. The prize pool goes from 3,000.00 THB to 2,200.00 THB.",
+      ),
+    ).toBeTruthy();
+
+    await user.click(
+      within(ask).getByRole("button", { name: "Remove rank 2" }),
+    );
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+    expect(api.saveQuestRewards.mock.calls[0][1]).toEqual({
+      rewards: [
+        { rank: 1, reward: 1200, currency: "THB" },
+        { rank: 2, reward: 500, currency: "THB" },
+        { rank: 3, reward: 300, currency: "THB" },
+        { rank: 4, reward: 200, currency: "THB" },
+      ],
+      reward_distribution_mode: "after_days",
+      reward_distribution_delay_days: 7,
+      expected_config_revision: 4,
+    });
+    expect(
+      await screen.findByText("Rank 2 removed; ranks 3 to 5 moved up."),
+    ).toBeTruthy();
+  });
+
+  it("M-1 Cancel on the removal ask sends nothing and leaves the rank open", async () => {
+    const { user, panel } = await openEdit(2);
+    await user.click(
+      within(panel).getByRole("button", { name: "Remove rank" }),
+    );
+    const ask = await screen.findByRole("dialog", { name: "Remove rank 2?" });
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Remove rank 2?" }),
+      ).toBeNull(),
+    );
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Rank 2" })).toBeTruthy();
+  });
+
+  it("M-2 on a running quest, changing how prizes are paid asks first, then sends consent", async () => {
+    serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+    const { user, panel } = await openPayout();
+    const days = within(panel).getByLabelText("Days after the end");
+    await user.clear(days);
+    await user.type(days, "10");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+
+    const ask = await screen.findByRole("dialog", {
+      name: "Change how prizes are paid on a running quest?",
+    });
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+    expect(
+      within(ask).getByText(/the prize pool stays at 3,000\.00 THB/),
+    ).toBeTruthy();
+    await user.click(
+      within(ask).getByRole("button", { name: "Change how prizes are paid" }),
+    );
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+    expect(api.saveQuestRewards.mock.calls[0][1]).toEqual({
+      rewards: FIXTURE_PRIZES,
+      reward_distribution_mode: "after_days",
+      reward_distribution_delay_days: 10,
+      expected_config_revision: 9,
+      acknowledge_live_reward_change: true,
+    });
+  });
+
+  it("M-2 a refused prize edit shows the server's words in the edit panel and keeps the typed prize", async () => {
+    api.saveQuestRewards.mockRejectedValue({
+      data: {
+        message: "Prize rank 2 cannot be changed once the quest has started.",
+      },
+    });
+    const { user, panel } = await openEdit(2);
+    const prize = within(panel).getByLabelText("Prize (THB)");
+    await user.clear(prize);
+    await user.type(prize, "900");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+
+    expect((await within(panel).findByRole("alert")).textContent).toContain(
+      "Prize rank 2 cannot be changed once the quest has started.",
+    );
+    expect(
+      (within(panel).getByLabelText("Prize (THB)") as HTMLInputElement).value,
+    ).toBe("900");
+  });
+
+  it("M-2 a refused payout change shows the server's words in the payout panel and keeps the choice", async () => {
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Quest reward distribution mode is invalid" },
+    });
+    const { user, panel } = await openPayout();
+    await user.selectOptions(within(panel).getByLabelText("Paid"), "manual");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+
+    expect((await within(panel).findByRole("alert")).textContent).toContain(
+      "Quest reward distribution mode is invalid",
+    );
+    expect(
+      (within(panel).getByLabelText("Paid") as HTMLSelectElement).value,
+    ).toBe("manual");
+  });
+
+  it("L-1 a published revision that runs is frozen: no Add a rank, no payout edit, and the revision words", async () => {
+    serve(
+      {
+        ...FIXTURE_QUEST_RUNNING,
+        revision_of: "q_oct_2026",
+        revision_number: 2,
+        publication_status: "published",
+      },
+      // Points are recorded too, so the server names effects first.
+      { ...CAPS_RUNNING, freeze_reason: "QUEST_HAS_EFFECTS" },
+      true,
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "These prizes are frozen: this quest is a published revision. To change prizes, create a future revision of this quest.",
+      ),
+    ).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByText(/locked while the quest runs/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit how prizes are paid" }),
+    ).toBeNull();
+  });
+
+  it("L-2 the picked quest drops out of the list while a panel is open: the page says so and never saves to another quest", async () => {
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE, JANUARY])
+      .mockResolvedValue([FIXTURE_QUEST_BEFORE]);
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Quest not found" },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(
+      await screen.findByLabelText("Quest"),
+      JANUARY._id,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Edit rank 2" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "Rank 2" });
+    await user.clear(within(panel).getByLabelText("Prize (THB)"));
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "25");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+
+    expect(
+      await screen.findByText(
+        "That quest is no longer in your list. Pick another quest to see its prizes.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Rank 2" })).toBeNull();
+    expect((screen.getByLabelText("Quest") as HTMLSelectElement).value).toBe(
+      "",
+    );
+    expect(screen.queryByRole("table", { name: "Prizes" })).toBeNull();
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-2 the quest the page opened on drops out while a panel is open: no jump to another quest", async () => {
+    // December is the next to start, so the page opens on it.
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE, JANUARY])
+      .mockResolvedValue([JANUARY]);
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Quest not found" },
+    });
+    const { user, panel } = await openEdit(2);
+    await user.clear(within(panel).getByLabelText("Prize (THB)"));
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "900");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+
+    expect(
+      await screen.findByText(/That quest is no longer in your list/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Rank 2" })).toBeNull();
+    // Picking a quest again opens it as usual.
+    await user.selectOptions(screen.getByLabelText("Quest"), JANUARY._id);
+    const table = await screen.findByRole("table", { name: "Prizes" });
+    expect(within(table).getByText("20.00 THB")).toBeTruthy();
+  });
+
+  it("L-3 a failed list read after a refusal keeps the page, the typed prize and the refusal, and keeps saves off", async () => {
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE])
+      .mockRejectedValue({ data: { message: "Bad gateway" } });
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Prize amount must be between 0 and 1,000,000." },
+    });
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.fetchAdminQuests).toHaveBeenCalledTimes(2));
+
+    expect(
+      await screen.findByText("Could not load the latest quest list"),
+    ).toBeTruthy();
+    expect(screen.getByText("Bad gateway")).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Prizes" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Add a rank" })).toBe(panel);
+    expect(
+      (within(panel).getByLabelText("Prize (THB)") as HTMLInputElement).value,
+    ).toBe("150");
+    expect(within(panel).getByRole("alert").textContent).toContain(
+      "Prize amount must be between 0 and 1,000,000.",
+    );
+    expect(
+      within(panel).getByText(
+        "Saves are off until the quest list loads again.",
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", { name: "Add rank" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.click(save);
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+    // The page behind the panel offers no new edit until the list loads.
+    expect(
+      screen.queryByRole("button", { name: "Add a rank", hidden: true }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit rank 2", hidden: true }),
+    ).toBeNull();
+  });
+
+  it("L-4 edits wait for this page's own list read, even with a list another page cached", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(questListQueryKey, [FIXTURE_QUEST_BEFORE]);
+    const list = held<ResponseQuestDate[]>();
+    api.fetchAdminQuests.mockReturnValue(list.promise);
+    renderPage(client);
+    expect(await screen.findByRole("table", { name: "Prizes" })).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit rank 2" })).toBeNull();
+
+    list.resolve([FIXTURE_QUEST_BEFORE]);
+    expect(
+      await screen.findByRole("button", { name: "Add a rank" }),
+    ).toBeTruthy();
+  });
+
+  it("L-4 a lock read another page cached is read again when the page opens", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(questListQueryKey, [FIXTURE_QUEST_BEFORE]);
+    client.setQueryData(
+      questEffectiveTasksQueryKey(FIXTURE_QUEST_BEFORE._id),
+      effectiveTasks(FIXTURE_QUEST_BEFORE._id, CAPS_BEFORE),
+    );
+    // Since then, points were recorded: the server has frozen the prizes.
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(FIXTURE_QUEST_BEFORE._id, {
+        ...CAPS_BEFORE,
+        can_edit_rewards: false,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+    );
+    renderPage(client);
+    expect(await screen.findByText(/These prizes are frozen/)).toBeTruthy();
+    expect(api.fetchQuestEffectiveTasks).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
+  });
+
+  it("L-4 a rank that locked while its panel was open turns Save and Remove off and says why", async () => {
+    api.saveQuestRewards.mockRejectedValue({
+      data: {
+        message: "Prize rank 2 cannot be changed once the quest has started.",
+      },
+    });
+    const { user, panel } = await openEdit(2);
+    // The quest started meanwhile: the lock read after the refusal says so.
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(FIXTURE_QUEST_BEFORE._id, CAPS_RUNNING),
+    );
+    const prize = within(panel).getByLabelText("Prize (THB)");
+    await user.clear(prize);
+    await user.type(prize, "900");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+
+    expect(
+      await within(panel).findByText(
+        "Rank 2 is locked: the quest has started.",
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", { name: "Save prize" });
+    const remove = within(panel).getByRole("button", { name: "Remove rank" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    expect((prize as HTMLInputElement).value).toBe("900");
+    await user.click(save);
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-4 a quest that ended while the payout panel was open turns Save off and says why", async () => {
+    api.saveQuestRewards.mockRejectedValue({
+      data: {
+        message: "Quest rewards are frozen once the earning window closes.",
+      },
+    });
+    const { user, panel } = await openPayout();
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(FIXTURE_QUEST_BEFORE._id, CAPS_ENDED),
+    );
+    await user.selectOptions(within(panel).getByLabelText("Paid"), "manual");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+
+    expect(
+      await within(panel).findByText(
+        "This quest has ended, so nothing here can change.",
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", { name: "Save" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.click(save);
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-4 prizes that froze while Add a rank was open turn Save off and say why", async () => {
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Quest economics are frozen." },
+    });
+    const { user, panel } = await openAddRank();
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(FIXTURE_QUEST_BEFORE._id, {
+        ...CAPS_BEFORE,
+        can_edit_rewards: false,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+    );
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+
+    expect(
+      await within(panel).findByText(
+        "These prizes are frozen: points or payouts are already recorded for this quest. To change prizes, create a new quest.",
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", { name: "Add rank" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("L-4 0 days after the end is refused in the panel and nothing is sent", async () => {
+    const { user, panel } = await openPayout();
+    const days = within(panel).getByLabelText("Days after the end");
+    await user.clear(days);
+    await user.type(days, "0");
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    expect(
+      within(panel).getByText(
+        "Days after the end must be a whole number from 1 to 365.",
+      ),
+    ).toBeTruthy();
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  it("L-4 a viewer is not told about a failed lock read", async () => {
+    perms.superAdmin = false;
+    api.fetchQuestEffectiveTasks.mockRejectedValue({
+      data: { message: "Lock service down" },
+    });
+    renderPage();
+    expect(await screen.findByRole("table", { name: "Prizes" })).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByText(/Could not load edit locks/i)).toBeNull();
+    expect(screen.queryByText("Lock service down")).toBeNull();
+  });
+
+  it("L-4 consent refused again after the admin agreed shows plain words in the ask, not a second ask", async () => {
+    serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+    api.saveQuestRewards.mockRejectedValue({
+      data: {
+        code: "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        message:
+          "This campaign is running. Re-submit with acknowledge_live_reward_change to proceed.",
+      },
+    });
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "Add a rank to a running quest?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+    expect((await within(ask).findByRole("alert")).textContent).toContain(
+      "This quest started while you were editing.",
+    );
+    expect(document.body.textContent).not.toContain(
+      "acknowledge_live_reward_change",
+    );
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-4 a saved rank shows at once, before the list is read again", async () => {
+    const relist = held<ResponseQuestDate[]>();
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE])
+      .mockReturnValue(relist.promise);
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    const table = screen.getByRole("table", { name: "Prizes" });
+    expect(await within(table).findByText("150.00 THB")).toBeTruthy();
+    expect(screen.getByText("3,150.00 THB")).toBeTruthy();
+    expect(api.fetchAdminQuests).toHaveBeenCalledTimes(2);
+  });
+
+  it("L-4 Save stays off while a save is on its way, so one click sends one save", async () => {
+    const save = held<ResponseQuestDate>();
+    api.saveQuestRewards.mockReturnValue(save.promise);
+    const { user, panel } = await openAddRank();
+    const prize = within(panel).getByLabelText("Prize (THB)");
+    await user.type(prize, "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() =>
+      expect(
+        (
+          within(panel).getByRole("button", {
+            name: "Add rank",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true),
+    );
+    await user.type(prize, "{Enter}");
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+    save.resolve({
+      ...FIXTURE_QUEST_BEFORE,
+      rewards: [...FIXTURE_PRIZES, { rank: 6, reward: 150, currency: "THB" }],
+    });
+    expect(await screen.findByText("Rank 6 added: 150.00 THB.")).toBeTruthy();
+  });
+
+  it("L-4 a quest that starts in 60 days never sets a timer longer than the browser holds, and waits again when it fires early", async () => {
+    const later = {
+      ...FIXTURE_QUEST_BEFORE,
+      start_date: new Date(FIXTURE_NOW_MS + 60 * 86_400_000).toISOString(),
+      end_date: new Date(FIXTURE_NOW_MS + 90 * 86_400_000).toISOString(),
+    };
+    serve(later, CAPS_BEFORE);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Add a rank" }),
+    ).toBeTruthy();
+    const longest = () =>
+      timers.mock.calls.filter(([, ms]) => Number(ms) === MAX_TIMER_MS);
+    expect(
+      Math.max(...timers.mock.calls.map(([, ms]) => Number(ms ?? 0))),
+    ).toBeLessThanOrEqual(MAX_TIMER_MS);
+    expect(longest()).toHaveLength(1);
+
+    // 24.8 days pass and the quest has still not started: wait again.
+    act(() => {
+      (longest()[0][0] as () => void)();
+    });
+    await waitFor(() => expect(longest()).toHaveLength(2));
+    expect(api.fetchQuestEffectiveTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-5 an ended quest with no prizes says none were set, and does not invite Add a rank", async () => {
+    serve({ ...FIXTURE_QUEST_ENDED, rewards: [] }, CAPS_ENDED);
+    renderPage();
+    expect(
+      await screen.findByText("No prizes were set for this quest."),
+    ).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByText(/Add a rank so/)).toBeNull();
+    expect(screen.getByText("No prizes were set for this quest.")).toBeTruthy();
+  });
+
+  it("L-5 a quest to come with no prizes invites Add a rank, with the button there", async () => {
+    serve({ ...FIXTURE_QUEST_BEFORE, rewards: [] }, CAPS_BEFORE);
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Add a rank so the winners have something to win.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a rank" })).toBeTruthy();
   });
 });

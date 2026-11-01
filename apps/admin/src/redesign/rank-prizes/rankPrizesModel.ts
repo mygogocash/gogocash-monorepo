@@ -38,8 +38,9 @@ const MAX_DELAY_DAYS = 365;
 const MS_PER_DAY = 86_400_000;
 
 /**
- * Before the start, frozen before the start (a published revision, or points
- * already recorded), while it runs, or after its earning window closed.
+ * Before the start, frozen (a published revision or a frozen task state at
+ * any stage before the end, or points already recorded before the start),
+ * while it runs, or after its earning window closed.
  */
 export type RankPrizesStage = "before" | "frozen" | "running" | "ended";
 
@@ -142,11 +143,76 @@ export function withPrize(
   );
 }
 
+/**
+ * The list without one rank, renumbered so the ladder has no gap, as the
+ * classic editor does (`renumberRewards`): removing 2nd place moves 3rd up to
+ * 2nd. The payout reads prizes by rank (`leaderboard[rank - 1]`), so a gap at
+ * 2 would leave second place with nothing to win, and Add a rank (which
+ * appends) could never fill it again. Amounts and currencies travel as stored.
+ */
 export function withoutRank(
   prizes: readonly QuestReward[],
   rank: number,
 ): QuestReward[] {
-  return prizes.filter((prize) => prize.rank !== rank);
+  return sortedPrizes(prizes)
+    .filter((prize) => Number(prize.rank) !== rank)
+    .map((prize, index) => ({ ...prize, rank: index + 1 }));
+}
+
+/** `rank 3`, `ranks 3 and 4`, `ranks 3 to 5`, or `ranks 3, 5 and 6`. */
+function ranksWords(ranks: readonly number[]): string {
+  if (ranks.length === 1) return `rank ${ranks[0]}`;
+  const last = ranks[ranks.length - 1];
+  const inARow = ranks.every((rank, index) => rank === ranks[0] + index);
+  if (inARow && ranks.length > 2) return `ranks ${ranks[0]} to ${last}`;
+  return `ranks ${ranks.slice(0, -1).join(", ")} and ${last}`;
+}
+
+function sentence(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Removing a rank saves at once, so the page asks first: what goes, which
+ * ranks move up and what the freed place now wins, and the pool before and
+ * after. `done` is the confirmation once it saved.
+ */
+export function rankRemoval(
+  prizes: readonly QuestReward[],
+  rank: number,
+): { after: QuestReward[]; consequence: string; done: string } {
+  const before = sortedPrizes(prizes);
+  const removed = before.find((prize) => Number(prize.rank) === rank);
+  const kept = before.filter((prize) => Number(prize.rank) !== rank);
+  const after = withoutRank(before, rank);
+  const from: number[] = [];
+  const to: number[] = [];
+  kept.forEach((prize, index) => {
+    if (Number(prize.rank) !== after[index].rank) {
+      from.push(Number(prize.rank));
+      to.push(after[index].rank);
+    }
+  });
+
+  const gone = removed
+    ? `Rank ${rank} (${prizeWords(Number(removed.reward), removed.currency)}) is removed.`
+    : `Rank ${rank} is removed.`;
+  let moves = "";
+  if (from.length > 0) {
+    const takesOver = after.find((prize) => prize.rank === rank);
+    const wins = takesOver
+      ? `, so rank ${rank} now wins ${prizeWords(Number(takesOver.reward), takesOver.currency)}`
+      : "";
+    moves = ` ${sentence(ranksWords(from))} ${from.length === 1 ? "becomes" : "become"} ${ranksWords(to)}${wins}.`;
+  }
+  return {
+    after,
+    consequence: `${gone}${moves} The prize pool goes from ${poolWords(before)} to ${poolWords(after)}.`,
+    done:
+      from.length === 0
+        ? `Rank ${rank} removed.`
+        : `Rank ${rank} removed; ${ranksWords(from)} moved up.`,
+  };
 }
 
 /**
@@ -300,51 +366,81 @@ const STAGE_FROM_STATUS: Record<QuestStatus, DatedStage> = {
   close: "ended",
 };
 
+/** Why every prize change is refused before the end, consent or not. */
+export type PrizesFrozenBy = "QUEST_REVISION_PUBLISHED" | "QUEST_HAS_EFFECTS";
+
+function stageByDates(quest: ResponseQuestDate, nowMs: number): DatedStage {
+  return STAGE_FROM_STATUS[
+    deriveQuestStatus(quest.start_date, quest.end_date, new Date(nowMs))
+  ];
+}
+
 /**
- * Freezes the server keeps before the start whatever the admin agrees to
- * (`assertEconomicMutationAllowed`). Once the quest runs, the server takes a
- * new rank with consent again, so these only freeze a quest not yet started.
+ * Why the server refuses every prize change now, whatever the admin agrees
+ * to, or null. The page reads the quest itself as well as the lock read,
+ * because the server names recorded points before a published revision.
+ *
+ * - A published revision, at every stage before the end: the save's write
+ *   carries `publication_status: 'draft'` for a revision
+ *   (`updateQuestRewards`), so it never matches a published one.
+ * - A task_v2 quest whose task state froze, at every stage before the end:
+ *   the write carries `task_v2_state_frozen_at: null`.
+ * - Recorded points or payouts, before the start only
+ *   (`assertEconomicMutationAllowed`); once a legacy quest runs, the server
+ *   takes a new rank with consent again.
  */
-const FROZEN_BEFORE_START = new Set<QuestMutationCapabilities["freeze_reason"]>(
-  ["QUEST_HAS_EFFECTS", "QUEST_REVISION_PUBLISHED"],
-);
+export function prizesFrozenBy(
+  quest: ResponseQuestDate,
+  capabilities: QuestMutationCapabilities | undefined,
+  nowMs: number,
+): PrizesFrozenBy | null {
+  const freezeReason = capabilities?.freeze_reason;
+  if (
+    (quest.revision_of && quest.publication_status === "published") ||
+    freezeReason === "QUEST_REVISION_PUBLISHED"
+  ) {
+    return "QUEST_REVISION_PUBLISHED";
+  }
+  if (quest.reward_model === "task_v2" && quest.task_v2_state_frozen_at) {
+    return "QUEST_HAS_EFFECTS";
+  }
+  if (
+    freezeReason === "QUEST_HAS_EFFECTS" &&
+    stageByDates(quest, nowMs) === "before"
+  ) {
+    return "QUEST_HAS_EFFECTS";
+  }
+  return null;
+}
 
 /**
  * Where the quest stands for its prizes. The dates and the server's lock read
  * can disagree for a moment around the start; the stricter one wins, so the
- * page asks first rather than meet a refusal. Before the start, a published
- * revision or recorded points is frozen, not running: the server refuses any
- * prize change then, asked first or not. With no lock read (a viewer, or a
- * server that predates it) the dates decide alone.
+ * page asks first rather than meet a refusal. Until the end, a quest the
+ * server refuses every prize change for (`prizesFrozenBy`) is frozen, not
+ * before or running. With no lock read (a viewer, or a server that predates
+ * it) the dates and the quest's own fields decide.
  */
 export function rankPrizesStage(
   quest: ResponseQuestDate,
   capabilities: QuestMutationCapabilities | undefined,
   nowMs: number,
 ): RankPrizesStage {
-  const byDates =
-    STAGE_FROM_STATUS[
-      deriveQuestStatus(quest.start_date, quest.end_date, new Date(nowMs))
-    ];
-  if (!capabilities) return byDates;
-  const byServer: DatedStage = capabilities.can_edit_rewards
-    ? "before"
-    : capabilities.can_edit_rewards_live
-      ? "running"
-      : "ended";
-  const stricter =
-    STAGE_ORDER[byServer] > STAGE_ORDER[byDates] ? byServer : byDates;
-  if (
-    stricter === "running" &&
-    byDates === "before" &&
-    FROZEN_BEFORE_START.has(capabilities.freeze_reason)
-  ) {
-    return "frozen";
+  const byDates = stageByDates(quest, nowMs);
+  let stricter = byDates;
+  if (capabilities) {
+    const byServer: DatedStage = capabilities.can_edit_rewards
+      ? "before"
+      : capabilities.can_edit_rewards_live
+        ? "running"
+        : "ended";
+    if (STAGE_ORDER[byServer] > STAGE_ORDER[byDates]) stricter = byServer;
   }
-  return stricter;
+  if (stricter === "ended") return "ended";
+  return prizesFrozenBy(quest, capabilities, nowMs) ? "frozen" : stricter;
 }
 
-/** Why the prizes are frozen before the start, and the way out. */
+/** Why the prizes are frozen, and the way out. */
 export function frozenWords(
   freezeReason: QuestMutationCapabilities["freeze_reason"] | undefined,
   revisionsEnabled: boolean,
@@ -390,7 +486,7 @@ export function rankPrizesStageNow(
 
 const STATUS_FROM_STAGE: Record<RankPrizesStage, QuestStatus> = {
   before: "scheduled",
-  // Frozen before the start: the server refuses every saved prize change.
+  // Frozen: the server refuses every saved prize change.
   frozen: "open",
   running: "open",
   ended: "close",
