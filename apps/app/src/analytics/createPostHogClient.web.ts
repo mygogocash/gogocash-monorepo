@@ -201,14 +201,30 @@ function scrubHeatmapData(data: unknown): unknown {
  * Session replay keeps the URL of every network request it records, the page
  * URL of the first navigation included (where a sign-in code lands), and
  * posthog-js passes its replay meta and $url_changed hrefs through this same
- * hook. Each URL loses its fragment and SENSITIVE_URL_PARAMS (#4941).
+ * hook. Each URL loses its fragment and SENSITIVE_URL_PARAMS (#4941). Payloads,
+ * headers and notRestoredReasons (a navigation entry can carry the document URL
+ * there) are dropped, not passed through.
  */
 function scrubCapturedRequestUrl(
   request: CapturedNetworkRequest,
 ): CapturedNetworkRequest {
-  return typeof request.name === "string"
-    ? { ...request, name: String(scrubUrl(request.name)) }
-    : request;
+  // Once this hook is set, posthog-js stops scrubbing payloads itself. Body and
+  // header recording are off (recordBody, recordHeaders), so turning either on
+  // means payload scrubbing has to be added back here.
+  const scrubbed: CapturedNetworkRequest & { notRestoredReasons?: undefined } =
+    {
+      ...request,
+      name:
+        typeof request.name === "string"
+          ? String(scrubUrl(request.name))
+          : request.name,
+      requestBody: undefined,
+      responseBody: undefined,
+      requestHeaders: undefined,
+      responseHeaders: undefined,
+      notRestoredReasons: undefined,
+    };
+  return scrubbed;
 }
 
 const INITIAL_PERSON_INFO = "$initial_person_info";
@@ -393,6 +409,8 @@ export function createPostHogClient(
         // is already false; pin it so a later defaults bump cannot dark the
         // grant survey again.
         disable_surveys: false,
+        // #4941: Conversations would send the raw current_url; the app has its own support chat.
+        disable_conversations: true,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
         // Chat links' `?context=` record id and a raw `?src=` never ride along

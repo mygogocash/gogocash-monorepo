@@ -34,7 +34,11 @@ export function createGA4Adapter(
       if (!canUseGtag()) return;
       // Name the page ourselves (chat-link params removed) instead of letting
       // gtag.js read the address; the same scrub covers any URL-shaped value.
-      const params = redactChatLinkParams({ properties: { ...properties, ...gtagPageFields() } });
+      const page = gtagPageFields();
+      // `set` covers gtag.js's own hits too (scroll, engagement, history
+      // changes), which otherwise read the address bar (#5031).
+      if (Object.keys(page).length > 0) window.gtag!("set", page);
+      const params = redactChatLinkParams({ properties: { ...properties, ...page } });
       window.gtag!("event", event, params?.properties ?? {});
     },
     identify: (distinctId: string) => {

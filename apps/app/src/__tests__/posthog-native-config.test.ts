@@ -216,7 +216,8 @@ describe("posthog native config > env and dependencies", () => {
   it("drops the member's cookies and the page address from every /ingest request (#4941)", () => {
     // The app sends Referrer-Policy strict-origin-when-cross-origin, so a
     // same-origin /ingest call carries the full page URL (sign-in codes
-    // included) as Referer, and every app-origin cookie rides along.
+    // included) as Referer, and every app-origin cookie rides along. Referer is
+    // cut to the site origin: PostHog keeps which site sent the call, no path.
     const nginx = readMobileFile("nginx.conf.template");
     const blocks = {
       "/ingest/static/": nginx.match(
@@ -228,7 +229,9 @@ describe("posthog native config > env and dependencies", () => {
     };
     for (const [selector, body] of Object.entries(blocks)) {
       expect(body, selector).toMatch(/proxy_set_header\s+Cookie\s+""\s*;/);
-      expect(body, selector).toMatch(/proxy_set_header\s+Referer\s+""\s*;/);
+      expect(body, selector).toMatch(
+        /proxy_set_header\s+Referer\s+"https:\/\/\$host\/"\s*;/,
+      );
     }
   });
 

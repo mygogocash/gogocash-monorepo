@@ -168,7 +168,11 @@ export function configureGtagMeasurement(measurementId: string): boolean {
   // the GA adapter is still unregistered. Emit exactly one vendor page view
   // here; later route changes continue through the typed analytics bus.
   const page = gtagPageFields();
-  if (Object.keys(page).length > 0) window.gtag("event", "page_view", page);
-  else window.gtag("event", "page_view");
+  // gtag.js reads the page for its own hits (enhanced measurement) from what
+  // `set` holds, so the scrubbed page is set before the first hit (#5031).
+  if (Object.keys(page).length > 0) {
+    window.gtag("set", page);
+    window.gtag("event", "page_view", page);
+  } else window.gtag("event", "page_view");
   return true;
 }
