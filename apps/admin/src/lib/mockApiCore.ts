@@ -1796,6 +1796,7 @@ function handleMockGET(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
@@ -6096,6 +6097,7 @@ async function handleMockPATCH(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
