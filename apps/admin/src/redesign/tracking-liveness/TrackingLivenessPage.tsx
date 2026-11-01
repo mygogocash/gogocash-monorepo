@@ -50,7 +50,6 @@ import {
   sourceLabel,
   sourceTone,
   summaryCount,
-  type LivenessFrameHop,
 } from "./livenessModel";
 
 const QUERY_KEY = ["admin", "tracking-liveness", "redesign"] as const;
@@ -629,6 +628,3 @@ function hopDotClass(hop: InvolveTrackingHopClass): string {
     }
   }
 }
-
-// Keep the frame hop type exported for tests that assert filter keys.
-export type { LivenessFrameHop };
