@@ -11,6 +11,7 @@ import {
   conversionCategory,
   conversionCountry,
   conversionCountsReady,
+  conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
   conversionMemberId,
@@ -23,6 +24,7 @@ import {
   exportFileName,
   exportQuery,
   filtersFromUrl,
+  panelCopy,
   pressedFrame,
   sameAddress,
   searchKeyFromUrl,
@@ -187,6 +189,79 @@ describe("conversionMoney > the order's own currency, cut to 2 decimals", () => 
     expect(conversionMoney("abc", "THB")).toBe("—");
     expect(conversionMoney(null, "THB")).toBe("—");
   });
+
+  it("reads the row's currency; a row with none reads USD, as today's list does", () => {
+    expect(conversionCurrency(row({ currency: " thb " }))).toBe("THB");
+    expect(conversionCurrency(row({ currency: "" }))).toBe("USD");
+    expect(
+      conversionCurrency(row({ currency: undefined as unknown as string })),
+    ).toBe("USD");
+  });
+});
+
+describe("panelCopy > what the panel shows after Read again", () => {
+  // Opened at 60.00; a list that loaded before the re-read has 64.50.
+  const opened = row({ conversion_status: "pending", payout: "60.00" });
+  const olderList = row({ conversion_status: "pending", payout: "64.50" });
+  const newerList = row({ conversion_status: "approved", payout: "70.00" });
+  const readBack = row({ conversion_status: "approved", payout: "70.10" });
+  const other = row({ conversion_id: 600999 });
+
+  it("is the list's copy when nothing was read again", () => {
+    expect(
+      panelCopy(opened, { rows: [olderList], loadedAt: 100 }, undefined),
+    ).toEqual({ row: olderList, stale: null });
+    // A row that left the list keeps the copy it was opened with.
+    expect(
+      panelCopy(opened, { rows: [other], loadedAt: 100 }, undefined),
+    ).toEqual({ row: opened, stale: null });
+  });
+
+  it("is the copy read back when the list loaded before the re-read (its reload failed)", () => {
+    expect(
+      panelCopy(
+        opened,
+        { rows: [olderList], loadedAt: 100 },
+        { at: 200, row: readBack, reason: null },
+      ),
+    ).toEqual({ row: readBack, stale: null });
+  });
+
+  it("is the list's copy when the list loaded after the re-read", () => {
+    expect(
+      panelCopy(
+        opened,
+        { rows: [newerList], loadedAt: 200 },
+        { at: 200, row: readBack, reason: null },
+      ),
+    ).toEqual({ row: newerList, stale: null });
+  });
+
+  it("is the copy read back when the list no longer has the row", () => {
+    expect(
+      panelCopy(
+        opened,
+        { rows: [other], loadedAt: 300 },
+        { at: 200, row: readBack, reason: null },
+      ),
+    ).toEqual({ row: readBack, stale: null });
+  });
+
+  it("says it may be out of date only when reading back failed and no list since has the row", () => {
+    const failed = { at: 200, row: null, reason: "Too many requests." };
+    // The list reload failed too: the older copy, marked.
+    expect(
+      panelCopy(opened, { rows: [olderList], loadedAt: 100 }, failed),
+    ).toEqual({ row: olderList, stale: "Too many requests." });
+    // The row left the list that loaded since: the opened copy, marked.
+    expect(panelCopy(opened, { rows: [other], loadedAt: 300 }, failed)).toEqual(
+      { row: opened, stale: "Too many requests." },
+    );
+    // A list that loaded since has it: current, no warning.
+    expect(
+      panelCopy(opened, { rows: [newerList], loadedAt: 300 }, failed),
+    ).toEqual({ row: newerList, stale: null });
+  });
 });
 
 describe("partner and country", () => {
@@ -323,7 +398,7 @@ describe("the address", () => {
     ).toEqual({ search: "", key: "aff_sub1", status: "", market: "" });
   });
 
-  it("writes the filters back in one order, keeping the tab and dropping defaults", () => {
+  it("writes the Country and Status back in one order, keeping the tab; never the search", () => {
     expect(
       conversionListHref(null, {
         search: "",
@@ -339,9 +414,16 @@ describe("the address", () => {
         status: "pending",
         market: "TH",
       }),
-    ).toBe(
-      "/conversion?key=adv_sub1&market=TH&search=SO-1&status=pending&tab=lists",
-    );
+    ).toBe("/conversion?market=TH&status=pending&tab=lists");
+    // A member's User ID or a partner's order ID stays out of the address.
+    expect(
+      conversionListHref(null, {
+        search: "66f1c2a9e4b07d3a1c5e8f20",
+        key: "conversion_id",
+        status: "",
+        market: "",
+      }),
+    ).toBe("/conversion");
   });
 
   it("is the same address whatever order its parts came in", () => {

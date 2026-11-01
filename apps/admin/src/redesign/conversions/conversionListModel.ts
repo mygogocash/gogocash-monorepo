@@ -130,18 +130,19 @@ export function filtersFromUrl(
 }
 
 /**
- * The address for these filters, so a filtered list is linkable and survives
- * a refresh (#1890). Keeps the tab; leaves out what is not set and the default
- * "Search by"; the parts are in name order, so one view has one address.
+ * The address for these filters, so a Country or Status view is linkable and
+ * survives a refresh (#1890). Keeps the tab and leaves out what is not set;
+ * the parts are in name order, so one view has one address. The search and
+ * "Search by" are never written: a member's User ID or a partner's order ID
+ * would reach browser history and the admin host's request logs. A link that
+ * carries them (the global search) is still read, by `filtersFromUrl`.
  */
 export function conversionListHref(
   tab: string | null,
   filters: ConversionFilters,
 ): string {
   const params = new URLSearchParams();
-  if (filters.key !== DEFAULT_SEARCH_KEY) params.set("key", filters.key);
   if (filters.market) params.set("market", filters.market);
-  if (filters.search) params.set("search", filters.search);
   if (filters.status) params.set("status", filters.status);
   if (tab) params.set("tab", tab);
   params.sort();
@@ -195,6 +196,41 @@ export function summaryQuery(filters: ConversionFilters): AdminV2SummaryQuery {
  */
 export function exportFileName(now: Date): string {
   return `conversions-${bangkokDayKey(now) ?? "undated"}.csv`;
+}
+
+/* ---------- Read again ---------- */
+
+/**
+ * A "Read again from the partner" that worked: when the partner's copy was
+ * pulled (`at`, epoch ms), and the conversion as read back after it (`row`),
+ * or why that read failed (`reason`).
+ */
+export type Reread = {
+  at: number;
+  row: ConversionRow | null;
+  reason: string | null;
+};
+
+/**
+ * The copy of the open conversion the panel shows, and why it may be out of
+ * date. The list's copy, unless this conversion was read again after that
+ * list loaded (a list reload that fails keeps its older rows): then the copy
+ * read back. When reading it back failed and no list since has the row, the
+ * panel keeps the newest copy it has and says it may be out of date.
+ */
+export function panelCopy(
+  opened: ConversionRow,
+  list: { rows: readonly ConversionRow[]; loadedAt: number },
+  reread: Reread | undefined,
+): { row: ConversionRow; stale: string | null } {
+  const listed = list.rows.find(
+    (row) => row.conversion_id === opened.conversion_id,
+  );
+  if (listed && (!reread || list.loadedAt >= reread.at)) {
+    return { row: listed, stale: null };
+  }
+  if (reread?.row) return { row: reread.row, stale: null };
+  return { row: listed ?? opened, stale: reread?.reason ?? null };
 }
 
 /* ---------- Server gates ---------- */

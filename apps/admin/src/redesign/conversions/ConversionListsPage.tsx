@@ -56,11 +56,13 @@ import {
   exportFileName,
   exportQuery,
   filtersFromUrl,
+  panelCopy,
   pressedFrame,
   sameAddress,
   summaryQuery,
   type ConversionFilters,
   type ConversionRow,
+  type Reread,
   type StatusFilter,
   type StatusFrame,
 } from "./conversionListModel";
@@ -72,10 +74,6 @@ const COUNT = new Intl.NumberFormat("en-US");
 const NO_ANSWER = "the server did not answer.";
 /** The UTF-8 byte-order mark, so a spreadsheet reads Thai and Vietnamese. */
 const BOM = "\uFEFF";
-
-/** What a re-read brought back: the conversion now, or why it could not be read. */
-type ReadBack =
-  { row: ConversionRow; reason: null } | { row: null; reason: string };
 
 const FRAMES: readonly {
   key: StatusFrame;
@@ -131,7 +129,8 @@ export default function ConversionListsPage() {
   const mayExport = canExportConversions(apiRole);
   const mayReadAgain = canReadAgainFromPartner(apiRole, can);
 
-  // Links from other pages: `?search=<user id>`, `?key=conversion_id&search=`.
+  // Links from other pages: `?search=<user id>`, `?key=conversion_id&search=`,
+  // `?status=`, `?market=`.
   const fromUrl = filtersFromUrl((name) => searchParams?.get(name) ?? null);
   const tab = searchParams?.get("tab") ?? null;
   const currentQuery = searchParams?.toString() ?? "";
@@ -146,38 +145,34 @@ export default function ConversionListsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [opened, setOpened] = useState<ConversionRow | null>(null);
-  const [stale, setStale] = useState<{ id: number; reason: string } | null>(
-    null,
+  // Each conversion's last re-read that worked, by conversion ID.
+  const [rereads, setRereads] = useState<ReadonlyMap<number, Reread>>(
+    () => new Map(),
   );
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
+  // The address follows the Country and Status, so that view is linkable and
+  // survives a refresh; a part the page does not offer is dropped (#1890).
+  // The search is never written (see `conversionListHref`).
+  const href = conversionListHref(tab, { search, key, status, market });
+
   // A link to this page while it is open (the global search's
   // `/conversion?key=conversion_id&search=N`) changes only the address: take
-  // its filters. The page's own writes below come back equal, so they change
-  // nothing here.
-  const urlFilters = conversionListHref(tab, fromUrl);
-  const [seenUrl, setSeenUrl] = useState(urlFilters);
-  if (urlFilters !== seenUrl) {
-    setSeenUrl(urlFilters);
-    if (fromUrl.search !== search) {
+  // all its filters, from page 1. The page's own writes come back as its own
+  // address, so they change nothing here.
+  const [seenQuery, setSeenQuery] = useState(currentQuery);
+  if (currentQuery !== seenQuery) {
+    setSeenQuery(currentQuery);
+    if (!sameAddress(currentHref, href)) {
       setSearchInput(fromUrl.search);
       setSearch(fromUrl.search);
-    }
-    if (fromUrl.key !== key) setKey(fromUrl.key);
-    if (fromUrl.status !== status) setStatus(fromUrl.status);
-    if (fromUrl.market !== market) setMarket(fromUrl.market);
-    if (
-      fromUrl.key !== key ||
-      fromUrl.status !== status ||
-      fromUrl.market !== market
-    ) {
+      setKey(fromUrl.key);
+      setStatus(fromUrl.status);
+      setMarket(fromUrl.market);
       setPage(1);
     }
   }
 
-  // The address follows the filters, so a filtered list is linkable and
-  // survives a refresh; a part the page does not offer is dropped (#1890).
-  const href = conversionListHref(tab, { search, key, status, market });
   useEffect(() => {
     if (!sameAddress(href, currentHref)) {
       router.replace(href, { scroll: false });
@@ -227,40 +222,34 @@ export default function ConversionListsPage() {
   // One re-read at a time, whichever conversion is open: switching rows never
   // re-enables the button or loses the first one's outcome.
   const readAgain = useMutation({
-    mutationFn: async (conversionId: number): Promise<ReadBack> => {
+    mutationFn: async (conversionId: number): Promise<Reread> => {
       await readConversionAgain(conversionId);
-      // The re-pull worked. Reload this page's reads, then read this one
-      // conversion back: it may have left a filtered list (a pending order the
-      // partner has since approved), and the panel must not keep the old copy.
+      // The re-pull worked. A list that loads from now on has it.
+      const at = Date.now();
+      // Reload this page's reads, then read this one conversion back: it may
+      // have left a filtered list (a pending order the partner has since
+      // approved), or the list reload may fail and keep its older rows, and
+      // the panel must not show an older copy as the latest.
       await queryClient.invalidateQueries({ queryKey: QUERY_ROOT });
       return readOneConversion(conversionId).then(
-        (row): ReadBack =>
+        (row): Reread =>
           row
-            ? { row, reason: null }
-            : { row: null, reason: "The server did not return it." },
-        (error: unknown): ReadBack => ({
+            ? { at, row, reason: null }
+            : { at, row: null, reason: "The server did not return it." },
+        (error: unknown): Reread => ({
+          at,
           row: null,
           reason: getApiErrorMessage(error, NO_ANSWER),
         }),
       );
     },
-    onSuccess: (readBack, conversionId) => {
-      if (readBack.row) {
-        const now = readBack.row;
-        setOpened((current) =>
-          current && current.conversion_id === conversionId ? now : current,
-        );
-        setStale((was) => (was?.id === conversionId ? null : was));
-        setToast({
-          title: "Conversion read again",
-          text: `Conversion ${conversionId} shows what the partner sends now.`,
-        });
-        return;
-      }
-      setStale({ id: conversionId, reason: readBack.reason });
+    onSuccess: (reread, conversionId) => {
+      setRereads((was) => new Map(was).set(conversionId, reread));
       setToast({
         title: "Conversion read again",
-        text: `Conversion ${conversionId}: the latest could not be loaded. ${readBack.reason}`,
+        text: reread.row
+          ? `Conversion ${conversionId} shows what the partner sends now.`
+          : `Conversion ${conversionId} was read again, but loading it back failed. ${reread.reason}`,
       });
     },
     onError: (error, conversionId) => {
@@ -284,27 +273,44 @@ export default function ConversionListsPage() {
     ? ((listQ.data?.data ?? []) as ConversionRow[])
     : [];
   const total = canFetch ? (listQ.data?.pagination?.total ?? 0) : 0;
-  const shown = opened
-    ? (rows.find((row) => row.conversion_id === opened.conversion_id) ?? opened)
+
+  // A page past the end (a re-read moved its last row out of the filter):
+  // step back to the last page that has rows, pager and all.
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  if (
+    canFetch &&
+    listQ.isSuccess &&
+    !listQ.isPlaceholderData &&
+    page > lastPage
+  ) {
+    setPage(lastPage);
+  }
+
+  const panel = opened
+    ? panelCopy(
+        opened,
+        { rows, loadedAt: listQ.dataUpdatedAt },
+        rereads.get(opened.conversion_id),
+      )
     : null;
+  const shown = panel?.row ?? null;
   const filtered = Boolean(search || status || market);
   // The re-read outcome that belongs to the open conversion, if any.
   const readAgainFailed =
     shown && readAgain.isError && readAgain.variables === shown.conversion_id
       ? getApiErrorMessage(readAgain.error, NO_ANSWER)
       : null;
-  const shownStale =
-    shown && stale?.id === shown.conversion_id ? stale.reason : null;
 
   const pickStatus = (next: StatusFilter) => {
     setStatus(next);
     setPage(1);
   };
-  // A finished re-read's outcome is cleared on a new row; a running one is
+  // A finished re-read's failure is cleared on a new row; a running one is
   // kept, so its result still arrives (as a toast) and the button stays off.
+  // What a re-read brought back is kept: the panel shows it while it is the
+  // newest copy (`panelCopy`).
   const forgetFinishedReadAgain = () => {
     if (!readAgain.isPending) readAgain.reset();
-    setStale(null);
   };
   const open = (row: ConversionRow) => {
     forgetFinishedReadAgain();
@@ -634,13 +640,10 @@ export default function ConversionListsPage() {
           readAgain={
             mayReadAgain && shown
               ? {
-                  onRun: () => {
-                    setStale(null);
-                    readAgain.mutate(shown.conversion_id);
-                  },
+                  onRun: () => readAgain.mutate(shown.conversion_id),
                   pending: readAgain.isPending,
                   error: readAgainFailed,
-                  stale: shownStale,
+                  stale: panel?.stale ?? null,
                 }
               : null
           }
