@@ -25,7 +25,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 type Themed = { light: string; dark: string };
 type Named<V> = { name: string; value: V };
-type TypeStyle = { name: string; fontSize: string; lineHeight: string };
+type TypeStyle = {
+  name: string;
+  fontSize: string;
+  lineHeight: string;
+  fontWeight: number;
+};
 type TokenFile = {
   color: { tokens: Named<Themed>[] };
   shadow: { tokens: Named<Themed>[] };
@@ -63,23 +68,48 @@ const MIRRORED_SIZES = ["control-height", "control-height-sm", "panel-width"];
 
 /**
  * tokens.json values the block does not carry: pages take spacing from
- * Tailwind's own scale and these sizes as literals. Listed, so a new token
- * has to be placed one way or the other (#4358).
+ * Tailwind's own scale and these sizes as literals. Pinned with their values,
+ * so a hand edit fails and a new token has to be placed one way or the other
+ * (#4358).
  */
 const NOT_MIRRORED = {
-  spacing: [
-    "space-2",
-    "space-4",
-    "space-6",
-    "space-8",
-    "space-10",
-    "space-12",
-    "space-16",
-    "space-20",
-    "space-24",
-    "space-48",
-  ],
-  size: ["icon-button", "rail-width", "content-max", "list-card-height"],
+  spacing: {
+    "space-2": "2px",
+    "space-4": "4px",
+    "space-6": "6px",
+    "space-8": "8px",
+    "space-10": "10px",
+    "space-12": "12px",
+    "space-16": "16px",
+    "space-20": "20px",
+    "space-24": "24px",
+    "space-48": "48px",
+  },
+  size: {
+    "icon-button": "24px",
+    "rail-width": "64px",
+    "content-max": "1040px",
+    "list-card-height": "340px",
+  },
+};
+
+/**
+ * The weight tokens.json gives each type style. The block carries none: pages
+ * set weights with font-* classes.
+ */
+const WEIGHTS: Record<string, number> = {
+  "page-title": 700,
+  "section-title": 700,
+  "card-title": 700,
+  body: 400,
+  "body-strong": 700,
+  label: 500,
+  caption: 400,
+  "caption-strong": 500,
+  "stat-large": 700,
+  stat: 700,
+  id: 400,
+  "id-body": 400,
 };
 
 /** The block's one size tokens.json lacks: the small button text (24 Oct). */
@@ -108,6 +138,10 @@ const shadowKey = (name: string) => name.replace(/^shadow-/, "");
 
 const normalised = (map: Record<string, string>) =>
   Object.fromEntries(Object.entries(map).map(([k, v]) => [k, norm(v)]));
+
+/** A token list as name -> value, the shape NOT_MIRRORED pins. */
+const byName = (list: Named<string>[]) =>
+  Object.fromEntries(list.map((t) => [t.name, t.value]));
 
 function expectedLight() {
   const out: Record<string, string> = { ...CSS_ONLY };
@@ -220,13 +254,22 @@ describe("the ggc block, against tokens.json", () => {
     }
   });
 
-  it("given tokens.json's spacing and sizes > then each is in the block or on the not-mirrored list", () => {
-    expect(tokens.spacing.tokens.map((t) => t.name)).toEqual(
-      NOT_MIRRORED.spacing,
-    );
+  it("given tokens.json's spacing and sizes > then each is in the block or pinned with its value", () => {
+    expect(byName(tokens.spacing.tokens)).toEqual(NOT_MIRRORED.spacing);
+    expect(
+      byName(
+        tokens.size.tokens.filter((t) => !MIRRORED_SIZES.includes(t.name)),
+      ),
+    ).toEqual(NOT_MIRRORED.size);
     expect(tokens.size.tokens.map((t) => t.name).sort()).toEqual(
-      [...MIRRORED_SIZES, ...NOT_MIRRORED.size].sort(),
+      [...MIRRORED_SIZES, ...Object.keys(NOT_MIRRORED.size)].sort(),
     );
+  });
+
+  it("given tokens.json's type styles > then each carries the weight the test pins", () => {
+    expect(
+      Object.fromEntries(styles.map((style) => [style.name, style.fontWeight])),
+    ).toEqual(WEIGHTS);
   });
 
   it("given tokens.json > then every colour and shadow has a light and a dark value", () => {

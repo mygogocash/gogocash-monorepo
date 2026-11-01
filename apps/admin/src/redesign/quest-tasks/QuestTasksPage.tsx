@@ -311,8 +311,8 @@ export default function QuestTasksPage() {
         <label className="flex max-w-md flex-col gap-1">
           <span className="text-ggc-caption text-ggc-ink-muted">Quest</span>
           <select
-            // dark-ok: admin stays light-only (theme-scope); native select needs an opaque field fill.
-            className="border-ggc-line text-ggc-body text-ggc-ink h-9 rounded-md border bg-white px-3"
+            // dark-ok: bg-ggc-field is a theme token; a native select needs an opaque field fill.
+            className="border-ggc-line text-ggc-body text-ggc-ink bg-ggc-field h-9 rounded-md border px-3"
             aria-label="Quest"
             value={selectedId}
             onChange={(event) => setQuestId(event.target.value)}
