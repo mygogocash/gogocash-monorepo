@@ -90,11 +90,10 @@ export class ImpactController {
     // #3111: ingest returns null when there is no mint receipt (and for a
     // released-row skip). Either way nothing new is claimed; answer SKIPPED
     // so Impact does not retry forever on a mint miss.
-    const stored =
-      await this.conversionIngestService.upsertFromNetworkPostback(
-        mapped,
-        'impact',
-      );
+    const stored = await this.conversionIngestService.upsertFromNetworkPostback(
+      mapped,
+      'impact',
+    );
     if (stored === null) {
       this.logger.warn('impact_notice_skipped_no_mint');
       return 'SKIPPED';
