@@ -8,11 +8,14 @@ import {
   ADMIN_V2_MEMBER_MERGE_MAX_PICTURES,
   ADMIN_V2_MEMBER_MERGE_PATH,
   ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_SWITCH,
 } from '@gogocash/contracts';
 import request from 'supertest';
 import {
   MEMBER_MERGE_JSON_LIMIT_BYTES,
+  MEMBER_MERGE_MAX_CONCURRENT_PARSES,
   memberMergeJsonLimitApplies,
+  memberMergeParseSlots,
   registerApiBodyParsers,
 } from './register-api-body-parsers';
 
@@ -71,11 +74,47 @@ describe('member-merge JSON limit (#5129)', () => {
     headers: {},
     ...overrides,
   });
-  const localEnv = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+  const localEnv = {
+    NODE_ENV: 'test',
+    MEMBER_MERGE_ENABLED: '1',
+  } as NodeJS.ProcessEnv;
   const deployedEnv = {
     NODE_ENV: 'production',
     ADMIN_FORWARDER_SECRET: 'secret',
+    MEMBER_MERGE_ENABLED: '1',
   } as NodeJS.ProcessEnv;
+
+  it('applies only while merging is switched on: the literal 1, read from the contract switch', () => {
+    expect(ADMIN_V2_MEMBER_MERGE_SWITCH).toBe('MEMBER_MERGE_ENABLED');
+    expect(
+      memberMergeJsonLimitApplies(mergeWrite(), {
+        NODE_ENV: 'test',
+        [ADMIN_V2_MEMBER_MERGE_SWITCH]: '1',
+      } as NodeJS.ProcessEnv),
+    ).toBe(true);
+    for (const value of [
+      undefined,
+      '',
+      '0',
+      'true',
+      'TRUE',
+      'yes',
+      ' 1 ',
+      '1 ',
+      '01',
+    ]) {
+      const env = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+      if (value !== undefined) env[ADMIN_V2_MEMBER_MERGE_SWITCH] = value;
+      expect(memberMergeJsonLimitApplies(mergeWrite(), env)).toBe(false);
+    }
+    // Off wins over a correct forwarder header on a deployed API.
+    expect(
+      memberMergeJsonLimitApplies(
+        mergeWrite({ headers: { 'x-admin-forwarder': 'secret' } }),
+        { ...deployedEnv, MEMBER_MERGE_ENABLED: '0' } as NodeJS.ProcessEnv,
+      ),
+    ).toBe(false);
+  });
 
   it('applies to the exact merge write only', () => {
     expect(memberMergeJsonLimitApplies(mergeWrite(), localEnv)).toBe(true);
@@ -125,6 +164,35 @@ describe('member-merge JSON limit (#5129)', () => {
         RAILWAY_SERVICE_NAME: 'gogocash-api',
       } as NodeJS.ProcessEnv),
     ).toBe(false);
+  });
+});
+
+describe('member-merge parse slots (#5129)', () => {
+  it('allows two parses at once', () => {
+    expect(MEMBER_MERGE_MAX_CONCURRENT_PARSES).toBe(2);
+    const slots = memberMergeParseSlots();
+    const first = slots.tryAcquire();
+    const second = slots.tryAcquire();
+
+    expect(first).toEqual(expect.any(Function));
+    expect(second).toEqual(expect.any(Function));
+    expect(slots.inFlight).toBe(2);
+    expect(slots.tryAcquire()).toBeNull();
+    expect(slots.inFlight).toBe(2);
+  });
+
+  it('frees a slot once, however many times its release runs', () => {
+    const slots = memberMergeParseSlots();
+    const first = slots.tryAcquire();
+    slots.tryAcquire();
+
+    first?.();
+    first?.();
+    first?.();
+
+    expect(slots.inFlight).toBe(1);
+    expect(slots.tryAcquire()).toEqual(expect.any(Function));
+    expect(slots.tryAcquire()).toBeNull();
   });
 });
 
