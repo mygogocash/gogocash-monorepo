@@ -1315,6 +1315,7 @@ describe('OfferService', () => {
       'banner',
       'banner_mobile',
       'extra_store',
+      'is_platform',
       'disabled',
       'status',
     ];
@@ -1352,7 +1353,6 @@ describe('OfferService', () => {
       cashback_allowed: true,
       affiliate_network_id: 'network-1',
       deeplink_store_id: 'store-1',
-      is_platform: false,
       default_country: 'TH',
       policy_category_id: 'policy-1',
       custom_terms: 'Terms',
@@ -1390,6 +1390,7 @@ describe('OfferService', () => {
         banner: `${MEDIA}/banner.webp`,
         banner_mobile: `${MEDIA}/banner.webp`,
         extra_store: true,
+        is_platform: true,
         extra_point: 5,
         disabled: false,
         status: 'approved',
@@ -1410,6 +1411,25 @@ describe('OfferService', () => {
       }
       expect(JSON.stringify(row)).not.toContain('Staff only');
     }
+
+    // #3885: list cards show "Platform brand" from `is_platform` and
+    // "Top brand" from `extra_store`; both must reach the row with their value.
+    it.each([
+      ['GET /offer', async () => (await service.findAll(1, 10, '', '')).data],
+      ['GET /offer/extra', () => service.findAllExtra()],
+    ])(
+      '%s > given a platform Top brand > then the row carries is_platform and extra_store true (#3885)',
+      async (_label, run) => {
+        offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));
+        offerModel.countDocuments.mockResolvedValue(1);
+
+        const rows = serialised(await run()) as Record<string, unknown>[];
+
+        expect(rows[0]).toEqual(
+          expect.objectContaining({ is_platform: true, extra_store: true }),
+        );
+      },
+    );
 
     it('GET /offer > then each row carries exactly the app list fields', async () => {
       offerModel.find.mockReturnValue(makeQuery([storedOffer('offer-acme')]));

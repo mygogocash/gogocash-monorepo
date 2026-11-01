@@ -30,6 +30,10 @@ export type LiveCompactBrandCard = FallbackCompactBrandCard & {
   readonly href: string;
   readonly countries?: string;
   readonly isGlobal?: boolean;
+  /** #3885 — Brand info "Platform brand" tag; present only when true. */
+  readonly isPlatform?: true;
+  /** #3885 — Brand info "Top brand" tag; present only when true. */
+  readonly isTopBrand?: true;
 };
 
 function categoryIncludes(category: string, terms: readonly string[]) {
@@ -51,6 +55,9 @@ export function mapOfferCatalogToCompactBrandCards(payload: unknown): LiveCompac
     tint: brand.tint,
     countries: brand.countries,
     isGlobal: brand.isGlobal,
+    // #3885 — the "Explore other Shops" rail spreads these into BrandCard.
+    ...(brand.isPlatform ? { isPlatform: true as const } : {}),
+    ...(brand.isTopBrand ? { isTopBrand: true as const } : {}),
   }));
 }
 

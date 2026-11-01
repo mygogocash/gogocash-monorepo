@@ -192,8 +192,10 @@ export function pickPublicOfferDetail(offer: Record<string, any> | null) {
  * (`GoLinkOfferLike` in apps/app/src/features/golinkResolve.ts).
  * `public-offer.contract.spec.ts` keeps the lists in step.
  *
+ * `extra_store` (Top Brands flag) and `is_platform` drive the list card's
+ * "Top brand" and "Platform brand" tags (#3885).
+ *
  * Kept although no current app reader was found, and listed in the PR:
- * - `extra_store`: typed on `OfferRecord` (no longer drives the Grab Coupon pill).
  * - `logo_asset`, `banner_asset`: already reduced to `toPublicMediaAsset` by
  *   the Brand presentation projection (#3741).
  *
@@ -227,6 +229,7 @@ export const PUBLIC_OFFER_LIST_FIELDS = [
   'logo_asset',
   'banner_asset',
   'extra_store',
+  'is_platform',
   'disabled',
   'status',
 ] as const;

@@ -302,7 +302,12 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
 
   const card = (
     <MotionPressable
-      accessibilityLabel={props.accessibilityLabel ?? brand}
+      // #3885 — the button label hides its children from screen readers, so
+      // the shown Brand info tags ride on it (already translated by tc()).
+      accessibilityLabel={[
+        props.accessibilityLabel ?? brand,
+        ...brandInfoChips.map((chip) => chip.label),
+      ].join(", ")}
       accessibilityRole="button"
       onPress={props.onPress}
       style={StyleSheet.flatten([

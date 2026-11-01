@@ -90,6 +90,20 @@ describe("brand catalog resource", () => {
     ]);
   });
 
+  it("mapOfferCatalogToCompactBrandCards > given Platform / Top brand flags > carries them only when true (#3885)", () => {
+    const cards = mapOfferCatalogToCompactBrandCards({
+      ...catalogPayload,
+      data: [
+        { _id: "offer-both", offer_name: "Both", is_platform: true, extra_store: true },
+        { _id: "offer-off", offer_name: "Off", is_platform: false, extra_store: false },
+      ],
+    });
+
+    expect(cards[0]).toEqual(expect.objectContaining({ isPlatform: true, isTopBrand: true }));
+    expect(cards[1]).not.toHaveProperty("isPlatform");
+    expect(cards[1]).not.toHaveProperty("isTopBrand");
+  });
+
   it("resolveLiveBrandCards > given backend data > prefers live admin-managed brands", () => {
     expect(resolveLiveBrandCards("backend", catalogPayload, fallbackSections[0].cards)).toEqual([
       expect.objectContaining({ brand: "Klook Travel" }),
