@@ -107,6 +107,7 @@ import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2Settin
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7138,6 +7139,11 @@ export async function handleMockApiRequest(
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
+
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

@@ -1,0 +1,459 @@
+// @vitest-environment happy-dom
+/**
+ * Page 43 · Bulk attach Impact links (#4231): one render test per drawn board
+ * (1A to 1E), the Super Admin gate, the server's refusals in its own words,
+ * and Escape with focus back on the opener.
+ */
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  previewImpactFile: vi.fn(),
+  applyImpactFile: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string | undefined,
+  role: "super_admin" as string,
+}));
+
+vi.mock("./bulkAttachApi", () => ({
+  previewImpactFile: api.previewImpactFile,
+  applyImpactFile: api.applyImpactFile,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => perms.role !== "viewer",
+    canMutateGlobal: true,
+    apiRole: perms.apiRole,
+    role: perms.role,
+    ready: true,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import BulkAttachPage from "./BulkAttachPage";
+import {
+  FIXTURE_APPLIED,
+  FIXTURE_CSV,
+  FIXTURE_FILE_ROWS,
+  FIXTURE_LIVE_ADDRESS_PREVIEW,
+  FIXTURE_NOTHING_PREVIEW,
+  FIXTURE_PREVIEW,
+} from "./bulkAttachFixtures";
+
+const FORBIDDEN =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <BulkAttachPage />
+    </QueryClientProvider>,
+  );
+}
+
+function chooseFile(text: string, name = "impact-campaigns-oct.csv") {
+  const input = screen.getByLabelText("Impact CSV file");
+  const file = new File([text], name, { type: "text/csv" });
+  fireEvent.change(input, { target: { files: [file] } });
+}
+
+async function dryRunShown() {
+  await screen.findByRole("table", { name: "Dry run" });
+}
+
+beforeEach(() => {
+  perms.apiRole = "superadmin";
+  perms.role = "super_admin";
+  api.previewImpactFile.mockResolvedValue(FIXTURE_PREVIEW);
+  api.applyImpactFile.mockResolvedValue(FIXTURE_APPLIED);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("BulkAttachPage: drawn states", () => {
+  it("before a file: step 1 asks for the file and nothing is sent", () => {
+    renderPage();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Bulk attach Impact links",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Link many brands to their Impact campaigns at once from a CSV file. Check the dry run first; only matched rows are saved.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Choose the Impact file/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "A CSV with a brand_name column, and tracking_link, slug or default_rate.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose a CSV file" }),
+    ).toBeTruthy();
+    expect(api.previewImpactFile).not.toHaveBeenCalled();
+  });
+
+  it("1A Bulk attach Impact links: the file read, the dry run and the Apply button", async () => {
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+
+    expect(api.previewImpactFile).toHaveBeenCalledTimes(1);
+    expect(api.previewImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS);
+
+    expect(screen.getByText("impact-campaigns-oct.csv")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "7 rows read · columns brand_name, campaign_id, tracking_link, slug, commission_type, default_rate",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeTruthy();
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Check what will happen/ }),
+    ).toBeTruthy();
+    expect(screen.getByText("A dry run: nothing is saved yet.")).toBeTruthy();
+    // Each frame label also names a row's outcome in the table below.
+    expect(screen.getAllByText("Will link")).toHaveLength(2);
+    expect(screen.getAllByText("Will update the rate")).toHaveLength(2);
+    expect(screen.getByText("Skipped")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "1 already linked, 1 not found, 1 address clash, 1 with errors in the file",
+      ),
+    ).toBeTruthy();
+
+    const table = screen.getByRole("table", { name: "Dry run" });
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent);
+    expect(headers).toEqual([
+      "Name in the file",
+      "Brand found",
+      "Impact campaign",
+      "Rate",
+      "What happens",
+    ]);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(7);
+    expect(within(rows[0]!).getByText("Will link")).toBeTruthy();
+    expect(within(rows[5]!).getByText("5.00%")).toBeTruthy();
+    expect(within(rows[0]!).getByText("5001")).toBeTruthy();
+    expect(within(rows[1]!).getByText("Will update the rate")).toBeTruthy();
+    expect(within(rows[2]!).getByText("Already linked")).toBeTruthy();
+    expect(
+      within(rows[3]!).getByText("Address clash: uniqlo is used"),
+    ).toBeTruthy();
+    expect(within(rows[4]!).getByText("No brand found")).toBeTruthy();
+    expect(within(rows[4]!).getByText("None")).toBeTruthy();
+    expect(
+      within(rows[5]!).getByText("Will link and update the rate"),
+    ).toBeTruthy();
+    expect(
+      within(rows[6]!).getByText("Not an Impact tracking link"),
+    ).toBeTruthy();
+    expect(within(rows[6]!).queryByText("None")).toBeNull();
+
+    // Decision 2: a row with no brand found links to Create brand.
+    const create = within(rows[4]!).getByRole("link", {
+      name: "Create brand Zalora",
+    });
+    expect(create).toHaveAttribute("href", "/brands/create-brand");
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Apply/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Skipped rows are left as they are.")).toBeTruthy();
+    expect(api.applyImpactFile).not.toHaveBeenCalled();
+  });
+
+  it("while the dry run runs, step 2 shows its loading blocks", async () => {
+    api.previewImpactFile.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    expect(await screen.findByText("Running the dry run")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
+  });
+
+  it("1B Confirm address changes: lists the live addresses, tick off by default", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "2 live shop addresses would change",
+    });
+    expect(
+      within(dialog).getByText(
+        "These brands are live; members may have their shop page saved.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("Samsonite")).toBeTruthy();
+    expect(within(dialog).getByText("samsonite → samsonite-th")).toBeTruthy();
+    expect(within(dialog).getByText("Ray-Ban")).toBeTruthy();
+    expect(within(dialog).getByText("rayban → ray-ban")).toBeTruthy();
+    const tick = within(dialog).getByRole("checkbox", {
+      name: /Change these 2 shop addresses too/,
+    });
+    expect(tick).not.toBeChecked();
+    expect(
+      within(dialog).getByText(
+        "Leave it off to link them and keep the old addresses.",
+      ),
+    ).toBeTruthy();
+    expect(api.applyImpactFile).not.toHaveBeenCalled();
+
+    // Off: link only, the old addresses stay.
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Link 1 brand" }),
+    );
+    await waitFor(() => {
+      expect(api.applyImpactFile).toHaveBeenCalledWith(
+        FIXTURE_FILE_ROWS,
+        false,
+      );
+    });
+  });
+
+  it("1B: the tick changes the addresses too, and the button says so", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: /Change these 2 shop addresses too/,
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Link 1 brand and change 2 shop addresses",
+      }),
+    );
+    await waitFor(() => {
+      expect(api.applyImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS, true);
+    });
+  });
+
+  it("1B: Escape closes the pop-up, sends nothing, and focus returns to Apply", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const apply = screen.getByRole("button", { name: "Link 1 brand" });
+    await userEvent.click(apply);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(apply);
+    expect(api.applyImpactFile).not.toHaveBeenCalled();
+  });
+
+  it("1B: Close and Cancel each close the pop-up without sending", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.applyImpactFile).not.toHaveBeenCalled();
+  });
+
+  it("1C Applied: linked, rates updated and skipped from the server's answer", async () => {
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Applied" }),
+    ).toBeTruthy();
+    expect(api.applyImpactFile).toHaveBeenCalledWith(FIXTURE_FILE_ROWS, false);
+    expect(screen.getByText("Linked")).toBeTruthy();
+    expect(screen.getByText("Rates updated")).toBeTruthy();
+    expect(screen.getByText("Listed below with the reason")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Saved in Platform activity. Linked brands show on Brands now.",
+      ),
+    ).toBeTruthy();
+    // The row the server could not save, in its own words.
+    expect(screen.getByText("1 row was not saved")).toBeTruthy();
+    expect(
+      screen.getByText("Puma TH: Impact integration not found."),
+    ).toBeTruthy();
+
+    const skipped = screen.getByRole("table", { name: "Skipped rows" });
+    const rows = within(skipped).getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Sephora TH"),
+      expect.stringContaining("Uniqlo"),
+      expect.stringContaining("Zalora"),
+      expect.stringContaining("Bad Link"),
+    ]);
+    expect(
+      within(skipped).getByRole("link", { name: "Create brand Zalora" }),
+    ).toHaveAttribute("href", "/brands/create-brand");
+    // The steps are gone; the next file starts again.
+    expect(screen.queryByRole("table", { name: "Dry run" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeTruthy();
+  });
+
+  it("1D Wrong columns: names the missing column and sends nothing", async () => {
+    renderPage();
+    chooseFile("name,tracking_link\nNike TH,https://x.test/1\n");
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("This file cannot be read")).toBeTruthy();
+    expect(
+      within(alert).getByText(
+        'impact-campaigns-oct.csv has no column "brand_name". The file needs brand_name, and tracking_link, slug or default_rate.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeTruthy();
+    expect(api.previewImpactFile).not.toHaveBeenCalled();
+    expect(screen.queryByRole("table", { name: "Dry run" })).toBeNull();
+  });
+
+  it("1E Nothing to apply: the empty state and Choose another file", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_NOTHING_PREVIEW);
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    expect(await screen.findByText("Nothing to apply")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Every row in the file is already linked with the same rate, or has no brand with the exact name.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
+    expect(screen.queryByRole("table", { name: "Dry run" })).toBeNull();
+  });
+
+  it("Choose another file opens the file picker", async () => {
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    const input = screen.getByLabelText("Impact CSV file") as HTMLInputElement;
+    const click = vi.spyOn(input, "click");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Choose another file" }),
+    );
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BulkAttachPage: who may apply, and the server's words", () => {
+  it("a viewer loads the page, and a refused dry run shows the server's words", async () => {
+    perms.apiRole = "support";
+    perms.role = "viewer";
+    api.previewImpactFile.mockRejectedValue({
+      message: FORBIDDEN,
+      status: 403,
+    });
+    renderPage();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Bulk attach Impact links",
+      }),
+    ).toBeTruthy();
+    chooseFile(FIXTURE_CSV);
+    expect(await screen.findByText(FORBIDDEN)).toBeTruthy();
+    expect(screen.getByText("Could not load the dry run")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
+  });
+
+  it("other roles never see Apply, even with a dry run on screen", async () => {
+    perms.apiRole = "approver";
+    perms.role = "admin";
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
+    expect(
+      screen.getByText("Only a Super Admin can apply these changes."),
+    ).toBeTruthy();
+  });
+
+  it("a refused apply shows the server's words and keeps the dry run", async () => {
+    api.applyImpactFile.mockRejectedValue({ message: FORBIDDEN, status: 403 });
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(FORBIDDEN);
+    expect(screen.getByRole("table", { name: "Dry run" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Applied" })).toBeNull();
+  });
+
+  it("a refused apply from the pop-up shows the words inside it", async () => {
+    api.previewImpactFile.mockResolvedValue(FIXTURE_LIVE_ADDRESS_PREVIEW);
+    api.applyImpactFile.mockRejectedValue({ message: FORBIDDEN, status: 403 });
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    await userEvent.click(screen.getByRole("button", { name: "Link 1 brand" }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Link 1 brand" }),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      FORBIDDEN,
+    );
+  });
+});
