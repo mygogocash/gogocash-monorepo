@@ -51,6 +51,7 @@ import {
 import {
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  templateTermsToStore,
 } from "@/lib/offerPolicyTerms";
 import {
   DEFAULT_OFFER_DISPLAY_TAGS,
@@ -688,9 +689,13 @@ export default function CreateBrandForm() {
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
     );
+    // #4968: a new brand on a category's terms stores no copy of them, so it
+    // follows the category; edited text is stored as the brand's own.
     formData.append(
       "custom_terms",
-      policyMode === "custom" ? customTerms : effectiveTemplateTerms,
+      policyMode === "custom"
+        ? customTerms
+        : templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms),
     );
     const persistGlobal = mayMutateGlobal && isGlobal;
     formData.append("is_global", String(persistGlobal));
@@ -1879,7 +1884,7 @@ export default function CreateBrandForm() {
                   <div>
                     <FieldLabel
                       label="Template preview (editable)"
-                      description="Review the provided policy and adjust it for this brand before saving."
+                      description="Left as it is, the brand follows this category's terms, later edits included. Edited text becomes this brand's own terms."
                     />
                     <TextArea
                       rows={8}

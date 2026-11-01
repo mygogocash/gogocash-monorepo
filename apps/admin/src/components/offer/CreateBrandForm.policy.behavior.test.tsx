@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -83,6 +83,7 @@ describe("CreateBrandForm policy behavior", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.clearAllMocks();
   });
 
@@ -185,6 +186,62 @@ describe("CreateBrandForm policy behavior", () => {
       expect((submitted as FormData).get("policy_category_id")).toBe("");
       // #503 PR-B — brand-type flag is wired into the create payload (default single brand).
       expect((submitted as FormData).get("is_platform")).toBe("false");
+    },
+  );
+
+  // #4968 (founder decision, 1 Nov 2026): a new brand on a category's terms
+  // follows the category, so the create stores no copy of the category text.
+  it(
+    "creates a brand on an unedited template with no stored copy",
+    { timeout: 15_000 },
+    async () => {
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/offer/admin/category/list") {
+          return Promise.resolve([
+            {
+              _id: "shopping",
+              name: "Shopping",
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+            },
+          ]);
+        }
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "en",
+                translations: { en: "Configured policy" },
+              },
+            },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const user = userEvent.setup({ delay: null });
+
+      renderForm(queryClient);
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Configured policy");
+      });
+      await user.type(screen.getByLabelText(/Brand name/i), "Follow Brand");
+      await user.type(
+        screen.getByLabelText(/Affiliate tracking URL/i),
+        "https://merchant.example/track",
+      );
+      await user.click(screen.getByRole("button", { name: "Create brand" }));
+
+      await waitFor(() => {
+        expect(mocks.createBrandFromAffiliate).toHaveBeenCalledTimes(1);
+      });
+      const submitted = mocks.createBrandFromAffiliate.mock
+        .calls[0]?.[0] as FormData;
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
     },
   );
 });

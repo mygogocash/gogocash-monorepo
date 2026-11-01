@@ -41,19 +41,24 @@ describe("offer policy authoring mode (#310, source signals)", () => {
       /const effectiveTemplateTerms =\s*templateTermsTouched\s*\? templateTerms\s*: configuredTemplateTerms;/,
     );
     expect(createSource).toContain("value={effectiveTemplateTerms}");
+    // #4968: text left as the category's own terms is not stored, so the
+    // brand follows the category.
     expect(createSource).toMatch(
-      /policyMode === "custom" \? customTerms : effectiveTemplateTerms/,
+      /policyMode === "custom"\s*\? customTerms\s*: templateTermsToStore\(effectiveTemplateTerms, configuredTemplateTerms\)/,
     );
     expect(createSource).not.toMatch(
       /useEffect\(\(\) => \{[\s\S]{0,200}?setTemplateTerms\(configuredTemplateTerms\)/,
     );
   });
 
-  it("edit form derives untouched template text and persists that exact value", () => {
+  it("edit form derives untouched template text and stores no copy of the category's own terms (#4968)", () => {
     expect(editSource).toMatch(
       /const effectiveTemplateTerms =\s*policyMode === "template" &&[\s\S]{0,220}?\? configuredTemplateTerms\s*: \(form\.custom_terms \?\? ""\);/,
     );
     expect(editSource).toContain("value={effectiveTemplateTerms}");
+    expect(editSource).toContain(
+      "templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms)",
+    );
     expect(editSource).toContain(
       'fd.append("custom_terms", policyTermsToSave);',
     );

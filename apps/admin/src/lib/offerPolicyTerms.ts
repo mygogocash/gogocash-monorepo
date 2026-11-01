@@ -228,3 +228,26 @@ export function resolveOfferPolicyBaseTerms(
     OFFER_MOCK_TERMS
   );
 }
+
+function comparableTerms(text: string): string {
+  return text.replace(/\r\n?/g, "\n").trim();
+}
+
+/**
+ * #4968 (founder decision, 1 Nov 2026): the terms a brand on a category's
+ * terms ("Provided Template") stores. Text that is the category's own terms
+ * (`resolveConfiguredOfferPolicyTerms`) is not stored, so the brand keeps
+ * following the category, later edits included: the API names that category
+ * on the shop page and the app reads its current terms. Edited text is the
+ * brand's own terms and is stored as typed. The API's cleanup of older copies
+ * uses the same comparison (apps/api/src/offer/category-terms.ts).
+ */
+export function templateTermsToStore(
+  terms: string,
+  categoryTerms: string,
+): string {
+  const own = comparableTerms(terms);
+  if (!own) return "";
+  const category = comparableTerms(categoryTerms);
+  return category && own === category ? "" : terms;
+}

@@ -504,6 +504,147 @@ describe("FormOffer behavior", () => {
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
   });
 
+  // #4968 (founder decision, 1 Nov 2026): a brand on a category's terms
+  // follows the category, so a save stores no copy of the category's text.
+  describe("category terms are followed, not copied (#4968)", () => {
+    function categoriesAndPolicies(path: string) {
+      if (path === "/offer/admin/category/list") {
+        return Promise.resolve([
+          {
+            _id: "shopping",
+            name: "Shopping",
+            createdAt: "2026-01-01",
+            updatedAt: "2026-01-01",
+          },
+          {
+            _id: "travel",
+            name: "Travel",
+            createdAt: "2026-01-02",
+            updatedAt: "2026-01-02",
+          },
+        ]);
+      }
+      if (path === "/policy/category-list") {
+        return Promise.resolve([
+          {
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Shopping terms" },
+            },
+          },
+          {
+            category_id: "travel",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Travel terms" },
+            },
+          },
+        ]);
+      }
+      return Promise.resolve({});
+    }
+
+    async function openPolicyEditor() {
+      const user = userEvent.setup();
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      return user;
+    }
+
+    async function savePolicy(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Save changes",
+        }),
+      );
+      await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(1));
+      return mocks.patch.mock.calls[0]?.[1] as FormData;
+    }
+
+    it("saves an unedited brand-category template with no stored copy", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Shopping terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
+      await waitFor(() => {
+        expect(screen.getByTestId("custom-terms")).toHaveTextContent("");
+      });
+      // The read view still shows the category's current terms.
+      expect(section("offer-section-policy")).toHaveTextContent(
+        "Shopping terms",
+      );
+    });
+
+    it("saves a picked category with no stored copy", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      const user = await openPolicyEditor();
+      const picker = await waitFor(() => {
+        const select = document.getElementById("offer-policy-category");
+        if (!(select instanceof HTMLSelectElement)) {
+          throw new Error("Expected the terms template picker");
+        }
+        expect(
+          within(select).getByRole("option", { name: /Travel/ }),
+        ).toBeInTheDocument();
+        return select;
+      });
+      await user.selectOptions(picker, "travel");
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Travel terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("clears an old stored copy when the brand is saved unedited", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          {
+            ...form(),
+            policy_category_id: "travel",
+            custom_terms: "Travel terms",
+          },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Travel terms");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+  });
+
   it("surfaces the media API error inline and preserves the saved banner after a failed replacement", async () => {
     mocks.fetcher.mockResolvedValue([]);
     const queryClient = new QueryClient({

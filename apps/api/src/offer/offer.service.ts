@@ -115,6 +115,12 @@ import {
   offerCategoryClause,
   termsBrandsOfCategoryFilter,
 } from './offer-category-filters';
+import { compareCategoriesByDisplayOrder } from './category-display-order';
+import {
+  ownTermsCategoryName,
+  pickedTermsCategoryId,
+  sameCategoryNameFilter,
+} from './category-terms';
 import {
   ADMIN_V2_SUMMARY_MAX_TIME_MS,
   adminV2SummaryBlock,
@@ -821,25 +827,6 @@ const MY_OFFERS_MAX_LIMIT = 50;
  * out rather than served. #3111: so is an AccessTrade quicklink row's link,
  * which carries no member tag and has no slot this code could add one to.
  */
-/**
- * #4216 — placed categories (`sort_order` set) first by index, then unplaced
- * oldest-first when both have `createdAt`. Missing timestamps keep relative
- * order (do not treat as epoch zero — that scrambled legacy fixture rows).
- */
-function compareCategoriesByDisplayOrder(
-  a: { sort_order?: number | null; createdAt?: Date | string | null },
-  b: { sort_order?: number | null; createdAt?: Date | string | null },
-): number {
-  const aPlaced = typeof a.sort_order === 'number';
-  const bPlaced = typeof b.sort_order === 'number';
-  if (aPlaced && bPlaced && a.sort_order !== b.sort_order) {
-    return (a.sort_order as number) - (b.sort_order as number);
-  }
-  if (aPlaced !== bPlaced) return aPlaced ? -1 : 1;
-  if (a.createdAt == null || b.createdAt == null) return 0;
-  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-}
-
 function withMemberTaggedXtraClickLink<
   T extends { source?: string; deeplink?: string; destination_url?: string },
 >(row: T, userId: Types.ObjectId): T {
@@ -1459,13 +1446,56 @@ export class OfferService implements OnApplicationBootstrap {
     // see; the raw mode/day/validation fields stay admin-only.
     // competitor_rate_labels is a detail-only projection; list GET /offer
     // still omits competitor_rates entirely.
+    const termsCategoryId = await this.followedTermsCategoryId(
+      offer as Record<string, any>,
+    );
     return {
       ...picked,
+      ...(termsCategoryId ? { policy_category_id: termsCategoryId } : {}),
       tracking_period: resolveTrackingPeriod(offer as Record<string, any>),
       competitor_rate_labels: publicCompetitorRateLabels(
         (offer as Record<string, any> | null)?.competitor_rates,
       ),
     };
+  }
+
+  /**
+   * #4968 (founder decision, 1 Nov 2026): a brand with no terms pick follows
+   * its own category. The app reads a category's terms only when
+   * `policy_category_id` is set, so for such a brand the shop detail names
+   * the active category of its own name (`ownTermsCategoryName`), first in
+   * display order, and the app then reads that category's current terms. A
+   * picked category or custom terms is returned as stored; nothing is
+   * written. A failed category read leaves the shop page as it was before.
+   */
+  private async followedTermsCategoryId(
+    offer: Record<string, any>,
+  ): Promise<string | null> {
+    if (pickedTermsCategoryId(offer)) return null;
+    const name = ownTermsCategoryName(offer);
+    if (!name) return null;
+    try {
+      const matches: Array<{
+        _id: unknown;
+        sort_order?: number | null;
+        createdAt?: Date;
+      }> = await this.categoryModel
+        .find({
+          ...this.activeCategoryFilter(''),
+          name: sameCategoryNameFilter(name),
+        })
+        .select('_id name sort_order createdAt')
+        .lean();
+      const [first] = [...matches].sort(compareCategoriesByDisplayOrder);
+      return first ? String(first._id) : null;
+    } catch (error) {
+      this.logger.warn(
+        `terms_category_not_resolved offer=${String(offer._id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+      return null;
+    }
   }
 
   /** Full offer detail for authenticated admin editors only. */

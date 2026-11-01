@@ -25,6 +25,7 @@ import {
   resolveConfiguredOfferPolicyTerms,
   resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
+  templateTermsToStore,
 } from "@/lib/offerPolicyTerms";
 import {
   CUSTOM_POLICY_CATEGORY_ID,
@@ -1092,9 +1093,11 @@ const FormOffer = ({
 
   const savePolicyEdit = async () => {
     if (!form.id) return;
+    // #4968: a template brand stores no copy of the category's own terms, so
+    // it follows the category; edited text is stored as the brand's own.
     const policyTermsToSave =
       inferOfferPolicyMode(form.policy_category_id) === "template"
-        ? effectiveTemplateTerms
+        ? templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms)
         : (form.custom_terms ?? "");
     setSavingPolicy(true);
     setPolicySaveError(null);
@@ -5691,7 +5694,7 @@ const FormOffer = ({
                     <div>
                       <FieldLabel
                         label="Template preview (editable)"
-                        description="This exact text is shown to users after you save."
+                        description="Left as it is, the brand follows this category's terms, later edits included. Edited text becomes this brand's own terms."
                       />
                       <TextArea
                         rows={12}

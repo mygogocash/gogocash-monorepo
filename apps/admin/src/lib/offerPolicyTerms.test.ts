@@ -5,6 +5,7 @@ import {
   resolveGoGoCashCategory,
   resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
+  templateTermsToStore,
 } from "./offerPolicyTerms";
 
 describe("resolveOfferGoGoCashCategoryName (#724/#734 brand category wins)", () => {
@@ -133,5 +134,39 @@ describe("resolveOfferPolicyBaseTerms", () => {
     for (const text of Object.values(CATEGORY_MOCK_TERMS)) {
       expect(text.split("\n").length).toBeGreaterThanOrEqual(4);
     }
+  });
+});
+
+// #4968 (founder decision, 1 Nov 2026): a brand on a category's terms follows
+// the category, so the form stores no copy of the category's own text.
+describe("templateTermsToStore (#4968 brands follow the category)", () => {
+  const categoryTerms = "1. Category rule\n2. Second rule";
+
+  it("stores nothing when the text is the category's own terms", () => {
+    expect(templateTermsToStore(categoryTerms, categoryTerms)).toBe("");
+  });
+
+  it("ignores surrounding space and Windows line ends when comparing", () => {
+    expect(
+      templateTermsToStore(
+        "  1. Category rule\r\n2. Second rule \n",
+        categoryTerms,
+      ),
+    ).toBe("");
+  });
+
+  it("keeps edited text exactly as typed: the brand's own terms", () => {
+    const edited = "1. Category rule\n2. Second rule\n3. Brand rule";
+    expect(templateTermsToStore(edited, categoryTerms)).toBe(edited);
+  });
+
+  it("keeps text when the category has no terms to follow", () => {
+    expect(templateTermsToStore("Brand terms", "")).toBe("Brand terms");
+    expect(templateTermsToStore("Brand terms", "   ")).toBe("Brand terms");
+  });
+
+  it("stores nothing for blank text", () => {
+    expect(templateTermsToStore("   ", categoryTerms)).toBe("");
+    expect(templateTermsToStore("", "")).toBe("");
   });
 });

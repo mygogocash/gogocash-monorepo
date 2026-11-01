@@ -1,5 +1,6 @@
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 
+import { sameCategoryNameFilter } from './category-terms';
 import { customerLiveOfferClauses } from './customer-live-offer-filter';
 
 /**
@@ -45,17 +46,15 @@ export function liveBrandsInCategoryFilter(
  * category as its "Category template" (`policy_category_id` is its id), or it
  * picked none ("The brand's category") and its own GoGoCash category is this
  * one: its brand-category label when set (shown or not), else its partner
- * feed category, matched by the whole trimmed name, ignoring case. Custom
- * terms (`policy_category_id: 'custom'`) count under no category.
+ * feed category, matched by the whole trimmed name, ignoring case
+ * (`sameCategoryNameFilter`, the rule the shop page follows since #4968).
+ * Custom terms (`policy_category_id: 'custom'`) count under no category.
  */
 export function termsBrandsOfCategoryFilter(category: {
   id: string;
   name: string;
 }): Record<string, unknown> {
-  const sameName = {
-    $regex: `^\\s*${escapeRegexLiteral(category.name.trim())}\\s*$`,
-    $options: 'i',
-  };
+  const sameName = sameCategoryNameFilter(category.name);
   return {
     ...customerLiveOfferClauses(),
     $and: [
