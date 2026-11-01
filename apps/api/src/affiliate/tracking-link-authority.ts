@@ -98,14 +98,26 @@ export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS = [
 ] as const;
 
 /**
+ * #4956 AccessTrade link probe: every AccessTrade-owned redirect host this
+ * environment trusts (documented defaults plus ACCESSTRADE_TRACKING_HOSTS).
+ */
+export function accesstradeTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.ACCESSTRADE_TRACKING_HOSTS),
+  ];
+}
+
+/**
  * Whether a link is an AccessTrade redirect (a documented host, or one listed in
  * the ops `ACCESSTRADE_TRACKING_HOSTS`). A non-string is never one (#3808).
  */
 export function isAccesstradeTrackingLink(link: unknown): boolean {
   if (typeof link !== 'string') return false;
   return belongsToTrustedTrackingAuthority(link, [
-    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
+    ...accesstradeTrustedTrackingHosts(),
   ]);
 }
 
@@ -120,6 +132,19 @@ export const IMPACT_TRUSTED_TRACKING_HOSTS = [
   'impact.com',
 ] as const;
 
+/**
+ * #4956 Impact link probe: every Impact-owned redirect host this environment
+ * trusts (documented defaults plus IMPACT_TRACKING_HOSTS).
+ */
+export function impactTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...IMPACT_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.IMPACT_TRACKING_HOSTS),
+  ];
+}
+
 /** Impact-owned redirect authorities check. */
 export function isTrustedImpactTrackingLink(
   deeplink: string,
@@ -127,8 +152,7 @@ export function isTrustedImpactTrackingLink(
 ): boolean {
   return belongsToTrustedTrackingAuthority(deeplink, [
     offerTrackingLink,
-    ...IMPACT_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.IMPACT_TRACKING_HOSTS),
+    ...impactTrustedTrackingHosts(),
   ]);
 }
 

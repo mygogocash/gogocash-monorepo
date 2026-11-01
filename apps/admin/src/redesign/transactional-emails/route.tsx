@@ -1,18 +1,29 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+
+import TransactionalEmailsPage from "./TransactionalEmailsPage";
 
 /**
- * Tab 79, Transactional emails (#4271): `/notifications?tab=catalog` (today's
- * "Transactional catalog" tab) with the `transactional-emails` design-mix
- * piece on. Pre-wired by #4357: until #4271 builds the page, this stub hands
- * back today's page (`legacy`) for every tab of the route. The page ticket
- * replaces this file; the switch line in the route's page.tsx stays.
+ * Tab 79, Transactional emails (#4271): `/notifications?tab=catalog` with the
+ * `transactional-emails` design-mix piece on. Other tabs of this route keep
+ * today's page (`legacy`). The switch line in notifications/page.tsx stays.
  */
+function CatalogOrLegacy({ legacy }: { legacy: ReactNode }) {
+  const tab = useSearchParams().get("tab");
+  if (tab === "catalog") return <TransactionalEmailsPage />;
+  return <>{legacy}</>;
+}
+
 export default function TransactionalEmailsRoute({
   legacy,
 }: {
   legacy: ReactNode;
 }) {
-  return <>{legacy}</>;
+  return (
+    <Suspense fallback={<>{legacy}</>}>
+      <CatalogOrLegacy legacy={legacy} />
+    </Suspense>
+  );
 }

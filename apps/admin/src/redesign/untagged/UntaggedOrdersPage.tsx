@@ -1,0 +1,255 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  getUntaggedOrdersWeekly,
+  type UntaggedShopWeek,
+} from "@/lib/api/untaggedOrdersApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import PageHeader from "../PageHeader";
+import { formatDateTimeLine } from "../format";
+import Button from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
+import {
+  againstWeekBefore,
+  alertFactsLine,
+  defaultWeekId,
+  findWeek,
+  overAlertWords,
+  previousWeek,
+  shopsForWeek,
+  shopsOverAlert,
+  weekOptions,
+} from "./untaggedModel";
+
+/**
+ * Untagged orders (redesign tab 18, #4203). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=untagged on `/conversion/untagged`.
+ *
+ * Boards: 1A this week, 1B an older week, 1C none this week, 1D loading,
+ * 1E could not load. Read only. HQ only. "Open brand" stays greyed until
+ * #4201 adds the brand page id on each row.
+ */
+export default function UntaggedOrdersPage() {
+  const { isHq } = usePermissions();
+  const query = useQuery({
+    queryKey: ["conversion", "untagged-orders", "weekly"] as const,
+    queryFn: getUntaggedOrdersWeekly,
+    enabled: isHq,
+    retry: false,
+  });
+
+  const weeks = query.data?.weeks ?? [];
+  const rows = query.data?.rows ?? [];
+  const threshold = query.data?.threshold ?? null;
+
+  // null = follow the report default (this week so far); a pick sticks.
+  const [pickedWeekId, setPickedWeekId] = useState<string | null>(null);
+  const selectedWeekId =
+    pickedWeekId && findWeek(weeks, pickedWeekId)
+      ? pickedWeekId
+      : defaultWeekId(weeks);
+  const selected = findWeek(weeks, selectedWeekId) ?? weeks[0] ?? null;
+  const prior = previousWeek(weeks, selected);
+  const shopRows = useMemo(
+    () => (selected ? shopsForWeek(rows, selected.week) : []),
+    [rows, selected],
+  );
+  const overCount = selected
+    ? shopsOverAlert(rows, selected.week, threshold)
+    : 0;
+
+  const options = weekOptions(weeks);
+
+  const totals: SummaryTotal[] = [
+    {
+      label: selected?.inProgress
+        ? "This week so far"
+        : selected
+          ? `Week ${selected.week}`
+          : "This week so far",
+      value: selected ? String(selected.total) : "—",
+      unit: selected?.total === 1 ? "untagged order" : "untagged orders",
+      foot: selected
+        ? `${formatDateTimeLine(selected.startsOn)} – ${formatDateTimeLine(selected.endsOn)}`
+        : undefined,
+    },
+    {
+      // On this week (1A) the second frame stays "Last week"; on an older
+      // week (1B) it names that earlier week id.
+      label:
+        selected?.inProgress || !prior ? "Last week" : `Week ${prior.week}`,
+      value: prior ? String(prior.total) : "—",
+      unit: prior?.total === 1 ? "untagged order" : "untagged orders",
+      foot: prior
+        ? `${formatDateTimeLine(prior.startsOn)} – ${formatDateTimeLine(prior.endsOn)}`
+        : "No earlier week in this report",
+    },
+    {
+      label: "Shops over the alert level",
+      value: String(overCount),
+      unit: overCount === 1 ? "shop" : "shops",
+      foot:
+        threshold !== null
+          ? `${threshold} untagged orders per shop in one week`
+          : "Alert level not reported",
+    },
+  ];
+
+  const columns: readonly DataTableColumn<UntaggedShopWeek>[] = [
+    {
+      key: "shop",
+      header: "Shop",
+      width: "minmax(140px, 1.2fr)",
+      cell: (row) => <TextCell strong>{row.shop || "—"}</TextCell>,
+    },
+    {
+      key: "partner",
+      header: "Partner",
+      width: "minmax(120px, 0.9fr)",
+      cell: (row) => <TextCell>{row.network || "—"}</TextCell>,
+    },
+    {
+      key: "count",
+      header: "Untagged orders",
+      width: "minmax(100px, 0.6fr)",
+      cell: (row) => <TextCell>{String(row.count)}</TextCell>,
+    },
+    {
+      key: "against",
+      header: "Against the week before",
+      width: "minmax(160px, 1fr)",
+      cell: (row) => <TextCell>{againstWeekBefore(row)}</TextCell>,
+    },
+    {
+      key: "alert",
+      header: "Alert",
+      width: "minmax(140px, 0.9fr)",
+      cell: (row) => {
+        const words = overAlertWords(row.count, threshold);
+        return words ? (
+          <span className="text-ggc-body text-ggc-warning font-medium">
+            {words}
+          </span>
+        ) : (
+          <TextCell>—</TextCell>
+        );
+      },
+    },
+    {
+      key: "open",
+      header: "",
+      width: "140px",
+      cell: () => (
+        <StateBlock variant="waiting">
+          <Button variant="secondary" size="sm">
+            Open brand
+          </Button>
+        </StateBlock>
+      ),
+    },
+  ];
+
+  if (!isHq) {
+    return (
+      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+        <PageHeader
+          title="Untagged orders"
+          icon="tag"
+          subtitle="Head office spots a shop whose orders arrive with no member on them, before members complain."
+        />
+        <Notice tone="rule">
+          Untagged orders are visible to head-office admins only.
+        </Notice>
+      </div>
+    );
+  }
+
+  let body;
+  if (query.isPending) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading untagged orders"
+      />
+    );
+  } else if (query.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="untagged orders"
+        reason={getApiErrorMessage(query.error, "the server did not answer.")}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  } else if (!query.data) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading untagged orders"
+      />
+    );
+  } else {
+    const empty = shopRows.length === 0;
+    body = (
+      <>
+        <Notice tone="rule">{alertFactsLine(query.data)}</Notice>
+
+        <SummaryFrames totals={totals} />
+
+        {options.length > 0 ? (
+          <FormField
+            id="untagged-week"
+            as="select"
+            label="Week"
+            value={selected?.week ?? ""}
+            options={options.map((option) => ({
+              value: option.week,
+              label: option.label,
+            }))}
+            onChange={(event) => setPickedWeekId(event.target.value)}
+          />
+        ) : null}
+
+        {empty ? (
+          <StateBlock
+            variant="empty"
+            title="No untagged orders this week"
+            text="Every shop stayed under the alert level for this week. Pick an older week to compare."
+          />
+        ) : (
+          <DataTable
+            title="Shops"
+            columns={columns}
+            rows={shopRows}
+            rowKey={(row) => `${row.week}:${row.network}:${row.offerId}`}
+            density="list"
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageHeader
+        title="Untagged orders"
+        icon="tag"
+        subtitle="Head office spots a shop whose orders arrive with no member on them (tracking broken), before members complain. Counts only — no order numbers and no member IDs."
+      />
+      {body}
+    </div>
+  );
+}
