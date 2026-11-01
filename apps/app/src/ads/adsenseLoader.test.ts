@@ -137,8 +137,9 @@ describe("AdSense loader", () => {
     expect(providers).toMatch(
       /if \(\s*!shouldLoadAdSense\(\{\s*platformOS: Platform\.OS,\s*appReady,\s*marketingConsent: consent\.marketing_analytics,\s*\}\)\s*\)\s*return;\s*return loadAdSenseAfterLaunch\(window\);\s*\}, \[appReady, consent\.marketing_analytics\]\);/,
     );
-    // The old ungated start must be gone.
+    // The old ungated start must be gone, and the gated effect is the only start.
     expect(providers).not.toMatch(/if \(Platform\.OS !== "web" \|\| !appReady\) return;\s*return loadAdSenseAfterLaunch/);
+    expect(providers.match(/loadAdSenseAfterLaunch\(/g)).toHaveLength(1);
   });
 
   it.each([
