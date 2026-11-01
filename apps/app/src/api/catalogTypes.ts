@@ -34,8 +34,7 @@ export type OfferRecord = {
   extra_store?: boolean;
   /**
    * Platform brand flag from Brand info (`is_platform`). Drives the
-   * "Platform brand" tag (#3885). Public list may omit this until the allowlist
-   * includes it; detail already sends it.
+   * "Platform brand" tag (#3885). Sent on public list and detail rows.
    */
   is_platform?: boolean;
   /** Admin hide flag. Public API already filters this, mapper defends in case stale data leaks. */

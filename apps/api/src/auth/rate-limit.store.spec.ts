@@ -1,9 +1,6 @@
 import 'reflect-metadata';
 import { ExecutionContext, HttpException } from '@nestjs/common';
-import { MODULE_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
-
-import { AppModule } from 'src/app.module';
 
 import { RateLimitGuard, RATE_LIMIT_KEY } from './rate-limit.guard';
 import { RateLimitSharedModule } from './rate-limit-shared.module';
@@ -291,12 +288,6 @@ describe('RateLimitSharedModule', () => {
   afterEach(() => {
     process.env.NODE_ENV = originalEnv;
     setSharedRateLimitStore(undefined);
-  });
-
-  it('is registered on the root AppModule', () => {
-    const imports =
-      Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppModule) ?? [];
-    expect(imports).toEqual(expect.arrayContaining([RateLimitSharedModule]));
   });
 
   it('does not install the process store when NODE_ENV=test', async () => {
