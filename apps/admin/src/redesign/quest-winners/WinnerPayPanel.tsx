@@ -4,7 +4,6 @@ import { useState, type ChangeEvent } from "react";
 
 import type { QuestLeaderboardRow } from "@/types/quest";
 
-import { formatMoney } from "../format";
 import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
@@ -12,7 +11,7 @@ import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import TickConfirm from "../ui/TickConfirm";
-import { QUEST_PRIZE_REASON_LIVE } from "./questWinnersModel";
+import { prizeWords, QUEST_PRIZE_REASON_LIVE } from "./questWinnersModel";
 
 const PAY_PANEL_TITLE = "Pay a prize into the wallet";
 const REASON_LABEL = "Reason";
@@ -50,7 +49,7 @@ export default function WinnerPayPanel({
 }: Props) {
   const [reason, setReason] = useState("");
   const name = row.username || "Unknown member";
-  const prize = formatMoney(row.reward, row.currency || "THB");
+  const prize = prizeWords(row);
   const reasonMissing = QUEST_PRIZE_REASON_LIVE && reason.trim() === "";
 
   const reasonBox = (

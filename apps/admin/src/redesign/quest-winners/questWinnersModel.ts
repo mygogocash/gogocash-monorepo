@@ -10,6 +10,7 @@
  */
 import {
   ADMIN_V2_QUEST_PRIZE_CURRENCIES,
+  cutMoney2,
   type AdminV2QuestPrizeCurrency,
   type AdminV2QuestPrizeRequest,
 } from "@gogocash/contracts";
@@ -21,7 +22,11 @@ import {
 } from "@/components/quest/questWinnerGate";
 import type { QuestLeaderboardRow, ResponseQuestDate } from "@/types/quest";
 
-import { formatDateTimeLine, formatDateTimeParts } from "../format";
+import {
+  formatDateTimeLine,
+  formatDateTimeParts,
+  formatMoney,
+} from "../format";
 
 /**
  * Whether the server keeps the reason (#4368, BE-33). Until it ships, today's
@@ -242,7 +247,14 @@ export function winnerEmails(rows: readonly QuestLeaderboardRow[]): string[] {
 /**
  * Who may press Pay into wallet: the API's `@Roles('superadmin')` with
  * `@MoneyApproval()`, which admits a Super Admin and the built-in Accountant
- * (ready check, 1 Nov). Every other role sees the Unpaid pill only.
+ * (ready check, 1 Nov). Every other role sees the Unpaid pill only. The page
+ * also needs head office (`isHq`): the credit refuses a country-scoped admin
+ * with "Minting stays HQ-only." whatever the role.
+ *
+ * With WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 the API narrows the route to
+ * `withdraw:approve` holders, so a Super Admin without the Accountant role is
+ * refused. The browser cannot see that flag; as on the Withdraw page
+ * (`withdrawActions.ts`), the API's 403 reaches the admin in its own words.
  */
 export function canPayQuestPrize(
   role: string | null | undefined,
@@ -263,6 +275,29 @@ export function questPrizeKey(
   userId: string,
 ): string {
   return `legacy:quest:${questId}:rank:${rank}:user:${userId}`;
+}
+
+/**
+ * The prize's currency as the server reads it on the credit
+ * (`String(row.currency || 'THB').toUpperCase()`): a rank prize's currency is
+ * free text, so a stored `thb` is THB and is paid like it.
+ */
+export function prizeCurrency(
+  row: Pick<QuestLeaderboardRow, "currency">,
+): string {
+  return String(row.currency || "THB").toUpperCase();
+}
+
+/**
+ * The prize on screen: cut to 2 decimals, never rounded (#3106), so a
+ * `1234.567` THB prize reads `1,234.56 THB` in the cell, the tick, the button
+ * and the confirmation. The credit still sends `row.reward` exactly, since the
+ * server compares it with the stored prize.
+ */
+export function prizeWords(
+  row: Pick<QuestLeaderboardRow, "reward" | "currency">,
+): string {
+  return formatMoney(cutMoney2(row.reward).toFixed(2), prizeCurrency(row));
 }
 
 export function isQuestPrizeCurrency(

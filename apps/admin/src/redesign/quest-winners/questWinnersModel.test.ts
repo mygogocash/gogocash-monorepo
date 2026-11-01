@@ -16,6 +16,8 @@ import {
   defaultQuestId,
   orderedQuests,
   paidWords,
+  prizeCurrency,
+  prizeWords,
   questOptionLabel,
   questPrizeKey,
   questPrizeRequest,
@@ -142,6 +144,12 @@ describe("rows", () => {
     ]);
   });
 
+  it("reads a rank the server marks not_funded as No prize, whatever its amount", () => {
+    expect(paidWords({ ...FIXTURE_ROWS[1], payout_status: "not_funded" })).toBe(
+      "No prize",
+    );
+  });
+
   it("keeps bonus points to one small line", () => {
     expect(bonusLine(FIXTURE_ROWS[0])).toBe(
       "Quest 150 · Referral 50 · Social 25",
@@ -167,6 +175,40 @@ describe("Pay into wallet", () => {
     expect(canPayQuestPrize("editor", "support")).toBe(false);
     expect(canPayQuestPrize("viewer", "viewer")).toBe(false);
     expect(canPayQuestPrize(undefined, undefined)).toBe(false);
+  });
+
+  it("reads either vocabulary alone, so a session missing one still decides", () => {
+    expect(canPayQuestPrize("accountant", undefined)).toBe(true);
+    expect(canPayQuestPrize(undefined, "accountant")).toBe(true);
+    expect(canPayQuestPrize("super_admin", undefined)).toBe(true);
+    expect(canPayQuestPrize(undefined, "superadmin")).toBe(true);
+  });
+
+  it("cuts the prize to 2 decimals and never rounds it (#3106)", () => {
+    expect(prizeWords({ ...FIXTURE_ROWS[1], reward: 1234.567 })).toBe(
+      "1,234.56 THB",
+    );
+    expect(prizeWords(FIXTURE_ROWS[1])).toBe("800.00 THB");
+  });
+
+  it("reads the currency as the server does: upper case, THB when empty", () => {
+    expect(prizeCurrency({ ...FIXTURE_ROWS[1], currency: "thb" })).toBe("THB");
+    expect(prizeCurrency({ ...FIXTURE_ROWS[1], currency: "usd" })).toBe("USD");
+    expect(prizeCurrency({ ...FIXTURE_ROWS[1], currency: "" })).toBe("THB");
+    expect(prizeWords({ ...FIXTURE_ROWS[1], currency: "thb" })).toBe(
+      "800.00 THB",
+    );
+  });
+
+  it("sends the exact prize the server holds, not the cut figure", () => {
+    expect(
+      questPrizeRequest(
+        "q_sep_2026",
+        { ...FIXTURE_ROWS[1], reward: 1234.567 },
+        "THB",
+        "",
+      ).expected_amount,
+    ).toBe(1234.567);
   });
 
   it("sends the classic page's payout key", () => {

@@ -1,8 +1,15 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
-import { useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { creditQuestPrize } from "@/lib/api/adminV2MembersQuestApi";
@@ -16,7 +23,7 @@ import {
 import type { QuestLeaderboardRow } from "@/types/quest";
 
 import PageHeader from "../PageHeader";
-import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -34,6 +41,8 @@ import {
   isQuestPrizeCurrency,
   orderedQuests,
   paidWords,
+  prizeCurrency,
+  prizeWords,
   questOptionLabel,
   questPrizeKey,
   questPrizeRequest,
@@ -52,7 +61,16 @@ type PayTarget = {
   row: QuestLeaderboardRow;
 };
 type Paging = { questId: string; page: number; pageSize: number };
-type Note = { tone: "confirmation" | "rule"; text: string };
+type Note = {
+  tone: "confirmation" | "rule";
+  text: string;
+  /**
+   * Take focus when shown: after a pay, the panel closes and its opener (the
+   * row's Pay into wallet) goes once the row reads Paid, so focus would fall
+   * to the page body.
+   */
+  focus?: boolean;
+};
 
 function memberName(row: QuestLeaderboardRow): string {
   return row.username || "Unknown member";
@@ -80,11 +98,13 @@ function Shell({ children }: { children: ReactNode }) {
  */
 export default function QuestWinnersPage() {
   const [nowMs] = useState(() => Date.now());
-  const { role, apiRole } = usePermissions();
+  const queryClient = useQueryClient();
+  const { role, apiRole, isHq } = usePermissions();
   const { data: session, status: sessionStatus } = useSession();
   const adminId =
     sessionStatus === "authenticated" ? (session?.user?.id ?? "") : "";
-  const mayPay = canPayQuestPrize(role, apiRole) && adminId !== "";
+  // The credit is head office only ("Minting stays HQ-only."), whatever the role.
+  const mayPay = isHq && canPayQuestPrize(role, apiRole) && adminId !== "";
 
   const listQ = useQuery({
     queryKey: questListQueryKey,
@@ -117,6 +137,19 @@ export default function QuestWinnersPage() {
   const [payError, setPayError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState<(Note & { questId: string }) | null>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
+
+  // Runs after the pay panel's own close hands focus back to its opener.
+  useEffect(() => {
+    if (note?.focus) noteRef.current?.focus();
+  }, [note]);
+
+  /** Reloads the paid quest's own list, whichever quest is on screen. */
+  function reloadBoard(target: PayTarget) {
+    void queryClient.invalidateQueries({
+      queryKey: questLeaderboardQueryKey(target.questId),
+    });
+  }
 
   const payM = useMutation({
     mutationFn: async ({
@@ -127,7 +160,7 @@ export default function QuestWinnersPage() {
       reason: string;
     }) => {
       const { row } = target;
-      const currency = row.currency || "THB";
+      const currency = prizeCurrency(row);
       if (!isQuestPrizeCurrency(currency)) {
         throw new Error(`Prizes in ${currency} cannot be paid from this page.`);
       }
@@ -146,18 +179,19 @@ export default function QuestWinnersPage() {
       setNote({
         questId: target.questId,
         tone: "confirmation",
-        text: `Paid ${formatMoney(row.reward, row.currency || "THB")} into ${memberName(row)}'s wallet for rank ${row.rank}.`,
+        text: `Paid ${prizeWords(row)} into ${memberName(row)}'s wallet for rank ${row.rank}.`,
+        focus: true,
       });
-      void boardQ.refetch();
+      reloadBoard(target);
     },
-    onError: (error) => {
+    onError: (error, { target }) => {
       setPayError(
         getApiErrorMessage(error, "Could not pay this prize into the wallet."),
       );
       setAttempt((count) => count + 1);
       // "That rank now belongs to a different member. Reload the list." and
       // every other refusal may mean the list on screen is stale.
-      void boardQ.refetch();
+      reloadBoard(target);
     },
   });
 
@@ -202,7 +236,9 @@ export default function QuestWinnersPage() {
   const rows = [...(board?.data ?? [])].sort((a, b) => a.rank - b.rank);
   const fromOtherRound = board?.data_source === "latest_available";
   const emailsOpen = gate.final && !fromOtherRound;
-  const emails = emailsOpen ? winnerEmails(rows) : [];
+  // A failed reload keeps the last rows in the cache; the error block replaces
+  // the table, so the copy-all control goes with it.
+  const emails = emailsOpen && !boardQ.isError ? winnerEmails(rows) : [];
   const questLabel = questOptionLabel(quest);
   const shownNote = note && note.questId === questId ? note : null;
 
@@ -213,13 +249,14 @@ export default function QuestWinnersPage() {
     currentPage * pageSize,
   );
 
-  function showPay(row: QuestLeaderboardRow): boolean {
-    return (
-      mayPay &&
-      emailsOpen &&
-      paidWords(row) === "Unpaid" &&
-      isQuestPrizeCurrency(row.currency || "THB")
-    );
+  /**
+   * What the Paid cell offers a payer under the pill: the button for a THB or
+   * USD prize, one muted line for any other currency (the credit takes THB
+   * and USD only), nothing otherwise.
+   */
+  function payOffer(row: QuestLeaderboardRow): "pay" | "elsewhere" | null {
+    if (!mayPay || !emailsOpen || paidWords(row) !== "Unpaid") return null;
+    return isQuestPrizeCurrency(prizeCurrency(row)) ? "pay" : "elsewhere";
   }
 
   const stillPayable = payTarget
@@ -306,9 +343,7 @@ export default function QuestWinnersPage() {
       width: "128px",
       cell: (row) => (
         <TextCell strong={row.reward > 0}>
-          {row.reward > 0
-            ? formatMoney(row.reward, row.currency || "THB")
-            : EMPTY_VALUE}
+          {row.reward > 0 ? prizeWords(row) : EMPTY_VALUE}
         </TextCell>
       ),
     },
@@ -318,6 +353,7 @@ export default function QuestWinnersPage() {
       width: "minmax(0, 1fr)",
       cell: (row) => {
         const words = paidWords(row);
+        const offer = payOffer(row);
         return (
           <span className="flex flex-col items-start gap-2">
             {words === "Paid" ? (
@@ -327,7 +363,7 @@ export default function QuestWinnersPage() {
             ) : (
               <StatusPill label="Unpaid" tone="warning" />
             )}
-            {showPay(row) ? (
+            {offer === "pay" ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -339,6 +375,10 @@ export default function QuestWinnersPage() {
               >
                 Pay into wallet
               </Button>
+            ) : offer === "elsewhere" ? (
+              <span className="text-ggc-body text-ggc-ink-muted">
+                {`Prizes in ${prizeCurrency(row)} are paid outside this page.`}
+              </span>
             ) : null}
           </span>
         );
@@ -357,6 +397,9 @@ export default function QuestWinnersPage() {
         label="Quest"
         className="max-w-md"
         value={questId}
+        // While a credit is in flight the page stays on its quest, so the
+        // reload and the confirmation land on the round that was paid.
+        disabled={payM.isPending}
         options={quests.map((row) => ({
           value: row._id,
           label: questOptionLabel(row),
@@ -377,7 +420,9 @@ export default function QuestWinnersPage() {
       ) : null}
 
       {shownNote ? (
-        <Notice tone={shownNote.tone}>{shownNote.text}</Notice>
+        <Notice ref={noteRef} tabIndex={-1} tone={shownNote.tone}>
+          {shownNote.text}
+        </Notice>
       ) : null}
 
       <section aria-label="Winners list" className="flex flex-col gap-3">

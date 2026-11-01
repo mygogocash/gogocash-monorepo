@@ -5,6 +5,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
 } from "@gogocash/contracts";
@@ -28,6 +29,8 @@ const who = vi.hoisted(() => ({
   role: "super_admin",
   apiRole: "superadmin",
   email: "admin@gogocash.co",
+  isHq: true,
+  signedIn: true,
 }));
 
 vi.mock("@/lib/query/questQueries", async () => {
@@ -49,15 +52,19 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     role: who.role,
     apiRole: who.apiRole,
+    isHq: who.isHq,
     can: () => true,
   }),
 }));
 
 vi.mock("next-auth/react", () => ({
-  useSession: () => ({
-    status: "authenticated",
-    data: { user: { id: "a1", email: who.email, role: who.role } },
-  }),
+  useSession: () =>
+    who.signedIn
+      ? {
+          status: "authenticated",
+          data: { user: { id: "a1", email: who.email, role: who.role } },
+        }
+      : { status: "unauthenticated", data: null },
 }));
 
 import { formatDateTimeLine } from "../format";
@@ -78,6 +85,26 @@ function refusal(status: number, message: string) {
   });
 }
 
+/** A promise the test settles by hand, for a request still in flight. */
+function pending<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** The board with rank 2 (Krit) changed; the other rows as drawn. */
+function withKrit(overrides: Partial<(typeof FIXTURE_ROWS)[number]>) {
+  return FIXTURE_ROWS.map((row) =>
+    row.rank === 2 ? { ...row, ...overrides } : row,
+  );
+}
+
+const PAY_PANEL = { name: "Pay a prize into the wallet" } as const;
+const LIST_CHANGED =
+  "The list changed since you opened this prize. Close this panel and pick the row again.";
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -93,6 +120,8 @@ beforeEach(() => {
   who.role = "super_admin";
   who.apiRole = "superadmin";
   who.email = "admin@gogocash.co";
+  who.isHq = true;
+  who.signedIn = true;
   vi.spyOn(Date, "now").mockReturnValue(FIXTURE_NOW_MS);
   api.fetchAdminQuests.mockResolvedValue([FIXTURE_FINAL_QUEST]);
   api.fetchQuestLeaderboard.mockResolvedValue(
@@ -385,6 +414,208 @@ describe("1C Pay a prize into the wallet", () => {
       screen.getByRole("button", { name: "Pay into wallet for rank 2, Krit" }),
     );
   });
+
+  it("given a prize of 1234.567 THB > then 1,234.56 THB on screen and the exact prize sent (#3106)", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ reward: 1234.567 })),
+    );
+    const panel = await openPanel(user);
+
+    expect(
+      within(rowFor(await table(), "Krit")).getByText("1,234.56 THB"),
+    ).toBeTruthy();
+    expect(within(panel).getByText("1,234.56 THB")).toBeTruthy();
+    await user.click(
+      within(panel).getByRole("checkbox", {
+        name: "I checked that Krit holds rank 2 and the prize is 1,234.56 THB",
+      }),
+    );
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 1,234.56 THB into the wallet",
+      }),
+    );
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      expected_amount: 1234.567,
+      expected_currency: "THB",
+    });
+    expect(
+      await screen.findByText(
+        "Paid 1,234.56 THB into Krit's wallet for rank 2.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given a refusal and the reload shows rank 2 held by another member > then the list-changed line and Pay stays off", async () => {
+    const user = userEvent.setup();
+    api.post.mockRejectedValue(
+      refusal(409, ADMIN_V2_QUEST_PRIZE_HOLDER_CHANGED_MESSAGE),
+    );
+    const panel = await openPanel(user);
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(
+        FIXTURE_FINAL_QUEST,
+        withKrit({ user_id: "65a0000000000000000000ff" }),
+      ),
+    );
+
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    expect(await within(panel).findByText(LIST_CHANGED)).toBeTruthy();
+    expect(
+      (within(panel).getByRole("checkbox") as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Pay 800.00 THB into the wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("given a refusal and the reload shows rank 2 already paid > then the list-changed line and Pay stays off", async () => {
+    const user = userEvent.setup();
+    api.post.mockRejectedValue(
+      refusal(409, ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE),
+    );
+    const panel = await openPanel(user);
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(
+        FIXTURE_FINAL_QUEST,
+        withKrit({
+          payout_status: "paid",
+          payout_conversion_id: "c2",
+          payout_conversion_number: 9002,
+        }),
+      ),
+    );
+
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    expect(await within(panel).findByText(LIST_CHANGED)).toBeTruthy();
+    expect(
+      (within(panel).getByRole("checkbox") as HTMLInputElement).disabled,
+    ).toBe(true);
+  });
+
+  it("given a credit in flight > then Escape and Close leave the panel open, and the quest picker is off", async () => {
+    const user = userEvent.setup();
+    const credit = pending<{ data: { _id: string; conversion_id: number } }>();
+    api.post.mockReturnValue(credit.promise);
+    const panel = await openPanel(user);
+
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(within(panel).getByRole("button", { name: "Paying…" })).toBeTruthy();
+    expect(
+      (screen.getByRole("combobox", { name: "Quest" }) as HTMLSelectElement)
+        .disabled,
+    ).toBe(true);
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", PAY_PANEL)).toBeTruthy();
+    await user.click(
+      within(panel).getByRole("button", { name: "Close prize" }),
+    );
+    expect(screen.getByRole("dialog", PAY_PANEL)).toBeTruthy();
+
+    credit.resolve({ data: { _id: "conv1", conversion_id: 9002 } });
+    expect(
+      await screen.findByText("Paid 800.00 THB into Krit's wallet for rank 2."),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("combobox", { name: "Quest" }) as HTMLSelectElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("given the prize is paid > then focus lands on the confirmation, not the page body", async () => {
+    const user = userEvent.setup();
+    const panel = await openPanel(user);
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(
+        FIXTURE_FINAL_QUEST,
+        withKrit({
+          payout_status: "paid",
+          payout_conversion_id: "conv1",
+          payout_conversion_number: 9002,
+        }),
+      ),
+    );
+
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    const confirmation = await screen.findByText(
+      "Paid 800.00 THB into Krit's wallet for rank 2.",
+    );
+    // The reload turns Krit's row Paid, which removes the opener.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", {
+          name: "Pay into wallet for rank 2, Krit",
+        }),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(confirmation);
+  });
+
+  it("keeps the confirmation on its own quest", async () => {
+    const user = userEvent.setup();
+    const august = {
+      ...FIXTURE_FINAL_QUEST,
+      _id: "q_aug_2026",
+      name: "GGQ August 2026",
+      start_date: "2026-08-01T00:00:00+07:00",
+      end_date: "2026-08-31T23:59:00+07:00",
+    };
+    api.fetchAdminQuests.mockResolvedValue([FIXTURE_FINAL_QUEST, august]);
+    api.fetchQuestLeaderboard.mockImplementation(async (id: string) =>
+      leaderboardFor(id === august._id ? august : FIXTURE_FINAL_QUEST),
+    );
+    const panel = await openPanel(user);
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+    const paid = "Paid 800.00 THB into Krit's wallet for rank 2.";
+    expect(await screen.findByText(paid)).toBeTruthy();
+
+    const picker = screen.getByRole("combobox", { name: "Quest" });
+    await user.selectOptions(picker, august._id);
+    await waitFor(() =>
+      expect(api.fetchQuestLeaderboard).toHaveBeenCalledWith(august._id),
+    );
+    expect(screen.queryByText(paid)).toBeNull();
+
+    await user.selectOptions(picker, FIXTURE_FINAL_QUEST._id);
+    expect(await screen.findByText(paid)).toBeTruthy();
+  });
 });
 
 describe("1D Nobody has points yet", () => {
@@ -410,6 +641,37 @@ describe("1E Could not load", () => {
     expect(screen.getByText("Internal server error")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await table()).toBeTruthy();
+  });
+
+  it("given a refusal and the reload fails > then the error block and no Copy all winner emails", async () => {
+    const user = userEvent.setup();
+    api.post.mockRejectedValue(
+      refusal(409, ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE),
+    );
+    renderPage();
+    await table();
+    expect(
+      screen.getByRole("button", { name: "Copy all winner emails" }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: "Pay into wallet for rank 2, Krit" }),
+    );
+    const panel = screen.getByRole("dialog", PAY_PANEL);
+    api.fetchQuestLeaderboard.mockRejectedValue(
+      refusal(500, "Internal server error"),
+    );
+
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    expect(await screen.findByText("Could not load winners")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Copy all winner emails" }),
+    ).toBeNull();
   });
 
   it("given the quest list fails > then Could not load quests", async () => {
@@ -453,5 +715,89 @@ describe("who may pay a prize", () => {
     expect(
       screen.getAllByRole("button", { name: /^Pay into wallet for rank/ }),
     ).toHaveLength(3);
+  });
+
+  it.each([
+    ["a Super Admin", "super_admin", "superadmin"],
+    ["the Accountant", "accountant", "accountant"],
+  ])(
+    "given %s scoped to one country > then Unpaid and no Pay into wallet (the API keeps minting at head office)",
+    async (_who, role, apiRole) => {
+      who.role = role;
+      who.apiRole = apiRole;
+      who.isHq = false;
+      renderPage();
+      const tableEl = await table();
+      expect(within(tableEl).getAllByText("Unpaid")).toHaveLength(3);
+      expect(
+        screen.queryByRole("button", { name: /Pay into wallet/ }),
+      ).toBeNull();
+    },
+  );
+
+  it("given no signed-in admin id > then no Pay into wallet", async () => {
+    who.signedIn = false;
+    renderPage();
+    const tableEl = await table();
+    expect(within(tableEl).getAllByText("Unpaid")).toHaveLength(3);
+    expect(
+      screen.queryByRole("button", { name: /Pay into wallet/ }),
+    ).toBeNull();
+  });
+
+  it("given a VND prize > then no Pay into wallet on it, and one line says it is paid elsewhere", async () => {
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ currency: "VND" })),
+    );
+    renderPage();
+    const krit = rowFor(await table(), "Krit");
+    expect(within(krit).getByText("800.00 VND")).toBeTruthy();
+    expect(within(krit).getByText("Unpaid")).toBeTruthy();
+    expect(
+      within(krit).getByText("Prizes in VND are paid outside this page."),
+    ).toBeTruthy();
+    expect(
+      within(krit).queryByRole("button", { name: /Pay into wallet/ }),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: /^Pay into wallet for rank/ }),
+    ).toHaveLength(2);
+  });
+
+  it("given a prize stored as thb > then it reads THB, offers Pay into wallet and sends THB", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_FINAL_QUEST, withKrit({ currency: "thb" })),
+    );
+    renderPage();
+    const krit = rowFor(await table(), "Krit");
+    expect(within(krit).getByText("800.00 THB")).toBeTruthy();
+
+    await user.click(
+      within(krit).getByRole("button", {
+        name: "Pay into wallet for rank 2, Krit",
+      }),
+    );
+    const panel = screen.getByRole("dialog", PAY_PANEL);
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      expected_amount: 800,
+      expected_currency: "THB",
+    });
+  });
+});
+
+describe("loading", () => {
+  it("given the quest list is still loading > then Loading quests, never No quests yet", async () => {
+    api.fetchAdminQuests.mockReturnValue(pending<never>().promise);
+    renderPage();
+    expect(await screen.findByText("Loading quests")).toBeTruthy();
+    expect(screen.queryByText("No quests yet")).toBeNull();
   });
 });
