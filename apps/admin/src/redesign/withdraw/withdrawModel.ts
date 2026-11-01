@@ -123,13 +123,12 @@ export function orderLine(row: DataWithdrawsList): string {
   }`;
 }
 
-/** The member's display name: accounts have no full name yet (#3667). */
+/**
+ * The member cell's bold line: the username (D3 / #3667). Empty when the
+ * account has none — the cell then shows the user ID alone (never the email).
+ */
 export function memberName(row: Pick<DataWithdrawsList, "user_id">): string {
-  return (
-    row.user_id?.username?.trim() ||
-    row.user_id?.email?.trim() ||
-    "Unknown member"
-  );
+  return row.user_id?.username?.trim() || "";
 }
 
 /** Pending and Awaiting details are the only states a decision can change. */

@@ -200,13 +200,18 @@ describe("withdrawBoardPill (the Withdraw board's pill colours)", () => {
 });
 
 describe("memberName", () => {
-  it("uses the username (accounts have no full name yet, #3667), then the email", () => {
+  it("uses the username (D3 / #3667); blank or missing means the cell shows the ID alone", () => {
     expect(memberName(pendingBank)).toBe("somchai.p");
     expect(
       memberName({
         user_id: { ...pendingBank.user_id, username: " " },
       }),
-    ).toBe("somchai@example.com");
+    ).toBe("");
+    expect(
+      memberName({
+        user_id: { ...pendingBank.user_id, username: "" },
+      }),
+    ).toBe("");
   });
 });
 

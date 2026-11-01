@@ -52,10 +52,10 @@ export interface AdminV2SharedErrorBody {
 /* ---------- BE-01 (#3667): the member name ---------- */
 
 /**
- * Where a member's display name comes from. D3 (#4348) is open, so this build
- * uses option 3, the account's username, and adds no personal data. Option 1
- * (first and last name) would add "profile_name" here without changing
- * `AdminV2MemberName`.
+ * Where a member's display name comes from. D3 (#4348) decided option 3
+ * (31 Oct 2026): the account's username, with no new personal data. Pages
+ * build the name with `adminV2MemberName`. Option 1 (first and last name)
+ * would add "profile_name" here without changing `AdminV2MemberName`.
  */
 export const ADMIN_V2_MEMBER_NAME_SOURCES = ["username"] as const;
 export type AdminV2MemberNameSource =
