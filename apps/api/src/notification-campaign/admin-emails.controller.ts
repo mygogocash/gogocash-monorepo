@@ -28,6 +28,8 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 import { AdminEmailsService } from './admin-emails.service';
 
@@ -45,9 +47,13 @@ export class AdminEmailsController {
     private readonly adminScope: AdminScopeService,
   ) {}
 
+  // #5041: pages through every deliverable member email, so GET /user's rate
+  // limit applies on the handler, after the unchanged class guards.
   @Get('members')
   @Roles('viewer')
   @RequirePermission('notification:view')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiOperation({
     summary:
       'Paginated members who can receive email (verified + opted in). Access-logged.',

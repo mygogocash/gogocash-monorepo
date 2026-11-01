@@ -2708,10 +2708,10 @@ describe('API route inventory', () => {
     }
   });
 
-  // #5041: the missing-order claims list carries GET /user's guards, its
-  // rate limit included, and the campaign preview, which can page through
-  // member emails, is rate limited too (both on the handler; the class
-  // guards are unchanged).
+  // #5041: the missing-order claims list and one claim carry GET /user's
+  // guards, rate limit included. The campaign preview and the deliverable
+  // email list, which can page through member emails, are rate limited too.
+  // All four are on the handler; the class guards are unchanged.
   it('classifies the #5041 viewer reads with their rate limit (#5041)', () => {
     const rateLimitedViewerRead = {
       classification: 'role-gated',
@@ -2719,6 +2719,12 @@ describe('API route inventory', () => {
       roles: ['viewer'],
     };
     expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
+    ).toMatchObject(rateLimitedViewerRead);
+    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject(
       rateLimitedViewerRead,
     );
     expect(

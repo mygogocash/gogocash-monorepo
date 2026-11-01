@@ -226,6 +226,7 @@ describe('admin-activity-read', () => {
   it('isAdminReadAction > registers the #5041 viewer reads', () => {
     for (const action of [
       'missing_order.list_viewed',
+      'missing_order.detail_viewed',
       'credit_score.summary_viewed',
     ]) {
       expect(isAdminReadAction(action)).toBe(true);

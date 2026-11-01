@@ -828,9 +828,10 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.adminService.getConversionAll(
-      // NaN-guard: Number(undefined) is NaN, which defeats the service's
-      // default params and reaches the aggregation as { $skip: NaN } (Mongo
-      // 500). Same fallback pattern as findAll above.
+      // Number(undefined) is NaN, so these fallbacks pick the defaults when a
+      // request names no page or size. AdminService.getConversionAll clamps
+      // both as well (adminListPaging, #5041): a NaN, a fraction, a negative
+      // or a huge value is held to a real page before the aggregation.
       Number(page) || 1,
       Number(limit) || 10,
       search,

@@ -84,10 +84,29 @@ export class MissingOrdersController {
     return result;
   }
 
+  /**
+   * #5041 follow-up: one claim, with the claimant's email, phone and notes, to
+   * the viewer tier. GET /user's rate limit, and each read writes one admin
+   * access-log entry: the claim id as the entity and the claimant's member id,
+   * never an email, a phone or the notes. If that write fails, the read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get(':id')
   async findOne(@Param('id') id: string, @Req() req?: Request) {
-    return this.missingOrdersService.findOne(id, await this.resolveAccess(req));
+    const claim = await this.missingOrdersService.findOne(
+      id,
+      await this.resolveAccess(req),
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'missing_order.detail_viewed',
+      entity_type: 'missing_order',
+      entity_id: id,
+      summary: 'Viewed missing order claim',
+      result: { data: [{ _id: claim.userId }] },
+    });
+    return claim;
   }
 
   // #3115 (owner decision 2 Oct 2026): there is no approve or reject route.

@@ -346,6 +346,31 @@ export class CreditScoresService {
   }
 
   /**
+   * #5041: the members a search matched, in the scope the tier counts use:
+   * the list's filter, newest first, at most 100 (well under the 200 ids an
+   * access-log entry keeps). The counts are an existence check when a search
+   * is given, so the access-log entry names these members. No search after
+   * the trim, or an empty country assignment, reads nothing. A read that times
+   * out fails the view.
+   */
+  async summaryMatchedIds(
+    query: CreditScoreListFilters,
+    access: AdminGeoAccess,
+  ): Promise<string[]> {
+    if (!query.search?.trim() || isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
+    const rows = await this.userModel
+      .find(mongoFilter(this.listFilter({ ...query, tier: undefined }, access)))
+      .select('_id')
+      .sort({ _id: -1 })
+      .limit(100)
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean();
+    return rows.map((row) => String(row._id));
+  }
+
+  /**
    * The singleton scoring config, as a CLEAN DOMAIN OBJECT.
    *
    * #1426 — this used to return the raw Mongoose document. Because the schema
