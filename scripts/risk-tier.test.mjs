@@ -4,6 +4,10 @@
  * Suggest only: never auto-apply GitHub labels. High / founder-locked paths
  * must surface as warnings in the advisory CI job, which is not wired into
  * ci-gate.
+ *
+ * `--founder-locked` is the automerge refusal. It stays fail-closed: a locked
+ * path, an unreadable file list, or more than 100 paths blocks. A later low
+ * rule for tests or docs cannot exempt a founderLocked glob.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,9 +18,11 @@ import test from 'node:test';
 
 import {
   classifyPaths,
+  evaluateFounderLock,
   formatReport,
   loadConfig,
   matchGlob,
+  pathsFromPullFileListing,
   suggestedLabels,
   TIER_RANK,
 } from './risk-tier.mjs';
@@ -197,4 +203,96 @@ test('PR template asks for risk tier + verification sections', () => {
   assert.match(body, /Verification|Test-first|RED/i);
   assert.match(body, /Blast radius/i);
   assert.match(body, /Proof/i);
+});
+
+const REFUSAL = 'founder-locked path; founder merges';
+
+function runFounderLock(args) {
+  return spawnSync(process.execPath, [script, '--founder-locked', ...args], {
+    encoding: 'utf8',
+    cwd: repoRoot,
+  });
+}
+
+test('founder-lock blocks a founder-locked file and the automerge extras', () => {
+  const lockedPaths = [
+    'apps/api/src/withdraw/withdraw.controller.ts',
+    'apps/api/src/brand/brand.service.ts',
+    'apps/api/src/withdraw/withdraw.service.test.ts',
+    '.depot/workflows/automerge.yml',
+    'scripts/risk-tier.mjs',
+    'scripts/risk-tier.config.json',
+    'scripts/risk-tier.test.mjs',
+  ];
+  for (const path of lockedPaths) {
+    const run = runFounderLock(['--files', 'knowledge/index.md', path]);
+    const output = `${run.stdout}\n${run.stderr}`;
+    assert.notEqual(run.status, 0, `${path} must block automerge\n${output}`);
+    assert.match(output, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(output, new RegExp(REFUSAL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.doesNotMatch(run.stdout, /knowledge\/index\.md/, `${path} must not list an unlocked file`);
+  }
+});
+
+test('founder-lock allows a non-locked file', () => {
+  const run = runFounderLock([
+    '--files',
+    'knowledge/delivery/deploy-lanes.md',
+    'apps/api/src/flash-sale/flash-sale.service.ts',
+    'docs/depot.md',
+  ]);
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  assert.match(run.stdout, /founder-lock: ok/);
+  assert.doesNotMatch(`${run.stdout}\n${run.stderr}`, /founder-locked path; founder merges/);
+});
+
+test('founder-lock blocks when the changed-file list cannot be computed', () => {
+  const run = runFounderLock(['--base', 'refs/does-not-exist-founder-lock', '--head', 'HEAD']);
+  const output = `${run.stdout}\n${run.stderr}`;
+  assert.notEqual(run.status, 0, output);
+  assert.match(run.stderr, /founder-lock: unreadable/);
+  assert.match(output, /founder-locked path; founder merges/);
+});
+
+test('founder-lock matches founderLocked globs even when an earlier rule is unlocked', () => {
+  const config = loadConfig(configPath);
+  assert.equal(evaluateFounderLock(null, config).reason, 'unreadable');
+  assert.equal(evaluateFounderLock(['docs/depot.md'], config, { error: new Error('git failed') }).blocked, true);
+
+  const reordered = {
+    ...config,
+    rules: [
+      { glob: '**/*.test.ts', tier: 'low', reason: 'tests only' },
+      { glob: '**/*.md', tier: 'low', reason: 'docs only' },
+      ...config.rules.filter((rule) => rule.founderLocked === true),
+    ],
+  };
+  const decision = evaluateFounderLock(
+    ['apps/api/src/withdraw/withdraw.service.test.ts', 'docs/depot.md'],
+    reordered,
+  );
+  assert.equal(decision.blocked, true);
+  assert.equal(decision.reason, 'locked');
+  assert.deepEqual(decision.locked, ['apps/api/src/withdraw/withdraw.service.test.ts']);
+
+  const renamed = pathsFromPullFileListing(
+    'docs/moved.md\tapps/api/src/withdraw/withdraw.service.ts\n',
+  );
+  const renameDecision = evaluateFounderLock(renamed, config);
+  assert.equal(renameDecision.blocked, true);
+  assert.ok(renameDecision.locked.includes('apps/api/src/withdraw/withdraw.service.ts'));
+  assert.throws(() => pathsFromPullFileListing('not-tsv\n'), /malformed file list/);
+});
+
+test('founder-lock blocks when more than 100 files change and allows exactly 100', () => {
+  const oneHundred = Array.from({ length: 100 }, (_, i) => `docs/founder-lock-cap-${i}.md`);
+  const allowed = runFounderLock(['--files', ...oneHundred]);
+  assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
+
+  const tooMany = runFounderLock(['--files', ...oneHundred, 'docs/founder-lock-cap-100.md']);
+  const output = `${tooMany.stdout}\n${tooMany.stderr}`;
+  assert.notEqual(tooMany.status, 0, output);
+  assert.match(tooMany.stderr, /founder-lock: too-many-files/);
+  assert.match(output, /founder-locked path; founder merges/);
+  assert.doesNotMatch(tooMany.stdout, /docs\/founder-lock-cap-0\.md/);
 });
