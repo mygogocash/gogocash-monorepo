@@ -20,7 +20,7 @@ import {
 import { DiscoverSection } from './schemas/discover-section.schema';
 
 /** The four sections the admin Discover page edits; nothing else may be created. */
-export const DISCOVER_SECTION_TYPES = [
+const DISCOVER_SECTION_TYPES = [
   'hero_banner',
   'featured_merchant',
   'featured_category',
