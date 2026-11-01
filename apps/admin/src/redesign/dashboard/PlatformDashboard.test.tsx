@@ -70,6 +70,7 @@ vi.mock("next/link", () => ({
 }));
 
 import PlatformDashboard from "./PlatformDashboard";
+import { DASHBOARD_ANSWER_INCOMPLETE } from "./dashboardAnswer";
 import { currencyUnit } from "./dashboardModel";
 
 type Answer = AdminV2DashboardInsightsAnswer;
@@ -668,6 +669,66 @@ describe("PlatformDashboard", () => {
     expect(await screen.findByText("1,284")).toBeTruthy();
   });
 
+  it("shows the error state for an answer with money that is not a number, never NaN", async () => {
+    api.getDashboardInsights.mockResolvedValue(
+      insights({
+        currencyBreakdown: [
+          { currency: "USD", conversions: 1 } as AdminV2DashboardCurrencyMoney,
+        ],
+      }),
+    );
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(DASHBOARD_ANSWER_INCOMPLETE),
+      ),
+    ).toBe(true);
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shows the error state for an answer missing a block, never a broken page", async () => {
+    const { kpis: _kpis, ...noKpis } = insights();
+    api.getDashboardInsights.mockResolvedValue(noKpis);
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(DASHBOARD_ANSWER_INCOMPLETE),
+      ),
+    ).toBe(true);
+    expect(screen.getByText("Platform dashboard")).toBeTruthy();
+  });
+
+  it("asks again when the admin's countries change, never showing one set's numbers for another", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // A new element each time, so React renders the page again.
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <PlatformDashboard />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page());
+    await screen.findByText("1,284");
+    expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+
+    permissions.countrySet = ["VN"];
+    api.getDashboardInsights.mockResolvedValue(VIETNAM);
+    rerender(page());
+
+    await waitFor(() =>
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(frameLines("Conversions")).toEqual(["57conversionsUp 42.5%"]),
+    );
+  });
+
   it("says which task source failed instead of hiding it", async () => {
     api.listHeldConversions.mockRejectedValue(new Error("Held list is down."));
     renderPage();
@@ -898,6 +959,75 @@ describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
     );
     expect(frameLines("Total payout")[0]).toMatch(/USD/);
     expect(screen.queryByText("0.00")).toBeNull();
+  });
+
+  /** Picks a range, then a country (empty: every country), and waits for it. */
+  async function show(range: string, country: string) {
+    renderPage();
+    await screen.findByText("Platform dashboard");
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("radio", { name: range }));
+    if (country) {
+      fireEvent.click(await screen.findByRole("button", { name: /Country/ }));
+      fireEvent.click(
+        within(screen.getByRole("listbox", { name: "Country" })).getByRole(
+          "option",
+          { name: new RegExp(country) },
+        ),
+      );
+      await screen.findByText(new RegExp(`^${country} · Last`));
+    } else {
+      await screen.findByText(/^Last 7 days/);
+    }
+  }
+
+  it("Philippines 7D: the USD it had before reads 0.00 USD, down 100%, never 0.00 THB", async () => {
+    const answer = await fromMock({ range: "7d", market: "PH" });
+    expect(answer.currencyBreakdown).toEqual([]);
+    expect(answer.priorCurrencyBreakdown?.map((l) => l.currency)).toEqual([
+      "USD",
+    ]);
+
+    await show("7D", "Philippines");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        "0.00USDDown 100.0%",
+      ]),
+    );
+    expect(frameLines("Total payout")).toEqual(["0.00USDDown 100.0%"]);
+    expect(screen.queryByText("THB")).toBeNull();
+  });
+
+  it("Laos 7D: no money in either period reads none in this range, in no currency", async () => {
+    await show("7D", "Laos");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        "Nonein this range",
+      ]),
+    );
+    expect(frameLines("Total payout")).toEqual(["Nonein this range"]);
+    expect(screen.queryByText("THB")).toBeNull();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+
+  it("every country 7D: money with no currency only before is shown going to 0.00", async () => {
+    const answer = await fromMock({ range: "7d" });
+    const now = answer.currencyBreakdown.map((line) => line.currency);
+    expect(now).not.toContain("UNKNOWN");
+    expect(answer.priorCurrencyBreakdown?.map((l) => l.currency)).toContain(
+      "UNKNOWN",
+    );
+
+    await show("7D", "");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toHaveLength(now.length + 1),
+    );
+    expect(frameLines("Sales through GoGoCash").at(-1)).toBe(
+      "0.00currency unknownDown 100.0%",
+    );
+    expect(frameLines("Total payout").at(-1)).toBe(
+      "0.00currency unknownDown 100.0%",
+    );
   });
 
   it("the refused state shows the API's words", async () => {

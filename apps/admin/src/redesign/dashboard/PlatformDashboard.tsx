@@ -29,6 +29,7 @@ import PlatformNumbers, {
   KpiFramesLoading,
 } from "./PlatformNumbers";
 import ShareTable from "./ShareTable";
+import { readDashboardAnswer } from "./dashboardAnswer";
 import {
   buildDailyConversions,
   buildKpiFrames,
@@ -49,8 +50,10 @@ const STALE_MS = 60_000;
  * `GET /admin/dashboard/insights` through the Phase 4 typed client (#4378),
  * whose money blocks give each currency its own line (#4416); mock mode
  * answers from the Phase 4 mock (key `dashboard-insights`). A production
- * build with no API refuses rather than show sample numbers. Empty `market`
- * is every country the admin may see, one query with the tasks' read.
+ * build with no API refuses rather than show sample numbers, and an answer
+ * missing what the page reads is an error (`readDashboardAnswer`). Empty
+ * `market` is every country the admin may see, one query with the tasks'
+ * read.
  */
 function insightsQuery(
   range: DashboardInsightRange,
@@ -59,9 +62,11 @@ function insightsQuery(
 ) {
   return {
     queryKey: [...QUERY_KEY, "insights", range, countrySet, market] as const,
-    queryFn: () => {
+    queryFn: async () => {
       assertDashboardApiConfiguration();
-      return getDashboardInsights(market ? { range, market } : { range });
+      return readDashboardAnswer(
+        await getDashboardInsights(market ? { range, market } : { range }),
+      );
     },
     enabled: canFetchForCountrySet(countrySet),
     staleTime: STALE_MS,

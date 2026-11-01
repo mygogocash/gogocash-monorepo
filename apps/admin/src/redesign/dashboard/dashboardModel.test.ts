@@ -47,6 +47,13 @@ describe("deltaLabel", () => {
     expect(deltaLabel(5, undefined)).toBeNull();
     expect(deltaLabel(5, 0)).toBeNull();
   });
+
+  it("has nothing to say about a figure that is not a number, never NaN%", () => {
+    expect(deltaLabel(Number.NaN, 5)).toBeNull();
+    expect(deltaLabel(5, Number.NaN)).toBeNull();
+    expect(deltaLabel(Number.POSITIVE_INFINITY, 5)).toBeNull();
+    expect(deltaLabel(undefined as unknown as number, 5)).toBeNull();
+  });
 });
 
 const KPIS: DashboardKpiBlock = {
@@ -87,6 +94,27 @@ const PRIOR_THB = {
   payout: 86858.1,
 };
 const PRIOR_USD = { currency: "USD", conversions: 40, gmv: 1400, payout: 70 };
+const ZERO_THB = { currency: "THB", gmv: 0, payout: 0 };
+
+/** A window with no conversion, and none in the period before. */
+const NOTHING_KPIS: DashboardKpiBlock = {
+  current: {
+    gogocashUsers: 0,
+    mycashbackUsers: 0,
+    conversionCount: 0,
+    conversionTotalPayout: 0,
+    conversionTotalSaleAmount: 0,
+  },
+  prior: {
+    gogocashUsers: 0,
+    mycashbackUsers: 0,
+    conversionCount: 0,
+    conversionTotalPayout: 0,
+    conversionTotalSaleAmount: 0,
+  },
+  newUsersInPeriod: 0,
+  priorNewUsersInPeriod: 0,
+};
 
 describe("dashboardMoney (D22: each currency in its own money)", () => {
   const base = { range: "30D" as const, market: "", kpis: KPIS };
@@ -114,6 +142,66 @@ describe("dashboardMoney (D22: each currency in its own money)", () => {
         priorCurrencyBreakdown: null,
       }),
     ).toEqual({ lines: [THB_LINE], prior: null });
+  });
+
+  it("has no period before for All, whatever the server sends with it", () => {
+    // The server before the promote sends no lines before: All still
+    // compares nothing, not the KPI totals before.
+    expect(
+      dashboardMoney({ ...base, range: "All", currencyBreakdown: [THB_LINE] }),
+    ).toEqual({ lines: [THB_LINE], prior: null });
+    // Nor the server with no breakdown, whatever KPI totals before it sends.
+    expect(dashboardMoney({ ...base, range: "All" })).toEqual({
+      lines: [{ currency: "THB", gmv: 2480320, payout: 96412.5 }],
+      prior: null,
+    });
+    expect(
+      dashboardMoney({
+        ...base,
+        range: "All",
+        currencyBreakdown: [THB_LINE],
+        priorCurrencyBreakdown: [PRIOR_THB],
+      }),
+    ).toEqual({ lines: [THB_LINE], prior: null });
+  });
+
+  it("nothing in either period: 0.00 THB for every country and Thailand, no currency for any other country", () => {
+    const nothing = {
+      ...base,
+      range: "7D" as const,
+      kpis: NOTHING_KPIS,
+      currencyBreakdown: [],
+      priorCurrencyBreakdown: [],
+    };
+    const zeroThb = { lines: [ZERO_THB], prior: [] };
+    expect(dashboardMoney({ ...nothing, market: "" })).toEqual(zeroThb);
+    expect(dashboardMoney({ ...nothing, market: "TH" })).toEqual(zeroThb);
+    expect(dashboardMoney({ ...nothing, market: "LA" })).toEqual({
+      lines: [],
+      prior: [],
+    });
+    // Money only the period before had is compared, never a 0.00 THB.
+    expect(
+      dashboardMoney({
+        ...nothing,
+        market: "PH",
+        priorCurrencyBreakdown: [PRIOR_USD],
+      }),
+    ).toEqual({ lines: [], prior: [PRIOR_USD] });
+    expect(
+      dashboardMoney({
+        ...nothing,
+        market: "",
+        priorCurrencyBreakdown: [PRIOR_USD],
+      }),
+    ).toEqual({ lines: [], prior: [PRIOR_USD] });
+    // A server without the breakdown: its THB totals say nothing of Laos.
+    expect(
+      dashboardMoney({ range: "7D", market: "LA", kpis: NOTHING_KPIS }),
+    ).toEqual({ lines: [], prior: [ZERO_THB] });
+    expect(
+      dashboardMoney({ range: "7D", market: "TH", kpis: NOTHING_KPIS }),
+    ).toEqual({ lines: [ZERO_THB], prior: [ZERO_THB] });
   });
 
   it("before the promote (#4416), compares THB with the KPI totals before and no other currency", () => {
@@ -231,6 +319,46 @@ describe("buildKpiFrames", () => {
       ["2,480,320.00", "THB", "Up 8.2%"],
       ["1,520.40", "USD", null],
     ]);
+  });
+
+  it("pairs a line with the period before by its currency code, whatever its spacing or case", () => {
+    const [, sales, payout] = buildKpiFrames(KPIS, "30D", {
+      lines: [USD_LINE],
+      prior: [{ ...PRIOR_USD, currency: " usd " }],
+    });
+    expect(linesOf(sales)).toEqual([["1,520.40", "USD", "Up 8.6%"]]);
+    expect(linesOf(payout)).toEqual([["61.25", "USD", "Down 12.5%"]]);
+  });
+
+  it("shows a currency only the period before had as 0.00 in that currency, down 100%", () => {
+    // Philippines, 7D: USD before, nothing now.
+    const [, sales, payout] = buildKpiFrames(KPIS, "7D", {
+      lines: [],
+      prior: [PRIOR_USD],
+    });
+    expect(linesOf(sales)).toEqual([["0.00", "USD", "Down 100.0%"]]);
+    expect(linesOf(payout)).toEqual([["0.00", "USD", "Down 100.0%"]]);
+
+    // Every country: THB now, and money with no currency only before.
+    const [, mixedSales] = buildKpiFrames(KPIS, "7D", {
+      lines: [THB_LINE],
+      prior: [PRIOR_THB, { currency: "UNKNOWN", gmv: 75, payout: 3.5 }],
+    });
+    expect(linesOf(mixedSales)).toEqual([
+      ["2,480,320.00", "THB", "Up 8.2%"],
+      ["0.00", "currency unknown", "Down 100.0%"],
+    ]);
+  });
+
+  it("says none in this range, in no currency, when neither period had money", () => {
+    for (const prior of [[], null, [ZERO_THB]]) {
+      const [, sales, payout] = buildKpiFrames(KPIS, "7D", {
+        lines: [],
+        prior,
+      });
+      expect(linesOf(sales)).toEqual([["None", "in this range", null]]);
+      expect(linesOf(payout)).toEqual([["None", "in this range", null]]);
+    }
   });
 
   it("shows 0.00 THB when nothing converted", () => {
@@ -482,6 +610,15 @@ describe("buildShareRows", () => {
         prior: null,
       })[0].payout,
     ).toEqual([]);
+    // No lines at all is read as absent: the row keeps its THB payout.
+    expect(
+      buildShareRows(
+        [{ ...row, payout: 12.5, moneyByCurrency: [] }],
+        4,
+        "brand",
+        THB_ONLY,
+      )[0].payout,
+    ).toEqual(["12.50 THB"]);
   });
 });
 

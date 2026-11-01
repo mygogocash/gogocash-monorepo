@@ -275,12 +275,18 @@ export function buildTasks(sources: TaskSources): DashboardTask[] {
 
 export type Delta = { text: string; direction: "up" | "down" | "flat" };
 
-/** "Up 16.5%" against the period before; null when there is nothing to compare. */
+/**
+ * "Up 16.5%" against the period before; null when there is nothing to
+ * compare, or either figure is not a number (never "NaN%").
+ */
 export function deltaLabel(
   current: number,
   prior: number | null | undefined,
 ): Delta | null {
-  if (prior === null || prior === undefined || prior === 0) return null;
+  if (typeof prior !== "number" || !Number.isFinite(prior) || prior === 0) {
+    return null;
+  }
+  if (!Number.isFinite(current)) return null;
   const pct = ((current - prior) / prior) * 100;
   const rounded = Math.round(Math.abs(pct) * 10) / 10;
   if (rounded === 0) return { text: "No change", direction: "flat" };
@@ -300,8 +306,10 @@ export type CurrencyMoney = Pick<
  * each currency in its own money, one line per currency, and amounts in
  * different currencies are never added together. `prior` is the period
  * before, paired with `lines` by currency (never by position); null when
- * there is nothing to compare with. The whole is null when the server gives
- * no honest figure, and the page says "Not available".
+ * there is nothing to compare with. `lines` is empty when this period has
+ * no money, except that every country and Thailand get a 0.00 THB line when
+ * the period before had none either. The whole is null when the server
+ * gives no honest figure, and the page says "Not available".
  */
 export type DashboardMoney = {
   lines: readonly CurrencyMoney[];
@@ -324,6 +332,19 @@ function thbTotals(
   ];
 }
 
+/** Every country together, and Thailand: the views whose money is THB. */
+function readsThb(market: string): boolean {
+  return market === "" || market === "TH";
+}
+
+/**
+ * A line with money in it. The KPI totals make a THB line of 0.00 even
+ * where there was no THB money, and that says nothing about a currency.
+ */
+function hasMoney(line: CurrencyMoney): boolean {
+  return line.gmv !== 0 || line.payout !== 0;
+}
+
 export function dashboardMoney(input: {
   range: DashboardRangeLabel;
   market: string;
@@ -339,27 +360,35 @@ export function dashboardMoney(input: {
   const { range, market, kpis, currencyBreakdown, priorCurrencyBreakdown } =
     input;
   const priorThb = range === "All" ? null : thbTotals(kpis.prior);
+  let lines: readonly CurrencyMoney[];
+  let prior: readonly CurrencyMoney[] | null;
   if (currencyBreakdown) {
-    let prior: readonly CurrencyMoney[] | null;
+    lines = currencyBreakdown;
     if (range === "All") prior = null;
     else if (priorCurrencyBreakdown === undefined) prior = priorThb;
     else prior = priorCurrencyBreakdown;
-    return { lines: currencyBreakdown, prior };
+  } else {
+    // A server without the breakdown sends THB totals only. A country other
+    // than Thailand with conversions and no THB money is the case #3679
+    // describes: its money is in another currency, never 0.00 THB.
+    const { current } = kpis;
+    const noThb =
+      current.conversionTotalSaleAmount === 0 &&
+      current.conversionTotalPayout === 0;
+    if (!readsThb(market) && noThb) {
+      if (current.conversionCount > 0) return null;
+      lines = [];
+    } else {
+      lines = thbTotals(current) ?? [];
+    }
+    prior = priorThb;
   }
-  // A server without the breakdown sends THB totals only. A country other
-  // than Thailand with conversions and no THB money is the case #3679
-  // describes: its money is in another currency, never 0.00 THB.
-  const { current } = kpis;
-  if (
-    market !== "" &&
-    market !== "TH" &&
-    current.conversionCount > 0 &&
-    current.conversionTotalSaleAmount === 0 &&
-    current.conversionTotalPayout === 0
-  ) {
-    return null;
+  // Nothing converted now or before: a real 0.00 in THB where THB is the
+  // money. Any other country names no currency (`moneyLines`).
+  if (lines.length === 0 && !(prior ?? []).some(hasMoney) && readsThb(market)) {
+    lines = [{ currency: THB, gmv: 0, payout: 0 }];
   }
-  return { lines: thbTotals(current) ?? [], prior: priorThb };
+  return { lines, prior };
 }
 
 /** The server's code for conversions stored without a currency. */
@@ -399,15 +428,31 @@ function moneyNumber(amount: number): string {
   return formatMoney(amount, "").trimEnd();
 }
 
+/** A money frame with no money now or before, in a view that is not THB. */
+const NO_MONEY: KpiLine = {
+  key: "none",
+  value: "None",
+  unit: "in this range",
+  delta: null,
+};
+
+/**
+ * One line per currency this period has, then one per currency only the
+ * period before had: 0.00 in that currency, against what it had. Each is
+ * compared with the same currency before, paired by `currencyKey`.
+ */
 function moneyLines(money: DashboardMoney, field: "gmv" | "payout"): KpiLine[] {
   if (money === null) return [];
-  // Nothing converted: a real 0.00 in THB, the dashboard's own currency.
-  const lines = money.lines.length
-    ? money.lines
-    : [{ currency: THB, gmv: 0, payout: 0 }];
+  const prior = money.prior ?? [];
   const before = new Map(
-    (money.prior ?? []).map((line) => [currencyKey(line.currency), line]),
+    prior.map((line) => [currencyKey(line.currency), line]),
   );
+  const now = new Set(money.lines.map((line) => currencyKey(line.currency)));
+  const gone = prior
+    .filter((line) => !now.has(currencyKey(line.currency)) && hasMoney(line))
+    .map((line) => ({ currency: line.currency, gmv: 0, payout: 0 }));
+  const lines = [...money.lines, ...gone];
+  if (lines.length === 0) return [NO_MONEY];
   return lines.map((line) => ({
     key: line.currency,
     value: moneyNumber(line[field]),
