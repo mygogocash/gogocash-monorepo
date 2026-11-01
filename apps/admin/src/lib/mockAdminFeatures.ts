@@ -459,6 +459,8 @@ type PayoutRow = {
   _id: string;
   /** Where the bonus stands (#3484 S2b): the API's state word. */
   state: "paid" | "pending" | "voided";
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  taken_back?: "open" | "final";
   /** When the bonus was paid, or null unless it is paid. */
   paid_at: string | null;
   /** When the bonus was minted: the day a waiting or voided one is filtered by. */
@@ -476,6 +478,25 @@ function payoutDay(row: PayoutRow): string {
   return row.state === "paid" && row.paid_at ? row.paid_at : row.created_at;
 }
 
+/*
+ * 18B (#4812, R119): two paid bonuses the clawback took back, on the friend who
+ * already carries the waiting and voided samples, so the ledger, that
+ * friend's receipt and the insights all show both. The second paid bonus is
+ * still open (it can be given back); the third is final (the friend's order
+ * ended rejected, so its slot is freed). Both stay paid and in every total,
+ * as the API keeps them (founder, R119).
+ */
+function mockTakenBack(
+  friendId: string,
+  index: number,
+): { taken_back?: "open" | "final" } {
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (!sample || sample._id !== friendId) return {};
+  if (index === 1) return { taken_back: "open" };
+  if (index === 2) return { taken_back: "final" };
+  return {};
+}
+
 function payoutLedger(): PayoutRow[] {
   const out: PayoutRow[] = [];
   for (const friend of referrals) {
@@ -486,6 +507,7 @@ function payoutLedger(): PayoutRow[] {
         // future made the newest-first ordering look broken when it was the
         // data that was wrong.
         state: "paid",
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(
           Date.now() - (out.length + 1) * 86400000,
         ).toISOString(),
@@ -1528,6 +1550,8 @@ export function tryMockAdminFeaturesRequest(
       const lines = Array.from({ length: friend.conversions }, (_, i) => ({
         conversion_id: String(4419023 - i * 1731),
         state: "paid" as const,
+        // 18B (#4812, R119): the same two taken-back bonuses the ledger shows.
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
         friend_received: 214,
         percent: 15,
@@ -1546,7 +1570,10 @@ export function tryMockAdminFeaturesRequest(
         max_conversions: MOCK_MAX_CONVERSIONS,
         lines,
         totals: {
-          slots: lines.length,
+          // As the API counts slots: every bonus but a voided one, and but a
+          // final take-back, whose slot the clawback freed (18B, R119). Every
+          // line here is paid, so the paid totals stay gross.
+          slots: lines.filter((line) => line.taken_back !== "final").length,
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
@@ -1621,6 +1648,16 @@ export function tryMockAdminFeaturesRequest(
           payoutDay(p) <= window.to,
       )
       .reduce((sum, p) => sum + p.bonus, 0);
+    // 18B (#4812, R119): how many of those THB bonuses the clawback took
+    // back. They stay in bonus_paid, which is gross; sent only when there is
+    // one.
+    const takenBack = payoutLedger().filter(
+      (p) =>
+        p.state === "paid" &&
+        p.taken_back !== undefined &&
+        payoutDay(p) >= window.from &&
+        payoutDay(p) <= window.to,
+    ).length;
 
     return ok({
       range: window.range,
@@ -1632,6 +1669,17 @@ export function tryMockAdminFeaturesRequest(
         ? Math.round((shopped / joined.length) * 1000) / 10
         : null,
       bonus_paid: Math.round(bonusPaid * 100) / 100,
+      /*
+       * 18B (#4812, R119): one other currency, with one of its bonuses taken
+       * back, so the tile's other-currency line and its count can be
+       * reviewed. Illustrative, like the summary frames' USD item
+       * (mockAdminV2Shared): the ledger's own bonuses stay THB, as
+       * production's would be.
+       */
+      bonus_paid_other_currencies: [
+        { currency: "USD", count: 2, amount: 3.5, taken_back_count: 1 },
+      ],
+      ...(takenBack > 0 ? { bonus_paid_taken_back: takenBack } : {}),
     });
   }
 

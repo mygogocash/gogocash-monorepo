@@ -26,6 +26,7 @@ import type {
   ReferralPayoutPage,
   ReferralUnpaidPage,
   ReferralBonusState,
+  ReferralBonusTakenBack,
   ReferralReceipt,
   ScoringConfig,
   SearchRule,
@@ -651,6 +652,26 @@ function bonusState(value: unknown): ReferralBonusState {
 }
 
 /**
+ * 18B (#4812, R119): `taken_back` as the API sends it on a paid bonus the
+ * clawback took back. Only `open` and `final` are read; anything else, or
+ * nothing, is absent, so a value the screen does not know never says taken
+ * back.
+ */
+function takenBackOf(value: unknown): { takenBack?: ReferralBonusTakenBack } {
+  return value === "open" || value === "final" ? { takenBack: value } : {};
+}
+
+/**
+ * 18B (#4812, R119): a count of bonuses taken back, as the insights send it.
+ * Only a whole number, never below 0, is read; anything else is not.
+ */
+function wholeCountOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/**
  * One API row to one table row. Shared by the whole-programme list and by one
  * member's own tab so the two screens read identically — the same reason the
  * server builds both from one query.
@@ -725,6 +746,8 @@ export async function getReferralPayouts(params: {
     data?: {
       _id?: string;
       state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string;
       conversion_id?: number | string;
       inviter?: { _id?: string; username?: string };
@@ -746,6 +769,7 @@ export async function getReferralPayouts(params: {
     data: (data?.data ?? []).map((row) => ({
       id: row._id ?? "",
       state: bonusState(row.state),
+      ...takenBackOf(row.taken_back),
       paidAt: row.paid_at ?? "",
       conversionId:
         row.conversion_id === undefined || row.conversion_id === null
@@ -854,10 +878,21 @@ export async function getReferralInsights(params: {
       currency?: string;
       count?: number;
       amount?: number;
+      /**
+       * 18B (#4812, R119): of these, how many were taken back; sent only when >
+       * 0.
+       */
+      taken_back_count?: number;
     }[];
     bonus_paid_currency_unknown?: number;
+    /**
+     * 18B (#4812, R119): of the THB bonuses, how many were taken back; sent
+     * only when > 0.
+     */
+    bonus_paid_taken_back?: number;
   }>("/admin/referral-insights", { params: qp(params) });
 
+  const takenBack = wholeCountOf(data?.bonus_paid_taken_back);
   return {
     range: data?.range ?? params.range ?? "30d",
     currency: data?.currency ?? "THB",
@@ -872,13 +907,24 @@ export async function getReferralInsights(params: {
     // #4361: what Bonus paid (THB only) leaves out. Each other currency keeps
     // its own code and money; nothing is converted or added to THB.
     bonusPaidOtherCurrencies: (data?.bonus_paid_other_currencies ?? []).map(
-      (other) => ({
-        currency: other.currency ?? "",
-        count: num(other.count),
-        amount: num(other.amount),
-      }),
+      (other) => {
+        // 18B (#4812, R119): how many of this currency's bonuses were taken
+        // back; its count and money stay gross (founder, R119).
+        const takenBackCount = wholeCountOf(other.taken_back_count);
+        return {
+          currency: other.currency ?? "",
+          count: num(other.count),
+          amount: num(other.amount),
+          ...(takenBackCount === undefined ? {} : { takenBackCount }),
+        };
+      },
     ),
     bonusPaidCurrencyUnknown: num(data?.bonus_paid_currency_unknown),
+    // 18B (#4812, R119): of the THB bonuses in Bonus paid, how many were taken
+    // back, read only above 0; Bonus paid above stays gross (founder, R119).
+    ...(takenBack !== undefined && takenBack > 0
+      ? { bonusPaidTakenBack: takenBack }
+      : {}),
   };
 }
 
@@ -1128,6 +1174,8 @@ export async function getReferralReceipt(
     lines?: {
       conversion_id?: string;
       state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string | null;
       friend_received?: number | null;
       percent?: number;
@@ -1155,6 +1203,7 @@ export async function getReferralReceipt(
     lines: (data?.lines ?? []).map((line) => ({
       conversion_id: line.conversion_id ?? "",
       state: bonusState(line.state),
+      ...takenBackOf(line.taken_back),
       paid_at: line.paid_at ?? null,
       friend_received:
         typeof line.friend_received === "number" &&

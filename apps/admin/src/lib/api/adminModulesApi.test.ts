@@ -38,6 +38,7 @@ import {
   getReferralClaims,
   getReferralInsights,
   getReferralPayouts,
+  getReferralReceipt,
   getReferrals,
   getUserReferralSummary,
   decideReferralClaim,
@@ -843,6 +844,173 @@ describe("adminModulesApi", () => {
     expect(result.bonusPaid).toBe(56.89);
     expect(result.bonusPaidOtherCurrencies).toEqual([]);
     expect(result.bonusPaidCurrencyUnknown).toBe(0);
+  });
+
+  /*
+   * 18B (#4812, R119): a paid bonus the clawback took back stays paid; the API
+   * says so in `taken_back`. Only "open" and "final" are read, and anything
+   * else leaves the field absent, so a word the screen does not know never says
+   * taken back.
+   */
+  const TAKEN_BACK_SENT: unknown[] = [
+    "open",
+    "final",
+    "OPEN",
+    " final",
+    "closed",
+    "",
+    null,
+    1,
+    true,
+    undefined,
+  ];
+  const TAKEN_BACK_READ = [
+    "open",
+    "final",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ];
+
+  it("getReferralPayouts__given_taken_back__then_reads_only_open_or_final_and_leaves_anything_else_absent__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: TAKEN_BACK_SENT.map((takenBack, index) => ({
+          _id: `p${index}`,
+          state: "paid",
+          bonus: 32,
+          bonus_currency: "THB",
+          ...(takenBack === undefined ? {} : { taken_back: takenBack }),
+        })),
+        meta: { total: TAKEN_BACK_SENT.length },
+      },
+    });
+
+    const result = await getReferralPayouts({});
+
+    expect(result.data.map((row) => row.takenBack)).toEqual(TAKEN_BACK_READ);
+    expect(result.data.map((row) => "takenBack" in row)).toEqual(
+      TAKEN_BACK_READ.map((read) => read !== undefined),
+    );
+    // R119, display only: the row stays paid and its bonus stays whole.
+    expect(result.data.map((row) => [row.state, row.bonus])).toEqual(
+      TAKEN_BACK_SENT.map(() => ["paid", 32]),
+    );
+  });
+
+  it("getReferralReceipt__given_taken_back_on_a_line__then_reads_only_open_or_final_and_keeps_the_totals_as_sent__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        lines: TAKEN_BACK_SENT.map((takenBack, index) => ({
+          conversion_id: String(4419000 + index),
+          state: "paid",
+          paid_at: "2026-10-30T02:00:00.000Z",
+          friend_received: 214,
+          percent: 15,
+          bonus: 32,
+          ...(takenBack === undefined ? {} : { taken_back: takenBack }),
+        })),
+        totals: {
+          slots: 9,
+          conversions: 10,
+          friend_received: 2140,
+          earned: 320,
+        },
+      },
+    });
+
+    const result = await getReferralReceipt("u-2");
+
+    expect(mockClient.get).toHaveBeenCalledWith("/admin/referrals/u-2/receipt");
+    expect(result.lines.map((line) => line.takenBack)).toEqual(TAKEN_BACK_READ);
+    expect(result.lines.map((line) => "takenBack" in line)).toEqual(
+      TAKEN_BACK_READ.map((read) => read !== undefined),
+    );
+    expect(result.lines.every((line) => line.state === "paid")).toBe(true);
+    expect(result.totals).toEqual({
+      slots: 9,
+      conversions: 10,
+      friendReceived: 2140,
+      earned: 320,
+    });
+  });
+
+  it("getReferralInsights__given_THB_bonuses_taken_back__then_reads_the_THB_count_and_keeps_bonusPaid_gross__R119", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "30d",
+        currency: "THB",
+        bonus_paid: 340.5,
+        bonus_paid_taken_back: 2,
+      },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(result.bonusPaidTakenBack).toBe(2);
+    expect(result.bonusPaid).toBe(340.5);
+  });
+
+  it("getReferralInsights__given_no_whole_THB_count_above_zero__then_leaves_bonusPaidTakenBack_absent__R119", async () => {
+    for (const sent of [undefined, 0, -1, 1.5, "2", null, Number.NaN]) {
+      mockClient.get.mockResolvedValueOnce({
+        data: {
+          range: "30d",
+          currency: "THB",
+          bonus_paid: 56.89,
+          ...(sent === undefined ? {} : { bonus_paid_taken_back: sent }),
+        },
+      });
+
+      const result = await getReferralInsights({ range: "30d" });
+
+      expect("bonusPaidTakenBack" in result, String(sent)).toBe(false);
+      expect(result.bonusPaid).toBe(56.89);
+    }
+  });
+
+  /*
+   * 18B (#4812, R119): each other currency's line says how many of its bonuses
+   * were taken back in `taken_back_count`. Only a whole number, never below 0,
+   * is read; anything else leaves it absent. The line's count and money stay
+   * gross, and the THB count is its own.
+   */
+  it("getReferralInsights__given_taken_back_count_on_other_currencies__then_reads_only_whole_counts_and_keeps_each_line_gross__R119", async () => {
+    const sent: unknown[] = [1, 0, 3, -1, 1.5, "2", null, undefined];
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        range: "30d",
+        currency: "THB",
+        bonus_paid: 340.5,
+        bonus_paid_other_currencies: sent.map((count, index) => ({
+          currency: `C${index}`,
+          count: 2,
+          amount: 3.5,
+          ...(count === undefined ? {} : { taken_back_count: count }),
+        })),
+      },
+    });
+
+    const result = await getReferralInsights({ range: "30d" });
+
+    expect(
+      result.bonusPaidOtherCurrencies.map((line) => line.takenBackCount),
+    ).toEqual([1, 0, 3, undefined, undefined, undefined, undefined, undefined]);
+    expect(
+      result.bonusPaidOtherCurrencies.map((line) => "takenBackCount" in line),
+    ).toEqual([true, true, true, false, false, false, false, false]);
+    expect(
+      result.bonusPaidOtherCurrencies.every(
+        (line) => line.count === 2 && line.amount === 3.5,
+      ),
+    ).toBe(true);
+    expect(result.bonusPaid).toBe(340.5);
+    expect("bonusPaidTakenBack" in result).toBe(false);
   });
 
   it("decideReferralClaim__given_a_friend_found_by_hand__then_posts_friend_id", async () => {

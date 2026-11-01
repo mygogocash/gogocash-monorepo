@@ -1,3 +1,5 @@
+import { referralBonusLineTitle } from "./conversionType";
+
 /**
  * Client-side mirror of the API's `canonicalConversionStatus`
  * (apps/api/src/common/conversion-status.ts).
@@ -117,12 +119,17 @@ export type ConversionStatusOverride = {
  * order waiting for the partner's payment reads the waiting label
  * (`awaiting_partner_payment`). Only the API's marks are read; the admin never
  * re-derives a rule.
+ *
+ * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
+ * (`partner_reversal_subject: "referral_bonus"`) reads its own title in the
+ * same colours, never the partner's words.
  */
 export function conversionStatusOverride(
   row:
     | {
         row_kind?: unknown;
         partner_reversal_kind?: unknown;
+        partner_reversal_subject?: unknown;
         partner_reversal_open?: unknown;
         awaiting_partner_payment?: unknown;
       }
@@ -130,6 +137,14 @@ export function conversionStatusOverride(
     | undefined,
 ): ConversionStatusOverride | null {
   if (row?.row_kind === "partner_reversal") {
+    const referral = referralBonusLineTitle(row);
+    if (referral !== null) {
+      return {
+        label: referral,
+        tone:
+          row.partner_reversal_kind === "take_back" ? "negative" : "positive",
+      };
+    }
     if (row.partner_reversal_kind === "take_back") {
       return { label: PARTNER_REVERSAL_OPEN_LABEL, tone: "negative" };
     }
