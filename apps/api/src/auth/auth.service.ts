@@ -47,6 +47,7 @@ import {
   secondaryLoginRefused,
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
+import { currentPhoneOf } from './current-phone';
 import {
   currentPasswordLoginOf,
   oldPasswordLoginsOf,
@@ -132,7 +133,10 @@ function currentPhoneProofRequired(): BadRequestException {
   });
 }
 
-/** The account's verified phone (E.164), or '' when it has none. */
+/**
+ * The account's verified phone (E.164), or '' when it has none.
+ * Sign-in and recycled-phone checks use this only — not legacy `mobile`.
+ */
 function verifiedPhoneOf(user: unknown): string {
   const value = (user as { verified_phone_e164?: unknown } | null)
     ?.verified_phone_e164;
@@ -2054,7 +2058,9 @@ export class AuthService {
       });
     }
 
-    const currentPhone = verifiedPhoneOf(user);
+    // #3665: include a normalised legacy `mobile` so pre-verified_phone rows
+    // can prove the number the change-phone sheet already shows.
+    const currentPhone = currentPhoneOf(user);
     if (!currentPhone) {
       throw new BadRequestException({
         code: 'NO_CURRENT_PHONE',
@@ -2169,8 +2175,10 @@ export class AuthService {
       }
 
       // #3665 — checked after the conflict above, so a number that cannot be
-      // linked anyway does not burn the member's proof.
-      const currentPhone = verifiedPhoneOf(user);
+      // linked anyway does not burn the member's proof. A normalised legacy
+      // `mobile` counts as the current number too, so replacing it needs the
+      // same proof as a verified_phone_e164 row.
+      const currentPhone = currentPhoneOf(user);
       if (currentPhone && currentPhone !== decoded.phone_number) {
         await this.spendPhoneChangeProof(user, currentPhone, reauthProof);
       } else if (
