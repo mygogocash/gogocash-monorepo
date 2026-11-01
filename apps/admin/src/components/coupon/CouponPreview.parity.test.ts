@@ -13,6 +13,10 @@ import { describe, expect, it } from "vitest";
  */
 const APP = resolve(__dirname, "../../../../app/src");
 const ADMIN_LINES = resolve(__dirname, "../../lib/couponPreviewLines.ts");
+const BRAND_SHELL = resolve(
+  __dirname,
+  "../../../../../packages/brand-shell/src",
+);
 
 const card = readFileSync(
   resolve(APP, "components/shop/ShopCouponDeals.tsx"),
@@ -102,6 +106,11 @@ const cardStyleSource = readFileSync(
   "utf8",
 );
 const palette = readFileSync(resolve(APP, "theme/colorPalettes.ts"), "utf8");
+const brandShellTheme = readFileSync(resolve(BRAND_SHELL, "theme.ts"), "utf8");
+const brandShellTokens = readFileSync(
+  resolve(BRAND_SHELL, "tokens.ts"),
+  "utf8",
+);
 
 /** The body of a named entry in the app's StyleSheet, e.g. `couponBody`. */
 function appStyle(name: string): string {
@@ -119,15 +128,40 @@ function appNumber(styleName: string, property: string): number {
   return Number(match[1]);
 }
 
+/**
+ * The hex brand-shell's light theme hands out for `key`. theme.ts maps each key
+ * to a token (`    card: brandColors.card,`) and tokens.ts holds the hex, so both
+ * are read as text. Throws if either shape changes, rather than guessing.
+ */
+function brandShellLight(key: string): string {
+  const mapping = new RegExp(`\\n    ${key}: brandColors\\.(\\w+),`).exec(
+    brandShellTheme,
+  );
+  if (!mapping) throw new Error(`brand-shell theme.ts has no ${key} mapping`);
+  const hex = new RegExp(`\\n  ${mapping[1]}: "(#[0-9A-Fa-f]{6})"`).exec(
+    brandShellTokens,
+  );
+  if (!hex) throw new Error(`brand-shell tokens.ts has no ${mapping[1]}`);
+  return hex[1];
+}
+
 /** Resolve `colors.ink` (or a literal) to the hex the light palette uses. */
 function appColor(styleName: string, property: string): string {
   const block = appStyle(styleName);
   const token = new RegExp(`${property}:\\s*colors\\.(\\w+)`).exec(block);
   if (token) {
+    // A colour brand-shell shares is read from it (`card: brandLight.card,`),
+    // so its hex comes from brand-shell's own tokens.
+    const shared = new RegExp(`\\n  ${token[1]}: brandLight\\.(\\w+),`).exec(
+      palette,
+    );
+    if (shared) return brandShellLight(shared[1]).toUpperCase();
     const hex = new RegExp(`\\n  ${token[1]}: "(#[0-9A-Fa-f]{6})"`).exec(
       palette,
     );
-    if (!hex) throw new Error(`palette has no ${token[1]}`);
+    if (!hex) {
+      throw new Error(`palette has no hex or brandLight for ${token[1]}`);
+    }
     return hex[1].toUpperCase();
   }
   const literal = new RegExp(`${property}:\\s*"(#[0-9A-Fa-f]{6})"`).exec(block);

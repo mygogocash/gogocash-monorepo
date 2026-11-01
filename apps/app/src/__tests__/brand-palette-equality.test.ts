@@ -1,7 +1,9 @@
+import { getBrandColorsForTheme } from "@gogocash/brand-shell";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   darkColors,
+  getColorsForTheme,
   lightColors,
   type ThemeColors,
 } from "@mobile/theme/colorPalettes";
@@ -73,6 +75,22 @@ describe("brand-shell is the only source of the app palette's shared colours", (
       // in colorPalettes.ts, or read from the other theme or another key.
       // Change shared colours in packages/brand-shell/src/tokens.ts.
       expect(notFromBrandShell).toEqual([]);
+    },
+  );
+
+  it.each(["light", "dark"] as const)(
+    "shared keys > given the %s theme > then getColorsForTheme hands out the brand-shell colour for each one",
+    async (theme) => {
+      // ThemeProvider takes its palette from getColorsForTheme, so the check
+      // reads through it rather than the exported objects above.
+      const resolved: Readonly<Record<string, unknown>> =
+        getColorsForTheme(theme);
+      const brand: Readonly<Record<string, unknown>> =
+        getBrandColorsForTheme(theme);
+      const mismatched = (await sharedKeys(theme)).filter(
+        (key) => resolved[key] !== brand[key],
+      );
+      expect(mismatched).toEqual([]);
     },
   );
 });
