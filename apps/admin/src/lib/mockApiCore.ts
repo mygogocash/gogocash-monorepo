@@ -100,6 +100,7 @@ import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2Conve
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
+import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7092,6 +7093,11 @@ export async function handleMockApiRequest(
   // returns null for everything else and shares no route with Phases 1 and 2.
   const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
   if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
+
+  // #4225: Program rules report for the redesign page (empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
+  const programmeRulesHit = tryMockProgrammeRulesRequest(input);
+  if (programmeRulesHit) return programmeRulesHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
