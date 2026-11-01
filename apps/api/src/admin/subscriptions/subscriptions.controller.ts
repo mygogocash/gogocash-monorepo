@@ -57,10 +57,7 @@ export class SubscriptionsController {
 
   @Post('plans')
   createPlan(@Body() dto: CreateSubscriptionPlanDto, @Req() req: Request) {
-    return this.subscriptionsService.createPlan(
-      dto,
-      optionalAdminActor(req),
-    );
+    return this.subscriptionsService.createPlan(dto, optionalAdminActor(req));
   }
 
   @Put('plans/:id')
@@ -78,10 +75,7 @@ export class SubscriptionsController {
 
   @Delete('plans/:id')
   deletePlan(@Param('id') id: string, @Req() req: Request) {
-    return this.subscriptionsService.deletePlan(
-      id,
-      optionalAdminActor(req),
-    );
+    return this.subscriptionsService.deletePlan(id, optionalAdminActor(req));
   }
 
   @Get('subscriptions')

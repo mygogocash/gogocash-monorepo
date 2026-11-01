@@ -374,10 +374,7 @@ export class PointController {
   @Roles('superadmin')
   @ApiBody({ type: CloseQuestDto })
   closeQuest(@Body() closeQuestDto: CloseQuestDto, @Req() req: Request) {
-    return this.pointService.closeQuest(
-      closeQuestDto,
-      optionalAdminActor(req),
-    );
+    return this.pointService.closeQuest(closeQuestDto, optionalAdminActor(req));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

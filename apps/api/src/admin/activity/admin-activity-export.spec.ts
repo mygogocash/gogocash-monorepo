@@ -232,11 +232,13 @@ describe('renderActivityCsv (#3960)', () => {
     ]);
 
     expect(line).not.toContain('slip_file:');
-    expect(parseActivityChanges({
-      previous_slip_file: '[redacted]',
-      slip_file: '[redacted]',
-      status: 'pending',
-    })).toEqual([]);
+    expect(
+      parseActivityChanges({
+        previous_slip_file: '[redacted]',
+        slip_file: '[redacted]',
+        status: 'pending',
+      }),
+    ).toEqual([]);
   });
 
   it('gives no clause for a key with no partner, so the changes cell stays empty (#3960)', () => {
@@ -333,10 +335,12 @@ describe('renderActivityCsv (#3960)', () => {
     ]);
 
     expect(line).toContain(',enabled: false -> true,');
-    expect(parseActivityChanges({
-      enabled: true,
-      previous: { enabled: false, note: 'old' },
-    }).some((c) => c.field === 'note')).toBe(false);
+    expect(
+      parseActivityChanges({
+        enabled: true,
+        previous: { enabled: false, note: 'old' },
+      }).some((c) => c.field === 'note'),
+    ).toBe(false);
   });
 
   it('drops equal before and after values so a no-op field is not a change (#4176 LOW)', () => {

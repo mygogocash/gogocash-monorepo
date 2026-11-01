@@ -109,11 +109,9 @@ export class DiscoverService {
       const snapshot = discoverItemSnapshot(
         added as unknown as Record<string, unknown>,
       );
-      const changes = diffActivityFields(
-        { item: null },
-        { item: snapshot },
-        ['item'],
-      );
+      const changes = diffActivityFields({ item: null }, { item: snapshot }, [
+        'item',
+      ]);
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -163,9 +161,7 @@ export class DiscoverService {
       const fields = Object.keys(data);
       const changes = diffActivityFields(
         Object.fromEntries(fields.map((field) => [field, beforeItem[field]])),
-        Object.fromEntries(
-          fields.map((field) => [field, afterItem?.[field]]),
-        ),
+        Object.fromEntries(fields.map((field) => [field, afterItem?.[field]])),
         fields,
       );
       if (changes.length > 0) {

@@ -248,7 +248,9 @@ export class MarketAvailabilityService {
         event.action === 'market_availability.hold_reason_changed'
           ? {
               market: dto.market,
-              changes: [{ field: 'hold_reason', from: event.from, to: event.to }],
+              changes: [
+                { field: 'hold_reason', from: event.from, to: event.to },
+              ],
             }
           : { market: dto.market, from: event.from, to: event.to };
       await this.activity.append({

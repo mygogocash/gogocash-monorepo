@@ -13,18 +13,15 @@ describe('admin-activity-changes', () => {
 
   it('diffActivityFields > returns only changed keys', () => {
     expect(
-      diffActivityFields(
-        { name: 'A', price: 1 },
-        { name: 'B', price: 1 },
-        ['name', 'price'],
-      ),
+      diffActivityFields({ name: 'A', price: 1 }, { name: 'B', price: 1 }, [
+        'name',
+        'price',
+      ]),
     ).toEqual([{ field: 'name', from: 'A', to: 'B' }]);
   });
 
   it('diffActivityRecord > diffs the union of keys', () => {
-    expect(
-      diffActivityRecord({ a: 1 }, { a: 2, b: 3 }),
-    ).toEqual([
+    expect(diffActivityRecord({ a: 1 }, { a: 2, b: 3 })).toEqual([
       { field: 'a', from: 1, to: 2 },
       { field: 'b', from: null, to: 3 },
     ]);

@@ -119,7 +119,10 @@ export class MembershipService {
     actor?: AdminActor,
   ) {
     const tierId = requireObjectId(id, 'tier id');
-    const before = await this.membershipTierModel.findById(tierId).lean().exec();
+    const before = await this.membershipTierModel
+      .findById(tierId)
+      .lean()
+      .exec();
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;

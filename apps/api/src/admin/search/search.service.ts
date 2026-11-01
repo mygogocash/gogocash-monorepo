@@ -220,7 +220,9 @@ export class SearchService {
     if (actor?.id && before && updated) {
       const changes = diffActivityFields(
         searchRuleAuditRow(before as unknown as Record<string, unknown>),
-        searchRuleAuditRow(updated.toObject() as unknown as Record<string, unknown>),
+        searchRuleAuditRow(
+          updated.toObject() as unknown as Record<string, unknown>,
+        ),
         Object.keys(patch),
       );
       if (changes.length > 0) {

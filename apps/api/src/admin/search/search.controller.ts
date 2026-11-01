@@ -76,12 +76,7 @@ export class SearchController {
     @Req() req: Request,
   ) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.updateRule(
-        id,
-        dto,
-        access,
-        optionalAdminActor(req),
-      ),
+      this.searchService.updateRule(id, dto, access, optionalAdminActor(req)),
     );
   }
 
