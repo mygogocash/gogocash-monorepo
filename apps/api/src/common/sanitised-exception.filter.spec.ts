@@ -65,11 +65,11 @@ function invoke(exception: unknown, url = '/policy/category/abc/retire') {
 
 const API_SRC = resolve(__dirname, '..');
 
-/** Auth-flow codes with no API throw site yet (their throw lands with #4438). */
-const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([
-  // #2816: the API throws PHONE_SIGN_IN_STALE only in the held PR #4438.
-  'PHONE_SIGN_IN_STALE',
-]);
+/**
+ * Auth-flow codes with no API throw site yet. Empty since #4438: the API now
+ * throws PHONE_SIGN_IN_STALE from `auth.service.ts` (recycled-phone freshness).
+ */
+const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([]);
 
 /**
  * #4417: the step-up refusals of the add routes and the email-change step 1
