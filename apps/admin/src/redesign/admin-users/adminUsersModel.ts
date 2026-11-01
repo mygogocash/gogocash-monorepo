@@ -45,7 +45,7 @@ export function statusLabel(
   return status === "pending" ? "Invited" : "Active";
 }
 
-export function statusToneFor(status: AdminUserStatusLabel): StatusTone {
+function statusToneFor(status: AdminUserStatusLabel): StatusTone {
   return status === "Invited" ? "info" : "positive";
 }
 
