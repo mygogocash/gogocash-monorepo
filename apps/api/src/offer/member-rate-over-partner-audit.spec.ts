@@ -246,6 +246,62 @@ describe('classifyMemberRates (#3129)', () => {
     expect(result.findings).toEqual([]);
   });
 
+  it('an upsize above the partner ceiling is over_ceiling, and the stored upsize is not rewritten', () => {
+    const row = offer({
+      commission_store: 2.94,
+      commissions: [{ Commission: '4.2%' }],
+      upsize_special_commission: 4.9,
+      upsize_product_types: [{ name: 'Hotels', commission_info: '4.2' }],
+    });
+    const result = classifyMemberRates(row, 30);
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings.map((finding) => finding.field)).toEqual([
+      'upsize_special_commission',
+      'upsize_product_type:Hotels',
+    ]);
+    expect(row.upsize_special_commission).toBe(4.9);
+  });
+
+  it('an Xtra shop stored above its partner fraction is over_ceiling; one in sync is ok', () => {
+    const over = classifyMemberRates(
+      offer({
+        commission_store: 2.94,
+        commissions: [{ Commission: '4.2%' }],
+        xtra_shops: [
+          {
+            shopName: 'Boosted',
+            cashbackRate: 0.05,
+            commissionRateRaw: '0.042',
+          },
+        ],
+      }),
+      30,
+    );
+    const ok = classifyMemberRates(
+      offer({
+        commission_store: 2.94,
+        commissions: [{ Commission: '4.2%' }],
+        xtra_shops: [
+          {
+            shopName: 'Boosted',
+            cashbackRate: 0.042,
+            commissionRateRaw: '0.042',
+          },
+        ],
+      }),
+      30,
+    );
+    expect(over.status).toBe('over_ceiling');
+    expect(over.findings).toEqual([
+      expect.objectContaining({
+        field: 'xtra:Boosted',
+        member: '3.5%',
+        ceiling: '2.94%',
+      }),
+    ]);
+    expect(ok.status).toBe('ok');
+  });
+
   it('a member amount in a currency the partner does not pay in > not_checkable for that row', () => {
     const result = classifyMemberRates(
       offer({
@@ -292,13 +348,15 @@ describe('runMemberRateAudit (#3129)', () => {
           const rows =
             name === 'feerates'
               ? [{ system: 25 }]
-              : [
-                  offer({
-                    offer_id: 7,
-                    commission_store: 3.2,
-                    commissions: [{ Commission: '4.2%' }],
-                  }),
-                ];
+              : name === 'offers'
+                ? [
+                    offer({
+                      offer_id: 7,
+                      commission_store: 3.2,
+                      commissions: [{ Commission: '4.2%' }],
+                    }),
+                  ]
+                : [];
           return Object.assign(
             (async function* () {
               yield* rows;
@@ -317,6 +375,80 @@ describe('runMemberRateAudit (#3129)', () => {
     expect(summary.results[0].status).toBe('over_ceiling');
     const offersCall = calls.find((call) => call.name === 'offers');
     expect(JSON.stringify(offersCall?.filter)).toContain('pending_review');
+    const shopsCall = calls.find((call) => call.name === 'involve_shops');
+    expect(shopsCall?.filter).toEqual({
+      active: true,
+      source: 'involve_shopeextra',
+    });
+  });
+
+  it('flags an upsize on a live offer and an Xtra shop that drifted, and writes nothing', async () => {
+    const calls: string[] = [];
+    const offerId = '507f1f77bcf86cd799439011';
+    const db: ReadOnlyAuditDb = {
+      collection: (name) => ({
+        find: () => {
+          calls.push(name);
+          const rows =
+            name === 'feerates'
+              ? [{ system: 30 }]
+              : name === 'offers'
+                ? [
+                    {
+                      _id: offerId,
+                      source: 'involve',
+                      offer_id: 5031,
+                      offer_name: 'Shopee',
+                      commission_store: 2.94,
+                      commissions: [{ Commission: '4.2%' }],
+                      upsize_special_commission: 4.9,
+                    },
+                  ]
+                : name === 'involve_shops'
+                  ? [
+                      {
+                        shopId: 1001,
+                        shopName: 'Boosted',
+                        cashbackRate: 0.05,
+                        commissionRateRaw: '0.042',
+                        offerId,
+                      },
+                      {
+                        shopId: 2002,
+                        shopName: 'Orphan',
+                        cashbackRate: 0.05,
+                        commissionRateRaw: '0.042',
+                        offerId: 'missing-parent',
+                      },
+                    ]
+                  : [];
+          return Object.assign(
+            (async function* () {
+              yield* rows;
+            })(),
+            { toArray: async () => rows },
+          );
+        },
+        countDocuments: async () => 0,
+      }),
+    };
+
+    const summary = await runMemberRateAudit(db);
+
+    expect(calls).toEqual(['feerates', 'offers', 'involve_shops']);
+    expect(summary.results.map((result) => result.status)).toEqual([
+      'over_ceiling',
+      'over_ceiling',
+    ]);
+    expect(summary.results[0].findings.map((finding) => finding.field)).toEqual(
+      ['upsize_special_commission', 'xtra:Boosted'],
+    );
+    expect(summary.results[1]).toMatchObject({
+      source: 'involve_shopeextra',
+      offer_id: 2002,
+      name: 'Orphan',
+    });
+    expect(summary.results[1].findings[0]?.field).toBe('xtra:Orphan');
   });
 
   it('falls back to a 30% fee when no fee row exists', async () => {
