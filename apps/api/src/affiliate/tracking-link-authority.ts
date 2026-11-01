@@ -137,7 +137,7 @@ export function isTrustedImpactTrackingLink(
  * differ from the campaign URL stored in our catalogue. Read by the Optimise
  * provider's trust check and by the Shop now page refusal (#3054).
  */
-export const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
+const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
   'omgt1.com',
   'omguk.com',
   'omgrefer.com',
