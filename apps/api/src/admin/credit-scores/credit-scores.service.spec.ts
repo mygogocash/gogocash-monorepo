@@ -1,8 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreditScoresService } from './credit-scores.service';
-import { User } from 'src/user/schemas/user.schema';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 import {
   CreditScoreAudit,
@@ -11,8 +15,13 @@ import {
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { Membership } from '../membership/schemas/membership.schema';
-import { model, Types } from 'mongoose';
+import { createConnection, model, Types } from 'mongoose';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -215,6 +224,93 @@ describe('CreditScoresService', () => {
     expect(creditScoreAuditModel.create).toHaveBeenCalledWith(
       expect.objectContaining({ admin_label: 'nok.s', admin_role: null }),
     );
+  });
+
+  // #4786: once the nightly purge has erased a member (`anonymized_at`), an
+  // override must not put a score or tier back onto the row, and writes no
+  // audit row or activity log. The 30-day grace window is not refused.
+  describe('override > an erased member (#4786)', () => {
+    const ACTOR = { id: 'admin-7', label: 'nok.s', role: 'approver' };
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    const UserDocumentModel = createConnection().model(User.name, UserSchema);
+    /** The row as the purge leaves it (UserService.purgeDueAccountDeletions). */
+    const erased = (id: string, fields: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(id),
+      market: 'TH',
+      credit_score: 0,
+      credit_tier: 'none',
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      ...fields,
+    });
+    const storedMember = (member: unknown) =>
+      userModel.findById.mockImplementation(() => ({
+        lean: () => ({ exec: async () => member }),
+      }));
+    const expectNothingWritten = () => {
+      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(creditScoreAuditModel.create).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    };
+
+    it.each([
+      ['a lean', (id: string) => erased(id)],
+      // A hydrated document copies none of its schema paths when spread, so
+      // the check must read anonymized_at from the document itself.
+      [
+        'a hydrated Mongoose',
+        (id: string) => UserDocumentModel.hydrate(erased(id)),
+      ],
+    ])(
+      'refuses %s erased member document with 409 before the score, tier or either log row is written',
+      async (_label, member) => {
+        const validId = new Types.ObjectId().toHexString();
+        storedMember(member(validId));
+
+        await expect(
+          service.override(validId, 700, 'goodwill', ACTOR),
+        ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+        expectNothingWritten();
+      },
+    );
+
+    it("gives an admin outside the member's countries the country refusal first", async () => {
+      const validId = new Types.ObjectId().toHexString();
+      storedMember(erased(validId));
+      const vietnamOnly = {
+        ...HQ_ACCESS,
+        countrySet: ['VN'],
+      } as unknown as AdminGeoAccess;
+
+      await expect(
+        service.override(validId, 700, 'goodwill', ACTOR, vietnamOnly),
+      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      expectNothingWritten();
+    });
+
+    it('does not refuse a member still in the 30-day deletion grace window', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      storedMember(
+        erased(validId, {
+          deletion_requested_at: new Date('2026-10-28T05:00:00.000Z'),
+          deletion_scheduled_for: new Date('2026-11-27T05:00:00.000Z'),
+          anonymized_at: null,
+          disabled: false,
+        }),
+      );
+
+      await service.override(validId, 700, 'goodwill', ACTOR);
+
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        new Types.ObjectId(validId),
+        { $set: expect.objectContaining({ credit_score: 700 }) },
+      );
+      expect(creditScoreAuditModel.create).toHaveBeenCalledTimes(1);
+      expect(adminActivity.append).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('override > a blank reason (#4070)', () => {

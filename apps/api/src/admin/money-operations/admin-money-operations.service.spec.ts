@@ -4,9 +4,10 @@ import {
   ForbiddenException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -1345,6 +1346,132 @@ describe('AdminMoneyOperationsService — MyCashback ownership', () => {
       response: { code: 'PREVIEW_STALE' },
     });
     expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  // #4786: once the nightly purge has erased a member (`anonymized_at`), no
+  // MyCashback account is linked to them and nothing is recorded as done.
+  // The 30-day grace window is not refused.
+  describe('an erased member (#4786)', () => {
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    const UserDocumentModel = createConnection().model(User.name, UserSchema);
+    /** The row as the purge leaves it (UserService.purgeDueAccountDeletions). */
+    const member = (fields: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(USER_A),
+      market: 'TH',
+      mycashback_linked_ids: [],
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      ...fields,
+    });
+    /**
+     * The member read honours its projection, as Mongo does, so the check
+     * only sees `anonymized_at` when the read selects it. `shape` turns the
+     * projected row into what the read returns.
+     */
+    function storeMember(
+      ctx: ReturnType<typeof build>,
+      row: Record<string, unknown>,
+      shape: (projected: Record<string, unknown>) => unknown = (p) => p,
+    ) {
+      const others = ctx.userModel.find.getMockImplementation()!;
+      const rows = [row, { _id: new Types.ObjectId(USER_B) }];
+      ctx.userModel.find.mockImplementation(((
+        filter: Record<string, unknown>,
+      ) => {
+        if ('$or' in filter) return others(filter);
+        let projection: Record<string, unknown> = {};
+        const q = {
+          select: (fields: Record<string, unknown>) => {
+            projection = fields;
+            return q;
+          },
+          lean: () => q,
+          exec: async () =>
+            rows.map((stored) =>
+              shape(
+                Object.fromEntries(
+                  Object.entries(stored).filter(([field]) =>
+                    Boolean(projection[field]),
+                  ),
+                ),
+              ),
+            ),
+        };
+        return q;
+      }) as never);
+    }
+
+    it.each([
+      ['a lean', (p: Record<string, unknown>) => p],
+      // A hydrated document copies none of its schema paths when spread, so
+      // the check must read anonymized_at from the document itself.
+      [
+        'a hydrated Mongoose',
+        (p: Record<string, unknown>) => UserDocumentModel.hydrate(p),
+      ],
+    ])(
+      'refuses %s erased member document with 409 before anything is linked or logged as done',
+      async (_label, shape) => {
+        const ctx = build();
+        storeMember(ctx, member(), shape);
+        const { run } = await adjudicate(ctx);
+
+        await expect(run()).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+        expect(ctx.adminActivity.appendRequired).not.toHaveBeenCalled();
+        expect(ctx.operations.docs).toEqual([
+          expect.objectContaining({ status: 'failed', error: ERASED_MESSAGE }),
+        ]);
+      },
+    );
+
+    it('gives a country-scoped admin the HQ-only refusal first', async () => {
+      const ctx = build();
+      storeMember(ctx, member());
+
+      await expect(
+        ctx.service.adjudicateMyCashback(
+          {
+            account_id: ACCOUNT,
+            user_id: USER_A,
+            reason: REASON,
+            confirm: true,
+            preview_token: 'preview-token-000000000001',
+            idempotency_key: key(),
+          },
+          ADMIN,
+          COUNTRY_ACCESS,
+        ),
+      ).rejects.toThrow(new ForbiddenException(MONEY_OPERATIONS_HQ_ONLY));
+      expect(ctx.userModel.updateOne).not.toHaveBeenCalled();
+      expect(ctx.operations.docs).toHaveLength(0);
+    });
+
+    it('does not refuse a member still in the 30-day deletion grace window', async () => {
+      const ctx = build();
+      storeMember(
+        ctx,
+        member({
+          deletion_requested_at: new Date('2026-10-28T05:00:00.000Z'),
+          deletion_scheduled_for: new Date('2026-11-27T05:00:00.000Z'),
+          anonymized_at: null,
+          disabled: false,
+        }),
+      );
+      const { run } = await adjudicate(ctx);
+
+      await expect(run()).resolves.toMatchObject({
+        linked: true,
+        operation_status: 'completed',
+      });
+      expect(ctx.userModel.updateOne).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([undefined, '', 'TRUE', '1', 'yes'])(
