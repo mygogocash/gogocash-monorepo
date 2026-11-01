@@ -2601,7 +2601,12 @@ export class OfferService implements OnApplicationBootstrap {
     const rows = offers as unknown as Array<Record<string, unknown>>;
     const offerIds = rows
       .map((row) => row._id)
-      .filter((id): id is NonNullable<typeof id> => Boolean(id));
+      .filter((id): id is Types.ObjectId | string =>
+        Boolean(id) && Types.ObjectId.isValid(String(id)),
+      )
+      .map((id) =>
+        id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)),
+      );
     const coupons =
       offerIds.length === 0
         ? []
