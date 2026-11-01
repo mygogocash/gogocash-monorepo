@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { checkShopSlug } from "@/lib/api/adminV2SettingsInboxStoreApi";
@@ -75,7 +75,6 @@ export default function StoreShopsPage() {
     () => brandOptions(brandsQ.data ?? allRows),
     [brandsQ.data, allRows],
   );
-  const [linkCheckMessage, setLinkCheckMessage] = useState<string | null>(null);
 
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [draft, setDraft] = useState<ShopDraft>(emptyDraft);
@@ -95,43 +94,29 @@ export default function StoreShopsPage() {
     );
   }, [hideTarget, productsQ.data]);
 
-  useEffect(() => {
-    if (panel === null) {
-      setLinkCheckMessage(null);
-      return;
+  const linkSlug = panel === null ? "" : draft.link_name.trim();
+  const linkBrandId = panel === null ? "" : draft.brand_id;
+  const linkCheckQ = useQuery({
+    queryKey: ["catalog", "shops", "slug-check", linkSlug, linkBrandId],
+    queryFn: () =>
+      checkShopSlug({
+        slug: linkSlug,
+        ...(linkBrandId ? { brand_id: linkBrandId } : {}),
+      }),
+    enabled: Boolean(linkSlug),
+    retry: false,
+    staleTime: 5_000,
+  });
+  const linkNameCheckMessage = useMemo(() => {
+    if (!linkSlug || linkCheckQ.isError) return null;
+    const answer = linkCheckQ.data;
+    if (!answer) return null;
+    if (answer.available) return `“${answer.slug}” is free`;
+    if (answer.reason === "empty") {
+      return "Enter a link name with letters or numbers";
     }
-    const slug = draft.link_name.trim();
-    if (!slug) {
-      setLinkCheckMessage(null);
-      return;
-    }
-    let cancelled = false;
-    const handle = window.setTimeout(() => {
-      void checkShopSlug({
-        slug,
-        ...(draft.brand_id ? { brand_id: draft.brand_id } : {}),
-      })
-        .then((answer) => {
-          if (cancelled) return;
-          if (answer.available) {
-            setLinkCheckMessage(`“${answer.slug}” is free`);
-            return;
-          }
-          if (answer.reason === "empty") {
-            setLinkCheckMessage("Enter a link name with letters or numbers");
-            return;
-          }
-          setLinkCheckMessage(`“${answer.slug}” is already taken`);
-        })
-        .catch(() => {
-          if (!cancelled) setLinkCheckMessage(null);
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
-    };
-  }, [panel, draft.link_name, draft.brand_id]);
+    return `“${answer.slug}” is already taken`;
+  }, [linkSlug, linkCheckQ.data, linkCheckQ.isError]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
