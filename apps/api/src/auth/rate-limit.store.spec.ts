@@ -17,8 +17,23 @@ import {
   setSharedRateLimitStore,
 } from './rate-limit.store';
 
+// Cloud / local `.env` often exports E2E_DISABLE_RATE_LIMIT=1 so browser e2e
+// can hammer the API. That bypass makes the shared-store assertions below
+// vacuously pass (both guards return true). Pin the flag off for this file
+// the same way phone-change-proof.spec.ts does.
+const savedE2eDisable = process.env.E2E_DISABLE_RATE_LIMIT;
+
+beforeEach(() => {
+  delete process.env.E2E_DISABLE_RATE_LIMIT;
+});
+
 afterEach(() => {
   setSharedRateLimitStore(undefined);
+  if (savedE2eDisable === undefined) {
+    delete process.env.E2E_DISABLE_RATE_LIMIT;
+  } else {
+    process.env.E2E_DISABLE_RATE_LIMIT = savedE2eDisable;
+  }
 });
 
 const makeContext = (
