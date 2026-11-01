@@ -97,11 +97,11 @@ describe("partnerModel", () => {
         last_used_at: null,
       },
     ];
-    expect(activeCredentialsForEnv(rows, "sandbox").map((r) => r.credential_id)).toEqual(
-      ["a"],
-    );
-    expect(activeCredentialsForEnv(rows, "live").map((r) => r.credential_id)).toEqual(
-      ["c"],
-    );
+    expect(
+      activeCredentialsForEnv(rows, "sandbox").map((r) => r.credential_id),
+    ).toEqual(["a"]);
+    expect(
+      activeCredentialsForEnv(rows, "live").map((r) => r.credential_id),
+    ).toEqual(["c"]);
   });
 });

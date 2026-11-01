@@ -165,7 +165,6 @@ export function activeCredentialsForEnv(
   env: PartnerKeyEnv,
 ): PartnerCredentialMetadata[] {
   return credentials.filter(
-    (credential) =>
-      credential.env === env && credential.status === "active",
+    (credential) => credential.env === env && credential.status === "active",
   );
 }

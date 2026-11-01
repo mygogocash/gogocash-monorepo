@@ -191,7 +191,10 @@ export default function PartnerAppPage({ partnerKey }: { partnerKey: string }) {
         </dl>
       </section>
 
-      <section aria-labelledby="partner-actions" className="flex flex-col gap-3">
+      <section
+        aria-labelledby="partner-actions"
+        className="flex flex-col gap-3"
+      >
         <h2
           id="partner-actions"
           className="text-ggc-card-title text-ggc-ink m-0 font-bold"

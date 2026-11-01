@@ -63,8 +63,7 @@ export default function PartnerKeysSection({
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const issueMutation = useMutation({
-    mutationFn: (env: PartnerKeyEnv) =>
-      issuePartnerCredential(partnerKey, env),
+    mutationFn: (env: PartnerKeyEnv) => issuePartnerCredential(partnerKey, env),
     onSuccess: (credential) => {
       setIssued(credential);
       setIssuingEnv(null);
@@ -75,9 +74,7 @@ export default function PartnerKeysSection({
     },
     onError: (error) => {
       setIssuingEnv(null);
-      setIssueError(
-        getApiErrorMessage(error, "The key could not be made."),
-      );
+      setIssueError(getApiErrorMessage(error, "The key could not be made."));
     },
   });
 

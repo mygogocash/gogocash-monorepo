@@ -156,9 +156,7 @@ describe("PartnerAppsPage (#4267)", () => {
       await screen.findByRole("heading", { name: "New test key for MiniPay" }),
     ).toBeTruthy();
     expect(screen.getByText(SECRET)).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Copy the key" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the key" })).toBeTruthy();
     const done = screen.getByRole("button", { name: "Done" });
     expect(done).toBeDisabled();
     await user.click(
