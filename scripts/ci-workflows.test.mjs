@@ -2062,10 +2062,13 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  *
  * 2026-11-01: CVE-2023-54404 (zod 3.25.76, Dependabot #180) was retired. #5161
  * moved the app to Expo SDK 58.0.22, whose @expo/cli no longer depends on zod,
- * and the root overrides pin zod 4.6.7, so no 3.x copy is left in the tree.
- * The upgrade went in under a one-time min-release-age exception the founder
- * approved for exactly 50 Expo and Meta versions published 2026-10-26 to
- * 2026-10-31.
+ * and the root overrides pin zod 4.6.7, so no 3.x package is left in the tree.
+ * The legacy zod/v3 implementation inside 4.6.7 is still reachable through the
+ * MCP servers' advertised schemas from a local stdio caller (see the note in
+ * .trivyignore.yaml). The upgrade went in under a one-time min-release-age
+ * exception the founder approved for exactly 50 versions published 2026-10-26
+ * to 2026-10-31: Expo's packages, including noxcturnal from a single Expo
+ * maintainer account, and Meta's React Native and Hermes compiler.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },

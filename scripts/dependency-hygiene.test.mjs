@@ -28,6 +28,7 @@
 //                                     GHSA-crvj-82cr-hjcx)
 //   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
 //   hono < 4.13.7                     (GHSA-hxh3-vqpv-xpqv)
+//   #180 zod < 4.6.6                  (GHSA-mrhx-c7xc-m3w5 / CVE-2023-54404)
 //   ip-address <= 10.7.0              (GHSA-rpw4-54j3-4h4q / GHSA-2vr4-cq9g-pvrc /
 //                                     GHSA-j6r3-76f7-8jcv / GHSA-h3mg-xc3c-68pw)
 //   js-yaml 5.0.0–5.4.0               (GHSA-r3ph-w7gj-g6xm)
@@ -262,7 +263,11 @@ test("manifest > csv-parse > override pins the patched floor", () => {
 // failing array element with no cap, so an oversized array can exhaust memory.
 // There is no fixed 3.x, so this override is repo-wide on purpose, unlike the
 // narrow uuid overrides: a parent-scoped pin would let any future 3.x consumer
-// bring the CVE back. Every current consumer accepts zod 4 (#5161).
+// bring the CVE back. Every current consumer accepts zod 4 (#5161). The floor
+// covers package versions only: 4.6.7 still ships the legacy implementation at
+// `zod/v3` without the cap, and both MCP servers register `zod/v3` advertised
+// tool schemas that the SDK uses to validate arguments, so a local stdio caller
+// can still reach it. Moving those schemas to `zod/v4` is the follow-up.
 test("lockfile > zod > no copy below 4.6.6 (Dependabot #180)", () => {
   const stale = lockEntriesFor("zod").filter(
     ({ version }) => compareVersions(version, "4.6.6") < 0,
@@ -280,6 +285,29 @@ test("manifest > zod > override pins the patched floor", () => {
   assert.ok(
     compareVersions(override, "4.6.6") >= 0,
     "the zod override must stay on 4.6.6 or later so the MCP SDK and lint tooling cannot keep a 3.x copy (#5161)",
+  );
+});
+
+// The repo-wide override forces 4.x on every consumer, so a consumer whose
+// declared range excludes 4 would run on a major it was not written for, which
+// shows up at run time rather than at install. Fail here instead, and decide
+// per consumer.
+test("lockfile > zod > every declared range admits zod 4 (#5161)", () => {
+  const admitsFour = (range) =>
+    String(range)
+      .split("||")
+      .map((part) => part.trim())
+      .some((part) => part === "*" || /^(\^|~|>=)?4(\.|$)/.test(part));
+  const excluded = Object.entries(lock.packages ?? {}).flatMap(([path, meta]) =>
+    ["dependencies", "peerDependencies", "optionalDependencies"]
+      .map((section) => meta?.[section]?.zod)
+      .filter((range) => range !== undefined && !admitsFour(range))
+      .map((range) => ({ path: path || "(root)", range })),
+  );
+  assert.deepEqual(
+    excluded,
+    [],
+    "a zod consumer does not accept zod 4, so the repo-wide override would force it onto a major it was not written for (#5161)",
   );
 });
 
