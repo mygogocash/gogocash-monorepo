@@ -1,14 +1,19 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Ref,
+} from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import type {
-  BulkAttachTrackingCommitResponse,
-  BulkAttachTrackingRow,
-} from "@/lib/api";
+import type { BulkAttachTrackingCommitResponse } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
@@ -28,8 +33,11 @@ import {
   applyLabel,
   buildPreviewView,
   fileReadLine,
+  liveTickCaption,
+  nothingToApplyLine,
   readImpactFile,
   type ImpactFile,
+  type ImpactFileRow,
   type LineTone,
   type PreviewLine,
   type PreviewView,
@@ -49,6 +57,15 @@ const TONE_CLASSES: Record<LineTone, string> = {
 const unit = (count: number, one: string, many: string) =>
   count === 1 ? one : many;
 
+/** A refusal (403) reads the same on a second try, so it gets no Try again. */
+function isRefusal(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { status?: unknown }).status === 403
+  );
+}
+
 /**
  * Page 43 · Bulk attach Impact links (#4231), Partners › Tracking.
  * Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=bulk-attach.
@@ -56,36 +73,42 @@ const unit = (count: number, one: string, many: string) =>
  * Boards: 1A the file read, the dry run and Apply; 1B live shop addresses
  * would change (a tick, off by default); 1C applied; 1D wrong columns (named
  * before anything is sent); 1E nothing to apply. The dry run and the apply
- * are Super Admin on the server; other roles never see Apply, and a refused
- * dry run shows the server's words.
+ * are Super Admin on the server: other roles are told so before they choose
+ * a file, never see Apply, and a refused dry run shows the server's words.
  */
 export default function BulkAttachPage() {
-  const { apiRole } = usePermissions();
+  const { apiRole, ready } = usePermissions();
   const mayApply = isSuperadminApiRole(apiRole);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The button that chooses a file, wherever it is drawn (step 1 or 1E). */
+  const chooserRef = useRef<HTMLButtonElement>(null);
+  /** The file on screen: an apply that answers for an older file is dropped. */
+  const rowsOnScreen = useRef<ImpactFileRow[] | null>(null);
 
   const [file, setFile] = useState<ImpactFile | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [applied, setApplied] = useState<{
     answer: BulkAttachTrackingCommitResponse;
-    rows: BulkAttachTrackingRow[];
+    rows: ImpactFileRow[];
   } | null>(null);
 
   const preview = useMutation({
-    mutationFn: (rows: BulkAttachTrackingRow[]) => previewImpactFile(rows),
+    mutationFn: (rows: ImpactFileRow[]) => previewImpactFile(rows),
   });
   const apply = useMutation({
     mutationFn: (input: {
-      rows: BulkAttachTrackingRow[];
+      rows: ImpactFileRow[];
       changeLiveAddresses: boolean;
     }) => applyImpactFile(input.rows, input.changeLiveAddresses),
     onSuccess: (answer, input) => {
+      if (input.rows !== rowsOnScreen.current) return;
       setDialogOpen(false);
       setApplyError(null);
       setApplied({ answer, rows: input.rows });
     },
-    onError: (error) => {
+    onError: (error, input) => {
+      if (input.rows !== rowsOnScreen.current) return;
       setApplyError(getApiErrorMessage(error, "The apply did not finish."));
     },
   });
@@ -95,6 +118,15 @@ export default function BulkAttachPage() {
     () => (preview.data && rows ? buildPreviewView(preview.data, rows) : null),
     [preview.data, rows],
   );
+  const nothingToApply = Boolean(view?.nothingToApply);
+
+  // 1D or 1E replaces the button that had focus; focus goes to the button
+  // that chooses the next file, not to the page's body.
+  useEffect(() => {
+    if (!file) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) chooserRef.current?.focus();
+  }, [file, nothingToApply]);
 
   function chooseFile() {
     inputRef.current?.click();
@@ -106,6 +138,7 @@ export default function BulkAttachPage() {
     event.target.value = "";
     if (!picked) return;
     const read = readImpactFile(picked.name, await picked.text());
+    rowsOnScreen.current = read.kind === "read" ? read.rows : null;
     setFile(read);
     setApplied(null);
     setApplyError(null);
@@ -143,17 +176,21 @@ export default function BulkAttachPage() {
       />
     );
   } else if (view?.nothingToApply) {
+    // Why nothing is saved, and each row's reason with its Create brand link.
     body = (
-      <StateBlock
-        variant="empty"
-        title="Nothing to apply"
-        text="Every row in the file is already linked with the same rate, or has no brand with the exact name."
-        action={
-          <Button variant="primary" onClick={chooseFile}>
-            Choose another file
-          </Button>
-        }
-      />
+      <div className="flex flex-col gap-4">
+        <StateBlock
+          variant="empty"
+          title="Nothing to apply"
+          text={nothingToApplyLine(view)}
+          action={
+            <Button ref={chooserRef} variant="primary" onClick={chooseFile}>
+              Choose another file
+            </Button>
+          }
+        />
+        <LinesTable title="Dry run" lines={view.lines} />
+      </div>
     );
   } else {
     const read = file?.kind === "read";
@@ -162,7 +199,14 @@ export default function BulkAttachPage() {
         title: "Choose the Impact file",
         sub: "A CSV with a brand_name column, and tracking_link, slug or default_rate.",
         state: read ? "done" : "current",
-        content: <FileStep file={file} onChoose={chooseFile} />,
+        content: (
+          <FileStep
+            file={file}
+            onChoose={chooseFile}
+            buttonRef={chooserRef}
+            busy={apply.isPending}
+          />
+        ),
       },
       {
         title: "Check what will happen",
@@ -170,17 +214,26 @@ export default function BulkAttachPage() {
         state: view ? "done" : read ? "current" : "todo",
         content: read ? (
           preview.isError ? (
-            <StateBlock
-              variant="error"
-              what="the dry run"
-              reason={getApiErrorMessage(
-                preview.error,
-                "the server did not answer.",
-              )}
-              onRetry={() => {
-                if (rows) preview.mutate(rows);
-              }}
-            />
+            isRefusal(preview.error) ? (
+              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+                {`Could not load the dry run. ${getApiErrorMessage(
+                  preview.error,
+                  "The server refused it.",
+                )}`}
+              </p>
+            ) : (
+              <StateBlock
+                variant="error"
+                what="the dry run"
+                reason={getApiErrorMessage(
+                  preview.error,
+                  "the server did not answer.",
+                )}
+                onRetry={() => {
+                  if (rows) preview.mutate(rows);
+                }}
+              />
+            )
           ) : view ? (
             <DryRun view={view} />
           ) : (
@@ -251,11 +304,19 @@ export default function BulkAttachPage() {
         onChange={(event) => void onFileChosen(event)}
       />
 
+      {ready && !mayApply ? (
+        <Notice tone="rule">
+          Only a Super Admin can run the dry run and apply. Ask one to link
+          these brands.
+        </Notice>
+      ) : null}
+
       {body}
 
       <LiveAddressDialog
         open={dialogOpen && view !== null}
         addresses={view?.liveAddresses ?? []}
+        caption={view ? liveTickCaption(view) : ""}
         labelFor={(changeAddresses) =>
           view
             ? applyLabel({
@@ -287,9 +348,14 @@ export default function BulkAttachPage() {
 function FileStep({
   file,
   onChoose,
+  buttonRef,
+  busy,
 }: {
   file: ImpactFile | null;
   onChoose: () => void;
+  buttonRef: Ref<HTMLButtonElement>;
+  /** An apply is running: the file cannot change under it. */
+  busy: boolean;
 }) {
   if (file?.kind === "problem") {
     return (
@@ -304,7 +370,7 @@ function FileStep({
             <span>{file.problem}</span>
           </span>
         </div>
-        <Button variant="primary" onClick={onChoose}>
+        <Button ref={buttonRef} variant="primary" onClick={onChoose}>
           Choose another file
         </Button>
       </div>
@@ -323,7 +389,13 @@ function FileStep({
               {fileReadLine(file)}
             </span>
           </span>
-          <Button variant="secondary" size="sm" onClick={onChoose}>
+          <Button
+            ref={buttonRef}
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={onChoose}
+          >
             Choose another file
           </Button>
         </>
@@ -332,7 +404,7 @@ function FileStep({
           <span className="text-ggc-body text-ggc-ink-muted flex-[1_1_260px]">
             No file chosen yet.
           </span>
-          <Button variant="primary" onClick={onChoose}>
+          <Button ref={buttonRef} variant="primary" onClick={onChoose}>
             Choose a CSV file
           </Button>
         </>
@@ -488,11 +560,16 @@ function AppliedSection({
   onChooseAnother,
 }: {
   answer: BulkAttachTrackingCommitResponse;
-  rows: readonly BulkAttachTrackingRow[];
+  rows: readonly ImpactFileRow[];
   onChooseAnother: () => void;
 }) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const result = useMemo(() => appliedView(answer, rows), [answer, rows]);
+  // Apply (the opener) is gone with the steps: focus lands on the result.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   const totals: SummaryTotal[] = [
     {
       label: "Linked",
@@ -520,8 +597,10 @@ function AppliedSection({
     <section className="flex flex-col gap-4" aria-labelledby={headingId}>
       <div className="flex flex-wrap items-center gap-3">
         <h2
+          ref={headingRef}
           id={headingId}
-          className="text-ggc-card-title text-ggc-ink m-0 flex-[1_1_280px] font-bold"
+          tabIndex={-1}
+          className="text-ggc-card-title text-ggc-ink m-0 flex-[1_1_280px] font-bold outline-none"
         >
           Applied
         </h2>

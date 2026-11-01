@@ -18,8 +18,13 @@ export type LiveAddressDialogProps = {
   open: boolean;
   /** The live shop addresses the file would change, from the dry run. */
   addresses: readonly LiveAddress[];
-  /** Names the result for the tick's state: "Link 42 brands and update 8 rates". */
+  /**
+   * Names the result for the tick's state: "Link 42 brands and update 8
+   * rates". Empty with the tick off when nothing else in the file is saved.
+   */
   labelFor: (changeAddresses: boolean) => string;
+  /** Under the tick, what happens with it off (`liveTickCaption`). */
+  caption: string;
   busy?: boolean;
   /** The server's refusal, shown as it came, above the buttons. */
   error?: string | null;
@@ -59,6 +64,7 @@ export default function LiveAddressDialog(props: LiveAddressDialogProps) {
 function OpenLiveAddressDialog({
   addresses,
   labelFor,
+  caption,
   busy = false,
   error,
   onConfirm,
@@ -124,6 +130,10 @@ function OpenLiveAddressDialog({
   const count = addresses.length;
   const label = labelFor(changeAddresses);
   const blocked = busy || label === "";
+  // "too" only when the apply saves something else beside the addresses.
+  const too = labelFor(false) === "" ? "" : " too";
+  const these =
+    count === 1 ? "this shop address" : `these ${count} shop addresses`;
 
   return (
     <div
@@ -158,7 +168,7 @@ function OpenLiveAddressDialog({
           <IconButton
             label="Close"
             icon="close"
-            size={32}
+            size={36}
             disabled={busy}
             onClick={onCancel}
           />
@@ -186,10 +196,10 @@ function OpenLiveAddressDialog({
             />
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-ggc-body text-ggc-ink">
-                {`Change ${count === 1 ? "this shop address" : `these ${count} shop addresses`} too`}
+                {`Change ${these}${too}`}
               </span>
               <span className="text-ggc-caption text-ggc-ink-muted">
-                Leave it off to link them and keep the old addresses.
+                {caption}
               </span>
             </span>
           </label>

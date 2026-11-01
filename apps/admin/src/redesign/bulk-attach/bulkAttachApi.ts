@@ -5,16 +5,26 @@ import {
   type BulkAttachTrackingRow,
 } from "@/lib/api";
 
+import type { ImpactFileRow } from "./bulkAttachModel";
+
+/**
+ * The server's `BulkAttachTrackingRowDto` takes any `commission_type` string
+ * and refuses a wrong one per row, in its own words. The client type in
+ * `@/lib/api` names only the two it accepts, so the file's word goes through
+ * as written here.
+ */
+const asServerRows = (rows: ImpactFileRow[]) => rows as BulkAttachTrackingRow[];
+
 /**
  * The dry run: `POST /brand/bulk-attach-tracking/preview` (Super Admin on the
  * server). Nothing is saved. It always asks without the live-address tick, so
  * the answer lists every live shop address the file would change.
  */
 export function previewImpactFile(
-  rows: BulkAttachTrackingRow[],
+  rows: ImpactFileRow[],
 ): Promise<BulkAttachTrackingPreviewResponse> {
   return apiClient.previewBulkAttachTracking({
-    rows,
+    rows: asServerRows(rows),
     confirm_visible_slug_overwrite: false,
   });
 }
@@ -25,11 +35,11 @@ export function previewImpactFile(
  * addresses change only when `changeLiveAddresses` is true (the 1B tick).
  */
 export function applyImpactFile(
-  rows: BulkAttachTrackingRow[],
+  rows: ImpactFileRow[],
   changeLiveAddresses: boolean,
 ): Promise<BulkAttachTrackingCommitResponse> {
   return apiClient.commitBulkAttachTracking({
-    rows,
+    rows: asServerRows(rows),
     confirm_visible_slug_overwrite: changeLiveAddresses,
   });
 }

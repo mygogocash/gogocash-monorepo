@@ -194,6 +194,90 @@ export const FIXTURE_LIVE_ADDRESS_PREVIEW: BulkAttachTrackingPreviewResponse =
     ],
   });
 
+/** 1E: every row has an error in the file, so no brand was looked up. */
+export const FIXTURE_ALL_INVALID_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    invalid: [
+      row(0, "invalid_link", {
+        reason: "campaign_id_mismatch_or_unparseable_path",
+      }),
+      row(6, "invalid_link", { reason: "untrusted_or_malformed_impact_url" }),
+    ],
+  });
+
+/** 1E: no row has a brand with the exact name. */
+export const FIXTURE_ALL_UNMATCHED_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({ unmatched: [row(0, "unmatched"), row(4, "unmatched")] });
+
+/** A live shop address the file would change (Uniqlo: uniqlo-th → uniqlo). */
+const LIVE_UNIQLO = row(3, "slug_blocked_visible", {
+  brand_id: "b-uniqlo",
+  current_shop_slug: "uniqlo-th",
+  proposed_shop_slug: "uniqlo",
+  shop_visible: true,
+  reason: "visible_shop_requires_confirm_visible_slug_overwrite",
+});
+
+/** 1B: the file only changes a live shop address; nothing else is saved. */
+export const FIXTURE_LIVE_ONLY_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({ slug_blocked_visible: [LIVE_UNIQLO] });
+
+/** 1B: a rate update (no link) beside a live shop address. */
+export const FIXTURE_RATE_AND_LIVE_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    commission_update: [
+      row(1, "commission-update", {
+        brand_id: "b-adidas",
+        existing_integration_id: "i-adidas",
+        ...percent(7),
+      }),
+    ],
+    slug_blocked_visible: [LIVE_UNIQLO],
+  });
+
+/**
+ * An already-linked brand whose live address the file would change: the
+ * server lists the row under already_has_link and slug_blocked_visible.
+ */
+export const FIXTURE_LINKED_LIVE_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    already_has_link: [
+      row(2, "already-has-link", {
+        brand_id: "b-sephora",
+        existing_integration_id: "i-sephora",
+        current_shop_slug: "sephora",
+        proposed_shop_slug: "sephora-th",
+        shop_visible: true,
+      }),
+    ],
+    slug_blocked_visible: [
+      row(2, "slug_blocked_visible", {
+        brand_id: "b-sephora",
+        current_shop_slug: "sephora",
+        proposed_shop_slug: "sephora-th",
+        shop_visible: true,
+        reason: "visible_shop_requires_confirm_visible_slug_overwrite",
+      }),
+    ],
+  });
+
+/** Two skips with their own words: an address twice in the file, and a rate for a brand with no Impact link. */
+export const FIXTURE_SKIP_REASONS_PREVIEW: BulkAttachTrackingPreviewResponse =
+  preview({
+    slug_conflict: [
+      row(3, "slug_conflict", {
+        brand_id: "b-uniqlo",
+        proposed_shop_slug: "uniqlo",
+        reason: "duplicate_slug_in_csv_batch",
+      }),
+    ],
+    unmatched: [
+      row(1, "unmatched", {
+        reason: "no_existing_impact_for_commission_update",
+      }),
+    ],
+  });
+
 /** 1C: Nike and Puma linked, Adidas's rate updated, Puma's rate failed. */
 export const FIXTURE_APPLIED: BulkAttachTrackingCommitResponse = {
   preview: FIXTURE_PREVIEW,
