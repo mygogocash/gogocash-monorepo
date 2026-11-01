@@ -1025,6 +1025,7 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
+    expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
     // Pressing it now starts nothing: no read and no second write.
     await user.click(save);
     expect(api.listAdminUsers).not.toHaveBeenCalledWith(
@@ -1075,6 +1076,9 @@ describe("AdminUsersPage a role change and a countries save never overlap (#5159
     });
     // Page-wide, as the lock during a role write already is.
     expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
+    expect(
+      within(panel).getByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
     // Picking a role now changes nothing.
     await user.selectOptions(
       screen.getByLabelText("Role for krit.s"),
