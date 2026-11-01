@@ -4163,6 +4163,10 @@ describe('OfferService', () => {
         { offer_id: 6001, merchant_id: 103876 },
       ],
       [
+        'offer 5030 alone on Involve',
+        { offer_id: 5030, merchant_id: 1, source: 'involve' },
+      ],
+      [
         'offer 5031 alone, with a null source',
         { offer_id: 5031, merchant_id: 1, source: null },
       ],
