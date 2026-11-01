@@ -1,4 +1,5 @@
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { missingOrderNoAnswerFilter } from 'src/offer/missing-order-claim-window';
 import {
   memberPurchasePointsOwedFilter,
   purchaseAwardWindow,
@@ -409,6 +410,59 @@ describe('OpsDailyReportService.sendDailyReport', () => {
       /customer|user_id|email|phone/,
     );
     expect(collection).toHaveBeenCalledWith('missionorders');
+  });
+
+  /*
+   * #3115 review LOW after #4294: pin the whole no-answer pipeline, not only
+   * $match/$group. The $match must be missingOrderNoAnswerFilter (same as the
+   * admin list), then group → offer lookup → project → oldest-send sort.
+   * A dropped $sort or a hand-rolled $match that drifts from the shared helper
+   * fails this pin.
+   */
+  it('#3115 > the no-answer report pipeline is the shared filter, then group, lookup, project, oldest-send sort', async () => {
+    const { service, aggregate } = harness();
+    await service.sendDailyReport(NOW);
+
+    const pipelines = aggregate.mock.calls.map(
+      (call) => (call as unknown[])[0] as Array<Record<string, any>>,
+    );
+    const noAnswer = pipelines.find((p) => p[0]?.$match?.partner_submitted_at);
+    expect(noAnswer).toEqual([
+      { $match: missingOrderNoAnswerFilter(NOW) },
+      {
+        $group: {
+          _id: '$offer_id',
+          count: { $sum: 1 },
+          oldestSent: { $min: '$partner_submitted_at' },
+          snapshotName: { $first: '$offer_snapshot.name' },
+          snapshotSource: { $first: '$offer_snapshot.source' },
+        },
+      },
+      {
+        $lookup: {
+          from: 'offers',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'offer',
+        },
+      },
+      {
+        $project: {
+          count: 1,
+          oldestSent: 1,
+          snapshotName: 1,
+          snapshotSource: 1,
+          offerName: {
+            $ifNull: [
+              { $arrayElemAt: ['$offer.offer_name_display', 0] },
+              { $arrayElemAt: ['$offer.offer_name', 0] },
+            ],
+          },
+          offerSource: { $arrayElemAt: ['$offer.source', 0] },
+        },
+      },
+      { $sort: { oldestSent: 1, count: -1 } },
+    ]);
   });
 
   it('#3115 > lists the claims with no partner answer per shop with the oldest send', async () => {
