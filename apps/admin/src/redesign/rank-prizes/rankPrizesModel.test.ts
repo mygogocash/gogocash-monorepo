@@ -12,14 +12,18 @@ import {
 } from "./rankPrizesFixtures";
 import {
   MAX_RANK,
+  defaultQuestId,
   distributionFromQuest,
+  frozenWords,
   lockedRanks,
   nextRank,
+  nextStageChangeAt,
   parseDelayDays,
   parsePrize,
   payoutAt,
   payoutSummary,
-  prizePool,
+  pickerQuests,
+  poolWords,
   prizeWords,
   questPickerLabel,
   rankPrizesSaveError,
@@ -53,16 +57,31 @@ describe("rank prizes > the prize list", () => {
   });
 
   it("given the live admin's five ranks > then the pool is 3,000.00 THB", () => {
-    expect(prizePool(FIXTURE_PRIZES)).toBe(3000);
-    expect(prizeWords(prizePool(FIXTURE_PRIZES))).toBe("3,000.00 THB");
+    expect(poolWords(FIXTURE_PRIZES)).toBe("3,000.00 THB");
+    expect(poolWords([])).toBe("0.00 THB");
   });
 
   it("given an amount with more than 2 decimals > then it is cut, never rounded", () => {
     expect(prizeWords(24.958)).toBe("24.95 THB");
     expect(prizeWords(0.1 + 0.2)).toBe("0.30 THB");
-    expect(prizePool([{ rank: 1, reward: 0.1 + 0.2, currency: "THB" }])).toBe(
-      0.3,
+    expect(poolWords([{ rank: 1, reward: 0.1 + 0.2, currency: "THB" }])).toBe(
+      "0.30 THB",
     );
+  });
+
+  it("given a prize saved in another currency > then it prints in its own currency and the pool adds up per currency", () => {
+    // The classic editor took a free-text currency; the server stores it
+    // upper-cased. A USD prize is never printed or added up as THB.
+    expect(prizeWords(100, "USD")).toBe("100.00 USD");
+    expect(prizeWords(100, " usd ")).toBe("100.00 USD");
+    expect(prizeWords(100, "")).toBe("100.00 THB");
+    expect(
+      poolWords([
+        { rank: 1, reward: 100, currency: "USD" },
+        { rank: 2, reward: 50, currency: "THB" },
+        { rank: 3, reward: 25.5, currency: "usd" },
+      ]),
+    ).toBe("125.50 USD + 50.00 THB");
   });
 });
 
@@ -71,6 +90,13 @@ describe("rank prizes > typing a prize", () => {
     expect(parsePrize("150")).toEqual({ amount: 150 });
     expect(parsePrize(" 1,250.509 ")).toEqual({ amount: 1250.5 });
     expect(parsePrize("0")).toEqual({ amount: 0 });
+  });
+
+  it("given a prize saved in USD > then the words name USD, not THB", () => {
+    expect(parsePrize("", "USD")).toEqual({ error: "Type the prize in USD." });
+    expect(parsePrize("1000000.01", "USD")).toEqual({
+      error: "The prize can be at most 1,000,000.00 USD.",
+    });
   });
 
   it("given an empty, negative, unreadable or too large prize > then a sentence says what is allowed", () => {
@@ -103,6 +129,10 @@ describe("rank prizes > typing a prize", () => {
       { rank: 1, reward: 100.555, currency: "thb" },
       { rank: 2, reward: 75, currency: "THB" },
     ]);
+    // An edit keeps the prize's saved currency: it never relabels USD as THB.
+    expect(
+      withPrize([{ rank: 1, reward: 100, currency: "USD" }], 1, 120),
+    ).toEqual([{ rank: 1, reward: 120, currency: "USD" }]);
     expect(withoutRank(saved, 2)).toEqual([
       { rank: 1, reward: 100.555, currency: "thb" },
     ]);
@@ -135,56 +165,89 @@ describe("rank prizes > how prizes are paid", () => {
     ).toEqual({ mode: "manual", delayDays: 0 });
   });
 
-  it("given 7 days after a 31 Dec end > then the payout is 07/01/2027 at 09:00 Bangkok", () => {
-    const at = payoutAt(FIXTURE_QUEST_BEFORE.end_date, {
+  it("given 7 days after a 31 Dec 23:59:59 end > then the payout is the end plus 7 full days, as the server stores and pays it", () => {
+    // `normalizeQuestRewardDistribution` stores end_date + N x 24h and the
+    // payout sweep pays once that moment passes: 07/01/2027 23:59:59, not
+    // 09:00 (09:00 is the winners gate, not the payout).
+    const at = payoutAt(FIXTURE_QUEST_BEFORE, {
       mode: "after_days",
       delayDays: 7,
     });
-    expect(at?.toISOString()).toBe("2027-01-07T02:00:00.000Z");
+    expect(at?.toISOString()).toBe("2027-01-07T16:59:59.000Z");
   });
 
-  it("given an end at Bangkok midnight > then that end belongs to the day before", () => {
-    const at = payoutAt("2026-12-01T00:00:00+07:00", {
-      mode: "after_days",
-      delayDays: 7,
-    });
-    expect(at?.toISOString()).toBe("2026-12-07T02:00:00.000Z");
+  it("given an end at Bangkok midnight > then the payout is that midnight N days on", () => {
+    const at = payoutAt(
+      { ...FIXTURE_QUEST_BEFORE, end_date: "2026-12-01T00:00:00+07:00" },
+      { mode: "after_days", delayDays: 7 },
+    );
+    expect(at?.toISOString()).toBe("2026-12-07T17:00:00.000Z");
+  });
+
+  it("given a stored payout time and the same way of paying > then the stored time wins; a changed way of paying > then the arithmetic", () => {
+    const saved = {
+      ...FIXTURE_QUEST_BEFORE,
+      reward_distribution_scheduled_at: "2027-01-15T05:00:00.000Z",
+    };
+    expect(
+      payoutAt(saved, { mode: "after_days", delayDays: 7 })?.toISOString(),
+    ).toBe("2027-01-15T05:00:00.000Z");
+    expect(
+      payoutAt(saved, { mode: "after_days", delayDays: 10 })?.toISOString(),
+    ).toBe("2027-01-10T16:59:59.000Z");
+    // Paid when the quest ends: the sweep pays at the end, whatever is stored.
+    expect(
+      payoutAt(
+        { ...saved, reward_distribution_mode: "campaign_end" },
+        { mode: "campaign_end", delayDays: 0 },
+      )?.toISOString(),
+    ).toBe("2026-12-31T16:59:59.000Z");
+    // An unreadable stored time falls back to the arithmetic.
+    expect(
+      payoutAt(
+        { ...saved, reward_distribution_scheduled_at: "not a date" },
+        { mode: "after_days", delayDays: 7 },
+      )?.toISOString(),
+    ).toBe("2027-01-07T16:59:59.000Z");
   });
 
   it("given paid by hand > then no payout time; paid when the quest ends > then the end itself", () => {
     expect(
-      payoutAt(FIXTURE_QUEST_BEFORE.end_date, { mode: "manual", delayDays: 0 }),
+      payoutAt(FIXTURE_QUEST_BEFORE, { mode: "manual", delayDays: 0 }),
     ).toBeNull();
     expect(
-      payoutAt(FIXTURE_QUEST_BEFORE.end_date, {
+      payoutAt(FIXTURE_QUEST_BEFORE, {
         mode: "campaign_end",
         delayDays: 0,
       })?.toISOString(),
     ).toBe("2026-12-31T16:59:59.000Z");
     expect(
-      payoutAt("not a date", { mode: "after_days", delayDays: 7 }),
+      payoutAt(
+        { ...FIXTURE_QUEST_BEFORE, end_date: "not a date" },
+        { mode: "after_days", delayDays: 7 },
+      ),
     ).toBeNull();
   });
 
   it("given each way of paying > then the words the page shows", () => {
     expect(
-      payoutSummary(FIXTURE_QUEST_BEFORE.end_date, {
+      payoutSummary(FIXTURE_QUEST_BEFORE, {
         mode: "after_days",
         delayDays: 7,
       }),
     ).toEqual({
       paid: "By itself into wallets",
       when: "7 days after the end",
-      at: "07/01/2027 · 09:00",
+      at: "07/01/2027 · 23:59",
     });
     expect(
-      payoutSummary(FIXTURE_QUEST_BEFORE.end_date, {
+      payoutSummary(FIXTURE_QUEST_BEFORE, {
         mode: "after_days",
         delayDays: 1,
       }).when,
     ).toBe("1 day after the end");
     expect(
-      payoutSummary(FIXTURE_QUEST_BEFORE.end_date, {
+      payoutSummary(FIXTURE_QUEST_BEFORE, {
         mode: "campaign_end",
         delayDays: 0,
       }),
@@ -194,7 +257,7 @@ describe("rank prizes > how prizes are paid", () => {
       at: "31/12/2026 · 23:59",
     });
     expect(
-      payoutSummary(FIXTURE_QUEST_BEFORE.end_date, {
+      payoutSummary(FIXTURE_QUEST_BEFORE, {
         mode: "manual",
         delayDays: 0,
       }),
@@ -263,11 +326,103 @@ describe("rank prizes > where the quest stands", () => {
     expect(lockedRanks(FIXTURE_QUEST_BEFORE, "before").size).toBe(0);
   });
 
-  it("given a quest with a name > then the picker shows it; without one > then its dates", () => {
-    expect(questPickerLabel(FIXTURE_QUEST_BEFORE)).toBe("GGQ December 2026");
+  it("given an ended or frozen quest > then every saved rank shows its lock", () => {
+    expect([...lockedRanks(FIXTURE_QUEST_ENDED, "ended")]).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+    expect([...lockedRanks(FIXTURE_QUEST_BEFORE, "frozen")]).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+  });
+
+  it("given a published revision or recorded effects before the start > then frozen, not running", () => {
+    // Before the start the server refuses every prize change for these
+    // (`assertEconomicMutationAllowed`), with or without consent.
+    for (const freeze_reason of [
+      "QUEST_REVISION_PUBLISHED",
+      "QUEST_HAS_EFFECTS",
+    ] as const) {
+      const caps = { ...CAPS_BEFORE, can_edit_rewards: false, freeze_reason };
+      expect(rankPrizesStage(FIXTURE_QUEST_BEFORE, caps, FIXTURE_NOW_MS)).toBe(
+        "frozen",
+      );
+      // Once it runs, the server takes a new rank with consent again.
+      expect(rankPrizesStage(FIXTURE_QUEST_RUNNING, caps, FIXTURE_NOW_MS)).toBe(
+        "running",
+      );
+    }
+    // The server's clock says started while ours is a moment behind: running.
+    expect(
+      rankPrizesStage(FIXTURE_QUEST_BEFORE, CAPS_RUNNING, FIXTURE_NOW_MS),
+    ).toBe("running");
+  });
+
+  it("given frozen prizes > then why, and the way out the revision switch allows", () => {
+    expect(frozenWords("QUEST_REVISION_PUBLISHED", true)).toBe(
+      "These prizes are frozen: this quest is a published revision. To change prizes, create a future revision of this quest.",
+    );
+    expect(frozenWords("QUEST_HAS_EFFECTS", false)).toBe(
+      "These prizes are frozen: points or payouts are already recorded for this quest. To change prizes, create a new quest.",
+    );
+  });
+
+  it("given a quest with a name > then the picker shows it with its dates; without one > then its dates; a revision says so", () => {
+    expect(questPickerLabel(FIXTURE_QUEST_BEFORE)).toBe(
+      "GGQ December 2026 · 01/12/2026 to 31/12/2026",
+    );
     expect(questPickerLabel({ ...FIXTURE_QUEST_BEFORE, name: "  " })).toBe(
       "Quest 01/12/2026 to 31/12/2026",
     );
+    expect(
+      questPickerLabel({
+        ...FIXTURE_QUEST_BEFORE,
+        revision_of: "q_nov_2026",
+        revision_number: 2,
+        publication_status: "draft",
+      }),
+    ).toBe("GGQ December 2026 · Revision 2 · draft · 01/12/2026 to 31/12/2026");
+  });
+
+  it("given quests in the server's order > then newest first, and the running quest is the default", () => {
+    const mongoOrder = [
+      FIXTURE_QUEST_ENDED,
+      FIXTURE_QUEST_RUNNING,
+      FIXTURE_QUEST_BEFORE,
+    ];
+    expect(pickerQuests(mongoOrder).map((q) => q._id)).toEqual([
+      FIXTURE_QUEST_BEFORE._id,
+      FIXTURE_QUEST_RUNNING._id,
+      FIXTURE_QUEST_ENDED._id,
+    ]);
+    expect(defaultQuestId(mongoOrder, FIXTURE_NOW_MS)).toBe(
+      FIXTURE_QUEST_RUNNING._id,
+    );
+    // Nothing running: the next quest to start.
+    expect(
+      defaultQuestId(
+        [FIXTURE_QUEST_ENDED, FIXTURE_QUEST_BEFORE],
+        FIXTURE_NOW_MS,
+      ),
+    ).toBe(FIXTURE_QUEST_BEFORE._id);
+    // Only ended quests: the newest.
+    const september = {
+      ...FIXTURE_QUEST_ENDED,
+      _id: "q_sep_2026",
+      start_date: "2026-09-01T00:00:00+07:00",
+      end_date: "2026-09-30T23:59:59+07:00",
+    };
+    expect(
+      defaultQuestId([september, FIXTURE_QUEST_ENDED], FIXTURE_NOW_MS),
+    ).toBe(FIXTURE_QUEST_ENDED._id);
+    expect(defaultQuestId([], FIXTURE_NOW_MS)).toBe("");
+  });
+
+  it("given a page left open > then the stage next moves at the start, then just after the end", () => {
+    const start = Date.parse(String(FIXTURE_QUEST_BEFORE.start_date));
+    const end = Date.parse(String(FIXTURE_QUEST_BEFORE.end_date));
+    expect(nextStageChangeAt(FIXTURE_QUEST_BEFORE, FIXTURE_NOW_MS)).toBe(start);
+    expect(nextStageChangeAt(FIXTURE_QUEST_BEFORE, start)).toBe(end + 1);
+    expect(nextStageChangeAt(FIXTURE_QUEST_BEFORE, end + 1)).toBeNull();
   });
 });
 
@@ -343,6 +498,40 @@ describe("rank prizes > a refused save", () => {
     );
     expect(rankPrizesSaveError(frozen, false)).toBe(
       "Quest rewards are frozen once the earning window closes — rank prizes are paid from final standings. To change prizes, create a new quest.",
+    );
+  });
+
+  it("given a live change the server wants consent for > then plain words, never the API field name", () => {
+    const words = rankPrizesSaveError(
+      {
+        data: {
+          code: "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+          message:
+            "This campaign is running. Changing reward tiers now changes what entrants are competing for, and the banner artwork will still show the previous amounts. Re-submit with acknowledge_live_reward_change to proceed.",
+        },
+      },
+      false,
+    );
+    expect(words).not.toContain("acknowledge_live_reward_change");
+    expect(words).toBe(
+      "This quest started while you were editing. Saved prizes are now locked; adding a rank asks you first.",
+    );
+  });
+
+  it("given another admin saved first > then the server's words and that the page read the latest prizes", () => {
+    expect(
+      rankPrizesSaveError(
+        {
+          data: {
+            code: "QUEST_CONFIG_REVISION_CONFLICT",
+            message:
+              "Quest reward configuration changed. Reload and try again.",
+          },
+        },
+        false,
+      ),
+    ).toBe(
+      "Quest reward configuration changed. Reload and try again. The page has read the latest prizes: check them, then save again.",
     );
   });
 

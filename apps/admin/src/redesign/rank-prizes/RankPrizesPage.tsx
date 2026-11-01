@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { RewardDistributionDraft } from "@/components/quest/questRewardEditor";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -28,18 +28,25 @@ import StateBlock from "../ui/StateBlock";
 import PayoutPanel from "./PayoutPanel";
 import RankPrizePanel from "./RankPrizePanel";
 import {
+  LIVE_CHANGE_UNCONFIRMED,
   MAX_RANK,
+  REVISION_CONFLICT,
+  defaultQuestId,
   distributionFromQuest,
+  frozenWords,
   lockedRanks,
   nextRank,
+  nextStageChangeAt,
   payoutSummary,
-  prizePool,
+  pickerQuests,
+  poolWords,
   prizeWords,
   questPickerLabel,
   rankPrizesSaveError,
   rankPrizesSavePayload,
   rankPrizesStage,
   rankPrizesStageNow,
+  refusalCode,
   sortedPrizes,
   withAddedRank,
   withPrize,
@@ -51,6 +58,12 @@ type Panel =
 
 /** One save, as the page sends it, with the words for after and for asking. */
 type PendingSave = {
+  /**
+   * The quest as the page read it at the click. Its prizes and its config
+   * revision travel together, so a save built from an old list meets the
+   * server's revision check rather than overwrite a newer one.
+   */
+  quest: ResponseQuestDate;
   prizes: QuestReward[];
   distribution: RewardDistributionDraft;
   /** The confirmation once it saved: "Rank 6 added: 150.00 THB." */
@@ -61,6 +74,9 @@ type PendingSave = {
 
 const TITLE = "Rank prizes";
 const SUBTITLE = "Set how much each winning rank gets and when it is paid.";
+const LOCK_READ_OFF = "Saves are off until the lock read works.";
+/** setTimeout's longest wait; a longer one would fire at once. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 function Shell({ children }: { children: ReactNode }) {
   return (
@@ -80,9 +96,15 @@ function Shell({ children }: { children: ReactNode }) {
  * server's words; the typed prize stays). Saving prizes is Super Admin only on
  * the server (`@Roles('superadmin')`), so only a Super Admin sees an edit
  * control, as in the classic editor.
+ *
+ * This is a money page, so it never works from a quest list or a lock read
+ * another page cached: both are read again when it opens, and edits wait for
+ * those reads.
  */
 export default function RankPrizesPage() {
-  const [nowMs] = useState(() => Date.now());
+  const [openedAtMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(openedAtMs);
+  const [tick, setTick] = useState(0);
   const { role } = usePermissions();
   const mayWrite = role === "super_admin";
   const queryClient = useQueryClient();
@@ -91,10 +113,16 @@ export default function RankPrizesPage() {
     queryKey: questListQueryKey,
     queryFn: fetchAdminQuests,
     retry: false,
+    // The app's client keeps a list fresh for 2 minutes and never reads it
+    // again on mount; Quest tasks and the classic quest page share this key.
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const quests = listQ.data ?? [];
   const [questId, setQuestId] = useState("");
-  const selectedId = questId || quests[0]?._id || "";
+  const selectedId = quests.some((row) => row._id === questId)
+    ? questId
+    : defaultQuestId(quests, openedAtMs);
   const quest = quests.find((row) => row._id === selectedId) ?? null;
 
   const locksQ = useQuery({
@@ -102,10 +130,31 @@ export default function RankPrizesPage() {
     queryFn: () => fetchQuestEffectiveTasks(selectedId),
     enabled: Boolean(selectedId),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const capabilities = locksQ.data?.capabilities;
   const revisionsEnabled =
     locksQ.data?.revision_workflow?.workflow_enabled === true;
+
+  // A page left open moves on at the quest's start and end on its own: the
+  // saved prizes lock at the start, and the locks are read again then.
+  const nextChange = quest ? nextStageChangeAt(quest, nowMs) : null;
+  useEffect(() => {
+    if (nextChange === null) return;
+    const wait = Math.min(Math.max(nextChange - Date.now(), 0), MAX_TIMER_MS);
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setNowMs(now);
+      setTick((count) => count + 1);
+      if (now >= nextChange && selectedId) {
+        void queryClient.invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(selectedId),
+        });
+      }
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [nextChange, tick, selectedId, queryClient]);
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [asking, setAsking] = useState<PendingSave | null>(null);
@@ -113,24 +162,22 @@ export default function RankPrizesPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const saveM = useMutation({
-    mutationFn: async ({
+    mutationFn: ({
       pending,
       acknowledgeLive,
     }: {
       pending: PendingSave;
       acknowledgeLive: boolean;
-    }) => {
-      if (!quest) throw new Error("Pick a quest first.");
-      return saveQuestRewards(
-        quest._id,
+    }) =>
+      saveQuestRewards(
+        pending.quest._id,
         rankPrizesSavePayload({
-          quest,
+          quest: pending.quest,
           prizes: pending.prizes,
           distribution: pending.distribution,
           acknowledgeLive,
         }),
-      );
-    },
+      ),
     onSuccess: (saved, { pending }) => {
       queryClient.setQueryData<ResponseQuestDate[]>(
         questListQueryKey,
@@ -148,11 +195,25 @@ export default function RankPrizesPage() {
         queryKey: questEffectiveTasksQueryKey(saved._id),
       });
     },
-    onError: (error) => {
+    onError: (error, { pending, acknowledgeLive }) => {
+      // The quest may have started, or another admin saved, meanwhile: read
+      // the list and the locks again, so the next try is built from what the
+      // server holds now.
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey(pending.quest._id),
+      });
+      const code = refusalCode(error);
+      if (code === LIVE_CHANGE_UNCONFIRMED && pending.ask && !acknowledgeLive) {
+        // It started between the lock read and the save: ask first (1C).
+        setSaveError(null);
+        setAsking(pending);
+        return;
+      }
+      // The agreed change was built from an old list: close the ask, so the
+      // next try is built from the list read again.
+      if (code === REVISION_CONFLICT) setAsking(null);
       setSaveError(rankPrizesSaveError(error, revisionsEnabled));
-      // The quest may have started meanwhile: read the locks again, so the
-      // next try asks first.
-      void locksQ.refetch();
     },
   });
 
@@ -194,17 +255,34 @@ export default function RankPrizesPage() {
 
   const stage = rankPrizesStage(quest, capabilities, nowMs);
   const prizes = sortedPrizes(quest.rewards);
-  const pool = prizePool(prizes);
   const distribution = distributionFromQuest(quest);
-  const payout = payoutSummary(quest.end_date, distribution);
+  const payout = payoutSummary(quest, distribution);
   const locked = lockedRanks(quest, stage);
   const lockReadFailed = locksQ.isError;
-  // Edits wait for the lock read: a page that guessed would offer a box the
-  // server refuses.
-  const canEdit = mayWrite && locksQ.isSuccess && stage !== "ended";
+  // Edits wait for this page's own reads of the list and the locks: a page
+  // that guessed would offer a box the server refuses.
+  const readsDone =
+    listQ.isFetchedAfterMount && locksQ.isFetchedAfterMount && locksQ.isSuccess;
+  const canEdit =
+    mayWrite && readsDone && (stage === "before" || stage === "running");
   const rankToAdd = nextRank(prizes);
   const canAdd = canEdit && rankToAdd <= MAX_RANK;
   const saving = saveM.isPending;
+
+  /** Why an open panel cannot save right now; the typed value stays. */
+  function blockedReason(rank?: number): string | null {
+    if (!readsDone) return LOCK_READ_OFF;
+    if (stage === "ended") {
+      return "This quest has ended, so nothing here can change.";
+    }
+    if (stage === "frozen") {
+      return frozenWords(capabilities?.freeze_reason, revisionsEnabled);
+    }
+    if (rank !== undefined && locked.has(rank)) {
+      return `Rank ${rank} is locked: the quest has started.`;
+    }
+    return null;
+  }
 
   function open(next: Panel) {
     setPanel(next);
@@ -224,9 +302,9 @@ export default function RankPrizesPage() {
    * ask: once the quest starts they are locked, and the server says so.
    */
   function send(pending: PendingSave) {
-    if (!quest) return;
+    if (!canEdit) return;
     setSaveError(null);
-    const stageNow = rankPrizesStageNow(quest, capabilities);
+    const stageNow = rankPrizesStageNow(pending.quest, capabilities);
     if (pending.ask && stageNow === "running") {
       setAsking(pending);
       return;
@@ -235,30 +313,36 @@ export default function RankPrizesPage() {
   }
 
   function addRank(amount: number) {
+    if (!quest) return;
     const after = withAddedRank(prizes, amount);
     send({
+      quest,
       prizes: after,
       distribution,
       done: `Rank ${rankToAdd} added: ${prizeWords(amount)}.`,
       ask: {
         title: "Add a rank to a running quest?",
-        consequence: `Saved prizes stay locked and members keep competing for them. The prize pool goes from ${prizeWords(pool)} to ${prizeWords(prizePool(after))}.`,
+        consequence: `Saved prizes stay locked and members keep competing for them. The prize pool goes from ${poolWords(prizes)} to ${poolWords(after)}.`,
         confirmLabel: `Add rank ${rankToAdd}`,
       },
     });
   }
 
-  function savePrize(rank: number, amount: number) {
+  function savePrize(prize: QuestReward, amount: number) {
+    if (!quest) return;
     send({
-      prizes: withPrize(prizes, rank, amount),
+      quest,
+      prizes: withPrize(prizes, prize.rank, amount),
       distribution,
-      done: `Rank ${rank} saved: ${prizeWords(amount)}.`,
+      done: `Rank ${prize.rank} saved: ${prizeWords(amount, prize.currency)}.`,
       ask: null,
     });
   }
 
   function removeRank(rank: number) {
+    if (!quest) return;
     send({
+      quest,
       prizes: withoutRank(prizes, rank),
       distribution,
       done: `Rank ${rank} removed.`,
@@ -267,13 +351,15 @@ export default function RankPrizesPage() {
   }
 
   function savePayout(next: RewardDistributionDraft) {
+    if (!quest) return;
     send({
+      quest,
       prizes,
       distribution: next,
       done: "How prizes are paid is saved.",
       ask: {
         title: "Change how prizes are paid on a running quest?",
-        consequence: `Members are already competing. Every prize stays as saved, and the prize pool stays at ${prizeWords(pool)}; only how and when the prizes are paid changes.`,
+        consequence: `Members are already competing. Every prize stays as saved, and the prize pool stays at ${poolWords(prizes)}; only how and when the prizes are paid changes.`,
         confirmLabel: "Change how prizes are paid",
       },
     });
@@ -290,7 +376,9 @@ export default function RankPrizesPage() {
       key: "prize",
       header: "Prize",
       width: "minmax(0, 1fr)",
-      cell: (row) => <TextCell>{prizeWords(Number(row.reward))}</TextCell>,
+      cell: (row) => (
+        <TextCell>{prizeWords(Number(row.reward), row.currency)}</TextCell>
+      ),
     },
     {
       key: "action",
@@ -331,7 +419,7 @@ export default function RankPrizesPage() {
           label="Quest"
           className="max-w-md"
           value={selectedId}
-          options={quests.map((row) => ({
+          options={pickerQuests(quests).map((row) => ({
             value: row._id,
             label: questPickerLabel(row),
           }))}
@@ -349,7 +437,12 @@ export default function RankPrizesPage() {
         {stage === "running" ? (
           <Notice tone="rule">
             Saved prizes are locked while the quest runs: members are competing
-            for them.{mayWrite ? " You can still add a rank." : ""}
+            for them.{canAdd ? " You can still add a rank." : ""}
+          </Notice>
+        ) : null}
+        {stage === "frozen" ? (
+          <Notice tone="rule">
+            {frozenWords(capabilities?.freeze_reason, revisionsEnabled)}
           </Notice>
         ) : null}
         {stage === "ended" ? (
@@ -363,10 +456,7 @@ export default function RankPrizesPage() {
           <StateBlock
             variant="error"
             what="edit locks"
-            reason={getApiErrorMessage(
-              locksQ.error,
-              "Prize saves stay off until the lock read works.",
-            )}
+            reason={getApiErrorMessage(locksQ.error, LOCK_READ_OFF)}
             onRetry={() => void locksQ.refetch()}
           />
         ) : null}
@@ -429,7 +519,7 @@ export default function RankPrizesPage() {
           )}
           <KeyValueList
             parts={[
-              { items: [{ label: "Prize pool", value: prizeWords(pool) }] },
+              { items: [{ label: "Prize pool", value: poolWords(prizes) }] },
             ]}
           />
         </section>
@@ -443,6 +533,12 @@ export default function RankPrizesPage() {
           prizes={prizes}
           saving={saving}
           error={asking ? null : saveError}
+          blockedReason={
+            blockedReason() ??
+            (rankToAdd > MAX_RANK
+              ? `A quest takes at most ${MAX_RANK} ranks.`
+              : null)
+          }
           onSave={addRank}
           onClose={close}
         />
@@ -454,11 +550,18 @@ export default function RankPrizesPage() {
           mode="edit"
           rank={editing.rank}
           current={Number(editing.reward)}
+          currency={editing.currency}
           prizes={prizes}
           saving={saving}
           error={saveError}
-          onSave={(amount) => savePrize(editing.rank, amount)}
+          blockedReason={blockedReason(editing.rank)}
+          onSave={(amount) => savePrize(editing, amount)}
           onRemove={() => removeRank(editing.rank)}
+          removeOffReason={
+            prizes.length <= 1
+              ? "A quest needs at least one prize, so its only rank stays."
+              : null
+          }
           onClose={close}
         />
       ) : null}
@@ -466,10 +569,11 @@ export default function RankPrizesPage() {
       {panel?.kind === "payout" ? (
         <PayoutPanel
           key={`payout-${quest._id}`}
-          endDate={quest.end_date}
+          saved={quest}
           current={distribution}
           saving={saving}
           error={asking ? null : saveError}
+          blockedReason={blockedReason()}
           onSave={savePayout}
           onClose={close}
         />

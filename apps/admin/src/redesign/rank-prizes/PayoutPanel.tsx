@@ -11,14 +11,22 @@ import Button from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import FormField, { type FormFieldOption } from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
-import { parseDelayDays, payoutSummary } from "./rankPrizesModel";
+import Notice from "../ui/Notice";
+import {
+  parseDelayDays,
+  payoutSummary,
+  type SavedPayout,
+} from "./rankPrizesModel";
 
 export type PayoutPanelProps = {
-  endDate: Date | string;
+  /** What the quest saved: its end and its stored payout time. */
+  saved: SavedPayout;
   current: RewardDistributionDraft;
   saving: boolean;
   /** The server's refusal, shown as it came. */
   error: string | null;
+  /** Why a save is off right now; the choice stays and Save waits. */
+  blockedReason?: string | null;
   onSave: (next: RewardDistributionDraft) => void;
   onClose: () => void;
 };
@@ -29,13 +37,15 @@ export type PayoutPanelProps = {
  * the admin picks another one.
  */
 export default function PayoutPanel({
-  endDate,
+  saved,
   current,
   saving,
   error,
+  blockedReason = null,
   onSave,
   onClose,
 }: PayoutPanelProps) {
+  const saveOff = saving || Boolean(blockedReason);
   const [mode, setMode] = useState<QuestRewardDistributionMode>(current.mode);
   const [daysText, setDaysText] = useState(
     String(
@@ -58,12 +68,13 @@ export default function PayoutPanel({
   const preview =
     mode === "after_days" && "error" in days
       ? { when: EMPTY_VALUE, at: EMPTY_VALUE }
-      : payoutSummary(endDate, {
+      : payoutSummary(saved, {
           mode,
           delayDays: "days" in days ? days.days : 0,
         });
 
   function save() {
+    if (saveOff) return;
     if (mode !== "after_days") {
       onSave({ mode, delayDays: 0 });
       return;
@@ -90,12 +101,13 @@ export default function PayoutPanel({
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={saving} onClick={save}>
+          <Button disabled={saveOff} onClick={save}>
             Save
           </Button>
         </div>
       }
     >
+      {blockedReason ? <Notice tone="rule">{blockedReason}</Notice> : null}
       <FormField
         as="select"
         label="Paid"
@@ -113,7 +125,8 @@ export default function PayoutPanel({
           value={daysText}
           state={fieldError ? "invalid" : "default"}
           help={
-            fieldError ?? "From 1 to 365. The payout runs at 09:00 Bangkok."
+            fieldError ??
+            "From 1 to 365. Paid at the quest's end time, that many days after the end."
           }
           onChange={(event) => {
             setDaysText(event.target.value);

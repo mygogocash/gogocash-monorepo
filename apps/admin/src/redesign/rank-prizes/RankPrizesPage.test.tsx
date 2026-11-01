@@ -13,7 +13,15 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 const api = vi.hoisted(() => ({
   fetchAdminQuests: vi.fn(),
@@ -67,8 +75,11 @@ import {
   FIXTURE_QUEST_RUNNING,
   effectiveTasks,
 } from "./rankPrizesFixtures";
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { questListQueryKey } from "@/lib/query/questQueries";
 import type {
   QuestMutationCapabilities,
+  QuestReward,
   ResponseQuestDate,
 } from "@/types/quest";
 
@@ -83,10 +94,26 @@ function serve(
   );
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function ranks(count: number): QuestReward[] {
+  return Array.from({ length: count }, (_, index) => ({
+    rank: index + 1,
+    reward: 10,
+    currency: "THB",
+  }));
+}
+
+const CONFLICT = {
+  data: {
+    code: "QUEST_CONFIG_REVISION_CONFLICT",
+    message: "Quest reward configuration changed. Reload and try again.",
+  },
+};
+
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <RankPrizesPage />
@@ -110,9 +137,11 @@ async function openAddRank() {
   return { user, panel };
 }
 
+let nowSpy: MockInstance<DateConstructor["now"]>;
+
 beforeEach(() => {
   perms.superAdmin = true;
-  vi.spyOn(Date, "now").mockReturnValue(FIXTURE_NOW_MS);
+  nowSpy = vi.spyOn(Date, "now").mockReturnValue(FIXTURE_NOW_MS);
   serve(FIXTURE_QUEST_BEFORE, CAPS_BEFORE);
   api.saveQuestRewards.mockImplementation(async (_id, payload) => ({
     ...FIXTURE_QUEST_BEFORE,
@@ -138,7 +167,8 @@ describe("RankPrizesPage: drawn states (#4252)", () => {
     const paid = screen.getByRole("region", { name: "How prizes are paid" });
     expect(within(paid).getByText("By itself into wallets")).toBeTruthy();
     expect(within(paid).getByText("7 days after the end")).toBeTruthy();
-    expect(within(paid).getByText("07/01/2027 · 09:00")).toBeTruthy();
+    // The server pays at the end time plus 7 full days, not at 09:00.
+    expect(within(paid).getByText("07/01/2027 · 23:59")).toBeTruthy();
 
     const table = screen.getByRole("table", { name: "Prizes" });
     for (const amount of [
@@ -199,6 +229,11 @@ describe("RankPrizesPage: drawn states (#4252)", () => {
       expect(screen.queryByRole("dialog", { name: "Add a rank" })).toBeNull(),
     );
     expect(await screen.findByText("Rank 6 added: 150.00 THB.")).toBeTruthy();
+    // A save reads the list and the locks again.
+    await waitFor(() => expect(api.fetchAdminQuests).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(api.fetchQuestEffectiveTasks).toHaveBeenCalledTimes(2),
+    );
   });
 
   it("1B a prize that is not a number keeps the save off and says why", async () => {
@@ -249,13 +284,9 @@ describe("RankPrizesPage: drawn states (#4252)", () => {
     ).toBe("150");
   });
 
-  it("1D Could not save: the quest started meanwhile, so the server's words show and the typed prize stays", async () => {
+  it("1D Could not save: the server's words show, the typed prize stays, and the locks are read again", async () => {
     api.saveQuestRewards.mockRejectedValue({
-      data: {
-        code: "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
-        message:
-          "This campaign is running. Changing reward tiers now changes what entrants are competing for.",
-      },
+      data: { message: "Prize amount must be between 0 and 1,000,000." },
     });
     const { user, panel } = await openAddRank();
     await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
@@ -263,12 +294,45 @@ describe("RankPrizesPage: drawn states (#4252)", () => {
 
     const alert = await within(panel).findByRole("alert");
     expect(alert.textContent).toContain(
-      "This campaign is running. Changing reward tiers now changes what entrants are competing for.",
+      "Prize amount must be between 0 and 1,000,000.",
     );
     expect(
       (within(panel).getByLabelText("Prize (THB)") as HTMLInputElement).value,
     ).toBe("150");
     expect(screen.getByRole("dialog", { name: "Add a rank" })).toBeTruthy();
+    // The quest may have started meanwhile: the next try must know.
+    await waitFor(() =>
+      expect(api.fetchQuestEffectiveTasks).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("1D the quest started meanwhile: the server's consent refusal opens the 1C ask instead of its API words", async () => {
+    api.saveQuestRewards.mockRejectedValueOnce({
+      data: {
+        code: "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        message:
+          "This campaign is running. Changing reward tiers now changes what entrants are competing for, and the banner artwork will still show the previous amounts. Re-submit with acknowledge_live_reward_change to proceed.",
+      },
+    });
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+
+    const ask = await screen.findByRole("dialog", {
+      name: "Add a rank to a running quest?",
+    });
+    expect(document.body.textContent).not.toContain(
+      "acknowledge_live_reward_change",
+    );
+    await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(2));
+    expect(api.saveQuestRewards.mock.calls[0][1]).not.toHaveProperty(
+      "acknowledge_live_reward_change",
+    );
+    expect(api.saveQuestRewards.mock.calls[1][1]).toMatchObject({
+      acknowledge_live_reward_change: true,
+      expected_config_revision: 4,
+    });
   });
 });
 
@@ -340,7 +404,8 @@ describe("RankPrizesPage: editing", () => {
     const days = within(panel).getByLabelText("Days after the end");
     await user.clear(days);
     await user.type(days, "10");
-    expect(within(panel).getByText("10/01/2027 · 09:00")).toBeTruthy();
+    expect(within(panel).getByText("10/01/2027 · 23:59")).toBeTruthy();
+    expect(within(panel).queryByText(/09:00/)).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
     expect(
@@ -367,6 +432,8 @@ describe("RankPrizesPage: locks, viewers and refusals", () => {
     expect(await screen.findByText(/This quest has ended/)).toBeTruthy();
     await locksRead();
     expect(screen.getByText("3,000.00 THB")).toBeTruthy();
+    const table = screen.getByRole("table", { name: "Prizes" });
+    expect(within(table).getAllByText("Locked")).toHaveLength(5);
     expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Edit how prizes are paid" }),
@@ -426,5 +493,307 @@ describe("RankPrizesPage: locks, viewers and refusals", () => {
     api.fetchAdminQuests.mockResolvedValue([]);
     renderPage();
     expect(await screen.findByText("No quests yet")).toBeTruthy();
+  });
+});
+
+describe("RankPrizesPage: review round 1 (#4252)", () => {
+  it("M-1 a stored payout time is the one shown", async () => {
+    serve(
+      {
+        ...FIXTURE_QUEST_BEFORE,
+        reward_distribution_scheduled_at: "2027-01-15T05:00:00.000Z",
+      },
+      CAPS_BEFORE,
+    );
+    renderPage();
+    const paid = await screen.findByRole("region", {
+      name: "How prizes are paid",
+    });
+    expect(within(paid).getByText("15/01/2027 · 12:00")).toBeTruthy();
+  });
+
+  it("M-2 a quest list another page cached is read again when the page opens", async () => {
+    // The app's own client: refetchOnMount false, 2 minute staleTime.
+    const client = makeQueryClient();
+    client.setQueryData(
+      questListQueryKey,
+      [{ ...FIXTURE_QUEST_BEFORE, config_revision: 3 }],
+      { updatedAt: FIXTURE_NOW_MS - 20 * 60 * 1000 },
+    );
+    const user = userEvent.setup();
+    renderPage(client);
+    await waitFor(() => expect(api.fetchAdminQuests).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole("button", { name: "Add a rank" }));
+    const panel = await screen.findByRole("dialog", { name: "Add a rank" });
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+    expect(api.saveQuestRewards.mock.calls[0][1].expected_config_revision).toBe(
+      4,
+    );
+  });
+
+  it("M-2 after another admin saved first, the list is read again and the retry carries the new revision", async () => {
+    const theirs = {
+      ...FIXTURE_QUEST_BEFORE,
+      config_revision: 5,
+      rewards: [...FIXTURE_PRIZES, { rank: 6, reward: 90, currency: "THB" }],
+    };
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE])
+      .mockResolvedValue([theirs]);
+    api.saveQuestRewards.mockRejectedValueOnce(CONFLICT);
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+
+    expect((await within(panel).findByRole("alert")).textContent).toContain(
+      "Quest reward configuration changed.",
+    );
+    await waitFor(() => expect(api.fetchAdminQuests).toHaveBeenCalledTimes(2));
+    // The other admin's rank 6 is on the page now, so this one is rank 7.
+    expect(await within(panel).findByText("7")).toBeTruthy();
+    expect(
+      (within(panel).getByLabelText("Prize (THB)") as HTMLInputElement).value,
+    ).toBe("150");
+
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(2));
+    const retry = api.saveQuestRewards.mock.calls[1][1];
+    expect(retry.expected_config_revision).toBe(5);
+    expect(retry.rewards).toEqual([
+      ...theirs.rewards,
+      { rank: 7, reward: 150, currency: "THB" },
+    ]);
+  });
+
+  it("M-2 a revision conflict after consent closes the ask, so the retry is built from the list read again", async () => {
+    serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+    api.saveQuestRewards.mockRejectedValueOnce(CONFLICT);
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "Add a rank to a running quest?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Add a rank to a running quest?",
+        }),
+      ).toBeNull(),
+    );
+    expect((await within(panel).findByRole("alert")).textContent).toContain(
+      "The page has read the latest prizes",
+    );
+  });
+
+  it("M-3 a prize saved in USD prints as USD, the pool adds up per currency, and an edit keeps USD", async () => {
+    serve(
+      {
+        ...FIXTURE_QUEST_BEFORE,
+        rewards: [
+          { rank: 1, reward: 100, currency: "USD" },
+          { rank: 2, reward: 50, currency: "THB" },
+        ],
+      },
+      CAPS_BEFORE,
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Prizes" });
+    expect(within(table).getByText("100.00 USD")).toBeTruthy();
+    expect(within(table).getByText("50.00 THB")).toBeTruthy();
+    expect(screen.getByText("100.00 USD + 50.00 THB")).toBeTruthy();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Edit rank 1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "Rank 1" });
+    const prize = within(panel).getByLabelText("Prize (USD)");
+    await user.clear(prize);
+    await user.type(prize, "120");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+    expect(api.saveQuestRewards.mock.calls[0][1].rewards).toEqual([
+      { rank: 1, reward: 120, currency: "USD" },
+      { rank: 2, reward: 50, currency: "THB" },
+    ]);
+  });
+
+  it("M-4 a page opened before the start reads the stage again at the click, and asks first", async () => {
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    // The quest starts while the panel is open.
+    nowSpy.mockReturnValue(Date.parse("2026-12-01T00:00:01+07:00"));
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Add a rank to a running quest?",
+      }),
+    ).toBeTruthy();
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  it("M-4 a refusal after consent shows in the ask dialog", async () => {
+    serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Prize place must be between 1 and 100." },
+    });
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "Add a rank to a running quest?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+    expect((await within(ask).findByRole("alert")).textContent).toContain(
+      "Prize place must be between 1 and 100.",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  it("L-1 100 ranks: no Add a rank, and the running notice does not offer one", async () => {
+    serve({ ...FIXTURE_QUEST_RUNNING, rewards: ranks(100) }, CAPS_RUNNING);
+    renderPage();
+    expect(await screen.findByText(/Saved prizes are locked/)).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
+    expect(screen.queryByText(/You can still add a rank/)).toBeNull();
+  });
+
+  it("L-1 picking another quest closes the open panel", async () => {
+    api.fetchAdminQuests.mockResolvedValue([
+      FIXTURE_QUEST_BEFORE,
+      { ...FIXTURE_QUEST_BEFORE, _id: "q_jan_2027", name: "GGQ January 2027" },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(
+      await screen.findByLabelText("Quest"),
+      FIXTURE_QUEST_BEFORE._id,
+    );
+    await user.click(await screen.findByRole("button", { name: "Add a rank" }));
+    await screen.findByRole("dialog", { name: "Add a rank" });
+    await user.selectOptions(screen.getByLabelText("Quest"), "q_jan_2027");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Add a rank" })).toBeNull(),
+    );
+  });
+
+  it("L-2 a published revision that has not started reads as frozen, not running, and points to a revision", async () => {
+    serve(
+      FIXTURE_QUEST_BEFORE,
+      {
+        ...CAPS_BEFORE,
+        can_edit_rewards: false,
+        freeze_reason: "QUEST_REVISION_PUBLISHED",
+      },
+      true,
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "These prizes are frozen: this quest is a published revision. To change prizes, create a future revision of this quest.",
+      ),
+    ).toBeTruthy();
+    await locksRead();
+    expect(screen.queryByText(/locked while the quest runs/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a rank" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Edit how prizes are paid" }),
+    ).toBeNull();
+    const table = screen.getByRole("table", { name: "Prizes" });
+    expect(within(table).getAllByText("Locked")).toHaveLength(5);
+  });
+
+  it("L-3 an open panel stops saving once the lock read fails", async () => {
+    api.fetchQuestEffectiveTasks
+      .mockResolvedValueOnce(
+        effectiveTasks(FIXTURE_QUEST_BEFORE._id, CAPS_BEFORE),
+      )
+      .mockRejectedValue({ data: { message: "Lock service down" } });
+    api.saveQuestRewards.mockRejectedValue({
+      data: { message: "Prize amount must be between 0 and 1,000,000." },
+    });
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize (THB)"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+
+    expect(
+      await within(panel).findByText(
+        "Saves are off until the lock read works.",
+      ),
+    ).toBeTruthy();
+    const save = within(panel).getByRole("button", { name: "Add rank" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await user.click(save);
+    expect(api.saveQuestRewards).toHaveBeenCalledTimes(1);
+  });
+
+  it("L-4 the only prize cannot be removed, and the panel says why", async () => {
+    serve({ ...FIXTURE_QUEST_BEFORE, rewards: ranks(1) }, CAPS_BEFORE);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit rank 1" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "Rank 1" });
+    const remove = within(panel).getByRole("button", { name: "Remove rank" });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      within(panel).getByText(
+        "A quest needs at least one prize, so its only rank stays.",
+      ),
+    ).toBeTruthy();
+    await user.click(remove);
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  it("L-5 a page left open across the start locks the saved prizes then and reads the locks again", async () => {
+    const soon = {
+      ...FIXTURE_QUEST_BEFORE,
+      start_date: new Date(FIXTURE_NOW_MS + 150).toISOString(),
+    };
+    serve(soon, CAPS_BEFORE);
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Edit rank 2" }),
+    ).toBeTruthy();
+    nowSpy.mockReturnValue(FIXTURE_NOW_MS + 1000);
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(soon._id, CAPS_RUNNING),
+    );
+    const table = screen.getByRole("table", { name: "Prizes" });
+    await waitFor(() =>
+      expect(within(table).getAllByText("Locked")).toHaveLength(5),
+    );
+    expect(
+      screen.getByText(/Saved prizes are locked while the quest runs/),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(api.fetchQuestEffectiveTasks).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("L-6 the picker lists the newest first and opens on the running quest", async () => {
+    api.fetchAdminQuests.mockResolvedValue([
+      FIXTURE_QUEST_ENDED,
+      FIXTURE_QUEST_RUNNING,
+      FIXTURE_QUEST_BEFORE,
+    ]);
+    api.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveTasks(FIXTURE_QUEST_RUNNING._id, CAPS_RUNNING),
+    );
+    renderPage();
+    const picker = (await screen.findByLabelText("Quest")) as HTMLSelectElement;
+    expect(picker.value).toBe(FIXTURE_QUEST_RUNNING._id);
+    expect([...picker.options].map((option) => option.value)).toEqual([
+      FIXTURE_QUEST_BEFORE._id,
+      FIXTURE_QUEST_RUNNING._id,
+      FIXTURE_QUEST_ENDED._id,
+    ]);
   });
 });
