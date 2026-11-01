@@ -66,6 +66,8 @@
     "migrate:gototrack-screenshot-job-index:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --apply",
     "migrate:gototrack-shopee-offer:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-shopee-offer.ts --dry-run",
     "migrate:gototrack-shopee-offer:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-shopee-offer.ts --apply",
+    "migrate:gototrack-trip-offer:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-trip-offer.ts --dry-run",
+    "migrate:gototrack-trip-offer:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-trip-offer.ts --apply",
     "backfill:gototrack-detection-retention:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --dry-run",
     "backfill:gototrack-detection-retention:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --apply",
     "purge:identity-documents:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/purge-identity-document-fields.ts --dry-run",

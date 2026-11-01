@@ -24,6 +24,13 @@ const platforms = ['android', 'ios', 'web', 'line'];
 const SHOPEE_TH_OFFER_ID = 5031;
 const SHOPEE_TH_NETWORK_MERCHANT_ID = 103877;
 
+// Involve retired local offer 4216 / merchant 103062 on 2026-08-22. Live
+// replacement is offer 5103 / merchant 103949. Named here (not left as the
+// usual mapper placeholder) so the one-off Trip.com offer migration can derive
+// its TO pair from this seed the same way Shopee's does — see #3668.
+const TRIP_COM_OFFER_ID = 5103;
+const TRIP_COM_NETWORK_MERCHANT_ID = 103949;
+
 const candidate = (
   slug: string,
   merchantName: string,
@@ -59,7 +66,9 @@ const candidate = (
  * `cashback_rate` stay at their placeholders on purpose —
  * `map-gototrack-merchants.ts` derives both from the offer and proves the
  * identity against Involve live, so a mistyped merchant id cannot enter through
- * this file.
+ * this file. Exceptions: Shopee (fully mapped) and Trip.com (known Involve
+ * remap 4216→5103) name the live `network_merchant_id` so one-off offer
+ * migrations can derive their TO pair from this seed.
  *
  * A `partner_required` row is different: its package identity is verified, but
  * GoGoCash has no payable provider relationship for it yet. The seed persists
@@ -187,7 +196,14 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['traveloka.com'],
     4667,
   ),
-  candidate('trip-com', 'Trip.com', ['ctrip.english'], ['trip.com'], 5103),
+  candidate(
+    'trip-com',
+    'Trip.com',
+    ['ctrip.english'],
+    ['trip.com'],
+    TRIP_COM_OFFER_ID,
+    TRIP_COM_NETWORK_MERCHANT_ID,
+  ),
   candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
   // Title "KKday - Everything travel", developer 酷遊天股份有限公司 / KKday.
   // Not com.kkday.mobile — that id does not exist on Play.
