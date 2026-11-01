@@ -28,24 +28,32 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 // The mock admin's viewer is analyst@gogocash.co (role viewer: views only).
-const perms = vi.hoisted(() => ({ viewer: false }));
+// `can` answers from the real static role matrix, so a test per role pins
+// the one permission the page gates on (`brands:manage`), not any `:manage`.
+type TestRole = "admin" | "viewer" | "editor" | "accountant";
+const perms = vi.hoisted(() => ({ role: "admin" as TestRole }));
+const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
+  admin: { name: "admin.ad", email: "admin@gogocash.co" },
+  viewer: { name: "analyst", email: "analyst@gogocash.co" },
+  editor: { name: "editor.ed", email: "editor@gogocash.co" },
+  accountant: { name: "accounts.ac", email: "accounts@gogocash.co" },
+};
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: {
-      user: perms.viewer
-        ? { name: "analyst", email: "analyst@gogocash.co", role: "viewer" }
-        : { name: "admin.ad", email: "admin@gogocash.co", role: "admin" },
-    },
+    data: { user: { ...SESSION_USER[perms.role], role: perms.role } },
   }),
 }));
-vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({
-    countrySet: "all",
-    can: (permission: string) =>
-      !perms.viewer || !permission.endsWith(":manage"),
-    isHq: true,
-  }),
-}));
+vi.mock("@/hooks/usePermissions", async () => {
+  const { can } = await import("@/lib/rbac/permissions");
+  return {
+    usePermissions: () => ({
+      countrySet: "all",
+      can: (permission: Parameters<typeof can>[1]) =>
+        can(perms.role, permission),
+      isHq: true,
+    }),
+  };
+});
 const evidence = vi.hoisted(() => ({ enabled: true }));
 vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/featureStatusApi")>()),
@@ -283,10 +291,16 @@ function lastListCall() {
   return api.getMissingOrders.mock.calls.at(-1)?.[0];
 }
 
+/** The big number of a total frame ("Open claims", "Closed claims"). */
+function totalValue(label: string): string | null | undefined {
+  return screen.getByText(label).nextElementSibling?.firstElementChild
+    ?.textContent;
+}
+
 beforeEach(() => {
   navigation.search = "";
   evidence.enabled = true;
-  perms.viewer = false;
+  perms.role = "admin";
   api.getMissingOrderStats.mockResolvedValue(STATS);
   api.getMissingOrders.mockResolvedValue(page([NEW, NONE, SENT, REJECTED], 41));
   api.getMissingOrderDetail.mockResolvedValue(NEW);
@@ -450,13 +464,18 @@ describe("Missing conversions: the claims list", () => {
     expect(frame(/^Paid/).textContent).toContain("9");
     expect(frame(/^Paid/).textContent).toContain("partner paid GoGoCash");
     expect(frame(/^Rejected/).textContent).toContain("9");
-    expect(screen.getByText("Open claims")).toBeTruthy();
+    // Open is to send + submitted + approved (7 + 12 + 13); Closed is paid +
+    // rejected (9 + 9).
+    expect(totalValue("Open claims")).toBe("32");
     expect(
       screen.getByText("7 to send · 12 submitted · 13 approved"),
     ).toBeTruthy();
-    expect(screen.getByText("Closed claims")).toBeTruthy();
+    expect(totalValue("Closed claims")).toBe("18");
     expect(screen.getByText("9 paid · 9 rejected")).toBeTruthy();
 
+    // A frame pick starts the list at page 1, wherever the pager was.
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListCall()).toMatchObject({ page: 2 }));
     fireEvent.click(frame(/^Paid/));
     await waitFor(() =>
       expect(lastListCall()).toMatchObject({ stage: "paid", page: 1 }),
@@ -469,7 +488,10 @@ describe("Missing conversions: the claims list", () => {
     await waitFor(() => expect(lastListCall()?.stage).toBeUndefined());
   });
 
-  it("given the paid split read only the newest approved claims > then the approved and paid frames say so", async () => {
+  it("given the paid split read only the newest approved claims > then approved and Open read as at most, paid and Closed as at least", async () => {
+    // The API counts paid among the newest 200 approved claims and calls
+    // every other approved claim not paid, so approved is an upper bound and
+    // paid a lower bound, never counts "of the newest 200".
     api.getMissingOrderStats.mockResolvedValue({
       ...STATS,
       stageCountCapped: true,
@@ -477,11 +499,31 @@ describe("Missing conversions: the claims list", () => {
     renderPage();
     const paid = await screen.findByRole("button", { name: /^Paid/ });
     await waitFor(() =>
-      expect(paid.textContent).toContain("of the newest 200 approved"),
+      expect(paid.textContent).toContain(
+        "partner paid GoGoCash · at least: checked on the newest 200 approved",
+      ),
     );
+    const approved = screen.getByRole("button", { name: /^Approved/ });
+    expect(approved.textContent).toContain(
+      "not paid yet · at most: paid was checked on the newest 200 approved",
+    );
+    expect(approved.textContent).not.toContain("of the newest 200");
     expect(
-      screen.getByRole("button", { name: /^Approved/ }).textContent,
-    ).toContain("of the newest 200 approved");
+      screen.getByText("7 to send · 12 submitted · at most 13 approved"),
+    ).toBeTruthy();
+    expect(screen.getByText("at least 9 paid · 9 rejected")).toBeTruthy();
+    expect(totalValue("Open claims")).toBe("32");
+    expect(totalValue("Closed claims")).toBe("18");
+  });
+
+  it("given the paid split read every approved claim > then no bound words on the frames", async () => {
+    renderPage();
+    const approved = await screen.findByRole("button", { name: /^Approved/ });
+    await waitFor(() => expect(approved.textContent).toContain("13"));
+    expect(approved.textContent).not.toMatch(/at most|newest 200/);
+    expect(
+      screen.getByRole("button", { name: /^Paid/ }).textContent,
+    ).not.toMatch(/at least|newest 200/);
   });
 
   it("given an older API with no stage counts > then approved and paid show no number", async () => {
@@ -605,6 +647,19 @@ describe("Missing conversions: the claims list", () => {
     expect(
       await screen.findByText("No claims match these filters."),
     ).toBeTruthy();
+  });
+
+  it("given only a partner picked and no claims for it > then the no-match line, not 'no claims yet'", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    expect(
+      await screen.findByText("No claims match these filters."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
   });
 });
 
@@ -995,14 +1050,41 @@ describe("Missing conversions: the drawn boards", () => {
     expect(steps.textContent).not.toContain("cashback is withdrawable");
   });
 
+  it("2E Approved, the wallet gate already open > the cashback reads withdrawable, but the partner's payment is still the next step", async () => {
+    // The mock's approved claim, and folded pre-cutoff rows in production:
+    // `withdrawable` with no paid word. Steps 4 and 5 never follow the wallet.
+    const early = claim({
+      ...APPROVED,
+      partnerSettlement: {
+        ...APPROVED.partnerSettlement!,
+        partnerPaid: false,
+        withdrawable: true,
+        cashback: 51.61,
+      },
+    });
+    api.getMissingOrders.mockResolvedValue(page([early]));
+    renderPage();
+    const panel = await openClaim("LZ-5502011021", early);
+    const answer = await partnersAnswer(panel);
+    expect(within(answer).getByText("Approved")).toBeTruthy();
+    expect(within(answer).getByText("51.61 THB · withdrawable")).toBeTruthy();
+    const steps = within(panel).getByRole("list", { name: "Progress" });
+    expect(steps.textContent).toContain("(next step)");
+    expect(steps.textContent).not.toContain("cashback is withdrawable");
+  });
+
   it("2F Paid > Paid, the partner's payment time and the member's withdrawable cashback", async () => {
     api.getMissingOrders.mockResolvedValue(page([PAID]));
     renderPage();
     const panel = await openClaim("1234567890120041", PAID);
     const answer = await partnersAnswer(panel);
-    expect(
-      within(panel).getByRole("heading", { name: "Shopee TH · 780.00 THB" }),
-    ).toBeTruthy();
+    const heading = within(panel).getByRole("heading", {
+      name: "Shopee TH · 780.00 THB",
+    });
+    // The panel header's pill is the claim's stage: Paid, not Approved.
+    const header = heading.parentElement!;
+    expect(within(header).getByText("Paid")).toBeTruthy();
+    expect(within(header).queryByText("Approved")).toBeNull();
     expect(within(answer).getByText("990000041")).toBeTruthy();
     expect(within(answer).getByText("Paid")).toBeTruthy();
     expect(within(answer).getByText("14/10/2026 · 03:20")).toBeTruthy();
@@ -1030,7 +1112,7 @@ describe("Missing conversions: the drawn boards", () => {
 
 describe("Missing conversions: permissions and keyboard", () => {
   it("given the viewer analyst@gogocash.co > then the page loads with no submit tick and no note box", async () => {
-    perms.viewer = true;
+    perms.role = "viewer";
     renderPage();
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
     const panel = await openClaim("1234567890120001", NEW);
@@ -1041,6 +1123,11 @@ describe("Missing conversions: permissions and keyboard", () => {
       within(panel).queryByRole("button", { name: "Add note" }),
     ).toBeNull();
     expect(within(panel).getByText("Claim filed by the member.")).toBeTruthy();
+    // A viewer still sees what to file: the member tag is data, not a control.
+    expect(within(panel).getByText("Member tag (Sub ID 1)")).toBeTruthy();
+    expect(
+      within(panel).getByText("user_id:66f1c2a9e4b07d3a1c5e8f20"),
+    ).toBeTruthy();
     // The record line of a submitted claim is not a control, so it still shows.
     fireEvent.click(within(panel).getByRole("button", { name: "Close claim" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1048,6 +1135,28 @@ describe("Missing conversions: permissions and keyboard", () => {
     expect(
       await within(sent).findByText("Submitted by ploy.k · 13/10/2026 · 10:20"),
     ).toBeTruthy();
+  });
+
+  it("given an editor (brands:manage, no withdraw:manage) > then the tick and the note box, as the API's submit and note routes allow", async () => {
+    perms.role = "editor";
+    renderPage();
+    const panel = await openClaim("1234567890120001", NEW);
+    expect(
+      await within(panel).findByRole("checkbox", {
+        name: "I filed this order in Involve Asia's Missing Conversion Tool.",
+      }),
+    ).toBeTruthy();
+    expect(within(panel).getByLabelText("Add a note")).toBeTruthy();
+  });
+
+  it("given an accountant (withdraw:manage, no brands:manage) > then no tick and no note box: the API would refuse both", async () => {
+    perms.role = "accountant";
+    renderPage();
+    const panel = await openClaim("1234567890120001", NEW);
+    await within(panel).findByRole("list", { name: "Progress" });
+    expect(within(panel).queryByRole("checkbox")).toBeNull();
+    expect(within(panel).queryByLabelText("Add a note")).toBeNull();
+    expect(within(panel).getByText("Member tag (Sub ID 1)")).toBeTruthy();
   });
 
   it("given the server refuses the list > then its words", async () => {

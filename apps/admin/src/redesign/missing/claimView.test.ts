@@ -398,6 +398,44 @@ describe("claimProgress: the money rule's order", () => {
     );
   });
 
+  it("given an approved claim the wallet already lets withdraw, with the partner not paid > then step 4 is still next, never done", () => {
+    // Board 2E in the mock, and folded pre-cutoff rows in production: the
+    // wallet gate passes before the partner's paid word is known. Steps 4 and
+    // 5 follow the partner's payment only (the money rule).
+    const early = claim({
+      ...APPROVED,
+      partnerSettlement: settlement({
+        conversionIds: ["990000021"],
+        updatedAt: at(10, 13, 2, 10),
+        cashback: 51.61,
+        partnerPaid: false,
+        withdrawable: true,
+      }),
+    });
+    expect(states(early)).toEqual(["done", "done", "done", "current", "todo"]);
+    const steps = claimProgress(early);
+    expect(steps[3].sub).not.toBe("13/10/2026 · 02:10");
+    expect(steps[4].sub).not.toContain("withdrawable");
+  });
+
+  it("given cashback the API sent uncut > then the steps cut it to 2 decimals, never round (#3106)", () => {
+    const paidWith = (cashback: number) =>
+      claimProgress(
+        claim({
+          ...PAID,
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: true,
+            withdrawable: true,
+            cashback,
+          }),
+        }),
+      )[4].sub;
+    expect(paidWith(24.958)).toBe("24.95 THB cashback is withdrawable");
+    expect(paidWith(9.999)).toBe("9.99 THB cashback is withdrawable");
+    expect(paidWith(39.005)).toBe("39.00 THB cashback is withdrawable");
+  });
+
   it("given a Tracking claim whose conversion the partner paid > then it follows that payment", () => {
     const tracked = claim({
       trackedConversions: [
@@ -555,6 +593,82 @@ describe("partnerAnswer", () => {
         }),
       )?.cashback,
     ).toEqual({ text: "Not known yet", tone: "muted" });
+  });
+
+  it("given cashback the API sent uncut > then it is cut to 2 decimals, never rounded, as the wallet and the classic page show it (#3106)", () => {
+    const answerWith = (
+      cashback: number,
+      over: Partial<MissingOrderPartnerSettlement> = {},
+    ) =>
+      partnerAnswer(
+        claim({
+          ...PAID,
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: true,
+            withdrawable: true,
+            cashback,
+            ...over,
+          }),
+        }),
+      )?.cashback?.text;
+    expect(answerWith(24.958)).toBe("24.95 THB · withdrawable");
+    expect(answerWith(9.999)).toBe("9.99 THB · withdrawable");
+    expect(answerWith(39.005)).toBe("39.00 THB · withdrawable");
+    expect(answerWith(1234.567)).toBe("1,234.56 THB · withdrawable");
+    expect(
+      answerWith(24.958, {
+        partnerPaid: false,
+        payment: "approved",
+        withdrawable: false,
+      }),
+    ).toBe("24.95 THB · not withdrawable until the partner pays");
+  });
+
+  it("given cashback that is not a finite number > then 'Not known yet', never a zero or a dash", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          ...APPROVED,
+          partnerSettlement: settlement({ cashback: Number.NaN }),
+        }),
+      )?.cashback,
+    ).toEqual({ text: "Not known yet", tone: "muted" });
+  });
+
+  it("given the settlement's own currency > then it wins over the claim's; with none, the claim's", () => {
+    const answerIn = (
+      claimCurrency: string,
+      settlementCurrency: string | null,
+    ) =>
+      partnerAnswer(
+        claim({
+          ...PAID,
+          currency: claimCurrency,
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: true,
+            withdrawable: true,
+            cashback: 1.5,
+            currency: settlementCurrency,
+          }),
+        }),
+      )?.cashback?.text;
+    expect(answerIn("THB", "USD")).toBe("1.50 USD · withdrawable");
+    expect(answerIn("VND", null)).toBe("1.50 VND · withdrawable");
+  });
+
+  it("given a rejected claim whose settlement is still approved and priced > then no cashback line", () => {
+    // Our rejection wins: the member is owed nothing on a rejected claim.
+    const answer = partnerAnswer(
+      claim({
+        status: "rejected",
+        rejectionReason: "Duplicate of another claim",
+        partnerSettlement: settlement({ payment: "approved", cashback: 39 }),
+      }),
+    );
+    expect(answer?.cashback).toBeNull();
+    expect(answer?.reason).toBe("Duplicate of another claim");
   });
 
   it("given a rejected settlement > then no cashback line, and the partner's reason", () => {

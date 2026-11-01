@@ -435,8 +435,13 @@ function Counts({
   const unit = (count: number | null) => claims(count ?? 0);
   const open = approved == null ? null : toSend + submitted + approved;
   const closed = paid == null ? null : paid + rejected;
-  // The paid split read only the newest approved claims (the API's cap).
-  const newest = capped ? " · of the newest 200 approved" : "";
+  // Past the API's cap the paid check read only the newest 200 approved
+  // claims and counts every other approved claim as not paid: approved (and
+  // so Open) is at most, paid (and so Closed) at least the true count.
+  const atMost = capped ? "at most " : "";
+  const atLeast = capped ? "at least " : "";
+  const approvedWord = approved == null ? "not known" : `${atMost}${approved}`;
+  const paidWord = paid == null ? "not known" : `${atLeast}${paid}`;
 
   const totals: SummaryTotal[] = [
     {
@@ -445,9 +450,9 @@ function Counts({
       unit: unit(open),
       sub:
         known && approved != null
-          ? `${toSend} to send · ${submitted} submitted · ${approved} approved`
+          ? `${toSend} to send · ${submitted} submitted · ${approvedWord} approved`
           : undefined,
-      barLabel: `To send ${toSend}, submitted ${submitted}, approved ${approved ?? "not known"}`,
+      barLabel: `To send ${toSend}, submitted ${submitted}, approved ${approvedWord}`,
       segments: [
         { value: toSend, color: "blue" },
         { value: submitted, color: "grey" },
@@ -460,9 +465,9 @@ function Counts({
       unit: unit(closed),
       sub:
         known && paid != null
-          ? `${paid} paid · ${rejected} rejected`
+          ? `${paidWord} paid · ${rejected} rejected`
           : undefined,
-      barLabel: `Paid ${paid ?? "not known"}, rejected ${rejected}`,
+      barLabel: `Paid ${paidWord}, rejected ${rejected}`,
       segments: [
         { value: paid ?? 0, color: "green" },
         { value: rejected, color: "red" },
@@ -500,7 +505,9 @@ function Counts({
       color: "mint",
       value: shown(approved),
       unit: unit(approved),
-      sub: `not paid yet${newest}`,
+      sub: capped
+        ? "not paid yet · at most: paid was checked on the newest 200 approved"
+        : "not paid yet",
       title: "Show only approved claims",
       pressedTitle: "Show all claims",
     },
@@ -510,7 +517,9 @@ function Counts({
       color: "green",
       value: shown(paid),
       unit: unit(paid),
-      sub: `partner paid GoGoCash${newest}`,
+      sub: capped
+        ? "partner paid GoGoCash · at least: checked on the newest 200 approved"
+        : "partner paid GoGoCash",
       title: "Show only paid claims",
       pressedTitle: "Show all claims",
     },

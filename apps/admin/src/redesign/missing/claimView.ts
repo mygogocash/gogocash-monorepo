@@ -10,19 +10,22 @@
  * Paid (#3502, BE-24): the API tells a claim the partner paid from one it
  * only approved through `partnerSettlement.partnerPaid`, true only while the
  * partner's own paid word is still on the conversion. That is the same rule
- * the API's `paid` frame counts with, so a row and its frame always agree.
+ * the API's `paid` frame counts with, so a row and its frame agree while the
+ * paid check reads every approved claim. Past the API's cap (the newest 200
+ * approved) the frames are bounds and say so (`stageCounts().capped`).
  * List rows and the detail both carry `trackedConversions` and
  * `partnerSettlement`.
  */
-import type {
-  AdminV2MissingOrderPartner,
-  AdminV2MissingOrderStage,
-  AdminV2MissingOrderStageCounts,
-  MissingOrderClaim,
-  MissingOrderPartnerSettlement,
-  MissingOrderPartnerTracking,
-  MissingOrderStatus,
-  MissingOrderTrackedConversion,
+import {
+  cutMoney2,
+  type AdminV2MissingOrderPartner,
+  type AdminV2MissingOrderStage,
+  type AdminV2MissingOrderStageCounts,
+  type MissingOrderClaim,
+  type MissingOrderPartnerSettlement,
+  type MissingOrderPartnerTracking,
+  type MissingOrderStatus,
+  type MissingOrderTrackedConversion,
 } from "@gogocash/contracts";
 
 import { privateMediaUrl } from "@/utils/helper";
@@ -212,13 +215,20 @@ function recordBase(claim: MissingOrderClaim): AnswerBase | null {
   };
 }
 
+/**
+ * The member's cashback, cut to 2 decimals and never rounded (#3106), the way
+ * the wallet and the classic page show it: the API can send an uncut sum
+ * (24.958 is 24.95, not 24.96). Null when it is not priced, so the panel says
+ * "Not known yet", never a zero.
+ */
 function settlementMoney(
   claim: MissingOrderClaim,
   settlement: MissingOrderPartnerSettlement,
 ): string | null {
-  if (settlement.cashback == null) return null;
+  const cashback = settlement.cashback;
+  if (typeof cashback !== "number" || !Number.isFinite(cashback)) return null;
   return formatMoney(
-    settlement.cashback,
+    cutMoney2(cashback).toFixed(2),
     settlement.currency || claim.currency || "THB",
   );
 }
@@ -500,7 +510,8 @@ type MissingOrderStatsRead = {
  * The frames' counts. `approved` is approved and not paid yet, `paid` the
  * partner's known paid word, both from the API's `byStage`. An API with no
  * `byStage` cannot split them, so both are null (shown as "—"), never a
- * guess. `capped`: the split read only the newest approved claims.
+ * guess. `capped`: the split read only the newest approved claims, so
+ * `approved` is at most and `paid` at least the true count.
  */
 export function stageCounts(stats: MissingOrderStatsRead): {
   toSend: number;
