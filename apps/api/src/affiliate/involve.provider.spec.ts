@@ -1,6 +1,7 @@
 import {
   InvolveAffiliateProvider,
   involveTermsObservations,
+  stampInvolveSyncApproval,
 } from './involve.provider';
 
 describe('InvolveAffiliateProvider', () => {
@@ -199,7 +200,13 @@ describe('InvolveAffiliateProvider', () => {
           upserted: 1,
         });
 
-        expect(autoLive.goLiveApprovedInvolve).toHaveBeenCalledWith(rows);
+        expect(autoLive.goLiveApprovedInvolve).toHaveBeenCalledWith([
+          {
+            offer_id: 3317,
+            application_status: 'Approved',
+            offer_status: 'Active',
+          },
+        ]);
         expect(order).toEqual(['terms', 'auto-return', 'auto-live']);
       });
 
@@ -230,6 +237,42 @@ describe('InvolveAffiliateProvider', () => {
           { offer_id: '12', description: 'b' },
         ]),
       ).toEqual([{ programme_id: '12', programme_name: null, text: 'b' }]);
+    });
+  });
+
+  describe('stampInvolveSyncApproval (#3884 slice 2b)', () => {
+    it('fills Approved and Active only when the list row omitted them', () => {
+      expect(
+        stampInvolveSyncApproval([
+          { offer_id: 1 },
+          {
+            offer_id: 2,
+            application_status: 'Pending',
+            offer_status: 'Paused',
+          },
+          null,
+          'x',
+        ]),
+      ).toEqual([
+        {
+          offer_id: 1,
+          application_status: 'Approved',
+          offer_status: 'Active',
+        },
+        {
+          offer_id: 2,
+          application_status: 'Pending',
+          offer_status: 'Paused',
+        },
+        null,
+        'x',
+      ]);
+    });
+
+    it('does not mutate the original sync rows', () => {
+      const rows = [{ offer_id: 9 }];
+      stampInvolveSyncApproval(rows);
+      expect(rows).toEqual([{ offer_id: 9 }]);
     });
   });
 
