@@ -2371,10 +2371,7 @@ export class OfferService implements OnApplicationBootstrap {
           typeof offer === 'object' && offer !== null && '_id' in offer,
       );
     const presentedOffers = await this.withAutoBrandCardTags(
-      await this.projectLinkedBrandPresentation(
-        populatedOffers,
-        CUSTOMER_NAME,
-      ),
+      await this.projectLinkedBrandPresentation(populatedOffers, CUSTOMER_NAME),
     );
     // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
     const publicOffers = presentedOffers.map((offer) =>
@@ -2601,8 +2598,9 @@ export class OfferService implements OnApplicationBootstrap {
     const rows = offers as unknown as Array<Record<string, unknown>>;
     const offerIds = rows
       .map((row) => row._id)
-      .filter((id): id is Types.ObjectId | string =>
-        Boolean(id) && Types.ObjectId.isValid(String(id)),
+      .filter(
+        (id): id is Types.ObjectId | string =>
+          Boolean(id) && Types.ObjectId.isValid(String(id)),
       )
       .map((id) =>
         id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)),

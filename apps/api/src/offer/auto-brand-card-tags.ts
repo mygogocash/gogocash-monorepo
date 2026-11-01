@@ -53,26 +53,24 @@ function text(value: unknown): string {
 }
 
 function programmeName(offer: UpsizeWindowOffer, fallbackId: string): string {
-  return (
-    text(offer.offer_name) || text(offer.offer_name_display) || fallbackId
-  );
+  return text(offer.offer_name) || text(offer.offer_name_display) || fallbackId;
 }
 
 /** True when any upsize field is set — same idea as the admin upsize check. */
 export function hasUpsizeConfigured(offer: UpsizeWindowOffer): boolean {
   return Boolean(
     text(offer.upsize_start_date) ||
-      text(offer.upsize_end_date) ||
-      text(offer.upsize_start_time) ||
-      text(offer.upsize_end_time) ||
-      (typeof offer.upsize_special_commission === 'number' &&
-        Number.isFinite(offer.upsize_special_commission)) ||
-      (typeof offer.upsize_max_cap === 'number' &&
-        Number.isFinite(offer.upsize_max_cap) &&
-        offer.upsize_max_cap > 0) ||
-      (Array.isArray(offer.upsize_product_types) &&
-        offer.upsize_product_types.length > 0) ||
-      offer.upsize_all_product_types === true,
+    text(offer.upsize_end_date) ||
+    text(offer.upsize_start_time) ||
+    text(offer.upsize_end_time) ||
+    (typeof offer.upsize_special_commission === 'number' &&
+      Number.isFinite(offer.upsize_special_commission)) ||
+    (typeof offer.upsize_max_cap === 'number' &&
+      Number.isFinite(offer.upsize_max_cap) &&
+      offer.upsize_max_cap > 0) ||
+    (Array.isArray(offer.upsize_product_types) &&
+      offer.upsize_product_types.length > 0) ||
+    offer.upsize_all_product_types === true,
   );
 }
 
