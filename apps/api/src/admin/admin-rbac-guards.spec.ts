@@ -20,6 +20,7 @@ import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fe
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
+import { DiscoverController } from './discover/discover.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
@@ -1226,5 +1227,49 @@ describe('GET /admin/catalog/shops/slug-check (#4255)', () => {
     ]);
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+});
+
+/**
+ * #5127: Discover reads are viewer + brands:view (the SearchController split,
+ * #279); every write stays support + brands:manage.
+ */
+describe('Discover admin read/write split (#5127)', () => {
+  const proto = DiscoverController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const guard = new RolesGuard(new Reflector());
+  const run = (handler: object, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => DiscoverController,
+    } as unknown as ExecutionContext);
+  const writes = ['reorderItems', 'addItem', 'updateItem', 'deleteItem'];
+
+  it('lets a viewer with brands:view read the sections', () => {
+    expect(
+      run(proto.getSections, {
+        sub: 'v-1',
+        role: 'viewer',
+        permissions: ['brands:view'],
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses a viewer on every write and admits support with brands:manage', () => {
+    for (const name of writes) {
+      expect(() => run(proto[name], { sub: 'v-1', role: 'viewer' })).toThrow(
+        ForbiddenException,
+      );
+      expect(
+        run(proto[name], {
+          sub: 's-1',
+          role: 'support',
+          permissions: ['brands:manage'],
+        }),
+      ).toBe(true);
+    }
   });
 });

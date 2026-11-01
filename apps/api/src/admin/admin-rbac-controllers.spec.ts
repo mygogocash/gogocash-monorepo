@@ -368,7 +368,9 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('config controllers carry a class-level minimum tier', () => {
     expect(rolesOnClass(SubscriptionsController)).toContain('superadmin');
     expect(rolesOnClass(MembershipController)).toContain('superadmin');
-    expect(rolesOnClass(DiscoverController)).toContain('support');
+    // #5127: DiscoverController, like SearchController, has no class-level
+    // tier. The read is viewer-open; every write is support-gated per route.
+    expect(rolesOnClass(DiscoverController)).toEqual([]);
     // SearchController deliberately has NO class-level tier since #279 —
     // reads are viewer-open, writes are support-gated per route
     // (pinned in search/search.controller.spec.ts).
@@ -627,6 +629,25 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(permissionsOnMethod(DiscoverController, 'addItem')).toEqual([
       'brands:manage',
     ]);
+    // #5127: viewers with brands:view read the sections; every write stays
+    // support + brands:manage.
+    expect(rolesOnMethod(DiscoverController, 'getSections')).toEqual([
+      'viewer',
+    ]);
+    expect(permissionsOnMethod(DiscoverController, 'getSections')).toEqual([
+      'brands:view',
+    ]);
+    for (const write of [
+      'reorderItems',
+      'addItem',
+      'updateItem',
+      'deleteItem',
+    ]) {
+      expect(rolesOnMethod(DiscoverController, write)).toEqual(['support']);
+      expect(permissionsOnMethod(DiscoverController, write)).toEqual([
+        'brands:manage',
+      ]);
+    }
     expect(permissionsOnMethod(PolicyController, 'upsert')).toEqual([
       'brands:manage',
     ]);
