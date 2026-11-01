@@ -890,12 +890,17 @@ describe('API route inventory', () => {
       //   brands:manage like POST /brand. Reads synced partner campaigns by
       //   pasted tracking link; Optimise cashback from one live lookup. No
       //   write, not MCP-allowlisted.
-      total: 670,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#3971): GET
+      //   /admin/brand-pages/summary on BrandPagesController. `viewer` and
+      //   market-scoped like GET /admin/brand-pages. Count frames by brand
+      //   status and programme state, plus a brand count per country tab.
+      //   Read only, not MCP-allowlisted.
+      total: 671,
       controllers: 114,
-      paths: 581,
+      paths: 582,
       public: 97,
       authenticated: 149,
-      role_gated: 411,
+      role_gated: 412,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1668,6 +1673,16 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['support'],
     });
+    // #3971: Brands list summary has the list's viewer bar and market check.
+    expect(
+      findRoute(inventory, 'GET', '/admin/brand-pages/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
+      'viewer',
+    ]);
     expect(
       findRoute(
         inventory,

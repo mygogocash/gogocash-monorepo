@@ -7,6 +7,16 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  ADMIN_V2_BRAND_LIST_WORLDWIDE,
+  ADMIN_V2_PROGRAM_STATES,
+  type AdminV2BrandListCounts,
+  type AdminV2BrandListSort,
+  type AdminV2BrandPartner,
+  type AdminV2BrandListSummary,
+  type AdminV2ProgramState,
+  type AdminV2SummaryResponse,
+} from '@gogocash/contracts';
 
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
@@ -30,9 +40,14 @@ import {
   assertInScope,
   assertOfferWritable,
   brandMediaEditRights,
+  isHqCountrySet,
   tokensFromOffer,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../summary/admin-v2-summary';
 import {
   BRAND_PAGE_BRAND_FIELDS,
   BRAND_PAGE_OFFER_FIELDS as OFFER_FIELDS,
@@ -62,6 +77,19 @@ const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
+/** Where the summary counts each programme state (#3971). */
+const PROGRAM_COUNT_KEY: Record<
+  AdminV2ProgramState,
+  keyof AdminV2BrandListCounts
+> = {
+  live: 'programs_live',
+  inactive: 'programs_inactive',
+  hidden_by_partner: 'programs_hidden_by_partner',
+  pending_review: 'programs_pending_review',
+  rejected: 'programs_rejected',
+  cashback_not_allowed: 'programs_cashback_not_allowed',
+};
+
 export type PageOffer = ProgrammeOffer & {
   _id: Types.ObjectId;
   brand_id?: Types.ObjectId | null;
@@ -90,6 +118,14 @@ export type BrandListQuery = {
   status?: string;
   page?: number | string;
   limit?: number | string;
+  /** #3971 */
+  state?: AdminV2ProgramState | string;
+  partner?: AdminV2BrandPartner | string;
+  sort?: AdminV2BrandListSort | string;
+};
+
+export type BrandListSummaryQuery = {
+  country: string;
 };
 
 export type BrandListRow = {
@@ -110,6 +146,17 @@ export type BrandListRow = {
   status: 'live' | 'inactive';
   /** Every link in the row is used worldwide. */
   worldwide: boolean;
+  /**
+   * #3971: one of the brand's programmes (any country) is its Top Brands
+   * link (`extra_store`), or this loose link is.
+   */
+  top_brand: boolean;
+};
+
+/** Internal list row plus partner sources for the partner filter (#3971). */
+type BuiltListRow = {
+  row: BrandListRow;
+  sources: string[];
 };
 
 export type BrandInfoUpdate = {
@@ -241,6 +288,46 @@ function positiveInt(value: unknown, fallback: number, max: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
 }
 
+function emptyBrandListCounts(): AdminV2BrandListCounts {
+  return {
+    brands_live: 0,
+    brands_inactive: 0,
+    programs_live: 0,
+    programs_inactive: 0,
+    programs_hidden_by_partner: 0,
+    programs_pending_review: 0,
+    programs_rejected: 0,
+    programs_cashback_not_allowed: 0,
+  };
+}
+
+function byListRowName(a: BuiltListRow, b: BuiltListRow): number {
+  return a.row.name.localeCompare(b.row.name);
+}
+
+/** #3971 `sort=live_rate`: live first, then higher rate (none last), then A–Z. */
+function byLiveThenRate(a: BuiltListRow, b: BuiltListRow): number {
+  const live =
+    (a.row.status === 'live' ? 0 : 1) - (b.row.status === 'live' ? 0 : 1);
+  const rate = (b.row.customer_rate ?? -1) - (a.row.customer_rate ?? -1);
+  return live || rate || byListRowName(a, b);
+}
+
+/** ISO-2 codes named by programmes, plus GLOBAL when a worldwide one exists. */
+function countryCodesFromOffers(offers: readonly PageOffer[]): string[] {
+  const codes = new Set<string>();
+  let worldwide = false;
+  for (const offer of offers) {
+    if (isWorldwideLink(offer)) {
+      worldwide = true;
+      continue;
+    }
+    for (const code of linkCountries(offer)) codes.add(code);
+  }
+  if (worldwide) codes.add(ADMIN_V2_BRAND_LIST_WORLDWIDE);
+  return [...codes].sort();
+}
+
 @Injectable()
 export class BrandPagesService {
   constructor(
@@ -259,12 +346,62 @@ export class BrandPagesService {
     const everyOffer = (await this.offerModel
       .find({}, OFFER_FIELDS)
       .lean()) as unknown as PageOffer[];
+    const built = await this.buildListRows(everyOffer, country);
+    const filtered = this.filterAndSortListRows(built, query);
+
+    const limit = positiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
+    const page = positiveInt(query.page, 1, Number.MAX_SAFE_INTEGER);
+    return {
+      data: filtered.slice((page - 1) * limit, page * limit).map((b) => b.row),
+      page,
+      limit,
+      total: filtered.length,
+      totalPages: Math.ceil(filtered.length / limit),
+    };
+  }
+
+  /**
+   * #3971: one country's count frames (every row, no list filters) plus a
+   * brand count per country tab for the admin's markets.
+   */
+  async summary(
+    query: BrandListSummaryQuery,
+    access: AdminGeoAccess,
+    asOf: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2BrandListSummary>> {
+    const country = normalizeCountry(query.country);
+    assertInScope([country], access.countrySet);
+
+    const everyOffer = (await this.offerModel
+      .find({}, OFFER_FIELDS)
+      .lean()) as unknown as PageOffer[];
+    const rows = (await this.buildListRows(everyOffer, country)).map(
+      (b) => b.row,
+    );
+
+    return adminV2SummaryBlock(
+      {
+        counts: this.countListRows(rows),
+        totals: noSummaryPart(),
+        items: await this.countryTabItems(everyOffer, access),
+      },
+      asOf,
+    );
+  }
+
+  /** Grouped brands plus loose links for one country tab, before filters. */
+  private async buildListRows(
+    everyOffer: PageOffer[],
+    country: string,
+  ): Promise<BuiltListRow[]> {
     const offers = everyOffer.filter((o) => inCountry(o, country));
     const linksPerBrand = new Map<string, number>();
+    const topBrandIds = new Set<string>();
     for (const o of everyOffer) {
       if (!o.brand_id) continue;
       const key = String(o.brand_id);
       linksPerBrand.set(key, (linksPerBrand.get(key) ?? 0) + 1);
+      if (o.extra_store === true) topBrandIds.add(key);
     }
     const brandIds = [
       ...new Set(
@@ -292,42 +429,101 @@ export class BrandPagesService {
       grouped.set(key, [...(grouped.get(key) ?? []), offer]);
     }
 
-    // A brand with one link in total opens that link's own page.
-    const rows: BrandListRow[] = [
-      ...[...grouped].map(([key, members]) => {
-        const brand = brandById.get(key)!;
-        return (linksPerBrand.get(key) ?? 0) > 1
-          ? this.brandRow(brand, members, country)
-          : this.looseRow(members[0], brand);
-      }),
-      ...loose.map((offer) => this.looseRow(offer)),
-    ];
+    const built: BuiltListRow[] = [];
+    for (const [key, members] of grouped) {
+      const brand = brandById.get(key)!;
+      const topBrand = topBrandIds.has(key);
+      const sources = members.map(
+        (o) => text(o.source).toLowerCase() || 'manual',
+      );
+      built.push({
+        row:
+          (linksPerBrand.get(key) ?? 0) > 1
+            ? this.brandRow(brand, members, country, topBrand)
+            : this.looseRow(members[0], brand, topBrand),
+        sources,
+      });
+    }
+    for (const offer of loose) {
+      built.push({
+        row: this.looseRow(offer, undefined, offer.extra_store === true),
+        sources: [text(offer.source).toLowerCase() || 'manual'],
+      });
+    }
+    return built;
+  }
 
+  /** Today's multi/status/search plus #3971 state, partner and sort. */
+  private filterAndSortListRows(
+    rows: BuiltListRow[],
+    query: BrandListQuery,
+  ): BuiltListRow[] {
     const search = text(query.search).toLowerCase();
-    const filtered = rows
-      .filter((row) => query.multi !== 'true' || row.programmes.length > 1)
-      .filter((row) => !query.status || row.status === query.status)
+    const partnerKey = text(query.partner).toLowerCase();
+    const state = text(query.state) as AdminV2ProgramState | '';
+    const order = query.sort === 'live_rate' ? byLiveThenRate : byListRowName;
+
+    return rows
       .filter(
-        (row) =>
+        (built) => query.multi !== 'true' || built.row.programmes.length > 1,
+      )
+      .filter((built) => !query.status || built.row.status === query.status)
+      .filter(
+        (built) =>
+          !state ||
+          built.row.programmes.some((programme) => programme.state === state),
+      )
+      .filter((built) => !partnerKey || built.sources.includes(partnerKey))
+      .filter(
+        (built) =>
           !search ||
-          row.name.toLowerCase().includes(search) ||
-          row.programmes.some(
+          built.row.name.toLowerCase().includes(search) ||
+          built.row.programmes.some(
             (p) =>
               p.name.toLowerCase().includes(search) ||
               p.partner.toLowerCase().includes(search),
           ),
       )
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort(order);
+  }
 
-    const limit = positiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
-    const page = positiveInt(query.page, 1, Number.MAX_SAFE_INTEGER);
-    return {
-      data: filtered.slice((page - 1) * limit, page * limit),
-      page,
-      limit,
-      total: filtered.length,
-      totalPages: Math.ceil(filtered.length / limit),
-    };
+  private countListRows(rows: BrandListRow[]): AdminV2BrandListCounts {
+    const counts = emptyBrandListCounts();
+    for (const row of rows) {
+      if (row.status === 'live') counts.brands_live += 1;
+      else counts.brands_inactive += 1;
+      for (const programme of row.programmes) {
+        if (
+          (ADMIN_V2_PROGRAM_STATES as readonly string[]).includes(
+            programme.state,
+          )
+        ) {
+          counts[PROGRAM_COUNT_KEY[programme.state as AdminV2ProgramState]] +=
+            1;
+        }
+      }
+    }
+    return counts;
+  }
+
+  /**
+   * Brand count per country tab: HQ sees every ISO-2 a programme names plus
+   * GLOBAL when a worldwide programme exists; a country team sees each of
+   * their markets.
+   */
+  private async countryTabItems(
+    everyOffer: PageOffer[],
+    access: AdminGeoAccess,
+  ): Promise<AdminV2BrandListSummary['items']> {
+    const codes = isHqCountrySet(access.countrySet)
+      ? countryCodesFromOffers(everyOffer)
+      : [...access.countrySet].sort();
+    const items: AdminV2BrandListSummary['items'] = {};
+    for (const code of codes) {
+      const rows = await this.buildListRows(everyOffer, code);
+      items[code] = { counts: { brands: rows.length } };
+    }
+    return items;
   }
 
   async get(brandId: string, country: string, access: AdminGeoAccess) {
@@ -860,6 +1056,7 @@ export class BrandPagesService {
     brand: PageBrand,
     members: PageOffer[],
     country: string,
+    topBrand: boolean,
   ): BrandListRow {
     const views = members.map((o) => programmeView(o));
     const mainId = effectiveMainLinkId(views, ...pickedIds(brand, country));
@@ -883,10 +1080,15 @@ export class BrandPagesService {
       customer_rate: main?.highest_rate ?? null,
       status: ordered.some((p) => p.state === 'live') ? 'live' : 'inactive',
       worldwide: ordered.every((p) => p.is_worldwide),
+      top_brand: topBrand,
     };
   }
 
-  private looseRow(offer: PageOffer, brand?: PageBrand): BrandListRow {
+  private looseRow(
+    offer: PageOffer,
+    brand: PageBrand | undefined,
+    topBrand: boolean,
+  ): BrandListRow {
     const view = programmeView(offer);
     const live = view.state === 'live';
     return {
@@ -909,6 +1111,7 @@ export class BrandPagesService {
       customer_rate: live ? view.highest_rate : null,
       status: live ? 'live' : 'inactive',
       worldwide: view.is_worldwide,
+      top_brand: topBrand,
     };
   }
 }

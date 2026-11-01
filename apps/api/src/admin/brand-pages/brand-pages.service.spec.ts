@@ -397,6 +397,103 @@ describe('BrandPagesService', () => {
         service.list({ country: 'TH' }, SG_ONLY),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+
+    it('given #3971 state=hidden_by_partner > then only brands with a paused programme remain', async () => {
+      const result = await service.list(
+        { country: 'TH', state: 'hidden_by_partner' },
+        HQ_ACCESS,
+      );
+
+      expect(result.data.map((r) => r.name)).toEqual(['Shopee']);
+      expect(
+        result.data[0]?.programmes.some((p) => p.state === 'hidden_by_partner'),
+      ).toBe(true);
+    });
+
+    it('given #3971 partner=accesstrade > then only brands with an AccessTrade programme remain', async () => {
+      const result = await service.list(
+        { country: 'TH', partner: 'accesstrade' },
+        HQ_ACCESS,
+      );
+
+      expect(result.data.map((r) => r.name)).toEqual(['Lazada']);
+    });
+
+    it('given #3971 sort=live_rate > then live rows come first, then the higher rate', async () => {
+      const result = await service.list(
+        { country: 'TH', sort: 'live_rate', status: 'live' },
+        HQ_ACCESS,
+      );
+
+      // Live + highest customer_rate first (Agoda 3.5 > Shopee 0.29); Lazada
+      // has no main link / rate so it sorts after rated live rows.
+      expect(
+        result.data.map((r) => [r.name, r.customer_rate]).slice(0, 2),
+      ).toEqual([
+        ['Agoda', 3.5],
+        ['HomePro', 1.7],
+      ]);
+      const lazadaIndex = result.data.findIndex((r) => r.name === 'Lazada');
+      const shopeeIndex = result.data.findIndex((r) => r.name === 'Shopee');
+      expect(shopeeIndex).toBeGreaterThanOrEqual(0);
+      expect(shopeeIndex).toBeLessThan(lazadaIndex);
+    });
+
+    it('given #3971 Top Brands > then every row carries top_brand from extra_store', async () => {
+      const result = await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      expect(result.data.find((r) => r.name === 'Shopee')?.top_brand).toBe(
+        true,
+      );
+      expect(result.data.find((r) => r.name === 'Lazada')?.top_brand).toBe(
+        false,
+      );
+      // Shopee's SG Top Brands link still marks the brand for Thailand.
+      useOffers((o) =>
+        String(o._id) === String(SG_CPS) ? { extra_store: true } : {},
+      );
+      const again = await service.list({ country: 'TH' }, HQ_ACCESS);
+      expect(again.data.find((r) => r.name === 'Shopee')?.top_brand).toBe(true);
+    });
+  });
+
+  describe('summary (#3971)', () => {
+    const NOW = new Date('2026-11-01T12:00:00.000Z');
+
+    it('given Thailand > then it counts brands and programmes by state with no filters', async () => {
+      const { summary } = await service.summary(
+        { country: 'TH' },
+        HQ_ACCESS,
+        NOW,
+      );
+
+      expect(summary.asOf).toBe(NOW.toISOString());
+      expect(summary.totals).toEqual({});
+      expect(summary.counts.brands_live).toBeGreaterThan(0);
+      expect(summary.counts.programs_hidden_by_partner).toBe(1);
+      expect(summary.counts.programs_live).toBeGreaterThan(0);
+      // Country tabs: every ISO-2 named by a programme, plus GLOBAL.
+      expect(summary.items.TH?.counts.brands).toBe(7);
+      expect(summary.items.SG?.counts.brands).toBeGreaterThan(0);
+      expect(summary.items.GLOBAL?.counts.brands).toBe(3);
+    });
+
+    it('given a Singapore-only admin > then items are only their markets', async () => {
+      const { summary } = await service.summary(
+        { country: 'SG' },
+        SG_ONLY,
+        NOW,
+      );
+
+      expect(Object.keys(summary.items).sort()).toEqual(['SG']);
+      expect(summary.items.SG?.counts.brands).toBeGreaterThan(0);
+    });
+
+    it('given an admin limited to Singapore > then Thailand summary is refused', async () => {
+      await expect(
+        service.summary({ country: 'TH' }, SG_ONLY, NOW),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 
   describe('get', () => {

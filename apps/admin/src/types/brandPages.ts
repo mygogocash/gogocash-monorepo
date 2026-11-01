@@ -32,6 +32,11 @@ export type BrandListRow = {
   status: "live" | "inactive";
   /** Every link in the row is used worldwide. */
   worldwide: boolean;
+  /**
+   * #3971: one of the brand's programmes (any country) is its Top Brands
+   * link, or this loose link is. Optional until older APIs catch up.
+   */
+  top_brand?: boolean;
 };
 
 export type BrandPagesResponse = {
@@ -50,6 +55,17 @@ export type BrandPagesQuery = {
   status?: "live" | "inactive";
   page?: number;
   limit?: number;
+  /** #3971: Waiting for review / Paused / other programme-state frames. */
+  state?: ProgrammeState;
+  /** #3971: partner source key (involve, accesstrade, …). */
+  partner?:
+    | "involve"
+    | "accesstrade"
+    | "optimise"
+    | "impact"
+    | "manual";
+  /** #3971: `name` (default) or live first then highest rate. */
+  sort?: "name" | "live_rate";
 };
 
 export type BrandProgramme = {
