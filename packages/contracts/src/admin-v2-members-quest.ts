@@ -251,6 +251,9 @@ export interface AdminV2MembershipTierDeleteResponse {
  * grant again is 409 `ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE`; with it, the
  * same key replays the first grant with `duplicate: true`. The ledger row and
  * its Platform activity event (`point.admin_granted`) commit together.
+ * A frozen wallet is 403 `MEMBER_WALLET_FROZEN`, and an anonymized account or
+ * one scheduled for deletion is 403 `MEMBER_ACCOUNT_CLOSED`; both write
+ * nothing (#5124).
  *
  * Held, not in these types: "Give later" (a date and time) and the status the
  * system sets ("Could not give"). The API grants at once and keeps no status;

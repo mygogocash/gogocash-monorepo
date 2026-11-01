@@ -152,15 +152,17 @@ export async function commitWalletAdjustment(
         return;
       }
 
+      await input.beforeWrite?.(session);
+
       // #5124: a frozen wallet takes no new credit (decision A on #3504),
       // read from the row locked above so a freeze that raced an earlier read
-      // is still seen. Debits, such as a take-back, still go through. A replay
-      // of a credit committed before the freeze returned above.
+      // is still seen. Debits, such as a take-back, still go through. It runs
+      // after the replay above and the caller's own checks in beforeWrite, so
+      // a key that already paid (here or as a conversion) is never answered
+      // "Nothing was credited" (review LOW-1 on #5137).
       if (effect.type === 'credit' && isWalletFrozen(user)) {
         throw frozenWalletCreditRefusal();
       }
-
-      await input.beforeWrite?.(session);
 
       const [created] = await deps.walletAdjustmentModel.create(
         [

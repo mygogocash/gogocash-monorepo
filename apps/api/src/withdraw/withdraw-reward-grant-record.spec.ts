@@ -141,6 +141,7 @@ function buildHarness(
     adjustments,
     activityRows,
     userModel,
+    conversionModel,
     lockedUser,
   };
 }
@@ -580,6 +581,59 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
       );
     },
   );
+
+  // Review LOW-1 on #5137: a key that already paid must never be answered
+  // "Nothing was credited", or the admin drops the command and may grant
+  // again. Every replay and already-granted check wins over the refusal.
+  it('given a same-key conversion granted before the freeze, retried with the switch on > returns that original grant, not 403', async () => {
+    const h = buildHarness();
+    process.env[FLAG_ENV] = '0';
+    const original = (await h.service.createConversionReward(
+      grant(h.userId),
+      'key-flip-frozen',
+      ACTOR,
+    )) as Record<string, unknown>;
+    h.lockedUser.wallet_frozen = true;
+    process.env[FLAG_ENV] = '1';
+
+    const retried = (await h.service.createConversionReward(
+      grant(h.userId),
+      'key-flip-frozen',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(String(retried._id)).toBe(String(original._id));
+    expect(h.conversions).toHaveLength(1);
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(1);
+  });
+
+  it('given a same-key conversion that commits while the switch-on grant is in flight, on a now-frozen wallet > answers already granted, not 403', async () => {
+    process.env[FLAG_ENV] = '1';
+    const h = buildHarness({ lockedUser: { wallet_frozen: true } });
+    // The conversion from the other instance is not there when the grant
+    // first looks, and is there inside the grant's transaction.
+    const racing = {
+      _id: new Types.ObjectId(),
+      reward_idempotency_key: 'key-racing-frozen',
+    };
+    h.conversionModel.findOne.mockImplementation(() => ({
+      session: () => ({ exec: async () => racing }),
+      exec: async () => null,
+    }));
+
+    const refusal = await refusalOf(
+      h.service.createConversionReward(
+        grant(h.userId),
+        'key-racing-frozen',
+        ACTOR,
+      ),
+    );
+
+    expectRefusal(refusal, 409, 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION');
+    expect(h.adjustments).toHaveLength(0);
+    expect(h.activityRows).toHaveLength(0);
+  });
 
   it('given a reward granted before the freeze (switch off) > its retry replays the conversion and writes nothing new', async () => {
     const h = buildHarness();

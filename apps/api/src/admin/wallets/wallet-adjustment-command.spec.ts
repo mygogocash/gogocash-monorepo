@@ -1,4 +1,4 @@
-import { HttpException, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { fakePayoutRecordsDb } from '../../test-support/payout-records-fake-db';
@@ -358,6 +358,50 @@ describe('a frozen wallet takes no credit (#5124)', () => {
     expect(String(retry._id)).toBe(String(first._id));
     expect(h.adjustments).toHaveLength(1);
     expect(h.activity).toHaveLength(1);
+  });
+
+  // Review LOW-1 on #5137: the caller's own refusal (here, a key already paid
+  // as a conversion) wins over the frozen refusal, so a key that already paid
+  // is never answered "Nothing was credited".
+  it('given a frozen wallet > a refusal from beforeWrite reaches the caller instead of the frozen refusal', async () => {
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+    const alreadyGranted = new ConflictException({
+      code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
+      message:
+        'This reward was already given as a conversion. Nothing was credited a second time.',
+    });
+    const beforeWrite = jest.fn(async () => {
+      throw alreadyGranted;
+    });
+
+    await expect(
+      commitWalletAdjustment(h.deps as never, {
+        userId: h.userId,
+        effect: {
+          type: 'credit',
+          amount: 50,
+          currency: 'THB',
+          reason: 'Order not tracked',
+          reward_kind: 'prize',
+        },
+        actor: ACTOR,
+        idempotencyKey: 'key-racing',
+        beforeWrite,
+        activity: () => ({
+          actor_type: 'admin',
+          actor_id: ACTOR.id,
+          actor_label: ACTOR.label,
+          action: 'conversion.reward_granted',
+          entity_type: 'wallet_adjustment',
+          entity_id: 'unused',
+          summary: 'test',
+          metadata: {},
+        }),
+      }),
+    ).rejects.toBe(alreadyGranted);
+    expect(beforeWrite).toHaveBeenCalledTimes(1);
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
   });
 
   it.each([false, undefined, null])(
