@@ -1,7 +1,30 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { compareToBaseline, scanSource } from "./audit.mjs";
+
+const SCRIPT = fileURLToPath(new URL("./audit.mjs", import.meta.url));
+const POLICY = JSON.parse(
+  readFileSync(new URL("./policy.json", import.meta.url), "utf8"),
+);
+const run = (args, script = SCRIPT) =>
+  spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+const tempDir = (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "design-tokens-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
 
 const APP = "apps/app/src/screens/Example.tsx";
 const ADMIN = "apps/admin/src/components/Example.tsx";
@@ -110,15 +133,17 @@ test("honours a design-ok: comment on the line or within the five lines above", 
 });
 
 test("token files and allow rules come from the policy", () => {
+  const ART = "apps/app/src/components/EmptyIllustration.tsx";
   const policy = {
-    tokenFiles: ["apps/app/src/theme/**"],
+    tokenFiles: ["apps/app/src/theme/colorPalettes.ts"],
     allow: [
-      { id: "partner", categories: ["color"], values: ["#06c755"] },
       {
-        id: "art",
+        id: "partner",
         categories: ["color"],
-        paths: ["apps/app/src/components/*Illustration.tsx"],
+        paths: [APP],
+        values: ["#06c755"],
       },
+      { id: "art", categories: ["color"], paths: [ART], values: ["#123456"] },
     ],
   };
   const token = scanSource(
@@ -135,26 +160,131 @@ test("token files and allow rules come from the policy", () => {
   );
 
   const art = scanSource(
-    'const c = { color: "#123456", fontSize: 13 };',
-    "apps/app/src/components/EmptyIllustration.tsx",
+    'const c = { color: "#123456", fontSize: 13, borderColor: "#654321" };',
+    ART,
     policy,
   );
   assert.deepEqual(withStatus(art), [
     "color:#123456:allowed",
+    "color:#654321:uncovered",
     "fontSize:13:uncovered",
   ]);
 
-  const deeper = scanSource(
-    'const c = "#123456";',
-    "apps/app/src/components/deeper/EmptyIllustration.tsx",
-    policy,
-  );
-  assert.deepEqual(withStatus(deeper), ["color:#123456:uncovered"]);
+  const elsewhere = scanSource('const c = "#123456";', ADMIN, policy);
+  assert.deepEqual(withStatus(elsewhere), ["color:#123456:uncovered"]);
+});
 
+test("a policy names exact files, and every allow rule names both files and values", () => {
+  const scan = (policy) => () => scanSource("", APP, policy);
   assert.throws(
-    () => scanSource("", APP, { allow: [{ id: "everything" }] }),
-    /needs an id and paths or values/,
+    scan({ tokenFiles: ["apps/app/src/theme/**"] }),
+    /tokenFiles must list exact file paths/,
   );
+  assert.throws(
+    scan({ allow: [{ id: "everywhere", values: ["#06C755"] }] }),
+    /needs an id, paths and values/,
+  );
+  assert.throws(
+    scan({ allow: [{ id: "whole-file", paths: [APP] }] }),
+    /needs an id, paths and values/,
+  );
+  assert.throws(
+    scan({
+      allow: [{ id: "folder", paths: ["apps/app/**"], values: ["#06C755"] }],
+    }),
+    /must list exact file paths/,
+  );
+});
+
+test("the shipped policy counts helpers, demo data and interface colours in mark or art files", () => {
+  const status = (source, file) =>
+    scanSource(source, file, POLICY).map((f) =>
+      [f.category, f.value, f.status, f.rule].filter(Boolean).join(":"),
+    );
+  assert.deepEqual(
+    status(
+      "const s = { fontSize: 22 };",
+      "apps/app/src/theme/sectionHeader.ts",
+    ),
+    ["fontSize:22:uncovered"],
+  );
+  assert.deepEqual(
+    status('const c = "#00CC99";', "apps/app/src/theme/colorPalettes.ts"),
+    ["color:#00CC99:tokenFile"],
+  );
+  assert.deepEqual(
+    status('const glow = "#4285F4";', "apps/app/src/design/webDesignParity.ts"),
+    ["color:#4285F4:uncovered"],
+  );
+  assert.deepEqual(
+    status(
+      'const f = "#1877F2";',
+      "apps/app/src/components/SocialBrandIcons.tsx",
+    ),
+    ["color:#1877F2:allowed:partner-brand-colours"],
+  );
+  assert.deepEqual(
+    status(
+      'const luma = "#1F2421"; const youtube = "#FF0000";',
+      "apps/app/src/screens/guide/settings/SettingsGuideCommunity.tsx",
+    ),
+    [
+      "color:#1F2421:uncovered",
+      "color:#FF0000:allowed:partner-mark-black-white-red",
+    ],
+  );
+  assert.deepEqual(
+    status(
+      'const apple = "#3B3B3B";',
+      "apps/app/src/components/ProfileSocialBrandIcons.tsx",
+    ),
+    ["color:#3B3B3B:uncovered"],
+  );
+  assert.deepEqual(
+    status(
+      'const ground = pickThemed(colors, "#E8F8F2", colors.primarySoft); const skin = "#D4A574";',
+      "apps/app/src/components/golink/GoLinkGuidelineIllustrations.tsx",
+    ),
+    ["color:#D4A574:allowed:illustrations", "color:#E8F8F2:uncovered"],
+  );
+  assert.deepEqual(
+    status(
+      'const stop = "#00CC99";',
+      "apps/app/src/components/QuestCoinIcon.tsx",
+    ),
+    ["color:#00CC99:uncovered"],
+  );
+});
+
+test("the design-set split reads what the gate reads, so a class after a URL is not blocked", () => {
+  const source = [
+    'export const A = () => <a href="https://x.co" className="text-[11px]">x</a>;',
+    'const label = "text-[11px]";',
+  ].join("\n");
+  assert.deepEqual(withStatus(scanSource(source, ADMIN)), [
+    "fontSize:11:uncovered",
+    "fontSize:11:designSet",
+  ]);
+});
+
+test("the copied comment masking and chunk extraction are the gate's own", () => {
+  const gate = readFileSync(
+    new URL("../../apps/admin/scripts/check-design-set.mjs", import.meta.url),
+    "utf8",
+  );
+  const mine = readFileSync(SCRIPT, "utf8");
+  for (const name of ["maskComments", "extractChunks"]) {
+    const body = (text) =>
+      new RegExp(`^function ${name}\\(text\\) \\{[\\s\\S]*?^\\}`, "m").exec(
+        text,
+      )?.[0];
+    assert.ok(body(gate), `${name} is no longer in check-design-set.mjs`);
+    assert.equal(
+      body(mine),
+      body(gate),
+      `${name} differs from the gate's copy`,
+    );
+  }
 });
 
 test("in CSS, @theme blocks are the tokens and everything else counts", () => {
@@ -205,4 +335,72 @@ test("the ratchet fails on new findings, reports fixed ones as stale, and ignore
     added: [],
     stale: [],
   });
+});
+
+test("CSS @apply class lists count, and so do their arbitrary colours", () => {
+  const css =
+    ".tip { @apply !mb-0 !text-[10px] rounded-[40px] border-[0.5px] bg-[rgb(0_0_0/0.5)]; }";
+  assert.deepEqual(brief(scanSource(css, "apps/admin/src/app/globals.css")), [
+    "1:color:rgb(0 0 0/0.5)",
+    "1:fontSize:10",
+    "1:radius:40",
+  ]);
+});
+
+test("percentages never count, with or without decimals", () => {
+  const source =
+    'const s = { padding: "12.5%", margin: "50%", gap: "12.5px" };';
+  assert.deepEqual(brief(scanSource(source, APP)), ["1:spacing:12.5"]);
+});
+
+test("rgb() written with Tailwind's underscores counts in a class", () => {
+  const source = 'const cls = "bg-[rgb(0_0_0/0.5)] p-4";';
+  assert.deepEqual(brief(scanSource(source, APP)), ["1:color:rgb(0 0 0/0.5)"]);
+});
+
+test("a short hex that reads as a word, or runs into a dot, is not a colour", () => {
+  const source = [
+    'const anchor = "#add";',
+    'const word = "#cafe";',
+    'const file = "#0af.svg";',
+    'const white = "#fff";',
+    'const mixed = "#0af";',
+  ].join("\n");
+  assert.deepEqual(brief(scanSource(source, APP)), [
+    "4:color:#FFF",
+    "5:color:#0AF",
+  ]);
+});
+
+test("the command exits 0 on a clean check and 1 on a stale baseline entry", (t) => {
+  const baseline = path.join(tempDir(t), "baseline.json");
+  assert.equal(run(["--app", "admin", "--write-baseline", baseline]).status, 0);
+  assert.equal(run(["--app", "admin", "--check", baseline]).status, 0);
+  const written = JSON.parse(readFileSync(baseline, "utf8"));
+  written.findings.push({
+    file: "apps/admin/src/gone.tsx",
+    category: "color",
+    value: "#123456",
+    count: 1,
+  });
+  writeFileSync(baseline, JSON.stringify(written));
+  const stale = run(["--app", "admin", "--check", baseline]);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /no longer match anything/);
+});
+
+test("bad input exits 2: an empty value, a baseline of the wrong shape, an unknown app", (t) => {
+  const wrongShape = path.join(tempDir(t), "wrong-shape.json");
+  writeFileSync(wrongShape, JSON.stringify({ findings: "none" }));
+  assert.equal(run(["--check", ""]).status, 2);
+  assert.equal(run(["--app", "admin", "--check", wrongShape]).status, 2);
+  assert.equal(run(["--app", "web"]).status, 2);
+});
+
+test("the command still runs when started through a symlink", (t) => {
+  const link = path.join(tempDir(t), "audit-link.mjs");
+  symlinkSync(SCRIPT, link);
+  const result = run(["--app", "web"], link);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--app must be one of admin, app/);
 });
