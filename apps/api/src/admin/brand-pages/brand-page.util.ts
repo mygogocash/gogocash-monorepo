@@ -93,7 +93,7 @@ export type ProgrammeOffer = TrackingPeriodFields & {
 };
 
 /** Same 30% fallback the admin program form and Fee Structure use. */
-export const DEFAULT_BRAND_PAGE_FEE_PERCENT = 30;
+const DEFAULT_BRAND_PAGE_FEE_PERCENT = 30;
 
 /**
  * Fee Structure % → net factor. Non-finite / out-of-range fees fall back to 30,
@@ -128,14 +128,14 @@ export function partnerRateFromMember(
 }
 
 /** Positive finite max cap, else null ("No max cap"). */
-export function programmeMaxCap(offer: { max_cap?: unknown }): number | null {
+function programmeMaxCap(offer: { max_cap?: unknown }): number | null {
   const value = offer.max_cap;
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? value
     : null;
 }
 
-export function programmeCurrency(offer: { currency?: unknown }): string {
+function programmeCurrency(offer: { currency?: unknown }): string {
   const raw = typeof offer.currency === 'string' ? offer.currency.trim() : '';
   return raw || 'THB';
 }
@@ -152,7 +152,7 @@ function isoDay(value: unknown): string | null {
 }
 
 /** Waiting → first appearance; Paused → partner hide instant; else none. */
-export function programmeStateAt(
+function programmeStateAt(
   offer: ProgrammeOffer,
   state: ProgrammeState,
 ): string | null {
@@ -193,7 +193,7 @@ function positiveIntOrNull(value: unknown): number | null {
 }
 
 /** Basename from a stored original_name or URL path; nothing invented. */
-export function mediaFileName(
+function mediaFileName(
   asset: BrandMediaAssetFields | null | undefined,
 ): string | null {
   if (!asset) return null;
