@@ -49,10 +49,16 @@ function matchesStatus(program: BrandProgramme, filter: StatusFilter) {
 export default function ProgramsSection({
   page,
   onMakeMain,
+  onAddProgram,
 }: {
   page: BrandPageView;
   /** Resolves after the save; throws with the API's error. */
   onMakeMain: (program: BrandProgramme) => Promise<void>;
+  /**
+   * Superadmin-only (#3983). Opens the Add program panel. Omit for viewers
+   * and other roles so the button never shows.
+   */
+  onAddProgram?: () => void;
 }) {
   const [status, setStatus] = useState<StatusFilter>("");
   const [partner, setPartner] = useState("");
@@ -213,6 +219,19 @@ export default function ProgramsSection({
             ? " A main link picked on this tab is used in every country it works in."
             : ""
         }`}
+        actions={
+          onAddProgram ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              aria-label="Add program"
+              onClick={onAddProgram}
+            >
+              Add program
+            </Button>
+          ) : null
+        }
       />
       {needsPick.length ? (
         <Notice tone="rule">

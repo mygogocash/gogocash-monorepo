@@ -38,6 +38,15 @@ vi.mock("@/lib/api", () => ({
     uploadBrandMedia: mocks.uploadBrandMedia,
     deleteBrand: mocks.deleteBrand,
     getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
+    getBrandPages: vi.fn().mockResolvedValue({
+      data: [],
+      page: 1,
+      limit: 50,
+      total: 0,
+      totalPages: 0,
+    }),
+    previewBrandGrouping: vi.fn(),
+    applyBrandGrouping: vi.fn(),
   },
 }));
 vi.mock("@/lib/api/adminV2BrandsMarketingApi", () => ({
@@ -581,6 +590,24 @@ describe("redesign brand page", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Switch off brand" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("superadmin sees Add program next to Programs (#3983)", async () => {
+    renderPage();
+    await programsTable();
+    expect(
+      screen.getByRole("button", { name: "Add program" }),
+    ).toBeInTheDocument();
+  });
+
+  it("viewer does not see Add program (#3983)", async () => {
+    mocks.apiRole = "viewer";
+    mocks.perms = new Set();
+    renderPage();
+    await programsTable();
+    expect(
+      screen.queryByRole("button", { name: "Add program" }),
     ).not.toBeInTheDocument();
   });
 

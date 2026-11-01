@@ -20,6 +20,7 @@ import {
   switchBrand,
 } from "@/lib/api/adminV2BrandsMarketingApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type {
   BrandPageInfoInput,
   BrandPageView,
@@ -29,6 +30,7 @@ import type {
 import { formatDateTimeLine } from "../../format";
 import PageHeader from "../../PageHeader";
 import { ButtonLink } from "../../ui/Button";
+import DetailPanelDock from "../../ui/DetailPanelDock";
 import StatusPill from "../../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../../ui/SummaryFrames";
 import BrandLogo from "../BrandLogo";
@@ -37,6 +39,7 @@ import ChangeHistory from "../ChangeHistory";
 import CountryPicker from "../CountryPicker";
 import { Toast, type ToastMessage } from "../parts";
 import StateBox from "../StateBox";
+import AddProgramPanel from "./AddProgramPanel";
 import BrandInfoSection from "./BrandInfoSection";
 import LogoCoverSection from "./LogoCoverSection";
 import { countryNames, joinNames, programCounts } from "./programDisplay";
@@ -68,9 +71,11 @@ export default function BrandPage({
   country: string;
 }) {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, apiRole } = usePermissions();
   const canManage = can("brands:manage");
+  const canAddProgram = isSuperadminApiRole(apiRole);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [addProgramOpen, setAddProgramOpen] = useState(false);
   const closeToast = useCallback(() => setToast(null), []);
   const key = pageKey(brandId, country);
   const query = useQuery({
@@ -274,7 +279,11 @@ export default function BrandPage({
           totals={isAll ? [programsFrame] : [customersFrame, programsFrame]}
         />
       </div>
-      <ProgramsSection page={page} onMakeMain={makeMain} />
+      <ProgramsSection
+        page={page}
+        onMakeMain={makeMain}
+        onAddProgram={canAddProgram ? () => setAddProgramOpen(true) : undefined}
+      />
       <BrandInfoSection
         key={JSON.stringify(page.info)}
         page={page}
@@ -318,6 +327,24 @@ export default function BrandPage({
         description="Changes to the brand info and main links, with who made them."
       />
       <Toast toast={toast} onClose={closeToast} />
+      {canAddProgram ? (
+        <DetailPanelDock>
+          <AddProgramPanel
+            open={addProgramOpen}
+            brandId={page.brand._id}
+            brandName={name}
+            pageView={page.view}
+            onClose={() => setAddProgramOpen(false)}
+            onAdded={() => {
+              reloadBrand();
+              setToast({
+                title: `Program added to ${name}`,
+                text: "It shows in Programs. Undo stays on Brand grouping.",
+              });
+            }}
+          />
+        </DetailPanelDock>
+      ) : null}
     </div>
   );
 }
