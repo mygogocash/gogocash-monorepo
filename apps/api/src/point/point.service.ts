@@ -1146,6 +1146,7 @@ export class PointService {
           | 'has_shopped'
           | 'bonus_conversion_count'
           | 'bonus_earned'
+          | 'bonus_taken_back_count'
           | 'bonus_pending'
           | 'bonus_pending_count',
           unknown

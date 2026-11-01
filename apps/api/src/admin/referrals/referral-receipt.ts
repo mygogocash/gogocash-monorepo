@@ -45,7 +45,10 @@ export interface ReferralReceiptLine {
 }
 
 export interface ReferralReceiptTotals {
-  /** The friend's slots: every bonus but a voided one (#3484 S2b M2). */
+  /**
+   * The friend's slots: every bonus but a voided one (#3484 S2b M2) or a final
+   * take-back, whose slot the clawback freed (18B, #4812).
+   */
   slots: number;
   /** Paid conversions only (#3484 S2b). */
   conversions: number;

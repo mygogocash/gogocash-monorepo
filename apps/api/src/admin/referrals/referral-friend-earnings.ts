@@ -28,7 +28,8 @@ import type {
 export interface FriendEarnings {
   /**
    * The friend's slots: every bonus except a voided one, so a waiting bonus holds
-   * its slot and a voided one frees it (#3484 S2b). The friend's band reads this.
+   * its slot and a voided one frees it (#3484 S2b), as a final take-back does
+   * (18B, #4812: the clawback freed it). The friend's band reads this.
    */
   conversions: number;
   /** Money credited to the inviter for them: paid bonuses only (#3484 S2b). */

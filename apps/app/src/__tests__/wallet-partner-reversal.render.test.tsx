@@ -177,6 +177,8 @@ describe("#3107 D3-B Wallet > the partner take-back line", () => {
       within(sheet).getByTestId("guide-wallet-partner-notice").textContent,
     ).toContain(NOTICE_TEXT);
     expect(sheet.textContent).not.toContain("Product");
+    // 18B (#4812): the partner notice keeps the sheet's only "Reason" line.
+    expect(within(sheet).getAllByText("Reason")).toHaveLength(1);
   });
 
   it("today's page > given the design mix off, a take-back and the owed amount > then the row, its kind word and the owed notice show", async () => {

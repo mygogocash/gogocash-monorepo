@@ -205,12 +205,19 @@ export type ReferralInsights = {
     currency: string;
     count: number;
     amount: number;
+    /** 18B (#4812): how many of them were taken back; sent only when one was. */
+    taken_back_count?: number;
   }[];
   /**
    * #4361: paid bonuses whose currency cannot be read (no bonus row, or a
    * code that is not three letters), in no total. Sent only when there is one.
    */
   bonus_paid_currency_unknown?: number;
+  /**
+   * 18B (#4812): of the THB bonuses in `bonus_paid`, how many the clawback took
+   * back. They stay in `bonus_paid`, which is gross. Sent only when there is one.
+   */
+  bonus_paid_taken_back?: number;
 };
 
 type ReferralInsightPeopleRow = {

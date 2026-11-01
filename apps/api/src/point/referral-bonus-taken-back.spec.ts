@@ -40,6 +40,32 @@ describe('referralBonusTakenBackOf (18B slice 3b, #4812)', () => {
     ).toBeUndefined();
   });
 
+  it('reads a final marker that is not a valid date as absent', () => {
+    const of = (bonus: Record<string, unknown>) =>
+      referralBonusTakenBackOf({ bonus, payout: payoutRow });
+    // Only a valid date is a marker, as the clawback reads it by type: a
+    // final take-back frees the slot, so a stray value must never do that.
+    expect(
+      of(
+        paidBonus({
+          referral_bonus_reversal_open_at: OPEN_AT,
+          referral_bonus_reversal_final_at: 'not a date',
+        }),
+      ),
+    ).toBe('open');
+    expect(
+      of(
+        paidBonus({
+          referral_bonus_reversal_open_at: OPEN_AT,
+          referral_bonus_reversal_final_at: new Date('not a date'),
+        }),
+      ),
+    ).toBe('open');
+    expect(
+      of(paidBonus({ referral_bonus_reversal_final_at: 'not a date' })),
+    ).toBeUndefined();
+  });
+
   it('never marks a bonus that is not paid', () => {
     for (const conversion_status of ['pending', 'rejected']) {
       expect(

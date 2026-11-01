@@ -16,7 +16,10 @@ import type {
 export interface ReferralFriendSummary {
   /** True once the friend has an approved, non-payout conversion. */
   hasShopped: boolean;
-  /** Bonuses that hold one of the friend's slots: all but a voided one. Drives the row's dots. */
+  /**
+   * Bonuses that hold one of the friend's slots: all but a voided one or a final
+   * take-back (18B, #4812). Drives the row's dots.
+   */
   bonusConversionCount: number;
   /** What those purchases paid the inviter, added up. Paid bonuses only. */
   bonusEarned: number;
@@ -101,6 +104,9 @@ export function summariseReferralFriends(input: {
      * a legacy row whose indexed `user_id` was never backfilled from `aff_sub1`. A
      * voided bonus is proof of a rejected purchase, so it does not (#3484 S2b L2).
      */
+    // A friend whose paid bonus was taken back for good still reads as
+    // shopped: the bonus stays paid and gross, and the row says "Taken back"
+    // (18B, R119).
     if (payout.state !== 'voided') row.hasShopped = true;
     // #3484 S2b: a dot is one of the friend's slots. A waiting bonus holds its slot,
     // and only a voided one frees it. Money is paid bonuses only.
