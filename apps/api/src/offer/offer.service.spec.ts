@@ -1639,6 +1639,43 @@ describe('OfferService', () => {
       });
     });
 
+    it('getCategoryList > given sort_order > then placed first, unplaced oldest first (#4216)', async () => {
+      categoryModel.find.mockReturnValueOnce(
+        makeQuery([
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b35'),
+            name: 'Unplaced New',
+            createdAt: new Date('2026-03-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b36'),
+            name: 'Placed Second',
+            sort_order: 1,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b37'),
+            name: 'Unplaced Old',
+            createdAt: new Date('2026-02-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b38'),
+            name: 'Placed First',
+            sort_order: 0,
+            createdAt: new Date('2026-04-01T00:00:00.000Z'),
+          },
+        ]),
+      );
+
+      const result = await service.getCategoryList('');
+      expect(result.map((row) => row.name)).toEqual([
+        'Placed First',
+        'Placed Second',
+        'Unplaced Old',
+        'Unplaced New',
+      ]);
+    });
+
     describe('stored category records', () => {
       const originalPublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
       const originalExtraOrigins = process.env.R2_TRUSTED_EXTRA_ORIGINS;

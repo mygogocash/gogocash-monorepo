@@ -136,6 +136,14 @@ export class Category {
 
   @Prop({ type: CategoryMediaAssetSchema, required: false })
   banner_asset?: CategoryMediaAsset;
+
+  /**
+   * #4216 — display order set by `PUT /admin/category-order`. Present integer
+   * = placed index (first shown first). Absent/null = unplaced; those follow
+   * placed rows, oldest `createdAt` first.
+   */
+  @Prop({ required: false })
+  sort_order?: number;
 }
 
 export const CategorySchema = SchemaFactory.createForClass(Category);

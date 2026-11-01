@@ -18,6 +18,8 @@ import { CreditScoresController } from './credit-scores/credit-scores.controller
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { SearchController } from './search/search.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 import { BrandController } from 'src/brand/brand.controller';
@@ -1126,5 +1128,70 @@ describe('BE-14 live-scoring is viewer like the quest list (#4246)', () => {
         permissions: ['users:view'],
       }),
     ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #4216: category order and search clash-check take Create brand's bar
+ * (`support` + brands:manage). Checked with the REAL RolesGuard.
+ */
+describe('BE-16 category order and search clash-check guards (#4216)', () => {
+  const orderHandler = (
+    CategoryOrderController.prototype as unknown as Record<string, object>
+  ).saveOrder;
+  const clashHandler = (
+    SearchController.prototype as unknown as Record<string, object>
+  ).clashCheck;
+  const createHandler = (
+    BrandController.prototype as unknown as Record<string, object>
+  ).create;
+  const guard = new RolesGuard(new Reflector());
+  const run = (
+    handler: object,
+    Class: unknown,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => Class,
+    } as unknown as ExecutionContext);
+
+  it('PUT /admin/category-order declares support + brands:manage like POST /brand', () => {
+    expect(orderHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, orderHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('POST /admin/search/rules/clash-check declares support + brands:manage', () => {
+    expect(clashHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, clashHandler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, clashHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support with brands:manage through both routes', () => {
+    const user = {
+      sub: 'support-1',
+      role: 'support',
+      permissions: ['brands:manage'],
+    };
+    expect(run(orderHandler, CategoryOrderController, user)).toBe(true);
+    expect(run(clashHandler, SearchController, user)).toBe(true);
+  });
+
+  it('refuses a viewer on both routes', () => {
+    const user = { sub: 'viewer-1', role: 'viewer' };
+    expect(() => run(orderHandler, CategoryOrderController, user)).toThrow(
+      ForbiddenException,
+    );
+    expect(() => run(clashHandler, SearchController, user)).toThrow(
+      ForbiddenException,
+    );
   });
 });

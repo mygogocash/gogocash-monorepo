@@ -908,12 +908,21 @@ describe('API route inventory', () => {
       //   live-scoring flag (configured + mode + live). Same 400/404/503
       //   words as score-status; that Super Admin route keeps job counts.
       //   Read only, not MCP-allowlisted.
-      total: 673,
-      controllers: 114,
-      paths: 584,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#4216):
+      //   CategoryOrderController with PUT /admin/category-order. `support` +
+      //   brands:manage and head office only, like PATCH
+      //   /admin/update-category/:id. Writes Category.sort_order; one Platform
+      //   activity per save. Not MCP-allowlisted.
+      // +0 controllers / +1 path / +1 total / +1 role_gated 2026-11-01 (#4216):
+      //   POST /admin/search/rules/clash-check on SearchController. `support` +
+      //   brands:manage like createRule; market-scoped via the offer. Dry-run;
+      //   no write, not MCP-allowlisted.
+      total: 675,
+      controllers: 115,
+      paths: 586,
       public: 97,
       authenticated: 149,
-      role_gated: 414,
+      role_gated: 416,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1684,6 +1693,17 @@ describe('API route inventory', () => {
       'support',
     ]);
     expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    // #4216: category order and search clash-check take brands:manage writes.
+    expect(findRoute(inventory, 'PUT', '/admin/category-order')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/search/rules/clash-check'),
+    ).toMatchObject({
       classification: 'role-gated',
       roles: ['support'],
     });

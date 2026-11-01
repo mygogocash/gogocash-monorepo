@@ -28,6 +28,7 @@ import {
   BulkImportBlacklistDto,
   CreateSearchRuleDto,
   UpdateSearchRuleDto,
+  SearchRuleClashCheckDto,
 } from './dto/search.dto';
 
 @ApiTags('Search Config')
@@ -54,6 +55,15 @@ export class SearchController {
   getRules(@Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
       this.searchService.getRules(access),
+    );
+  }
+
+  @Post('rules/clash-check')
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  clashCheck(@Body() dto: SearchRuleClashCheckDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.checkRuleClash(dto, access),
     );
   }
 

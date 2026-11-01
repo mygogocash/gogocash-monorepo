@@ -1,6 +1,13 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, type Model } from 'mongoose';
+import type {
+  AdminV2SearchRuleClash,
+  AdminV2SearchRuleClashCheckResponse,
+  AdminV2SearchRuleClashDraftWinner,
+  AdminV2SearchRuleClashPeer,
+  AdminV2SearchRuleTreatment,
+} from '@gogocash/contracts';
 import { requireObjectId } from 'src/common/mongo-query';
 import { FeaturedSearchTerm } from './schemas/featured-term.schema';
 import { SearchBoostRule } from './schemas/boost-rule.schema';
@@ -20,13 +27,54 @@ import {
   normalizeSearchRuleKeywords,
   type SearchRuleTreatment,
 } from './search-rule.contract';
-import { CreateSearchRuleDto, UpdateSearchRuleDto } from './dto/search.dto';
+import {
+  CreateSearchRuleDto,
+  SearchRuleClashCheckDto,
+  UpdateSearchRuleDto,
+} from './dto/search.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   diffActivityFields,
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
+
+function treatmentRank(treatment: AdminV2SearchRuleTreatment): number {
+  if (treatment === 'blocked') return 3;
+  if (treatment === 'pinned') return 2;
+  return 1;
+}
+
+/** Positive when `a` beats `b` for a shared keyword (contract order). */
+function peerWins(
+  a: Pick<AdminV2SearchRuleClashPeer, 'treatment' | 'weight' | 'created_at'>,
+  b: Pick<AdminV2SearchRuleClashPeer, 'treatment' | 'weight' | 'created_at'>,
+): number {
+  const rank = treatmentRank(a.treatment) - treatmentRank(b.treatment);
+  if (rank !== 0) return rank;
+  const weightA = a.weight ?? 0;
+  const weightB = b.weight ?? 0;
+  if (weightA !== weightB) return weightA - weightB;
+  // Older first when tied.
+  return b.created_at.localeCompare(a.created_at);
+}
+
+function clashWeight(
+  treatment: AdminV2SearchRuleTreatment,
+  weight: number | undefined,
+  boostWeight: number | undefined,
+): number | null {
+  if (treatment === 'blocked') return null;
+  if (weight !== undefined) return Number(weight);
+  if (boostWeight !== undefined) return Number(boostWeight);
+  return 1;
+}
+
+function toIsoCreatedAt(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string' && value) return value;
+  return new Date(0).toISOString();
+}
 
 const SEARCH_RULE_AUDIT_FIELDS = [
   'offer_id',
@@ -175,10 +223,11 @@ export class SearchService {
     actor?: AdminActor,
   ) {
     await this.assertOfferAccess(data.offer_id, access);
+    const keywords = normalizeSearchRuleKeywords(data.keywords);
     const created = await this.boostModel.create({
       offer_id: data.offer_id,
       treatment: data.treatment,
-      keywords: normalizeSearchRuleKeywords(data.keywords),
+      keywords,
       ...(data.weight !== undefined ? { weight: data.weight } : {}),
       ...(data.treatment === 'boost' ? { boost_weight: data.weight ?? 1 } : {}),
       is_active: data.is_active ?? true,
@@ -205,7 +254,24 @@ export class SearchService {
         metadata: { changes },
       });
     }
-    return created;
+    const clashes = (
+      await this.checkRuleClash(
+        {
+          offer_id: data.offer_id,
+          treatment: data.treatment,
+          keywords,
+          weight: data.weight,
+          rule_id: String(created._id),
+        },
+        access,
+      )
+    ).clashes;
+    const plain =
+      typeof (created as { toObject?: () => Record<string, unknown> })
+        .toObject === 'function'
+        ? (created as { toObject: () => Record<string, unknown> }).toObject()
+        : { ...(created as object) };
+    return { ...plain, clashes };
   }
 
   async updateRule(
@@ -254,7 +320,136 @@ export class SearchService {
         });
       }
     }
-    return updated;
+    if (!updated) return updated;
+    const row = updated.toObject() as unknown as Record<string, unknown>;
+    const treatment = (row.treatment ?? 'boost') as SearchRuleTreatment;
+    const clashes = (
+      await this.checkRuleClash(
+        {
+          offer_id: String(row.offer_id ?? data.offer_id ?? ''),
+          treatment,
+          keywords: normalizeSearchRuleKeywords(
+            row.keywords as string[] | undefined,
+          ),
+          weight:
+            typeof row.weight === 'number'
+              ? row.weight
+              : typeof row.boost_weight === 'number'
+                ? row.boost_weight
+                : undefined,
+          rule_id: id,
+        },
+        access,
+      )
+    ).clashes;
+    return { ...row, clashes };
+  }
+
+  /**
+   * #4216 — dry-run: every other active rule that shares a keyword, and who
+   * members see for that word (blocked > pinned > boost; higher weight; older).
+   */
+  async checkRuleClash(
+    data: SearchRuleClashCheckDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<AdminV2SearchRuleClashCheckResponse> {
+    await this.assertOfferAccess(data.offer_id, access);
+    const keywords = normalizeSearchRuleKeywords(data.keywords);
+    if (keywords.length === 0) return { clashes: [] };
+
+    const excludeId = data.rule_id?.trim() ?? '';
+    const rows = await this.boostModel
+      .find({ is_active: { $ne: false } })
+      .lean();
+    const peers = rows.filter(
+      (row) => row.is_active !== false && String(row._id) !== excludeId,
+    );
+
+    const offerIds = [
+      ...new Set(
+        [data.offer_id, ...peers.map((row) => String(row.offer_id))].filter(
+          Boolean,
+        ),
+      ),
+    ];
+    const objectIdOfferIds = offerIds.filter((id) => isValidObjectId(id));
+    const offers = objectIdOfferIds.length
+      ? await this.offerModel
+          .find({ _id: { $in: objectIdOfferIds } })
+          .select('offer_name offer_name_display')
+          .lean()
+      : [];
+    const offerNames = new Map(
+      offers.map((offer) => [
+        String(offer._id),
+        offer.offer_name_display?.trim() || offer.offer_name || '',
+      ]),
+    );
+
+    const draftTreatment = data.treatment as AdminV2SearchRuleTreatment;
+    const draftWeight = clashWeight(draftTreatment, data.weight, data.weight);
+    // Far-future so a draft loses age ties (older stored rule wins).
+    const draftPeer: AdminV2SearchRuleClashPeer = {
+      id: excludeId || 'draft',
+      offer_id: data.offer_id,
+      offer_name: offerNames.get(data.offer_id) ?? '',
+      treatment: draftTreatment,
+      weight: draftWeight,
+      created_at: '9999-12-31T00:00:00.000Z',
+    };
+
+    const peerByKeyword = (keyword: string): AdminV2SearchRuleClashPeer[] =>
+      peers
+        .filter((row) =>
+          normalizeSearchRuleKeywords(row.keywords).includes(keyword),
+        )
+        .map((row) => {
+          const treatment = (row.treatment ??
+            'boost') as AdminV2SearchRuleTreatment;
+          return {
+            id: String(row._id),
+            offer_id: String(row.offer_id),
+            offer_name: offerNames.get(String(row.offer_id)) ?? '',
+            treatment,
+            weight: clashWeight(
+              treatment,
+              row.weight !== undefined ? Number(row.weight) : undefined,
+              row.boost_weight !== undefined
+                ? Number(row.boost_weight)
+                : undefined,
+            ),
+            created_at: toIsoCreatedAt((row as { createdAt?: Date }).createdAt),
+          };
+        });
+
+    const clashes: AdminV2SearchRuleClash[] = [];
+    for (const keyword of keywords) {
+      const others = peerByKeyword(keyword);
+      if (others.length === 0) continue;
+      const ranked = [...others].sort((a, b) => peerWins(b, a));
+      const bestOther = ranked[0]!;
+      const draftWins = peerWins(draftPeer, bestOther) > 0;
+      const winner:
+        AdminV2SearchRuleClashPeer | AdminV2SearchRuleClashDraftWinner =
+        draftWins
+          ? {
+              id: null,
+              offer_id: data.offer_id,
+              offer_name: draftPeer.offer_name,
+              treatment: draftTreatment,
+              weight: draftWeight,
+              created_at: null,
+            }
+          : bestOther;
+      clashes.push({
+        keyword,
+        draft_wins: draftWins,
+        winner,
+        others: ranked,
+      });
+    }
+
+    return { clashes };
   }
 
   async deleteRule(

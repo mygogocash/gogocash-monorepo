@@ -38,6 +38,14 @@ describe('SearchService persistent rules', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    boostModel.find.mockReturnValue({
+      lean: jest.fn().mockResolvedValue([]),
+    });
+    offerModel.find.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+    });
     service = new SearchService(
       featuredModel as never,
       boostModel as never,
@@ -53,7 +61,7 @@ describe('SearchService persistent rules', () => {
       ...value,
     }));
 
-    await service.createRule({
+    const created = await service.createRule({
       offer_id: OFFER_ID,
       treatment: 'boost',
       keywords: ['  Travel ', 'travel', '', 'HOTEL'],
@@ -69,6 +77,7 @@ describe('SearchService persistent rules', () => {
       boost_weight: 7,
       is_active: true,
     });
+    expect(created).toEqual(expect.objectContaining({ clashes: [] }));
   });
 
   it('createRule > with actor > appends search_rule.created', async () => {
@@ -199,7 +208,7 @@ describe('SearchService persistent rules', () => {
       }),
     });
 
-    await service.updateRule(RULE_ID, {
+    const updated = await service.updateRule(RULE_ID, {
       treatment: 'blocked',
       keywords: ['  SCAM ', 'scam', 'Fraud'],
       is_active: false,
@@ -216,6 +225,7 @@ describe('SearchService persistent rules', () => {
       },
       { returnDocument: 'after' },
     );
+    expect(updated).toEqual(expect.objectContaining({ clashes: [] }));
   });
 
   it('deletes the persisted rule by validated id', async () => {
@@ -313,5 +323,128 @@ describe('SearchService persistent rules', () => {
         metadata: expect.objectContaining({ changes: expect.any(Array) }),
       }),
     );
+  });
+
+  describe('checkRuleClash (#4216)', () => {
+    const PEER_BLOCKED = '507f1f77bcf86cd799439021';
+    const PEER_PINNED = '507f1f77bcf86cd799439022';
+    const PEER_BOOST = '507f1f77bcf86cd799439023';
+
+    beforeEach(() => {
+      boostModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: PEER_BLOCKED,
+            offer_id: OFFER_ID,
+            treatment: 'blocked',
+            keywords: ['travel'],
+            is_active: true,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            _id: PEER_PINNED,
+            offer_id: OFFER_ID,
+            treatment: 'pinned',
+            keywords: ['hotel', 'travel'],
+            weight: 5,
+            is_active: true,
+            createdAt: new Date('2026-02-01T00:00:00.000Z'),
+          },
+          {
+            _id: PEER_BOOST,
+            offer_id: OFFER_ID,
+            treatment: 'boost',
+            keywords: ['hotel'],
+            weight: 9,
+            is_active: true,
+            createdAt: new Date('2026-03-01T00:00:00.000Z'),
+          },
+          {
+            _id: 'inactive',
+            offer_id: OFFER_ID,
+            treatment: 'pinned',
+            keywords: ['travel'],
+            weight: 99,
+            is_active: false,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        ]),
+      });
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: OFFER_ID,
+              offer_name: 'Klook Travel - CPS',
+              offer_name_display: 'Klook Travel',
+            },
+          ]),
+        }),
+      });
+    });
+
+    it('returns empty clashes when keywords are empty', async () => {
+      await expect(
+        service.checkRuleClash({
+          offer_id: OFFER_ID,
+          treatment: 'boost',
+          keywords: [],
+        }),
+      ).resolves.toEqual({ clashes: [] });
+      expect(boostModel.find).not.toHaveBeenCalled();
+    });
+
+    it('blocked peers win travel; higher pinned weight wins hotel', async () => {
+      const result = await service.checkRuleClash({
+        offer_id: OFFER_ID,
+        treatment: 'boost',
+        keywords: ['Travel', 'hotel'],
+        weight: 1,
+      });
+      expect(result.clashes.map((row) => row.keyword).sort()).toEqual([
+        'hotel',
+        'travel',
+      ]);
+      const travel = result.clashes.find((row) => row.keyword === 'travel')!;
+      expect(travel.draft_wins).toBe(false);
+      expect(travel.winner).toEqual(
+        expect.objectContaining({
+          id: PEER_BLOCKED,
+          treatment: 'blocked',
+          weight: null,
+        }),
+      );
+      const hotel = result.clashes.find((row) => row.keyword === 'hotel')!;
+      expect(hotel.draft_wins).toBe(false);
+      expect(hotel.winner).toEqual(
+        expect.objectContaining({
+          id: PEER_PINNED,
+          treatment: 'pinned',
+          weight: 5,
+        }),
+      );
+      expect(hotel.others[0]?.id).toBe(PEER_PINNED);
+    });
+
+    it('excludes rule_id when editing and lets a stronger draft win', async () => {
+      const result = await service.checkRuleClash({
+        offer_id: OFFER_ID,
+        treatment: 'blocked',
+        keywords: ['travel'],
+        rule_id: PEER_BLOCKED,
+      });
+      expect(result.clashes).toHaveLength(1);
+      expect(result.clashes[0]?.draft_wins).toBe(true);
+      expect(result.clashes[0]?.winner).toEqual(
+        expect.objectContaining({
+          id: null,
+          treatment: 'blocked',
+          created_at: null,
+        }),
+      );
+      expect(
+        result.clashes[0]?.others.some((peer) => peer.id === PEER_BLOCKED),
+      ).toBe(false);
+    });
   });
 });

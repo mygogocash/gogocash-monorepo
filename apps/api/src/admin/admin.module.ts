@@ -111,6 +111,8 @@ import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { CategoryOrderService } from './category-order/category-order.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -509,6 +511,9 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     TrackingLivenessController,
     BrandPagesController,
     FindCampaignController,
+    // #4216: category display order (own controller so it does not collide
+    // with #3982 edits on AdminController).
+    CategoryOrderController,
     ShopLinksController,
     AdminSessionController,
   ],
@@ -516,6 +521,7 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     AdminService,
     BrandPagesService,
     FindCampaignService,
+    CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,

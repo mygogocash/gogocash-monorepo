@@ -820,6 +820,25 @@ const MY_OFFERS_MAX_LIMIT = 50;
  * out rather than served. #3111: so is an AccessTrade quicklink row's link,
  * which carries no member tag and has no slot this code could add one to.
  */
+/**
+ * #4216 — placed categories (`sort_order` set) first by index, then unplaced
+ * oldest-first. Shared by the public list, admin list, and summary.
+ */
+function compareCategoriesByDisplayOrder(
+  a: { sort_order?: number | null; createdAt?: Date | string | null },
+  b: { sort_order?: number | null; createdAt?: Date | string | null },
+): number {
+  const aPlaced = typeof a.sort_order === 'number';
+  const bPlaced = typeof b.sort_order === 'number';
+  if (aPlaced && bPlaced && a.sort_order !== b.sort_order) {
+    return (a.sort_order as number) - (b.sort_order as number);
+  }
+  if (aPlaced !== bPlaced) return aPlaced ? -1 : 1;
+  const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+  return aCreated - bCreated;
+}
+
 function withMemberTaggedXtraClickLink<
   T extends { source?: string; deeplink?: string; destination_url?: string },
 >(row: T, userId: Types.ObjectId): T {
@@ -2169,13 +2188,18 @@ export class OfferService implements OnApplicationBootstrap {
     search: string,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CategoriesSummary>> {
-    const categories: Array<{ _id: unknown; name?: unknown }> =
-      await this.categoryModel
-        .find(this.activeCategoryFilter(search))
-        .select('_id name')
-        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-        .lean()
-        .exec();
+    const categories: Array<{
+      _id: unknown;
+      name?: unknown;
+      sort_order?: number | null;
+      createdAt?: Date;
+    }> = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .select('_id name sort_order createdAt')
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean()
+      .exec();
+    categories.sort(compareCategoriesByDisplayOrder);
     const count = (filter: Record<string, unknown>) =>
       this.offerModel
         .countDocuments(filter as never)
@@ -2203,7 +2227,10 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   private async findActiveCategories(search: string) {
-    return this.categoryModel.find(this.activeCategoryFilter(search)).lean();
+    const categories = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .lean();
+    return [...categories].sort(compareCategoriesByDisplayOrder);
   }
 
   /**
