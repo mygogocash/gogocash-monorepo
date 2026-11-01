@@ -13,15 +13,18 @@
  *   finds nobody is board 10B; this preview is the sheet after a hit. Served
  *   by the API since #4336 slice A.
  * - `POST /admin/member-merges` — the merge write (board 10D). Until #4336
- *   slice B the API route is a guarded stub that moves nothing: see
+ *   slice B2 the API route is a guarded stub that moves nothing: see
  *   `ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE`.
  *
  * Who: Super Admin only. Every other role, including the Accountant, is 403
  * with `ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE`. Not `@MoneyApproval()`.
  * Country scope: the API reads both members inside the admin's assigned
  * markets. A member outside them is 403 "This record is outside your
- * assigned markets." before any of their facts is read. The mock does not
- * model scope.
+ * assigned markets." Before that 403 the API reads only each member's id and
+ * market, never a contact or sign-in field (#4336 slice B1). The 404 for an
+ * unknown id still comes first, so a country-scoped Super Admin can tell an
+ * unknown id from one outside their markets; accepted for a Super Admin only
+ * route. The mock does not model scope.
  *
  * Switch: `ADMIN_V2_MEMBER_MERGE_SWITCH` (`MEMBER_MERGE_ENABLED`), default
  * off on the API (D9, #4348). With it off the write moves nothing and answers
@@ -36,9 +39,16 @@
  * "After the merge" wallet line and the write's `moved.walletBalance` are
  * both `sumMoneyLines` of the two cut balances, so board 10A and board 10D
  * show the same number. The kept wallet's own balance after the move is its
- * raw total cut once, which can be 0.01 more than that sum and never less
- * (1,375.509 + 10.239 shows 1,385.73; the wallet then reads 1,385.74). The
- * reconciliation check on the write compares raw totals, not this figure.
+ * raw total cut once, which can differ from that sum by 0.01 (#4336 slice B1,
+ * review L2 on #5165). Each cut drops less than 0.01 toward zero, so:
+ * - both balances 0 or more: the wallet reads the sum or 0.01 more, never
+ *   less (1,375.509 + 10.239 shows 1,385.73; the wallet reads 1,385.74);
+ * - both below 0: the wallet reads the sum or 0.01 less, never more;
+ * - one below 0: either way (1,375.501 + -10.239 shows 1,365.27; the wallet
+ *   reads 1,365.26).
+ * A total below 0 is what the member still owes: the member's own wallet
+ * shows 0.00 for it (5.001 + -10.009 shows -5.00 here). The reconciliation
+ * check on the write compares raw totals per currency, not this figure.
  *
  * GoGoPass (founder, 1 Nov 2026, decision A on #4336): the entitlement id is
  * `gogopass`. When both accounts still renew, the merge is blocked
@@ -53,9 +63,29 @@
  * same id twice, an account already merged, an account outside Thailand
  * (founder, 1 Nov 2026, answer 1 A on #4336), or a withdrawal in progress on
  * both accounts (answer 2 A). Each write-time block answers 409 with its
- * message. One `mergeId` is the idempotency key: the same pair again answers
- * the first result and moves nothing twice; the same id for a different pair
- * is 409.
+ * message, found on the locked rows inside the write's transaction, and
+ * nothing moves.
+ *
+ * `mergeId` is the idempotency key (#4336 slice B1, from the #5160 round-3
+ * review). The page frees an id on a refusal and keeps it after a timeout or
+ * a 5xx, so the API keeps these rules:
+ * 1. The `mergeId` lookup runs before any refusal check (404, 403 scope,
+ *    409 block), so a retry of a merge that went through is always the 201
+ *    replay, never `already_merged`.
+ * 2. A repeat of a `mergeId` whose merge is still running answers 503 with
+ *    `Retry-After`, never a 4xx, so the page keeps the id.
+ * 3. A refusal leaves no record under its `mergeId`: the id is not reserved,
+ *    and the same id may be sent again later.
+ * 4. A finished `mergeId` for the same kept and closed accounts answers 201
+ *    with `duplicate: true` and the first result, and moves nothing again.
+ * 5. The same `mergeId` for another pair, or the same pair with the sides
+ *    swapped, is 409 `ADMIN_V2_MEMBER_MERGE_KEY_REUSE_MESSAGE`.
+ * The id is claimed atomically: the merge record is inserted first, inside
+ * the write's transaction, on a unique index. One merge per account at a
+ * time, in either direction: a write that touches an account another merge,
+ * withdrawal or wallet change is writing at that moment answers 503
+ * `ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE` with `Retry-After`; a retry
+ * after the first merge commits gets the `already_merged` 409.
  *
  * The kept account keeps its user id, email, phone and credit score. The
  * other account closes: its admin line is `Merged into <kept name>`.
@@ -115,12 +145,39 @@ export const ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE =
   "Can't merge: both accounts have a withdrawal in progress. Pay or reject one first.";
 /**
  * 501 from the API's write while the switch is on and the write itself is
- * not built yet (#4336 slice A, until slice B). Nothing moves. Not 503: a
- * 503 on this path means the server is busy reading another merge and a
- * retry in a few seconds can pass; this answer does not change on a retry.
+ * not built yet (#4336 slices A and B1, until slice B2). Nothing moves. Not
+ * 503: a 503 on this path means a retry in a few seconds can pass; this
+ * answer does not change on a retry.
  */
 export const ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE =
   "Merging accounts is not available yet. Nothing was moved.";
+/**
+ * Every 503 on the merge write carries `Retry-After` with this many seconds.
+ * A 503 never means the merge was refused: the same request, with the same
+ * `mergeId`, can pass on a retry.
+ */
+export const ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS = 5;
+/** 503 on the write: the API is already receiving two writes with pictures (#5129). */
+export const ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE =
+  "The server is busy receiving another account merge. Try again in a few seconds.";
+/** 503 on the write: this `mergeId` is still being merged (idempotency rule 2). */
+export const ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE =
+  "This merge is still running. Nothing was moved twice. Try again in a few seconds.";
+/** 503 on the write: another merge or money change is writing one of the two accounts. */
+export const ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE =
+  "One of these accounts is being changed right now. Nothing was moved. Try again in a few seconds.";
+/** 503 on the write: the merge record store is not ready (its unique index). */
+export const ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE =
+  "Merging accounts is unavailable for a moment. Nothing was moved. Try again in a few seconds.";
+/**
+ * 503 on the preview: a member's wallet balance cannot be read right now (an
+ * offer's cashback policy is still being verified, or the withdrawal fee
+ * setting is missing). No read is logged; the page's Try again reads again.
+ */
+export const ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE =
+  "This member's wallet balance can't be read right now. Try again in a few minutes.";
+/** The closed account's name when its stored merged-into pointer is not a valid id. */
+export const ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME = "another account";
 /**
  * The only launch market whose accounts merge for now (answer 1 A). A
  * member's market is `users.market`; one stored before that field existed
@@ -258,6 +315,13 @@ export const ADMIN_V2_MEMBER_MERGE_FACTS = [
 export type AdminV2MemberMergeFact =
   (typeof ADMIN_V2_MEMBER_MERGE_FACTS)[number];
 
+/**
+ * The account a closed account went into. On the API the kept account's name
+ * is shown only when that account is inside the admin's markets (its id
+ * otherwise), and its id joins the preview's read log. A stored pointer that
+ * is not a valid id still reads as merged (fail closed): `userId` is "" and
+ * `name` is `ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME`.
+ */
 export interface AdminV2MemberMergeClosedInto {
   userId: string;
   name: string;
@@ -339,13 +403,28 @@ export interface AdminV2MemberMergeBlock {
 }
 
 /**
+ * The facts of one account a block reads. A full sheet account is one; the
+ * API's write re-check builds only these, from the rows it locked.
+ */
+export type AdminV2MemberMergeBlockFacts = Pick<
+  AdminV2MemberMergeAccount,
+  | "userId"
+  | "name"
+  | "deletion"
+  | "mergedInto"
+  | "walletFrozen"
+  | "gogopass"
+  | "pendingWithdrawals"
+>;
+
+/**
  * What decides the block besides the two sheets. `markets` holds each
  * account's launch market (`users.market`, upper case, null when the account
  * has none stored); it is not on the sheet.
  */
 export interface AdminV2MemberMergeBlockInput {
-  member: AdminV2MemberMergeAccount;
-  other: AdminV2MemberMergeAccount;
+  member: AdminV2MemberMergeBlockFacts;
+  other: AdminV2MemberMergeBlockFacts;
   switchedOff: boolean;
   markets: { member: string | null; other: string | null };
 }
@@ -439,10 +518,14 @@ export function adminV2MemberMergeBlock(
  * admin started from) and `other` is `otherUserId`. 400 when an id is not
  * 24 hex (the mock also accepts its `u<n>` ids) or the two ids are the same.
  * 404 `ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE` when either member is unknown.
- * 403 on the API when either member is outside the admin's markets. 200 when
- * both exist, including when `blocked` is set: board 10C is a 200, and so is
- * the sheet while the switch is off (`switched_off`). Every 200 is logged as
- * one `ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION` read naming both members.
+ * 403 on the API when either member is outside the admin's markets. 503 on
+ * the API `ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE` when a member's
+ * wallet balance cannot be read right now; no other 400 or 503 comes from
+ * the balance read. 200 when both exist, including when
+ * `blocked` is set: board 10C is a 200, and so is the sheet while the switch
+ * is off (`switched_off`). Every 200 is logged as one
+ * `ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION` read naming both members, and the
+ * account each was merged into when one is shown.
  */
 export interface AdminV2MemberMergePreviewResponse {
   member: AdminV2MemberMergeAccount;
@@ -488,10 +571,19 @@ export interface AdminV2MemberMergeStoredPicture {
  *
  * Before any of that, on the API: a role below Super Admin is 403
  * `ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE`; with the switch off, 403
- * `ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE` (and a body over 256 KB is 413 first,
- * since only a switched-on merge is read at 6 MiB); with it on, a third merge
- * read at once is 503 with `Retry-After: 5` (busy, try again). Until #4336
- * slice B, a write that passes the switch is 501
+ * `ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE`. With the switch off a body over 256 KB
+ * (any write with a picture) is 413 "Request body is too large" before that
+ * 403, since only a switched-on merge is read at 6 MiB (#5129). With it on, a
+ * third write received at once is 503 `ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE`
+ * with `Retry-After` before its body is read.
+ *
+ * After the body: the `mergeId` rules above, then 404, 403 (scope) and the
+ * 409 blocks. The write's other 503s, each with `Retry-After`:
+ * `ADMIN_V2_MEMBER_MERGE_RUNNING_MESSAGE` (this id is still running),
+ * `ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE` (an account is being written)
+ * and `ADMIN_V2_MEMBER_MERGE_UNAVAILABLE_MESSAGE` (the record store is not
+ * ready).
+ * Until #4336 slice B2, a write that passes the switch is 501
  * `ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE` and nothing moves.
  */
 export interface AdminV2MemberMergeRequest {

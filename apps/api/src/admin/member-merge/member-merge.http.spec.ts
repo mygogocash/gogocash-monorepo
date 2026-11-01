@@ -41,6 +41,7 @@ import {
   FIXTURE_NOW,
   IDS,
   memberMergeStore,
+  userRow,
   type MemberMergeStore,
 } from './testing/fake-member-merge-store';
 
@@ -53,6 +54,7 @@ import {
  */
 const ALICE = IDS.alice.toHexString();
 const BEN = IDS.ben.toHexString();
+const KEPT = IDS.kept.toHexString();
 const ENVELOPE = ['message', 'path', 'statusCode', 'timestamp'];
 const ROLES_BELOW_SUPER_ADMIN = ['viewer', 'support', 'approver', 'accountant'];
 const SWITCH = 'MEMBER_MERGE_ENABLED';
@@ -256,6 +258,24 @@ describe('member merge routes on the wire (#4336 slice A)', () => {
       const text = JSON.stringify(entry);
       expect(text).not.toContain('alice.merge@example.com');
       expect(text).not.toContain('+66812345001');
+    });
+
+    it('L5 (#4336 slice B1): adds the account a member was merged into to the read log', async () => {
+      userRow(store, IDS.ben).merged_into_user_id = IDS.kept;
+      await getPreview({ userId: ALICE, otherUserId: BEN }).expect(200);
+      const [entry] = appendRead.mock.calls[0] as [Record<string, unknown>];
+      expect(entry).toMatchObject({
+        metadata: { result_count: 3, subject_ids: [ALICE, BEN, KEPT] },
+      });
+    });
+
+    it('L4 (#4336 slice B1): a pointer that is not an id adds nothing to the read log', async () => {
+      userRow(store, IDS.ben).merged_into_user_id = 'garbage';
+      await getPreview({ userId: ALICE, otherUserId: BEN }).expect(200);
+      const [entry] = appendRead.mock.calls[0] as [Record<string, unknown>];
+      expect(entry).toMatchObject({
+        metadata: { result_count: 2, subject_ids: [ALICE, BEN] },
+      });
     });
 
     it('fails the read, with no member data, when the read log cannot be written', async () => {

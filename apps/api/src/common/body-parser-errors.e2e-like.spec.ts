@@ -8,14 +8,17 @@ import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import {
   Body,
+  type CanActivate,
   Controller,
   Delete,
   Get,
+  Injectable,
   Logger,
   Patch,
   Post,
   Put,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
@@ -737,5 +740,125 @@ describe('at most two 6 MB merge parses at once (#5129)', () => {
       .set('content-type', 'application/json')
       .send({ pictures: [] })
       .expect(201);
+  }, 20_000);
+});
+
+/**
+ * Stands in for AuthAdminGuard's awaited admin lookup, the window #5139's
+ * review measured: the guard waits until the test opens the gate.
+ */
+const slowGuardGate = {
+  entered: 0,
+  open: () => undefined as void,
+  wait(): Promise<void> {
+    this.entered += 1;
+    return new Promise<void>((resolve) => {
+      this.open = resolve;
+    });
+  },
+};
+
+@Injectable()
+class SlowAdminLookupGuard implements CanActivate {
+  async canActivate(): Promise<boolean> {
+    await slowGuardGate.wait();
+    return true;
+  }
+}
+
+const handlerSaw: unknown[] = [];
+
+@Controller('admin/member-merges')
+@UseGuards(SlowAdminLookupGuard)
+class GuardedMemberMergeStubController {
+  @Post()
+  merge(@Body() body: unknown) {
+    handlerSaw.push(body);
+    return { ok: true };
+  }
+}
+
+describe('a merge write whose client leaves before its guards finish (#4336 slice B1, #5139 L1)', () => {
+  let app: NestExpressApplication;
+  let slots: MemberMergeParseSlots;
+  let port: number;
+
+  useMergeOnLocalEnv();
+
+  beforeAll(async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    slots = memberMergeParseSlots();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [GuardedMemberMergeStubController],
+      providers: [SlowAdminLookupGuard],
+    }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      rawBody: true,
+    });
+    registerApiBodyParsers(app, slots);
+    app.useGlobalFilters(new SanitisedExceptionFilter());
+    await app.init();
+    await app.listen(0, '127.0.0.1');
+    port = (app.getHttpServer().address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+    jest.restoreAllMocks();
+  });
+
+  it('frees the slot and drops the parsed body, so the handler never holds it', async () => {
+    slowGuardGate.entered = 0;
+    handlerSaw.length = 0;
+    const body = largestMemberMergeWrite();
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: ADMIN_V2_MEMBER_MERGE_PATH,
+      agent: false,
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+      },
+    });
+    req.on('error', () => undefined);
+    req.end(body);
+
+    await eventually('the guard is reached', () => slowGuardGate.entered, 1);
+    expect(slots.inFlight).toBe(1);
+
+    req.destroy();
+    await eventually(
+      'the slot is freed once the client is gone',
+      () => slots.inFlight,
+      0,
+    );
+
+    slowGuardGate.open();
+    await eventually('the handler ran', () => handlerSaw.length, 1);
+    expect(handlerSaw[0]).toBeUndefined();
+  }, 20_000);
+
+  it('a client that stays keeps its slot through the guard until the answer is sent', async () => {
+    slowGuardGate.entered = 0;
+    handlerSaw.length = 0;
+    const answer = request(`http://127.0.0.1:${port}`)
+      .post(ADMIN_V2_MEMBER_MERGE_PATH)
+      .set('content-type', 'application/json')
+      .send({ pictures: [] })
+      .then((res) => res);
+
+    await eventually('the guard is reached', () => slowGuardGate.entered, 1);
+    expect(slots.inFlight).toBe(1);
+    slowGuardGate.open();
+    expect((await answer).status).toBe(201);
+    expect(handlerSaw).toEqual([{ pictures: [] }]);
+    await eventually(
+      'the answered write frees its slot',
+      () => slots.inFlight,
+      0,
+    );
   }, 20_000);
 });

@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
@@ -9,6 +11,7 @@ import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_DELETION_SCHEDULED_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_ERASED_MESSAGE,
@@ -17,6 +20,7 @@ import {
   ADMIN_V2_MEMBER_MERGE_OFF_MESSAGE,
   ADMIN_V2_MEMBER_MERGE_PREVIEW_ACTION,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
   ADMIN_V2_MEMBER_MERGE_WITHDRAWAL_MESSAGE,
   adminV2MemberMergeAlreadyMessage,
   adminV2MemberMergeFrozenMessage,
@@ -418,6 +422,170 @@ describe('MemberMergePreviewService (#4336 slice A)', () => {
         method,
       );
     }
+  });
+
+  describe('#4336 slice B1: fixes from the #5165 review', () => {
+    const vietnam: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const thailand: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const renewingPass = (userId: unknown, renews = true) => ({
+      user_id: userId,
+      source: 'revenuecat',
+      status: 'active',
+      provider_entitlement_id: 'gogopass',
+      provider_environment: 'production',
+      provider_status: 'active',
+      provider_store: 'PLAY_STORE',
+      will_renew: renews,
+      end_date: new Date('2027-03-01T00:00:00.000Z'),
+    });
+
+    it('L1: before the scope 403, reads only each member id and market', async () => {
+      await expect(preview(ALICE, LINH, vietnam)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(store.calls.map((call) => call.model)).toEqual(['users', 'users']);
+      for (const call of store.calls) {
+        expect(call.projection).toEqual({ _id: 1, market: 1 });
+      }
+    });
+
+    it('L1: a 404 also reads nothing but ids and markets', async () => {
+      await expect(preview(ALICE, IDS.missing.toHexString())).rejects.toThrow(
+        NotFoundException,
+      );
+      for (const call of store.calls) {
+        expect(call.projection).toEqual({ _id: 1, market: 1 });
+      }
+    });
+
+    it('L3: a GoGoPass row under an ObjectId is found beside an admin row under the string id, and both_gogopass is raised', async () => {
+      // Ben's admin row is stored under his string id (fixture); the
+      // RevenueCat projector writes its own row under the ObjectId.
+      store.memberships.rows.push(renewingPass(IDS.ben));
+      const sheet = await preview(ALICE, BEN);
+      expect(sheet.other.gogopass).toMatchObject({
+        renews: true,
+        store: 'play_store',
+      });
+      expect(sheet.other.membership).toBe('GoGoPass');
+      expect(sheet.blocked).toEqual({
+        code: 'both_gogopass',
+        message: ADMIN_V2_MEMBER_MERGE_BOTH_PASS_MESSAGE,
+        userId: null,
+      });
+    });
+
+    it.each([
+      ['ObjectId row first', true],
+      ['string row first', false],
+    ])(
+      'L3: with a pass under each id form, the renewing one wins whatever the row order (%s)',
+      async (_label, objectIdFirst) => {
+        store.memberships.rows.splice(1, 1);
+        const lapsed = renewingPass(BEN, false);
+        const renewing = renewingPass(IDS.ben, true);
+        store.memberships.rows.push(
+          ...(objectIdFirst ? [renewing, lapsed] : [lapsed, renewing]),
+        );
+        const sheet = await preview(ALICE, BEN);
+        expect(sheet.other.gogopass?.renews).toBe(true);
+        expect(sheet.blocked?.code).toBe('both_gogopass');
+      },
+    );
+
+    it('L3: the admin tier label still comes from the admin row when the pass has ended', async () => {
+      store.memberships.rows.push({
+        ...renewingPass(IDS.ben),
+        end_date: new Date('2026-10-01T00:00:00.000Z'),
+      });
+      const sheet = await preview(ALICE, BEN);
+      expect(sheet.other.gogopass).toBeNull();
+      expect(sheet.other.membership).toBe('Basic');
+    });
+
+    it.each([
+      ['not hex', 'kept-account'],
+      ['an object', { id: 'x' }],
+      ['a number', 42],
+      ['an empty string', ''],
+    ])(
+      'L4: a merged_into_user_id that is %s still reads as merged (fail closed)',
+      async (_label, stored) => {
+        userRow(store, IDS.ben).merged_into_user_id = stored;
+        const sheet = await preview(ALICE, BEN);
+        expect(sheet.other.mergedInto).toEqual({
+          userId: '',
+          name: ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+        });
+        expect(sheet.blocked).toEqual({
+          code: 'already_merged',
+          message: adminV2MemberMergeAlreadyMessage(
+            ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME,
+          ),
+          userId: BEN,
+        });
+      },
+    );
+
+    it('L4: a null pointer is not merged', async () => {
+      userRow(store, IDS.ben).merged_into_user_id = null;
+      expect((await preview(ALICE, BEN)).other.mergedInto).toBeNull();
+    });
+
+    it('L5: names the kept account only inside the admin markets, and shows its id otherwise', async () => {
+      // Nok is in Thailand; the account Nok went into (Linh) is in Vietnam.
+      userRow(store, IDS.nok).merged_into_user_id = IDS.linh;
+      const inside = await preview(ALICE, NOK);
+      expect(inside.other.mergedInto).toEqual({
+        userId: LINH,
+        name: 'Linh V.',
+      });
+      const outside = await preview(ALICE, NOK, thailand);
+      expect(outside.other.mergedInto).toEqual({ userId: LINH, name: LINH });
+      expect(outside.blocked?.message).toBe(
+        adminV2MemberMergeAlreadyMessage(LINH),
+      );
+    });
+
+    it.each([
+      [
+        'an offer policy still being verified (503)',
+        new HttpException(
+          { statusCode: 503, code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED' },
+          503,
+        ),
+      ],
+      [
+        'no withdrawal fee setting (400)',
+        new HttpException(
+          { message: 'Withdrawals are temporarily unavailable.' },
+          400,
+        ),
+      ],
+    ])(
+      'L7: a wallet balance that cannot be read for %s answers the contract 503',
+      async (_label, error) => {
+        store.withdrawService.checkWithdraw.mockRejectedValueOnce(error);
+        const refused = preview(ALICE, BEN);
+        await expect(refused).rejects.toThrow(
+          new ServiceUnavailableException(
+            ADMIN_V2_MEMBER_MERGE_BALANCE_UNAVAILABLE_MESSAGE,
+          ),
+        );
+      },
+    );
+
+    it('L7: any other failure of the balance read is not hidden', async () => {
+      const boom = new Error('mongo down');
+      store.withdrawService.checkWithdraw.mockRejectedValueOnce(boom);
+      await expect(preview(ALICE, BEN)).rejects.toBe(boom);
+    });
   });
 
   it('matches both stored forms of a Mixed user id (#2867) on every per-member read', async () => {

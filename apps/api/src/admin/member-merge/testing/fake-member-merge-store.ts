@@ -16,7 +16,13 @@ import { Types } from 'mongoose';
 
 export type Doc = Record<string, unknown>;
 
-export type ReadCall = { model: string; method: string; filter: Doc };
+export type ReadCall = {
+  model: string;
+  method: string;
+  filter: Doc;
+  /** What `.select()` asked for, when it was called. */
+  projection?: unknown;
+};
 
 function same(a: unknown, b: unknown): boolean {
   if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
@@ -80,7 +86,7 @@ function matches(doc: Doc, filter: Doc): boolean {
   });
 }
 
-function query<T>(produce: () => T) {
+function query<T>(produce: () => T, call?: ReadCall) {
   const finished = {
     exec: () => Promise.resolve(produce()),
     then: <R1 = T, R2 = never>(
@@ -90,7 +96,10 @@ function query<T>(produce: () => T) {
   };
   const chain: Record<string, unknown> = {
     ...finished,
-    select: () => chain,
+    select: (projection: unknown) => {
+      if (call) call.projection = projection;
+      return chain;
+    },
     sort: () => chain,
     limit: () => chain,
     maxTimeMS: () => chain,
@@ -112,22 +121,32 @@ function fakeModel(name: string, rows: Doc[], calls: ReadCall[]): FakeModel {
   return {
     rows,
     find: (filter) => {
-      calls.push({ model: name, method: 'find', filter });
-      return query(() => rows.filter((row) => matches(row, filter)).map(clone));
+      const call: ReadCall = { model: name, method: 'find', filter };
+      calls.push(call);
+      return query(
+        () => rows.filter((row) => matches(row, filter)).map(clone),
+        call,
+      );
     },
     findOne: (filter) => {
-      calls.push({ model: name, method: 'findOne', filter });
+      const call: ReadCall = { model: name, method: 'findOne', filter };
+      calls.push(call);
       return query(() => {
         const row = rows.find((candidate) => matches(candidate, filter));
         return row ? clone(row) : null;
-      });
+      }, call);
     },
     findById: (id) => {
-      calls.push({ model: name, method: 'findById', filter: { _id: id } });
+      const call: ReadCall = {
+        model: name,
+        method: 'findById',
+        filter: { _id: id },
+      };
+      calls.push(call);
       return query(() => {
         const row = rows.find((candidate) => same(candidate._id, id));
         return row ? clone(row) : null;
-      });
+      }, call);
     },
     countDocuments: (filter) => {
       calls.push({ model: name, method: 'countDocuments', filter });
