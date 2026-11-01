@@ -105,6 +105,15 @@ const PARTNER_REVERSAL_OPEN_LABEL = "Taken back";
 /** #3107 review r2 LOW 5: the Status words for a restore line. */
 const PARTNER_REVERSAL_RESTORED_LABEL = "Restored";
 
+/**
+ * 18B: the Status words of an inviter's referral bonus take-back and
+ * give-back line (founder, 1 Nov 2026, #4812). They are kept apart from the
+ * partner's words above, so a change to one never moves the other, and the
+ * line's full title stays on its description and offer.
+ */
+const REFERRAL_BONUS_TAKEN_BACK_STATUS = "Taken back";
+const REFERRAL_BONUS_GIVEN_BACK_STATUS = "Given back";
+
 /** The Status words and colour a row shows instead of its stored status. */
 export type ConversionStatusOverride = {
   label: string;
@@ -120,9 +129,10 @@ export type ConversionStatusOverride = {
  * (`awaiting_partner_payment`). Only the API's marks are read; the admin never
  * re-derives a rule.
  *
- * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
- * (`partner_reversal_subject: "referral_bonus"`) reads its own title in the
- * same colours, never the partner's words.
+ * 18B (#4812): an inviter's referral bonus take-back or give-back line
+ * (`partner_reversal_subject: "referral_bonus"`) reads Taken back or Given
+ * back in the same colours (founder, 1 Nov 2026, #4812); its full title stays on
+ * the line's description and offer.
  */
 export function conversionStatusOverride(
   row:
@@ -137,13 +147,10 @@ export function conversionStatusOverride(
     | undefined,
 ): ConversionStatusOverride | null {
   if (row?.row_kind === "partner_reversal") {
-    const referral = referralBonusLineTitle(row);
-    if (referral !== null) {
-      return {
-        label: referral,
-        tone:
-          row.partner_reversal_kind === "take_back" ? "negative" : "positive",
-      };
+    if (referralBonusLineTitle(row) !== null) {
+      return row.partner_reversal_kind === "take_back"
+        ? { label: REFERRAL_BONUS_TAKEN_BACK_STATUS, tone: "negative" }
+        : { label: REFERRAL_BONUS_GIVEN_BACK_STATUS, tone: "positive" };
     }
     if (row.partner_reversal_kind === "take_back") {
       return { label: PARTNER_REVERSAL_OPEN_LABEL, tone: "negative" };

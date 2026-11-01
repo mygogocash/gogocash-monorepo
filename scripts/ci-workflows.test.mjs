@@ -21,6 +21,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import {
+  areaMatches,
+  loadAreasManifest,
+  resolveTouchedAreas,
+  toShellFlags,
+} from './ci/touched-areas.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
@@ -639,48 +645,54 @@ test('every delivery-suite script triggers the delivery job in CI and pre-push',
   // signing fingerprint check, the Play production gate, or the OTA audience
   // guard skipped its own tests while the gate still reported green. Assert the
   // invariant instead of re-listing paths that will drift again.
-  const manifest = JSON.parse(read('package.json'));
-  const targets = manifest.scripts['test:delivery-scripts']
+  // Path areas now live in scripts/ci/areas.json (shared with pre-push).
+  const packageManifest = JSON.parse(read('package.json'));
+  const targets = packageManifest.scripts['test:delivery-scripts']
     .split(/\s+/)
     .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
   assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === 'delivery');
+  assert.ok(delivery, 'areas.json must declare delivery');
+  assert.ok(
+    delivery.paths.includes('scripts/**'),
+    'the shared delivery filter must cover every script the suite runs',
+  );
 
   const ci = stripComments(read(CI));
   const deliveryFilterStart = ci.indexOf('\n            delivery:');
   const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
   const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
-  const prePush = stripComments(read(PRE_PUSH));
-  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
-  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
-  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
-
-  // A prefix rule is what makes this hold for every current and future target.
   assert.match(
     deliveryFilter,
     /^\s+- 'scripts\/\*\*'\s*$/m,
     'the Depot delivery filter must cover every script the suite runs',
   );
-  assert.match(
-    prePushDelivery,
-    /^touched '\^scripts\/' && DELIVERY_SCRIPTS=1\s*$/m,
-    'the pre-push delivery filter must cover every script the suite runs',
-  );
 
-  // And prove it actually covers each named target, not just that the rule exists.
-  const ciPatterns = [...deliveryFilter.matchAll(/- '([^']+)'/g)].map((m) => m[1]);
-  const prePushPatterns = [...prePushDelivery.matchAll(/touched '([^']+)'/g)].map((m) => m[1]);
+  const prePush = stripComments(read(PRE_PUSH));
+  assert.match(
+    prePush,
+    /node scripts\/ci\/touched-areas\.mjs --shell/,
+    'pre-push must resolve delivery via the shared area detector',
+  );
+  assert.match(prePush, /\$DELIVERY_SCRIPTS" = 1/, 'pre-push must still gate on DELIVERY_SCRIPTS');
+
   for (const target of targets) {
-    const ciHit = ciPatterns.some(
-      (pattern) => pattern === target || (pattern.endsWith('**') && target.startsWith(pattern.slice(0, -2))),
+    assert.ok(areaMatches(target, delivery), `${target} must trigger the shared delivery area`);
+    assert.match(
+      toShellFlags(resolveTouchedAreas([target], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
+      `${target} must trigger the pre-push delivery gate`,
     );
-    assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
-    const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
-    assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
   }
 });
 
 test('delivery source-map contract stays registered in the delivery suite', () => {
-  const manifest = JSON.parse(read('package.json'));
+  const packageManifest = JSON.parse(read('package.json'));
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === 'delivery');
+  const workflows = areas.areas.find((area) => area.id === 'workflows');
   const ci = stripComments(read(CI));
   const deliveryFilterStart = ci.indexOf('\n            delivery:');
   const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
@@ -689,11 +701,8 @@ test('delivery source-map contract stays registered in the delivery suite', () =
   const workflowFilterEnd = ci.indexOf('\n\n  api:', workflowFilterStart);
   const workflowFilter = ci.slice(workflowFilterStart, workflowFilterEnd);
   const prePush = stripComments(read(PRE_PUSH));
-  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
-  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
-  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
 
-  assert.match(manifest.scripts['test:delivery-scripts'], /scripts\/posthog-web-sourcemaps\.test\.mjs/);
+  assert.match(packageManifest.scripts['test:delivery-scripts'], /scripts\/posthog-web-sourcemaps\.test\.mjs/);
   for (const path of [
     'package.json',
     '.githooks/pre-push',
@@ -710,22 +719,11 @@ test('delivery source-map contract stays registered in the delivery suite', () =
       new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the Depot delivery contract`,
     );
-  }
-  for (const pattern of [
-    String.raw`\^package\\\.json\$`,
-    String.raw`\^\\\.githooks/pre-push\$`,
-    String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
-    String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
-    String.raw`\^docker-bake\\\.hcl\$`,
-    String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
-    String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
-  ]) {
+    assert.ok(areaMatches(path, delivery), `${path} must match the shared delivery area`);
     assert.match(
-      prePushDelivery,
-      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1\\s*$`, 'm'),
-      `${pattern} must trigger the local delivery contract`,
+      toShellFlags(resolveTouchedAreas([path], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
+      `${path} must trigger the local delivery contract`,
     );
   }
   for (const path of ['package.json', '.githooks/pre-push']) {
@@ -734,12 +732,14 @@ test('delivery source-map contract stays registered in the delivery suite', () =
       new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the independent workflow contract`,
     );
+    assert.ok(areaMatches(path, workflows), `${path} must match the shared workflows area`);
   }
   assert.match(
-    prePush,
-    /^touched '\^package\\\.json\$' && CI_WORKFLOWS=1\s*$/m,
+    toShellFlags(resolveTouchedAreas(['package.json'], areas).resolved, areas),
+    /^CI_WORKFLOWS=1$/m,
     'package.json must trigger the independent local workflow contract',
   );
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
 });
 
 test('the security rotation contract runs in a gate, not only by hand', () => {
@@ -762,20 +762,29 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
 
   const prePush = stripComments(read(PRE_PUSH));
   assert.match(prePush, /npm run test:security/, 'pre-push must run the security contract locally');
-  assert.match(prePush, /^SECURITY=0$/m, 'pre-push must scope the security contract to touched paths');
-  for (const pattern of [
-    String.raw`\^\\\.gitleaks`,
-    String.raw`\^scripts/security-issue-1058`,
-    String.raw`\^scripts/gitleaks-baseline`,
-    String.raw`\^scripts/image-size-reachability`,
-    String.raw`\^scripts/dependabot-dos-sep2026`,
-    String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
-    String.raw`\^docs/secret-rotation-539\\\.md\$`,
+  assert.match(
+    prePush,
+    /node scripts\/ci\/touched-areas\.mjs --shell/,
+    'pre-push must resolve SECURITY via the shared area detector',
+  );
+  assert.match(prePush, /\$SECURITY" = 1/, 'pre-push must scope the security contract to touched paths');
+  const areas = loadAreasManifest();
+  const security = areas.areas.find((area) => area.id === 'security');
+  assert.ok(security && security.ci === false, 'security stays local-only in the shared manifest');
+  for (const file of [
+    '.gitleaks.toml',
+    'scripts/security-issue-1058.test.mjs',
+    'scripts/gitleaks-baseline.test.mjs',
+    'scripts/image-size-reachability.test.mjs',
+    'scripts/dependabot-dos-sep2026.test.mjs',
+    'scripts/railway-apply-secrets.sh',
+    'docs/secret-rotation-539.md',
   ]) {
+    assert.ok(areaMatches(file, security), `${file} must trigger the local security contract`);
     assert.match(
-      prePush,
-      new RegExp(`^touched '${pattern}[^']*' && SECURITY=1\\s*$`, 'm'),
-      `${pattern} must trigger the local security contract`,
+      toShellFlags(resolveTouchedAreas([file], areas).resolved, areas),
+      /^SECURITY=1$/m,
+      `${file} must set SECURITY=1`,
     );
   }
 
@@ -1157,9 +1166,16 @@ test('ci.yml runs the standalone packages suites', () => {
 test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
   const ci = read(CI);
   const hook = read(PRE_PUSH);
+  const areas = loadAreasManifest();
+  const mcp = areas.areas.find((area) => area.id === 'mcp');
   assert.match(ci, /packages\/admin-mcp\/\*\*/);
   assert.match(ci, /npm run test -w @gogocash\/admin-mcp/);
-  assert.match(hook, /touched '\^packages\/admin-mcp\/' && MCP=1/);
+  assert.ok(mcp.paths.includes('packages/admin-mcp/**'));
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['packages/admin-mcp/src/index.ts'], areas).resolved, areas),
+    /^MCP=1$/m,
+  );
+  assert.match(hook, /node scripts\/ci\/touched-areas\.mjs --shell/);
   assert.match(hook, /npm run test -w @gogocash\/admin-mcp/);
 });
 
@@ -1994,12 +2010,25 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * 2.4.0) were retired by a one-time min-release-age exception for body-parser
  * 2.4.0 and multer 2.5.0, both published 2026-10-22 and approved by the founder
  * for these two packages only.
+ *
+ * 2026-10-31: Images Candidate · scan · promote digest went red on nearly every
+ * preview push while DevSecOps trivy-fs stayed green — Images always downloads
+ * a fresh Trivy DB; DevSecOps can hit a same-day Depot Cache. CVE-2026-116689
+ * (follow-redirects 1.16.1, fixed 1.16.2) is the api-image finding; five new
+ * node-forge 1.4.0 HIGHs (fixed 1.4.2) were waived the same day so a fresh
+ * DevSecOps cache cannot flip the release gate before the override pins land.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
   { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-118779', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-118782', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119187', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119188', purls: ['pkg:npm/node-forge@1.4.0'] },
+  { id: 'CVE-2026-119190', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
+  { id: 'CVE-2026-116689', purls: ['pkg:npm/follow-redirects@1.16.1'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
@@ -2188,10 +2217,21 @@ test('waiver and asset-guard changes always trigger their local and CI contracts
   const ci = read(CI);
   const prePush = read(resolve(repoRoot, '.githooks/pre-push'));
   const dockerCache = read(DOCKER_CACHE);
+  const areas = loadAreasManifest();
   assert.match(ci, /workflows:[\s\S]*?\.trivyignore\.yaml/, 'waiver-only PRs must run the workflow contract job');
-  assert.match(prePush, /touched '\^\\\.trivyignore\\\.yaml\$' && CI_WORKFLOWS=1/);
-  assert.match(prePush, /touched '\^scripts\/image-asset-magic-bytes\\\.test\\\.mjs\$' && SECURITY=1/);
-  assert.match(prePush, /touched '\^scripts\/image-size-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['.trivyignore.yaml'], areas).resolved, areas),
+    /^CI_WORKFLOWS=1$/m,
+  );
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['scripts/image-asset-magic-bytes.test.mjs'], areas).resolved, areas),
+    /^SECURITY=1$/m,
+  );
+  assert.match(
+    toShellFlags(resolveTouchedAreas(['scripts/image-size-reachability.test.mjs'], areas).resolved, areas),
+    /^SECURITY=1$/m,
+  );
   assert.match(
     dockerCache,
     /paths:[\s\S]*?scripts\/image-asset-magic-bytes\.test\.mjs/,
@@ -2423,6 +2463,36 @@ test('images scan immutable candidates before exact-digest lane promotion', () =
     'image and filesystem scans must share the exact reviewed exception policy',
   );
   assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL base-image findings must still block promotion');
+});
+
+test('images.yml keeps Candidate · scan · promote digest fail-closed (not advisory)', () => {
+  // 2026-10-31: Images went red on nearly every preview push while DevSecOps
+  // stayed green. Root cause was a fresh Trivy DB on Images vs a day-keyed
+  // Depot Cache on DevSecOps — not a reason to downgrade this gate. Throughput
+  // plan item 8(a) allows advisory only with an explicit owner; the chosen
+  // fix is exact .trivyignore.yaml purls + later override pins.
+  const raw = read(IMAGES);
+  const publish = jobBlock(stripComments(raw), 'publish');
+  assert.match(
+    raw,
+    /do not mark this job advisory/,
+    'images.yml must document that Candidate · scan · promote digest stays fail-closed',
+  );
+  assert.match(
+    raw,
+    /fresh Trivy DB/,
+    'images.yml must document the fresh-DB vs DevSecOps day-cache asymmetry',
+  );
+  assert.doesNotMatch(
+    publish,
+    /continue-on-error:\s*true/,
+    'publish must not become advisory via continue-on-error',
+  );
+  assert.match(
+    read('knowledge/practice/security-baseline.md'),
+    /Images can go red while DevSecOps stays green/,
+    'security-baseline must carry the Images/DevSecOps Trivy DB asymmetry',
+  );
 });
 
 test('image publication cannot bypass the fast-forward promotion chain', () => {

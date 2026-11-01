@@ -427,7 +427,14 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: ["offer_id", "deeplink", "Copy Link"],
     routeId: "profileOffers",
     routeMarkers: ["CustomerProfileOffersScreen"],
-    screenFiles: ["src/screens/CustomerProfileOffersScreen.tsx"],
+    // #3673 — guide kit + fixture model hold offer_id / deeplink / Copy Link;
+    // the screen wires clipboard + resolveMyOfferRows.
+    screenFiles: [
+      "src/screens/CustomerProfileOffersScreen.tsx",
+      "src/screens/guide/offer/OfferGuide.tsx",
+      "src/screens/guide/offer/offerGuideModel.ts",
+      "src/screens/guide/offer/offerGuideCopy.ts",
+    ],
     userFlow: "Customer views activated offers and copies each offer deeplink.",
   },
   {

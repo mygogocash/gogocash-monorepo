@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {
+  areaMatches,
+  loadAreasManifest,
+  resolveTouchedAreas,
+  toShellFlags,
+} from "./ci/touched-areas.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8");
@@ -250,6 +256,8 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
   const packageJson = JSON.parse(read("package.json"));
   const workflow = read(".depot/workflows/ci.yml");
   const prePush = read(".githooks/pre-push");
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === "delivery");
   const workflowDeliveryStart = workflow.indexOf("\n            delivery:");
   const workflowDeliveryEnd = workflow.indexOf(
     "\n            workflows:",
@@ -258,15 +266,6 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
   const workflowDelivery = workflow.slice(
     workflowDeliveryStart,
     workflowDeliveryEnd,
-  );
-  const prePushDeliveryStart = prePush.indexOf("\nDELIVERY_SCRIPTS=0");
-  const prePushDeliveryEnd = prePush.indexOf(
-    "\n\nKNOWLEDGE=0",
-    prePushDeliveryStart,
-  );
-  const prePushDelivery = prePush.slice(
-    prePushDeliveryStart,
-    prePushDeliveryEnd,
   );
 
   assert.match(
@@ -277,6 +276,7 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     packageJson.scripts["test:delivery-scripts"],
     /scripts\/probe-public-sourcemaps\.test\.mjs/,
   );
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
   for (const expectedPath of [
     "package.json",
     ".githooks/pre-push",
@@ -297,29 +297,10 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
       workflowDelivery,
       new RegExp(`^\\s+- '${expectedPath.replaceAll(".", "\\.")}'\\s*$`, "m"),
     );
-  }
-  for (const expectedPattern of [
-    String.raw`\^package\\\.json\$`,
-    String.raw`\^\\\.githooks/pre-push\$`,
-    String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
-    String.raw`\^\\\.depot/workflows/devsecops\\\.yml\$`,
-    String.raw`\^\\\.depot/workflows/pre-deploy-verify\\\.yml\$`,
-    String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
-    String.raw`\^scripts/probe-public-sourcemaps\\\.mjs\$`,
-    String.raw`\^scripts/probe-public-sourcemaps\\\.test\\\.mjs\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
-    String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
-    String.raw`\^apps/app/nginx\\\.conf\\\.template\$`,
-    String.raw`\^docker-bake\\\.hcl\$`,
-    String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
-    String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
-  ]) {
+    assert.ok(areaMatches(expectedPath, delivery), `${expectedPath} must match delivery`);
     assert.match(
-      prePushDelivery,
-      new RegExp(
-        `^touched '${expectedPattern}' && DELIVERY_SCRIPTS=1\\s*$`,
-        "m",
-      ),
+      toShellFlags(resolveTouchedAreas([expectedPath], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
     );
   }
 });

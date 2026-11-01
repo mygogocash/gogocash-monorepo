@@ -185,21 +185,111 @@ export async function evaluateLanes(api) {
   return { violations, notes };
 }
 
-/** Minimal GitHub REST client over fetch; throws on any non-2xx. */
-export function githubApi({ repository, token, fetchImpl = fetch }) {
-  const get = async (path) => {
-    const response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, {
-      headers: {
-        accept: "application/vnd.github+json",
-        authorization: `Bearer ${token}`,
-        "x-github-api-version": "2022-11-28",
-        "user-agent": "gogocash-commit-provenance",
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`GET ${path} → HTTP ${response.status}`);
+/** Bounded attempts for transient GitHub API failures (G2). */
+export const GITHUB_API_MAX_ATTEMPTS = 4;
+
+/**
+ * Retry only transport / rate-limit failures. Never retry 404/422 or a
+ * successful verification payload — those are real answers.
+ */
+export function isRetryableGithubStatus(status, bodyText = "") {
+  if (status === 429) return true;
+  if (status >= 500 && status <= 599) return true;
+  if (status === 403) {
+    const lower = String(bodyText).toLowerCase();
+    return lower.includes("rate limit") || lower.includes("secondary rate");
+  }
+  return false;
+}
+
+function parseRetryAfterMs(response, attempt) {
+  const retryAfter = response?.headers?.get?.("retry-after");
+  if (retryAfter) {
+    const asInt = Number(retryAfter);
+    if (Number.isFinite(asInt) && asInt >= 0) return asInt * 1000;
+    const asDate = Date.parse(retryAfter);
+    if (!Number.isNaN(asDate)) return Math.max(0, asDate - Date.now());
+  }
+  const reset = response?.headers?.get?.("x-ratelimit-reset");
+  if (reset) {
+    const resetSec = Number(reset);
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      return Math.max(0, resetSec * 1000 - Date.now());
     }
-    return response.json();
+  }
+  // Exponential backoff with light jitter: ~250ms, ~500ms, ~1s, …
+  const base = 250 * 2 ** (attempt - 1);
+  const jitter = Math.floor(Math.random() * 50);
+  return base + jitter;
+}
+
+export class GithubApiError extends Error {
+  constructor(message, { method, path, status } = {}) {
+    super(message);
+    this.name = "GithubApiError";
+    this.method = method;
+    this.path = path;
+    this.status = status;
+  }
+}
+
+/**
+ * Minimal GitHub REST client over fetch.
+ * Retries network errors, 5xx, 429, and rate-limit 403 with backoff.
+ * Still throws (fail closed) when verification cannot complete.
+ */
+export function githubApi({
+  repository,
+  token,
+  fetchImpl = fetch,
+  sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  maxAttempts = GITHUB_API_MAX_ATTEMPTS,
+}) {
+  const get = async (path) => {
+    const method = "GET";
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let response;
+      try {
+        response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, {
+          headers: {
+            accept: "application/vnd.github+json",
+            authorization: `Bearer ${token}`,
+            "x-github-api-version": "2022-11-28",
+            "user-agent": "gogocash-commit-provenance",
+          },
+        });
+      } catch (error) {
+        lastError = new GithubApiError(
+          `GET ${path} → network error (${error?.message ?? error})`,
+          { method, path, status: 0 },
+        );
+        if (attempt >= maxAttempts) throw lastError;
+        await sleepImpl(parseRetryAfterMs(null, attempt));
+        continue;
+      }
+
+      if (response.ok) return response.json();
+
+      const status = response.status;
+      let bodyText = "";
+      try {
+        bodyText = await response.text();
+      } catch {
+        bodyText = "";
+      }
+
+      lastError = new GithubApiError(`GET ${path} → HTTP ${status}`, {
+        method,
+        path,
+        status,
+      });
+
+      const retryable = isRetryableGithubStatus(status, bodyText);
+      if (!retryable || attempt >= maxAttempts) throw lastError;
+      await sleepImpl(parseRetryAfterMs(response, attempt));
+    }
+    throw lastError ?? new GithubApiError(`GET ${path} → HTTP unknown`, { method, path });
   };
   const toCommit = (c) => ({
     sha: c.sha,
@@ -275,6 +365,12 @@ async function main(env = process.env) {
       result = await evaluateLanes(api);
     }
   } catch (error) {
+    const method = error?.method ?? "GET";
+    const path = error?.path ?? "(unknown path)";
+    const status = error?.status ?? "unknown";
+    console.error(
+      `::error title=Commit provenance::could not verify (${method} ${path} → HTTP ${status}): ${error.message}`,
+    );
     console.error(`check-commit-provenance: could not verify provenance: ${error.message}`);
     return 2;
   }

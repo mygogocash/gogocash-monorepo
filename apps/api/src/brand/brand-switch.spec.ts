@@ -776,7 +776,7 @@ describe('BrandService.switchBrand (#3981)', () => {
 
     const SUPERADMIN = { id: 'root-1', label: 'root@gogocash.co' };
 
-    it('a forced DELETE after the switch-off (the real softDelete) > switch-on is refused, nothing written, and GET shows a deleted brand', async () => {
+    it('a forced DELETE after the switch-off (the real softDelete) > clears the record, switch-on is refused, nothing written, and GET shows a deleted brand', async () => {
       const { fixture, service, adminActivity, offerModel } =
         await switchedOff();
       await service.softDelete(
@@ -785,6 +785,9 @@ describe('BrandService.switchBrand (#3981)', () => {
         SUPERADMIN,
         { force: true },
       );
+      // A deleted brand carries no switch-off record (follow-up to #4910).
+      expect(fixture.brand.disabled).toBe(true);
+      expect(fixture.brand).not.toHaveProperty('switched_off');
       adminActivity.appendRequired.mockClear();
       offerModel.updateMany.mockClear();
       const before = copy(fixture);
@@ -795,9 +798,9 @@ describe('BrandService.switchBrand (#3981)', () => {
 
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).getResponse()).toEqual({
-        code: 'BRAND_DELETED_AFTER_SWITCH_OFF',
+        code: 'BRAND_NOT_SWITCHED_OFF',
         message:
-          'Shopee was deleted after it was switched off, so it cannot be switched on again here.',
+          'Shopee was deleted, not switched off, so there is no record of which programs to switch back on.',
       });
       expect(fixture.brands).toEqual(before.brands);
       expect(fixture.offers).toEqual(before.offers);
@@ -809,7 +812,7 @@ describe('BrandService.switchBrand (#3981)', () => {
       expect(read).not.toHaveProperty('switched_off');
     });
 
-    it('a plain DELETE of a switched-off brand with no programs > switch-on is refused too', async () => {
+    it('a plain DELETE of a switched-off brand with no programs > clears the record, and switch-on is refused too', async () => {
       const brand = brandRow();
       const ctx = setup({ brands: [brand], offers: [] });
       await ctx.service.switchBrand(
@@ -819,6 +822,7 @@ describe('BrandService.switchBrand (#3981)', () => {
         ACTOR,
       );
       await ctx.service.softDelete(String(brand._id), HQ_ACCESS, ACTOR);
+      expect(brand).not.toHaveProperty('switched_off');
 
       await expect(
         ctx.service.switchBrand(
@@ -828,9 +832,37 @@ describe('BrandService.switchBrand (#3981)', () => {
           ACTOR,
         ),
       ).rejects.toMatchObject({
-        response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+        response: { code: 'BRAND_NOT_SWITCHED_OFF' },
       });
       expect(brand.disabled).toBe(true);
+    });
+
+    it('a brand deleted before DELETE cleared the record (it still carries one) > switch-on is still refused from the delete event', async () => {
+      const { fixture, service, events, offerModel } = await switchedOff();
+      // As an older DELETE left it: disabled, the record kept, and the
+      // delete's event recorded after the switch-off.
+      fixture.brand.disabled = true;
+      events.push({
+        occurred_at: new Date(Date.now() + 1_000),
+        action: 'brand.disabled.forced',
+        entity_type: 'brand',
+        entity_id: String(fixture.brand._id),
+      });
+      const before = copy(fixture.offers);
+
+      await expect(
+        service.switchBrand(
+          String(fixture.brand._id),
+          { on: true },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+      });
+      expect(fixture.brand.disabled).toBe(true);
+      expect(fixture.offers).toEqual(before);
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
     });
 
     it('a forced DELETE that lands after the request started, before its write > still refused (checked inside the write)', async () => {
@@ -863,7 +895,7 @@ describe('BrandService.switchBrand (#3981)', () => {
           ACTOR,
         ),
       ).rejects.toMatchObject({
-        response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+        response: { code: 'BRAND_NOT_SWITCHED_OFF' },
       });
       expect(fixture.brand.disabled).toBe(true);
       expect(fixture.offers).toEqual(before);

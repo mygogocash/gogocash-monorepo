@@ -727,6 +727,8 @@ describe("i18n screen copy coverage — CustomerProfileOffersScreen", () => {
       "My Offer",
       "Activated cashback offers from your GoGoCash account, including each deeplink and created date.",
       "Copy Link",
+      "Back",
+      "Account",
     ]);
   });
 });
