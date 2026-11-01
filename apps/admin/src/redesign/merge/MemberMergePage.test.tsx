@@ -50,6 +50,7 @@ import { formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
 
 import MemberMergePage from "./MemberMergePage";
+import { __resetSessionMergeIdsForTest } from "./memberMergeModel";
 
 vi.mock("@/lib/api/adminV2SharedApi", () => ({ lookupMember: vi.fn() }));
 vi.mock("@/lib/api/adminV2MemberMergeApi", () => ({
@@ -188,6 +189,8 @@ beforeEach(() => {
   previewCall.mockReset();
   writeCall.mockReset();
   uuid = vi.spyOn(crypto, "randomUUID");
+  // The mergeId store lasts for the browser session: start each test empty.
+  __resetSessionMergeIdsForTest();
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
 });
 
@@ -1014,42 +1017,52 @@ describe("MemberMergePage > the write (AC 8, AC 12)", () => {
     ).toBe(`/withdraw/${OTHER_ID}`);
   });
 
-  it("one mergeId per pair and kept side > a swap gets its own id, and swapping back reuses the first", async () => {
+  it("one mergeId per pair and kept side for the browser session > leaving and coming back reuses it, a swap gets its own, and a 201 frees it", async () => {
+    const ID_A = "aaaaaaaa-0000-4000-8000-000000000001";
+    const ID_B = "bbbbbbbb-0000-4000-8000-000000000002";
+    const ID_C = "cccccccc-0000-4000-8000-000000000003";
     uuid
-      .mockReturnValueOnce("aaaaaaaa-0000-4000-8000-000000000001")
-      .mockReturnValueOnce("bbbbbbbb-0000-4000-8000-000000000002");
+      .mockReturnValueOnce(ID_A)
+      .mockReturnValueOnce(ID_B)
+      .mockReturnValueOnce(ID_C);
+    const client = makeQueryClient();
+    const offline = () =>
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
+      );
     lookup.mockResolvedValue(found(HIT));
     previewCall.mockResolvedValue(sheet(BEN));
-    writeCall.mockRejectedValue(refusal(400, "reason should not be empty"));
-    renderPage();
-    await find("ben.merge@example.com");
-    confirmMerge();
-    await pressMerge();
-    fireEvent.click(swapButton());
-    fireEvent.click(tickBox("Ben Lee"));
-    await pressMerge();
-    fireEvent.click(swapButton());
-    fireEvent.click(tickBox("Alice Smith"));
-    await pressMerge();
-
-    const bodies = sentBodies();
-    expect(bodies).toHaveLength(3);
-    expect(bodies[0]).toMatchObject({
-      keptUserId: "u1",
-      closedUserId: OTHER_ID,
-      mergeId: "aaaaaaaa-0000-4000-8000-000000000001",
-    });
-    expect(bodies[1]).toMatchObject({
+    writeCall
+      .mockRejectedValueOnce(offline())
+      .mockRejectedValueOnce(offline())
+      .mockRejectedValueOnce(offline())
+      .mockResolvedValueOnce(merged())
+      .mockResolvedValue(merged());
+    async function visit(swap: boolean) {
+      const view = renderPage("u1", client);
+      await find("ben.merge@example.com");
+      if (swap) fireEvent.click(swapButton());
+      confirmMerge(swap ? "Ben Lee" : "Alice Smith");
+      await pressMerge();
+      view.unmount();
+    }
+    await visit(false); // A, no answer
+    await visit(false); // the same side again: A
+    await visit(true); // the other side: its own id, B
+    await visit(false); // back: A, and a 201 frees it
+    await visit(false); // a new id, C
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      ID_A,
+      ID_A,
+      ID_B,
+      ID_A,
+      ID_C,
+    ]);
+    expect(sentBodies()[2]).toMatchObject({
       keptUserId: OTHER_ID,
       closedUserId: "u1",
-      mergeId: "bbbbbbbb-0000-4000-8000-000000000002",
     });
-    expect(bodies[2]).toMatchObject({
-      keptUserId: "u1",
-      closedUserId: OTHER_ID,
-      mergeId: "aaaaaaaa-0000-4000-8000-000000000001",
-    });
-    expect(uuid).toHaveBeenCalledTimes(2);
+    expect(uuid).toHaveBeenCalledTimes(3);
   });
 
   it("after the merge > cached reads of both members are dropped, so their pages load fresh; other reads stay", async () => {
@@ -1152,7 +1165,10 @@ describe("MemberMergePage > a refused write (AC 10)", () => {
       await pressMerge();
       const bodies = sentBodies();
       expect(bodies).toHaveLength(2);
-      expect(bodies[1].mergeId).toBe(bodies[0].mergeId);
+      // A refusal is a definite outcome (nothing moved), so the next
+      // press gets a new id: a server that claims an id before it checks
+      // the body could otherwise answer the old refusal forever.
+      expect(bodies[1].mergeId).not.toBe(bodies[0].mergeId);
       expect(doneBox()).toBeTruthy();
     },
   );
@@ -1377,7 +1393,7 @@ describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
     expect(writeCall).toHaveBeenCalledTimes(2);
   });
 
-  it("L8: no random id in this browser > a plain error, the tick clears, and nothing is sent", async () => {
+  it("L8, N3: no random id in this browser > checked before the re-read: what to do, the tick clears, and nothing is read or sent", async () => {
     uuid.mockImplementation(() => {
       throw new Error("crypto.randomUUID needs a secure context");
     });
@@ -1388,8 +1404,10 @@ describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
     confirmMerge();
     await pressMerge();
     expect(writeCall).not.toHaveBeenCalled();
+    // No logged personal-data read is spent on a press that cannot write.
+    expect(previewCall).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toBe(
-      "This browser could not start the merge. Reload the page and try again.",
+      "This browser cannot start the merge. Open the admin over https and try again.",
     );
     const box = tickBox() as HTMLInputElement;
     expect(box.checked).toBe(false);
@@ -1399,7 +1417,7 @@ describe("MemberMergePage > one merge at a time (review M1 on #5160)", () => {
 });
 
 describe("MemberMergePage > pictures (review L2 to L4, L6 on #5160)", () => {
-  it("L2: pictures added after the sheet comes back get their own keys, so Remove takes only that one", async () => {
+  it("L2: pictures added after a failed re-read get their own keys, so Remove takes only that one", async () => {
     lookup.mockResolvedValue(found(HIT));
     previewCall
       .mockResolvedValueOnce(sheet(BEN))
@@ -1414,8 +1432,13 @@ describe("MemberMergePage > pictures (review L2 to L4, L6 on #5160)", () => {
     await flush();
     confirmMerge();
     await pressMerge();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await flush();
+    // N2: the sheet stays; the failed re-read says so and clears the tick.
+    expect(compare()).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Could not check the two accounts again, so nothing was sent. Internal server error",
+    );
+    expect((tickBox() as HTMLInputElement).checked).toBe(false);
+    expect(writeCall).not.toHaveBeenCalled();
 
     pick(picture("three.png", "image/png"));
     await flush();
@@ -1567,5 +1590,229 @@ describe("MemberMergePage > after the merge (review L5, L7 on #5160)", () => {
     await pressMerge();
     expect(doneBox()).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+/* ---------- Review round 2 on #5160 ---------- */
+
+const STILL_SENDING =
+  "A merge you started is still being sent. Wait for it to finish.";
+const OFFLINE =
+  "Couldn't reach the server. Check your connection and try again.";
+
+/** Lets only promise callbacks run: no timer, so no React Query notification. */
+async function microtasks(until: () => boolean) {
+  await act(async () => {
+    for (let turn = 0; turn < 200 && !until(); turn += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
+/** One page's controls, when two pages share the screen. */
+function pageControls(container: HTMLElement) {
+  const scope = within(container);
+  return {
+    findBox: () =>
+      scope.getByRole("textbox", { name: "Other account" }) as HTMLInputElement,
+    find: async (text: string) => {
+      fireEvent.change(scope.getByRole("textbox", { name: "Other account" }), {
+        target: { value: text },
+      });
+      await flush(400);
+    },
+    confirm: () => {
+      fireEvent.change(
+        scope.getByRole("textbox", { name: "Why you are merging" }),
+        { target: { value: REASON } },
+      );
+      fireEvent.click(
+        scope.getByRole("checkbox", {
+          name: "I checked both accounts belong to Alice Smith",
+        }),
+      );
+    },
+    tick: () =>
+      scope.getByRole("checkbox", {
+        name: "I checked both accounts belong to Alice Smith",
+      }) as HTMLInputElement,
+    merge: () =>
+      scope.getByRole("button", {
+        name: "Merge accounts",
+      }) as HTMLButtonElement,
+  };
+}
+
+describe("MemberMergePage > one merge at a time across the app (review N1, N2 on #5160)", () => {
+  it("N1 (a): leave mid-write and come back > the new page's field is locked, it says why, and no second POST goes out", async () => {
+    const client = makeQueryClient();
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(first.promise).mockResolvedValue(merged());
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(client.isMutating()).toBe(1);
+    view.unmount();
+
+    renderPage("u1", client);
+    await flush();
+    expect(findBox().disabled).toBe(true);
+    expect(screen.getByText(STILL_SENDING)).toBeTruthy();
+    // The field is disabled, so this stands in for anything that changes the
+    // text anyway: no sheet, so nothing to press.
+    await find("ben.merge@example.com");
+    expect(screen.queryByRole("table")).toBeNull();
+    await tryToMergeAgain();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+
+    await act(async () => first.resolve(merged()));
+    await flush();
+    expect(findBox().disabled).toBe(false);
+    expect(screen.queryByText(STILL_SENDING)).toBeNull();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("N1 (b): the first write fails after the admin left > the page opened again sends the same mergeId", async () => {
+    const client = makeQueryClient();
+    uuid
+      .mockReturnValueOnce("aaaaaaaa-0000-4000-8000-00000000000a")
+      .mockReturnValueOnce("bbbbbbbb-0000-4000-8000-00000000000b");
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(merged({ duplicate: true }));
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    view.unmount();
+
+    renderPage("u1", client);
+    await act(async () => first.reject(new Error(OFFLINE)));
+    await flush();
+    expect(findBox().disabled).toBe(false);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      "aaaaaaaa-0000-4000-8000-00000000000a",
+      "aaaaaaaa-0000-4000-8000-00000000000a",
+    ]);
+    expect(
+      within(doneBox()).getByText(
+        "This merge was already done, so nothing moved again.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("N2: a preview refetch fails mid-write > the sheet, Merging… and the locked tick stay; when the write fails, Try again sends the same body", async () => {
+    const client = makeQueryClient();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall
+      .mockResolvedValueOnce(sheet(BEN))
+      .mockResolvedValueOnce(sheet(BEN))
+      .mockRejectedValueOnce(refusal(500, "Internal server error"))
+      .mockResolvedValue(sheet(BEN));
+    const first = deferred<AdminV2MemberMergeResponse>();
+    writeCall
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(merged({ duplicate: true }));
+    renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    await act(async () => {
+      void client.invalidateQueries();
+    });
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(3);
+    expect(compare()).toBeTruthy();
+    expect(screen.queryByText("Could not load the two accounts")).toBeNull();
+    expect(screen.getByRole("button", { name: "Merging…" })).toBeTruthy();
+    expect((tickBox() as HTMLInputElement).disabled).toBe(true);
+
+    await act(async () => first.reject(new Error(OFFLINE)));
+    await flush();
+    expect(findBox().disabled).toBe(true);
+    fireEvent.click(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "Try again",
+      }),
+    );
+    await flush();
+    const bodies = sentBodies();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(doneBox()).toBeTruthy();
+  });
+
+  it("N2: a press on another page before it hears of a merge out > refused at once: no re-read, no POST; once it hears, its field and tick lock", async () => {
+    const client = makeQueryClient();
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(first.promise).mockResolvedValue(merged());
+    const a = pageControls(renderPage("u1", client).container);
+    const b = pageControls(renderPage("u1", client).container);
+    await a.find("ben.merge@example.com");
+    await b.find("ben.merge@example.com");
+    a.confirm();
+    b.confirm();
+    const readsBefore = previewCall.mock.calls.length;
+
+    fireEvent.click(a.merge());
+    await microtasks(() => client.isMutating() > 0);
+    expect(client.isMutating()).toBe(1);
+    // B has not been told yet (React Query tells it on the next timer).
+    expect(b.merge().disabled).toBe(false);
+    fireEvent.click(b.merge());
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(readsBefore + 1);
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(b.findBox().disabled).toBe(true);
+    expect(b.tick().disabled).toBe(true);
+    expect(within(document.body).getAllByText(STILL_SENDING)).toHaveLength(1);
+
+    await act(async () => first.resolve(merged()));
+    await flush();
+    expect(b.findBox().disabled).toBe(false);
+    // The refused press left nothing stuck: B's tick is clear and live.
+    expect(b.tick().checked).toBe(false);
+    expect(b.tick().disabled).toBe(false);
+    expect(writeCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("N1: two pages pressed in the same moment > both may check, but only one POST goes out", async () => {
+    const client = makeQueryClient();
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(first.promise).mockResolvedValue(merged());
+    const a = pageControls(renderPage("u1", client).container);
+    const b = pageControls(renderPage("u1", client).container);
+    await a.find("ben.merge@example.com");
+    await b.find("ben.merge@example.com");
+    a.confirm();
+    b.confirm();
+    fireEvent.click(a.merge());
+    fireEvent.click(b.merge());
+    await flush();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    await act(async () => first.resolve(merged()));
+    await flush();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    // Either page may win (a newer re-read takes over the older one). One
+    // shows 10D; the other's refused send left nothing stuck: its tick is
+    // clear and live.
+    expect(
+      screen.getAllByRole("heading", { level: 2, name: "Accounts merged" }),
+    ).toHaveLength(1);
+    expect((tickBox() as HTMLInputElement).checked).toBe(false);
+    expect((tickBox() as HTMLInputElement).disabled).toBe(false);
   });
 });

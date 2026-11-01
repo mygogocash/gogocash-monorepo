@@ -328,6 +328,52 @@ export function mergeBlockView(
 
 /* ---------- The confirm and the write ---------- */
 
+/**
+ * The write's idempotency key: one per pair and kept side for the browser
+ * session. It lives here, at module scope, not in a page, so leaving the
+ * merge page mid-write and coming back reuses the same id, and a repeat of a
+ * write the server already did answers `duplicate`. A pair's id is dropped
+ * only after a definite answer (a 201, or a refusal). A reload starts empty;
+ * the server serializes merges per account (#4336).
+ */
+const sessionMergeIds = new Map<string, string>();
+
+function sessionKey(keptUserId: string, closedUserId: string): string {
+  return `${keptUserId} ${closedUserId}`;
+}
+
+/** Throws when the browser has no `crypto.randomUUID` (not a secure context). */
+export function sessionMergeId(
+  keptUserId: string,
+  closedUserId: string,
+): string {
+  const key = sessionKey(keptUserId, closedUserId);
+  const known = sessionMergeIds.get(key);
+  if (known) return known;
+  if (
+    typeof crypto === "undefined" ||
+    typeof crypto.randomUUID !== "function"
+  ) {
+    throw new Error("crypto.randomUUID is not available");
+  }
+  const fresh = crypto.randomUUID();
+  sessionMergeIds.set(key, fresh);
+  return fresh;
+}
+
+/** After a definite answer: the next merge of this pair and side gets a new id. */
+export function forgetSessionMergeId(
+  keptUserId: string,
+  closedUserId: string,
+): void {
+  sessionMergeIds.delete(sessionKey(keptUserId, closedUserId));
+}
+
+/** Tests only: the store lasts for the module's life. */
+export function __resetSessionMergeIdsForTest(): void {
+  sessionMergeIds.clear();
+}
+
 /** "Why you are merging" as the write needs it: trimmed, 1 to 500 characters. */
 export type MergeReasonCheck = {
   /** The reason can be sent. */

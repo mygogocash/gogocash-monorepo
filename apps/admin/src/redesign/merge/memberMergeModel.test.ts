@@ -26,6 +26,9 @@ import {
   mergePair,
   mergeReasonCheck,
   pictureTypeOf,
+  __resetSessionMergeIdsForTest,
+  forgetSessionMergeId,
+  sessionMergeId,
   toMergeRequest,
   type MergePicture,
 } from "./memberMergeModel";
@@ -414,6 +417,56 @@ describe("mergeReasonCheck > Why you are merging: trimmed, 1 to 500 characters",
       invalid: true,
       help: "501 of 500 characters. Shorten it to 500 or fewer.",
     });
+  });
+});
+
+describe("sessionMergeId > one mergeId per pair and kept side for the browser session", () => {
+  afterEach(() => {
+    __resetSessionMergeIdsForTest();
+    vi.restoreAllMocks();
+  });
+
+  it("the same pair and side keep their id; the other side gets its own; a forgotten pair gets a new one", () => {
+    vi.spyOn(crypto, "randomUUID")
+      .mockReturnValueOnce("aaaaaaaa-0000-4000-8000-000000000001")
+      .mockReturnValueOnce("bbbbbbbb-0000-4000-8000-000000000002")
+      .mockReturnValueOnce("cccccccc-0000-4000-8000-000000000003");
+    expect(sessionMergeId("u1", "u4")).toBe(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    expect(sessionMergeId("u1", "u4")).toBe(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+    );
+    expect(sessionMergeId("u4", "u1")).toBe(
+      "bbbbbbbb-0000-4000-8000-000000000002",
+    );
+    forgetSessionMergeId("u1", "u4");
+    expect(sessionMergeId("u1", "u4")).toBe(
+      "cccccccc-0000-4000-8000-000000000003",
+    );
+    expect(sessionMergeId("u4", "u1")).toBe(
+      "bbbbbbbb-0000-4000-8000-000000000002",
+    );
+  });
+
+  it("no crypto.randomUUID (not a secure context) > throws, and keeps nothing", () => {
+    const real = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+    Object.defineProperty(crypto, "randomUUID", {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      expect(() => sessionMergeId("u1", "u4")).toThrow();
+    } finally {
+      if (real) Object.defineProperty(crypto, "randomUUID", real);
+      else Reflect.deleteProperty(crypto, "randomUUID");
+    }
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(
+      "dddddddd-0000-4000-8000-000000000004",
+    );
+    expect(sessionMergeId("u1", "u4")).toBe(
+      "dddddddd-0000-4000-8000-000000000004",
+    );
   });
 });
 

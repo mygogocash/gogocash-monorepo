@@ -29,6 +29,13 @@ export async function previewMemberMerge(
 }
 
 /**
+ * A merge with four pictures is about 5.6 MB of JSON. Past two minutes the
+ * upload is given up as a network error, so the page offers Try again with
+ * the same `mergeId` instead of "Merging…" for ever.
+ */
+const MERGE_WRITE_TIMEOUT_MS = 120_000;
+
+/**
  * Merges the closing account into the kept one. The same `mergeId` is a
  * retry: read `duplicate`, and only a false one moved money.
  */
@@ -38,6 +45,7 @@ export async function mergeMemberAccounts(
   const { data } = await client.post<AdminV2MemberMergeResponse>(
     ADMIN_V2_MEMBER_MERGE_PATH,
     body,
+    { timeout: MERGE_WRITE_TIMEOUT_MS },
   );
   return data;
 }

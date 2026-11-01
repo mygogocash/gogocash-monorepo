@@ -12,6 +12,7 @@ import {
   type AdminV2MemberMergeResponse,
 } from "@gogocash/contracts";
 import {
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -51,6 +52,7 @@ import StatusPill from "../ui/StatusPill";
 import TickConfirm from "../ui/TickConfirm";
 
 import {
+  forgetSessionMergeId,
   isSameMember,
   memberMergeEndpointsReady,
   mergeAfter,
@@ -61,6 +63,7 @@ import {
   mergePair,
   mergeReasonCheck,
   pictureTypeOf,
+  sessionMergeId,
   toMergeRequest,
   type MergeAfterLine,
   type MergeBlockView,
@@ -83,6 +86,10 @@ const REASON_LABEL = "Why you are merging";
 const MERGE_LABEL = "Merge accounts";
 /** Every preview this page reads lives under this key, one entry per pair. */
 const PREVIEW_KEY = ["admin", "member-merge", "preview"] as const;
+/** Every merge write, app-wide: one at a time, across visits to this page. */
+const MERGE_WRITE_KEY = ["admin", "member-merge", "write"] as const;
+const STILL_SENDING =
+  "A merge you started is still being sent. Wait for it to finish.";
 
 type Props = {
   /** The profile the admin started from. Kept by default. */
@@ -152,20 +159,6 @@ export default function MemberMergePage({
     () => () => queryClient.removeQueries({ queryKey: PREVIEW_KEY }),
     [queryClient],
   );
-  // The write's idempotency key: one per pair and kept side for this visit.
-  // A Try again, a refusal, a swap back or finding the same pair again all
-  // reuse it, so a write the server already did answers `duplicate` and
-  // never moves money twice.
-  const mergeIds = useRef<Map<string, string> | null>(null);
-  function mergeIdFor(keptUserId: string, closedUserId: string): string {
-    mergeIds.current ??= new Map();
-    const key = `${keptUserId} ${closedUserId}`;
-    const known = mergeIds.current.get(key);
-    if (known) return known;
-    const fresh = crypto.randomUUID();
-    mergeIds.current.set(key, fresh);
-    return fresh;
-  }
   function onMerged(merged: MergeResult) {
     setDone(merged);
     forgetMembers(queryClient, [
@@ -188,14 +181,23 @@ export default function MemberMergePage({
   // drawn again) until the first one settles.
   const inFlight = useRef(false);
   const write = useMutation({
+    // App-wide: a write still out from an earlier visit to this page (the
+    // admin left mid-write and came back) locks this one too.
+    mutationKey: MERGE_WRITE_KEY,
     mutationFn: ({ body }: WriteInput) => mergeMemberAccounts(body),
     // A failed write is never sent again on its own: Try again is the
     // admin's call, and it sends the same body with the same mergeId.
     retry: false,
-    onSuccess: (result, { closedName }) => onMerged({ result, closedName }),
-    onError: (error) => {
+    onSuccess: (result, { body, closedName }) => {
+      forgetSessionMergeId(body.keptUserId, body.closedUserId);
+      onMerged({ result, closedName });
+    },
+    onError: (error, { body }) => {
       const status = statusOf(error);
+      // Nothing is known yet: keep the id, so a repeat is idempotent.
       if (retryable(status)) return;
+      // A refusal is definite (nothing moved): the next press gets a new id.
+      forgetSessionMergeId(body.keptUserId, body.closedUserId);
       setRefusals((count) => count + 1);
       // The server re-checks at merge time. A 409 means it found a block
       // this page did not show (a wallet frozen meanwhile): read the pair
@@ -211,16 +213,30 @@ export default function MemberMergePage({
       inFlight.current = false;
     },
   });
+  // Merge writes out anywhere in the app, this page's included.
+  const writesOut = useIsMutating({ mutationKey: MERGE_WRITE_KEY });
   const failed = write.isError && retryable(statusOf(write.error));
-  // While a press checks, the write is out, or it waits for Try again, what
-  // is on screen is what gets sent: the find field, the keep controls, the
-  // reason, the pictures and the tick are all locked.
-  const busy = checking || write.isPending || failed;
+  // While a press checks, a write is out (here or from an earlier visit), or
+  // this page's write waits for Try again, what is on screen is what gets
+  // sent: the find field, the keep controls, the reason, the pictures and the
+  // tick are all locked.
+  const busy = checking || write.isPending || failed || writesOut > 0;
+  // A write from an earlier visit, not this page's own.
+  const elsewhere = writesOut > 0 && !write.isPending;
 
-  function post(input: WriteInput) {
-    if (inFlight.current) return;
+  /** Synchronous, so it holds within one click and across page visits. */
+  function writeOut(): boolean {
+    return (
+      inFlight.current ||
+      queryClient.isMutating({ mutationKey: MERGE_WRITE_KEY }) > 0
+    );
+  }
+
+  function post(input: WriteInput): boolean {
+    if (writeOut()) return false;
     inFlight.current = true;
     write.mutate(input);
+    return true;
   }
 
   const writer: Writer = {
@@ -230,7 +246,7 @@ export default function MemberMergePage({
     failed,
     refusals,
     begin: () => {
-      if (inFlight.current) return false;
+      if (writeOut()) return false;
       write.reset();
       setChecking(true);
       return true;
@@ -238,7 +254,7 @@ export default function MemberMergePage({
     end: () => setChecking(false),
     send: (input) => {
       setChecking(false);
-      post(input);
+      return post(input);
     },
     // The same body, so the same mergeId: a write the server already did
     // answers `duplicate`, and the money never moves twice.
@@ -250,7 +266,7 @@ export default function MemberMergePage({
   function onMemberChange(member: AdminV2MemberLookupHit | null) {
     // While busy the page holds its pair: the field is disabled, and nothing
     // else may draw a new sheet (and a second Merge accounts) under a write.
-    if (busy || inFlight.current) return;
+    if (busy || writeOut()) return;
     write.reset();
     setFound(member);
   }
@@ -279,6 +295,14 @@ export default function MemberMergePage({
                 frozenNote="Accounts can't be merged while a wallet is frozen."
                 disabled={busy}
               />
+              {elsewhere ? (
+                <p
+                  role="status"
+                  className="text-ggc-caption text-ggc-ink-muted m-0"
+                >
+                  {STILL_SENDING}
+                </p>
+              ) : null}
               {same ? (
                 <p role="alert" className={RED_BOX}>
                   {ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE}
@@ -293,7 +317,6 @@ export default function MemberMergePage({
                 userId={userId}
                 otherUserId={other.userId}
                 from={from}
-                mergeIdFor={mergeIdFor}
                 writer={writer}
               />
             ) : (
@@ -343,12 +366,20 @@ type Writer = {
   begin: () => boolean;
   /** Ends a press that will not write. */
   end: () => void;
-  send: (input: WriteInput) => void;
+  /** False when a merge write is already out anywhere in the app. */
+  send: (input: WriteInput) => boolean;
   tryAgain: () => void;
 };
 
+/** Why a press stopped before the write. */
+type Stop =
+  | { kind: "changed" }
+  | { kind: "no-id" }
+  | { kind: "read-failed"; reason: string };
+
+// `crypto.randomUUID` exists only in a secure context, so the fix is https.
 const NO_ID_MESSAGE =
-  "This browser could not start the merge. Reload the page and try again.";
+  "This browser cannot start the merge. Open the admin over https and try again.";
 
 /**
  * The compare sheet and the confirm for one pair. Each preview is a logged
@@ -362,14 +393,11 @@ function PreviewSheet({
   userId,
   otherUserId,
   from,
-  mergeIdFor,
   writer,
 }: {
   userId: string;
   otherUserId: string;
   from: string | null;
-  /** Throws when the browser has no random id (`crypto.randomUUID`). */
-  mergeIdFor: (keptUserId: string, closedUserId: string) => string;
   writer: Writer;
 }) {
   const [keep, setKeep] = useState<MergeSide>("member");
@@ -380,11 +408,12 @@ function PreviewSheet({
   // One counter for the sheet's life, so a picture added after the confirm
   // is drawn again never reuses a key.
   const pictureCount = useRef(0);
-  // Presses that stopped before the write (the accounts changed, or no id
-  // could be made). With the page's refusal count they make the tick's reset
-  // key, so each one clears the tick until the admin ticks again.
+  // Presses that stopped before the write (no id, a merge already out, a
+  // failed re-read, the accounts changed). With the page's refusal count they
+  // make the tick's reset key, so each one clears the tick until the admin
+  // ticks again.
   const [restarts, setRestarts] = useState(0);
-  const [stop, setStop] = useState<"changed" | "no-id" | null>(null);
+  const [stop, setStop] = useState<Stop | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -402,7 +431,11 @@ function PreviewSheet({
     retry: false,
   });
 
-  if (query.isPending || (query.isError && query.isFetching)) {
+  const preview = query.data;
+  // Only a sheet with nothing to show is replaced by loading or an error. A
+  // failed background read (a 409 re-read, any invalidation) never hides
+  // "Merging…" or the write's Try again.
+  if (preview === undefined && !(query.isError && !query.isFetching)) {
     return (
       <DrillBlock title={SHEET_TITLE}>
         <StateBlock
@@ -414,7 +447,7 @@ function PreviewSheet({
       </DrillBlock>
     );
   }
-  if (query.isError) {
+  if (preview === undefined) {
     const status = statusOf(query.error);
     const reasonText = getApiErrorMessage(query.error);
     return (
@@ -435,22 +468,50 @@ function PreviewSheet({
       </DrillBlock>
     );
   }
-  const preview = query.data;
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
   const locked = writer.busy;
 
+  /** Ends a press before the write: says why, and clears the tick. */
+  function stopPress(why: Stop | null) {
+    setStop(why);
+    setRestarts((count) => count + 1);
+  }
+
   async function onMerge() {
-    if (!writer.begin()) return;
-    const seen = query.data;
+    const seen = preview;
+    // The id first (the pair and side can't change from here): without a
+    // random id there is no merge, so no logged preview read is spent.
+    try {
+      sessionMergeId(kept.userId, closed.userId);
+    } catch {
+      stopPress({ kind: "no-id" });
+      return;
+    }
+    // A merge already out anywhere in the app (another visit to this page).
+    if (!writer.begin()) {
+      stopPress(null);
+      return;
+    }
     setStop(null);
     // Read the pair again at the moment of the merge (review L1 on #5141), so
     // a wallet frozen since the compare is caught here and not only by the
     // server. Merge accounts stays locked meanwhile.
     const fresh = await query.refetch();
-    // A sheet gone, a failed read (it shows its own error) or a block (10C):
-    // no write.
-    if (!alive.current || !fresh.isSuccess || mergeBlockView(fresh.data)) {
+    if (!alive.current) {
+      writer.end();
+      return;
+    }
+    if (!fresh.isSuccess) {
+      writer.end();
+      stopPress({
+        kind: "read-failed",
+        reason: getApiErrorMessage(fresh.error),
+      });
+      return;
+    }
+    // A block shows as 10C: no write.
+    if (mergeBlockView(fresh.data)) {
       writer.end();
       return;
     }
@@ -459,31 +520,21 @@ function PreviewSheet({
     // object (React Query's structural sharing), so this is a deep compare.
     if (fresh.data !== seen) {
       writer.end();
-      setStop("changed");
-      setRestarts((count) => count + 1);
+      stopPress({ kind: "changed" });
       return;
     }
     const pair = mergePair(fresh.data, keep);
-    let mergeId: string;
-    try {
-      mergeId = mergeIdFor(pair.kept.userId, pair.closed.userId);
-    } catch {
-      // No random id outside a secure context: say so, never hang.
-      writer.end();
-      setStop("no-id");
-      setRestarts((count) => count + 1);
-      return;
-    }
-    writer.send({
+    const sent = writer.send({
       body: toMergeRequest({
         keptUserId: pair.kept.userId,
         closedUserId: pair.closed.userId,
         reason,
-        mergeId,
+        mergeId: sessionMergeId(pair.kept.userId, pair.closed.userId),
         pictures,
       }),
       closedName: pair.closed.name,
     });
+    if (!sent) stopPress(null);
   }
 
   function newPictureKey(): string {
@@ -517,7 +568,7 @@ function PreviewSheet({
             newPictureKey={newPictureKey}
             locked={locked}
             message={
-              stop === "changed" ? (
+              stop?.kind === "changed" ? (
                 // Announced: the tick just cleared under the admin's focus.
                 <div role="alert">
                   <Notice tone="rule">
@@ -525,9 +576,13 @@ function PreviewSheet({
                     again, then tick the box.
                   </Notice>
                 </div>
-              ) : stop === "no-id" ? (
+              ) : stop?.kind === "no-id" ? (
                 <p role="alert" className={RED_BOX}>
                   {NO_ID_MESSAGE}
+                </p>
+              ) : stop?.kind === "read-failed" ? (
+                <p role="alert" className={RED_BOX}>
+                  {`Could not check the two accounts again, so nothing was sent. ${stop.reason}`}
                 </p>
               ) : writer.error === null ? null : writer.failed ? (
                 <div
@@ -561,7 +616,9 @@ function PreviewSheet({
                 onAction={() => void onMerge()}
                 resetKey={`${kept.userId} ${closed.userId} ${writer.refusals} ${restarts}`}
                 // A picture still being read would be left out of the body.
-                disabled={!check.ok || reading > 0}
+                // Locked while any merge is out, so a tick drawn again can't
+                // look live under a write.
+                disabled={!check.ok || reading > 0 || locked}
               />
             }
           />
