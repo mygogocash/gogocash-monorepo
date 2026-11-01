@@ -1637,7 +1637,8 @@ function dashboardInsights(
         : null,
     currencyBreakdown: moneyLines(current, "code"),
     priorCurrencyBreakdown: prior === null ? null : moneyLines(prior, "code"),
-    awaitingPayoutDetailsByCurrency: buildAwaitingPayoutDetailsByCurrency(state),
+    awaitingPayoutDetailsByCurrency:
+      buildAwaitingPayoutDetailsByCurrency(state),
     topOffers: topOffers(current),
     networkBreakdown: networkBreakdown(current),
   };
