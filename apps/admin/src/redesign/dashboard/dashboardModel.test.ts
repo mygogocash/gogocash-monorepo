@@ -167,7 +167,6 @@ describe("buildTasks", () => {
         },
         missingStats: { byStatus: { submitted: 3 } },
         held: { rows: [], total: 0, truncated: false, payout_by_currency: {} },
-        awaiting: { data: [], pagination: { total: 0 } },
       }),
     ).toEqual([]);
   });
@@ -185,36 +184,45 @@ describe("buildTasks", () => {
     expect(task.amount).toBe("10.50 THB · 2.00 USD");
   });
 
-  it("totals the bank-details requests only when every one is THB and on the page", () => {
-    const thb = buildTasks({
-      awaiting: {
-        data: [
-          { amount_total: 0.1, currency: "THB" },
-          { amount_total: 0.2, currency: "THB" },
+  it("shows the insights bank-details total per currency, or no amount when the figure is missing", () => {
+    const twoCurrencies = buildTasks({
+      insights: {
+        withdrawByStatus: {
+          pending: { count: 0, total: 0, oldestAt: null },
+          approved: { count: 0, total: 0 },
+          rejected: { count: 0, total: 0 },
+        },
+        withdrawMetrics: {
+          approvalRatePct: null,
+          pendingOver48hCount: 0,
+          rejectedSharePct: null,
+        },
+        awaitingPayoutDetailsByCurrency: [
+          { currency: "THB", count: 100, total: 1055 },
+          { currency: "USD", count: 50, total: 99.5 },
         ],
-        pagination: { total: 2 },
       },
     });
-    expect(thb[0].amount).toBe("0.30 THB");
+    expect(twoCurrencies[0]).toMatchObject({
+      detail: "150 requests",
+      amount: "1,055.00 THB · 99.50 USD",
+    });
 
-    const mixed = buildTasks({
-      awaiting: {
-        data: [
-          { amount_total: 10, currency: "THB" },
-          { amount_total: 5, currency: "USDC" },
-        ],
-        pagination: { total: 2 },
+    const noFigure = buildTasks({
+      insights: {
+        withdrawByStatus: {
+          pending: { count: 0, total: 0, oldestAt: null },
+          approved: { count: 0, total: 0 },
+          rejected: { count: 0, total: 0 },
+        },
+        withdrawMetrics: {
+          approvalRatePct: null,
+          pendingOver48hCount: 0,
+          rejectedSharePct: null,
+        },
       },
     });
-    expect(mixed[0].amount).toBe("");
-
-    const partial = buildTasks({
-      awaiting: {
-        data: [{ amount_total: 10, currency: "THB" }],
-        pagination: { total: 101 },
-      },
-    });
-    expect(partial[0]).toMatchObject({ detail: "101 requests", amount: "" });
+    expect(noFigure).toEqual([]);
   });
 
   it("counts the missing claims still to send", () => {

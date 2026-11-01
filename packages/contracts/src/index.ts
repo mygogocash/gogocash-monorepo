@@ -1064,6 +1064,7 @@ export {
   ADMIN_V2_TRANSACTIONS_PATH,
 } from "./admin-v2-money-home.ts";
 export type {
+  AdminV2AwaitingPayoutDetailsMoney,
   AdminV2DashboardCurrencyMoney,
   AdminV2DashboardCustomRange,
   AdminV2DashboardInsightsMoney,

@@ -73,6 +73,7 @@ import {
   ADMIN_V2_TRANSACTIONS_MAX_LIMIT,
   cutMoneyToMinor,
   parseIso2,
+  type AdminV2AwaitingPayoutDetailsMoney,
   type AdminV2DashboardCurrencyMoney,
   type AdminV2DashboardInsightsMoney,
   type AdminV2DashboardNetwork,
@@ -90,6 +91,7 @@ import {
   type AdminV2TransactionsResponse,
   type AdminV2TransactionType,
 } from "@gogocash/contracts";
+import { mockWithdraws } from "@/app/api/mock/data";
 import { buildDashboardInsights } from "@/lib/dashboardInsightsBuilder";
 import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
@@ -1450,6 +1452,49 @@ type DashboardWindow = {
   prior: TimeWindow | null;
 };
 
+/**
+ * #4965: waiting bank-details money per currency, same cut-before-sum rule
+ * as the API. Empty when the fixture switch is `empty`.
+ */
+function buildAwaitingPayoutDetailsByCurrency(
+  state: MockState | null,
+): AdminV2AwaitingPayoutDetailsMoney[] {
+  if (state === "empty") return [];
+  const byCurrency = new Map<string, { count: number; minor: number }>();
+  for (const row of mockWithdraws) {
+    if (
+      String(row.status ?? "")
+        .trim()
+        .toLowerCase() !== "awaiting_payout_details"
+    ) {
+      continue;
+    }
+    const currency =
+      String(row.currency ?? "")
+        .trim()
+        .toUpperCase() || ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY;
+    const bucket = byCurrency.get(currency) ?? { count: 0, minor: 0 };
+    bucket.count += 1;
+    bucket.minor += cutMoneyToMinor(Number(row.amount_total));
+    byCurrency.set(currency, bucket);
+  }
+  return [...byCurrency.entries()]
+    .map(([currency, bucket]) => ({
+      currency,
+      count: bucket.count,
+      total: bucket.minor / 100,
+    }))
+    .sort((a, b) =>
+      a.count !== b.count
+        ? b.count - a.count
+        : a.currency < b.currency
+          ? -1
+          : a.currency > b.currency
+            ? 1
+            : 0,
+    );
+}
+
 function isRangePreset(value: string): value is AdminV2DashboardRangePreset {
   return ADMIN_V2_DASHBOARD_RANGE_PRESETS.some((preset) => preset === value);
 }
@@ -1592,6 +1637,7 @@ function dashboardInsights(
         : null,
     currencyBreakdown: moneyLines(current, "code"),
     priorCurrencyBreakdown: prior === null ? null : moneyLines(prior, "code"),
+    awaitingPayoutDetailsByCurrency: buildAwaitingPayoutDetailsByCurrency(state),
     topOffers: topOffers(current),
     networkBreakdown: networkBreakdown(current),
   };

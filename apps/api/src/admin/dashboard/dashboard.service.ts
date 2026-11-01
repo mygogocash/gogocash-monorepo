@@ -642,6 +642,33 @@ function normalizeBreakdownLabel(value: unknown, fallback: string): string {
   return text || fallback;
 }
 
+/**
+ * #4965: waiting bank-details money per currency for the Platform dashboard.
+ * Country scope matches the rest of insights; every currency is included
+ * (the THB-only status buckets stay on `aggregateWithdraws`). Each
+ * `amount_total` is cut to 2 decimals before the sum (#3106).
+ */
+function awaitingPayoutDetailsByCurrencyPipeline(
+  countrySet: AdminCountrySet = 'all',
+): PipelineStage[] {
+  return [
+    {
+      $match: mergeMarketScope(
+        { status: 'awaiting_payout_details' },
+        countrySet,
+      ),
+    },
+    {
+      $group: {
+        _id: conversionCurrencyKey(),
+        count: { $sum: 1 },
+        totalAmount: { $sum: moneyLine('$amount_total') },
+      },
+    },
+    { $sort: { count: -1, _id: 1 } },
+  ];
+}
+
 function totalsGroup() {
   return {
     $group: {
@@ -1093,6 +1120,7 @@ export class DashboardService {
       userGrowthRows,
       conversionRows,
       withdrawRows,
+      awaitingPayoutDetailsRows,
       questFacet,
       clickFacetRows,
       offerFacetRows,
@@ -1373,6 +1401,8 @@ export class DashboardService {
         },
       ]),
       this.aggregateWithdraws(now, countrySet),
+      // #4965: every currency in country scope — not the THB-only status buckets.
+      this.aggregateAwaitingPayoutDetailsByCurrency(countrySet),
       this.questModel.aggregate(
         buildQuestCountsPipeline(now, window.current.from, window.current.to),
       ),
@@ -1806,6 +1836,23 @@ export class DashboardService {
     const withdrawAggregation = aggregateWithdrawBuckets(withdrawRows);
     const withdrawQueue = withdrawQueueFromRows(withdrawRows);
     const buckets = withdrawAggregation.buckets;
+    // #4965 / D22: one line per currency; each request already cut in the
+    // pipeline. Prefer this count over the THB-only status bucket for the
+    // alert so the page and the alert agree.
+    const awaitingPayoutDetailsByCurrency = (
+      awaitingPayoutDetailsRows as unknown[]
+    ).map((raw) => {
+      const row = raw as Record<string, unknown>;
+      return {
+        currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
+        count: finiteNumber(row.count),
+        total: moneyFigure(row.totalAmount),
+      };
+    });
+    const awaitingPayoutDetailsCount = awaitingPayoutDetailsByCurrency.reduce(
+      (total, row) => total + row.count,
+      0,
+    );
     const decided = buckets.approved.count + buckets.rejected.count;
     const payoutRatio =
       current.totalSaleAmount > 0
@@ -2062,16 +2109,16 @@ export class DashboardService {
         evidence: `${unknownConversionCount} unmapped conversion status row(s)`,
       });
     }
-    if (withdrawAggregation.awaitingPayoutDetailsCount > 0) {
+    if (awaitingPayoutDetailsCount > 0) {
       alerts.push({
         id: 'withdraw-awaiting-payout-details',
         category: 'withdrawals',
         severity: 'medium',
         title: 'Withdrawals waiting on member bank details',
-        body: `${withdrawAggregation.awaitingPayoutDetailsCount} request(s) are reserved until the member corrects payout details.`,
+        body: `${awaitingPayoutDetailsCount} request(s) are reserved until the member corrects payout details.`,
         href: '/withdraw?status=awaiting_payout_details',
         metric: 'awaiting_payout_details',
-        evidence: `${withdrawAggregation.awaitingPayoutDetailsCount} awaiting-details row(s)`,
+        evidence: `${awaitingPayoutDetailsCount} awaiting-details row(s)`,
       });
     }
     if (withdrawAggregation.unknownCount > 0) {
@@ -2257,6 +2304,7 @@ export class DashboardService {
       },
       currencyBreakdown,
       priorCurrencyBreakdown,
+      awaitingPayoutDetailsByCurrency,
       intent,
       rewards,
       catalogHealth,
@@ -2425,6 +2473,14 @@ export class DashboardService {
         offer_name: { $ne: 'reward_conversion_quest' },
       }),
     ]);
+  }
+
+  private aggregateAwaitingPayoutDetailsByCurrency(
+    countrySet: AdminCountrySet = 'all',
+  ) {
+    return this.withdrawModel.aggregate(
+      awaitingPayoutDetailsByCurrencyPipeline(countrySet),
+    );
   }
 
   private aggregateWithdraws(

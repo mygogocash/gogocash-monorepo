@@ -215,20 +215,27 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       "payout",
     ]);
     expect(fields("AdminV2DashboardInsightsMoney").required).toEqual([
+      "awaitingPayoutDetailsByCurrency",
       "currency",
       "currencyBreakdown",
       "networkBreakdown",
       "priorCurrencyBreakdown",
       "topOffers",
     ]);
+    expect(fields("AdminV2AwaitingPayoutDetailsMoney").required).toEqual([
+      "count",
+      "currency",
+      "total",
+    ]);
     expect(lineKeys()).toEqual(["conversions", "currency", "gmv", "payout"]);
     expect(topOfferKeys()).toHaveLength(11);
     expect(networkKeys()).toHaveLength(8);
-    expect(answerKeys()).toHaveLength(27);
+    expect(answerKeys()).toHaveLength(28);
     expect(answerKeys()).toEqual(
       expect.arrayContaining([
         "lastUpdated",
         "priorCurrencyBreakdown",
+        "awaitingPayoutDetailsByCurrency",
         "growth_truth",
       ]),
     );
@@ -237,6 +244,7 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
   it("the contract types the API's money keys and rows exactly", () => {
     for (const name of [
       "AdminV2DashboardCurrencyMoney",
+      "AdminV2AwaitingPayoutDetailsMoney",
       "AdminV2DashboardTopOffer",
       "AdminV2DashboardNetwork",
       "AdminV2DashboardInsightsMoney",
@@ -289,6 +297,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       expect(lines.length, range).toBeGreaterThan(0);
       for (const line of lines) {
         expectShape(line, "AdminV2DashboardCurrencyMoney", `${range} line`);
+      }
+      const awaiting = answer.awaitingPayoutDetailsByCurrency as unknown[];
+      expect(Array.isArray(awaiting), range).toBe(true);
+      for (const line of awaiting) {
+        expectShape(
+          line,
+          "AdminV2AwaitingPayoutDetailsMoney",
+          `${range} awaiting`,
+        );
       }
       const rowLists: [string, unknown][] = [
         ["AdminV2DashboardTopOffer", answer.topOffers],
@@ -462,6 +479,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(names).toContain("case 'optimise':\n      return 'Optimise';");
     expect(names).toContain("case 'accesstrade':\n      return 'AccessTrade';");
     expect(names).toContain("return networkId || 'Unknown';");
+    // #4965: waiting bank-details money is its own aggregate (every currency
+    // in country scope), cut per request, never folded into the THB buckets.
+    expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
+      "status: 'awaiting_payout_details'",
+    );
+    expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
+      "totalAmount: { $sum: moneyLine('$amount_total') }",
+    );
+    expect(API_SERVICE).toContain("awaitingPayoutDetailsByCurrency,");
   });
 
   it("refuses and fails in the API's envelope", async () => {

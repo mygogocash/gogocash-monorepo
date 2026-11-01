@@ -428,6 +428,23 @@ export interface AdminV2DashboardCurrencyMoney {
   payout: number;
 }
 
+/**
+ * One currency's waiting bank-details money on
+ * `GET /admin/dashboard/insights` (#4965 / #4378): each request cut to 2
+ * decimals before the sum; amounts in different currencies are never added
+ * together (D22 / #4416).
+ * - `currency`: the stored code, trimmed and upper case;
+ *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when the request has none.
+ * - `count`: how many `awaiting_payout_details` requests are in that currency
+ *   in the admin's country scope (and optional `market` filter).
+ * - `total`: major units of `amount_total`, cut per request then summed.
+ */
+export interface AdminV2AwaitingPayoutDetailsMoney {
+  currency: string;
+  count: number;
+  total: number;
+}
+
 /** A Top brands row: one partner offer with conversions in the window. */
 export interface AdminV2DashboardTopOffer {
   offerId: number;
@@ -501,4 +518,11 @@ export interface AdminV2DashboardInsightsMoney {
   topOffers: AdminV2DashboardTopOffer[];
   /** Every partner: most conversions first, then by `networkId`. */
   networkBreakdown: AdminV2DashboardNetwork[];
+  /**
+   * Waiting on member bank details (#4965): one line per currency in the
+   * admin's country scope, most requests first then by `currency`. Empty
+   * when none wait. The Platform dashboard shows these lines and must not
+   * download withdrawal rows to total them.
+   */
+  awaitingPayoutDetailsByCurrency: AdminV2AwaitingPayoutDetailsMoney[];
 }

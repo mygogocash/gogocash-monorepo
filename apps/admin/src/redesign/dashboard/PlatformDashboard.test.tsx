@@ -110,6 +110,9 @@ function insights(
     currencyBreakdown: [
       { currency: "THB", conversions: 1284, gmv: 2480320, payout: 96412.5 },
     ],
+    awaitingPayoutDetailsByCurrency: [
+      { currency: "THB", count: 1, total: 800 },
+    ],
     topOffers: [
       {
         offerId: 1,
@@ -190,11 +193,6 @@ const HELD = {
   truncated: false,
   payout_by_currency: { THB: "412.60" },
 };
-const AWAITING = {
-  data: [{ amount_total: 800, currency: "THB" }],
-  pagination: { page: 1, limit: 100, total: 1, totalPages: 1 },
-};
-
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -215,7 +213,6 @@ beforeEach(() => {
   );
   api.getMissingOrderStats.mockResolvedValue(MISSING);
   api.listHeldConversions.mockResolvedValue(HELD);
-  api.getWithdraws.mockResolvedValue(AWAITING);
 });
 
 afterEach(() => {
@@ -294,10 +291,9 @@ describe("PlatformDashboard", () => {
         .getByRole("link", { name: "View: Waiting on member bank details" })
         .getAttribute("href"),
     ).toBe("/withdraw?status=awaiting_payout_details");
-    expect(api.getWithdraws).toHaveBeenCalledWith({
-      status: "awaiting_payout_details",
-      limit: 100,
-    });
+    // #4965: bank-details money comes from insights; the page never downloads
+    // the waiting withdrawal list to total it.
+    expect(api.getWithdraws).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Hide/ }));
     expect(screen.queryByText("Withdrawals waiting for review")).toBeNull();
@@ -483,6 +479,7 @@ describe("PlatformDashboard", () => {
         },
         withdrawQueue: undefined,
         currencyBreakdown: [],
+        awaitingPayoutDetailsByCurrency: [],
         topOffers: [],
         networkBreakdown: [],
         statistics: {
@@ -495,10 +492,6 @@ describe("PlatformDashboard", () => {
       ...HELD,
       rows: [],
       total: 0,
-    });
-    api.getWithdraws.mockResolvedValue({
-      data: [],
-      pagination: { page: 1, limit: 100, total: 0, totalPages: 0 },
     });
     renderPage();
 

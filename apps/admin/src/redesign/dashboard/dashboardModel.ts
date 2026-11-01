@@ -100,7 +100,10 @@ export type DashboardTask = {
 export type TaskSources = {
   insights?: Pick<
     DashboardInsightsResponse,
-    "withdrawByStatus" | "withdrawMetrics" | "withdrawQueue"
+    | "withdrawByStatus"
+    | "withdrawMetrics"
+    | "withdrawQueue"
+    | "awaitingPayoutDetailsByCurrency"
   > | null;
   missingStats?: {
     byStatus?: Record<string, number>;
@@ -111,10 +114,6 @@ export type TaskSources = {
     total: number;
     truncated: boolean;
     payout_by_currency: Record<string, string>;
-  } | null;
-  awaiting?: {
-    data: { amount_total: number; currency: string }[];
-    pagination: { total: number };
   } | null;
 };
 
@@ -143,21 +142,20 @@ function moneyByCurrency(amounts: Record<string, string>): string {
 }
 
 /**
- * Whole-satang sum of THB amounts, or null when any row is another currency or
- * the page did not hold every request: a partial total would read as the whole.
+ * #4965: the insights per-currency waiting total, or "" when the server did not
+ * send the figure (rolling deploy / failed field). Never invents a client sum.
  */
-function awaitingThbTotal(awaiting: NonNullable<TaskSources["awaiting"]>) {
-  const rows = awaiting.data;
-  if (rows.length !== awaiting.pagination.total) return null;
-  if (!rows.every((row) => row.currency?.trim().toUpperCase() === "THB")) {
-    return null;
+function awaitingAmountFromInsights(
+  lines: NonNullable<
+    DashboardInsightsResponse["awaitingPayoutDetailsByCurrency"]
+  >,
+): string {
+  const amounts: Record<string, string> = {};
+  for (const line of lines) {
+    if (!line.currency?.trim() || !Number.isFinite(line.total)) continue;
+    amounts[line.currency.trim().toUpperCase()] = String(line.total);
   }
-  let satang = 0;
-  for (const row of rows) {
-    if (!Number.isFinite(row.amount_total)) return null;
-    satang += Math.round(row.amount_total * 100);
-  }
-  return (satang / 100).toFixed(2);
+  return moneyByCurrency(amounts);
 }
 
 /**
@@ -166,7 +164,7 @@ function awaitingThbTotal(awaiting: NonNullable<TaskSources["awaiting"]>) {
  */
 export function buildTasks(sources: TaskSources): DashboardTask[] {
   const tasks: DashboardTask[] = [];
-  const { insights, missingStats, held, awaiting } = sources;
+  const { insights, missingStats, held } = sources;
 
   if (insights) {
     const pending = insights.withdrawByStatus.pending;
@@ -250,20 +248,27 @@ export function buildTasks(sources: TaskSources): DashboardTask[] {
     });
   }
 
-  if (awaiting && awaiting.pagination.total > 0) {
-    const total = awaitingThbTotal(awaiting);
-    tasks.push({
-      key: "bank-details",
-      tone: "info",
-      title: "Waiting on member bank details",
-      detail: plural(awaiting.pagination.total, "request", "requests"),
-      amount: total === null ? "" : formatMoney(total),
-      action: {
-        label: "View",
-        href: "/withdraw?status=awaiting_payout_details",
-        primary: false,
-      },
-    });
+  const awaitingLines = insights?.awaitingPayoutDetailsByCurrency;
+  if (awaitingLines && awaitingLines.length > 0) {
+    const count = awaitingLines.reduce(
+      (total, line) => total + (Number.isFinite(line.count) ? line.count : 0),
+      0,
+    );
+    if (count > 0) {
+      tasks.push({
+        key: "bank-details",
+        tone: "info",
+        title: "Waiting on member bank details",
+        detail: plural(count, "request", "requests"),
+        // Empty when the read failed to include honest money lines.
+        amount: awaitingAmountFromInsights(awaitingLines),
+        action: {
+          label: "View",
+          href: "/withdraw?status=awaiting_payout_details",
+          primary: false,
+        },
+      });
+    }
   }
 
   return tasks;

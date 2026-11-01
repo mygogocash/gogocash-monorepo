@@ -378,6 +378,16 @@ export interface DashboardCurrencyRow {
   payout: number;
 }
 
+/**
+ * Waiting bank-details money for one currency on insights (#4965). Optional
+ * during rolling deploys: the Platform dashboard shows no amount when absent.
+ */
+export interface DashboardAwaitingPayoutDetailsMoney {
+  currency: string;
+  count: number;
+  total: number;
+}
+
 export interface DashboardIntent {
   clicks: number;
   uniqueClickers: number;
@@ -580,6 +590,11 @@ export interface DashboardInsightsResponse {
   growth?: DashboardGrowth;
   conversionHealth?: DashboardConversionHealth;
   currencyBreakdown?: DashboardCurrencyRow[];
+  /**
+   * #4965: waiting bank-details money per currency. Optional during rolling
+   * deploys — the page shows the figure when present, else no amount.
+   */
+  awaitingPayoutDetailsByCurrency?: DashboardAwaitingPayoutDetailsMoney[];
   intent?: DashboardIntent;
   rewards?: DashboardRewards;
   catalogHealth?: DashboardCatalogHealth;

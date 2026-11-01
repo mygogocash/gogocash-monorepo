@@ -6,7 +6,6 @@ import { useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { apiClient } from "@/lib/api";
 import { getMissingOrderStats } from "@/lib/api/adminModulesApi";
 import { listHeldConversions } from "@/lib/api/moneyOperationsApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -44,11 +43,11 @@ const STALE_MS = 60_000;
 /**
  * Task withdrawal counts come from insights, and that block ignores `range`.
  * Pinning it keeps "Needs you today" still while the range toggle reloads the
- * numbers, and it is the same request as the default 30D view.
+ * numbers, and it is the same request as the default 30D view. Bank-details
+ * money (#4965) is on the same read — the page never downloads withdrawal rows
+ * to total them.
  */
 const TASK_INSIGHT_RANGE = "30d" as const;
-/** More waiting requests than this and their THB total is left out, not guessed. */
-const AWAITING_PAGE = 100;
 const VIEW_ALL_HREF = "/conversion";
 
 /**
@@ -97,16 +96,6 @@ export default function PlatformDashboard() {
     enabled: mayHeld,
     staleTime: STALE_MS,
   });
-  const awaiting = useQuery({
-    queryKey: [...QUERY_KEY, "withdraw-awaiting-details"],
-    queryFn: () =>
-      apiClient.getWithdraws({
-        status: "awaiting_payout_details",
-        limit: AWAITING_PAGE,
-      }),
-    enabled: mayWithdraw,
-    staleTime: STALE_MS,
-  });
 
   const sources = [
     {
@@ -116,7 +105,6 @@ export default function PlatformDashboard() {
     },
     { label: "missing conversion claims", on: mayMissing, query: missingStats },
     { label: "held conversions", on: mayHeld, query: held },
-    { label: "bank details requests", on: mayWithdraw, query: awaiting },
   ] as const;
   const checking = sources.some((s) => s.on && s.query.isPending);
   const failures: TaskSourceFailure[] = sources
@@ -129,7 +117,6 @@ export default function PlatformDashboard() {
     insights: mayWithdraw ? everyCountry.data : null,
     missingStats: mayMissing ? missingStats.data : null,
     held: mayHeld ? held.data : null,
-    awaiting: mayWithdraw ? awaiting.data : null,
   });
 
   const data = view.data;

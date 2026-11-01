@@ -66,6 +66,9 @@ describe('DashboardService response contract', () => {
     userModel.distinct.mockResolvedValue([]);
     conversionModel.distinct.mockResolvedValue([]);
     withdrawModel.distinct.mockResolvedValue([]);
+    // Default empty for both the THB status buckets and the #4965
+    // awaiting-by-currency aggregate; tests that need rows override with Once.
+    withdrawModel.aggregate.mockResolvedValue([]);
     deeplinkModel.distinct.mockResolvedValue([]);
     pointModel.distinct.mockResolvedValue([]);
     cacheManager.get.mockResolvedValue(undefined);
@@ -513,6 +516,7 @@ describe('DashboardService response contract', () => {
       [
         'alerts',
         'availability',
+        'awaitingPayoutDetailsByCurrency',
         'commissionHealth',
         'conversionHealth',
         'conversionsByStatus',
@@ -1637,6 +1641,89 @@ describe('DashboardService response contract', () => {
     });
   });
 
+  /*
+   * #4965: waiting bank-details money per currency on insights. Each request
+   * is cut to 2 decimals before the sum; currencies are never added together
+   * (D22 / #4416). The page must stop downloading withdrawal rows to total.
+   */
+  describe('awaiting payout-details money per currency (#4965)', () => {
+    const emptyConversionFacet = () => {
+      userModel.countDocuments.mockResolvedValue(0);
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValueOnce([{}]);
+      withdrawModel.countDocuments.mockResolvedValueOnce(0);
+    };
+
+    it('insights > given 150 waiting requests in two currencies > then two cut lines, never summed across currencies', async () => {
+      emptyConversionFacet();
+      // First call: status buckets (THB only). Second: awaiting-by-currency.
+      withdrawModel.aggregate
+        .mockResolvedValueOnce([
+          { _id: 'awaiting_payout_details', count: 100, totalAmount: 1 },
+        ])
+        .mockResolvedValueOnce([
+          // 100 THB rows already cut in the pipeline sum (100 * 10.559 → cut each).
+          { _id: 'THB', count: 100, totalAmount: 1055 },
+          // 50 USD rows: 50 * 1.999 cut each = 50 * 1.99 = 99.5
+          { _id: 'USD', count: 50, totalAmount: 99.5 },
+        ]);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'THB', count: 100, total: 1055 },
+        { currency: 'USD', count: 50, total: 99.5 },
+      ]);
+      // Never a single cross-currency total on the answer.
+      expect(result).not.toEqual(
+        expect.objectContaining({
+          awaitingPayoutDetailsTotal: expect.anything(),
+        }),
+      );
+      expect(
+        result.alerts.find((a) => a.id === 'withdraw-awaiting-payout-details')
+          ?.evidence,
+      ).toBe('150 awaiting-details row(s)');
+    });
+
+    it('insights > awaiting pipeline groups every currency in country scope and cuts each amount_total', async () => {
+      emptyConversionFacet();
+      withdrawModel.aggregate.mockResolvedValue([]);
+
+      await service.getInsights('30d');
+
+      expect(withdrawModel.aggregate).toHaveBeenCalledTimes(2);
+      const awaitingPipeline = withdrawModel.aggregate.mock.calls[1][0];
+      expect(awaitingPipeline[0]).toEqual({
+        $match: {
+          status: 'awaiting_payout_details',
+        },
+      });
+      expect(awaitingPipeline[0].$match).not.toEqual(
+        expect.objectContaining({ currency: 'THB' }),
+      );
+      const group = awaitingPipeline[1].$group;
+      expect(JSON.stringify(group._id)).toContain('$currency');
+      expect(sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }])).toBeCloseTo(
+        10.55,
+        9,
+      );
+      expect(sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }])).not.toBeCloseTo(
+        10.56,
+        9,
+      );
+    });
+
+    it('insights > given no waiting bank-details rows > then awaitingPayoutDetailsByCurrency is empty', async () => {
+      emptyConversionFacet();
+      withdrawModel.aggregate.mockResolvedValue([]);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([]);
+    });
+  });
+
   // #3113: a returned bank transfer released its reservation like a reject.
   // It is neither owed nor paid, so it counts with the rejected requests,
   // adds nothing to the financial totals, and is not an unknown status.
@@ -1946,6 +2033,7 @@ describe('DashboardService response contract', () => {
         userGrowthFirstStage: userModel.aggregate.mock.calls[0][0][0],
         conversionScope: conversionModel.aggregate.mock.calls[0][0][0].$match,
         withdrawScope: withdrawModel.aggregate.mock.calls[0][0][0].$match,
+        awaitingScope: withdrawModel.aggregate.mock.calls[1][0][0].$match,
       };
     }
 
@@ -1957,6 +2045,10 @@ describe('DashboardService response contract', () => {
       expect(matches.userGrowthFirstStage).toEqual({ $match: { market } });
       expect(matches.conversionScope).toMatchObject({ market });
       expect(matches.withdrawScope).toEqual({ currency: 'THB', market });
+      expect(matches.awaitingScope).toEqual({
+        status: 'awaiting_payout_details',
+        market,
+      });
     }
 
     it('given an HQ admin who picks Vietnam > then every market-bearing block is Vietnam only', async () => {
