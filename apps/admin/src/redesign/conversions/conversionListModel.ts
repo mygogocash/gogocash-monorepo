@@ -1,0 +1,309 @@
+/**
+ * Conversion lists (redesign tab 20, #4205): the pure rules behind the page.
+ * Maps today's `GET /admin/conversion-all` row into board words. Read only:
+ * nothing here sets a status.
+ */
+import {
+  ADMIN_V2_CONVERSION_SEARCH_KEYS,
+  cutMoney2,
+  type AdminV2ConversionExportQuery,
+  type AdminV2ConversionSearchKey,
+  type AdminV2MemberName,
+  type AdminV2SummaryQuery,
+} from "@gogocash/contracts";
+
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import {
+  canonicalConversionStatus,
+  conversionStatusOverride,
+  type ConversionStatusOverride,
+} from "@/lib/conversionStatus";
+import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
+import { meetsApiRoleFloor, type Permission } from "@/lib/rbac";
+import type { DataConversion } from "@/types/api";
+
+import { EMPTY_VALUE, formatMoney } from "../format";
+import type { StatusName, StatusTone } from "../ui/statusTones";
+
+/**
+ * A list row as the API sends it. `payoutNew` (the member's cashback, #2848)
+ * is projected today; `source` and `memberName` (#3667) are read only when a
+ * row carries them.
+ */
+export type ConversionRow = DataConversion & {
+  payoutNew?: number | string | null;
+  source?: string | null;
+  memberName?: AdminV2MemberName | null;
+};
+
+/* ---------- Filters ---------- */
+
+/** The Status filter: every live status in words; `approved` also finds legacy `paid` rows. */
+export type StatusFilter =
+  "" | "pending" | "approved" | "rejected" | "yet to consume" | "invalid";
+
+export const STATUS_FILTER_OPTIONS: readonly {
+  value: StatusFilter;
+  label: string;
+}[] = [
+  { value: "", label: "All statuses" },
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+  { value: "yet to consume", label: "Yet to consume" },
+  { value: "invalid", label: "Invalid" },
+];
+
+/** The three status frames, in board order. */
+export type StatusFrame = "pending" | "approved" | "rejected";
+
+/** The frame a Status filter presses, or null when no frame matches. */
+export function pressedFrame(status: StatusFilter): StatusFrame | null {
+  return status === "pending" || status === "approved" || status === "rejected"
+    ? status
+    : null;
+}
+
+/** "Search by": the board's order, then today's four order ID fields. */
+export const SEARCH_BY_OPTIONS: readonly {
+  value: AdminV2ConversionSearchKey;
+  label: string;
+}[] = [
+  { value: "conversion_id", label: "Conversion ID" },
+  { value: "aff_sub1", label: "User ID" },
+  { value: "adv_sub1", label: "Order ID 1" },
+  { value: "adv_sub2", label: "Order ID 2" },
+  { value: "adv_sub3", label: "Order ID 3" },
+  { value: "adv_sub4", label: "Order ID 4" },
+];
+
+/**
+ * The URL's `?key=`, or User ID: links from other pages send `?search=<user id>`
+ * alone, as they did to today's page.
+ */
+export function searchKeyFromUrl(
+  value: string | null | undefined,
+): AdminV2ConversionSearchKey {
+  const keys: readonly string[] = ADMIN_V2_CONVERSION_SEARCH_KEYS;
+  return value && keys.includes(value)
+    ? (value as AdminV2ConversionSearchKey)
+    : "aff_sub1";
+}
+
+export type ConversionFilters = {
+  search: string;
+  key: AdminV2ConversionSearchKey;
+  status: StatusFilter;
+  /** One ISO-2 market, or "" for every country the admin has. */
+  market: string;
+};
+
+/** The export takes the list's filters, without page and limit (#4364). */
+export function exportQuery(
+  filters: ConversionFilters,
+): AdminV2ConversionExportQuery {
+  const query: AdminV2ConversionExportQuery = {};
+  if (filters.search) {
+    query.search = filters.search;
+    query.key = filters.key;
+  }
+  if (filters.status) query.status = filters.status;
+  if (filters.market) query.market = filters.market;
+  return query;
+}
+
+/**
+ * The counts take every list filter except the status their frames set, so
+ * pressing a frame never zeroes the other two (#4361).
+ */
+export function summaryQuery(filters: ConversionFilters): AdminV2SummaryQuery {
+  const query: Record<string, string> = {};
+  if (filters.search) {
+    query.search = filters.search;
+    query.key = filters.key;
+  }
+  if (filters.market) query.market = filters.market;
+  return query;
+}
+
+/** `conversions-<yyyy-mm-dd>.csv`, the name the API's export sends. */
+export function exportFileName(now: Date): string {
+  return `conversions-${now.toISOString().slice(0, 10)}.csv`;
+}
+
+/* ---------- Server gates ---------- */
+
+/**
+ * The three status counts (#4361) and the CSV export (#4364) live only on the
+ * admin mock until their routes ship. On a real API (`NEXT_PUBLIC_API_URL`
+ * set) the page asks for neither and greys both "Waiting on the server": never
+ * zeros, never "Could not load". Once a route is live, a one-line admin PR
+ * makes its gate true.
+ */
+export function conversionCountsReady(): boolean {
+  return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+}
+
+export function conversionExportReady(): boolean {
+  return !isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+}
+
+/* ---------- Who may act ---------- */
+
+/**
+ * "Read again from the partner" (`PATCH /admin/update-conversion/:id`) is
+ * `approver` + conversion:manage on the API. It re-pulls the row from the
+ * partner; it never sets a status.
+ */
+export function canReadAgainFromPartner(
+  apiRole: unknown,
+  can: (permission: Permission) => boolean,
+): boolean {
+  return (
+    meetsApiRoleFloor(apiRole, "approver", () => can("conversion:manage")) &&
+    can("conversion:manage")
+  );
+}
+
+/** The export is `support` and up on the API (#4364). */
+export function canExportConversions(apiRole: unknown): boolean {
+  return meetsApiRoleFloor(apiRole, "support");
+}
+
+/* ---------- Row words ---------- */
+
+export type ConversionStatusPill =
+  | { kind: "named"; status: StatusName }
+  | { kind: "free"; label: string; tone: StatusTone };
+
+const OVERRIDE_TONE: Record<ConversionStatusOverride["tone"], StatusTone> = {
+  positive: "positive",
+  pending: "info",
+  negative: "danger",
+};
+
+/**
+ * The status in words. The API's marks come first (#3107: "Taken back", the
+ * waiting label); a legacy `paid` reads as Approved; a quarantine reads Held
+ * (it is released on Held conversions). Nothing is invented for a blank.
+ */
+export function conversionStatusPill(row: ConversionRow): ConversionStatusPill {
+  const override = conversionStatusOverride(row);
+  if (override) {
+    return {
+      kind: "free",
+      label: override.label,
+      tone: OVERRIDE_TONE[override.tone],
+    };
+  }
+  const status = canonicalConversionStatus(row.conversion_status);
+  switch (status) {
+    case "approved":
+      return { kind: "named", status: "Approved" };
+    case "pending":
+      return { kind: "named", status: "Pending" };
+    case "rejected":
+      return { kind: "named", status: "Rejected" };
+    case "quarantined":
+      return { kind: "free", label: "Held", tone: "review" };
+    case "":
+      return { kind: "free", label: EMPTY_VALUE, tone: "neutral" };
+    default: {
+      const words = status.replace(/_/g, " ");
+      return {
+        kind: "free",
+        label: words.charAt(0).toUpperCase() + words.slice(1),
+        tone: "neutral",
+      };
+    }
+  }
+}
+
+const USER_ID_PREFIX = /^user_id:/i;
+
+/**
+ * The member's bare User ID. Optimise rows store `user_id:<id>` in `aff_sub1`
+ * (optimise.mappers.ts); the prefix is not part of the ID. Never invented.
+ */
+export function conversionMemberId(row: ConversionRow): string | null {
+  const stored =
+    typeof row.aff_sub1 === "string"
+      ? row.aff_sub1.trim().replace(USER_ID_PREFIX, "").trim()
+      : "";
+  if (stored) return stored;
+  const joined = row.user?._id;
+  return typeof joined === "string" && joined.trim() ? joined.trim() : null;
+}
+
+/** The member's name is the username (D3, #4348): from #3667's `memberName`, else a joined user. */
+export function conversionMemberName(row: ConversionRow): string | null {
+  const fromServer = row.memberName?.displayName?.trim();
+  if (fromServer) return fromServer;
+  const username = row.user?.username;
+  return typeof username === "string" && username.trim()
+    ? username.trim()
+    : null;
+}
+
+const ORDER_FIELDS = ["adv_sub1", "adv_sub2", "adv_sub3", "adv_sub4"] as const;
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** The partner's order IDs that are set, named as "Search by" names them. */
+export function conversionOrderIds(
+  row: ConversionRow,
+): { label: string; value: string }[] {
+  return ORDER_FIELDS.flatMap((field, index) => {
+    const value = text(row[field]);
+    return value ? [{ label: `Order ID ${index + 1}`, value }] : [];
+  });
+}
+
+export function conversionFirstOrderId(row: ConversionRow): string | null {
+  return conversionOrderIds(row)[0]?.value ?? null;
+}
+
+/** The partner's category (`adv_sub5`), or null. */
+export function conversionCategory(row: ConversionRow): string | null {
+  return text(row.adv_sub5) || null;
+}
+
+/** The order's own currency; a row with none reads as today's list reads it. */
+export function conversionCurrency(row: ConversionRow): string {
+  return text(row.currency).toUpperCase() || "USD";
+}
+
+const DECIMAL = /^-?\d+(?:\.\d+)?$/;
+
+/** `1,290.00 THB`: cut to 2 decimals, never rounded; unreadable is "—". */
+export function conversionMoney(amount: unknown, currency: string): string {
+  let value = Number.NaN;
+  if (typeof amount === "number") value = amount;
+  else if (typeof amount === "string" && DECIMAL.test(amount.trim())) {
+    value = Number(amount.trim());
+  }
+  if (!Number.isFinite(value)) return EMPTY_VALUE;
+  return formatMoney(cutMoney2(value), currency);
+}
+
+const PARTNER_LABELS: Record<string, string> = {
+  involve: "Involve Asia",
+  accesstrade: "AccessTrade",
+  optimise: "Optimise",
+  impact: "Impact",
+};
+
+/** The partner that reported the order, from the row's `source`; null when the row has none. */
+export function conversionPartner(row: ConversionRow): string | null {
+  const source = text(row.source).toLowerCase();
+  if (!source) return null;
+  return PARTNER_LABELS[source] ?? source;
+}
+
+/** The order's country from the row's market; null when the row has none. */
+export function conversionCountry(row: ConversionRow): string | null {
+  const code = parseMarketFilter(row.market);
+  return code ? marketDisplayName(code) : null;
+}
