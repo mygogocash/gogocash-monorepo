@@ -918,6 +918,104 @@ describe('AdminService', () => {
       });
     });
 
+    // #5041: the withdrawal list sends each member's email and payout details
+    // to the viewer tier. The route hands over `limit` and `page` as the
+    // global ValidationPipe leaves them (`limit=abc` is NaN, `limit=` is 0)
+    // and MongoDB reads a limit of 0 as no limit, so the page is held to
+    // 1-100 rows inside the service.
+    describe('row cap (#5041)', () => {
+      const EMPTY_ASSIGNMENT = {
+        scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+        countrySet: [] as const,
+      };
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0 }],
+        ['limit=1000000', 1, 1_000_000, { page: 1, limit: 100, skip: 0 }],
+        [
+          'limit=abc (NaN after the pipe)',
+          1,
+          Number.NaN,
+          { page: 1, limit: 10, skip: 0 },
+        ],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0 }],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0 }],
+        [
+          'page=abc (NaN after the pipe)',
+          Number.NaN,
+          10,
+          { page: 1, limit: 10, skip: 0 },
+        ],
+      ])(
+        'getWithdrawAll > given %s > then it reads at most 100 rows from a real page (#5041)',
+        async (_label, page, limit, expected) => {
+          const findQuery = makeQuery([]);
+          withdrawModel.find.mockReturnValue(findQuery);
+          withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
+
+          const result = await service.getWithdrawAll(page, limit);
+
+          expect(findQuery.limit).toHaveBeenCalledWith(expected.limit);
+          expect(findQuery.skip).toHaveBeenCalledWith(expected.skip);
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: Math.ceil(250 / expected.limit),
+          });
+        },
+      );
+
+      // PIN: what today's screens and the admin MCP ask for.
+      it.each([
+        ['the Withdraw page (10 rows)', 1, 10, 0, 10],
+        ['the Withdraw page at 50 rows, page 2', 2, 50, 50, 50],
+        ['the pending queue and the dashboard (100 rows)', 1, 100, 0, 100],
+        ['the awaiting-details count (1 row)', 1, 1, 0, 1],
+        ['the activity panel (20 rows)', 1, 20, 0, 20],
+        ['recent activity and the dashboard search (5 rows)', 1, 5, 0, 5],
+        ['the admin MCP list_withdrawals (page only)', 3, undefined, 20, 10],
+      ])(
+        'getWithdrawAll > %s > then it reads exactly the rows asked for (#5041 PIN)',
+        async (_label, page, limit, skip, rows) => {
+          const findQuery = makeQuery([]);
+          withdrawModel.find.mockReturnValue(findQuery);
+          withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
+
+          const result = await service.getWithdrawAll(page, limit);
+
+          expect(findQuery.limit).toHaveBeenCalledWith(rows);
+          expect(findQuery.skip).toHaveBeenCalledWith(skip);
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('getWithdrawAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served (#5041)', async () => {
+        const result = await service.getWithdrawAll(
+          0,
+          0,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          EMPTY_ASSIGNMENT,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(withdrawModel.find).not.toHaveBeenCalled();
+      });
+    });
+
     // The admin withdraw screen splits into a standalone Pending work queue and
     // a "everything already handled" list. The second list is this endpoint
     // minus pending, which an exact-match `status` cannot express.
@@ -4882,6 +4980,113 @@ describe('AdminService', () => {
       expect(limit).toBe(10);
       expect(Number.isFinite(skip)).toBe(true);
       expect(Number.isFinite(limit)).toBe(true);
+    });
+
+    // #5041: the controller sends `Number(limit) || 10`, with no upper bound,
+    // so one viewer request could read the whole ledger, and a negative or
+    // fractional limit or a page below 1 made MongoDB refuse the stage. The
+    // page is held to 1-100 rows inside the service.
+    describe('row cap (#5041)', () => {
+      const EMPTY_ASSIGNMENT = {
+        scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+        countrySet: [] as const,
+      };
+
+      beforeEach(() => {
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+        // The page read answers no rows; the count read answers 250.
+        conversionModel.aggregate.mockImplementation(
+          (pipeline: Array<Record<string, unknown>>) =>
+            makeQuery(
+              pipeline.some((stage) => '$count' in stage)
+                ? [{ total: 250 }]
+                : [],
+            ),
+        );
+      });
+
+      const pagingOf = () => {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        return {
+          skip: pipeline.find((stage) => stage.$skip !== undefined)?.$skip,
+          limit: pipeline.find((stage) => stage.$limit !== undefined)?.$limit,
+        };
+      };
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0 }],
+        ['limit=1000000', 1, 1_000_000, { page: 1, limit: 100, skip: 0 }],
+        ['limit=abc (NaN)', 1, Number.NaN, { page: 1, limit: 10, skip: 0 }],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0 }],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=abc (NaN)', Number.NaN, 10, { page: 1, limit: 10, skip: 0 }],
+      ])(
+        'getConversionAll > given %s > then it reads at most 100 rows from a real page (#5041)',
+        async (_label, page, limit, expected) => {
+          const result = await service.getConversionAll(page, limit);
+
+          expect(pagingOf()).toEqual({
+            skip: expected.skip,
+            limit: expected.limit,
+          });
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: Math.ceil(250 / expected.limit),
+          });
+        },
+      );
+
+      // PIN: what today's screens and the admin MCP ask for.
+      it.each([
+        ['the conversion table (10 rows)', 1, 10, 0, 10],
+        ['recent activity (5 rows)', 1, 5, 0, 5],
+        ['the largest page (100 rows)', 1, 100, 0, 100],
+        [
+          'the admin MCP list_conversions (page only; the controller sends 10)',
+          3,
+          10,
+          20,
+          10,
+        ],
+      ])(
+        'getConversionAll > %s > then it reads exactly the rows asked for (#5041 PIN)',
+        async (_label, page, limit, skip, rows) => {
+          const result = await service.getConversionAll(page, limit);
+
+          expect(pagingOf()).toEqual({ skip, limit: rows });
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('getConversionAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served (#5041)', async () => {
+        const result = await service.getConversionAll(
+          0,
+          0,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          EMPTY_ASSIGNMENT,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      });
     });
 
     it('getConversionAll > given the list projection > then it includes market and ingest FX audit fields', async () => {

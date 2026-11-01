@@ -2708,6 +2708,24 @@ describe('API route inventory', () => {
     }
   });
 
+  // #5041: the missing-order claims list carries GET /user's guards, its
+  // rate limit included, and the campaign preview, which can page through
+  // member emails, is rate limited too (both on the handler; the class
+  // guards are unchanged).
+  it('classifies the #5041 viewer reads with their rate limit (#5041)', () => {
+    const rateLimitedViewerRead = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    };
+    expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'POST', '/admin/notification-campaigns/preview'),
+    ).toMatchObject(rateLimitedViewerRead);
+  });
+
   // #4361 (BE-02 slice 2): the MyCashback users counts carry the list's
   // guards, its rate limit included; the service keeps them head office only.
   it('classifies the MyCashback users summary exactly like its list (#4361)', () => {

@@ -184,6 +184,7 @@ import {
   labelOpenPartnerReversal,
 } from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { adminListPaging } from 'src/common/admin-list-paging';
 import { parseIso2 } from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
@@ -2055,8 +2056,8 @@ export class AdminService {
   }
 
   async getWithdrawAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     status?: string,
     method?: string,
@@ -2079,6 +2080,8 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
     sort?: string,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
@@ -2433,8 +2436,8 @@ export class AdminService {
   }
 
   async getConversionAll(
-    page: number = 1,
-    limit: number = 10,
+    requestedPage?: number,
+    requestedLimit?: number,
     search?: string,
     key?: string,
     status?: string,
@@ -2442,6 +2445,8 @@ export class AdminService {
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    // #5041: every caller gets at most 100 rows from a real page.
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const clamped = clampRequestedMarket(market, access.countrySet);
     if (clamped.kind === 'empty') {
       return {
