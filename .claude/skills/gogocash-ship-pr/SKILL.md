@@ -75,6 +75,11 @@ Body:
 - `## What`: the change per surface, OTA or native, and the flag posture.
 - `## Verification`: each command with its PASS/FAIL count, plus RED-before-GREEN
   evidence.
+- `## Proof`: attach verify-gogocash artifacts (screenshots / short video /
+  `verdict.md` / test stdout) from gitignored `.verify-evidence/<branch>/`.
+  Run `node .cursor/skills/verify-gogocash/scripts/doctor.mjs` then the matching
+  drive helper (admin sign-in is the default smoke). Done means proof on the
+  PR, not a prose claim. Mirror skill: `.claude/skills/gogocash-verify/`.
 - The attribution line.
 
 Link the PR to the T3 thread when `link_pull_request` exists.

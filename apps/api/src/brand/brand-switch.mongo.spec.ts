@@ -285,12 +285,14 @@ suite('Brand switch on a real Mongo (#3981)', () => {
     );
     const brandDeleted = await readBrand(brandId);
     const offersDeleted = await readOffers(offerIds);
+    // The delete clears the switch-off record (follow-up to #4910).
+    expect(brandDeleted).not.toHaveProperty('switched_off');
 
     await expect(
       service.switchBrand(String(brandId), { on: true }, HQ_ACCESS, ACTOR),
     ).rejects.toMatchObject({
       status: 409,
-      response: { code: 'BRAND_DELETED_AFTER_SWITCH_OFF' },
+      response: { code: 'BRAND_NOT_SWITCHED_OFF' },
     });
     expect(await readBrand(brandId)).toEqual(brandDeleted);
     expect(await readOffers(offerIds)).toEqual(offersDeleted);

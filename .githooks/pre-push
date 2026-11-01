@@ -14,10 +14,9 @@
 # fine. Only `tsc` catches it, which is why typecheck runs below even though the
 # build passes.
 #
-# PATH-FILTERED, mirroring what ci.yml's `changes` job did: a change under
-# apps/api runs only the api gates. Root config (package.json, package-lock.json,
-# turbo.json, tsconfig*, knip.json) fans out to everything, because it can affect
-# every workspace.
+# PATH-FILTERED via scripts/ci/areas.json (shared with ci.yml's dorny filters).
+# A change under apps/api runs only the api gates. Root config fans out to the
+# api/app/admin/knowledge workspaces — see fanOutLocal in the manifest.
 #
 # Bypass once (be sure):  git push --no-verify
 # Disable entirely:       git config --unset core.hooksPath
@@ -70,19 +69,17 @@ fi
 
 if [ -z "$BASE" ]; then
   say "no ${BASE_NAME:-$REMOTE/main} to compare against — running the full gate set"
-  # One pseudo-path per line: touched() matches ^-anchored patterns per line,
-  # so a single space-joined string used to light only the ^apps/api/ flag
-  # while claiming to be the full set. package.json trips ROOT_CONFIG (fans
-  # out to every workspace) plus the delivery and CI-workflow gates;
-  # .gitleaks.toml trips the security gate.
+  # One pseudo-path per line so the shared matcher lights every local gate.
+  # package.json trips root (fans out to api/app/admin/knowledge) plus delivery
+  # and workflows; .gitleaks.toml trips security; packages/ trips MCP + packages.
   CHANGED="$(printf '%s\n' \
-    apps/api/ \
-    apps/app/ \
-    apps/admin/ \
-    packages/gototrack-mcp/ \
-    packages/admin-mcp/ \
-    packages/ \
-    knowledge/ \
+    apps/api/src/x.ts \
+    apps/app/src/x.ts \
+    apps/admin/src/x.ts \
+    packages/gototrack-mcp/src/x.ts \
+    packages/admin-mcp/src/x.ts \
+    packages/contracts/src/x.ts \
+    knowledge/index.md \
     .gitleaks.toml \
     package.json)"
 else
@@ -94,112 +91,18 @@ if [ -z "$CHANGED" ]; then
   exit 0
 fi
 
-touched() { printf '%s\n' "$CHANGED" | grep -q "$1"; }
+# Shared area resolution — scripts/ci/areas.json is the single source of truth
+# with .depot/workflows/ci.yml (parity enforced by scripts/ci/touched-areas.test.mjs).
+AREA_FLAGS="$(printf '%s\n' "$CHANGED" | node scripts/ci/touched-areas.mjs --shell)" || fail 'FAILED: scripts/ci/touched-areas.mjs'
+# Controlled KEY=0/1 output only (no user paths).
+eval "$AREA_FLAGS"
 
-ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsconfig.*\.json\)$'
-# `cloudbuild/` fans out too. featureFlags.buildWiring.test.ts (in apps/admin)
-# asserts that cloudbuild/build-staging.yaml still passes the pre-launch feature
-# flags as build args — so a change there must re-run the ADMIN suite even though
-# it touches no admin file. ci.yml used to guarantee this via its `admin` path
-# filter, and #574 regressed unnoticed the last time that link was missing.
-# knowledge/ is the source of truth for AGENTS.md and CLAUDE.md, so a change to
-# either the tree, its tooling, or the generated files themselves must re-run the
-# drift check — otherwise a hand-edit to a generated file survives silently and
-# the tree stops being canonical.
-# The MCP package ships the audience filter that decides what third parties can
-# read. `touched '^packages/'` below fans out to the api/app/admin suites but
-# never runs this package's OWN tests — so without this filter the leak test
-# guarding that surface would never run automatically.
-MCP=0
-touched '^packages/gototrack-mcp/' && MCP=1
-touched '^packages/admin-mcp/' && MCP=1
+# Defaults if the manifest ever drops a shellKey — keep the gate blocks safe.
+: "${ROOT:=0}" "${API:=0}" "${APP:=0}" "${ADMIN:=0}" "${MCP:=0}" "${PACKAGES:=0}"
+: "${DELIVERY_SCRIPTS:=0}" "${KNOWLEDGE:=0}" "${SECURITY:=0}" "${CI_WORKFLOWS:=0}"
 
-# Same gap, wider: `touched '^packages/'` fans out to the api/app/admin suites,
-# but analytics-schema and brand-shell own 15 + 3 test files of their own that
-# nothing ran — 144 tests in neither this hook nor CI. analytics-schema is the
-# load-bearing one: it holds the PostHog plan/apply/diff CLI that mutates the
-# analytics control plane, plus the PDPA amount-banding cited by the Play
-# data-safety declaration.
-PACKAGES=0
-touched '^packages/' && PACKAGES=1
-
-# The promote guard and the Railway secrets guard stand between a mistyped
-# lane / a stale template and a bad write to a live environment. Depot CI runs
-# the same suite (CI / delivery scripts · guards), but this local gate fails
-# minutes earlier and works offline — keep both wired.
-DELIVERY_SCRIPTS=0
-# Mirrors the Depot `delivery` path filter: any script change runs the suite.
-# The enumerated entries below stay for documentation of intent.
-touched '^scripts/' && DELIVERY_SCRIPTS=1
-touched '^package\.json$' && DELIVERY_SCRIPTS=1
-touched '^apps/app/package\.json$' && DELIVERY_SCRIPTS=1
-touched '^\.githooks/pre-push$' && DELIVERY_SCRIPTS=1
-touched '^\.depot/workflows/ci\.yml$' && DELIVERY_SCRIPTS=1
-touched '^\.depot/workflows/devsecops\.yml$' && DELIVERY_SCRIPTS=1
-touched '^\.depot/workflows/pre-deploy-verify\.yml$' && DELIVERY_SCRIPTS=1
-touched '^scripts/promote' && DELIVERY_SCRIPTS=1
-touched '^scripts/release-readiness' && DELIVERY_SCRIPTS=1
-touched '^scripts/deployment/release-envelope' && DELIVERY_SCRIPTS=1
-touched '^scripts/railway-apply-secrets' && DELIVERY_SCRIPTS=1
-touched '^scripts/railway-acceptance' && DELIVERY_SCRIPTS=1
-touched '^scripts/railway-lane-check' && DELIVERY_SCRIPTS=1
-touched '^scripts/railway-deployment-identity' && DELIVERY_SCRIPTS=1
-touched '^scripts/railway-repin-preview-app' && DELIVERY_SCRIPTS=1
-touched '^scripts/posthog-web-sourcemaps\.test\.mjs$' && DELIVERY_SCRIPTS=1
-touched '^scripts/probe-cloudflare-image-sources\.mjs$' && DELIVERY_SCRIPTS=1
-touched '^scripts/probe-cloudflare-image-sources\.test\.mjs$' && DELIVERY_SCRIPTS=1
-touched '^scripts/probe-public-sourcemaps\.mjs$' && DELIVERY_SCRIPTS=1
-touched '^scripts/probe-public-sourcemaps\.test\.mjs$' && DELIVERY_SCRIPTS=1
-touched '^\.env\.railway\.production\.example$' && DELIVERY_SCRIPTS=1
-touched '^apps/app/Dockerfile\.web\.railway$' && DELIVERY_SCRIPTS=1
-touched '^apps/app/Dockerfile\.web\.depot$' && DELIVERY_SCRIPTS=1
-touched '^apps/app/nginx\.conf\.template$' && DELIVERY_SCRIPTS=1
-touched '^docker-bake\.hcl$' && DELIVERY_SCRIPTS=1
-touched '^\.depot/workflows/images\.yml$' && DELIVERY_SCRIPTS=1
-touched '^docs/posthog-web-sourcemaps\.md$' && DELIVERY_SCRIPTS=1
-touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
-
-KNOWLEDGE=0
-touched '^knowledge/' && KNOWLEDGE=1
-touched '^scripts/knowledge/' && KNOWLEDGE=1
-touched '^AGENTS\.md$' && KNOWLEDGE=1
-touched '^CLAUDE\.md$' && KNOWLEDGE=1
-
-# Secret-rotation contract — the redacted history baseline register plus the
-# #1058 rotation preseed/runbook assertions. Both test files used to run in no
-# gate at all, so a reverted preseed line would have gone unnoticed.
-SECURITY=0
-touched '^\.gitleaks' && SECURITY=1
-touched '^scripts/gitleaks-baseline' && SECURITY=1
-touched '^scripts/security-issue-1058' && SECURITY=1
-touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
-touched '^scripts/image-size-reachability\.test\.mjs$' && SECURITY=1
-touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
-touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
-touched '^docs/secret-rotation-539\.md$' && SECURITY=1
-touched '^\.env\.railway\.production\.example$' && SECURITY=1
-touched '^scripts/check-commit-provenance' && SECURITY=1
-
-# Native Depot CI contract — keeps .depot/workflows lean + GH Actions retired.
-CI_WORKFLOWS=0
-touched '^package\.json$' && CI_WORKFLOWS=1
-touched '^\.depot/' && CI_WORKFLOWS=1
-touched '^\.github/' && CI_WORKFLOWS=1
-touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
-touched '^depot\.json$' && CI_WORKFLOWS=1
-touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
-touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
-
-if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
+if [ "$ROOT" = 1 ]; then
   say 'root/build config changed — gating every workspace'
-  API=1; APP=1; ADMIN=1; KNOWLEDGE=1
-else
-  API=0; APP=0; ADMIN=0
-  touched '^apps/api/' && API=1
-  touched '^apps/app/' && APP=1
-  touched '^apps/admin/' && ADMIN=1
-  # Source-consumed shared package: every app transpiles it.
-  touched '^packages/' && { API=1; APP=1; ADMIN=1; }
 fi
 
 run() {

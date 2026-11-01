@@ -283,15 +283,12 @@ export interface AdminV2CategoryOrderResponse {
  * "<brand> was deleted, not switched off, so there is no record of which
  * programs to switch back on." (`code` BRAND_NOT_SWITCHED_OFF); 409 "<brand>
  * was deleted after it was switched off, so it cannot be switched on again
- * here." (`code` BRAND_DELETED_AFTER_SWITCH_OFF): `DELETE /brand/:id` keeps
- * the switch-off record, so a delete since the switch-off is read from the
- * delete's activity events, inside the switch-on's write. With integrity v2
- * active, a forced delete and a switch-on cannot overlap (both take the
- * integrity fence). Not covered until DELETE clears the record itself: a
- * plain (not forced) delete, whose event is written just after its write, so
- * a switch-on in between or a failed append misses it (it needs a brand with
- * no programs and no grouping); and, before integrity v2, a forced delete
- * landing during a switch-on.
+ * here." (`code` BRAND_DELETED_AFTER_SWITCH_OFF): `DELETE /brand/:id` clears
+ * the switch-off record, so a brand deleted after its switch-off answers the
+ * "was deleted, not switched off" 409 above. The second 409 is kept for a
+ * brand deleted before DELETE cleared the record (it still carries one): a
+ * delete since the switch-off is read from the delete's activity events,
+ * inside the switch-on's write.
  *
  * The activity event is written before the data; once integrity v2 is active
  * the event and the writes are one transaction.

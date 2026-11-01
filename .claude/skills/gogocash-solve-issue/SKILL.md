@@ -79,8 +79,13 @@ Status comment shape:
 
 - What changed: <one line per surface, plain language>
 - Verified: <test/command> PASS <count>; <RED-before-GREEN evidence>
+- Proof: verify-gogocash artifacts attached on #<pr> (`.verify-evidence/` is gitignored — attach, never commit)
 - Not done / needs a human: <dashboard step, device check, promote> or "nothing"
 ```
+
+Before marking a PR ready for review, run `.cursor/skills/verify-gogocash/`
+(doctor → drive → attach). A status comment that says Verified without PR-attached
+proof is incomplete when the change has a user-visible path.
 
 Then set the state:
 

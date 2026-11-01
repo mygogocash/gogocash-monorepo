@@ -12,6 +12,12 @@ import {
   exitCodeForResult,
   runProbe,
 } from "./probe-cloudflare-image-sources.mjs";
+import {
+  areaMatches,
+  loadAreasManifest,
+  resolveTouchedAreas,
+  toShellFlags,
+} from "./ci/touched-areas.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relativePath) =>
@@ -344,21 +350,20 @@ test("probe-cloudflare-image-sources > package wiring is manual-only and deliver
 
   const ci = read(".depot/workflows/ci.yml");
   const prePush = read(".githooks/pre-push");
+  const areas = loadAreasManifest();
+  const delivery = areas.areas.find((area) => area.id === "delivery");
   for (const path of [
     "scripts/probe-cloudflare-image-sources.mjs",
     "scripts/probe-cloudflare-image-sources.test.mjs",
   ]) {
     assert.match(ci, new RegExp(`- '${path.replaceAll(".", "\\.")}'`));
-  }
-  for (const pattern of [
-    String.raw`\^scripts/probe-cloudflare-image-sources\\\.mjs\$`,
-    String.raw`\^scripts/probe-cloudflare-image-sources\\\.test\\\.mjs\$`,
-  ]) {
+    assert.ok(areaMatches(path, delivery), `${path} must match delivery`);
     assert.match(
-      prePush,
-      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1$`, "m"),
+      toShellFlags(resolveTouchedAreas([path], areas).resolved, areas),
+      /^DELIVERY_SCRIPTS=1$/m,
     );
   }
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
   assert.doesNotMatch(ci, /security:probe:cloudflare-image-sources/);
   assert.doesNotMatch(prePush, /security:probe:cloudflare-image-sources/);
 });
