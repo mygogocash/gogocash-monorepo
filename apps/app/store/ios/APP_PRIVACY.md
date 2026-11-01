@@ -35,8 +35,8 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 - Other Financial Info is the PromptPay or bank payout method for withdrawals.
 - Physical Address is the legal address in Profile, Personal Information
   (street, city, state, zip and country, kept for verification), saved with
-  `PUT /user/profile`. Birthdate and gender from the same form are covered by
-  Other Data.
+  `PUT /user/profile`. Birthdate from the same form is covered by Other
+  Data; gender is shown there but never saved.
 - Device ID: IDFA is read only if the member allows tracking under ATT.
 - Diagnostic and identifier sources: EAS Observe, Google Mobile Ads,
   reCAPTCHA Enterprise (phone sign-in), Google Sign-In, the LINE SDK (User
