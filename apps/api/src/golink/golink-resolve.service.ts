@@ -11,6 +11,7 @@ import {
   goLinkHostRequiresResolution,
   goLinkMatchBrandTokenFromHost,
   goLinkXtraShopIdRequiringCoverage,
+  isShopeeFoodUrl,
   parseGoLinkResolvableUrl,
   type GoLinkDecisionReason,
   type GoLinkDecisionStatus,
@@ -291,6 +292,16 @@ export class GolinkResolveService {
     }
     const brandToken = goLinkMatchBrandTokenFromHost(pasted.hostname);
     const wasShortLink = goLinkHostRequiresResolution(pasted.hostname);
+    // #4951 — ShopeeFood is refused before any catalog read: a Shopee
+    // marketplace link cannot track a food order, so there is nothing to mint.
+    const refuseShopeeFood = () =>
+      settle('unmatched', 'shopee_food_not_supported', {
+        brand_token: brandToken,
+        was_short_link: wasShortLink,
+      });
+    if (isShopeeFoodUrl(pasted)) {
+      return refuseShopeeFood();
+    }
 
     // Start the brand-token lookup before any walk: an ordinary paste never
     // waits on the network, and a short link pays for one round trip only.
@@ -319,6 +330,9 @@ export class GolinkResolveService {
           brand_token: brandToken,
           was_short_link: true,
         });
+      }
+      if (isShopeeFoodUrl(expanded)) {
+        return refuseShopeeFood();
       }
       judged = expanded;
     }

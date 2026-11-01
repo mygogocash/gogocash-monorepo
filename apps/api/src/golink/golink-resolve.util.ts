@@ -32,6 +32,7 @@ export const GOLINK_DECISION_REASONS = [
   'no_xtra_coverage',
   'xtra_lookup_failed',
   'short_link_unresolved',
+  'shopee_food_not_supported',
   'invalid_url',
 ] as const;
 export type GoLinkDecisionReason = (typeof GOLINK_DECISION_REASONS)[number];
@@ -122,6 +123,24 @@ export function goLinkHostRequiresResolution(hostname: string): boolean {
     host === 'shp.ee' ||
     host.endsWith('.shp.ee') ||
     host.startsWith('s.shopee.')
+  );
+}
+
+/**
+ * #4951 — a ShopeeFood link: the `spf.shopee.co.th` share host, or a
+ * `/now-food` page on a Shopee host. ShopeeFood is a separate programme from
+ * the Shopee marketplace, so a Shopee marketplace link cannot track its
+ * orders; GoGoLink refuses these instead of minting one (#2615). Mirrors the
+ * client's `isShopeeFoodGoLinkUrl`.
+ */
+export function isShopeeFoodUrl(url: URL): boolean {
+  const host = normalizeHost(url.hostname);
+  if (host === 'spf.shopee.co.th' || host.endsWith('.spf.shopee.co.th')) {
+    return true;
+  }
+  return (
+    goLinkMatchBrandTokenFromHost(host) === 'shopee' &&
+    /^\/now-food(?:\/|$)/i.test(url.pathname)
   );
 }
 

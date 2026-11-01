@@ -318,17 +318,45 @@ describe('GolinkResolveService.resolve', () => {
 
     it.each([
       ['https://shopee.co.th/', null, 'matched', 'catalog_match'],
-      ['https://shopee.co.th/search?keyword=now-food', null, 'matched', 'catalog_match'],
-      ['https://shopee.co.th/now-foodie-shop', null, 'matched', 'catalog_match'],
-      ['https://shopee.co.th/product/123/456', null, 'product_not_covered', 'no_xtra_coverage'],
-      ['https://s.shopee.co.th/abc', 'https://shopee.co.th/opaanlp', 'matched', 'catalog_match'],
-      ['https://shp.ee/abc', 'https://shopee.co.th/opaanlp', 'matched', 'catalog_match'],
+      [
+        'https://shopee.co.th/search?keyword=now-food',
+        null,
+        'matched',
+        'catalog_match',
+      ],
+      [
+        'https://shopee.co.th/now-foodie-shop',
+        null,
+        'matched',
+        'catalog_match',
+      ],
+      [
+        'https://shopee.co.th/product/123/456',
+        null,
+        'product_not_covered',
+        'no_xtra_coverage',
+      ],
+      [
+        'https://s.shopee.co.th/abc',
+        'https://shopee.co.th/opaanlp',
+        'matched',
+        'catalog_match',
+      ],
+      [
+        'https://shp.ee/abc',
+        'https://shopee.co.th/opaanlp',
+        'matched',
+        'catalog_match',
+      ],
     ])(
       'still judges the Shopee marketplace link %s normally',
       async (url, resolvedUrl, status, reason) => {
         const { service } = build({ tokenRows: [SHOPEE] });
         await expect(
-          service.resolve(url, { country: 'TH', preview: preview(resolvedUrl) }),
+          service.resolve(url, {
+            country: 'TH',
+            preview: preview(resolvedUrl),
+          }),
         ).resolves.toMatchObject({ status, reason, brand_token: 'shopee' });
       },
     );
