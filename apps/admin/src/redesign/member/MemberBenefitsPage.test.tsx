@@ -26,12 +26,19 @@ const api = vi.hoisted(() => ({
   putCreditScoreOverride: vi.fn(),
 }));
 
+const scoreHistoryApi = vi.hoisted(() => ({
+  getScoreHistory: vi.fn(),
+}));
+
 const http = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+vi.mock("@/lib/api/adminV2MembersQuestApi", () => ({
+  getScoreHistory: scoreHistoryApi.getScoreHistory,
+}));
 vi.mock("@/lib/axios/client", () => ({
   default: { get: http.get, post: http.post },
   fetcherPost: (url: string) => http.post(url),
@@ -97,12 +104,18 @@ beforeEach(() => {
     currentScore: 712,
     tier: "gold",
     lastUpdated: new Date(2026, 9, 10).toISOString(),
-    history: [
-      { date: "2026-08-01", score: 700 },
-      { date: "2026-09-01", score: 704 },
-      { date: "2026-10-01", score: 712 },
-    ],
     factors: [{ name: "Transactions", weight: 0.5, contribution: 420 }],
+  });
+  scoreHistoryApi.getScoreHistory.mockResolvedValue({
+    userId: "u1",
+    from: "2026-05",
+    to: "2026-10",
+    accountOpenedMonth: "2026-02",
+    points: [
+      { month: "2026-08", score: 700, tier: "Gold", recorded: true },
+      { month: "2026-09", score: 704, tier: "Gold", recorded: true },
+      { month: "2026-10", score: 712, tier: "Gold", recorded: true },
+    ],
   });
   api.getCreditScoreAudit.mockResolvedValue([
     {
