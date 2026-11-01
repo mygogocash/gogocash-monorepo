@@ -822,7 +822,8 @@ const MY_OFFERS_MAX_LIMIT = 50;
  */
 /**
  * #4216 — placed categories (`sort_order` set) first by index, then unplaced
- * oldest-first. Shared by the public list, admin list, and summary.
+ * oldest-first when both have `createdAt`. Missing timestamps keep relative
+ * order (do not treat as epoch zero — that scrambled legacy fixture rows).
  */
 function compareCategoriesByDisplayOrder(
   a: { sort_order?: number | null; createdAt?: Date | string | null },
@@ -834,9 +835,8 @@ function compareCategoriesByDisplayOrder(
     return (a.sort_order as number) - (b.sort_order as number);
   }
   if (aPlaced !== bPlaced) return aPlaced ? -1 : 1;
-  const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-  const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-  return aCreated - bCreated;
+  if (a.createdAt == null || b.createdAt == null) return 0;
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
 }
 
 function withMemberTaggedXtraClickLink<
