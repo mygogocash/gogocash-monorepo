@@ -352,12 +352,14 @@ export class OptimiseService {
    *
    * `status` is admin curation, not upstream state, so it rides `$setOnInsert`:
    * newly-seen campaigns seed to pending_review, and a re-sync never reverts an
-   * approve/reject. `partner_availability` is seeded on insert only too: a
-   * re-sync never revives a hidden campaign; hiding stays with the sweep below.
+   * approve/reject. `partner_availability` is seeded on insert only too: the
+   * upsert never revives a hidden campaign. Coming back is the catalogue
+   * auto-return (#3112), after this sync, once the Optimise link probe says
+   * the shop opens.
    */
   async syncOffers(
     options: CatalogueSyncOptions = {},
-  ): Promise<{ upserted: number }> {
+  ): Promise<{ upserted: number; feedRows: Array<{ offer_id: number }> }> {
     const { campaigns, complete } = await this.fetchCampaignFeed();
     const ids: number[] = [];
     for (const campaign of campaigns) {
@@ -381,7 +383,12 @@ export class OptimiseService {
       );
     }
     await this.hideMissingCampaigns(ids, complete);
-    return { upserted: ids.length };
+    return {
+      upserted: ids.length,
+      // #3112: the auto-return needs this list's offer ids, same shape Involve
+      // hands the provider after findAll.
+      feedRows: ids.map((offer_id) => ({ offer_id })),
+    };
   }
 
   /**

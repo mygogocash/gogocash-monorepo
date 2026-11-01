@@ -137,11 +137,24 @@ export function isTrustedImpactTrackingLink(
  * differ from the campaign URL stored in our catalogue. Read by the Optimise
  * provider's trust check and by the Shop now page refusal (#3054).
  */
-const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
+export const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
   'omgt1.com',
   'omguk.com',
   'omgrefer.com',
 ] as const;
+
+/**
+ * #3112 Optimise link probe: every Optimise-owned redirect host this
+ * environment trusts (documented defaults plus OPTIMISE_TRACKING_HOSTS).
+ */
+export function optimiseTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...OPTIMISE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.OPTIMISE_TRACKING_HOSTS),
+  ];
+}
 
 /** Optimise-owned redirect authorities check. */
 export function isTrustedOptimiseTrackingLink(
@@ -150,7 +163,6 @@ export function isTrustedOptimiseTrackingLink(
 ): boolean {
   return belongsToTrustedTrackingAuthority(deeplink, [
     offerTrackingLink,
-    ...OPTIMISE_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.OPTIMISE_TRACKING_HOSTS),
+    ...optimiseTrustedTrackingHosts(),
   ]);
 }
