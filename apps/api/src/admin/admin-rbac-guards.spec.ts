@@ -38,6 +38,14 @@ function rolesOf(method: string): string[] {
     (Reflect.getMetadata(ROLES_KEY, proto[method] as object) as string[]) ?? []
   );
 }
+function permissionsOf(method: string): string[] {
+  return (
+    (Reflect.getMetadata(
+      PERMISSIONS_KEY,
+      proto[method] as object,
+    ) as string[]) ?? []
+  );
+}
 function isPublic(method: string): boolean {
   return Reflect.getMetadata(IS_PUBLIC_KEY, proto[method] as object) === true;
 }
@@ -61,6 +69,14 @@ describe('AdminController RBAC wiring', () => {
       expect(rolesOf('invite')).toContain('approver');
       expect(rolesOf('invite')).not.toContain('superadmin');
     });
+
+    it.each(['createRole', 'updateRole', 'deleteRole'])(
+      '%s is superadmin + adminUsers:manage (#4262)',
+      (method) => {
+        expect(rolesOf(method)).toContain('superadmin');
+        expect(permissionsOf(method)).toContain('adminUsers:manage');
+      },
+    );
   });
 
   describe('public routes are @Public (token/credential authenticated, no admin JWT)', () => {

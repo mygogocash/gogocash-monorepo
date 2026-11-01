@@ -16,7 +16,12 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesService } from 'src/countries/countries.service';
-import { NOTIFICATION_EVENT_CATALOG } from 'src/notification/notification-event.catalog';
+import { renderNotificationCopy } from 'src/notification/notification-copy.catalog';
+import {
+  NOTIFICATION_EVENT_CATALOG,
+  type NotificationEventKey,
+  type NotificationEventVars,
+} from 'src/notification/notification-event.catalog';
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { User } from 'src/user/schemas/user.schema';
@@ -30,6 +35,26 @@ import {
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+
+/**
+ * Fixed sample vars for BE-21 catalog words (#4262). Matches the admin mock's
+ * 1,290.00 THB sample so page 79 practice data and the live catalog agree.
+ * Never member data.
+ */
+const CATALOG_SAMPLE_VARS: NotificationEventVars = {
+  amount: '1,290.00',
+  currency: 'THB',
+  merchant: 'Shopee',
+  method: 'promptpay',
+  reference: 'ref-42',
+  points: '120',
+  questName: 'Weekly streak',
+  reason: 'account name mismatch',
+  occurredAt: '2026-07-25T00:00:00.000Z',
+  detail: 'iPhone · Bangkok',
+  dueAt: '2026-08-06T16:59:59.999Z',
+  inviterReward: 'cash',
+};
 
 type MemberRow = {
   _id: Types.ObjectId;
@@ -130,13 +155,32 @@ export class AdminEmailsService {
 
   catalog(): AdminEmailCatalogResponse {
     return {
-      events: Object.values(NOTIFICATION_EVENT_CATALOG).map((event) => ({
-        key: event.key,
-        label: event.label,
-        category: event.category,
-        channels: [...event.channels],
-        always_send: event.alwaysSend,
-      })),
+      events: Object.values(NOTIFICATION_EVENT_CATALOG).map((event) => {
+        const key = event.key as NotificationEventKey;
+        const en = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'en');
+        const th = renderNotificationCopy(key, CATALOG_SAMPLE_VARS, 'th');
+        return {
+          key: event.key,
+          label: event.label,
+          category: event.category,
+          channels: [...event.channels],
+          always_send: event.alwaysSend,
+          words: {
+            en: {
+              locale: en.locale,
+              subject: en.subject,
+              lines: [...en.lines],
+              push: { title: en.push.title, body: en.push.body },
+            },
+            th: {
+              locale: th.locale,
+              subject: th.subject,
+              lines: [...th.lines],
+              push: { title: th.push.title, body: th.push.body },
+            },
+          },
+        };
+      }),
     };
   }
 

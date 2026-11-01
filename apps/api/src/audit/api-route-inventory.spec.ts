@@ -930,12 +930,16 @@ describe('API route inventory', () => {
       //   /admin/catalog/shops/slug-check on AdminCatalogController. `viewer`
       //   like GET /admin/catalog/shops. Shop link name availability for the
       //   redesign shops form; no personal data, not MCP-allowlisted.
-      total: 681,
+      // +1 path / +3 total / +3 role_gated 2026-11-01 (#4262): POST
+      //   /admin/roles and PUT|DELETE /admin/roles/{id} on AdminController.
+      //   `superadmin` + adminUsers:manage. GET /admin/roles already counted.
+      //   Unique path +1 is /admin/roles/{id}.
+      total: 684,
       controllers: 115,
-      paths: 591,
+      paths: 592,
       public: 97,
       authenticated: 149,
-      role_gated: 422,
+      role_gated: 425,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1361,6 +1365,25 @@ describe('API route inventory', () => {
         classification: 'role-gated',
       });
     }
+  });
+
+  it('classifies admin role mutations as role-gated superadmin (#4262)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'PUT', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'DELETE', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
   });
 
   // #2464 / #2465 / #2467: Sponsor MVP-E board + MVP-S OpenQuok webhook.

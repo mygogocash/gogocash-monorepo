@@ -448,12 +448,23 @@ export type AdminEmailMemberListResponse = {
   };
 };
 
+/** One locale's rendered sample words (#4262 / BE-21). */
+export type AdminEmailCatalogWords = {
+  /** Locale the copy actually resolved in (`"en"` in the Thai slot = missing translation). */
+  locale: string;
+  subject: string;
+  lines: string[];
+  push: { title: string; body: string };
+};
+
 export type AdminEmailCatalogEvent = {
   key: string;
   label: string;
   category: string;
   channels: string[];
   always_send: boolean;
+  /** #4262: sample English and Thai words from `renderNotificationCopy` (never member data). */
+  words: { en: AdminEmailCatalogWords; th: AdminEmailCatalogWords };
 };
 
 export type AdminEmailCatalogResponse = {

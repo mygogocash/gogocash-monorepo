@@ -105,11 +105,16 @@ import {
   summarizeOfferProgrammeChanges,
 } from './activity/offer-programme-activity';
 import { InvolveService } from 'src/involve/involve.service';
-import { assertCanGrantAdminRole } from './admin-role-grant';
+import {
+  ROLE_GRANT_FORBIDDEN_MESSAGE,
+  assertCanGrantAdminRole,
+} from './admin-role-grant';
 import {
   assertNotOwnMemberContact,
   assertTwoPersonApproval,
 } from './two-person-approval';
+import { AdminRoleService } from './roles/admin-role.service';
+import { roleHasAccess } from './user-admin/schemas/user-admin.schema';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
@@ -784,6 +789,9 @@ export class AdminService {
     @Optional()
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel?: Model<InvolveShop>,
+    // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
+    // that construct AdminService without AdminRoleModule still compile.
+    @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -906,14 +914,10 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const adminId = requireObjectId(id, 'admin id');
-    const role = requireOneOf(
-      requireTrimmedString(updateAdminDto.role, 32, 'admin role'),
-      ADMIN_ASSIGNABLE_ROLES,
-      'admin role',
+    const role = await this.requireAssignableAdminRole(
+      updateAdminDto.role,
+      actor.role,
     );
-    // #3113: the route is superadmin-only; the same ceiling here means a
-    // dropped decorator cannot let a lower tier grant Super Admin or Accountant.
-    assertCanGrantAdminRole(actor.role, role);
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -1983,6 +1987,31 @@ export class AdminService {
         'At least one superadmin account must remain active.',
       );
     }
+  }
+
+  /**
+   * Built-in roles use the #3113 grant ceiling; custom role ids (#4262) are
+   * Super Admin only and must already exist in `admin_roles` (system: false).
+   */
+  private async requireAssignableAdminRole(
+    rawRole: unknown,
+    actorRole: string | undefined | null,
+  ): Promise<string> {
+    const role = requireTrimmedString(rawRole, 64, 'admin role');
+    if ((ADMIN_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+      assertCanGrantAdminRole(actorRole, role);
+      return role;
+    }
+    if (!roleHasAccess(actorRole, 'superadmin')) {
+      throw new ForbiddenException(ROLE_GRANT_FORBIDDEN_MESSAGE);
+    }
+    const exists = this.adminRoles
+      ? await this.adminRoles.existsCustomRole(role)
+      : false;
+    if (!exists) {
+      throw new BadRequestException('Unknown admin role.');
+    }
+    return role;
   }
 
   /**

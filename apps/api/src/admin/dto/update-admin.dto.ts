@@ -54,19 +54,28 @@ export const ADMIN_ASSIGNABLE_ROLES = [
   'super_admin',
   'admin',
   'editor',
-  // #3113: assignable only here (PATCH /admin/:id, superadmin-only, audited as
-  // admin_role.changed) and deliberately NOT in INVITABLE_ROLES, whose route
-  // admits the Admin tier — an Admin must not be able to mint an approver.
+  // #3113 / #4262: Accountant is inviteable and PATCH-assignable; both paths
+  // call assertCanGrantAdminRole so only a Super Admin can grant it.
   'accountant',
 ] as const;
 
 export type AdminAssignableRole = (typeof ADMIN_ASSIGNABLE_ROLES)[number];
 
 export class UpdateAdminDto extends PartialType(CreateAdminDto) {
-  @ApiPropertyOptional({ enum: ADMIN_ASSIGNABLE_ROLES })
+  /**
+   * Built-in assignable roles, or a custom role id from `admin_roles` (#4262).
+   * The service refuses unknown ids and still runs `assertCanGrantAdminRole`
+   * (Super Admin only for Accountant / Super Admin / custom).
+   */
+  @ApiPropertyOptional({
+    description:
+      'Built-in role or custom role id. Custom ids are Super Admin only.',
+  })
   @IsOptional()
-  @IsIn(ADMIN_ASSIGNABLE_ROLES)
-  role?: AdminAssignableRole;
+  @IsString()
+  @MaxLength(64)
+  @Matches(/^[a-z][a-z0-9_]{0,63}$/)
+  role?: string;
 
   @ApiPropertyOptional({ type: AdminGeoScopeDto })
   @IsOptional()
