@@ -742,6 +742,13 @@ describe('API route inventory', () => {
     //   read are access-logged as gogopass.members_viewed and
     //   gogopass.member_viewed; the summary is counts only. Read only: the
     //   GoGoPass pilot members, their fee waivers and Quest bonus points.
+    // 2026-11-01 (#4336 slice A, BE-09): MemberMergeController (+1
+    //   controller) with GET /admin/member-merges/preview and POST
+    //   /admin/member-merges (+2 paths, +2 total, +2 role_gated). Both
+    //   `superadmin` on the handler, not MCP-allowlisted. The preview is
+    //   country scoped and access-logged as member.merge_preview_viewed; read
+    //   only. The write is a stub behind MEMBER_MERGE_ENABLED (403 while off,
+    //   501 while on) that reads and moves nothing until slice B.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -944,12 +951,14 @@ describe('API route inventory', () => {
       //   Unique path +1 is /admin/roles/{id}.
       // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-01
       //   (#4209): AdminGoGoPassController, described above.
-      total: 687,
-      controllers: 116,
-      paths: 595,
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-11-01
+      //   (#4336 slice A): MemberMergeController, described above.
+      total: 689,
+      controllers: 117,
+      paths: 597,
       public: 97,
       authenticated: 149,
-      role_gated: 428,
+      role_gated: 430,
       partner_scoped: 1,
       internal: 12,
     });
@@ -969,6 +978,24 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #4336 slice A: both merge routes are Super Admin only on the handler. The
+  // write sits behind the switch guard too, and is the exact path the #5129
+  // 6 MiB parser keys on.
+  it('classifies the member merge preview and write as Super Admin routes (#4336)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/member-merges/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/member-merges')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'MemberMergeSwitchGuard'],
+      roles: ['superadmin'],
+    });
   });
 
   // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in

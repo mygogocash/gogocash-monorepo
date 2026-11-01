@@ -27,6 +27,8 @@ import { BrandController } from 'src/brand/brand.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { AdminCatalogController } from 'src/catalog/catalog.controller';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -1342,6 +1344,78 @@ describe('BE-10 GoGoPass admin reads are viewer, not MCP (#4209)', () => {
           sub: 'custom-1',
           role: 'ops_custom',
           permissions: ['users:view', 'withdraw:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4336 slice A: merging two member accounts is Super Admin only. Both routes
+ * declare `superadmin` on the handler, behind AuthAdminGuard and RolesGuard at
+ * the class; the write also carries the switch guard, so it refuses while
+ * MEMBER_MERGE_ENABLED is off before any body check. Checked with the REAL
+ * RolesGuard: every built-in rank below Super Admin (the Accountant
+ * included) and any custom role is refused, and neither route is reachable
+ * through the admin MCP.
+ */
+describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = MemberMergeController;
+  const methods = ['preview', 'merge'] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MemberMergeController,
+    } as unknown as ExecutionContext);
+
+  it('declares superadmin on each handler, the class guards, and no permission or MCP key', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, MemberMergeController)).toEqual(
+      [AuthAdminGuard, RolesGuard],
+    );
+    for (const target of [MemberMergeController, ...methods.map(handlerOf)]) {
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, target)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, target)).toBeUndefined();
+    }
+    for (const method of methods) {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'superadmin',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method)),
+      ).toBeUndefined();
+    }
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, handlerOf('preview')),
+    ).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf('merge'))).toEqual([
+      MemberMergeSwitchGuard,
+    ]);
+  });
+
+  it('lets a Super Admin through and refuses every other built-in role', () => {
+    for (const method of methods) {
+      expect(run(method, { sub: 'owner-1', role: 'superadmin' })).toBe(true);
+      for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+        expect(() => run(method, { sub: `${role}-1`, role })).toThrow(
+          ForbiddenException,
+        );
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    for (const method of methods) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'adminUsers:manage', 'withdraw:approve'],
         }),
       ).toThrow(ForbiddenException);
     }

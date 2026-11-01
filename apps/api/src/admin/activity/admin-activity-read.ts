@@ -55,6 +55,9 @@ export const ADMIN_READ_ACTIONS = [
   // (page 28). Each row shows a username; the summary counts are not logged.
   'gogopass.members_viewed',
   'gogopass.member_viewed',
+  // #4336 slice A: the merge compare sheet, two members' email and phone side
+  // by side (Super Admin). The entry names both members, never their data.
+  'member.merge_preview_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
