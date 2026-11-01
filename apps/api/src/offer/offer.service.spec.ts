@@ -161,6 +161,12 @@ describe('OfferService', () => {
     couponModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       countDocuments: jest.fn().mockResolvedValue(0),
+      // updateCoupon reads before via .findById().lean().exec() for activity.
+      findById: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        }),
+      }),
       findByIdAndUpdate: jest.fn().mockResolvedValue({}),
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
       exists: jest.fn().mockResolvedValue(null),

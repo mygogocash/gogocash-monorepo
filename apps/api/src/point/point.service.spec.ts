@@ -5288,6 +5288,13 @@ describe('PointService', () => {
   describe('closeQuest', () => {
     it('updates exactly one non-draft quest with a campaign revision CAS', async () => {
       const questId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'open',
+          publication_status: 'published',
+        }),
+      );
       questModel.findOneAndUpdate.mockReturnValue(
         makeQuery({
           _id: questId,
@@ -5327,6 +5334,13 @@ describe('PointService', () => {
 
     it('fails closed when the quest is stale, missing, or still a draft', async () => {
       const questId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'open',
+          publication_status: 'draft',
+        }),
+      );
       questModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await expect(
