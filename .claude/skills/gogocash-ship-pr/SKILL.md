@@ -25,8 +25,16 @@ Promotion to preview or production is a separate instruction.
 ## 1. Scope and account
 
 - List everything finished but not yet in a PR: `git status --short` and
-  `git log origin/main..HEAD --oneline`. Ship it in **one PR** unless told
-  otherwise. Separate commits inside it are fine. Stage explicit paths only.
+  `git log origin/main..HEAD --oneline`. Prefer **one PR** when the counted
+  diff stays small. Run `node scripts/pr-size.mjs` (advisory; exits 0 on size
+  findings). At ≥ ~400 counted lines (excl. lockfiles/generated), **split into
+  stacked, verifiable units** instead of one giant PR — see
+  `knowledge/delivery/stacked-prs.md`. Put a `## Stack` block in every PR body
+  (order, base branch, depends-on / unlocks). Stage explicit paths only.
+- **CI note:** Depot `ci.yml` / `devsecops.yml` only run for PRs into `main`.
+  Upper stack layers (base = another branch) get no CI until they retarget
+  `main` or the founder opts into CI-on-all-bases (Depot cost). Do **not**
+  widen those workflow branch filters yourself.
 - The `gh` account flips back to `kunanon-ui`, which cannot see the repo:
 
 ```bash

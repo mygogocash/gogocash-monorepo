@@ -1,4 +1,5 @@
 import {
+  adminV2MemberName,
   isUserLocale,
   SUPPORT_CHAT_PAGE_DEFAULT,
   SUPPORT_STAFF_TEXT_MAX,
@@ -694,7 +695,7 @@ export class SupportInboxService {
         .sort({ last_inbound_at: -1 })
         .limit(cap)
         .lean();
-      return rows.map((row) => this.serializeThread(row as ThreadRow));
+      return this.serializeThreads(rows as ThreadRow[]);
     }
     if (isEmptyCountryAssignment(access.countrySet)) return [];
     const rows = (await this.threads.aggregate([
@@ -702,7 +703,7 @@ export class SupportInboxService {
       { $sort: { last_inbound_at: -1 } },
       { $limit: cap },
     ])) as ThreadRow[];
-    return rows.map((row) => this.serializeThread(row));
+    return this.serializeThreads(rows);
   }
 
   /**
@@ -773,7 +774,7 @@ export class SupportInboxService {
         ? encodeSupportCursor(last.sort_at, last._id)
         : null;
     return {
-      items: page.map((row) => this.serializeThread(row)),
+      items: await this.serializeThreads(page),
       next_cursor,
     };
   }
@@ -847,8 +848,11 @@ export class SupportInboxService {
       .find({ thread_id: thread._id, ...DELIVERED_ONLY })
       .sort({ createdAt: 1 })
       .lean();
+    const [serialized] = await this.serializeThreads([
+      thread as unknown as ThreadRow,
+    ]);
     return {
-      thread: this.serializeThread(thread),
+      thread: serialized,
       messages: messages.map((row) => this.serializeMessage(row as MessageRow)),
       snapshot: await this.snapshotForThread(thread),
     };
@@ -884,8 +888,11 @@ export class SupportInboxService {
       rows.length > limit && oldest?.createdAt instanceof Date
         ? encodeSupportCursor(oldest.createdAt, oldest._id)
         : null;
+    const [serialized] = await this.serializeThreads([
+      thread as unknown as ThreadRow,
+    ]);
     return {
-      thread: this.serializeThread(thread),
+      thread: serialized,
       messages: page.map((row) => this.serializeMessage(row)),
       snapshot: await this.snapshotForThread(thread),
       next_before,
@@ -1429,14 +1436,52 @@ export class SupportInboxService {
     return thread;
   }
 
-  private serializeThread(row: ThreadRow) {
+  /**
+   * #3667 (BE-01): each thread carries `memberName` from the linked member's
+   * username. Unlinked chats (and blank usernames) get a null name.
+   */
+  private async serializeThreads(rows: ThreadRow[]) {
+    const usernames = await this.usernamesByUserId(
+      rows
+        .map((row) =>
+          row.gogocash_user_id ? String(row.gogocash_user_id) : null,
+        )
+        .filter((id): id is string => id !== null),
+    );
+    return rows.map((row) => this.serializeThread(row, usernames));
+  }
+
+  private async usernamesByUserId(
+    userIds: string[],
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(userIds.filter((id) => id.length > 0))];
+    const map = new Map<string, string>();
+    if (ids.length === 0) return map;
+    const users = (await this.users
+      .find({ _id: { $in: ids } })
+      .select({ username: 1 })
+      .lean()) as Array<{ _id: unknown; username?: unknown }>;
+    for (const user of users ?? []) {
+      map.set(
+        String(user._id),
+        typeof user.username === 'string' ? user.username : '',
+      );
+    }
+    return map;
+  }
+
+  private serializeThread(
+    row: ThreadRow,
+    usernames: Map<string, string> = new Map(),
+  ) {
+    const gogocashUserId = row.gogocash_user_id
+      ? String(row.gogocash_user_id)
+      : null;
     return {
       id: String(row._id),
       channel: row.channel,
       channelUserId: row.channel_user_id,
-      gogocashUserId: row.gogocash_user_id
-        ? String(row.gogocash_user_id)
-        : null,
+      gogocashUserId,
       linked: Boolean(row.gogocash_user_id),
       linkedHow: row.linked_how ?? null,
       status: row.status,
@@ -1456,6 +1501,9 @@ export class SupportInboxService {
           }
         : null,
       supportBlockedUntil: row.support_blocked_until ?? null,
+      memberName: adminV2MemberName(
+        gogocashUserId ? usernames.get(gogocashUserId) : undefined,
+      ),
     };
   }
 

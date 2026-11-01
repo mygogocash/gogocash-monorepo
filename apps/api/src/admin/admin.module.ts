@@ -109,6 +109,8 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { FindCampaignService } from './find-campaign/find-campaign.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -291,6 +293,7 @@ import {
 } from './search/schemas/blacklist.schema';
 
 import { InvolveModule } from 'src/involve/involve.module';
+import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
@@ -324,6 +327,10 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
     InvolveModule,
+    // #3890: FindCampaignService calls OptimiseService.findOfferByOfferId for
+    // the Optimise cashback rule. AffiliateModule imports OptimiseModule but
+    // does not re-export OptimiseService.
+    OptimiseModule,
     AffiliateModule,
     // WithdrawService is a provider of THIS module (see providers below) and now
     // injects NotificationService, so AdminModule needs its exporting module too
@@ -501,12 +508,14 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     AffiliateCatalogAdminController,
     TrackingLivenessController,
     BrandPagesController,
+    FindCampaignController,
     ShopLinksController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
     BrandPagesService,
+    FindCampaignService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,

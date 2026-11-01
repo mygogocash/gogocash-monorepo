@@ -34,5 +34,6 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 - [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
 - [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker
 - [ci-workflows](./ci-workflows.md) — the reintroduced lean CI + backups, and what the retired lanes did
+- [stacked-prs](./stacked-prs.md) — split oversized work; stack order in the PR body; CI stays main-base until founder Depot-cost call
 - [release-evidence](./release-evidence.md) — one correlation contract across GitHub, Depot, Railway, PostHog, Slack, and AI operators
 - [cursor-cloud](./cursor-cloud.md) — Cursor Cloud VM startup/run caveats: Node 24, local Mongo replica set, the three dev servers

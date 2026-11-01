@@ -353,3 +353,91 @@ export interface AdminV2BrandSwitchState {
   /** Null when the brand is on, or deleted (before or after a switch-off). */
   switched_off: AdminV2BrandSwitchedOff | null;
 }
+
+/* ---------- #3890: Find campaign from a pasted tracking link ---------- */
+
+/**
+ * NEW route, `POST`: `support` + brands:manage, as Create brand. Given a
+ * partner and a pasted tracking link, returns the matching synced campaign
+ * (name, id, rate, countries, approval, tracking and confirm days, cashback
+ * rule) or "not found in this partner's campaigns". Impact answers
+ * not_supported (no campaign API). Fields a partner does not give come back
+ * empty (`""`, `[]`, or `null`), never guessed. Optimise's cashback rule is
+ * filled from one live `findOfferByOfferId` call; when that call fails the
+ * rule is null and `cashback_rule_note` says so.
+ */
+export const ADMIN_V2_FIND_CAMPAIGN_PATH = "/admin/find-campaign";
+
+/** Partners Find accepts. `manual` is not a partner feed. */
+export const ADMIN_V2_FIND_CAMPAIGN_PARTNERS = [
+  "involve",
+  "accesstrade",
+  "optimise",
+  "impact",
+] as const;
+export type AdminV2FindCampaignPartner =
+  (typeof ADMIN_V2_FIND_CAMPAIGN_PARTNERS)[number];
+
+export const ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE =
+  "not found in this partner's campaigns";
+export const ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE =
+  "Impact is not supported for Find (no campaign API).";
+export const ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE =
+  "Could not load the cashback rule from Optimise.";
+/** Longest pasted tracking link the DTO accepts. */
+export const ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH = 2048;
+
+/** What the partner's cashback rule says, when the partner gives one. */
+export const ADMIN_V2_FIND_CAMPAIGN_CASHBACK_RULES = [
+  "allowed",
+  "prohibited",
+] as const;
+export type AdminV2FindCampaignCashbackRule =
+  (typeof ADMIN_V2_FIND_CAMPAIGN_CASHBACK_RULES)[number];
+
+/** `POST /admin/find-campaign` body. Any other key is 400. */
+export interface AdminV2FindCampaignRequest {
+  partner: AdminV2FindCampaignPartner;
+  /** The pasted tracking link, trimmed. */
+  link: string;
+}
+
+/** A matched campaign. Empty fields stay empty; nothing is invented. */
+export interface AdminV2FindCampaignFound {
+  status: "found";
+  name: string;
+  /** The partner's campaign / offer id, as a string. */
+  campaign_id: string;
+  /** Partner rate labels joined with ", "; "" when the partner gave none. */
+  rate: string;
+  /** ISO-2 or partner market names as stored; [] when the partner gave none. */
+  countries: string[];
+  /** Null when the partner does not tell us approval. */
+  approved: boolean | null;
+  /** Null when the partner does not give tracking days. */
+  tracking_days: number | null;
+  /** Null when the partner does not give confirm / payment days. */
+  confirm_days: number | null;
+  /** Null when the partner does not give a cashback rule, or Optimise's live call failed. */
+  cashback_rule: AdminV2FindCampaignCashbackRule | null;
+  /**
+   * Set when Optimise's live cashback lookup failed; otherwise null. The page
+   * shows this next to the empty cashback rule.
+   */
+  cashback_rule_note: string | null;
+}
+
+export interface AdminV2FindCampaignNotFound {
+  status: "not_found";
+  message: typeof ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE;
+}
+
+export interface AdminV2FindCampaignNotSupported {
+  status: "not_supported";
+  message: typeof ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE;
+}
+
+export type AdminV2FindCampaignResponse =
+  | AdminV2FindCampaignFound
+  | AdminV2FindCampaignNotFound
+  | AdminV2FindCampaignNotSupported;

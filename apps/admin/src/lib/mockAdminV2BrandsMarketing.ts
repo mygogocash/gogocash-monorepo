@@ -10,6 +10,7 @@
  *   GET  /offer/admin/category/list    key category-list
  *   PUT  /admin/category-order         key category-order
  *   PATCH /brand/:id/switch            key brand-switch (#3981)
+ *   POST /admin/find-campaign          key find-campaign (#3890)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -61,6 +62,11 @@ import {
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
   ADMIN_V2_PROGRAM_STATES,
   type AdminV2BrandListCounts,
   type AdminV2BrandListProgram,
@@ -72,6 +78,9 @@ import {
   type AdminV2BrandSwitchedOff,
   type AdminV2BrandSwitchResponse,
   type AdminV2CategoryOrderResponse,
+  type AdminV2FindCampaignFound,
+  type AdminV2FindCampaignPartner,
+  type AdminV2FindCampaignResponse,
   type AdminV2ProgramState,
   type AdminV2SummaryResponse,
 } from "@gogocash/contracts";
@@ -96,7 +105,8 @@ type RouteKey =
   | "brand-list-summary"
   | "category-list"
   | "category-order"
-  | "brand-switch";
+  | "brand-switch"
+  | "find-campaign";
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 
@@ -114,7 +124,64 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "category-list": FORBIDDEN_MESSAGE,
   "category-order": COUNTRY_TEAM_MESSAGE,
   "brand-switch": OUT_OF_MARKETS_MESSAGE,
+  "find-campaign": FORBIDDEN_MESSAGE,
 };
+
+/** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
+const FIND_CAMPAIGNS: ReadonlyArray<{
+  partner: AdminV2FindCampaignPartner;
+  tracking_link: string;
+  found: AdminV2FindCampaignFound;
+}> = [
+  {
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=4242",
+    found: {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "4242",
+      rate: "5%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "accesstrade",
+    tracking_link: "https://atth.me/x?mcn=9001",
+    found: {
+      status: "found",
+      name: "Lazada AT",
+      campaign_id: "9001",
+      rate: "3%",
+      countries: [],
+      approved: true,
+      tracking_days: null,
+      confirm_days: null,
+      cashback_rule: null,
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "optimise",
+    tracking_link: "https://omgt1.com/c/1001",
+    found: {
+      status: "found",
+      name: "Acme Store",
+      campaign_id: "1001",
+      rate: "5",
+      countries: ["Thailand"],
+      approved: null,
+      tracking_days: 30,
+      confirm_days: null,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+];
 /** `ListBrandPagesQueryDto`'s bounds. */
 const MAX_COUNTRY_LENGTH = 40;
 const MAX_SEARCH_LENGTH = 100;
@@ -993,6 +1060,106 @@ function mayManageBrands(role: string): boolean {
   );
 }
 
+/**
+ * Same match rule as the API Find service: same host and path, and every
+ * stored query param appears on the pasted link (extra pasted params are OK).
+ */
+function trackingLinkMatches(stored: string, pasted: string): boolean {
+  let storedUrl: URL;
+  let pastedUrl: URL;
+  try {
+    storedUrl = new URL(stored.trim());
+    pastedUrl = new URL(pasted.trim());
+  } catch {
+    return false;
+  }
+  if (
+    (storedUrl.protocol !== "http:" && storedUrl.protocol !== "https:") ||
+    (pastedUrl.protocol !== "http:" && pastedUrl.protocol !== "https:")
+  ) {
+    return false;
+  }
+  const host = (value: string) => value.toLowerCase().replace(/^www\./, "");
+  if (host(storedUrl.hostname) !== host(pastedUrl.hostname)) return false;
+  const pathOf = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+  if (pathOf(storedUrl.pathname) !== pathOf(pastedUrl.pathname)) {
+    return false;
+  }
+  for (const [key, value] of storedUrl.searchParams.entries()) {
+    if (pastedUrl.searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/** `POST /admin/find-campaign` body messages, pipe order: partner then link. */
+function findCampaignBodyMessages(partner: unknown, link: unknown): string[] {
+  const messages: string[] = [];
+  if (
+    typeof partner !== "string" ||
+    !(ADMIN_V2_FIND_CAMPAIGN_PARTNERS as readonly string[]).includes(partner)
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_FIND_CAMPAIGN_PARTNERS.join(", ")}`,
+    );
+  }
+  if (typeof link !== "string") {
+    messages.push("link must be a string");
+  } else if (!link.trim()) {
+    messages.push("link should not be empty");
+  } else if (
+    validatorLength(link.trim()) > ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH
+  ) {
+    messages.push(
+      `link must be shorter than or equal to ${ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH} characters`,
+    );
+  }
+  return messages;
+}
+
+/** `POST /admin/find-campaign` (#3890). */
+function findCampaign(body: unknown, path: string): MockApiResult {
+  const fields = bodyObject(body);
+  const partner = fields.partner;
+  const link =
+    typeof fields.link === "string" ? fields.link.trim() : fields.link;
+  const messages = findCampaignBodyMessages(partner, link);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const partnerKey = partner as AdminV2FindCampaignPartner;
+  if (partnerKey === "impact") {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    };
+    return ok(answer);
+  }
+  const match = FIND_CAMPAIGNS.find(
+    (row) =>
+      row.partner === partnerKey &&
+      trackingLinkMatches(row.tracking_link, String(link)),
+  );
+  if (!match) {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    };
+    return ok(answer);
+  }
+  // Fixture switch `find-campaign:empty` already returned not_found above via
+  // state; the Optimise cashback-unavailable fixture is a query key on link.
+  if (
+    partnerKey === "optimise" &&
+    String(link).includes("cashback_unavailable=1")
+  ) {
+    const answer: AdminV2FindCampaignFound = {
+      ...match.found,
+      cashback_rule: null,
+      cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+    };
+    return ok(answer);
+  }
+  return ok(match.found);
+}
+
 /** The mock key of a route this module owns, or null for every other route. */
 function routeKey(method: string, path: string[]): RouteKey | null {
   const joined = path.join("/");
@@ -1014,6 +1181,9 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   ) {
     return "brand-switch";
   }
+  if (method === "POST" && joined === "admin/find-campaign") {
+    return "find-campaign";
+  }
   return null;
 }
 
@@ -1029,10 +1199,12 @@ export function tryMockAdminV2BrandsMarketingRequest(
   if (!key) return null;
   const path = apiPath(input);
   const role = input.role ?? "viewer";
-  // The brand switch has the same bar as the category order (support +
+  // The brand switch, category order and Find have the same bar (support +
   // brands:manage); mockApiCore asks no permission for a /brand write.
   if (
-    (key === "category-order" || key === "brand-switch") &&
+    (key === "category-order" ||
+      key === "brand-switch" ||
+      key === "find-campaign") &&
     !mayManageBrands(role)
   ) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
@@ -1040,6 +1212,16 @@ export function tryMockAdminV2BrandsMarketingRequest(
   const state = stateFor(key);
   if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
   if (state === "refused") return apiError(403, REFUSED_MESSAGES[key], path);
+  if (key === "find-campaign") {
+    if (state === "empty") {
+      const answer: AdminV2FindCampaignResponse = {
+        status: "not_found",
+        message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+      };
+      return ok(answer);
+    }
+    return findCampaign(input.body, path);
+  }
   const query = input.searchParams;
   if (key === "brand-list") return listBrands(query, state, path);
   if (key === "brand-list-summary") return brandSummary(query, state, path);

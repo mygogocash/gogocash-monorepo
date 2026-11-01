@@ -17,8 +17,10 @@ import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inb
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
+import { BrandController } from 'src/brand/brand.controller';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -967,5 +969,69 @@ describe('BE-25 score history carries the audit read guards (#3480)', () => {
         }),
       ).toThrow(ForbiddenException);
     }
+  });
+});
+
+/**
+ * #3890: Find campaign takes Create brand's bar (`support` + brands:manage).
+ * Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('BE-26 Find campaign carries Create brand guards (#3890)', () => {
+  const findHandler = (
+    FindCampaignController.prototype as unknown as Record<string, object>
+  ).find;
+  const createHandler = (
+    BrandController.prototype as unknown as Record<string, object>
+  ).create;
+  const guard = new RolesGuard(new Reflector());
+  const runFind = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => findHandler,
+      getClass: () => FindCampaignController,
+    } as unknown as ExecutionContext);
+
+  it('POST /admin/find-campaign declares support + brands:manage like POST /brand', () => {
+    expect(findHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, findHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, findHandler)).toEqual(
+      Reflect.getMetadata(PERMISSIONS_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, findHandler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, findHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support and up with brands:manage through', () => {
+    expect(
+      runFind({
+        sub: 'support-1',
+        role: 'support',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+    expect(
+      runFind({
+        sub: 'super-1',
+        role: 'superadmin',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses a viewer and a custom role without brands:manage', () => {
+    expect(() => runFind({ sub: 'viewer-1', role: 'viewer' })).toThrow(
+      ForbiddenException,
+    );
+    expect(() =>
+      runFind({
+        sub: 'custom-1',
+        role: 'inbox_reader',
+        permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
   });
 });

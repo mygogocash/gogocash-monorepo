@@ -886,6 +886,29 @@ test('ci.yml gates pull requests into main', () => {
   assert.match(ci, /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/, 'ci.yml must target the main branch');
 });
 
+test('ci.yml and devsecops.yml keep pull_request bases on main only (stacked CI is founder Depot-cost)', () => {
+  // Founder override on throughput plan §6: document stacked CI; do not widen
+  // pull_request branch filters. Agents must not enable CI on every base.
+  for (const [label, body] of [
+    ['ci.yml', read(CI)],
+    ['devsecops.yml', read(DEVSECOPS)],
+  ]) {
+    const onBlock = body.match(/^on:\s*\n([\s\S]*?)(?=\n(?:concurrency|permissions|env|jobs):)/m)?.[1] ?? '';
+    const pullRequest = onBlock.match(/pull_request:\s*\n([\s\S]*?)(?=\n\s*(?:push|schedule|workflow_dispatch|workflow_call|release):|\n\S|$)/);
+    assert.ok(pullRequest, `${label} must declare pull_request`);
+    assert.match(
+      pullRequest[1],
+      /branches:\s*\[\s*main\s*\]/,
+      `${label} pull_request must stay main-only until the founder accepts Depot cost for stacked bases`,
+    );
+    assert.doesNotMatch(
+      pullRequest[1],
+      /branches:\s*\[\s*['"]?\*['"]?\s*\]|branches:\s*\*\s*$/m,
+      `${label} must not open pull_request to all bases without an explicit founder decision`,
+    );
+  }
+});
+
 test('ci.yml change-detection uses git, not GET /pulls/:id/files', () => {
   const changes = jobBlock(read(CI), 'changes');
   assert.match(

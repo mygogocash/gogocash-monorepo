@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
 } from "@gogocash/contracts";
 import { mockCreatedCategories } from "@/app/api/mock/data";
 import { handleMockApiRequest, type MockApiResult } from "@/lib/mockApiCore";
@@ -924,5 +927,98 @@ describe("brand switch (#3981)", () => {
     expect(
       call("PATCH", `brand/${SHOPEE}`, {}, { brand_name: "x" }),
     ).toBeNull();
+  });
+});
+
+describe("Find campaign (#3890)", () => {
+  const FIND = "admin/find-campaign";
+  const involveLink = "https://invl.me/aff_c?offer_id=4242";
+
+  function find(body: unknown, role = "super_admin"): MockApiResult {
+    return answer(call("POST", FIND, {}, body, role));
+  }
+
+  it("matches a stored Involve link when the paste carries extra tracking params", () => {
+    expect(
+      find({
+        partner: "involve",
+        link: `${involveLink}&aff_sub=user_id:99`,
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "4242",
+      name: "Shopee TH - CPS",
+      cashback_rule: "allowed",
+    });
+  });
+
+  it("does not match another campaign's link", () => {
+    expect(
+      find({
+        partner: "involve",
+        link: "https://invl.me/aff_c?offer_id=9999",
+      }).body,
+    ).toEqual({
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    });
+  });
+
+  it("leaves AccessTrade countries, days and cashback empty", () => {
+    expect(
+      find({
+        partner: "accesstrade",
+        link: "https://atth.me/x?mcn=9001&uid=1",
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "9001",
+      countries: [],
+      tracking_days: null,
+      confirm_days: null,
+      cashback_rule: null,
+      cashback_rule_note: null,
+    });
+  });
+
+  it("answers not_supported for Impact", () => {
+    expect(
+      find({
+        partner: "impact",
+        link: "https://sjv.io/c/1",
+      }).body,
+    ).toEqual({
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    });
+  });
+
+  it("says so when Optimise cashback is unavailable", () => {
+    expect(
+      find({
+        partner: "optimise",
+        link: "https://omgt1.com/c/1001?cashback_unavailable=1",
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "1001",
+      cashback_rule: null,
+      cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+    });
+  });
+
+  it("refuses a viewer without brands:manage", () => {
+    expect(find({ partner: "involve", link: involveLink }, "viewer")).toEqual({
+      status: 403,
+      body: apiError(403, FORBIDDEN, `/${FIND}`),
+    });
+  });
+
+  it("draws empty as not_found", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "find-campaign:empty");
+    expect(find({ partner: "involve", link: involveLink }).body).toEqual({
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    });
   });
 });

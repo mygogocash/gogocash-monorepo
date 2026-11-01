@@ -1,0 +1,52 @@
+/**
+ * #3890: match a pasted tracking link to a stored partner campaign link.
+ *
+ * Rule: same host (www. stripped) and pathname (trailing slash ignored), and
+ * every query param on the stored link appears on the pasted link with the
+ * same value. Extra params on the paste are allowed, so a stored link with
+ * tracking parameters still matches when the admin pastes the live deeplink.
+ */
+
+function hostKey(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, '');
+}
+
+function pathKey(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+export function trackingLinkMatches(stored: unknown, pasted: unknown): boolean {
+  if (typeof stored !== 'string' || typeof pasted !== 'string') return false;
+  const storedRaw = stored.trim();
+  const pastedRaw = pasted.trim();
+  if (!storedRaw || !pastedRaw) return false;
+
+  let storedUrl: URL;
+  let pastedUrl: URL;
+  try {
+    storedUrl = new URL(storedRaw);
+    pastedUrl = new URL(pastedRaw);
+  } catch {
+    return false;
+  }
+
+  if (
+    (storedUrl.protocol !== 'http:' && storedUrl.protocol !== 'https:') ||
+    (pastedUrl.protocol !== 'http:' && pastedUrl.protocol !== 'https:')
+  ) {
+    return false;
+  }
+
+  if (hostKey(storedUrl.hostname) !== hostKey(pastedUrl.hostname)) {
+    return false;
+  }
+  if (pathKey(storedUrl.pathname) !== pathKey(pastedUrl.pathname)) {
+    return false;
+  }
+
+  for (const [key, value] of storedUrl.searchParams.entries()) {
+    if (pastedUrl.searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
