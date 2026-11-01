@@ -45,9 +45,6 @@ export const OFFER_PROGRAMME_AUDIT_FIELDS = [
   'disabled',
 ] as const;
 
-export type OfferProgrammeAuditField =
-  (typeof OFFER_PROGRAMME_AUDIT_FIELDS)[number];
-
 /** Commercial fields a partner sync may rewrite (#3982 part 2). */
 export const PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS = [
   'commissions',
@@ -131,7 +128,7 @@ export function brandIdOf(offer: { brand_id?: unknown }): string | null {
 }
 
 /** Snapshot only the audited keys from a stored offer / patch. */
-export function offerProgrammeAuditRow(
+function offerProgrammeAuditRow(
   row: Record<string, unknown>,
   fields: readonly string[] = OFFER_PROGRAMME_AUDIT_FIELDS,
 ): Record<string, unknown> {
