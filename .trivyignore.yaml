@@ -19,62 +19,6 @@ vulnerabilities:
       grpc-js line or the Firebase client major migration lands; replace
       this entry with the upstream pin then, do not extend it without
       re-deriving reachability.
-  - id: CVE-2026-85393
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-15
-    statement: >-
-      Security/CTO reviewed 2026-10-16 (updated 2026-10-31): node-forge RSA
-      PKCS#1 v1.5 signature verification accepts extra nested DigestAlgorithm
-      elements. 1.4.2 (published 2026-10-27T14:09:15Z) is the fixed line but
-      has not cleared .npmrc min-release-age=7 (clears 2026-11-03T14:09:15Z).
-      @expo/code-signing-certificates still depends on node-forge ^1.4.0. The
-      only copy is through @expo/cli / @expo/code-signing-certificates
-      (developer and build tooling); neither app enables expo-updates code
-      signing, and no app/API/admin runtime imports it. Residual risk
-      accepted: a forged signature could pass verification inside local or CI
-      Expo tooling only. Replace this entry — and the sibling 1.4.0 HIGH
-      waivers below — with a root overrides pin to 1.4.2 once that version
-      clears min-release-age=7; do not extend without re-deriving reachability.
-  - id: CVE-2026-118779
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-04
-    statement: >-
-      Security/CTO reviewed 2026-10-31: Trivy DB began reporting five HIGH
-      TLS/handshake DoS and cert-validation findings against node-forge 1.4.0
-      (CVE-2026-118779 / 118782 / 119187 / 119188 / 119190). Fixed in 1.4.1+;
-      1.4.2 published 2026-10-27T14:09:15Z clears min-release-age=7 on
-      2026-11-03T14:09:15Z. Same Expo tooling-only reachability as
-      CVE-2026-85393. Replace with overrides pin to 1.4.2 then; do not extend.
-  - id: CVE-2026-118782
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-04
-    statement: >-
-      Sibling of CVE-2026-118779 — same node-forge@1.4.0 purl, same Expo
-      tooling-only reachability, same 1.4.2 pin once min-release-age=7 clears.
-  - id: CVE-2026-119187
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-04
-    statement: >-
-      Sibling of CVE-2026-118779 — same node-forge@1.4.0 purl, same Expo
-      tooling-only reachability, same 1.4.2 pin once min-release-age=7 clears.
-  - id: CVE-2026-119188
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-04
-    statement: >-
-      Sibling of CVE-2026-118779 — same node-forge@1.4.0 purl, same Expo
-      tooling-only reachability, same 1.4.2 pin once min-release-age=7 clears.
-  - id: CVE-2026-119190
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-04
-    statement: >-
-      Sibling of CVE-2026-118779 — same node-forge@1.4.0 purl, same Expo
-      tooling-only reachability, same 1.4.2 pin once min-release-age=7 clears.
   - id: CVE-2026-93687
     purls:
       - "pkg:npm/braces@3.0.3"
@@ -114,23 +58,15 @@ vulnerabilities:
       slowed by its own caller. Re-review by 2026-11-24, or immediately when
       @expo/cli moves to zod 4; replace this entry with an override then.
 
-  - id: CVE-2026-116689
-    purls:
-      - "pkg:npm/follow-redirects@1.16.1"
-    expired_at: 2026-11-02
-    statement: >-
-      Security/CTO reviewed 2026-10-31: this is the Images (Depot → GHCR)
-      Candidate · scan · promote digest noise on nearly every preview push
-      after ~02:51 UTC. Images always downloads a fresh Trivy DB; DevSecOps
-      trivy-fs can stay green on a same-day Depot Cache hit, so the finding
-      surfaces on the immutable api image first. follow-redirects 1.16.1 is
-      the single axios copy used by gogocash-api (and admin). Fixed in 1.16.2
-      (published 2026-10-25T21:32:25Z); .npmrc min-release-age=7 clears it on
-      2026-11-01T21:32:25Z. Residual risk accepted for ≤2 days: axios HTTP
-      client redirect handling on server-side admin/API calls. Replace this
-      entry with a root overrides pin to 1.16.2 once that version clears
-      min-release-age=7; do not extend.
-
+# CVE-2026-85393, CVE-2026-118779, CVE-2026-118782, CVE-2026-119187,
+# CVE-2026-119188 and CVE-2026-119190 (node-forge 1.4.0) and CVE-2026-116689
+# (follow-redirects 1.16.1) retired 2026-11-01. #4924 moved the lockfile to
+# node-forge 1.4.1 and follow-redirects 1.16.2, so neither waived purl is in
+# the tree. node-forge 1.4.1 carries the CVE-2026-85393 fix (upstream 1.4.1
+# changelog) and the five TLS and certificate fixes; 1.4.2 only restores
+# pem.decode() for Buffer input and can follow as a plain lockfile update once
+# it clears min-release-age=7 on 2026-11-03T14:09:15Z.
+#
 # CVE-2026-111181 (body-parser 2.3.0) and CVE-2026-113872 (multer 2.4.0) retired
 # 2026-10-25 by a one-time min-release-age exception that the founder approved for
 # these two packages only. The lockfile now pins body-parser 2.4.0 (Express 5 path)

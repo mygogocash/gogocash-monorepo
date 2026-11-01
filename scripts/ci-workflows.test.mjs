@@ -2031,18 +2031,16 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * (follow-redirects 1.16.1, fixed 1.16.2) is the api-image finding; five new
  * node-forge 1.4.0 HIGHs (fixed 1.4.2) were waived the same day so a fresh
  * DevSecOps cache cannot flip the release gate before the override pins land.
+ *
+ * 2026-11-01: the six node-forge 1.4.0 waivers and CVE-2026-116689
+ * (follow-redirects 1.16.1) were retired. #4924 moved the lockfile to
+ * node-forge 1.4.1 and follow-redirects 1.16.2, so neither purl is in the
+ * tree, and the follow-redirects entry would have expired on 2026-11-02.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2026-101916', purls: ['pkg:npm/@grpc/grpc-js@1.9.16'] },
-  { id: 'CVE-2026-85393', purls: ['pkg:npm/node-forge@1.4.0'] },
-  { id: 'CVE-2026-118779', purls: ['pkg:npm/node-forge@1.4.0'] },
-  { id: 'CVE-2026-118782', purls: ['pkg:npm/node-forge@1.4.0'] },
-  { id: 'CVE-2026-119187', purls: ['pkg:npm/node-forge@1.4.0'] },
-  { id: 'CVE-2026-119188', purls: ['pkg:npm/node-forge@1.4.0'] },
-  { id: 'CVE-2026-119190', purls: ['pkg:npm/node-forge@1.4.0'] },
   { id: 'CVE-2026-93687', purls: ['pkg:npm/braces@3.0.3'] },
   { id: 'CVE-2023-54404', purls: ['pkg:npm/zod@3.25.76'] },
-  { id: 'CVE-2026-116689', purls: ['pkg:npm/follow-redirects@1.16.1'] },
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
