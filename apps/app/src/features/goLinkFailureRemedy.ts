@@ -136,6 +136,10 @@ export type GoLinkResolutionFailureCopy = {
  *   step is a product or store page link.
  * - `invalid_url`: the paste is not a shop link at all (for example an IP
  *   host). The next step is to copy the full link again.
+ * - `shopee_food_not_supported` (#4951): a ShopeeFood link. Its host reads as
+ *   Shopee, but ShopeeFood is a separate programme a Shopee marketplace link
+ *   cannot track, so nothing is minted. Unlike the reasons above, the client
+ *   path sets this one too, so both resolvers show the same words.
  *
  * The other three statuses already name their reason on either path, so the
  * server's reason does not change their copy:
@@ -153,6 +157,13 @@ export function goLinkResolutionFailureCopy(
 ): GoLinkResolutionFailureCopy {
   switch (status) {
     case "unmatched":
+      if (reason === "shopee_food_not_supported") {
+        return {
+          title: "ShopeeFood links aren't supported by GoGoLink yet.",
+          body: "GoGoLink can't track cashback on ShopeeFood orders.",
+          retryable: false,
+        };
+      }
       if (reason === "invalid_url") {
         return {
           title: "This doesn't look like a shop link.",

@@ -2005,6 +2005,8 @@
   "mobileGoLinkNotShopLinkHint": "Copy the full link from the shop's app or website, then paste it again.",
   "mobileGoLinkStoreUnrecognised": "We couldn't tell which store this link is from.",
   "mobileGoLinkStoreUnrecognisedHint": "Paste a link to a product or store page from the shop's app or website.",
+  "mobileGoLinkShopeeFoodUnsupported": "ShopeeFood links aren't supported by GoGoLink yet.",
+  "mobileGoLinkShopeeFoodUnsupportedHint": "GoGoLink can't track cashback on ShopeeFood orders.",
   "mobileGoLinkUnsupportedStoreHint": "Browse shops in GoGoCash to find stores where you can earn cashback.",
   "flashSaleV2BarLiveLabel": "Flash Sale, ends in {duration}, opens deals",
   "flashSaleV2BarTitle": "Flash Sale",

@@ -267,6 +267,40 @@ export function buildGoLinkTrackingUrl(
 }
 
 /**
+ * #4951 — a ShopeeFood link: the `spf.shopee.co.th` share host, or a
+ * `/now-food` page on a Shopee host. ShopeeFood is a separate programme from
+ * the Shopee marketplace, so a Shopee marketplace link cannot track its
+ * orders; GoGoLink refuses these instead of minting one (#2615). Mirrors the
+ * API's `isShopeeFoodUrl` (apps/api/src/golink/golink-resolve.util.ts).
+ */
+export function isShopeeFoodGoLinkUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return false;
+  }
+  for (const candidate of [trimmed, `https://${trimmed}`]) {
+    let parsed: URL;
+    try {
+      parsed = new URL(candidate);
+    } catch {
+      continue;
+    }
+    const host = parsed.hostname
+      .replace(/\.$/, "")
+      .replace(/^www\./i, "")
+      .toLowerCase();
+    if (!host.includes(".")) {
+      continue;
+    }
+    if (host === "spf.shopee.co.th" || host.endsWith(".spf.shopee.co.th")) {
+      return true;
+    }
+    return goLinkBrandToken(host) === "shopee" && /^\/now-food(?:\/|$)/i.test(parsed.pathname);
+  }
+  return false;
+}
+
+/**
  * Shopee product URLs embed `i.{shopId}.{itemId}`, `/product/{shopId}/{itemId}`,
  * or `/{username}/{shopId}/{itemId}`. That shopId is the Involve Xtra dedupe
  * key — short links have no id until expanded.

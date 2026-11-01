@@ -42,6 +42,7 @@ import {
   buildGoLinkTrackingUrl,
   buildGoLinkXtraShopQuery,
   goLinkBrandTokenFromUrl,
+  isShopeeFoodGoLinkUrl,
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
   allowsGoLinkParentProductMintDogfood,
@@ -105,9 +106,11 @@ export type GoLinkResolutionState = {
     | "coverage_check_failed"
     | "link_unresolved";
   /**
-   * #2587 slice 2 — the server's `decision.reason`, set only when the server
-   * resolver decided this paste. The client path never sets it, so its copy is
-   * unchanged. `goLinkResolutionFailureCopy` reads it to name the true reason.
+   * #2587 slice 2 — the server's `decision.reason`, set when the server
+   * resolver decided this paste. The client path sets it only for a ShopeeFood
+   * link (#4951, `shopee_food_not_supported`), the one refusal both resolvers
+   * name; every other client outcome keeps its copy unchanged.
+   * `goLinkResolutionFailureCopy` reads it to name the true reason.
    */
   reason?: GoLinkServerDecisionReason;
 };
@@ -166,10 +169,15 @@ export function settleGoLinkServerDecision(
         status: "unmatched",
         offer: null,
         reason: decision.status === "invalid_url" ? "invalid_url" : decision.reason,
-        analytics: {
-          unmatchedReason:
-            decision.reason === "no_catalog_match" ? "no_catalog_match" : "no_brand_token",
-        },
+        // #4951 — the shared analytics schema has no ShopeeFood
+        // `unmatched_reason`, and neither existing value is true for it.
+        analytics:
+          decision.reason === "shopee_food_not_supported"
+            ? {}
+            : {
+                unmatchedReason:
+                  decision.reason === "no_catalog_match" ? "no_catalog_match" : "no_brand_token",
+              },
       };
     default:
       return { status: decision.status, offer: null, reason: decision.reason, analytics: {} };
@@ -245,6 +253,15 @@ export function useGoLinkResolution(
         // catch and turn an earning paste into "not supported".
       }
     };
+    // #4951 — ShopeeFood is a separate programme a Shopee marketplace link
+    // cannot track: refuse it with the server's reason and mint nothing. Same
+    // analytics as the server path: no `unmatched_reason` fits it.
+    const settleShopeeFood = () => {
+      if (active) {
+        setMatch({ offer: null, status: "unmatched", reason: "shopee_food_not_supported" });
+      }
+      reportSettled("unmatched");
+    };
     (async () => {
       try {
         // #1410 — the paste validator accepts scheme-less values, but every
@@ -290,6 +307,10 @@ export function useGoLinkResolution(
         // Brand token first — without one there is nothing to match, and we
         // must not scrape an unscoped page-1 catalog (Shopee TH is on page 2).
         brandToken = goLinkBrandTokenFromUrl(targetHref);
+        if (isShopeeFoodGoLinkUrl(targetHref)) {
+          settleShopeeFood();
+          return;
+        }
         if (!brandToken) {
           if (active) {
             setMatch({ offer: null, status: "unmatched" });
@@ -350,6 +371,15 @@ export function useGoLinkResolution(
             // The catalog fetch raced ahead of this walk and nothing below
             // will await it now — detach it so its rejection (offline, API
             // outage) is consumed instead of surfacing as unhandled.
+            void catalogPromise.catch(() => undefined);
+            return;
+          }
+          // A share link that lands on ShopeeFood is refused like a pasted one.
+          if (isShopeeFoodGoLinkUrl(expanded)) {
+            if (active) {
+              setProductPreview(preResolvedPreview);
+            }
+            settleShopeeFood();
             void catalogPromise.catch(() => undefined);
             return;
           }
