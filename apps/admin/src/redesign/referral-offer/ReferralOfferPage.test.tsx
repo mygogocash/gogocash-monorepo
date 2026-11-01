@@ -53,27 +53,37 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { REFERRAL_SHIPPED_COPY } from "@/lib/referralProgrammeCopy";
+
 import ReferralOfferPage from "./ReferralOfferPage";
 
-function serverRead(copy: Record<string, string> = {}, errors: unknown[] = []) {
+function serverRead(
+  copy: Record<string, string> = {},
+  errors: unknown[] = [],
+  reward: Record<string, unknown> = {},
+) {
+  const settings = {
+    inviter_reward_percent: 15,
+    inviter_max_cap: 0,
+    inviter_max_conversions: 10,
+    friend_purchase_window_days: 90,
+    referral_bonus_enabled: true,
+    ...reward,
+  };
   return {
-    referral_bonus_percent: 15,
+    referral_bonus_percent: settings.inviter_reward_percent,
     copy,
-    reward: {
-      inviter_reward_percent: 15,
-      inviter_max_cap: 0,
-      inviter_max_conversions: 10,
-      friend_purchase_window_days: 90,
-      referral_bonus_enabled: true,
-    },
+    reward: settings,
     errors,
   };
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <ReferralOfferPage />
@@ -172,6 +182,8 @@ describe("ReferralOfferPage boards", () => {
     expect(
       within(other).getByRole("link", { name: "Open Referral program" }),
     ).toHaveAttribute("href", "/referral");
+    // The switch is on and 15% is payable: members see the card, no notice.
+    expect(screen.queryByText(/see this card/)).toBeNull();
   });
 
   it("1A the preview switches between English and Thai", async () => {
@@ -346,13 +358,16 @@ describe("ReferralOfferPage boards", () => {
   });
 
   it("1D a refused save shows the server's words and its reason on the line", async () => {
+    // The shape the server sends for a wording rule
+    // (`ReferralProgrammeService.save`): a message and one reason per line.
     api.saveReferralProgramme.mockRejectedValue({
       message: "The referral card wording was not saved.",
       status: 400,
       errors: [
         {
           field: "cash_lead_en",
-          reason: "cash_lead_en must be shorter than 200 characters.",
+          reason:
+            "This describes the bonus as a share of what the shop pays us.",
         },
       ],
     });
@@ -370,7 +385,7 @@ describe("ReferralOfferPage boards", () => {
     ).toBeTruthy();
     expect(
       lineArea("The key sentence").getByText(
-        "English: cash_lead_en must be shorter than 200 characters.",
+        "English: This describes the bonus as a share of what the shop pays us.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText("Card wording saved")).toBeNull();
@@ -397,6 +412,351 @@ describe("ReferralOfferPage boards", () => {
   });
 });
 
+describe("ReferralOfferPage reads", () => {
+  it("reads again on every visit, never drawing the read from an earlier one", async () => {
+    // The admin's own client: a two-minute staleTime and no refetch on mount.
+    const client = makeQueryClient();
+    const first = renderPage(client);
+    await loaded();
+    first.unmount();
+
+    // Meanwhile the rate went to 10% and the bonus off on Referral program,
+    // and another admin saved new words for the first line.
+    api.get.mockResolvedValue(
+      serverRead({ cash_tag_en: "Every time", cash_tag_th: "ทุกครั้ง" }, [], {
+        inviter_reward_percent: 10,
+        referral_bonus_enabled: false,
+      }),
+    );
+    renderPage(client);
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.getByText("Loading the referral offer")).toBeTruthy();
+
+    await loaded();
+    expect(api.get).toHaveBeenCalledTimes(2);
+    const other = screen.getByRole("region", { name: "Set on other pages" });
+    expect(within(other).getByText("10% of a friend's cashback")).toBeTruthy();
+    expect(within(other).getByText("Off for new sign-ups")).toBeTruthy();
+    expect(
+      line("When it applies").getByRole("textbox", { name: "English" }),
+    ).toHaveValue("Every time");
+  });
+});
+
+describe("ReferralOfferPage the card members see", () => {
+  it.each([
+    [
+      "the Referral bonus is off",
+      { referral_bonus_enabled: false },
+      "Members do not see this card while the Referral bonus is off. It shows here as they will read it once the bonus is on.",
+    ],
+    [
+      "the read does not carry the switch",
+      { referral_bonus_enabled: undefined },
+      "The read does not say whether the Referral bonus is on. Members see this card only while it is on.",
+    ],
+    [
+      "the inviter's share is 0%",
+      { inviter_reward_percent: 0 },
+      "Members do not see this card while the inviter's share is 0%. It shows only above 0% and up to 100%.",
+    ],
+  ])(
+    "says members do not see the card while %s, and keeps the card below as a draft",
+    async (_, reward, notice) => {
+      api.get.mockResolvedValue(serverRead({}, [], reward));
+      renderPage();
+      await loaded();
+      expect(screen.getByText(notice)).toBeTruthy();
+      expect(
+        screen.getByRole("figure", { name: "Referral card preview, English" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("a stored half pair opens its missing half empty and says so there, and the card shows the words members read", async () => {
+    api.get.mockResolvedValue(
+      serverRead({ cash_tag_en: "Every time" }, [
+        {
+          field: "cash_tag_th",
+          reason:
+            "Thai is missing. Editing the English sentence leaves its old Thai unreachable, so this has to be written too.",
+        },
+      ]),
+    );
+    renderPage();
+    await loaded();
+
+    const thai = line("When it applies").getByRole("textbox", {
+      name: "Thai",
+    });
+    expect(thai).toHaveValue("");
+    expect(
+      lineArea("When it applies").getByText(/^Thai: Write the Thai too/),
+    ).toBeTruthy();
+    const preview = () =>
+      screen.getByRole("figure", { name: "Referral card preview, English" });
+    expect(within(preview()).getByText("Always earning")).toBeTruthy();
+    expect(within(preview()).queryByText("Every time")).toBeNull();
+    expect(
+      screen.getByText(
+        "Members read the app's own words for When it applies, so the card shows those. The stored words are not served until that line is fixed.",
+      ),
+    ).toBeTruthy();
+    // Nothing changed yet: no "needs fixing", and Save wording stays grey.
+    expect(pageSave()).toBeDisabled();
+    expect(screen.queryByText(/needs fixing/)).toBeNull();
+
+    fireEvent.change(thai, { target: { value: "ทุกครั้ง" } });
+    expect(within(preview()).getByText("Every time")).toBeTruthy();
+    fireEvent.click(pageSave());
+    await waitFor(() =>
+      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    const body = api.saveReferralProgramme.mock.calls[0][0] as Record<
+      string,
+      string
+    >;
+    expect(body.cash_tag_en).toBe("Every time");
+    expect(body.cash_tag_th).toBe("ทุกครั้ง");
+  });
+
+  it("a stored line the server refuses shows the app's words on the card, as members read them", async () => {
+    api.get.mockResolvedValue(
+      serverRead(
+        { cash_lead_en: "of what they spend", cash_lead_th: "ของยอดใช้จ่าย" },
+        [
+          { field: "cash_lead_en", reason: "Spend wording." },
+          { field: "cash_lead_th", reason: "Spend wording." },
+        ],
+      ),
+    );
+    renderPage();
+    await loaded();
+    const preview = screen.getByRole("figure", {
+      name: "Referral card preview, English",
+    });
+    expect(
+      within(preview).getByText(REFERRAL_SHIPPED_COPY.cash_lead_en),
+    ).toBeTruthy();
+    expect(within(preview).queryByText("of what they spend")).toBeNull();
+  });
+});
+
+describe("ReferralOfferPage saving", () => {
+  function bar() {
+    return within(screen.getByRole("region", { name: "Unsaved changes" }));
+  }
+
+  function changeKeySentence(value = "of what your friend earns back") {
+    fireEvent.change(
+      line("The key sentence").getByRole("textbox", { name: "English" }),
+      { target: { value } },
+    );
+  }
+
+  it("English left as the app's and Thai rewritten: the save sends both, the Thai as typed", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(
+      line("The key sentence").getByRole("textbox", { name: "Thai" }),
+      { target: { value: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ" } },
+    );
+    fireEvent.click(pageSave());
+
+    await waitFor(() =>
+      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    const body = api.saveReferralProgramme.mock.calls[0][0] as Record<
+      string,
+      string
+    >;
+    expect(body.cash_lead_en).toBe(REFERRAL_SHIPPED_COPY.cash_lead_en);
+    expect(body.cash_lead_th).toBe("ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ");
+    expect(await screen.findByText("Card wording saved")).toBeTruthy();
+    expect(
+      line("The key sentence").getByRole("textbox", { name: "Thai" }),
+    ).toHaveValue("ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ");
+  });
+
+  it("while the save runs, both Saves, Discard and every box are off, and a second click sends nothing", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    api.saveReferralProgramme.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderPage();
+    await loaded();
+    changeKeySentence();
+
+    // Two clicks before the page redraws: one save.
+    const save = pageSave();
+    fireEvent.click(save);
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(
+        2,
+      ),
+    );
+    for (const button of screen.getAllByRole("button", { name: "Saving…" })) {
+      expect(button).toBeDisabled();
+    }
+    expect(bar().getByRole("button", { name: "Discard" })).toBeDisabled();
+    const boxes = screen.getAllByRole("textbox");
+    expect(boxes).toHaveLength(8);
+    for (const box of boxes) expect(box).toBeDisabled();
+    expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answer(
+        serverRead({
+          cash_lead_en: "of what your friend earns back",
+          cash_lead_th: REFERRAL_SHIPPED_COPY.cash_lead_th,
+        }),
+      );
+    });
+    expect(await screen.findByText("Card wording saved")).toBeTruthy();
+    expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refused save's reason for something other than a box shows above the lines", async () => {
+    api.saveReferralProgramme.mockRejectedValue({
+      message: "Referral copy cannot be saved without an identified operator.",
+      status: 400,
+      errors: [
+        {
+          field: "updated_by",
+          reason:
+            "These words are quoted to members as the terms of a payout, so a change has to carry a name.",
+        },
+      ],
+    });
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    fireEvent.click(pageSave());
+
+    const wording = within(
+      screen.getByRole("region", { name: "Card wording" }),
+    );
+    expect(
+      await wording.findByText(
+        "These words are quoted to members as the terms of a payout, so a change has to carry a name.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("counts lines, not boxes: both boxes of one line wrong is one line to fix", async () => {
+    renderPage();
+    await loaded();
+    changeKeySentence("of what your friend spends");
+    fireEvent.change(
+      line("The key sentence").getByRole("textbox", { name: "Thai" }),
+      { target: { value: "ของยอดใช้จ่ายของเพื่อน" } },
+    );
+    expect(screen.getByText(/needs fixing/)).toHaveTextContent(
+      "1 line needs fixing before the wording can be saved.",
+    );
+  });
+
+  it("Discard takes a refused save's words away with the changes", async () => {
+    api.saveReferralProgramme.mockRejectedValue({
+      message: "The referral card wording was not saved.",
+      status: 400,
+      errors: [],
+    });
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    fireEvent.click(pageSave());
+    expect(
+      await screen.findByText("The referral card wording was not saved."),
+    ).toBeTruthy();
+
+    fireEvent.click(bar().getByRole("button", { name: "Discard" }));
+    expect(
+      screen.queryByText("The referral card wording was not saved."),
+    ).toBeNull();
+  });
+
+  it("a save after a refused one takes the refusal away", async () => {
+    api.saveReferralProgramme.mockRejectedValueOnce({
+      message: "The referral card wording was not saved.",
+      status: 400,
+      errors: [{ field: "cash_lead_en", reason: "The server's own rule." }],
+    });
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    fireEvent.click(pageSave());
+    expect(
+      await screen.findByText("English: The server's own rule."),
+    ).toBeTruthy();
+
+    // The same words again, and this time the server takes them.
+    fireEvent.click(pageSave());
+    expect(await screen.findByText("Card wording saved")).toBeTruthy();
+    expect(
+      screen.queryByText("The referral card wording was not saved."),
+    ).toBeNull();
+    expect(screen.queryByText(/The server's own rule/)).toBeNull();
+  });
+
+  it("a line's problem is announced: it sits in a polite live region under its boxes", async () => {
+    renderPage();
+    await loaded();
+    changeKeySentence("of what your friend spends");
+    const message = lineArea("The key sentence").getByText(
+      /^English: .*spends or pays/,
+    );
+    expect(message.closest('[role="status"]')).not.toBeNull();
+  });
+
+  it("a line longer than the server takes says so on that line, and Save stays off", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(
+      line("When it applies").getByRole("textbox", { name: "English" }),
+      { target: { value: "a".repeat(121) } },
+    );
+    expect(
+      lineArea("When it applies").getByText(
+        "English: Too long for the card: 121 characters, and this line takes at most 120. Each Thai vowel and tone mark counts as one.",
+      ),
+    ).toBeTruthy();
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("after Discard, focus moves to Card wording rather than the page body", async () => {
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    const discard = bar().getByRole("button", { name: "Discard" });
+    discard.focus();
+    fireEvent.click(discard);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Card wording" }),
+    );
+  });
+
+  it("after a save, focus moves to Card wording rather than the page body", async () => {
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    const save = bar().getByRole("button", { name: "Save wording" });
+    save.focus();
+    fireEvent.click(save);
+    expect(await screen.findByText("Card wording saved")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Card wording" }),
+      ),
+    );
+  });
+});
+
 describe("ReferralOfferPage permissions", () => {
   it("viewer (analyst@gogocash.co) whom the server refuses sees its refusal words, never the boxes or Save wording", async () => {
     perms.apiRole = "viewer";
@@ -417,7 +777,36 @@ describe("ReferralOfferPage permissions", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save wording" })).toBeNull();
+    // A refusal does not change on a retry, so there is no Try again.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByText(/^Could not load/)).toBeNull();
   });
+
+  it.each(["support", "approver", "editor", "admin", "accountant"])(
+    "%s is below Super Admin: the card read only, no box or Save wording",
+    async (role) => {
+      perms.apiRole = role;
+      renderPage();
+      expect(
+        await screen.findByText(
+          "Read only. Changing the card wording needs a Super Admin.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save wording" })).toBeNull();
+    },
+  );
+
+  it.each(["superadmin", "super_admin"])(
+    "%s gets the boxes and Save wording",
+    async (role) => {
+      perms.apiRole = role;
+      renderPage();
+      await loaded();
+      expect(screen.getAllByRole("textbox")).toHaveLength(8);
+      expect(pageSave()).toBeDisabled();
+    },
+  );
 
   it("viewer whose read is answered anyway gets the card read only: no box, no Save wording, no bar", async () => {
     perms.apiRole = "viewer";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState, type RefObject } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import apiClient from "@/lib/api";
@@ -21,6 +21,7 @@ import Toast, { type ToastMessage } from "../ui/Toast";
 import UnsavedBar from "../ui/UnsavedBar";
 import {
   REFERRAL_OFFER_ENDPOINT,
+  cardNotice,
   cardPreview,
   changedLines,
   draftFromCopy,
@@ -28,6 +29,8 @@ import {
   lineMessage,
   otherPageFacts,
   parseReferralOffer,
+  previewWords,
+  readRefused,
   saveBody,
   saveProblems,
   type ReferralCardText,
@@ -70,6 +73,10 @@ export default function ReferralOfferPage() {
     queryKey: QUERY_KEY,
     queryFn: async () =>
       parseReferralOffer(await apiClient.get<unknown>(REFERRAL_OFFER_ENDPOINT)),
+    // The rate and the switch change on Referral program, and the words can
+    // change under another admin: every visit reads again, as the classic
+    // page does, instead of the admin's two-minute cache.
+    refetchOnMount: "always",
   });
 
   const [edits, setEdits] = useState<ReferralDraft | null>(null);
@@ -78,6 +85,11 @@ export default function ReferralOfferPage() {
     (ReferralRefusal & { message: string }) | null
   >(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  // Save and Discard take their own button away; focus goes here instead.
+  const wordingHeading = useRef<HTMLHeadingElement>(null);
+  // One save at a time. The page draws Save off only once the mutation
+  // reports, a tick later, so a second click in between would send again.
+  const saveInFlight = useRef(false);
 
   const read = offerQuery.data;
   const saved = useMemo(() => (read ? draftFromCopy(read.copy) : null), [read]);
@@ -94,7 +106,7 @@ export default function ReferralOfferPage() {
     onSuccess: (next) => {
       queryClient.setQueryData(QUERY_KEY, next);
       setEdits(null);
-      setRefusal(null);
+      wordingHeading.current?.focus();
       setToast({
         title: "Card wording saved",
         text: "Members read the new words the next time they open the referral card.",
@@ -110,10 +122,16 @@ export default function ReferralOfferPage() {
         draft: input.draft,
       });
     },
+    onSettled: () => {
+      saveInFlight.current = false;
+    },
   });
 
+  // A read from an earlier visit is never drawn while this visit's is on its way.
+  const staleRead = !offerQuery.isFetchedAfterMount && offerQuery.isFetching;
+
   let body;
-  if (!ready || offerQuery.isPending) {
+  if (!ready || offerQuery.isPending || staleRead) {
     body = (
       <StateBlock
         variant="loading"
@@ -121,6 +139,14 @@ export default function ReferralOfferPage() {
         count={6}
         label="Loading the referral offer"
       />
+    );
+  } else if (offerQuery.isError && readRefused(offerQuery.error)) {
+    // The server's refusal in its own words, and no Try again: it cannot
+    // change the answer.
+    body = (
+      <Notice tone="rule">
+        {getApiErrorMessage(offerQuery.error, "The server refused the read.")}
+      </Notice>
     );
   } else if (offerQuery.isError || !read || !saved || !draft) {
     body = (
@@ -144,6 +170,7 @@ export default function ReferralOfferPage() {
         saving={saveMutation.isPending}
         refusal={refusal}
         language={language}
+        wordingHeading={wordingHeading}
         onLanguage={setLanguage}
         onEdit={(next) => {
           setEdits(next);
@@ -152,9 +179,13 @@ export default function ReferralOfferPage() {
         onDiscard={() => {
           setEdits(null);
           setRefusal(null);
+          wordingHeading.current?.focus();
         }}
         onSave={(sendBody) => {
-          setRefusal(null);
+          if (saveInFlight.current) return;
+          saveInFlight.current = true;
+          // Clears a refused save's words as the next save starts.
+          if (refusal) setRefusal(null);
           saveMutation.mutate({ body: sendBody, draft });
         }}
       />
@@ -183,6 +214,7 @@ type OfferBodyProps = {
   saving: boolean;
   refusal: (ReferralRefusal & { message: string }) | null;
   language: PreviewLanguage;
+  wordingHeading: RefObject<HTMLHeadingElement | null>;
   onLanguage: (language: PreviewLanguage) => void;
   onEdit: (draft: ReferralDraft) => void;
   onDiscard: () => void;
@@ -197,6 +229,7 @@ function OfferBody({
   saving,
   refusal,
   language,
+  wordingHeading,
   onLanguage,
   onEdit,
   onDiscard,
@@ -204,7 +237,7 @@ function OfferBody({
 }: OfferBodyProps) {
   const wordingId = useId();
   const changes = changedLines(draft, saved);
-  const sendBody = saveBody(draft);
+  const sendBody = saveBody(draft, read.copy);
   const problems = saveProblems(sendBody);
   const problemLines = REFERRAL_COPY_ROWS.filter(
     (row) => problems[row.en] || problems[row.th],
@@ -221,10 +254,12 @@ function OfferBody({
   ].filter((error) => !known.has(error.field));
 
   const previewCode = language === "ไทย" ? "th" : "en";
-  const card = cardPreview(draft, previewCode, {
+  const shown = previewWords(draft, saved, read);
+  const card = cardPreview(shown.draft, previewCode, {
     percent: read.percent,
     limit: read.firstPurchases,
   });
+  const notShown = cardNotice(read);
 
   function save() {
     if (canSave) onSave(sendBody);
@@ -242,6 +277,8 @@ function OfferBody({
             <div className="flex min-w-0 flex-col gap-0.5">
               <h2
                 id={wordingId}
+                ref={wordingHeading}
+                tabIndex={-1}
                 className="text-ggc-section-title text-ggc-ink m-0 font-bold"
               >
                 Card wording
@@ -303,14 +340,18 @@ function OfferBody({
                       })
                     }
                   />
-                  {messages.map((message) => (
-                    <p
-                      key={message.code}
-                      className="text-ggc-caption text-ggc-danger m-0"
-                    >
-                      {`${LANGUAGE_NAME[message.code]}: ${message.text}`}
-                    </p>
-                  ))}
+                  {/* Always drawn, so a problem that appears is announced. The
+                      kit cannot tie it to its box yet. */}
+                  <div role="status" className="flex min-w-0 flex-col gap-1.5">
+                    {messages.map((message) => (
+                      <p
+                        key={message.code}
+                        className="text-ggc-caption text-ggc-danger m-0"
+                      >
+                        {`${LANGUAGE_NAME[message.code]}: ${message.text}`}
+                      </p>
+                    ))}
+                  </div>
                 </div>
               );
             })}
@@ -351,6 +392,7 @@ function OfferBody({
               label="Preview language"
             />
           </div>
+          {notShown ? <Notice tone="rule">{notShown}</Notice> : null}
           {/* A flex row, so the phone keeps its own width in the column. */}
           <div className="flex">
             <PhonePreview
@@ -359,6 +401,11 @@ function OfferBody({
               <ReferralCardArt card={card} code={previewCode} />
             </PhonePreview>
           </div>
+          {shown.note ? (
+            <p className="text-ggc-caption text-ggc-ink-muted m-0">
+              {shown.note}
+            </p>
+          ) : null}
           <SetOnOtherPages read={read} />
         </div>
       </div>

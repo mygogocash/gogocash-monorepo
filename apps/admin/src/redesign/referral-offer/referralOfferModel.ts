@@ -102,16 +102,28 @@ export function parseReferralOffer(raw: unknown): ReferralOfferRead {
   };
 }
 
+/** A stored sentence, or null where nothing is stored (spaces count as nothing, as on the server). */
+function storedText(value: string | undefined): string | null {
+  return value?.trim() ? value : null;
+}
+
 /**
  * The boxes as they open: the stored sentence, or the app's own one where
  * nothing is stored. An operator edits the words members actually read, and
  * the locked words are in the box from the start, so typing cannot lose them.
+ *
+ * Half a stored pair opens as stored: the stored half, and the other box
+ * empty. The app serves neither half, and filling the empty box with the
+ * app's words would let an unrelated save complete the pair, changing what
+ * members read on a line nobody touched.
  */
 export function draftFromCopy(copy: ReferralCopyDraft): ReferralDraft {
   const draft = {} as ReferralDraft;
-  for (const field of FIELDS) {
-    const stored = copy[field];
-    draft[field] = stored?.trim() ? stored : REFERRAL_SHIPPED_COPY[field];
+  for (const row of REFERRAL_COPY_ROWS) {
+    const en = storedText(copy[row.en]);
+    const th = storedText(copy[row.th]);
+    draft[row.en] = en ?? (th === null ? REFERRAL_SHIPPED_COPY[row.en] : "");
+    draft[row.th] = th ?? (en === null ? REFERRAL_SHIPPED_COPY[row.th] : "");
   }
   return draft;
 }
@@ -143,14 +155,26 @@ function isAppOwn(field: ReferralCopyField, text: string): boolean {
  * All eight boxes, trimmed, for one PATCH: what the boxes show is what is
  * saved.
  *
- * A line sends both languages, so the pair stays whole (the server refuses
- * half a pair). A line whose two boxes are empty or read the app's own words
- * stores nothing: the app goes on serving its own sentence, and a later change
- * to that sentence in the app reaches members.
+ * A line nobody changed goes back as it is stored, so a save changes only the
+ * lines the operator changed, and the audit trail records only those.
+ *
+ * A changed line sends both languages, so the pair stays whole (the server
+ * refuses half a pair). A changed line whose two boxes are empty or read the
+ * app's own words stores nothing: the app goes on serving its own sentence,
+ * and a later change to that sentence in the app reaches members.
  */
-export function saveBody(draft: ReferralDraft): ReferralSaveBody {
+export function saveBody(
+  draft: ReferralDraft,
+  stored: ReferralCopyDraft,
+): ReferralSaveBody {
+  const saved = draftFromCopy(stored);
   const body = {} as ReferralSaveBody;
   for (const row of REFERRAL_COPY_ROWS) {
+    if (!lineChanged(row, draft, saved)) {
+      body[row.en] = stored[row.en]?.trim() ?? "";
+      body[row.th] = stored[row.th]?.trim() ?? "";
+      continue;
+    }
     const en = draft[row.en].trim();
     const th = draft[row.th].trim();
     const appOwn = isAppOwn(row.en, en) && isAppOwn(row.th, th);
@@ -160,15 +184,49 @@ export function saveBody(draft: ReferralDraft): ReferralSaveBody {
   return body;
 }
 
+/** `SaveReferralProgrammeDto`'s `@MaxLength` per box, the same in both languages. */
+const MAX_LENGTH: Record<ReferralCopyField, number> = {
+  cash_tag_en: 120,
+  cash_tag_th: 120,
+  cash_lead_en: 200,
+  cash_lead_th: 200,
+  cash_body_en: 600,
+  cash_body_th: 600,
+  cash_fine_en: 300,
+  cash_fine_th: 300,
+};
+
+/**
+ * A length as the server's `@MaxLength` counts it (validator's `isLength`):
+ * UTF-16 units, less one per surrogate pair and per emoji presentation mark.
+ * Each Thai vowel and tone mark is one, so Thai runs longer here than it reads.
+ */
+function serverLength(text: string): number {
+  const presentation = text.match(/[^\uFE0F\uFE0E][\uFE0F\uFE0E]/g) ?? [];
+  const pairs = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) ?? [];
+  return text.length - presentation.length - pairs.length;
+}
+
 /**
  * Field -> what is wrong, judged on what the save would send. The server
  * judges the same record and stays the authority; this is so the operator
  * sees the problem while typing. Any entry keeps Save off.
+ *
+ * The wording rules first, then the length the server takes: an overlong box
+ * is otherwise refused before the wording rules run, in a message that names
+ * no line.
  */
 export function saveProblems(
   body: ReferralSaveBody,
 ): Partial<Record<ReferralCopyField, string>> {
-  return checkReferralCopyDraft(body);
+  const problems = checkReferralCopyDraft(body);
+  for (const field of FIELDS) {
+    const length = serverLength(body[field]);
+    if (problems[field] || length <= MAX_LENGTH[field]) continue;
+    problems[field] =
+      `Too long for the card: ${length} characters, and this line takes at most ${MAX_LENGTH[field]}. Each Thai vowel and tone mark counts as one.`;
+  }
+  return problems;
 }
 
 /**
@@ -210,6 +268,89 @@ export function lineMessage(
 /** The server's per-line reasons on a refused save; none for any other failure. */
 export function lineErrorsFrom(error: unknown): ReferralLineError[] {
   return lineErrors(record(error).errors);
+}
+
+/** A read the server refused (403): trying again cannot change the answer. */
+export function readRefused(error: unknown): boolean {
+  return record(error).status === 403;
+}
+
+/**
+ * True for a stored line the app does not serve: half a pair, or words the
+ * server gives a reason against. `resolveReferralProgrammeOverrides` drops
+ * the whole line then, and members read the app's own sentence in both
+ * languages.
+ */
+function storedButNotServed(
+  row: (typeof REFERRAL_COPY_ROWS)[number],
+  read: ReferralOfferRead,
+): boolean {
+  const en = storedText(read.copy[row.en]);
+  const th = storedText(read.copy[row.th]);
+  if (en === null && th === null) return false;
+  return (
+    en === null ||
+    th === null ||
+    read.errors.some(
+      (error) => error.field === row.en || error.field === row.th,
+    )
+  );
+}
+
+function listOf(labels: readonly string[]): string {
+  if (labels.length < 2) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+/**
+ * The words the card shows. A changed line shows the boxes, which is what the
+ * save would put out. A stored line the app does not serve, while nobody has
+ * changed it, shows the app's own words, which is what members read today,
+ * and the note names it.
+ */
+export function previewWords(
+  draft: ReferralDraft,
+  saved: ReferralDraft,
+  read: ReferralOfferRead,
+): { draft: ReferralDraft; note: string | null } {
+  const shown = { ...draft };
+  const labels: string[] = [];
+  for (const row of REFERRAL_COPY_ROWS) {
+    if (lineChanged(row, draft, saved) || !storedButNotServed(row, read)) {
+      continue;
+    }
+    shown[row.en] = REFERRAL_SHIPPED_COPY[row.en];
+    shown[row.th] = REFERRAL_SHIPPED_COPY[row.th];
+    labels.push(row.label);
+  }
+  const note =
+    labels.length === 0
+      ? null
+      : `Members read the app's own words for ${listOf(labels)}, so the card shows those. The stored words are not served until ${labels.length === 1 ? "that line is" : "those lines are"} fixed.`;
+  return { draft: shown, note };
+}
+
+/**
+ * Why members do not see the card, or null while they do. The app draws the
+ * cash card only while the Referral bonus switch is the literal true and the
+ * share is payable, above 0 and at most 100 (`referralCashBonusPercent` and
+ * `payablePercent` in the app).
+ */
+export function cardNotice(read: ReferralOfferRead): string | null {
+  if (read.bonusOn === false) {
+    return "Members do not see this card while the Referral bonus is off. It shows here as they will read it once the bonus is on.";
+  }
+  if (read.bonusOn === null) {
+    return "The read does not say whether the Referral bonus is on. Members see this card only while it is on.";
+  }
+  const { percent } = read;
+  if (percent === null) {
+    return "The read does not carry the inviter's share. Members see this card only while the share is above 0% and at most 100%.";
+  }
+  if (percent <= 0 || percent > 100) {
+    return `Members do not see this card while the inviter's share is ${percent}%. It shows only above 0% and up to 100%.`;
+  }
+  return null;
 }
 
 export type ReferralCardText = {
