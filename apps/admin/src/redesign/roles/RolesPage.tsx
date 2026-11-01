@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AdminV2Role } from "@gogocash/contracts";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -22,7 +22,10 @@ import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import RoleEditorPanel, { type RoleEditorTarget } from "./RoleEditorPanel";
+import RoleEditorPanel, {
+  type RoleEditorHandle,
+  type RoleEditorTarget,
+} from "./RoleEditorPanel";
 import RoleViewPanel from "./RoleViewPanel";
 import {
   actionCountLine,
@@ -35,6 +38,15 @@ import {
 /** Its own cache entry: this read carries `adminCount`, which the shared role catalog does not need. */
 const ROLES_V2_KEY = ["admin", "v2", "roles"] as const;
 
+const DELETE_CONSEQUENCE =
+  "This cannot be undone. A role an admin still has is not deleted: move them to another role first.";
+
+/** Where the page goes when the open editor closes for something else. */
+type Leave =
+  | { to: "close" }
+  | { to: "view"; roleId: string }
+  | { to: "editor"; target: RoleEditorTarget };
+
 /**
  * Page 77, Roles (#4269): decide what each role can see and do. Behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=roles on `/roles`.
@@ -44,7 +56,8 @@ const ROLES_V2_KEY = ["admin", "v2", "roles"] as const;
  * change here. Only an admin holding `adminUsers:manage` makes, edits or
  * deletes a custom role (the server also requires Super Admin); everyone else
  * reads. Until the server takes role writes (`isRoleMutationEnabled`), those
- * controls are drawn greyed with "Waiting on the server".
+ * controls are drawn greyed with "Waiting on the server". Closing an editor
+ * that holds typed words or ticks asks first.
  */
 export default function RolesPage() {
   const queryClient = useQueryClient();
@@ -59,6 +72,19 @@ export default function RolesPage() {
   const [editorError, setEditorError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminV2Role | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [leave, setLeave] = useState<Leave | null>(null);
+  const editorRef = useRef<RoleEditorHandle>(null);
+  const makeRef = useRef<HTMLButtonElement>(null);
+  const focusMakeWhenClosed = useRef(false);
+
+  // After a delete the row that opened the panel leaves the list, and focus
+  // would fall to the page body: hand it to Make a role, which stays. This
+  // runs after the panel hands focus back to that row.
+  useEffect(() => {
+    if (viewId !== null || !focusMakeWhenClosed.current) return;
+    focusMakeWhenClosed.current = false;
+    makeRef.current?.focus();
+  }, [viewId]);
 
   const rolesQuery = useQuery({
     queryKey: ROLES_V2_KEY,
@@ -104,38 +130,58 @@ export default function RolesPage() {
   const deleteMutation = useMutation({
     mutationFn: async (role: AdminV2Role) => deleteCustomRole(role.id),
     onSuccess: async () => {
-      setDeleteError(null);
+      focusMakeWhenClosed.current = true;
       setDeleteTarget(null);
       setViewId(null);
       await refreshRoles();
     },
-    onError: (error) => {
+    onError: async (error) => {
       setDeleteError(getApiErrorMessage(error, "Could not delete the role."));
+      // A refusal usually means the list was stale (an admin took the role):
+      // read it again so the counts match what the server said.
+      await refreshRoles();
     },
   });
 
-  const openEditor = (target: RoleEditorTarget) => {
-    if (!canWrite) return;
-    setViewId(null);
-    setEditorError(null);
-    setEditorKey((key) => key + 1);
-    setEditor(target);
+  const go = (next: Leave) => {
+    if (next.to === "editor") {
+      setViewId(null);
+      setEditorError(null);
+      setEditorKey((key) => key + 1);
+      setEditor(next.target);
+      return;
+    }
+    setEditor(null);
+    if (next.to === "view") setViewId(next.roleId);
   };
 
-  const openView = (roleId: string) => {
+  /** Nothing moves while a save runs; a typed editor asks before it goes. */
+  const leaveEditor = (next: Leave) => {
     if (saveMutation.isPending) return;
-    setEditor(null);
-    setViewId(roleId);
+    if (editor && editorRef.current?.hasChanges()) {
+      setLeave(next);
+      return;
+    }
+    go(next);
   };
+
+  const openEditor = (target: RoleEditorTarget) => {
+    if (!canWrite) return;
+    leaveEditor({ to: "editor", target });
+  };
+
+  const openView = (roleId: string) => leaveEditor({ to: "view", roleId });
 
   const askDelete = (role: AdminV2Role) => {
     if (!canWrite || role.system) return;
+    // Every question starts without the last one's refusal.
     setDeleteError(null);
     setDeleteTarget(role);
   };
 
   const makeButton = (
     <Button
+      ref={makeRef}
       variant="primary"
       size="header"
       icon="plus"
@@ -290,12 +336,11 @@ export default function RolesPage() {
         {editor && canWrite ? (
           <RoleEditorPanel
             key={editorKey}
+            ref={editorRef}
             target={editor}
             busy={saveMutation.isPending}
             error={editorError}
-            onClose={() => {
-              if (!saveMutation.isPending) setEditor(null);
-            }}
+            onClose={() => leaveEditor({ to: "close" })}
             onSubmit={(draft) => {
               setEditorError(null);
               saveMutation.mutate({ target: editor, draft });
@@ -307,7 +352,7 @@ export default function RolesPage() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title={`Delete ${deleteTarget?.label ?? "this role"}?`}
-        consequence={deleteConsequence(deleteTarget)}
+        consequence={DELETE_CONSEQUENCE}
         confirmLabel="Delete role"
         tone="danger"
         busy={deleteMutation.isPending}
@@ -315,25 +360,28 @@ export default function RolesPage() {
         onCancel={() => {
           if (deleteMutation.isPending) return;
           setDeleteTarget(null);
-          setDeleteError(null);
         }}
         onConfirm={() => {
           if (deleteTarget && canWrite) deleteMutation.mutate(deleteTarget);
         }}
       />
+
+      <ConfirmDialog
+        open={leave !== null}
+        title={
+          editor?.mode === "edit"
+            ? `Discard your changes to ${editor.role.label}?`
+            : "Discard this new role?"
+        }
+        consequence="What you typed and ticked here is not saved."
+        confirmLabel="Discard"
+        tone="danger"
+        onCancel={() => setLeave(null)}
+        onConfirm={() => {
+          if (leave) go(leave);
+          setLeave(null);
+        }}
+      />
     </div>
   );
-}
-
-function deleteConsequence(role: AdminV2Role | null): string {
-  const base =
-    "This cannot be undone. A role an admin still has is not deleted: move them to another role first.";
-  if (!role || typeof role.adminCount !== "number" || role.adminCount === 0) {
-    return base;
-  }
-  const holders =
-    role.adminCount === 1
-      ? "1 admin has this role now."
-      : `${role.adminCount} admins have this role now.`;
-  return `${holders} ${base}`;
 }

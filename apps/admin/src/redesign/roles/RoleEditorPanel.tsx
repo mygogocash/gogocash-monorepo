@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, useState, type ChangeEvent } from "react";
+import {
+  useId,
+  useImperativeHandle,
+  useState,
+  type ChangeEvent,
+  type Ref,
+} from "react";
 import type { AdminV2Role } from "@gogocash/contracts";
 
 import Button from "../ui/Button";
@@ -10,8 +16,11 @@ import Notice from "../ui/Notice";
 import {
   CUSTOM_ROLE_AREAS,
   STARTING_SETS,
+  draftChanged,
+  heldLeftOutNote,
   limitToCustomRole,
   roleDraftProblems,
+  ticksChanged,
   toggleCustomRolePermission,
   type RoleDraft,
 } from "./rolesModel";
@@ -20,7 +29,14 @@ import {
 export type RoleEditorTarget =
   { mode: "make"; from?: AdminV2Role } | { mode: "edit"; role: AdminV2Role };
 
+/** What the page asks the open editor before it closes it for something else. */
+export type RoleEditorHandle = {
+  /** Something typed or ticked that closing would lose. */
+  hasChanges: () => boolean;
+};
+
 type Props = {
+  ref?: Ref<RoleEditorHandle>;
   target: RoleEditorTarget;
   busy: boolean;
   /** The server's refusal, as it came. */
@@ -54,9 +70,12 @@ function initialStart(target: RoleEditorTarget): Start {
  * Board 1C, Make a role (and Edit, the same panel for a custom role): the
  * name, what it is for, where it starts from, and the ticks. The ticks offer
  * only what a custom role may hold (D6, #4348); a ready set or a built-in role
- * is cut down to that, and the panel names what it left out.
+ * is cut down to that, and the panel names what it left out. A custom role
+ * saved before the list shrank keeps those actions on a rename; the note says
+ * when a tick change would take them from the admins on it.
  */
 export default function RoleEditorPanel({
+  ref,
   target,
   busy,
   error,
@@ -78,6 +97,26 @@ export default function RoleEditorPanel({
   const draft: RoleDraft = { label, description, permissions };
   const problems = tried ? roleDraftProblems(draft) : {};
   const ticked = new Set(permissions);
+  const changed = draftChanged(
+    {
+      label: editing?.label ?? "",
+      description: editing?.description ?? "",
+      permissions: start.permissions,
+    },
+    draft,
+  );
+  useImperativeHandle(ref, () => ({ hasChanges: () => changed }), [changed]);
+
+  let leftOutNote: string | null = null;
+  if (leftOut.length > 0) {
+    leftOutNote = editing
+      ? heldLeftOutNote(
+          leftOut,
+          editing.adminCount,
+          ticksChanged(editing, permissions),
+        )
+      : `Left out, because a custom role cannot hold them: ${leftOut.join(", ")}.`;
+  }
 
   const startOptions: FormFieldOption[] = [
     { value: NOTHING, label: "Nothing ticked" },
@@ -176,11 +215,9 @@ export default function RoleEditorPanel({
           }
         />
       )}
-      {leftOut.length > 0 ? (
+      {leftOutNote ? (
         <div role="note">
-          <Notice tone="rule">
-            {`Left out, because a custom role cannot hold them: ${leftOut.join(", ")}.`}
-          </Notice>
+          <Notice tone="rule">{leftOutNote}</Notice>
         </div>
       ) : null}
       <fieldset

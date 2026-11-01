@@ -1,14 +1,15 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   ADMIN_V2_ROLE_BUILT_IN_MESSAGE,
+  ADMIN_V2_ROLE_IN_USE_MESSAGE,
   type AdminV2Role,
 } from "@gogocash/contracts";
 
 import { FrameIcon } from "../frame/frameIcons";
-import Button from "../ui/Button";
-import DetailPanel from "../ui/DetailPanel";
+import Button, { ButtonLink } from "../ui/Button";
+import DetailPanel, { DetailPanelSection } from "../ui/DetailPanel";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
@@ -65,25 +66,9 @@ function ActionList({
   );
 }
 
-function AreaSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
-      <h3
-        id={headingId}
-        className="text-ggc-card-title text-ggc-ink m-0 font-bold"
-      >
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
+/** "2 admins have this role." The server refuses to delete a role anyone holds. */
+function holdersLine(count: number): string {
+  return `${adminCountLine(count)} ${count === 1 ? "has" : "have"} this role.`;
 }
 
 /**
@@ -91,7 +76,8 @@ function AreaSection({
  * every role. A built-in role offers "Make a role from it"; a custom role
  * offers Edit and Delete. Only an admin who manages the admin team sees those,
  * and they are greyed with "Waiting on the server" until the server takes
- * role writes.
+ * role writes. Delete stays off while admins hold the role, since the server
+ * would refuse it, and the panel points to Admin users instead.
  */
 export default function RoleViewPanel({
   role,
@@ -104,37 +90,48 @@ export default function RoleViewPanel({
 }: Props) {
   if (!role) return null;
   const areas = roleAreas(role.permissions);
-  const counts = [
-    actionCountLine(role.permissions.length),
-    typeof role.adminCount === "number"
-      ? adminCountLine(role.adminCount)
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const hasCount = typeof role.adminCount === "number";
+  const holders = hasCount && role.adminCount > 0 ? role.adminCount : 0;
+  const counts = hasCount
+    ? `${actionCountLine(role.permissions.length)} · ${adminCountLine(role.adminCount)}`
+    : actionCountLine(role.permissions.length);
 
   let controls: ReactNode = null;
   if (canManage) {
+    // The visible words are the accessible names (WCAG 2.5.3): the panel is
+    // already a dialog named by the role.
     const buttons = role.system ? (
       <Button variant="secondary" onClick={() => onMakeFrom(role)}>
         Make a role from it
       </Button>
     ) : (
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="primary"
-          aria-label={`Edit ${role.label}`}
-          onClick={() => onEdit(role)}
-        >
-          Edit role
-        </Button>
-        <Button
-          variant="dangerOutline"
-          aria-label={`Delete ${role.label}`}
-          onClick={() => onDelete(role)}
-        >
-          Delete role
-        </Button>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => onEdit(role)}>
+            Edit role
+          </Button>
+          <Button
+            variant="dangerOutline"
+            disabled={holders > 0}
+            onClick={() => onDelete(role)}
+          >
+            Delete role
+          </Button>
+        </div>
+        {holders > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="text-ggc-caption text-ggc-ink-muted m-0">
+              {`${holdersLine(holders)} ${ADMIN_V2_ROLE_IN_USE_MESSAGE}`}
+            </p>
+            <ButtonLink
+              href="/admin-users"
+              variant="text"
+              trailingIcon="chevronRight"
+            >
+              Admin users
+            </ButtonLink>
+          </div>
+        ) : null}
       </div>
     );
     controls = writesLive ? (
@@ -159,6 +156,14 @@ export default function RoleViewPanel({
             </span>
           ) : null}
           <span className="text-ggc-caption text-ggc-ink-faint">{counts}</span>
+          {hasCount ? null : (
+            // An older server sends no count: never draw it as 0, never hide it.
+            <StateBlock variant="waiting">
+              <span className="text-ggc-caption text-ggc-ink-faint">
+                – admins
+              </span>
+            </StateBlock>
+          )}
         </div>
       }
       density="roomy"
@@ -171,10 +176,10 @@ export default function RoleViewPanel({
         <Notice tone="rule">{ADMIN_V2_ROLE_BUILT_IN_MESSAGE}</Notice>
       ) : null}
       {areas.map((area) => (
-        <AreaSection key={area.title} title={area.title}>
+        <DetailPanelSection key={area.title} title={area.title}>
           <ActionList name="Can" actions={area.can} held />
           <ActionList name="Cannot" actions={area.cannot} held={false} />
-        </AreaSection>
+        </DetailPanelSection>
       ))}
     </DetailPanel>
   );

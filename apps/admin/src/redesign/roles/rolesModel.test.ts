@@ -19,13 +19,24 @@ import {
   STARTING_SETS,
   actionCountLine,
   adminCountLine,
+  draftChanged,
+  heldLeftOutNote,
   limitToCustomRole,
   roleAreas,
   roleCreateBody,
   roleDraftProblems,
   roleUpdateBody,
+  ticksChanged,
   toggleCustomRolePermission,
 } from "./rolesModel";
+
+function inListOrder(permissions: string[]): string[] {
+  return [...new Set(permissions)].sort(
+    (a, b) =>
+      ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.indexOf(a) -
+      ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.indexOf(b),
+  );
+}
 
 const ALLOWED = new Set(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS);
 const NEVER = [
@@ -264,6 +275,16 @@ describe("roleCreateBody", () => {
       }).description,
     ).toBe("After hours.");
   });
+
+  it("puts the actions in the allowed list's order, each once", () => {
+    const shuffled = ["inbox:manage", "users:view", "inbox:view", "users:view"];
+    const expected = inListOrder(shuffled);
+    expect(shuffled.slice(0, 3)).not.toEqual(expected);
+    expect(
+      roleCreateBody({ label: "Night", description: "", permissions: shuffled })
+        .permissions,
+    ).toEqual(expected);
+  });
 });
 
 describe("roleUpdateBody: only what changed", () => {
@@ -301,5 +322,97 @@ describe("roleUpdateBody: only what changed", () => {
         permissions: ["users:view"],
       }),
     ).toEqual({ permissions: ["users:view"] });
+  });
+
+  // A role saved before the allowed list shrank still holds `fee:manage`. The
+  // editor offers only the allowed ticks, so the draft never carries it.
+  const legacy = role({
+    id: "legacy_ops",
+    label: "Legacy ops",
+    permissions: ["users:view", "fee:manage"],
+    adminCount: 3,
+  });
+
+  it("a rename of a role holding an action a custom role cannot leaves its actions alone", () => {
+    expect(
+      roleUpdateBody(legacy, {
+        label: "Legacy two",
+        description: legacy.description,
+        permissions: ["users:view"],
+      }),
+    ).toEqual({ label: "Legacy two" });
+  });
+
+  it("a tick change on that role sends only allowed actions, in the list's order", () => {
+    expect(
+      roleUpdateBody(legacy, {
+        label: legacy.label,
+        description: legacy.description,
+        permissions: ["inbox:view", "users:view"],
+      }),
+    ).toEqual({ permissions: inListOrder(["inbox:view", "users:view"]) });
+  });
+});
+
+describe("ticksChanged: against the ticks the editor started with", () => {
+  it("is false when the ticks are the role's allowed actions, in any order", () => {
+    const legacy = role({
+      permissions: ["inbox:view", "users:view", "fee:manage"],
+    });
+    expect(ticksChanged(legacy, ["users:view", "inbox:view"])).toBe(false);
+  });
+
+  it("is true when a tick was added or taken away", () => {
+    const legacy = role({ permissions: ["users:view", "fee:manage"] });
+    expect(ticksChanged(legacy, [])).toBe(true);
+    expect(ticksChanged(legacy, ["users:view", "inbox:view"])).toBe(true);
+  });
+});
+
+describe("heldLeftOutNote: an edited role that holds what a custom role cannot", () => {
+  it("says a change to the name or what it is for keeps them", () => {
+    expect(heldLeftOutNote(["Manage fees"], 3, false)).toBe(
+      "This role also holds Manage fees, which a custom role cannot hold now. Saving only the name or what it is for keeps them.",
+    );
+  });
+
+  it("says a tick change takes them from the role and from every admin on it", () => {
+    expect(heldLeftOutNote(["Manage fees", "Refund payments"], 3, true)).toBe(
+      "Saving removes Manage fees, Refund payments from this role and from the 3 admins who have it, because a custom role cannot hold them.",
+    );
+    expect(heldLeftOutNote(["Manage fees"], 1, true)).toBe(
+      "Saving removes Manage fees from this role and from the 1 admin who has it, because a custom role cannot hold them.",
+    );
+    expect(heldLeftOutNote(["Manage fees"], 0, true)).toBe(
+      "Saving removes Manage fees from this role, because a custom role cannot hold them.",
+    );
+    expect(heldLeftOutNote(["Manage fees"], undefined, true)).toBe(
+      "Saving removes Manage fees from this role and from every admin who has it, because a custom role cannot hold them.",
+    );
+  });
+});
+
+describe("draftChanged: whether closing the editor would lose something", () => {
+  const start = {
+    label: "Night shift",
+    description: "After hours.",
+    permissions: ["users:view", "inbox:view"],
+  };
+
+  it("is false for the words and ticks it opened with, ticks in any order", () => {
+    expect(
+      draftChanged(start, {
+        ...start,
+        permissions: ["inbox:view", "users:view"],
+      }),
+    ).toBe(false);
+  });
+
+  it("is true once a name, what it is for or a tick changed", () => {
+    expect(draftChanged(start, { ...start, label: "Night shifts" })).toBe(true);
+    expect(draftChanged(start, { ...start, description: "" })).toBe(true);
+    expect(draftChanged(start, { ...start, permissions: ["users:view"] })).toBe(
+      true,
+    );
   });
 });

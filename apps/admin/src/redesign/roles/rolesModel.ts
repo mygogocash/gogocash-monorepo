@@ -235,7 +235,58 @@ function sameActions(a: readonly string[], b: readonly string[]): boolean {
   return left.size === right.size && [...left].every((id) => right.has(id));
 }
 
-/** `PUT /admin/roles/:id`: only the keys that changed, so nothing else is rewritten. */
+/**
+ * Whether the ticks differ from the ones the editor opened with: the role's
+ * actions cut down to the allowed list. An action the role holds outside the
+ * list is never a tick, so it never counts as a change.
+ */
+export function ticksChanged(
+  original: AdminV2Role,
+  permissions: readonly string[],
+): boolean {
+  return !sameActions(
+    permissions,
+    limitToCustomRole(original.permissions).kept,
+  );
+}
+
+/** Whether the editor holds something typed or ticked that closing it would lose. */
+export function draftChanged(start: RoleDraft, draft: RoleDraft): boolean {
+  return (
+    draft.label !== start.label ||
+    draft.description !== start.description ||
+    !sameActions(draft.permissions, start.permissions)
+  );
+}
+
+/**
+ * The note on an edited role that holds actions a custom role cannot hold any
+ * more. A save that leaves the ticks alone keeps them; a save that changes a
+ * tick sends the allowed list only, so it takes them from every admin on the role.
+ */
+export function heldLeftOutNote(
+  leftOut: readonly string[],
+  adminCount: number | undefined,
+  changed: boolean,
+): string {
+  const names = leftOut.join(", ");
+  if (!changed) {
+    return `This role also holds ${names}, which a custom role cannot hold now. Saving only the name or what it is for keeps them.`;
+  }
+  let holders = " and from every admin who has it";
+  if (adminCount === 0) holders = "";
+  else if (adminCount === 1) holders = " and from the 1 admin who has it";
+  else if (typeof adminCount === "number") {
+    holders = ` and from the ${adminCount} admins who have it`;
+  }
+  return `Saving removes ${names} from this role${holders}, because a custom role cannot hold them.`;
+}
+
+/**
+ * `PUT /admin/roles/:id`: only the keys that changed, so nothing else is
+ * rewritten. A rename alone never sends `permissions`, so it never strips an
+ * action the role holds outside the allowed list.
+ */
 export function roleUpdateBody(
   original: AdminV2Role,
   draft: RoleDraft,
@@ -247,7 +298,7 @@ export function roleUpdateBody(
   if (description !== (original.description ?? "").trim()) {
     body.description = description;
   }
-  if (!sameActions(draft.permissions, original.permissions)) {
+  if (ticksChanged(original, draft.permissions)) {
     body.permissions = inAllowedOrder(draft.permissions);
   }
   return body;

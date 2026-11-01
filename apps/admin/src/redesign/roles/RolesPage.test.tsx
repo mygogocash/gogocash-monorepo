@@ -59,6 +59,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
+
 import RolesPage from "./RolesPage";
 
 const B = BUILT_IN_ADMIN_ROLE_PERMISSIONS;
@@ -122,15 +124,47 @@ function refusal(status: number, message: string) {
   return { response: { status, data: { statusCode: status, message } } };
 }
 
+const LEGACY_OPS: AdminV2Role = {
+  id: "legacy_ops",
+  label: "Legacy ops",
+  description: "Saved before the allowed list shrank.",
+  system: false,
+  permissions: ["users:view", "inbox:view", "fee:manage"],
+  adminCount: 3,
+};
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <RolesPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree());
+  // The shared role catalog (sidebar, route guard, Admin users) as another
+  // page left it in the cache: a role write must mark it stale.
+  client.setQueryData(ROLES_QUERY_KEY, { data: ROLES });
+  return { client, rerender: () => view.rerender(tree()) };
+}
+
+function catalogIsStale(client: QueryClient): boolean {
+  return client.getQueryState(ROLES_QUERY_KEY)?.isInvalidated ?? false;
+}
+
+/** One area of an opened role: its heading and the section it heads. */
+function area(panel: HTMLElement, title: string): HTMLElement {
+  const heading = within(panel).getByRole("heading", { level: 3, name: title });
+  const section = heading.closest("section");
+  if (!(section instanceof HTMLElement)) throw new Error(`No area ${title}`);
+  return section;
+}
+
+async function openRole(name: string): Promise<HTMLElement> {
+  const user = userEvent.setup();
+  await user.click(within(await findRow(name)).getByRole("button", { name }));
+  return screen.findByRole("dialog", { name });
 }
 
 async function findRow(name: string): Promise<HTMLElement> {
@@ -231,20 +265,19 @@ describe("RolesPage boards", () => {
 
     const panel = await screen.findByRole("dialog", { name: "Admin" });
     expect(within(panel).getByText("Built in")).toBeTruthy();
+    expect(panel.textContent).toContain(`${B.admin.length} actions · 3 admins`);
     expect(panel.textContent).toContain(
       "Built-in roles cannot be changed or deleted.",
     );
 
-    const money = within(panel).getByRole("region", {
-      name: "Money & payouts",
-    });
+    const money = area(panel, "Money & payouts");
     const can = within(money).getByRole("list", { name: "Can" });
     const cannot = within(money).getByRole("list", { name: "Cannot" });
     expect(can.textContent).toContain("View withdrawals");
     expect(can.textContent).toContain("Manage fees");
     expect(cannot.textContent).toContain("Approve withdrawals");
 
-    const team = within(panel).getByRole("region", { name: "Admin team" });
+    const team = area(panel, "Admin team");
     expect(
       within(team).getByRole("list", { name: "Cannot" }).textContent,
     ).toContain("Manage admin team & roles");
@@ -291,7 +324,17 @@ describe("RolesPage boards", () => {
 
   it("1C Make a role > name, what it is for, start from and ticks; Save sends only actions a custom role may hold", async () => {
     const user = userEvent.setup();
-    renderPage();
+    const made: AdminV2Role = {
+      ...NIGHT_SHIFT,
+      id: "night_owls",
+      label: "Night owls",
+      description: "Pays out after hours.",
+    };
+    api.createCustomRole.mockImplementation(async () => {
+      api.getRoleList.mockResolvedValue({ data: [...ROLES, made] });
+      return made;
+    });
+    const { client } = renderPage();
     const opener = await screen.findByRole("button", { name: "Make a role" });
     await user.click(opener);
 
@@ -347,6 +390,11 @@ describe("RolesPage boards", () => {
       expect(screen.queryByRole("dialog", { name: "Make a role" })).toBe(null),
     );
     await waitFor(() => expect(api.getRoleList).toHaveBeenCalledTimes(2));
+    // The role just made opens, and the shared catalog reads again.
+    expect(
+      await screen.findByRole("dialog", { name: "Night owls" }),
+    ).toBeTruthy();
+    expect(catalogIsStale(client)).toBe(true);
   });
 
   it("1C with no name or no action > the server's words, and nothing is sent", async () => {
@@ -401,6 +449,102 @@ describe("RolesPage boards", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("1C while saving > Make role is off; Escape, Close and a row click leave the panel as it is", async () => {
+    const user = userEvent.setup();
+    api.createCustomRole.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.type(
+      within(editor).getByRole("textbox", { name: "Role name" }),
+      "Night owls",
+    );
+    await user.click(
+      within(editor).getByRole("checkbox", { name: "View customers" }),
+    );
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+    await waitFor(() => expect(api.createCustomRole).toHaveBeenCalledTimes(1));
+
+    expect(
+      (
+        within(editor).getByRole("button", {
+          name: "Make role",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await user.keyboard("{Escape}");
+    await user.click(
+      within(editor).getByRole("button", { name: "Close without saving" }),
+    );
+    await user.click(
+      within(await findRow("Night shift")).getByRole("button", {
+        name: "Night shift",
+      }),
+    );
+
+    expect(screen.getByRole("dialog", { name: "Make a role" })).toBe(editor);
+    expect(screen.queryByRole("dialog", { name: "Night shift" })).toBe(null);
+    expect(screen.queryByRole("dialog", { name: /^Discard/ })).toBe(null);
+    expect(api.createCustomRole).toHaveBeenCalledTimes(1);
+  });
+
+  it("1C a typed role > a row click asks before throwing it away; Cancel keeps it, Discard opens the role", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    await user.type(name, "Night owls");
+
+    const row = within(await findRow("Night shift")).getByRole("button", {
+      name: "Night shift",
+    });
+    await user.click(row);
+    let ask = await screen.findByRole("dialog", {
+      name: "Discard this new role?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Discard this new role?" }),
+    ).toBe(null);
+    expect(screen.getByRole("dialog", { name: "Make a role" })).toBe(editor);
+    expect((name as HTMLInputElement).value).toBe("Night owls");
+    expect(screen.queryByRole("dialog", { name: "Night shift" })).toBe(null);
+
+    await user.click(row);
+    ask = await screen.findByRole("dialog", { name: "Discard this new role?" });
+    await user.click(within(ask).getByRole("button", { name: "Discard" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Night shift" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Make a role" })).toBe(null);
+  });
+
+  it("1C a typed role > Escape asks first too, and Discard closes the panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.click(
+      within(editor).getByRole("checkbox", { name: "View customers" }),
+    );
+    await user.keyboard("{Escape}");
+    const ask = await screen.findByRole("dialog", {
+      name: "Discard this new role?",
+    });
+    expect(screen.getByRole("dialog", { name: "Make a role" })).toBe(editor);
+    await user.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Make a role" })).toBe(null),
+    );
+  });
+
   it("Edit a custom role > sends only what changed", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -434,19 +578,95 @@ describe("RolesPage boards", () => {
     });
   });
 
-  it("1D Delete a role > asks first; Cancel sends nothing; Delete sends", async () => {
+  it("Edit a role holding an action a custom role cannot > names it, and a rename keeps it", async () => {
     const user = userEvent.setup();
+    api.getRoleList.mockResolvedValue({ data: [...ROLES, LEGACY_OPS] });
     renderPage();
     await user.click(
-      within(await findRow("Night shift")).getByRole("button", {
-        name: "Night shift",
+      within(await findRow("Legacy ops")).getByRole("button", {
+        name: "Edit Legacy ops",
       }),
     );
-    const panel = await screen.findByRole("dialog", { name: "Night shift" });
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Legacy ops",
+    });
+    expect(
+      within(editor).queryByRole("checkbox", { name: "Manage fees" }),
+    ).toBe(null);
+    expect(
+      (
+        within(editor).getByRole("checkbox", {
+          name: "View customers",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+    const note = within(editor).getByRole("note");
+    expect(note.textContent).toContain("Manage fees");
+    expect(note.textContent).toContain(
+      "Saving only the name or what it is for keeps them.",
+    );
+
+    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    await user.clear(name);
+    await user.type(name, "Legacy two");
+    await user.click(within(editor).getByRole("button", { name: "Save role" }));
+
+    await waitFor(() => expect(api.updateCustomRole).toHaveBeenCalledTimes(1));
+    expect(api.updateCustomRole).toHaveBeenCalledWith("legacy_ops", {
+      label: "Legacy two",
+    });
+  });
+
+  it("Edit a role holding an action a custom role cannot > a tick change says who loses it, and it is never sent", async () => {
+    const user = userEvent.setup();
+    api.getRoleList.mockResolvedValue({ data: [...ROLES, LEGACY_OPS] });
+    renderPage();
+    await user.click(
+      within(await findRow("Legacy ops")).getByRole("button", {
+        name: "Edit Legacy ops",
+      }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Legacy ops",
+    });
+    await user.click(
+      within(editor).getByRole("checkbox", { name: "Reply in customer inbox" }),
+    );
+    expect(within(editor).getByRole("note").textContent).toContain(
+      "Saving removes Manage fees from this role and from the 3 admins who have it",
+    );
+    await user.click(within(editor).getByRole("button", { name: "Save role" }));
+
+    await waitFor(() => expect(api.updateCustomRole).toHaveBeenCalledTimes(1));
+    const [id, body] = api.updateCustomRole.mock.calls[0];
+    expect(id).toBe("legacy_ops");
+    expect(Object.keys(body)).toEqual(["permissions"]);
+    expect(body.permissions).toContain("inbox:manage");
+    expect(body.permissions).not.toContain("fee:manage");
+    for (const permission of body.permissions) {
+      expect(ALLOWED.has(permission)).toBe(true);
+    }
+  });
+
+  it("1D Delete a role > asks first; Cancel sends nothing; Delete sends, and focus lands on Make a role", async () => {
+    const user = userEvent.setup();
+    api.deleteCustomRole.mockImplementation(async (id: string) => {
+      api.getRoleList.mockResolvedValue({
+        data: ROLES.filter((role) => role.id !== id),
+      });
+      return { ok: true, id };
+    });
+    const { client } = renderPage();
+    const panel = await openRole("Night shift");
     expect(within(panel).queryAllByRole("checkbox")).toHaveLength(0);
+    // The visible words are the accessible name (WCAG 2.5.3); the panel is
+    // already named by the role.
+    expect(
+      within(panel).getByRole("button", { name: "Edit role" }),
+    ).toBeTruthy();
 
     await user.click(
-      within(panel).getByRole("button", { name: "Delete Night shift" }),
+      within(panel).getByRole("button", { name: "Delete role" }),
     );
     let ask = await screen.findByRole("dialog", {
       name: "Delete Night shift?",
@@ -456,7 +676,7 @@ describe("RolesPage boards", () => {
     expect(api.deleteCustomRole).not.toHaveBeenCalled();
 
     await user.click(
-      within(panel).getByRole("button", { name: "Delete Night shift" }),
+      within(panel).getByRole("button", { name: "Delete role" }),
     );
     ask = await screen.findByRole("dialog", { name: "Delete Night shift?" });
     await user.click(within(ask).getByRole("button", { name: "Delete role" }));
@@ -466,31 +686,130 @@ describe("RolesPage boards", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: /Night shift/ })).toBe(null),
     );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Night shift" })).toBe(null),
+    );
+    // The row that opened the panel is gone: focus rests on a control that stays.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Make a role" }),
+    );
+    expect(catalogIsStale(client)).toBe(true);
   });
 
-  it("1D a role admins still hold > says how many, and the server's refusal shows its words", async () => {
+  it("1D a role admins still hold > Delete is off, and the panel says to move them on Admin users first", async () => {
+    renderPage();
+    const panel = await openRole("Content lead");
+    const remove = within(panel).getByRole("button", {
+      name: "Delete role",
+    }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(panel.textContent).toContain(
+      `2 admins have this role. ${ADMIN_V2_ROLE_IN_USE_MESSAGE}`,
+    );
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Admin users" })
+        .getAttribute("href"),
+    ).toBe("/admin-users");
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Edit role",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("1D refused because the count was stale > the server's words, the list reads again, and Delete goes off", async () => {
+    const user = userEvent.setup();
+    api.deleteCustomRole.mockImplementation(async () => {
+      api.getRoleList.mockResolvedValue({
+        data: ROLES.map((role) =>
+          role.id === "night_shift" ? { ...role, adminCount: 1 } : role,
+        ),
+      });
+      throw refusal(409, ADMIN_V2_ROLE_IN_USE_MESSAGE);
+    });
+    const { client } = renderPage();
+    const panel = await openRole("Night shift");
+    await user.click(
+      within(panel).getByRole("button", { name: "Delete role" }),
+    );
+    const ask = await screen.findByRole("dialog", {
+      name: "Delete Night shift?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Delete role" }));
+
+    expect((await within(ask).findByRole("alert")).textContent).toContain(
+      ADMIN_V2_ROLE_IN_USE_MESSAGE,
+    );
+    await waitFor(() => expect(api.getRoleList).toHaveBeenCalledTimes(2));
+    await waitFor(async () =>
+      expect((await findRow("Night shift")).textContent).toContain("1 admin"),
+    );
+    expect(catalogIsStale(client)).toBe(true);
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(
+      (
+        within(screen.getByRole("dialog", { name: "Night shift" })).getByRole(
+          "button",
+          { name: "Delete role" },
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("1D a refusal, Cancel, then Delete again > the new question starts without the old refusal", async () => {
     const user = userEvent.setup();
     api.deleteCustomRole.mockRejectedValue(
       refusal(409, ADMIN_V2_ROLE_IN_USE_MESSAGE),
     );
     renderPage();
+    const panel = await openRole("Night shift");
     await user.click(
-      within(await findRow("Content lead")).getByRole("button", {
-        name: "Content lead",
-      }),
+      within(panel).getByRole("button", { name: "Delete role" }),
     );
-    const panel = await screen.findByRole("dialog", { name: "Content lead" });
-    await user.click(
-      within(panel).getByRole("button", { name: "Delete Content lead" }),
-    );
-    const ask = await screen.findByRole("dialog", {
-      name: "Delete Content lead?",
+    let ask = await screen.findByRole("dialog", {
+      name: "Delete Night shift?",
     });
-    expect(ask.textContent).toContain("2 admins have this role now.");
     await user.click(within(ask).getByRole("button", { name: "Delete role" }));
-    expect((await within(ask).findByRole("alert")).textContent).toContain(
-      ADMIN_V2_ROLE_IN_USE_MESSAGE,
+    await within(ask).findByRole("alert");
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Delete role" }),
     );
+    ask = await screen.findByRole("dialog", { name: "Delete Night shift?" });
+    expect(within(ask).queryByRole("alert")).toBe(null);
+  });
+
+  it("1D losing adminUsers:manage while the question is open > Delete role sends nothing", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+    const panel = await openRole("Night shift");
+    await user.click(
+      within(panel).getByRole("button", { name: "Delete role" }),
+    );
+    await screen.findByRole("dialog", { name: "Delete Night shift?" });
+
+    api.permissions.can.mockImplementation(() => false);
+    rerender();
+    const ask = screen.getByRole("dialog", { name: "Delete Night shift?" });
+    await user.click(within(ask).getByRole("button", { name: "Delete role" }));
+    expect(api.deleteCustomRole).not.toHaveBeenCalled();
+  });
+
+  it("1B a role with no admin count > the opened role says Waiting on the server too, never 0", async () => {
+    const { adminCount: _dropped, ...withoutCount } = NIGHT_SHIFT;
+    api.getRoleList.mockResolvedValue({
+      data: [withoutCount as unknown as AdminV2Role],
+    });
+    renderPage();
+    const panel = await openRole("Night shift");
+    expect(panel.textContent).toContain("3 actions");
+    expect(panel.textContent).toContain("Waiting on the server");
+    expect(panel.textContent).not.toContain("No admins");
+    expect(panel.textContent).not.toMatch(/\b0 admins\b/);
   });
 
   it("1E Could not load > the server's reason, and Try again reads again", async () => {
@@ -556,9 +875,9 @@ describe("RolesPage permissions", () => {
       within(night).getByRole("button", { name: "Night shift" }),
     );
     const panel = await screen.findByRole("dialog", { name: "Night shift" });
-    expect(
-      within(panel).queryByRole("button", { name: "Delete Night shift" }),
-    ).toBe(null);
+    expect(within(panel).queryByRole("button", { name: "Delete role" })).toBe(
+      null,
+    );
     expect(panel.textContent).toContain("Waiting on the server");
     expect(api.createCustomRole).not.toHaveBeenCalled();
     expect(api.deleteCustomRole).not.toHaveBeenCalled();
