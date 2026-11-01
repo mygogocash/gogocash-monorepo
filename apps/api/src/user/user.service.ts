@@ -1481,6 +1481,10 @@ export class UserService {
    * `oldPasswordLoginsOf`: `remove` joins `firebase_uids_pending_delete` for
    * the nightly run, `retire` joins `retired_password_uids`. Both land in this
    * same compare-and-set, so a refused change queues and retires nothing.
+   *
+   * `endSessionsAt` (#4430 item 2) ends every session of the account in the
+   * same write, as {@link incrementSessionVersion} does: session_version goes
+   * up by one and sessions_revoked_at is stamped. A refused change ends nothing.
    */
   async replaceVerifiedEmail(
     id: Types.ObjectId | string,
@@ -1488,6 +1492,7 @@ export class UserService {
     newEmail: string,
     passwordUid?: string,
     oldPasswordLogins: OldPasswordLogins = { remove: [], retire: [] },
+    endSessionsAt?: Date,
   ) {
     const normalized = newEmail.trim().toLowerCase();
     if (!normalized || !expectedEmail) {
@@ -1517,7 +1522,10 @@ export class UserService {
             email: normalized,
             email_verified: true,
             ...(passwordId ? { id_password: passwordId } : {}),
+            // #4430 item 2: the sign-out-everywhere stamp, in this same write.
+            ...(endSessionsAt ? { sessions_revoked_at: endSessionsAt } : {}),
           },
+          ...(endSessionsAt ? { $inc: { session_version: 1 } } : {}),
           ...(Object.keys(addToSet).length > 0 ? { $addToSet: addToSet } : {}),
         },
         { returnDocument: 'after', runValidators: true },

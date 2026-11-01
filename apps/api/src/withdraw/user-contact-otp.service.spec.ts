@@ -34,6 +34,7 @@ describe('UserContactOtpService (#424)', () => {
   let emailService: { sendOtp: jest.Mock };
   let notifications: { dispatch: jest.Mock };
   let identityModel: { find: jest.Mock };
+  let userService: { incrementSessionVersion: jest.Mock };
   let service: UserContactOtpService;
 
   beforeEach(() => {
@@ -71,12 +72,14 @@ describe('UserContactOtpService (#424)', () => {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
     identityModel = { find: jest.fn().mockReturnValue(identityQuery([])) };
+    userService = { incrementSessionVersion: jest.fn().mockResolvedValue(1) };
     service = new UserContactOtpService(
       otpModel as never,
       userModel as never,
       emailService as never,
       notifications as never,
       identityModel as never,
+      userService as never,
     );
   });
 

@@ -20,6 +20,7 @@ import { NotificationService } from 'src/notification/notification.service';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { UserService } from 'src/user/user.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { UserContactOtp } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
@@ -124,6 +125,10 @@ describe('the contact routes refuse an erased member after the admin scope (#442
         {
           provide: getModelToken(UserIdentity.name),
           useValue: { find: jest.fn() },
+        },
+        {
+          provide: UserService,
+          useValue: { incrementSessionVersion: jest.fn().mockResolvedValue(1) },
         },
         { provide: EmailService, useValue: emailService },
         { provide: NotificationService, useValue: notifications },

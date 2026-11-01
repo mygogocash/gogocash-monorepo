@@ -1317,7 +1317,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
 
   it('step 3 passes the proof through and sends the email-changed alert, keyed without the address', async () => {
     const changeEmail = jest.fn().mockResolvedValue({ user: {} });
-    const { controller, dispatch } = controllerWith({ changeEmail });
+    const { controller, dispatch } = controllerWith({
+      changeEmailKeepingThisSession: changeEmail,
+    });
 
     await controller.changeEmail(
       { user: { sub: MEMBER_A.toHexString() } } as never,
@@ -1341,7 +1343,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
 
   it('a failed alert does not fail a change that already landed, and a refused change sends none', async () => {
     const changeEmail = jest.fn().mockResolvedValue({ user: { email: 'x' } });
-    const { controller, dispatch } = controllerWith({ changeEmail });
+    const { controller, dispatch } = controllerWith({
+      changeEmailKeepingThisSession: changeEmail,
+    });
     dispatch.mockRejectedValue(new Error('mailer down'));
     const req = { user: { sub: MEMBER_A.toHexString() } } as never;
     const body = { reauth_proof: 'p', temp_token: 't' };
