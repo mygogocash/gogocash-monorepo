@@ -31,6 +31,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 
 import { optionalAdminActor } from 'src/admin/activity/admin-activity.actor';
+import { AppOpenPopupService } from './app-open-popup.service';
 import type {
   AppOpenPopupMediaUploadResponse,
   AppOpenPopupSetResponse,

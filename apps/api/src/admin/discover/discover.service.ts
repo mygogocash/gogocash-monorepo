@@ -144,9 +144,8 @@ export class DiscoverService {
       'items._id': itemId,
     });
     const beforeItem = section?.items?.find(
-      (row: { _id?: { toString(): string } }) =>
-        row._id?.toString() === itemId,
-    ) as Record<string, unknown> | undefined;
+      (row: any) => row._id?.toString() === itemId,
+    ) as unknown as Record<string, unknown> | undefined;
     const update: Record<string, any> = {};
     if (data.custom_title !== undefined)
       update['items.$.custom_title'] = data.custom_title;
@@ -159,9 +158,8 @@ export class DiscoverService {
     );
     if (actor?.id && beforeItem && result) {
       const afterItem = (result.items ?? []).find(
-        (row: { _id?: { toString(): string } }) =>
-          row._id?.toString() === itemId,
-      ) as Record<string, unknown> | undefined;
+        (row: any) => row._id?.toString() === itemId,
+      ) as unknown as Record<string, unknown> | undefined;
       const fields = Object.keys(data);
       const changes = diffActivityFields(
         Object.fromEntries(fields.map((field) => [field, beforeItem[field]])),
@@ -198,9 +196,8 @@ export class DiscoverService {
       'items._id': itemId,
     });
     const beforeItem = section?.items?.find(
-      (row: { _id?: { toString(): string } }) =>
-        row._id?.toString() === itemId,
-    ) as Record<string, unknown> | undefined;
+      (row: any) => row._id?.toString() === itemId,
+    ) as unknown as Record<string, unknown> | undefined;
     const result = await this.sectionModel.findOneAndUpdate(
       { type },
       { $pull: { items: { _id: itemId } } },

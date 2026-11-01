@@ -219,8 +219,8 @@ export class SearchService {
     );
     if (actor?.id && before && updated) {
       const changes = diffActivityFields(
-        searchRuleAuditRow(before as Record<string, unknown>),
-        searchRuleAuditRow(updated.toObject() as Record<string, unknown>),
+        searchRuleAuditRow(before as unknown as Record<string, unknown>),
+        searchRuleAuditRow(updated.toObject() as unknown as Record<string, unknown>),
         Object.keys(patch),
       );
       if (changes.length > 0) {
@@ -250,7 +250,7 @@ export class SearchService {
     await this.boostModel.findByIdAndDelete(ruleId);
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        searchRuleAuditRow(before as Record<string, unknown>),
+        searchRuleAuditRow(before as unknown as Record<string, unknown>),
         Object.fromEntries(
           SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, null]),
         ),

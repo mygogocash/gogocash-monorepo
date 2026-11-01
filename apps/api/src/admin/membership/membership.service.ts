@@ -28,6 +28,10 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import { MembershipTier } from './schemas/membership-tier.schema';
 import { Membership } from './schemas/membership.schema';
 import {
+  CreateMembershipTierDto,
+  UpdateMembershipTierDto,
+} from './dto/membership.dto';
+import {
   diffActivityFields,
   summarizeActivityChanges,
 } from '../activity/admin-activity-changes';
@@ -84,7 +88,7 @@ export class MembershipService {
 
   async createTier(data: CreateMembershipTierDto, actor?: AdminActor) {
     const tier = await this.membershipTierModel.create(data);
-    const row = tier.toObject() as Record<string, unknown>;
+    const row = tier.toObject() as unknown as Record<string, unknown>;
     if (actor?.id) {
       const changes = diffActivityFields(
         Object.fromEntries(
@@ -138,8 +142,8 @@ export class MembershipService {
 
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        before as Record<string, unknown>,
-        tier as Record<string, unknown>,
+        before as unknown as Record<string, unknown>,
+        tier as unknown as Record<string, unknown>,
         Object.keys(patch),
       );
       if (changes.length > 0) {

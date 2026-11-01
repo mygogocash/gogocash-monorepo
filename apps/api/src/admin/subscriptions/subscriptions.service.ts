@@ -102,7 +102,7 @@ export class SubscriptionsService {
 
   async createPlan(data: CreateSubscriptionPlanDto, actor?: AdminActor) {
     const plan = await this.subscriptionPlanModel.create(data);
-    const row = plan.toObject() as Record<string, unknown>;
+    const row = plan.toObject() as unknown as Record<string, unknown>;
     if (actor?.id) {
       const changes = diffActivityFields(
         Object.fromEntries(
@@ -159,8 +159,8 @@ export class SubscriptionsService {
 
     if (actor?.id && before) {
       const changes = diffActivityFields(
-        before as Record<string, unknown>,
-        plan as Record<string, unknown>,
+        before as unknown as Record<string, unknown>,
+        plan as unknown as Record<string, unknown>,
         Object.keys(patch),
       );
       if (changes.length > 0) {
@@ -195,7 +195,7 @@ export class SubscriptionsService {
 
     if (actor?.id) {
       const changes = diffActivityFields(
-        plan as Record<string, unknown>,
+        plan as unknown as Record<string, unknown>,
         Object.fromEntries(
           SUBSCRIPTION_PLAN_AUDIT_FIELDS.map((field) => [field, null]),
         ),

@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';

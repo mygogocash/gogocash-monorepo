@@ -84,6 +84,7 @@ export type MarketAvailabilityView = {
 type StoredRow = MarketAvailabilityRowLike & {
   updated_at?: unknown;
   updated_by?: unknown;
+  hold_reason?: unknown;
 };
 
 /**
@@ -211,8 +212,8 @@ export class MarketAvailabilityService {
     const events: {
       action: string;
       summary: string;
-      from: boolean | null;
-      to: boolean;
+      from: boolean | string | null;
+      to: boolean | string | null;
     }[] = [];
     if (wantsLaunchChange) {
       events.push({

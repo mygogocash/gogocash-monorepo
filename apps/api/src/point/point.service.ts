@@ -4165,8 +4165,8 @@ export class PointService {
           actor,
           questId: String(questId),
           isCreate: isCreateRequest,
-          before: existingQuestRecord as Record<string, unknown>,
-          after: saved as Record<string, unknown>,
+          before: existingQuestRecord as unknown as Record<string, unknown>,
+          after: saved as unknown as Record<string, unknown>,
         });
         return this.adminQuestRecord(saved as any, { canonicalize: true });
       };
@@ -4212,8 +4212,8 @@ export class PointService {
       actor,
       questId: String(questId),
       isCreate: isCreateRequest,
-      before: existingQuestRecord as Record<string, unknown>,
-      after: saved as Record<string, unknown>,
+      before: existingQuestRecord as unknown as Record<string, unknown>,
+      after: saved as unknown as Record<string, unknown>,
     });
     return this.adminQuestRecord(saved as any, { canonicalize: true });
   }
