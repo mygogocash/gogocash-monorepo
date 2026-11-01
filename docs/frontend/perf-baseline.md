@@ -2,7 +2,7 @@
 
 This page records how much JavaScript the customer web app (`app.gogocash.co`) and the admin send on a first visit. It is the starting point for the budgets in #3359 and for the bundle metrics of the shared-components epic #3343. It only measures; nothing was changed to get these numbers.
 
-Every number comes from one commit of `main`, `2f54bbfb3`, built on 1 Nov 2026 with the commands and flags listed under [How the numbers were made](#how-the-numbers-were-made). The one exception is the production comparison under [What every page downloads first](#what-every-page-downloads-first), which names the commit it saw.
+Every number comes from one commit of `main`, `2f54bbfb3`, built on 1 Nov 2026 with the commands and flags listed under [How the numbers were made](#how-the-numbers-were-made). There are two exceptions: the production comparison under [What every page downloads first](#what-every-page-downloads-first), which names the commit it saw, and the 23 Oct raw baseline quoted for context under [The whole export](#the-whole-export).
 
 ## Summary
 
@@ -17,7 +17,7 @@ Every number comes from one commit of `main`, `2f54bbfb3`, built on 1 Nov 2026 w
 
 - **Icon library on the customer web:** yes, per icon. The web bundle holds 158 of the 1,512 icons in `phosphor-react-native`, the ones the app imports, and not the package's entry point.
 - **`@expo/ui` on the customer web:** yes, by mistake: 98 KB raw from 110 `@expo/ui` modules ship in the file every page loads first, pulled in by `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx`, which has no platform suffix.
-- **Admin redesign:** Pages that have a redesigned version import both versions, so both download today with the switch off; the redesign is 4.0% to 8.6% of those pages' first-load JavaScript. Switching the redesign on changes first-load JavaScript by at most 3 bytes on any page.
+- **Admin redesign:** Pages that have a redesigned version import both versions, so both download today with the switch off; the redesign is 3.3% to 13.7% of those pages' first-load JavaScript (4.0% to 8.6% on the key pages below; the most is `/withdraw/[id]`, 218 KB of its 1,587 KB). Switching the redesign on changes first-load JavaScript by at most 3 bytes on any page. It does change what loads later: the old dashboard lazy-loads ApexCharts (1,023 KB), and the redesigned one never does.
 
 Units: 1 KB is 1,000 bytes and 1 MB is 1,000,000 bytes. "Raw" is the size of the file. "gzip" and "Brotli" are the bytes a browser receives, compressed the way production compresses them (see [Compression](#compression-as-production-serves-it)). Every current browser accepts Brotli, so a visitor receives the Brotli figure on the customer web. On the admin, the server sends the gzip figure.
 
@@ -150,7 +150,7 @@ node ../../node_modules/next/dist/bin/next build --analyze
 - `--analyze` turns on the analyzer built into Next.js 16.4.2. It runs after the chunks are written and only adds files under `.next/diagnostics/analyze`. This page uses it to split each page's bytes by package.
 - A second build changed one variable, `NEXT_PUBLIC_ADMIN_DESIGN_MIX=all`, to measure the pages with the redesign switched on. It did not use `--analyze`.
 - The repository's `npm run analyze` (`ANALYZE=true` with `@next/bundle-analyzer`) produces no report under Turbopack, the default bundler since Next.js 16: the package prints a warning and returns the config unchanged. `next build --analyze` takes its place.
-- `next build` no longer prints sizes in its route table. Turbopack builds write them to `.next/diagnostics/route-bundle-stats.json` instead. For each page, that file lists the shared `rootMainFiles` plus the client files of every layout above the page and of the page itself. Next.js renders a script tag for each of those files, so this is the JavaScript a browser downloads before the page runs.
+- `next build` no longer prints sizes in its route table. Turbopack builds write them to `.next/diagnostics/route-bundle-stats.json` instead. For each page, that file lists the shared `rootMainFiles` plus the client files of every layout above the page and of the page itself. Next.js renders a script tag for each of those files, so this is the JavaScript a browser downloads before the page runs. The file also lists the `not-found` and `global-error` client files (61 KB) for every page; they are counted, because the page's HTML carries their script tags too.
 
 ## Customer web
 
@@ -163,7 +163,7 @@ node ../../node_modules/next/dist/bin/next build --analyze
 | Wallet, `/wallet` | `apps/app/app/(tabs)/wallet.tsx` | 7 | 8,965 KB | 2,619 KB | 1,615 KB |
 | Sign-in, `/login` | `apps/app/app/login.tsx` | 6 | 8,926 KB | 2,606 KB | 1,605 KB |
 
-How these were measured: each page was opened once in headless Chrome against the local export, served the way production nginx serves it, with an empty cache and a phone-sized window (390 by 844 pixels, Thai locale). Every request to another host was blocked, so no API data, ads, analytics or web fonts loaded. A page counted as loaded when no new script had started for 8 seconds; the row lists every JavaScript file the page requested until then. All four pages completed this check.
+How these were measured: each page was opened once in headless Chrome against the local export, served the way production nginx serves it, with an empty cache and a phone-sized window (390 by 844 pixels, Thai locale). Every request to another host was blocked, so no API data, ads, analytics or web fonts loaded. A page counted as loaded when no new script had started for 8 seconds; the row lists every JavaScript file the page requested until then. All four pages completed this check. The pages ran without API data, so each showed its empty or offline state (the brand page rendered its offline error card); code that a page loads only after its data arrives is not in these numbers.
 
 Notes:
 
@@ -252,6 +252,8 @@ The same JavaScript by single source file:
 | 14 | `packages/i18n/messages/en.json` | 81 KB | 0.9% |
 | 15 | `apps/app/src/screens/CustomerAuthScreen.tsx` | 75 KB | 0.8% |
 
+The Thai catalogue's module is 451 KB from a 273 KB source file, because the bundle writes each of its 63,678 Thai characters as a six-byte `\u0eXX` escape. Brotli removes almost all of that difference: it costs about 6 KB of what a visitor downloads.
+
 Some libraries span several packages. Their totals in Home's first load:
 
 | Library | Raw | Share | Packages |
@@ -275,7 +277,8 @@ Some libraries span several packages. Their totals in Home's first load:
 | Icons in `phosphor-react-native` 3.0.6 | 1,512 |
 | Icon components in the web bundle (`phosphor-react-native/src/icons/*`) | 158 |
 | Icon drawings in the web bundle (`phosphor-react-native/src/defs/*`) | 158 |
-| The package's entry point (`lib/` or `src/index.tsx`) in the web bundle | No |
+| The package's entry point (`src/index.tsx`) or its compiled `lib/` folder in the web bundle | No |
+| The package's shared helpers (`src/lib/`) in the web bundle | Yes, 1.3 KB |
 | Bytes from `phosphor-react-native`, whole export / Home's first load | 579 KB / 579 KB |
 | Files that hold them | `__common-45375e28.js` (in `index.html`) |
 | Average per icon | 3.7 KB |
@@ -284,7 +287,7 @@ Some libraries span several packages. Their totals in Home's first load:
 
 ### `@expo/ui`
 
-**It is in the web bundle, and it should not be.** The source maps put 98 KB raw from 110 `@expo/ui` modules (the SwiftUI components) in `__common-45375e28.js`, which `index.html` lists, so every page downloads it first. The import chain on the web: `apps/app/src/liveactivity/clickoutLiveActivityBridge.ts` imports `apps/app/src/liveactivity/clickoutLiveActivityNative.ts` imports `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx`, which imports `@expo/ui/swift-ui` and `expo-widgets` (3.2 KB). `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx` has no platform suffix, so Metro bundles it for the web too. The other files that import `@expo/ui` carry platform suffixes (`apps/app/src/widgets/walletWidget.android.tsx` and `apps/app/src/widgets/walletWidget.ios.tsx`), and those do not reach the web. Making `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx` iOS-only the same way would take about 104 KB raw (about 16 KB with Brotli, compressed on their own) out of every page's first load. This page only measures; the change belongs in its own ticket.
+**It is in the web bundle, and it should not be.** The source maps put 98 KB raw from 110 `@expo/ui` modules (the SwiftUI components) in `__common-45375e28.js`, which `index.html` lists, so every page downloads it first. The import chain on the web: `apps/app/src/liveactivity/clickoutLiveActivityBridge.ts` imports `apps/app/src/liveactivity/clickoutLiveActivityNative.ts` imports `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx`, which imports `@expo/ui/swift-ui` and `expo-widgets` (3.2 KB). `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx` has no platform suffix, so Metro bundles it for the web too. The other files that import `@expo/ui` carry platform suffixes (`apps/app/src/widgets/walletWidget.android.tsx` and `apps/app/src/widgets/walletWidget.ios.tsx`), and those do not reach the web. Making `apps/app/src/liveactivity/clickoutLiveActivity.widget.tsx` iOS-only the same way would take about 104 KB raw (about 14 KB with Brotli inside `__common`, or about 16 KB if those files are compressed on their own) out of every page's first load. Both links in the chain are lazy `require()` calls, and one comes after a `Platform.OS !== "ios"` return, but Metro bundles every `require()` it can see, so the code ships anyway. This page only measures; the change belongs in its own ticket.
 
 ## Admin
 
@@ -306,7 +309,7 @@ Some libraries span several packages. Their totals in Home's first load:
 | Executive overview, `/executive` | Old page; the redesigned frame ships in the layout | 1,486 KB | 456 KB | 393 KB | 25 | +3 bytes raw, +2 bytes gzip |
 | Sign-in, `/signin` | Old page | 1,001 KB | 314 KB | 273 KB | 24 | +3 bytes raw, +2 bytes gzip |
 
-Each redesigned page returns its new version early when its piece of `NEXT_PUBLIC_ADMIN_DESIGN_MIX` is on (`isAdminDesignMixOn` in the page file), and the `(admin)` layout picks the new or the old frame the same way. Both versions are imported by the same file. Next.js therefore lists both in the page's first-load files, and the switch only decides which one renders: `isAdminDesignMixOn()` reads the inlined value when the page runs, not when it builds. The redesign has no routes of its own; its pages are the same routes. The second build, with `NEXT_PUBLIC_ADMIN_DESIGN_MIX=all`, confirms it: the two builds differ in one 38 KB file that 101 pages load, where `e){let t;return(0===(t="".split(",").map(e=>e.tr` becomes `e){let t;return(0===(t="all".split(",").map(e=>e.tr`. That is the switch's value inlined into `isAdminDesignMixOn()`, 3 bytes longer, and it is the only change on any page.
+Each redesigned page returns its new version early when its piece of `NEXT_PUBLIC_ADMIN_DESIGN_MIX` is on (`isAdminDesignMixOn` in the page file), and the `(admin)` layout picks the new or the old frame the same way. Both versions are imported by the same file. Next.js therefore lists both in the page's first-load files. The key pages are prerendered, so for them the version is chosen when the page is built; the client code still carries both versions, because the inlined switch value reaches it as a string the minifier cannot fold away. The redesign has no routes of its own; its pages are the same routes. The second build, with `NEXT_PUBLIC_ADMIN_DESIGN_MIX=all`, confirms it: the two builds differ in one 38 KB file that 101 pages load, where `e){let t;return(0===(t="".split(",").map(e=>e.tr` becomes `e){let t;return(0===(t="all".split(",").map(e=>e.tr`. That is the switch's value inlined into `isAdminDesignMixOn()`, 3 bytes longer, and it is the only change on any page.
 
 Across all 101 admin pages, first-load JavaScript runs from 974 KB raw (`/transactions/cash-flow`) to 1,587 KB raw (`/withdraw/[id]`), with a median of 1,000 KB raw and 312 KB gzip.
 
@@ -431,7 +434,7 @@ The metric "customer web bundle and admin per-route first-load JS" starts from t
 
 ### Measuring again
 
-Build with the commands above on the commit to compare, then size the same files the same way. Raw sizes come straight from the files; gzip and Brotli use the settings in [Compression](#compression-as-production-serves-it). The small Node scripts used to size and group the files for this page were not added to the repository; #3359 adds the check it needs to CI.
+Build with the commands above on the commit to compare, then size the same files the same way. Raw sizes come straight from the files; gzip and Brotli use the settings in [Compression](#compression-as-production-serves-it). The small Node scripts used to size and group the files for this page were not added to the repository; #3359 adds the check it needs to CI. In the admin analyzer data, a file counts at start when the page's "bootstrap" or "render_dependent" chunk groups hold it, and later when only an "async" group does.
 
 ## Related
 
