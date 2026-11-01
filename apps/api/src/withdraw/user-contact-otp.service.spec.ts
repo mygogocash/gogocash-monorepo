@@ -1168,7 +1168,7 @@ describe('UserContactOtpService (#424)', () => {
       );
     });
 
-    it('PIN: given a member who signed up with Google > then the change writes no password field at all', async () => {
+    it('given a member whose provider reads Google > then the change retires that login for password sign-ins and changes nothing else (#4430 item 1)', async () => {
       member({ id_firebase: 'google-uid', provider: 'google.com' });
       withVerifiedProof();
 
@@ -1176,7 +1176,29 @@ describe('UserContactOtpService (#424)', () => {
 
       expect(theWrite()).toEqual({
         $set: { email: 'new@example.com', email_verified: true },
+        $addToSet: { retired_password_uids: { $each: ['google-uid'] } },
       });
+    });
+
+    it('given a password sign-up whose last sign-in was Google, with no other way in > then the save lands and the old password no longer signs in (#4430 item 1)', async () => {
+      const stored = member({
+        id_firebase: 'pw-signup',
+        provider: 'google.com',
+      });
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      const update = theWrite();
+      expect(update).toEqual({
+        $set: { email: 'new@example.com', email_verified: true },
+        $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
+      });
+      const next = after(stored, update);
+      expect(passwordSignInRetired(next, 'pw-signup', 'password')).toBe(true);
+      expect(passwordSignInRetired(next, 'pw-signup', 'google.com')).toBe(
+        false,
+      );
     });
   });
 

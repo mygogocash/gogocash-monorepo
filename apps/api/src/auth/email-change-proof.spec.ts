@@ -874,7 +874,7 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
     expect(byId(MEMBER_B)?.firebase_uids_pending_delete).toBeUndefined();
   });
 
-  it('touches no login when the account had no password login', async () => {
+  it('retires the main login of a Google sign-up too, so a password added to it later does not sign in (#4430 item 1)', async () => {
     const { service, replaceVerifiedEmail } = makeHarness();
     const { reauth_proof } = await service.proveCurrentEmail(
       await codeFor(service, EMAIL_GOOGLE),
@@ -889,7 +889,7 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
 
     expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
       remove: [],
-      retire: [],
+      retire: ['google-uid-g'],
     });
   });
 
@@ -915,6 +915,37 @@ describe('POST /auth/email/change: the old address stops signing in (#3664 slice
     await expect(
       service.provePasswordForEmailChange('new-pw', MEMBER_B.toHexString()),
     ).resolves.toMatchObject({ purpose: 'email_change' });
+  });
+
+  it('#4430 item 1: a password sign-up whose last sign-in was Google > the change retires its login, and the old password no longer proves it is them', async () => {
+    const { service, byId, replaceVerifiedEmail } = makeHarness();
+    const memberB = byId(MEMBER_B);
+    if (!memberB) throw new Error('fixture MEMBER_B is missing');
+    // signInFirebase rewrites provider on every sign-in through id_firebase,
+    // so a Google sign-in on the same Firebase login leaves 'google.com'.
+    memberB.provider = 'google.com';
+    const { reauth_proof } = await service.proveCurrentEmail(
+      await codeFor(service, EMAIL_B),
+      MEMBER_B.toHexString(),
+    );
+
+    await service.changeEmail({
+      userId: MEMBER_B.toHexString(),
+      tempToken: await codeFor(service, NEW_EMAIL),
+      reauthProof: reauth_proof,
+    });
+
+    expect(replaceVerifiedEmail.mock.calls[0][4]).toEqual({
+      remove: [],
+      retire: ['pw-uid-b'],
+    });
+    expect(byId(MEMBER_B)?.retired_password_uids).toEqual(['pw-uid-b']);
+    const error = await refusal(
+      service.provePasswordForEmailChange('pw-b', MEMBER_B.toHexString()),
+    );
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PASSWORD_MISMATCH',
+    });
   });
 });
 
