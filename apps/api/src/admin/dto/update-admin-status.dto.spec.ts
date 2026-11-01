@@ -38,17 +38,28 @@ describe('admin mutation DTO allowlists', () => {
     );
   });
 
-  it('rejects an arbitrary admin role', async () => {
-    const dto = plainToInstance(UpdateAdminDto, { role: 'owner' });
+  // #4262: UpdateAdminDto.role is a slug (built-in or custom admin_roles id),
+  // not @IsIn(ADMIN_ASSIGNABLE_ROLES). Unknown ids are refused in
+  // AdminService.requireAssignableAdminRole — the DTO only shapes the string.
+  it('rejects an admin role that is not a slug', async () => {
+    const dto = plainToInstance(UpdateAdminDto, { role: 'Not A Role!' });
 
     const errors = await validate(dto);
     expect(errors).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           property: 'role',
-          constraints: expect.objectContaining({ isIn: expect.any(String) }),
+          constraints: expect.objectContaining({
+            matches: expect.any(String),
+          }),
         }),
       ]),
     );
+  });
+
+  it('accepts a slug-shaped role at the DTO boundary', async () => {
+    const dto = plainToInstance(UpdateAdminDto, { role: 'owner' });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
   });
 });
