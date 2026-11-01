@@ -93,6 +93,7 @@ import {
   mockAdminV2MemberDeletion,
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
+import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
@@ -6627,6 +6628,11 @@ function requiredWritePermission(
   }
   if (p0 === "brand" && path[2] === "countries") return "brands:manage";
 
+  // #4379 slice 4: mockAdminV2MemberMerge checks the merge (Super Admin only).
+  // Skipping the fail-closed adminUsers:manage check keeps every other role
+  // on that module's envelope.
+  if (m === "POST" && joined === "admin/member-merges") return null;
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -7066,6 +7072,11 @@ export async function handleMockApiRequest(
     paid: mockQuestRankPayouts,
   });
   if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
+
+  // #4379 slice 4. Its own module so the GoGoPass reads can keep editing the
+  // members-quest mock. No shared routes, so this order does not matter.
+  const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
+  if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
 
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
