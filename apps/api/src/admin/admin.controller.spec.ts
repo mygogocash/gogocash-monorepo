@@ -1587,6 +1587,7 @@ describe('AdminController', () => {
           banner,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1600,6 +1601,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1616,6 +1618,7 @@ describe('AdminController', () => {
           banner: null,
         },
         hqAccess,
+        undefined,
       );
     });
 
@@ -1734,6 +1737,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
       );
     });
   });
@@ -1761,6 +1765,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
         undefined,
       );
       const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];
