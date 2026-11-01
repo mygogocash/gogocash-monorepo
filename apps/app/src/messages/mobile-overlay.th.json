@@ -2313,5 +2313,8 @@
   "gototrackOpeningFailedTitle": "เปิดลิงก์ร้านที่ร่วมโปรโมตนี้ไม่ได้",
   "gototrackOpeningBackToQuest": "กลับไปที่เควสต์",
   "shopLinksSectionTitle": "ร้านค้าใน {brand}",
-  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}"
+  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}",
+  "authSocialLoginHeldGoogle": "บัญชี Google นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Google จากโปรไฟล์",
+  "authSocialLoginHeldFacebook": "บัญชี Facebook นี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม แล้วเชื่อมต่อ Facebook จากโปรไฟล์",
+  "authSocialLoginHeldOther": "วิธีเข้าสู่ระบบนี้ถูกใช้กับบัญชี GoGoCash อยู่แล้ว โปรดเข้าสู่ระบบด้วยวิธีเดิม"
 }

@@ -2313,5 +2313,8 @@
   "gototrackOpeningFailedTitle": "Could not open this sponsored shop link.",
   "gototrackOpeningBackToQuest": "Back to Quest",
   "shopLinksSectionTitle": "Shops inside {brand}",
-  "shopLinksOpenShop": "Shop at {shop}"
+  "shopLinksOpenShop": "Shop at {shop}",
+  "authSocialLoginHeldGoogle": "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.",
+  "authSocialLoginHeldFacebook": "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
+  "authSocialLoginHeldOther": "This sign-in is already used by a GoGoCash account. Sign in with your original method."
 }
