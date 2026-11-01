@@ -13,6 +13,10 @@ import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
+  frozenWalletCreditRefusal,
+  isWalletFrozen,
+} from './frozen-wallet-refusal';
+import {
   recordPayoutAfterWrite,
   recordPayoutSource,
   resolvePayoutRecordDualWrite,
@@ -24,7 +28,8 @@ import {
  *
  * `POST /admin/wallets/:userId/adjust` and the Create Reward grant (once its
  * switch is on) both land here, so a reward written by either route has the
- * same shape, the same idempotency rule and the same audit row.
+ * same shape, the same idempotency rule and the same audit row. Both also get
+ * the same refusal of a credit to a frozen wallet (#5124).
  */
 
 export type WalletAdjustmentEffect = {
@@ -145,6 +150,14 @@ export async function commitWalletAdjustment(
         }
         adjustment = existing;
         return;
+      }
+
+      // #5124: a frozen wallet takes no new credit (decision A on #3504),
+      // read from the row locked above so a freeze that raced an earlier read
+      // is still seen. Debits, such as a take-back, still go through. A replay
+      // of a credit committed before the freeze returned above.
+      if (effect.type === 'credit' && isWalletFrozen(user)) {
+        throw frozenWalletCreditRefusal();
       }
 
       await input.beforeWrite?.(session);

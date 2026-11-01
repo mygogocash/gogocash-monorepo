@@ -122,6 +122,13 @@ import {
   legacySocialPayoutKey,
 } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
+import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountPointsRefusal,
+  frozenWalletPointsRefusal,
+  isAccountClosed,
+  isWalletFrozen,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
@@ -714,6 +721,14 @@ export class PointService {
             return;
           }
 
+          // #5124: no points to a frozen wallet (decision A on #3504) or to a
+          // closed account (anonymized, or deletion scheduled). The member row
+          // is locked in this transaction, the per-member serialization point
+          // withdrawals and wallet adjustments use, so a freeze or closure
+          // that lands after the recipient lookup is still refused. A replay
+          // of a grant committed before it returned above.
+          await this.assertAdminPointRecipientOpen(recipientId, session);
+
           const [created] = await this.pointModel.create([ledgerEffect], {
             session,
           });
@@ -888,6 +903,37 @@ export class PointService {
       });
     }
     return String(exact[0]._id);
+  }
+
+  /**
+   * #5124: lock the grant recipient's member row inside the grant transaction
+   * and refuse a closed account or a frozen wallet. Throws to write nothing.
+   */
+  private async assertAdminPointRecipientOpen(
+    recipientId: string,
+    session: ClientSession,
+  ): Promise<void> {
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: new Types.ObjectId(recipientId) },
+        { $inc: { withdraw_lock_seq: 1 } },
+        {
+          returnDocument: 'after',
+          session,
+          projection: MEMBER_CREDIT_STATE_PROJECTION,
+        },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      throw new BadRequestException('That member does not exist.');
+    }
+    if (isAccountClosed(member)) {
+      throw closedAccountPointsRefusal();
+    }
+    if (isWalletFrozen(member)) {
+      throw frozenWalletPointsRefusal();
+    }
   }
 
   private async refreshQuestProjectionForPoint(point: Point): Promise<void> {

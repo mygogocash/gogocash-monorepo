@@ -161,6 +161,8 @@ const PINNED_FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
+  'MEMBER_WALLET_FROZEN',
+  'MEMBER_ACCOUNT_CLOSED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */

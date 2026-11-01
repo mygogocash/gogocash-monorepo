@@ -29,8 +29,17 @@ const ACTOR = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
 const READY_ENV = 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY';
 const FLAG_ENV = REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV;
 
-function buildHarness() {
+function buildHarness(
+  options: {
+    /** Extra fields on the member row read before the transaction. */
+    storedUser?: Record<string, unknown>;
+    /** Extra fields on the member row the in-transaction lock returns. */
+    lockedUser?: Record<string, unknown>;
+  } = {},
+) {
   const userId = new Types.ObjectId();
+  const storedUser: Record<string, unknown> = { ...options.storedUser };
+  const lockedUser: Record<string, unknown> = { ...options.lockedUser };
   const conversions: Record<string, unknown>[] = [];
   const adjustments: Record<string, unknown>[] = [];
   const activityRows: Record<string, unknown>[] = [];
@@ -41,9 +50,15 @@ function buildHarness() {
   });
 
   const userModel = {
-    findById: jest.fn(async () => ({ _id: userId, market: 'TH' })),
+    findById: jest.fn(async () => ({
+      _id: userId,
+      market: 'TH',
+      ...storedUser,
+    })),
     findOneAndUpdate: jest.fn(() => ({
-      lean: () => ({ exec: async () => ({ _id: userId, market: 'TH' }) }),
+      lean: () => ({
+        exec: async () => ({ _id: userId, market: 'TH', ...lockedUser }),
+      }),
     })),
   };
   const conversionModel = {
@@ -125,6 +140,8 @@ function buildHarness() {
     conversions,
     adjustments,
     activityRows,
+    userModel,
+    lockedUser,
   };
 }
 
@@ -488,4 +505,151 @@ describe('Create Reward refuses a new compensation (#3114)', () => {
     expect(h.conversions).toHaveLength(0);
     expect(String(replayed._id)).toBe(String(seeded._id));
   });
+});
+
+/**
+ * #5124: decision A on #3504, "a frozen wallet is never paid". Create Reward
+ * refuses a frozen wallet with the switch on or off, and writes nothing. The
+ * flag is read from the member row locked inside the grant's transaction, so a
+ * freeze that lands after the member lookup is still refused.
+ *
+ * Quest rank prizes share this method but are left as they are until the
+ * founder answers batch question 5; the last test pins that.
+ */
+describe('Create Reward refuses a frozen wallet (#5124)', () => {
+  const saved = {
+    flag: process.env[FLAG_ENV],
+    ready: process.env[READY_ENV],
+  };
+  beforeEach(() => {
+    process.env[READY_ENV] = 'true';
+    delete process.env[FLAG_ENV];
+  });
+  afterAll(() => {
+    for (const [name, value] of [
+      [FLAG_ENV, saved.flag],
+      [READY_ENV, saved.ready],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const FROZEN_MESSAGE =
+    "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.";
+
+  it.each(['0', '1'])(
+    'given a frozen wallet (switch %s) > refused with a plain message, and nothing is written',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        storedUser: { wallet_frozen: true },
+        lockedUser: { wallet_frozen: true },
+      });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), 'key-frozen', ACTOR),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_WALLET_FROZEN');
+      expect(refusal.getResponse()).toMatchObject({ message: FROZEN_MESSAGE });
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'given a wallet frozen after the member lookup (switch %s) > still refused, because the flag is read under the lock',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: { wallet_frozen: true } });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), 'key-race', ACTOR),
+      );
+
+      expectRefusal(refusal, 403, 'MEMBER_WALLET_FROZEN');
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId) },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    },
+  );
+
+  it('given a reward granted before the freeze (switch off) > its retry replays the conversion and writes nothing new', async () => {
+    const h = buildHarness();
+    const first = (await h.service.createConversionReward(
+      grant(h.userId),
+      'key-before-freeze',
+      ACTOR,
+    )) as Record<string, unknown>;
+    h.lockedUser.wallet_frozen = true;
+
+    const retried = (await h.service.createConversionReward(
+      grant(h.userId),
+      'key-before-freeze',
+      ACTOR,
+    )) as Record<string, unknown>;
+
+    expect(String(retried._id)).toBe(String(first._id));
+    expect(h.conversions).toHaveLength(1);
+    expect(h.activityRows).toHaveLength(1);
+  });
+
+  it.each(['0', '1'])(
+    'control: given a wallet that is not frozen (switch %s) > the reward is written as before',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({ lockedUser: { wallet_frozen: false } });
+
+      await h.service.createConversionReward(grant(h.userId), 'key-ok', ACTOR);
+
+      expect(h.conversions.length + h.adjustments.length).toBe(1);
+      expect(h.activityRows).toHaveLength(1);
+    },
+  );
+
+  it.each(['0', '1'])(
+    'quest rank prize to a frozen wallet (switch %s) > paid exactly as today, pending founder batch question 5',
+    async (flag) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        storedUser: { wallet_frozen: true },
+        lockedUser: { wallet_frozen: true },
+      });
+      const questId = new Types.ObjectId().toHexString();
+
+      const result = (await h.service.createConversionReward(
+        {
+          reward_type: 'GoGoQuest rank 1',
+          reward_amount: 1200,
+          reward_currency: 'THB',
+          user: h.userId,
+        },
+        'key-quest-frozen',
+        ACTOR,
+        undefined,
+        { questId, rank: 1, payoutKey: 'quest:payout:frozen' },
+      )) as Record<string, unknown>;
+
+      expect(h.conversions).toHaveLength(1);
+      expect(h.adjustments).toHaveLength(0);
+      expect(result).toMatchObject({
+        offer_name: 'reward_conversion_quest',
+        conversion_status: 'approved',
+        payout: 1200,
+        currency: 'THB',
+        adv_sub3: questId,
+        adv_sub5: '1',
+        quest_payout_key: 'quest:payout:frozen',
+      });
+      // The quest path takes no member lock and reads no frozen flag.
+      expect(h.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    },
+  );
 });
