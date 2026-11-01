@@ -29,8 +29,10 @@ import {
 @ApiTags('Discover')
 @Controller('admin/discover')
 @UseGuards(AuthAdminGuard, RolesGuard)
-// Reads are viewer-open with brands:view; every write below stays
-// support + brands:manage per route (the SearchController split, #279).
+// Fail-closed default: a route added later without its own @Roles needs
+// support. Only the read below overrides it (viewer + brands:view); every
+// write also keeps support + brands:manage per route (#5133 L2).
+@Roles('support')
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class DiscoverController {

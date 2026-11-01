@@ -12,6 +12,7 @@ import {
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminGoGoPassService } from './admin-gogopass.service';
@@ -361,6 +362,106 @@ describe('AdminGoGoPassService summary (#4209)', () => {
       pilotCap: 100,
     });
     expect(models.memberships.calls).toEqual([]);
+  });
+});
+
+/**
+ * #5140 L3: the waiver read and the points read are independent, so they run
+ * together. The waiver read is held open here; the points read must already
+ * have started, and the numbers must be the sequential ones.
+ */
+describe('AdminGoGoPassService reads run in parallel (#5140 L3)', () => {
+  function holdWaivers(models: GoGoPassModels) {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const find = models.redemptions.find.bind(models.redemptions);
+    models.redemptions.find = ((filter: Record<string, unknown>) => {
+      const query = find(filter);
+      const exec = query.exec.bind(query);
+      query.exec = () => gate.then(() => exec());
+      return query;
+    }) as typeof models.redemptions.find;
+    return release;
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('summary starts the points read while the waiver read is still open', async () => {
+    const { service, models } = setup();
+    const release = holdWaivers(models);
+
+    const pending = service.summary(HQ_ACCESS, FIXTURE_NOW, PRODUCTION);
+    await settle();
+    expect(models.points.calls).toContain('find');
+    release();
+
+    await expect(pending).resolves.toMatchObject({
+      pilotMembers: 4,
+      freeWithdrawalsUsed: 3,
+      feesWaived: { amount: 47.9, currency: 'THB' },
+      extraQuestPoints: 38,
+    });
+  });
+
+  it('member starts the points read while the waiver read is still open', async () => {
+    const { service, models } = setup();
+    const release = holdWaivers(models);
+
+    const pending = service.member(
+      String(IDS.u1),
+      HQ_ACCESS,
+      FIXTURE_NOW,
+      PRODUCTION,
+    );
+    await settle();
+    expect(models.points.calls).toContain('find');
+    release();
+
+    await expect(pending).resolves.toMatchObject({
+      freeWithdrawalsUsed: 1,
+      feesWaived: { amount: 15.5, currency: 'THB' },
+      extraQuestPoints: 30,
+    });
+  });
+});
+
+/**
+ * #5140 L5: the scope sits inside the `$lookup`, and the fake store keeps
+ * Mongo's rule that an ObjectId and its hex string are different values.
+ */
+describe('AdminGoGoPassService $lookup scope (#5140 L5)', () => {
+  it('joins users with the market scope and the erased filter inside the join', async () => {
+    const { service, models } = setup();
+
+    await service.summary(country('TH'), FIXTURE_NOW, PRODUCTION);
+
+    expect(models.memberships.pipelines[0][1]).toEqual({
+      $lookup: {
+        from: 'users',
+        localField: 'user_id',
+        foreignField: '_id',
+        pipeline: [
+          { $match: mergeMarketScope({ anonymized_at: null }, ['TH']) },
+          { $project: { username: 1 } },
+        ],
+        as: 'user',
+      },
+    });
+  });
+
+  it('does not match an ObjectId against its hex string, as Mongo does not', async () => {
+    const { service } = setup((fixture) => {
+      // A string user_id on the membership would never join a user _id.
+      fixture.memberships = fixture.memberships.map((row) => ({
+        ...row,
+        user_id: String(row.user_id),
+      }));
+    });
+
+    const summary = await service.summary(HQ_ACCESS, FIXTURE_NOW, PRODUCTION);
+
+    expect(summary.pilotMembers).toBe(0);
   });
 });
 

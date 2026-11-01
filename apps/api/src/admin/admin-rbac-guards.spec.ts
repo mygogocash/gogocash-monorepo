@@ -1261,6 +1261,40 @@ describe('Discover admin read/write split (#5127)', () => {
     ).toBe(true);
   });
 
+  it('lets a custom role read only with brands:view (#5133 L4c)', () => {
+    expect(
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(proto.getSections, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses a viewer and a custom role on a route with no own @Roles (#5133 L2)', () => {
+    const unannotated = {};
+    expect(() =>
+      run(unannotated, {
+        sub: 'v-1',
+        role: 'viewer',
+        permissions: ['brands:view'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(unannotated, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
   it('refuses a viewer on every write and admits support with brands:manage', () => {
     for (const name of writes) {
       expect(() => run(proto[name], { sub: 'v-1', role: 'viewer' })).toThrow(
