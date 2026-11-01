@@ -49,6 +49,7 @@ const rows: UntaggedShopWeek[] = [
     shop: "Lazada Talent",
     count: 6,
     previousCount: 1,
+    brandPageId: "brand-lazada",
   },
   {
     week: "2026-W40",
@@ -57,6 +58,7 @@ const rows: UntaggedShopWeek[] = [
     shop: "Shopee TH",
     count: 2,
     previousCount: 3,
+    brandPageId: null,
   },
 ];
 

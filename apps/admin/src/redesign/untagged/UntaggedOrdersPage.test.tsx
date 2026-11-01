@@ -52,6 +52,7 @@ const SAMPLE: UntaggedOrdersReport = {
       shop: "Lazada Talent",
       count: 6,
       previousCount: 1,
+      brandPageId: "brand-lazada",
     },
     {
       week: "2026-W40",
@@ -60,6 +61,7 @@ const SAMPLE: UntaggedOrdersReport = {
       shop: "Shopee TH",
       count: 2,
       previousCount: 3,
+      brandPageId: null,
     },
     {
       week: "2026-W39",
@@ -68,6 +70,7 @@ const SAMPLE: UntaggedOrdersReport = {
       shop: "Lazada Talent",
       count: 3,
       previousCount: 0,
+      brandPageId: "brand-lazada",
     },
   ],
 };

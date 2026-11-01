@@ -661,6 +661,9 @@ describe('API route inventory', () => {
     //   /admin/rejection-reasons/map (`approver` + conversion:manage) (+2
     //   paths, +2 total, +2 role_gated), both HQ-only. The team list of
     //   partner notes the rules could not sort into a reason type.
+    // 2026-11-01 (#4201 BE-15): GET /admin/rejection-reasons/mapped on the
+    //   same controller (+1 path, +1 total, +1 role_gated). `viewer`,
+    //   HQ-only. Saved note→type rows for the redesign Rejection notes page.
     // 2026-10-21 (#3132, ports archive d2bb9ff1a): UniversalSearchController
     //   (+1 controller) with GET /admin/universal-search (+1 path, +1 total,
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
@@ -895,12 +898,14 @@ describe('API route inventory', () => {
       //   market-scoped like GET /admin/brand-pages. Count frames by brand
       //   status and programme state, plus a brand count per country tab.
       //   Read only, not MCP-allowlisted.
-      total: 671,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4201): GET
+      //   /admin/rejection-reasons/mapped, described above.
+      total: 672,
       controllers: 114,
-      paths: 582,
+      paths: 583,
       public: 97,
       authenticated: 149,
-      role_gated: 412,
+      role_gated: 413,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1034,6 +1039,7 @@ describe('API route inventory', () => {
   it('classifies the admin rejection-reason routes', () => {
     for (const [method, path, role] of [
       ['GET', '/admin/rejection-reasons/unmapped', 'viewer'],
+      ['GET', '/admin/rejection-reasons/mapped', 'viewer'],
       ['POST', '/admin/rejection-reasons/map', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({

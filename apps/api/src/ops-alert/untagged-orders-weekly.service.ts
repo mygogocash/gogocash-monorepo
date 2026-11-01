@@ -6,6 +6,7 @@ import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
 } from 'src/admin/commission-management/affiliate-networks';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { bangkokIsoWeek, type BangkokIsoWeek } from 'src/utils/bangkok-day';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { OpsAlertService } from './ops-alert.service';
@@ -47,6 +48,11 @@ export interface UntaggedShopWeek {
   count: number;
   /** The same shop's count the week before, for the trend. */
   previous_count: number;
+  /**
+   * Brand page id for "Open brand" (#4201). Null when the offer has no
+   * `brand_id` yet (legacy / unmatched programme).
+   */
+  brand_page_id: string | null;
 }
 
 /**
@@ -99,6 +105,8 @@ export class UntaggedOrdersWeeklyService {
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     private readonly opsAlerts: OpsAlertService,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
   ) {}
 
   async weeklyReport(
@@ -106,6 +114,7 @@ export class UntaggedOrdersWeeklyService {
     weeks: number = REPORT_WEEKS,
   ): Promise<UntaggedWeeklyReport> {
     const read = await this.readWeeks(now, weeks);
+    const brandByOffer = await this.brandPageIdsForRows(read.rows);
     return {
       timezone: 'Asia/Bangkok',
       threshold: resolveUntaggedOrderWeeklyThreshold().threshold,
@@ -119,8 +128,47 @@ export class UntaggedOrdersWeeklyService {
         shop: row.shop,
         count: row.count,
         previous_count: row.previous_count,
+        brand_page_id:
+          brandByOffer.get(`${row.source}:${row.offer_id}`) ?? null,
       })),
     };
+  }
+
+  /**
+   * Resolve offer_id (+ partner source) → brand Mongo id for the brand page.
+   * Offers without `brand_id` stay null so the UI keeps "Waiting on the server"
+   * only for those shops.
+   */
+  private async brandPageIdsForRows(
+    rows: readonly ShopWeekRead[],
+  ): Promise<Map<string, string>> {
+    const pairs = new Map<string, { source: string; offer_id: number }>();
+    for (const row of rows) {
+      const key = `${row.source}:${row.offer_id}`;
+      if (!Number.isFinite(row.offer_id)) continue;
+      pairs.set(key, { source: row.source, offer_id: row.offer_id });
+    }
+    const out = new Map<string, string>();
+    if (pairs.size === 0) return out;
+
+    const offerIds = [...new Set([...pairs.values()].map((p) => p.offer_id))];
+    const offers = await this.offerModel
+      .find(
+        { offer_id: { $in: offerIds } },
+        { offer_id: 1, source: 1, brand_id: 1 },
+      )
+      .lean()
+      .exec();
+
+    for (const offer of offers) {
+      const offerId = Number(offer.offer_id);
+      if (!Number.isFinite(offerId) || !offer.brand_id) continue;
+      const source = String(offer.source ?? 'involve');
+      const key = `${source}:${offerId}`;
+      if (!pairs.has(key)) continue;
+      out.set(key, String(offer.brand_id));
+    }
+    return out;
   }
 
   private async readWeeks(

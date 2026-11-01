@@ -9,9 +9,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
 import { Request } from 'express';
+import { Model, Types } from 'mongoose';
 
 import {
   CONVERSION_REJECTION_REASON_TYPES,
@@ -30,6 +32,7 @@ import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { isHqCountrySet } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 
 const REJECTION_REASONS_HQ_ONLY =
   'Unsorted rejection notes are for head-office admins only.';
@@ -46,12 +49,11 @@ export class MapRejectionNoteDto {
 }
 
 /**
- * #3131 / #3127 D4 — the team list of partner notes on rejected orders that
- * the rules could not sort into a reason type, and the action that sorts one.
+ * #3131 / #3127 D4 / #4201 — partner rejection notes the rules could not sort,
+ * the saved note→type list, and the action that sorts or changes one.
  *
- * API only for now: the admin screen is still being designed with the owner.
  * HQ-only, because the notes come from every market's partner feed.
- * - list: `viewer`, like the held-conversion list.
+ * - unmapped / mapped lists: `viewer`, like the held-conversion list.
  * - map: `approver` + conversion:manage, the conversion-decision tier. It
  *   changes the type future rejected orders with that note are given, never a
  *   status, amount or payout, and it is written to the admin activity log.
@@ -66,6 +68,8 @@ export class RejectionReasonsAdminController {
     private readonly rejectionReasons: RejectionReasonService,
     private readonly adminScope: AdminScopeService,
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(UserAdmin.name)
+    private readonly userAdminModel: Model<UserAdmin>,
   ) {}
 
   @Roles('viewer')
@@ -80,6 +84,38 @@ export class RejectionReasonsAdminController {
       items: await this.rejectionReasons.listOpen(
         Number.isFinite(limit) ? limit : undefined,
       ),
+    };
+  }
+
+  /** #4201 / BE-15 — saved notes with a type, newest save first. */
+  @Roles('viewer')
+  @Get('mapped')
+  async listMapped(
+    @Req() request: Request,
+    @Query('limit') limitRaw?: string,
+  ) {
+    await this.requireHq(request);
+    const limit = Number.parseInt(String(limitRaw ?? ''), 10);
+    const rows = await this.rejectionReasons.listMapped(
+      Number.isFinite(limit) ? limit : undefined,
+    );
+    const labels = await this.adminLabels(
+      rows.map((row) => row.mapped_by).filter(Boolean),
+    );
+    return {
+      items: rows.map((row) => ({
+        note_key: row.note_key,
+        sample_note: row.sample_note,
+        source: row.source,
+        type: row.type,
+        mapped_by: row.mapped_by,
+        mapped_by_label: labels.get(row.mapped_by) ?? null,
+        mapped_at:
+          row.mapped_at instanceof Date
+            ? row.mapped_at.toISOString()
+            : String(row.mapped_at),
+        sightings: row.sightings,
+      })),
     };
   }
 
@@ -125,5 +161,58 @@ export class RejectionReasonsAdminController {
     if (!isHqCountrySet(access.countrySet)) {
       throw new ForbiddenException(REJECTION_REASONS_HQ_ONLY);
     }
+  }
+
+  /**
+   * Platform-activity style admin label: email preferred, else username.
+   * Missing admins stay null so the page can still show the saved type.
+   */
+  private async adminLabels(
+    ids: string[],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+    const labels = new Map<string, string>();
+    if (unique.length === 0) return labels;
+
+    const objectIds = unique
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+    const rows = await this.userAdminModel
+      .find(
+        objectIds.length > 0
+          ? {
+              $or: [
+                { _id: { $in: objectIds } },
+                { email: { $in: unique } },
+                { username: { $in: unique } },
+              ],
+            }
+          : {
+              $or: [
+                { email: { $in: unique } },
+                { username: { $in: unique } },
+              ],
+            },
+        { email: 1, username: 1 },
+      )
+      .lean()
+      .exec();
+
+    for (const row of rows) {
+      const label =
+        (typeof row.email === 'string' && row.email.trim()) ||
+        (typeof row.username === 'string' && row.username.trim()) ||
+        null;
+      if (!label) continue;
+      const id = String(row._id);
+      labels.set(id, label);
+      if (typeof row.email === 'string' && row.email.trim()) {
+        labels.set(row.email.trim(), label);
+      }
+      if (typeof row.username === 'string' && row.username.trim()) {
+        labels.set(row.username.trim(), label);
+      }
+    }
+    return labels;
   }
 }
