@@ -128,9 +128,7 @@ export function isPartnerTrackingUrl(value: unknown): boolean {
  */
 export function assertNotPartnerTrackingUrl(value: unknown): void {
   if (!isPartnerTrackingUrl(linkTextOf(value))) return;
-  throw new BadRequestException(
-    `This ${PARTNER_TRACKING_URL_REFUSAL}`,
-  );
+  throw new BadRequestException(`This ${PARTNER_TRACKING_URL_REFUSAL}`);
 }
 
 /** A field's link text: the value itself, or the `url` of a link object (the floating widget link). */
