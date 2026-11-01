@@ -63,6 +63,14 @@ export type BrandPagesQuery = {
   sort?: "name" | "live_rate";
 };
 
+export type BrandMediaFile = {
+  name: string | null;
+  uploaded_at: string | null;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+};
+
 export type BrandProgramme = {
   offer_id: string;
   name: string;
@@ -70,8 +78,21 @@ export type BrandProgramme = {
   source: string;
   state: ProgrammeState;
   highest_rate: number | null;
+  /** #3980 — program max cap; null means no max cap. */
+  max_cap?: number | null;
+  currency?: string;
   total_approval_days: number;
   approval_is_default: boolean;
+  /** #3980 — "N to confirm". */
+  tracking_days?: number;
+  /** #3980 — "M to pay". */
+  confirm_days?: number;
+  flow_type?: "three_step" | "two_step";
+  /**
+   * #3980 — Applied (waiting) / Since (paused) instant. Null when unknown or
+   * the state has no date line.
+   */
+  state_at?: string | null;
   is_main: boolean;
   is_worldwide: boolean;
   /** Countries this link works in; empty when worldwide. */
@@ -83,7 +104,7 @@ export type BrandProgramme = {
 export type BrandPageTab = { code: string; count: number };
 
 export type BrandPageView = {
-  brand: { _id: string; name: string };
+  brand: { _id: string; name: string; /** #3980 */ slug?: string };
   /** `ALL` or the country tab being shown. */
   view: string;
   tabs: BrandPageTab[];
@@ -97,6 +118,9 @@ export type BrandPageView = {
     cover: string;
     logo_is_brand: boolean;
     cover_is_brand: boolean;
+    /** #3980 — file name, pixels, bytes, upload day when known. */
+    logo_file?: BrandMediaFile | null;
+    cover_file?: BrandMediaFile | null;
   };
   info: {
     name: string;
@@ -130,6 +154,13 @@ export type BrandPageView = {
     picked_on: "country" | "all" | "auto";
   } | null;
   customer_rate: number | null;
+  /** #3980 — partner rate for the main link (program-page fee math). */
+  partner_rate?: number | null;
+  /** #3980 — Fee Structure % used for partner ↔ member math. */
+  fee_percent?: number;
+  /** #3980 — main link max cap. */
+  max_cap?: number | null;
+  max_cap_currency?: string | null;
   /** Countries with two or more live links and no main link yet. */
   countries_without_main: string[];
   /**
@@ -210,6 +241,8 @@ export type LinkSuggestion = {
 
 export type BrandPageInfoInput = {
   name?: string;
+  /** #3980 — brand URL slug. */
+  slug?: string;
   top_brands?: boolean;
   platform?: boolean;
   offer_display_tags?: OfferDisplayTags;

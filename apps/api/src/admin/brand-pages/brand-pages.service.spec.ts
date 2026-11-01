@@ -44,6 +44,8 @@ const OFFERS = [
     offer_name_display: 'Shopee',
     source: 'involve',
     commission_store: 0.29,
+    max_cap: 500,
+    currency: 'THB',
     extra_store: true,
     is_platform: true,
     offer_display_tags: {
@@ -71,6 +73,7 @@ const OFFERS = [
     source: 'involve',
     commission_store: 7.84,
     partner_availability: 'unavailable',
+    partner_hidden_at: new Date('2026-10-08T12:00:00.000Z'),
     ...TH,
     ...TERMS,
   },
@@ -148,12 +151,13 @@ const BRANDS = [
   {
     _id: SHOPEE,
     brand_name: 'Shopee',
+    brand_slug: 'shopee-th',
     logo: 'https://media.gogocash.co/shopee.png',
     main_links: [{ country: 'TH', offer_id: CPS, set_by: 'ops@gogocash.co' }],
   },
-  { _id: LAZADA, brand_name: 'Lazada' },
-  { _id: SOLO, brand_name: 'HomePro' },
-  { _id: TAOBAO, brand_name: 'Taobao' },
+  { _id: LAZADA, brand_name: 'Lazada', brand_slug: 'lazada' },
+  { _id: SOLO, brand_name: 'HomePro', brand_slug: 'homepro' },
+  { _id: TAOBAO, brand_name: 'Taobao', brand_slug: 'taobao' },
 ];
 
 const ACTOR = { id: 'admin-1', label: 'ops@gogocash.co' };
@@ -167,9 +171,12 @@ describe('BrandPagesService', () => {
   let brandModel: {
     find: jest.Mock;
     findById: jest.Mock;
+    findOne: jest.Mock;
+    findByIdAndUpdate: jest.Mock;
     updateOne: jest.Mock;
   };
   let couponModel: { find: jest.Mock };
+  let feeRateModel: { findOne: jest.Mock };
   let adminService: { updateOffer: jest.Mock };
   let activity: { append: jest.Mock };
   let categoryIntegrity: {
@@ -198,10 +205,22 @@ describe('BrandPagesService', () => {
       findById: jest.fn((id: string) =>
         lean(BRANDS.find((b) => String(b._id) === String(id)) ?? null),
       ),
+      findOne: jest.fn(() => lean(null)),
+      findByIdAndUpdate: jest.fn((_id: unknown, update: { $set?: object }) => ({
+        exec: jest.fn().mockResolvedValue({
+          ...BRANDS.find((b) => String(b._id) === String(_id)),
+          ...(update?.$set ?? {}),
+        }),
+      })),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     couponModel = {
       find: jest.fn(() => lean([])),
+    };
+    feeRateModel = {
+      findOne: jest.fn(() => ({
+        lean: () => ({ exec: jest.fn().mockResolvedValue({ system: 30 }) }),
+      })),
     };
     adminService = { updateOffer: jest.fn().mockResolvedValue({}) };
     activity = { append: jest.fn().mockResolvedValue(undefined) };
@@ -213,6 +232,7 @@ describe('BrandPagesService', () => {
       offerModel as never,
       brandModel as never,
       couponModel as never,
+      feeRateModel as never,
       adminService as never,
       activity as never,
       categoryIntegrity as never,
@@ -505,7 +525,11 @@ describe('BrandPagesService', () => {
     it('given Shopee on the TH tab > then TH links show, main link on top, with tabs for every country', async () => {
       const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
 
-      expect(page.brand).toEqual({ _id: String(SHOPEE), name: 'Shopee' });
+      expect(page.brand).toEqual({
+        _id: String(SHOPEE),
+        name: 'Shopee',
+        slug: 'shopee-th',
+      });
       expect(page.view).toBe('TH');
       expect(page.tabs).toEqual([
         { code: 'ALL', count: 4 },
@@ -525,11 +549,28 @@ describe('BrandPagesService', () => {
         picked_on: 'country',
       });
       expect(page.customer_rate).toBe(0.29);
+      expect(page.partner_rate).toBe(0.42);
+      expect(page.fee_percent).toBe(30);
+      expect(page.max_cap).toBe(500);
+      expect(page.max_cap_currency).toBe('THB');
+      expect(page.programmes[0]).toMatchObject({
+        max_cap: 500,
+        currency: 'THB',
+        tracking_days: 60,
+        confirm_days: 45,
+        flow_type: 'three_step',
+      });
+      expect(page.programmes[2]).toMatchObject({
+        state: 'hidden_by_partner',
+        state_at: '2026-10-08T12:00:00.000Z',
+      });
       expect(page.media).toEqual({
         logo: 'https://media.gogocash.co/shopee.png',
         cover: 'https://media.gogocash.co/shopee-th-cover.jpg',
         logo_is_brand: true,
         cover_is_brand: false,
+        logo_file: null,
+        cover_file: null,
       });
       expect(page.info).toMatchObject({
         name: 'Shopee',
@@ -1080,6 +1121,53 @@ describe('BrandPagesService', () => {
         set: update.$set,
         options,
       }));
+
+    it('given a new slug > then the brand keeps the old one as a former slug and logs the change (#3980)', async () => {
+      await service.updateInfo(
+        String(SHOPEE),
+        'TH',
+        { slug: 'Shopee Thailand' },
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        SHOPEE,
+        {
+          $set: {
+            brand_slug: 'shopee-thailand',
+            former_slugs: ['shopee-th'],
+          },
+        },
+        expect.anything(),
+      );
+      expect(activity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand.info.updated',
+          summary: 'Changed the slug from shopee-th to shopee-thailand',
+          metadata: expect.objectContaining({
+            brand_slug_before: 'shopee-th',
+            brand_slug_after: 'shopee-thailand',
+          }),
+        }),
+      );
+    });
+
+    it('given a slug another brand already used > then it is refused (#3980)', async () => {
+      brandModel.findOne.mockImplementation(() =>
+        lean({ _id: LAZADA, brand_slug: 'lazada' }),
+      );
+
+      await expect(
+        service.updateInfo(
+          String(SHOPEE),
+          'TH',
+          { slug: 'lazada' },
+          HQ_ACCESS,
+          ACTOR,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
 
     it("given new brand info > then every link of the brand, in every country, gets only the fields on screen in one write, and Top Brands sits on each country's main link", async () => {
       await service.updateInfo(

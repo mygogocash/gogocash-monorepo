@@ -257,6 +257,18 @@ export default function BrandInfoSection({
                 </span>
               </span>
             </EditRow>
+            <EditRow label="Slug">
+              <FormField
+                label="Slug"
+                hideLabel
+                value={draft.slug}
+                help="Lowercase letters, numbers and hyphens."
+                className="font-ggc-mono"
+                onChange={(event) =>
+                  setDraft((d) => ({ ...d, slug: event.target.value }))
+                }
+              />
+            </EditRow>
             <EditRow label="Brand ID">
               <span className="text-ggc-body flex flex-col gap-0.5 pt-2">
                 <span className="font-ggc-mono text-ggc-id-body text-ggc-ink">
@@ -327,6 +339,19 @@ export default function BrandInfoSection({
                   { label: "Name", value: page.info.name || page.brand.name },
                   { label: "Category", value: page.info.category || "—" },
                   { label: "Countries", value: countries },
+                  ...(page.brand.slug
+                    ? [
+                        {
+                          label: "Slug",
+                          value: page.brand.slug,
+                          mono: true as const,
+                          copy: {
+                            text: page.brand.slug,
+                            label: `Copy slug ${page.brand.slug}`,
+                          },
+                        },
+                      ]
+                    : []),
                   {
                     label: "Brand ID",
                     value: brandId,

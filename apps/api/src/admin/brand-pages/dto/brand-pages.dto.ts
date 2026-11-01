@@ -102,6 +102,18 @@ export class UpdateBrandPageInfoDto {
   @MaxLength(120)
   name?: string;
 
+  /**
+   * #3980 — brand URL slug. Lowercase letters, numbers and hyphens after
+   * normalize; refused when another brand (or its former slug) holds it.
+   */
+  @ApiPropertyOptional({
+    description: 'Brand URL slug (lowercase letters, numbers, hyphens)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  slug?: string;
+
   @ApiPropertyOptional({ description: 'Show the brand in Top Brands' })
   @IsOptional()
   @IsBoolean()

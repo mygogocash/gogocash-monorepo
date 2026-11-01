@@ -58,6 +58,14 @@ export class Brand {
   @Prop({ required: true, trim: true, lowercase: true })
   brand_slug: string;
 
+  /**
+   * #3980 — previous `brand_slug` values kept so customer links with an old
+   * slug still resolve, and so no other brand can take a retired slug. The
+   * current `brand_slug` is never listed here.
+   */
+  @Prop({ type: [String], default: undefined })
+  former_slugs?: string[];
+
   @Prop({ trim: true })
   default_country?: string;
 
@@ -169,6 +177,8 @@ export const BrandSchema = SchemaFactory.createForClass(Brand);
 // already present; do not drop. Concurrent writers still fail closed on duplicate.
 BrandSchema.index({ brand_slug: 1 }, { unique: true, sparse: true });
 BrandSchema.index({ shop_slug: 1 }, { unique: true, sparse: true });
+/** #3980 — resolve and uniqueness for retired URL slugs. */
+BrandSchema.index({ former_slugs: 1 }, { sparse: true });
 BrandSchema.index({ disabled: 1, brand_name: 1 });
 BrandSchema.index({ is_global: 1 });
 BrandSchema.index({ shop_status: 1, shop_visible: 1 });

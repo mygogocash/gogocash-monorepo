@@ -4,12 +4,34 @@ import { useRef, useState } from "react";
 
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { formatDate } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import type { BrandPageView } from "@/types/brandPages";
+import type { BrandMediaFile, BrandPageView } from "@/types/brandPages";
 import { pathImage } from "@/utils/helper";
 
 import Button from "../../ui/Button";
 import { ErrorLine, SectionHead } from "../parts";
+
+/** "shopee-th-square.webp · 1,024 × 1,024 px · 25 KB · 22/10/2026" — skip blanks. */
+function mediaFileLine(file: BrandMediaFile | null | undefined): string | null {
+  if (!file) return null;
+  const parts: string[] = [];
+  if (file.name) parts.push(file.name);
+  if (file.width != null && file.height != null) {
+    parts.push(
+      `${file.width.toLocaleString("en-US")} × ${file.height.toLocaleString("en-US")} px`,
+    );
+  }
+  if (file.size_bytes != null && file.size_bytes > 0) {
+    const kb = Math.max(1, Math.round(file.size_bytes / 1024));
+    parts.push(`${kb.toLocaleString("en-US")} KB`);
+  }
+  if (file.uploaded_at) {
+    const day = formatDate(file.uploaded_at, "");
+    if (day) parts.push(day);
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
 
 type Kind = "logo" | "banner";
 
@@ -75,15 +97,18 @@ function MediaRow({
   kind,
   current,
   source,
+  fileMeta,
   canEdit,
   onSave,
 }: {
   kind: Kind;
   current: string;
   source: string;
+  fileMeta?: BrandMediaFile | null;
   canEdit: boolean;
   onSave: (kind: Kind, file: File) => Promise<void>;
 }) {
+  const details = mediaFileLine(fileMeta);
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -114,12 +139,14 @@ function MediaRow({
         <Preview kind={kind} src={pendingUrl || current} />
         <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
           <span className="text-ggc-body text-ggc-ink [overflow-wrap:anywhere]">
-            {file ? file.name : source}
+            {file ? file.name : (details ?? source)}
           </span>
           {file ? (
             <span className="text-ggc-caption text-ggc-ink-faint">
               Not saved yet
             </span>
+          ) : details ? (
+            <span className="text-ggc-caption text-ggc-ink-faint">{source}</span>
           ) : null}
         </span>
         {canEdit ? (
@@ -219,6 +246,7 @@ export default function LogoCoverSection({
                 : fromMain
               : "No logo yet"
           }
+          fileMeta={page.media.logo_file}
           canEdit={canEditLogo}
           onSave={onSave}
         />
@@ -234,6 +262,7 @@ export default function LogoCoverSection({
                 : fromMain
               : "No cover yet"
           }
+          fileMeta={page.media.cover_file}
           canEdit={canEditCover}
           onSave={onSave}
         />

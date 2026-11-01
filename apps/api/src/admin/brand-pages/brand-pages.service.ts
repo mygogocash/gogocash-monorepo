@@ -18,6 +18,11 @@ import {
   type AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 
+import {
+  brandSlugConflictMessage,
+  brandSlugTakenFilter,
+  normalizeBrandSlugInput,
+} from 'src/brand/brand-slug';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
 import {
@@ -36,6 +41,7 @@ import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { toIso2Server } from 'src/utils/country';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { AdminService } from '../admin.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -62,7 +68,9 @@ import {
   isWorldwideLink,
   linkCountries,
   orderProgrammes,
+  partnerRateFromMember,
   programmeView,
+  resolveBrandPageFeePercent,
   serving,
   type BrandPageMedia,
   type OfferMediaFields,
@@ -111,6 +119,8 @@ export type PageOffer = ProgrammeOffer & {
 export type PageBrand = BrandPageMedia & {
   _id: Types.ObjectId;
   brand_name?: string;
+  brand_slug?: string;
+  former_slugs?: string[];
   is_global?: boolean;
   default_country?: string;
   main_links?: BrandMainLink[];
@@ -166,6 +176,8 @@ type BuiltListRow = {
 
 export type BrandInfoUpdate = {
   name?: string;
+  /** #3980 — brand URL slug (lowercase letters, numbers, hyphens). */
+  slug?: string;
   top_brands?: boolean;
   platform?: boolean;
   offer_display_tags?: unknown;
@@ -339,6 +351,7 @@ export class BrandPagesService {
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
     @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
+    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     private readonly adminService: AdminService,
     private readonly activity: AdminActivityService,
     private readonly categoryIntegrity: CategoryIntegrityService,
@@ -564,7 +577,12 @@ export class BrandPagesService {
         dto.offer_display_tags,
       );
     }
-    if (!Object.keys(patch).length && dto.top_brands === undefined) {
+    const slugChange = await this.prepareSlugChange(ctx.brand, dto.slug);
+    if (
+      !Object.keys(patch).length &&
+      dto.top_brands === undefined &&
+      !slugChange
+    ) {
       throw new BadRequestException('Nothing to save.');
     }
     const holders = mainLinksAnywhere(ctx);
@@ -590,6 +608,9 @@ export class BrandPagesService {
         patch,
       );
     }
+    if (slugChange) {
+      await this.writeBrandSlug(ctx.brand._id, slugChange);
+    }
     let topBrandsSaved = false;
     try {
       if (setsTopBrands) {
@@ -603,6 +624,7 @@ export class BrandPagesService {
     } finally {
       const changed = [
         ...infoLabels(patch),
+        ...(slugChange ? ['Slug'] : []),
         ...(topBrandsSaved ? ['Top Brands'] : []),
       ];
       if (changed.length) {
@@ -613,17 +635,79 @@ export class BrandPagesService {
           action: 'brand.info.updated',
           entity_type: 'brand',
           entity_id: String(ctx.brand._id),
-          summary: `Changed the ${changed.join(', ')} on ${ctx.views.length} links`,
+          summary: slugChange
+            ? `Changed the slug from ${slugChange.before} to ${slugChange.after}`
+            : `Changed the ${changed.join(', ')} on ${ctx.views.length} links`,
           metadata: {
             ...activityGeoMetadata(ctx.countries, access),
             view: ctx.country,
-            fields: Object.keys(patch),
+            fields: [
+              ...Object.keys(patch),
+              ...(slugChange ? ['brand_slug'] : []),
+            ],
             top_brands: topBrandsSaved ? dto.top_brands : undefined,
+            ...(slugChange
+              ? {
+                  brand_slug_before: slugChange.before,
+                  brand_slug_after: slugChange.after,
+                }
+              : {}),
           },
         });
       }
     }
     return this.get(brandId, view, access);
+  }
+
+  /**
+   * #3980 — normalize and uniqueness-check a brand slug change. Returns null
+   * when the slug is unchanged or not supplied. Shared filter with #4365 so a
+   * retired slug stays reserved.
+   */
+  private async prepareSlugChange(
+    brand: PageBrand,
+    raw: string | undefined,
+  ): Promise<{ before: string; after: string; former_slugs: string[] } | null> {
+    if (raw === undefined) return null;
+    const current = text(brand.brand_slug);
+    const next = normalizeBrandSlugInput(raw);
+    if (!next) {
+      throw new BadRequestException(
+        'Slug must use lowercase letters, numbers and hyphens.',
+      );
+    }
+    if (next === current) return null;
+    const taken = await this.brandModel
+      .findOne(brandSlugTakenFilter(next, brand._id))
+      .lean();
+    if (taken) {
+      throw new ConflictException(brandSlugConflictMessage(next));
+    }
+    const former_slugs = [
+      ...new Set(
+        [...(brand.former_slugs ?? []), current]
+          .map((s) => text(s))
+          .filter((s) => s && s !== next),
+      ),
+    ];
+    return { before: current, after: next, former_slugs };
+  }
+
+  private async writeBrandSlug(
+    brandId: Types.ObjectId,
+    change: { after: string; former_slugs: string[] },
+  ): Promise<void> {
+    const updated = await this.brandModel
+      .findByIdAndUpdate(
+        brandId,
+        mongoSetUpdate({
+          brand_slug: change.after,
+          former_slugs: change.former_slugs,
+        }),
+        { returnDocument: 'after', runValidators: true },
+      )
+      .exec();
+    if (!updated) throw new NotFoundException('Brand not found.');
   }
 
   /** One write for every link's brand-info fields, and nothing else. */
@@ -991,8 +1075,23 @@ export class BrandPagesService {
     );
     const coupon = rollupBrandCoupons({ coupons, offersById, now });
 
+    const feeRow = (await this.feeRateModel.findOne().lean().exec()) as {
+      system?: unknown;
+    } | null;
+    const fee_percent = resolveBrandPageFeePercent(feeRow?.system);
+    const mainView = views.find((v) => v.offer_id === mainId) ?? null;
+    const customer_rate = mainView?.highest_rate ?? null;
+    const partner_rate =
+      customer_rate == null
+        ? null
+        : partnerRateFromMember(customer_rate, fee_percent);
+
     return {
-      brand: { _id: String(brand._id), name: text(brand.brand_name) },
+      brand: {
+        _id: String(brand._id),
+        name: text(brand.brand_name),
+        slug: text(brand.brand_slug),
+      },
       view: country,
       tabs: this.tabs(ctx),
       countries: inScope(countries),
@@ -1017,8 +1116,12 @@ export class BrandPagesService {
         main_in: inScope(p.main_in),
       })),
       main_link: mainId ? this.mainLinkInfo(brand, country, mainId) : null,
-      customer_rate:
-        views.find((v) => v.offer_id === mainId)?.highest_rate ?? null,
+      customer_rate,
+      // #3980 — main-link economics for the customers-see frame.
+      partner_rate,
+      fee_percent,
+      max_cap: mainView?.max_cap ?? null,
+      max_cap_currency: mainView?.currency ?? null,
       link_suggestions: this.suggestions(ctx),
       countries_without_main: ctx.visible.filter(
         (c) =>

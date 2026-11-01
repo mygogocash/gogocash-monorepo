@@ -2,10 +2,13 @@ import {
   brandPageMedia,
   effectiveMainLinkId,
   highestRate,
+  mediaFileView,
   orderProgrammes,
   partnerLabel,
+  partnerRateFromMember,
   programmeState,
   programmeView,
+  resolveBrandPageFeePercent,
   totalApproval,
   type ProgrammeView,
 } from './brand-page.util';
@@ -18,8 +21,14 @@ function view(overrides: Partial<ProgrammeView>): ProgrammeView {
     source: 'involve',
     state: 'live',
     highest_rate: null,
+    max_cap: null,
+    currency: 'THB',
     total_approval_days: 60,
     approval_is_default: true,
+    tracking_days: 30,
+    confirm_days: 30,
+    flow_type: 'three_step',
+    state_at: null,
     is_main: false,
     is_worldwide: false,
     countries: ['TH'],
@@ -144,12 +153,104 @@ describe('programmeView', () => {
       source: 'involve',
       state: 'live',
       highest_rate: 18.13,
+      max_cap: null,
+      currency: 'THB',
       total_approval_days: 105,
       approval_is_default: false,
+      tracking_days: 60,
+      confirm_days: 45,
+      flow_type: 'three_step',
+      state_at: null,
       is_main: false,
       is_worldwide: false,
       countries: [],
       main_in: [],
+    });
+  });
+
+  it('given a max cap and currency > then both sit on the programme (#3980)', () => {
+    expect(
+      programmeView({
+        _id: 'capped',
+        max_cap: 500,
+        currency: 'THB',
+        commission_store: 15,
+      }),
+    ).toMatchObject({ max_cap: 500, currency: 'THB' });
+    expect(
+      programmeView({ _id: 'none', max_cap: 0, commission_store: 1 }),
+    ).toMatchObject({ max_cap: null });
+  });
+
+  it('given Waiting for review > then Applied uses the day the programme first appeared (#3980)', () => {
+    expect(
+      programmeView({
+        _id: 'wait',
+        status: 'pending_review',
+        createdAt: new Date('2026-10-12T08:00:00.000Z'),
+      }).state_at,
+    ).toBe('2026-10-12T08:00:00.000Z');
+  });
+
+  it('given Paused > then Since uses partner_hidden_at (#3980)', () => {
+    expect(
+      programmeView({
+        _id: 'paused',
+        partner_availability: 'unavailable',
+        partner_hidden_at: new Date('2026-10-08T12:00:00.000Z'),
+      }).state_at,
+    ).toBe('2026-10-08T12:00:00.000Z');
+  });
+
+  it('given a live programme > then there is no Applied or Since date (#3980)', () => {
+    expect(
+      programmeView({
+        _id: 'live',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        partner_hidden_at: new Date('2026-02-01T00:00:00.000Z'),
+      }).state_at,
+    ).toBeNull();
+  });
+});
+
+describe('partnerRateFromMember (#3980)', () => {
+  it('given 15% member at 30% fee > then the partner pays 21.43%', () => {
+    expect(partnerRateFromMember(15, 30)).toBe(21.43);
+    expect(resolveBrandPageFeePercent(null)).toBe(30);
+    expect(resolveBrandPageFeePercent(20)).toBe(20);
+  });
+});
+
+describe('mediaFileView (#3980)', () => {
+  it('given a stored asset > then name and upload day show; missing pixels stay null', () => {
+    expect(
+      mediaFileView({
+        url: 'https://media.gogocash.co/brands/shopee-th-square.webp',
+        original_name: 'shopee-th-square.webp',
+        uploaded_at: new Date('2026-10-22T00:00:00.000Z'),
+        width: 1024,
+        height: 1024,
+        size_bytes: 25_600,
+      }),
+    ).toEqual({
+      name: 'shopee-th-square.webp',
+      uploaded_at: '2026-10-22T00:00:00.000Z',
+      width: 1024,
+      height: 1024,
+      size_bytes: 25_600,
+    });
+    expect(
+      mediaFileView({
+        url: 'https://media.gogocash.co/brands/old.png',
+        original_name: 'old.png',
+        uploaded_at: new Date('2026-01-01T00:00:00.000Z'),
+      }),
+    ).toEqual({
+      name: 'old.png',
+      uploaded_at: '2026-01-01T00:00:00.000Z',
+      width: null,
+      height: null,
+      size_bytes: null,
     });
   });
 });
@@ -306,6 +407,8 @@ describe('brandPageMedia', () => {
       cover: '',
       logo_is_brand: false,
       cover_is_brand: false,
+      logo_file: null,
+      cover_file: null,
     });
   });
 
@@ -328,6 +431,19 @@ describe('brandPageMedia', () => {
         {
           logo: 'https://media.gogocash.co/brand.png',
           banner: 'https://media.gogocash.co/brand-cover.webp',
+          logo_asset: {
+            url: 'https://media.gogocash.co/brand.png',
+            original_name: 'brand.png',
+            uploaded_at: new Date('2026-10-22T00:00:00.000Z'),
+            width: 1024,
+            height: 1024,
+            size_bytes: 25_600,
+          },
+          banner_asset: {
+            url: 'https://media.gogocash.co/brand-cover.webp',
+            original_name: 'brand-cover.webp',
+            uploaded_at: new Date('2026-10-22T00:00:00.000Z'),
+          },
         },
         {
           logo_desktop: 'https://media.gogocash.co/link.png',
@@ -339,6 +455,20 @@ describe('brandPageMedia', () => {
       cover: 'https://media.gogocash.co/brand-cover.webp',
       logo_is_brand: true,
       cover_is_brand: true,
+      logo_file: {
+        name: 'brand.png',
+        uploaded_at: '2026-10-22T00:00:00.000Z',
+        width: 1024,
+        height: 1024,
+        size_bytes: 25_600,
+      },
+      cover_file: {
+        name: 'brand-cover.webp',
+        uploaded_at: '2026-10-22T00:00:00.000Z',
+        width: null,
+        height: null,
+        size_bytes: null,
+      },
     });
   });
 });

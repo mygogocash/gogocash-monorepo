@@ -20,7 +20,9 @@ import { ErrorLine, SectionHead } from "../parts";
 import StateBox from "../StateBox";
 import {
   joinNames,
+  programApprovalSub,
   programCountries,
+  programMaxCapLabel,
   programStatus,
   sortPrograms,
 } from "./programDisplay";
@@ -109,7 +111,7 @@ export default function ProgramsSection({
       header: "Status",
       width: "170px",
       cell: (p) => {
-        const { pill, sub } = programStatus(p.state);
+        const { pill, sub } = programStatus(p.state, p.state_at);
         return <StatusPill status={pill} sub={sub} />;
       },
     },
@@ -123,19 +125,23 @@ export default function ProgramsSection({
             <TextCell sub="No rate yet">—</TextCell>
           </span>
         ) : p.state === "live" ? (
-          <TextCell strong>{formatRate(p.highest_rate)}</TextCell>
+          <TextCell strong sub={programMaxCapLabel(p)}>
+            {formatRate(p.highest_rate)}
+          </TextCell>
         ) : (
           <span className="text-ggc-ink-muted">
-            {formatRate(p.highest_rate)}
+            <TextCell sub={programMaxCapLabel(p)}>
+              {formatRate(p.highest_rate)}
+            </TextCell>
           </span>
         ),
     },
     {
       key: "approval",
       header: "Approval",
-      width: "130px",
+      width: "150px",
       cell: (p) => (
-        <TextCell sub={p.approval_is_default ? "Default period" : undefined}>
+        <TextCell sub={programApprovalSub(p)}>
           {countLabel(p.total_approval_days, "day", "days")}
         </TextCell>
       ),

@@ -168,15 +168,41 @@ export default function BrandPage({
       { value: counts.inactive, color: "grey" },
     ],
   };
+  const feePercent = page.fee_percent ?? 30;
+  const memberShare = Math.max(0, 100 - feePercent);
+  const maxCapLine =
+    page.max_cap != null && page.max_cap > 0
+      ? `max ${page.max_cap.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })} ${page.max_cap_currency?.trim() || "THB"}`
+      : null;
+  const economicsSub =
+    page.partner_rate != null
+      ? [
+          `partner pays ${formatRate(page.partner_rate)}`,
+          `GoGoCash keeps ${feePercent}%`,
+          ...(maxCapLine ? [maxCapLine] : []),
+        ].join(" · ")
+      : mainProgram
+        ? `From the main link, ${mainProgram.name}`
+        : "No main link yet";
   const customersFrame: SummaryTotal = {
     label: `${countryLabel(page.view)} customers see`,
     value: formatRate(page.customer_rate),
     unit: "",
-    sub: mainProgram
-      ? `From the main link, ${mainProgram.name}`
-      : "No main link yet",
-    barLabel: `Customers see ${formatRate(page.customer_rate)}`,
-    segments: [],
+    sub: economicsSub,
+    barLabel:
+      page.partner_rate != null
+        ? `Customers get ${memberShare}% of the partner rate; GoGoCash keeps ${feePercent}%`
+        : `Customers see ${formatRate(page.customer_rate)}`,
+    segments:
+      page.partner_rate != null
+        ? [
+            { value: memberShare, color: "green" },
+            { value: feePercent, color: "grey" },
+          ]
+        : [],
   };
 
   const makeMain = async (program: BrandProgramme) => {

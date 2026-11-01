@@ -75,6 +75,20 @@ export class CategoryMediaAsset {
 
   @Prop({ type: Date, required: false })
   uploaded_at?: Date;
+
+  /**
+   * #3980 — pixel size of the stored bytes when known (new uploads). Older
+   * assets leave these unset; readers must not invent dimensions.
+   */
+  @Prop({ required: false })
+  width?: number;
+
+  @Prop({ required: false })
+  height?: number;
+
+  /** Byte length of the stored object when known (new uploads). */
+  @Prop({ required: false })
+  size_bytes?: number;
 }
 
 export const CategoryMediaAssetSchema =
