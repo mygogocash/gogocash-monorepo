@@ -8,7 +8,7 @@
  * flipping the env needs no new image. Brand info Upsize/Coupon rows are
  * always computed; this switch only gates the app tags.
  */
-export const AUTO_BRAND_CARD_TAGS_ENABLED_ENV = 'AUTO_BRAND_CARD_TAGS_ENABLED';
+const AUTO_BRAND_CARD_TAGS_ENABLED_ENV = 'AUTO_BRAND_CARD_TAGS_ENABLED';
 
 export function isAutoBrandCardTagsEnabled(
   env: NodeJS.Dict<string> = process.env,

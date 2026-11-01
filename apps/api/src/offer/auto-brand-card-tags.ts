@@ -57,7 +57,7 @@ function programmeName(offer: UpsizeWindowOffer, fallbackId: string): string {
 }
 
 /** True when any upsize field is set — same idea as the admin upsize check. */
-export function hasUpsizeConfigured(offer: UpsizeWindowOffer): boolean {
+function hasUpsizeConfigured(offer: UpsizeWindowOffer): boolean {
   return Boolean(
     text(offer.upsize_start_date) ||
     text(offer.upsize_end_date) ||
@@ -99,7 +99,7 @@ export function resolveUpsizeTagStatus(
   return 'live';
 }
 
-export function upsizeTagForOffer(
+function upsizeTagForOffer(
   offer: UpsizeWindowOffer,
   nowMs: number,
 ): UpsizeTagSummary | null {
