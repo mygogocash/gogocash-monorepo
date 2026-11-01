@@ -26,6 +26,7 @@ import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
 import BrowserReceipts from "./BrowserReceipts";
+import GivenRewards from "./GivenRewards";
 import {
   REWARD_CHECK_TEXT,
   REWARD_CURRENCIES,
@@ -35,15 +36,15 @@ import {
 } from "./rewardEntry";
 
 /**
- * Rewards and compensation (redesign Page 4, #3511).
+ * Rewards and compensation (redesign Page 4, #3511 / #4178).
  *
  * The slice main can already do: one immediate grant through
  * `POST /withdraw/create-conversion-reward`, with the same durable command
- * and browser receipts as Create Reward.
+ * and browser receipts as Create Reward, plus the shared Given rewards
+ * history (Type / Given by / Date / search) from `GET /admin/rewards`.
  *
- * Left out until #3504 and #3483: scheduled pay, several rewards at once,
- * the as-you-type member check (found, missing, frozen), and the shared
- * one-record history (type, reference, reason, given by).
+ * Left out until #3504 / #4373: scheduled pay, several rewards at once,
+ * and the as-you-type member check (found, missing, frozen).
  */
 
 const DEFINITE_PRE_WRITE_CONFLICT_CODES = new Set([
@@ -510,6 +511,7 @@ function RewardsEditor({ ownerId, authenticated, givenBy }: EditorProps) {
         refreshToken={refreshToken}
         highlightId={highlightId}
       />
+      <GivenRewards refreshToken={refreshToken} />
     </>
   );
 }
