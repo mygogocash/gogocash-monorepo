@@ -91,6 +91,11 @@ import {
 } from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  diffActivityRecord,
+  summarizeActivityChanges,
+} from './activity/admin-activity-changes';
 import { InvolveService } from 'src/involve/involve.service';
 import { assertCanGrantAdminRole } from './admin-role-grant';
 import {
@@ -3190,19 +3195,18 @@ export class AdminService {
   /**
    * The Top brands record for the Platform activity panel (#3960): the desktop
    * and mobile lists a save stores, and the lists it replaces, each entry with
-   * its offer id, canonical brand id and a display name. The lookups run before
-   * the config write, so a failed lookup refuses the save rather than saving
-   * with no record.
+   * its offer id, canonical brand id and a display name.
+   *
+   * Saved-list names are looked up before the config write so a failed lookup
+   * refuses the save. The previous lists come from the document
+   * `findOneAndUpdate` returns (`returnDocument: 'before'`), so two concurrent
+   * saves cannot both claim the same previous lists (#4176 LOW).
    */
   private async topBrandActivityLists(
-    filter: Record<string, unknown>,
+    previous: unknown,
     savedDesktop: readonly { offerId: string }[],
     savedMobile: readonly { offerId: string }[],
   ) {
-    const previous = await this.topBrandConfigModel
-      .findOne(filter)
-      .lean()
-      .exec();
     const previousDesktop = resolveDeviceBrandEntries(previous, 'desktop');
     const previousMobile = resolveDeviceBrandEntries(previous, 'mobile');
     const offerIds = [
@@ -3262,6 +3266,18 @@ export class AdminService {
       previous_brands_desktop: describeList(previousDesktop),
       previous_brands_mobile: describeList(previousMobile),
     };
+  }
+
+  /**
+   * Look up display names for the lists this save will store (#3960). Runs
+   * before the write so a failed lookup refuses the save. Previous-list names
+   * are resolved after the atomic write with {@link topBrandActivityLists}.
+   */
+  private async assertTopBrandActivityNames(
+    savedDesktop: readonly { offerId: string }[],
+    savedMobile: readonly { offerId: string }[],
+  ): Promise<void> {
+    await this.topBrandActivityLists(null, savedDesktop, savedMobile);
   }
 
   /**
@@ -3847,12 +3863,50 @@ export class AdminService {
     id: string,
     updateData: AdminCategoryUpdateData,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    return this.categoryIntegrity.withNormalWrite({
+    const before = await this.categoryModel.findById(id).lean();
+    const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
       enforced: () => this.updateCategoryWithIntegrity(id, updateData),
     });
+    if (actor?.id && before && result) {
+      const after = result as {
+        name?: unknown;
+        image?: unknown;
+        banner?: unknown;
+      };
+      const changes = diffActivityFields(
+        {
+          name: before.name,
+          image: before.image,
+          banner: before.banner,
+        },
+        {
+          name: after.name,
+          image: after.image,
+          banner: after.banner,
+        },
+        ['name', 'image', 'banner'],
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'category.updated',
+          entity_type: 'category',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: {
+            ...activityGeoMetadata([], access),
+            changes,
+          },
+        });
+      }
+    }
+    return result;
   }
 
   private async updateCategoryLegacy(
@@ -4479,6 +4533,13 @@ export class AdminService {
       filter?: Record<string, unknown>;
       identity?: Record<string, unknown>;
       slotCount?: 3 | 5;
+      activity?: {
+        actor?: AdminActor;
+        action: string;
+        entity_type: string;
+        entity_id: string;
+        market?: string;
+      };
     } = {},
   ) {
     const filter = options.filter ?? {};
@@ -4697,6 +4758,15 @@ export class AdminService {
       delete payload[`end_date_${slot}`];
     }
 
+    const bannerChanges =
+      options.activity?.actor?.id &&
+      diffActivityRecord(
+        Object.fromEntries(
+          Object.keys(payload).map((key) => [key, current[key]]),
+        ),
+        payload,
+      );
+
     try {
       await model
         .findOneAndUpdate(
@@ -4713,6 +4783,27 @@ export class AdminService {
     }
     if (options.deferMediaCleanup) {
       await cleanupMedia(replacedMedia);
+    }
+    if (
+      options.activity?.actor?.id &&
+      bannerChanges &&
+      bannerChanges.length > 0
+    ) {
+      const { actor, action, entity_type, entity_id, market } =
+        options.activity;
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action,
+        entity_type,
+        entity_id,
+        summary: summarizeActivityChanges(bannerChanges),
+        metadata: {
+          ...(market ? { market } : {}),
+          changes: bannerChanges,
+        },
+      });
     }
     return { message: successMessage };
   }
@@ -4748,26 +4839,49 @@ export class AdminService {
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
-      ({ filter, identity }) =>
-        this.updateBanner(
+      ({ filter, identity }) => {
+        const marketCode =
+          typeof identity.market === 'string' ? identity.market : undefined;
+        return this.updateBanner(
           updateData,
           this.bannerModel,
           MEDIA_FOLDER.BANNER_HOME,
           'Update banner home success',
-          { filter, identity },
-        ),
+          {
+            filter,
+            identity,
+            activity: actor?.id
+              ? {
+                  actor,
+                  action: 'banner.home.updated',
+                  entity_type: 'banner',
+                  entity_id: marketCode ?? 'home',
+                  market: marketCode,
+                }
+              : undefined,
+          },
+        );
+      },
     );
   }
 
   updateAllBrandBanner(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
-    return this.updateSpecificPageBanner('all-brands', updateData, access);
+    return this.updateSpecificPageBanner(
+      'all-brands',
+      updateData,
+      access,
+      undefined,
+      actor,
+    );
   }
 
   async updateSpecificPageBanner(
@@ -4775,11 +4889,14 @@ export class AdminService {
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
     const { filter, identity } =
       await this.resolveSpecificPageBannerWriteOptions(target, market);
+    const marketCode =
+      typeof identity.market === 'string' ? identity.market : 'TH';
     return this.updateBanner(
       updateData,
       this.specificPageBannerModel,
@@ -4792,6 +4909,15 @@ export class AdminService {
         filter,
         identity,
         slotCount: 3,
+        activity: actor?.id
+          ? {
+              actor,
+              action: 'banner.page.updated',
+              entity_type: 'specific_page_banner',
+              entity_id: `${target}:${marketCode}`,
+              market: marketCode,
+            }
+          : undefined,
       },
     );
   }
@@ -5165,32 +5291,42 @@ export class AdminService {
       }
       const configFilter =
         resolved.kind === 'legacy' ? {} : { market: resolved.market };
-      // #3960: the lists this save replaces are read before the write, so a
-      // failed lookup refuses the save instead of saving with no record.
-      const activityLists = actor?.id
-        ? await this.topBrandActivityLists(
-            configFilter,
-            persistedDesktop,
-            persistedMobile,
-          )
-        : undefined;
-      await this.topBrandConfigModel.updateOne(
-        configFilter,
-        {
-          $set: {
-            brands: persistedDesktop,
-            brandsDesktop: persistedDesktop,
-            brandsMobile: persistedMobile,
-            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+      // #3960: saved-list names are checked before the write so a failed
+      // lookup refuses the save. The previous lists come from the atomic
+      // write's before-document (#4176 LOW).
+      if (actor?.id) {
+        await this.assertTopBrandActivityNames(
+          persistedDesktop,
+          persistedMobile,
+        );
+      }
+      const previousConfig = await this.topBrandConfigModel
+        .findOneAndUpdate(
+          configFilter,
+          {
+            $set: {
+              brands: persistedDesktop,
+              brandsDesktop: persistedDesktop,
+              brandsMobile: persistedMobile,
+              ...(resolved.kind === 'market'
+                ? { market: resolved.market }
+                : {}),
+            },
           },
-        },
-        { upsert: true },
-      );
+          { upsert: true, returnDocument: 'before' },
+        )
+        .lean()
+        .exec();
       await mirrorTopBrandExtraStoreFlags(
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
       if (actor?.id) {
+        const activityLists = await this.topBrandActivityLists(
+          previousConfig,
+          persistedDesktop,
+          persistedMobile,
+        );
         await this.adminActivity.append({
           actor_type: 'admin',
           actor_id: actor.id,
@@ -5234,31 +5370,34 @@ export class AdminService {
 
     const configFilter =
       resolved.kind === 'legacy' ? {} : { market: resolved.market };
-    // #3960: as on the device path, the lists are read before the write.
-    const activityLists = actor?.id
-      ? await this.topBrandActivityLists(
-          configFilter,
-          persistedBrands,
-          persistedBrands,
-        )
-      : undefined;
-    await this.topBrandConfigModel.updateOne(
-      configFilter,
-      {
-        $set: {
-          brands: persistedBrands,
-          brandsDesktop: persistedBrands,
-          brandsMobile: persistedBrands,
-          ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+    if (actor?.id) {
+      await this.assertTopBrandActivityNames(persistedBrands, persistedBrands);
+    }
+    const previousConfig = await this.topBrandConfigModel
+      .findOneAndUpdate(
+        configFilter,
+        {
+          $set: {
+            brands: persistedBrands,
+            brandsDesktop: persistedBrands,
+            brandsMobile: persistedBrands,
+            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
+          },
         },
-      },
-      { upsert: true },
-    );
+        { upsert: true, returnDocument: 'before' },
+      )
+      .lean()
+      .exec();
     await mirrorTopBrandExtraStoreFlags(
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
     if (actor?.id) {
+      const activityLists = await this.topBrandActivityLists(
+        previousConfig,
+        persistedBrands,
+        persistedBrands,
+      );
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,

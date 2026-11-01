@@ -1379,6 +1379,7 @@ export class AdminController {
         banner: files?.banner ? files?.banner?.[0] : null,
       },
       access,
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -1563,6 +1564,7 @@ export class AdminController {
           buildBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1609,6 +1611,7 @@ export class AdminController {
           buildSpecificPageBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1655,6 +1658,7 @@ export class AdminController {
         this.adminService.updateAllBrandBanner(
           buildBannerUpdateDto(files, body),
           access,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }

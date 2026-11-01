@@ -211,4 +211,26 @@ describe('MarketAvailabilityService.applyPatch', () => {
 
     expect(updateOne).toHaveBeenCalledTimes(1);
   });
+
+  it('applyPatch > given holdReason change > appends market_availability.hold_reason_changed', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    find.mockReturnValue(
+      leanExec([{ market: 'VN', hold_reason: 'old reason' }]),
+    );
+    const service = await buildService();
+
+    await service.applyPatch({ market: 'VN', holdReason: 'new reason' }, ACTOR);
+
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'market_availability.hold_reason_changed',
+        metadata: {
+          market: 'VN',
+          changes: [
+            { field: 'hold_reason', from: 'old reason', to: 'new reason' },
+          ],
+        },
+      }),
+    );
+  });
 });

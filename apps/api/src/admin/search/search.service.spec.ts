@@ -10,6 +10,7 @@ describe('SearchService persistent rules', () => {
   const boostModel = {
     create: jest.fn(),
     find: jest.fn(),
+    findById: jest.fn(),
     findByIdAndUpdate: jest.fn(),
     findByIdAndDelete: jest.fn(),
   };
@@ -19,6 +20,7 @@ describe('SearchService persistent rules', () => {
   };
 
   let service: SearchService;
+  const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -27,6 +29,7 @@ describe('SearchService persistent rules', () => {
       boostModel as never,
       blacklistModel as never,
       offerModel as never,
+      adminActivity as never,
     );
   });
 
@@ -52,6 +55,42 @@ describe('SearchService persistent rules', () => {
       boost_weight: 7,
       is_active: true,
     });
+  });
+
+  it('createRule > with actor > appends search_rule.created', async () => {
+    boostModel.create.mockResolvedValue({
+      _id: RULE_ID,
+      offer_id: OFFER_ID,
+      treatment: 'boost',
+      keywords: ['travel'],
+      weight: 1,
+      is_active: true,
+      toObject: () => ({
+        offer_id: OFFER_ID,
+        treatment: 'boost',
+        keywords: ['travel'],
+        weight: 1,
+        is_active: true,
+      }),
+    });
+    await service.createRule(
+      {
+        offer_id: OFFER_ID,
+        treatment: 'boost',
+        keywords: ['travel'],
+        weight: 1,
+        is_active: true,
+      },
+      undefined,
+      { id: 'admin-1', label: 'Ops' },
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'search_rule.created',
+        entity_type: 'search_rule',
+        metadata: expect.objectContaining({ changes: expect.any(Array) }),
+      }),
+    );
   });
 
   it('hydrates persisted and legacy boost rows with offer labels', async () => {
@@ -125,7 +164,26 @@ describe('SearchService persistent rules', () => {
   });
 
   it('updates only supplied fields and normalizes keyword edits', async () => {
-    boostModel.findByIdAndUpdate.mockResolvedValue({ _id: RULE_ID });
+    boostModel.findById.mockReturnValue({
+      lean: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: RULE_ID,
+          offer_id: OFFER_ID,
+          treatment: 'boost',
+          keywords: ['travel'],
+          is_active: true,
+        }),
+      }),
+    });
+    boostModel.findByIdAndUpdate.mockResolvedValue({
+      _id: RULE_ID,
+      toObject: () => ({
+        offer_id: OFFER_ID,
+        treatment: 'blocked',
+        keywords: ['scam', 'fraud'],
+        is_active: false,
+      }),
+    });
 
     await service.updateRule(RULE_ID, {
       treatment: 'blocked',
@@ -147,6 +205,17 @@ describe('SearchService persistent rules', () => {
   });
 
   it('deletes the persisted rule by validated id', async () => {
+    boostModel.findById.mockReturnValue({
+      lean: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          _id: RULE_ID,
+          offer_id: OFFER_ID,
+          treatment: 'boost',
+          keywords: ['travel'],
+          is_active: true,
+        }),
+      }),
+    });
     boostModel.findByIdAndDelete.mockResolvedValue({ _id: RULE_ID });
 
     await expect(service.deleteRule(RULE_ID)).resolves.toEqual({

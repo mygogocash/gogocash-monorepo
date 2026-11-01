@@ -18,6 +18,11 @@ import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from 'src/admin/activity/admin-activity-changes';
 import {
   Deeplink,
   XTRA_CLICK_SOURCE,
@@ -2802,6 +2807,7 @@ export class OfferService implements OnApplicationBootstrap {
   async updateCoupon(
     body: UpdateCouponDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCouponUpdateRuntimeShape(body);
     const offerId = requireObjectId(String(body.offer_id), 'offer_id');
@@ -2880,17 +2886,69 @@ export class OfferService implements OnApplicationBootstrap {
         ? { terms_and_conditions: body.terms_and_conditions.trim() }
         : {}),
     };
+    const couponAuditKeys = Object.keys(patch);
+    const couponAuditRow = (row: Record<string, unknown>) =>
+      Object.fromEntries(couponAuditKeys.map((key) => [key, row[key]]));
     if (body?.id) {
-      return this.couponModel.findByIdAndUpdate(
-        requireObjectId(body.id),
+      const couponId = requireObjectId(body.id);
+      const before = await this.couponModel.findById(couponId).lean().exec();
+      const updated = await this.couponModel.findByIdAndUpdate(
+        couponId,
         mongoSetUpdate(patch),
         { returnDocument: 'after' },
       );
+      if (actor?.id && before && updated && this.adminActivity) {
+        const beforeRow = couponAuditRow(
+          before as unknown as Record<string, unknown>,
+        );
+        const afterRow = couponAuditRow(
+          updated.toObject() as unknown as Record<string, unknown>,
+        );
+        const changes = diffActivityFields(
+          beforeRow,
+          afterRow,
+          couponAuditKeys,
+        );
+        if (changes.length > 0) {
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'brand_coupon.updated',
+            entity_type: 'brand_coupon',
+            entity_id: String(couponId),
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          });
+        }
+      }
+      return updated;
     }
-    return this.couponModel.create({
+    const created = await this.couponModel.create({
       ...patch,
       disabled: disabled as boolean,
     });
+    if (actor?.id && this.adminActivity) {
+      const afterRow = couponAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(couponAuditKeys.map((key) => [key, null])),
+        afterRow,
+        couponAuditKeys,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'brand_coupon.created',
+        entity_type: 'brand_coupon',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
   async getCoupon(
@@ -2985,6 +3043,26 @@ export class OfferService implements OnApplicationBootstrap {
     );
 
     if (archived) {
+      if (this.adminActivity) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.adminId,
+          actor_label: actor.adminEmail?.trim() || actor.adminId,
+          action: 'brand_coupon.archived',
+          entity_type: 'brand_coupon',
+          entity_id: couponId.toHexString(),
+          summary: 'Archived brand coupon',
+          metadata: {
+            changes: [
+              {
+                field: 'archived_at',
+                from: null,
+                to: archivedAt.toISOString(),
+              },
+            ],
+          },
+        });
+      }
       return {
         alreadyArchived: false,
         archived: true,

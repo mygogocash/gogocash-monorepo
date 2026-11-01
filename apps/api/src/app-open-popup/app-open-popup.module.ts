@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
@@ -23,6 +23,7 @@ import {
     // so popup artwork travels the exact same path as banner artwork.
     AdminRoleModule,
     AdminScopeModule,
+    AdminActivityModule,
     CountriesModule,
     MediaModule,
     MongooseModule.forFeature([

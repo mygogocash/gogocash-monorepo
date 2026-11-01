@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { optionalAdminActor } from '../activity/admin-activity.actor';
 import { SubscriptionsService } from './subscriptions.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
@@ -55,18 +56,32 @@ export class SubscriptionsController {
   }
 
   @Post('plans')
-  createPlan(@Body() dto: CreateSubscriptionPlanDto) {
-    return this.subscriptionsService.createPlan(dto);
+  createPlan(@Body() dto: CreateSubscriptionPlanDto, @Req() req: Request) {
+    return this.subscriptionsService.createPlan(
+      dto,
+      optionalAdminActor(req),
+    );
   }
 
   @Put('plans/:id')
-  updatePlan(@Param('id') id: string, @Body() dto: UpdateSubscriptionPlanDto) {
-    return this.subscriptionsService.updatePlan(id, dto);
+  updatePlan(
+    @Param('id') id: string,
+    @Body() dto: UpdateSubscriptionPlanDto,
+    @Req() req: Request,
+  ) {
+    return this.subscriptionsService.updatePlan(
+      id,
+      dto,
+      optionalAdminActor(req),
+    );
   }
 
   @Delete('plans/:id')
-  deletePlan(@Param('id') id: string) {
-    return this.subscriptionsService.deletePlan(id);
+  deletePlan(@Param('id') id: string, @Req() req: Request) {
+    return this.subscriptionsService.deletePlan(
+      id,
+      optionalAdminActor(req),
+    );
   }
 
   @Get('subscriptions')

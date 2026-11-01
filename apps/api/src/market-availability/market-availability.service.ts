@@ -194,7 +194,15 @@ export class MarketAvailabilityService {
     }
 
     // Read BEFORE the write so the audit row can name what it changed from.
-    const previous = resolveMarketAvailability(await this.readRows());
+    const rows = await this.readRows();
+    const previous = resolveMarketAvailability(rows);
+    const previousRecorded = rows.find(
+      (row) => String(row.market ?? '').toUpperCase() === dto.market,
+    );
+    const previousHoldReason =
+      typeof previousRecorded?.hold_reason === 'string'
+        ? previousRecorded.hold_reason
+        : '';
 
     await this.writeRow(dto, actor.id);
 
@@ -222,7 +230,26 @@ export class MarketAvailabilityService {
         to: dto.withdrawalsEnabled as boolean,
       });
     }
+    if (wantsHoldReason) {
+      const trimmed = dto.holdReason.trim();
+      const nextHoldReason = trimmed.length > 0 ? trimmed : '';
+      if (previousHoldReason !== nextHoldReason) {
+        events.push({
+          action: 'market_availability.hold_reason_changed',
+          summary: `${dto.market} hold reason updated`,
+          from: previousHoldReason || null,
+          to: nextHoldReason || null,
+        });
+      }
+    }
     for (const event of events) {
+      const metadata =
+        event.action === 'market_availability.hold_reason_changed'
+          ? {
+              market: dto.market,
+              changes: [{ field: 'hold_reason', from: event.from, to: event.to }],
+            }
+          : { market: dto.market, from: event.from, to: event.to };
       await this.activity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -231,7 +258,7 @@ export class MarketAvailabilityService {
         entity_type: 'market_availability',
         entity_id: dto.market,
         summary: event.summary,
-        metadata: { market: dto.market, from: event.from, to: event.to },
+        metadata,
       });
     }
 

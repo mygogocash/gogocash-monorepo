@@ -21,6 +21,26 @@ import {
   type SearchRuleTreatment,
 } from './search-rule.contract';
 import { CreateSearchRuleDto, UpdateSearchRuleDto } from './dto/search.dto';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../activity/admin-activity-changes';
+
+const SEARCH_RULE_AUDIT_FIELDS = [
+  'offer_id',
+  'treatment',
+  'keywords',
+  'weight',
+  'is_active',
+] as const;
+
+function searchRuleAuditRow(row: Record<string, unknown>) {
+  return Object.fromEntries(
+    SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, row[field]]),
+  );
+}
 
 @Injectable()
 export class SearchService {
@@ -33,6 +53,7 @@ export class SearchService {
     private readonly blacklistModel: Model<SearchBlacklist>,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<Offer>,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   private async assertOfferAccess(
@@ -135,9 +156,10 @@ export class SearchService {
   async createRule(
     data: CreateSearchRuleDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     await this.assertOfferAccess(data.offer_id, access);
-    return this.boostModel.create({
+    const created = await this.boostModel.create({
       offer_id: data.offer_id,
       treatment: data.treatment,
       keywords: normalizeSearchRuleKeywords(data.keywords),
@@ -145,14 +167,40 @@ export class SearchService {
       ...(data.treatment === 'boost' ? { boost_weight: data.weight ?? 1 } : {}),
       is_active: data.is_active ?? true,
     });
+    if (actor?.id) {
+      const after = searchRuleAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        after,
+        SEARCH_RULE_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_rule.created',
+        entity_type: 'search_rule',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
   async updateRule(
     id: string,
     data: UpdateSearchRuleDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     await this.assertExistingRuleOffer(id, access, data.offer_id);
+    const ruleId = requireObjectId(id, 'search rule id');
+    const before = await this.boostModel.findById(ruleId).lean().exec();
     const patch: Partial<SearchBoostRule> = {};
     if (data.offer_id !== undefined) patch.offer_id = data.offer_id;
     if (data.treatment !== undefined) patch.treatment = data.treatment;
@@ -164,18 +212,61 @@ export class SearchService {
       patch.boost_weight = data.weight;
     }
     if (data.is_active !== undefined) patch.is_active = data.is_active;
-    return this.boostModel.findByIdAndUpdate(
-      requireObjectId(id, 'search rule id'),
+    const updated = await this.boostModel.findByIdAndUpdate(
+      ruleId,
       { $set: patch },
       { returnDocument: 'after' },
     );
+    if (actor?.id && before && updated) {
+      const changes = diffActivityFields(
+        searchRuleAuditRow(before as Record<string, unknown>),
+        searchRuleAuditRow(updated.toObject() as Record<string, unknown>),
+        Object.keys(patch),
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'search_rule.updated',
+          entity_type: 'search_rule',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        });
+      }
+    }
+    return updated;
   }
 
-  async deleteRule(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async deleteRule(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
+  ) {
     await this.assertExistingRuleOffer(id, access);
-    await this.boostModel.findByIdAndDelete(
-      requireObjectId(id, 'search rule id'),
-    );
+    const ruleId = requireObjectId(id, 'search rule id');
+    const before = await this.boostModel.findById(ruleId).lean().exec();
+    await this.boostModel.findByIdAndDelete(ruleId);
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        searchRuleAuditRow(before as Record<string, unknown>),
+        Object.fromEntries(
+          SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        SEARCH_RULE_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_rule.deleted',
+        entity_type: 'search_rule',
+        entity_id: id,
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
     return { success: true };
   }
 

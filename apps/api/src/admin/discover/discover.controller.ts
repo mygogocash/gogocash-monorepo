@@ -18,6 +18,7 @@ import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { optionalAdminActor } from '../activity/admin-activity.actor';
 import { DiscoverService } from './discover.service';
 import {
   DiscoverAddItemDto,
@@ -59,6 +60,7 @@ export class DiscoverController {
       type,
       body.order,
       await this.resolveAccess(req),
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -73,6 +75,7 @@ export class DiscoverController {
       type,
       body,
       await this.resolveAccess(req),
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -89,6 +92,7 @@ export class DiscoverController {
       id,
       body,
       await this.resolveAccess(req),
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -103,6 +107,7 @@ export class DiscoverController {
       type,
       id,
       await this.resolveAccess(req),
+      optionalAdminActor(req ?? {}),
     );
   }
 }

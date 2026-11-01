@@ -16,6 +16,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { optionalAdminActor } from '../activity/admin-activity.actor';
 import { SearchService } from './search.service';
 import {
   CreateFeaturedTermDto,
@@ -60,8 +61,9 @@ export class SearchController {
   @Roles('support')
   @RequirePermission('brands:manage')
   createRule(@Body() dto: CreateSearchRuleDto, @Req() req: Request) {
+    const actor = optionalAdminActor(req);
     return this.resolveAccess(req).then((access) =>
-      this.searchService.createRule(dto, access),
+      this.searchService.createRule(dto, access, actor),
     );
   }
 
@@ -74,7 +76,12 @@ export class SearchController {
     @Req() req: Request,
   ) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.updateRule(id, dto, access),
+      this.searchService.updateRule(
+        id,
+        dto,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -83,7 +90,7 @@ export class SearchController {
   @RequirePermission('brands:manage')
   deleteRule(@Param('id') id: string, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.deleteRule(id, access),
+      this.searchService.deleteRule(id, access, optionalAdminActor(req)),
     );
   }
 

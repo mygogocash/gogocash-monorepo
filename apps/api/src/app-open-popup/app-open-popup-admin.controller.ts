@@ -30,7 +30,7 @@ import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 
-import { AppOpenPopupService } from './app-open-popup.service';
+import { optionalAdminActor } from 'src/admin/activity/admin-activity.actor';
 import type {
   AppOpenPopupMediaUploadResponse,
   AppOpenPopupSetResponse,
@@ -87,7 +87,12 @@ export class AppOpenPopupAdminController {
   ): Promise<AppOpenPopupSetResponse> {
     return this.resolveAccess(req).then((access) =>
       access
-        ? this.service.replaceAll(dto, access, market)
+        ? this.service.replaceAll(
+            dto,
+            access,
+            market,
+            optionalAdminActor(req ?? {}),
+          )
         : this.service.replaceAll(dto, undefined, market),
     );
   }

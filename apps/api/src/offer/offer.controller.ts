@@ -62,7 +62,10 @@ import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
-import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  optionalAdminActor,
+  requireAdminActor,
+} from 'src/admin/activity/admin-activity.actor';
 
 /**
  * Public browse paging bounds.
@@ -258,7 +261,13 @@ export class OfferController {
     // const id = user.sub;
     return this.adminScope
       .resolveFromRequest(request ?? {})
-      .then((access) => this.offerService.updateCoupon(body, access));
+      .then((access) =>
+        this.offerService.updateCoupon(
+          body,
+          access,
+          optionalAdminActor(request ?? {}),
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

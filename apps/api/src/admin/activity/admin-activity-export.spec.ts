@@ -1,4 +1,5 @@
 import {
+  parseActivityChanges,
   renderActivityCsv,
   type ActivityExportRow,
 } from './admin-activity-export';
@@ -217,7 +218,7 @@ describe('renderActivityCsv (#3960)', () => {
     expect(line).toContain(',cashback_allowed: false -> true,');
   });
 
-  it('shows an already-redacted slip on both sides as the redaction marker (#3960)', () => {
+  it('drops an already-redacted slip when both sides are equal (#4176 LOW)', () => {
     const line = firstDataLine([
       {
         _id: 'e14',
@@ -230,7 +231,12 @@ describe('renderActivityCsv (#3960)', () => {
       },
     ]);
 
-    expect(line).toContain(',slip_file: [redacted] -> [redacted],');
+    expect(line).not.toContain('slip_file:');
+    expect(parseActivityChanges({
+      previous_slip_file: '[redacted]',
+      slip_file: '[redacted]',
+      status: 'pending',
+    })).toEqual([]);
   });
 
   it('gives no clause for a key with no partner, so the changes cell stays empty (#3960)', () => {
@@ -281,30 +287,38 @@ describe('renderActivityCsv (#3960)', () => {
   });
 
   it('pairs each field of a previous record with the row, and skips market (#3960)', () => {
+    const metadata = {
+      market: ['TH', 'VN'],
+      starts_at: '2026-10-28T00:00:00.000Z',
+      ends_at: '2026-10-29T00:00:00.000Z',
+      enabled: true,
+      item_count: 6,
+      previous: {
+        market: 'TH',
+        starts_at: '2026-10-28T00:00:00.000Z',
+        ends_at: '2026-10-29T00:00:00.000Z',
+        enabled: false,
+        item_count: 4,
+      },
+    };
     const line = firstDataLine([
       {
         _id: 'e18',
         action: 'flash_sale.updated',
-        metadata: {
-          market: ['TH', 'VN'],
-          starts_at: '2026-10-28T00:00:00.000Z',
-          ends_at: '2026-10-29T00:00:00.000Z',
-          enabled: true,
-          item_count: 6,
-          previous: {
-            market: 'TH',
-            starts_at: '2026-10-28T00:00:00.000Z',
-            ends_at: '2026-10-29T00:00:00.000Z',
-            enabled: false,
-            item_count: 4,
-          },
-        },
+        metadata,
       },
     ]);
+    const changes = parseActivityChanges(metadata);
 
     expect(line).toContain('enabled: false -> true');
     expect(line).toContain('item_count: 4 -> 6');
-    expect(line).not.toMatch(/(^|,)market: /);
+    // Equal window sides are dropped (#4176 LOW); market is never a change.
+    expect(changes.map((c) => c.field).sort()).toEqual([
+      'enabled',
+      'item_count',
+    ]);
+    expect(changes.some((c) => c.field === 'market')).toBe(false);
+    expect(changes.some((c) => c.field === 'starts_at')).toBe(false);
   });
 
   it('gives no clause for a previous field the row does not have (#3960)', () => {
@@ -319,6 +333,51 @@ describe('renderActivityCsv (#3960)', () => {
     ]);
 
     expect(line).toContain(',enabled: false -> true,');
-    expect(line).not.toMatch(/(^|,)note: /);
+    expect(parseActivityChanges({
+      enabled: true,
+      previous: { enabled: false, note: 'old' },
+    }).some((c) => c.field === 'note')).toBe(false);
+  });
+
+  it('drops equal before and after values so a no-op field is not a change (#4176 LOW)', () => {
+    expect(
+      parseActivityChanges({
+        previous: {
+          starts_at: '2026-10-28T00:00:00.000Z',
+          enabled: false,
+        },
+        starts_at: '2026-10-28T00:00:00.000Z',
+        enabled: true,
+      }),
+    ).toEqual([
+      {
+        field: 'enabled',
+        country: null,
+        before: false,
+        after: true,
+        before_unit: null,
+        after_unit: null,
+      },
+    ]);
+  });
+
+  it('builds the same structured clauses the list returns (#3960)', () => {
+    expect(
+      parseActivityChanges({
+        from: 'pending',
+        to: 'rejected',
+        market: 'TH',
+      }),
+    ).toEqual([
+      {
+        field: null,
+        country: null,
+        before: 'pending',
+        after: 'rejected',
+        before_unit: null,
+        after_unit: null,
+      },
+    ]);
+    expect(parseActivityChanges({ note: 'summary only' })).toEqual([]);
   });
 });

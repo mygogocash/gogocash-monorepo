@@ -54,7 +54,10 @@ import {
   QUEST_BANNER_UPLOAD_FIELDS,
   QuestBannerFiles,
 } from './quest-media.validation';
-import { requireAdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  optionalAdminActor,
+  requireAdminActor,
+} from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
@@ -327,8 +330,13 @@ export class PointController {
     @Body() createQuestDto: CreateQuestDto,
     @UploadedFiles()
     files: QuestBannerFiles,
+    @Req() req: Request,
   ) {
-    return this.pointService.createQuest(createQuestDto, files);
+    return this.pointService.createQuest(
+      createQuestDto,
+      files,
+      optionalAdminActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -365,8 +373,11 @@ export class PointController {
   @Patch('close-quest')
   @Roles('superadmin')
   @ApiBody({ type: CloseQuestDto })
-  closeQuest(@Body() closeQuestDto: CloseQuestDto) {
-    return this.pointService.closeQuest(closeQuestDto);
+  closeQuest(@Body() closeQuestDto: CloseQuestDto, @Req() req: Request) {
+    return this.pointService.closeQuest(
+      closeQuestDto,
+      optionalAdminActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -410,11 +421,13 @@ export class PointController {
     @Param('id') id: string,
     @Body() updateQuestCampaignDto: UpdateQuestCampaignDto,
     @UploadedFiles() files: QuestBannerFiles,
+    @Req() req: Request,
   ) {
     return this.pointService.updateQuestCampaign(
       id,
       updateQuestCampaignDto,
       files,
+      optionalAdminActor(req),
     );
   }
 
@@ -448,8 +461,13 @@ export class PointController {
   updateQuestRewards(
     @Param('id') id: string,
     @Body() updateQuestRewardsDto: UpdateQuestRewardsDto,
+    @Req() req: Request,
   ) {
-    return this.pointService.updateQuestRewards(id, updateQuestRewardsDto);
+    return this.pointService.updateQuestRewards(
+      id,
+      updateQuestRewardsDto,
+      optionalAdminActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

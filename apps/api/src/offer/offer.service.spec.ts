@@ -35,6 +35,7 @@ import { CategoryIntegrityService } from 'src/policy/category-integrity.service'
 import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
 import { PUBLIC_OFFER_LIST_SELECT } from './public-offer-fields';
 import {
@@ -125,9 +126,11 @@ describe('OfferService', () => {
     policyCategoryAssignmentInSession: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
+  let adminActivity: { append: jest.Mock };
 
   beforeEach(async () => {
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),
@@ -367,6 +370,7 @@ describe('OfferService', () => {
         },
         { provide: CACHE_MANAGER, useValue: cacheManager },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: AdminActivityService, useValue: adminActivity },
       ],
     }).compile();
 
@@ -4306,6 +4310,30 @@ describe('OfferService', () => {
 
       expect(couponModel.create).toHaveBeenCalledTimes(1);
       expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCoupon > given actor on create > appends brand_coupon.created', async () => {
+      couponModel.create.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        toObject: () => ({
+          offer_id: new Types.ObjectId(baseBody().offer_id),
+          name: 'TENOFF',
+          code: 'TEN',
+          discount: 0,
+          quantity: 0,
+          disabled: false,
+        }),
+      });
+      await service.updateCoupon(baseBody(), undefined, {
+        id: 'admin-1',
+        label: 'Ops',
+      });
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand_coupon.created',
+          entity_type: 'brand_coupon',
+        }),
+      );
     });
 
     it('updateCoupon > given an id > then the existing coupon is updated with returnDocument after', async () => {

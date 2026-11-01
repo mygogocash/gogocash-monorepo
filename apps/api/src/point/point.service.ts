@@ -167,6 +167,11 @@ import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
 import { maskPublicDisplayName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  auditActivityValue,
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../admin/activity/admin-activity-changes';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
@@ -3239,7 +3244,11 @@ export class PointService {
     return this.questTaskStateInspector.withTaskConfigEditFence(id, persist);
   }
 
-  async updateQuestRewards(id: string, payload: UpdateQuestRewardsDto) {
+  async updateQuestRewards(
+    id: string,
+    payload: UpdateQuestRewardsDto,
+    actor?: AdminActor,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
@@ -3394,6 +3403,26 @@ export class PointService {
           message: economicChange
             ? 'Quest economics became frozen while saving. Reload and create a new revision.'
             : 'Quest reward configuration changed. Reload and try again.',
+        });
+      }
+      if (actor?.id && economicChange) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'quest.rewards.updated',
+          entity_type: 'quest',
+          entity_id: String(questId),
+          summary: 'Updated quest rewards',
+          metadata: {
+            changes: [
+              {
+                field: 'rewards',
+                from: auditActivityValue(currentRewards),
+                to: auditActivityValue(normalizedRewards),
+              },
+            ],
+          },
         });
       }
       return this.adminQuestRecord(updated as any, { canonicalize: true });
@@ -3707,9 +3736,52 @@ export class PointService {
     };
   }
 
+  private readonly questCampaignAuditFields = [
+    'name',
+    'start_date',
+    'end_date',
+    'description_en',
+    'description_th',
+    'facebook_post',
+    'facebook_page',
+    'line',
+    'quest_type',
+    'status',
+  ] as const;
+
+  private async appendQuestCampaignActivity(input: {
+    actor?: AdminActor;
+    questId: string;
+    isCreate: boolean;
+    before?: Record<string, unknown> | null;
+    after: Record<string, unknown>;
+  }): Promise<void> {
+    if (!input.actor?.id) return;
+    const fields = [...this.questCampaignAuditFields];
+    const beforeRow = Object.fromEntries(
+      fields.map((field) => [field, input.before?.[field] ?? null]),
+    );
+    const afterRow = Object.fromEntries(
+      fields.map((field) => [field, input.after[field]]),
+    );
+    const changes = diffActivityFields(beforeRow, afterRow, fields);
+    if (changes.length === 0) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: input.isCreate ? 'quest.created' : 'quest.updated',
+      entity_type: 'quest',
+      entity_id: input.questId,
+      summary: summarizeActivityChanges(changes),
+      metadata: { changes },
+    });
+  }
+
   async createQuest(
     createQuestDto: CreateQuestDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
     const requestKey = createQuestDto.request_key?.trim();
     if (!requestKey) {
@@ -4089,6 +4161,13 @@ export class PointService {
               : 'This quest changed while you were editing. Reload and try again.',
           });
         }
+        await this.appendQuestCampaignActivity({
+          actor,
+          questId: String(questId),
+          isCreate: isCreateRequest,
+          before: existingQuestRecord as Record<string, unknown>,
+          after: saved as Record<string, unknown>,
+        });
         return this.adminQuestRecord(saved as any, { canonicalize: true });
       };
       return economicCommitFence ? economicCommitFence(persist) : persist();
@@ -4129,6 +4208,13 @@ export class PointService {
       ...(qaMarker ? { qaMarker } : {}),
       ...(qaCleanupNonceHash ? { qaCleanupNonceHash } : {}),
     });
+    await this.appendQuestCampaignActivity({
+      actor,
+      questId: String(questId),
+      isCreate: isCreateRequest,
+      before: existingQuestRecord as Record<string, unknown>,
+      after: saved as Record<string, unknown>,
+    });
     return this.adminQuestRecord(saved as any, { canonicalize: true });
   }
 
@@ -4136,12 +4222,18 @@ export class PointService {
     questId: string,
     updateQuestCampaignDto: UpdateQuestCampaignDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
-    return this.createQuest({ ...updateQuestCampaignDto, _id: questId }, files);
+    return this.createQuest(
+      { ...updateQuestCampaignDto, _id: questId },
+      files,
+      actor,
+    );
   }
 
-  async closeQuest(closeQuestDto: CloseQuestDto) {
+  async closeQuest(closeQuestDto: CloseQuestDto, actor?: AdminActor) {
     const questId = requireObjectId(closeQuestDto.quest_id, 'quest id');
+    const before = await this.questModel.findById(questId).lean();
     const expectedCampaignRevision = closeQuestDto.expected_campaign_revision;
     const updated = await this.questModel
       .findOneAndUpdate(
@@ -4166,6 +4258,26 @@ export class PointService {
         code: QUEST_CONFIG_REVISION_CONFLICT,
         message:
           'Quest status changed or this revision is still a draft. Reload and try again.',
+      });
+    }
+    if (actor?.id && before) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'quest.closed',
+        entity_type: 'quest',
+        entity_id: String(questId),
+        summary: 'status open → close',
+        metadata: {
+          changes: [
+            {
+              field: 'status',
+              from: auditActivityValue((before as { status?: unknown }).status),
+              to: 'close',
+            },
+          ],
+        },
       });
     }
     return this.adminQuestRecord(

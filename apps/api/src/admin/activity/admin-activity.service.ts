@@ -25,6 +25,7 @@ import {
 } from './admin-activity-read';
 import {
   ADMIN_ACTIVITY_EXPORT_MAX_ROWS,
+  parseActivityChanges,
   renderActivityCsv,
   type ActivityExportRow,
 } from './admin-activity-export';
@@ -157,10 +158,15 @@ export class AdminActivityService {
       this.activityModel.countDocuments(filter).exec(),
     ]);
 
-    const data = rows.map((row) => ({
-      ...row,
-      metadata: this.redactMetadata(row.metadata),
-    }));
+    const data = rows.map((row) => {
+      const metadata = this.redactMetadata(row.metadata);
+      return {
+        ...row,
+        metadata,
+        // #3960: same parser as the CSV export's changes column.
+        changes: parseActivityChanges(metadata),
+      };
+    });
 
     return { data, total, page, limit };
   }
