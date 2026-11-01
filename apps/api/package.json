@@ -15,6 +15,7 @@
     "audit:negative-max-cap": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-negative-max-cap.ts",
     "audit:cashback-disallowed-offers": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-cashback-disallowed-offers.ts",
     "audit:relinked-flagged-programmes": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-relinked-flagged-programmes.ts",
+    "audit:legacy-partner-hidden": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-legacy-partner-hidden.ts",
     "audit:accesstrade-links-on-other-rows": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-accesstrade-links-on-other-rows.ts",
     "audit:referral-cap-overpayment": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-referral-cap-overpayment.ts",
     "audit:member-rate-over-partner": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-member-rate-over-partner.ts",
