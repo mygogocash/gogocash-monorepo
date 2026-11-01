@@ -790,6 +790,12 @@ describe("AdminUsersPage Change countries sends the role held at save time (#515
     await waitFor(() => {
       expect(screen.getByLabelText("Role for krit.s")).toHaveValue("viewer");
     });
+    // The panel stays off until that role write has finished (#5159 M-A).
+    await waitFor(() => {
+      expect(
+        within(panel).getByRole("button", { name: "Save countries" }),
+      ).toBeEnabled();
+    });
     await user.selectOptions(
       within(panel).getByLabelText("Which countries they see"),
       "country",
@@ -809,7 +815,7 @@ describe("AdminUsersPage Change countries sends the role held at save time (#515
     });
     expect(api.listAdminUsers).toHaveBeenCalledWith({
       search: "krit.s@gogocash.co",
-      limit: 12,
+      limit: 100,
       page: 1,
     });
   });
@@ -835,7 +841,7 @@ describe("AdminUsersPage Change countries sends the role held at save time (#515
     expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
     expect(api.listAdminUsers).toHaveBeenCalledWith({
       search: "mali.t@gogocash.co",
-      limit: 12,
+      limit: 100,
       page: 1,
     });
   });
@@ -938,6 +944,214 @@ describe("AdminUsersPage Change countries sends the role held at save time (#515
     );
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
       "The server is busy. Try again in a minute.",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The API's order, with one write or read held open: PATCHes commit one at a
+ * time in arrival order (the roster lock), a GET answers the rows committed
+ * when it arrives, and `hold` keeps the next PATCH, or the next search read,
+ * open until released. Like serveUsers, it ignores search, page and limit.
+ */
+function serveHeld(rows: DataAdminUsers[]) {
+  const store = rows.map((row) => ({ ...row }));
+  const held: { patch?: Promise<void>; read?: Promise<void> } = {};
+  let lock: Promise<unknown> = Promise.resolve();
+  api.listAdminUsers.mockImplementation(
+    async (query: { search?: string; limit?: number } = {}) => {
+      const data = store.map((row) => ({ ...row }));
+      const gate = query.search ? held.read : undefined;
+      if (gate) {
+        held.read = undefined;
+        await gate;
+      }
+      return {
+        data,
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 10,
+          total: data.length,
+          totalPages: 1,
+        },
+      };
+    },
+  );
+  api.updateAdminUser.mockImplementation(
+    (id: string, patch: Partial<DataAdminUsers>) => {
+      const gate = held.patch;
+      held.patch = undefined;
+      const write = lock.then(async () => {
+        if (gate) await gate;
+        const row = store.find((admin) => admin._id === id);
+        if (!row) throw apiRefusal(404, "Admin user not found.");
+        Object.assign(row, patch);
+        return { ...row };
+      });
+      lock = write.catch(() => undefined);
+      return write;
+    },
+  );
+  const hold = (what: "patch" | "read") => {
+    let release!: () => void;
+    held[what] = new Promise<void>((done) => {
+      release = done;
+    });
+    return { release };
+  };
+  return { store, hold };
+}
+
+describe("AdminUsersPage a role change and a countries save never overlap (#5159 M-A)", () => {
+  it("T22 Save countries stays off while a role change is in flight, then sends the new role", async () => {
+    const { store, hold } = serveHeld([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    const save = within(panel).getByRole("button", { name: "Save countries" });
+    const roleWrite = hold("patch");
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(save).toBeDisabled();
+    });
+    // Pressing it now starts nothing: no read and no second write.
+    await user.click(save);
+    expect(api.listAdminUsers).not.toHaveBeenCalledWith(
+      expect.objectContaining({ search: "krit.s@gogocash.co" }),
+    );
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    roleWrite.release();
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    await user.click(save);
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledTimes(2);
+    });
+    expect(api.updateAdminUser).toHaveBeenNthCalledWith(2, "a1", {
+      role: "viewer",
+      scope: { kind: "country", countryCodes: ["TH"] },
+    });
+    await waitFor(() => {
+      expect(store.find((admin) => admin._id === "a1")!.scope).toEqual({
+        kind: "country",
+        countryCodes: ["TH"],
+      });
+    });
+    expect(store.find((admin) => admin._id === "a1")!.role).toBe("viewer");
+  });
+
+  it("T23 the role selects stay off while Save countries is in flight, then a role change goes through", async () => {
+    const { store, hold } = serveHeld([...USERS, OPS_HEAD]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "krit.s");
+    await user.selectOptions(
+      within(panel).getByLabelText("Which countries they see"),
+      "country",
+    );
+    const read = hold("read");
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    await waitFor(() => {
+      expect(api.listAdminUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "krit.s@gogocash.co" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for krit.s")).toBeDisabled();
+    });
+    // Page-wide, as the lock during a role write already is.
+    expect(screen.getByLabelText("Role for mali.t")).toBeDisabled();
+    // Picking a role now changes nothing.
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    expect(api.updateAdminUser).not.toHaveBeenCalled();
+    read.release();
+    await waitFor(() => {
+      expect(api.updateAdminUser).toHaveBeenCalledWith("a1", {
+        role: "super_admin",
+        scope: { kind: "country", countryCodes: ["TH"] },
+      });
+    });
+    expect(api.updateAdminUser).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Change what krit.s sees" }),
+      ).toBeNull();
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Role for krit.s")).toBeEnabled();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("Role for krit.s"),
+      "viewer",
+    );
+    await waitFor(() => {
+      expect(store.find((admin) => admin._id === "a1")!.role).toBe("viewer");
+    });
+    expect(store.find((admin) => admin._id === "a1")!.scope).toEqual({
+      kind: "country",
+      countryCodes: ["TH"],
+    });
+  });
+});
+
+describe("AdminUsersPage Change countries when the save-time read stops short (#5159 LOW-A)", () => {
+  it("T24 an admin past the read's 100 rows is not written, and the panel says why", async () => {
+    // 100 other admins whose emails contain mali.t's come first, so the API's
+    // page of 100 stops before mali.t (the search has no set order).
+    const others: DataAdminUsers[] = Array.from(
+      { length: 100 },
+      (_, index) => ({
+        ...USERS[1]!,
+        _id: `m${index}`,
+        username: `m${index}.mali.t`,
+        email: `m${index}.mali.t@gogocash.co`,
+      }),
+    );
+    api.listAdminUsers.mockImplementation(
+      async (query: { search?: string; limit?: number } = {}) => {
+        if (!query.search) {
+          return {
+            data: USERS,
+            pagination: { page: 1, limit: 12, total: 3, totalPages: 1 },
+          };
+        }
+        const limit = query.limit ?? 10;
+        return {
+          data: others.slice(0, limit),
+          pagination: {
+            page: 1,
+            limit,
+            total: others.length + 1,
+            totalPages: Math.ceil((others.length + 1) / limit),
+          },
+        };
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openCountriesPanel(user, "mali.t");
+    await user.click(
+      within(panel).getByRole("button", { name: "Save countries" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      "Too many admins match this admin's email to check their role. Nothing was saved.",
     );
     expect(api.updateAdminUser).not.toHaveBeenCalled();
   });

@@ -223,16 +223,21 @@ export default function AdminUsersPage() {
       // PATCH /admin/:id refuses a body with no role (400), so the role goes
       // back unchanged. Read it from the API now, not from when the panel
       // opened: a role changed since, on this page or by another admin, must
-      // not be written back (#5159 review M-1).
+      // not be written back (#5159 review M-1). The search matches every
+      // username or email that contains this one, in no set order, so read up
+      // to 100 rows (the admin lists' page cap, #4703). An admin still past
+      // them is reported as such, not as missing (#5159 review LOW-A).
       const found = await listAdminUsers({
         search: countriesUser.email,
-        limit: 12,
+        limit: 100,
         page: 1,
       });
       const current = found.data.find((user) => user._id === countriesUser._id);
       if (!current) {
         throw new Error(
-          "Could not find this admin. Refresh the list and try again.",
+          found.pagination.total > found.data.length
+            ? "Too many admins match this admin's email to check their role. Nothing was saved."
+            : "Could not find this admin. Refresh the list and try again.",
         );
       }
       return updateAdminUser(countriesUser._id, {
@@ -285,6 +290,14 @@ export default function AdminUsersPage() {
       );
     },
   });
+
+  // A role change and a countries save never run together on this page. A
+  // save that overlaps a role write sends the role it read before that write
+  // landed, so it would write the old role back (#5159 review M-A). While
+  // either runs, every row's role select and the Change countries panel are
+  // off.
+  const roleOrCountriesBusy =
+    roleMutation.isPending || countriesMutation.isPending;
 
   const resetMutation = useMutation({
     mutationFn: async (email: string) => resetAdminPassword(email),
@@ -414,7 +427,7 @@ export default function AdminUsersPage() {
             label={`Role for ${row.name}`}
             value={fromApiRole(row.roleId)}
             options={roleOptionsFor(row)}
-            disabled={roleMutation.isPending}
+            disabled={roleOrCountriesBusy}
             onChange={(event) => askRoleChange(row, event.target.value)}
           />
         ) : (
@@ -676,7 +689,7 @@ export default function AdminUsersPage() {
           regions={regions}
           allowedKinds={inviteAllowedKinds}
           allowedCountryCodes={inviteAllowedCountryCodes}
-          busy={countriesMutation.isPending}
+          busy={roleOrCountriesBusy}
           error={countriesError}
           onChange={(draft) => setCountriesDraft(draft)}
           onClose={() => {
