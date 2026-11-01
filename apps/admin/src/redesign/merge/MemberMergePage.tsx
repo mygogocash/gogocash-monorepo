@@ -1,28 +1,54 @@
 "use client";
 
 import {
+  ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES,
+  ADMIN_V2_MEMBER_MERGE_MAX_PICTURES,
+  ADMIN_V2_MEMBER_MERGE_PICTURE_TYPES,
   ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE,
   type AdminV2MemberLookupHit,
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergePreviewResponse,
+  type AdminV2MemberMergeRequest,
+  type AdminV2MemberMergeResponse,
 } from "@gogocash/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 
-import { previewMemberMerge } from "@/lib/api/adminV2MemberMergeApi";
+import {
+  mergeMemberAccounts,
+  previewMemberMerge,
+} from "@/lib/api/adminV2MemberMergeApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { DrillBlock, DrillHeader } from "../member/MemberDrill";
 import { memberLinks, type MemberLinks } from "../member/memberLinks";
 import type { MemberChip } from "../member/memberModel";
-import { IconButton } from "../ui/Button";
+import Button, { ButtonLink, IconButton } from "../ui/Button";
+import FormField from "../ui/FormField";
+import ImageUpload from "../ui/ImageUpload";
 import MemberCell from "../ui/MemberCell";
 import MemberLookupField from "../ui/MemberLookupField";
+import Notice from "../ui/Notice";
+import ProofPhoto from "../ui/ProofPhoto";
 import SideBySideCompare, { type CompareRow } from "../ui/SideBySideCompare";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import TickConfirm from "../ui/TickConfirm";
 
 import {
   isSameMember,
@@ -30,9 +56,14 @@ import {
   mergeAfter,
   mergeBlockView,
   mergeCompareRows,
+  mergeDoneView,
   mergeFactLabels,
   mergePair,
+  mergeReasonCheck,
+  toMergeRequest,
+  type MergeAfterLine,
   type MergeBlockView,
+  type MergePicture,
   type MergeSide,
 } from "./memberMergeModel";
 
@@ -41,8 +72,14 @@ const RED_BOX =
   "text-ggc-body text-ggc-danger border-ggc-danger bg-ggc-danger-soft rounded-ggc-lg m-0 border px-3.5 py-2.5";
 const LINK =
   "text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex items-center gap-1.5 self-start font-bold focus-visible:outline-2 focus-visible:outline-offset-2";
+// Board 10A's green "After the merge" box; 10D draws its result in the same.
+const GREEN_BOX =
+  "border-ggc-accent-tint-line bg-ggc-accent-tint rounded-ggc-xl flex flex-col gap-3 border px-5 py-4";
 const COMPARE_LABEL = "Compare the two accounts";
 const SHEET_TITLE = "Pick the account to keep";
+const CONFIRM_TITLE = "Confirm the merge";
+const REASON_LABEL = "Why you are merging";
+const MERGE_LABEL = "Merge accounts";
 /** Every preview this page reads lives under this key, one entry per pair. */
 const PREVIEW_KEY = ["admin", "member-merge", "preview"] as const;
 
@@ -56,12 +93,44 @@ type Props = {
   links: MemberLinks;
 };
 
+/** Board 10D's input: the write's answer, and the closed account's name from the preview. */
+type MergeResult = {
+  result: AdminV2MemberMergeResponse;
+  closedName: string;
+};
+
+function isPreviewKey(queryKey: readonly unknown[]): boolean {
+  return PREVIEW_KEY.every((part, index) => queryKey[index] === part);
+}
+
 /**
- * Merge two accounts (#4337): page 3 boards 10A to 10C, the read-only part.
- * Find the other account, compare the two side by side, pick the one to keep
- * and read what moves; a blocked pair shows why. Super Admins only (the route
- * sends everyone else to Access denied). The confirm and the merge write are
- * the next PR on this card, so nothing here sends a write.
+ * After a merge every cached read about either member is out of date: the
+ * balance, conversions, payout methods and sign-in methods all moved. The
+ * app's client never refetches on mount, so the reads nobody is showing are
+ * dropped (the next page that needs one reads it fresh), and the ones on
+ * screen are read again. The merge preview is not read again: it is a logged
+ * personal-data read, and leaving the page drops it.
+ */
+function forgetMembers(queryClient: QueryClient, ids: readonly string[]) {
+  const names = new Set(ids);
+  const aboutThem = (queryKey: readonly unknown[]) =>
+    !isPreviewKey(queryKey) &&
+    queryKey.some((part) => typeof part === "string" && names.has(part));
+  queryClient.removeQueries({
+    type: "inactive",
+    predicate: (query) => aboutThem(query.queryKey),
+  });
+  void queryClient.invalidateQueries({
+    predicate: (query) => aboutThem(query.queryKey),
+  });
+}
+
+/**
+ * Merge two accounts (#4337): page 3 boards 10A to 10D. Find the other
+ * account, compare the two side by side, pick the one to keep and read what
+ * moves; a blocked pair shows why. Then confirm (a reason, optional pictures
+ * and a tick) and merge. Super Admins only (the route sends everyone else to
+ * Access denied). On a real API before #4336 nothing is read or written.
  */
 export default function MemberMergePage({
   userId,
@@ -72,6 +141,7 @@ export default function MemberMergePage({
 }: Props) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<AdminV2MemberLookupHit | null>(null);
+  const [done, setDone] = useState<MergeResult | null>(null);
   const queryClient = useQueryClient();
   // A preview is good for this visit only. The app's client keeps a read for
   // 30 minutes and never refetches on mount, so without this a return to the
@@ -81,6 +151,29 @@ export default function MemberMergePage({
     () => () => queryClient.removeQueries({ queryKey: PREVIEW_KEY }),
     [queryClient],
   );
+  // The write's idempotency key: one per pair and kept side for this visit.
+  // A Try again, a refusal, a swap back or finding the same pair again all
+  // reuse it, so a write the server already did answers `duplicate` and
+  // never moves money twice.
+  const mergeIds = useRef<Map<string, string> | null>(null);
+  function mergeIdFor(keptUserId: string, closedUserId: string): string {
+    mergeIds.current ??= new Map();
+    const key = `${keptUserId} ${closedUserId}`;
+    const known = mergeIds.current.get(key);
+    if (known) return known;
+    const fresh = crypto.randomUUID();
+    mergeIds.current.set(key, fresh);
+    return fresh;
+  }
+  function onMerged(merged: MergeResult) {
+    setDone(merged);
+    forgetMembers(queryClient, [
+      userId,
+      ...(found ? [found.userId] : []),
+      merged.result.keptUserId,
+      merged.result.closedUserId,
+    ]);
+  }
   const same = found !== null && isSameMember(found.userId, userId);
   const other = same ? null : found;
   return (
@@ -91,34 +184,42 @@ export default function MemberMergePage({
         title="Merge two accounts"
         chip={chip}
       />
-      <DrillBlock title="Find the other account">
-        <div className="flex max-w-[480px] flex-col gap-2">
-          <MemberLookupField
-            label="Other account"
-            value={text}
-            onValueChange={setText}
-            onMemberChange={setFound}
-            frozenNote="Accounts can't be merged while a wallet is frozen."
-          />
-          {same ? (
-            <p role="alert" className={RED_BOX}>
-              {ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE}
-            </p>
+      {done ? (
+        <MergedSheet merged={done} from={from} />
+      ) : (
+        <>
+          <DrillBlock title="Find the other account">
+            <div className="flex max-w-[480px] flex-col gap-2">
+              <MemberLookupField
+                label="Other account"
+                value={text}
+                onValueChange={setText}
+                onMemberChange={setFound}
+                frozenNote="Accounts can't be merged while a wallet is frozen."
+              />
+              {same ? (
+                <p role="alert" className={RED_BOX}>
+                  {ADMIN_V2_MEMBER_MERGE_SAME_ACCOUNT_MESSAGE}
+                </p>
+              ) : null}
+            </div>
+          </DrillBlock>
+          {other ? (
+            memberMergeEndpointsReady() ? (
+              <PreviewSheet
+                key={other.userId}
+                userId={userId}
+                otherUserId={other.userId}
+                from={from}
+                mergeIdFor={mergeIdFor}
+                onMerged={onMerged}
+              />
+            ) : (
+              <WaitingSheet heading={heading} userId={userId} other={other} />
+            )
           ) : null}
-        </div>
-      </DrillBlock>
-      {other ? (
-        memberMergeEndpointsReady() ? (
-          <PreviewSheet
-            key={other.userId}
-            userId={userId}
-            otherUserId={other.userId}
-            from={from}
-          />
-        ) : (
-          <WaitingSheet heading={heading} userId={userId} other={other} />
-        )
-      ) : null}
+        </>
+      )}
     </div>
   );
 }
@@ -131,30 +232,56 @@ function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
-/** A timeout or a rate limit clears on its own, so it offers Try again. */
+/**
+ * A network error, a timeout, a rate limit or a 5xx clears on its own, so it
+ * offers Try again. Anything else under 500 is a refusal in the server's words.
+ */
 function retryable(status: number | undefined): boolean {
   return (
     status === undefined || status >= 500 || status === 408 || status === 429
   );
 }
 
+/** What the write sends: the body, and the closed account's name for 10D. */
+type WriteInput = { body: AdminV2MemberMergeRequest; closedName: string };
+
 /**
- * The compare sheet for one pair. Each preview is a logged personal-data read
- * (`member.merge_preview_viewed`), so it is read once per pair per visit: the
- * key holds both ids; a swap, a radio, focus, reconnect or finding the same
- * pair again reads nothing new; leaving the page drops it (MemberMergePage).
- * These options are set here, not left to the app's defaults.
+ * The compare sheet and the confirm for one pair. Each preview is a logged
+ * personal-data read (`member.merge_preview_viewed`), so it is read once per
+ * pair per visit: the key holds both ids; a swap, a radio, focus, reconnect or
+ * finding the same pair again reads nothing new; leaving the page drops it
+ * (MemberMergePage). These options are set here, not left to the app's
+ * defaults. The one deliberate re-read is at the moment of the merge.
  */
 function PreviewSheet({
   userId,
   otherUserId,
   from,
+  mergeIdFor,
+  onMerged,
 }: {
   userId: string;
   otherUserId: string;
   from: string | null;
+  mergeIdFor: (keptUserId: string, closedUserId: string) => string;
+  onMerged: (merged: MergeResult) => void;
 }) {
   const [keep, setKeep] = useState<MergeSide>("member");
+  const [reason, setReason] = useState("");
+  const [pictures, setPictures] = useState<MergePicture[]>([]);
+  // Part of the tick's reset key. A refused write and a re-read that found
+  // the accounts changed each add one, which clears the tick, so Merge
+  // accounts stays off until the admin ticks again.
+  const [unticks, setUnticks] = useState(0);
+  const [changed, setChanged] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const query = useQuery({
     queryKey: [...PREVIEW_KEY, userId, otherUserId],
     queryFn: () => previewMemberMerge(userId, otherUserId),
@@ -164,6 +291,23 @@ function PreviewSheet({
     // One read per press: Try again is the admin's call, never a silent retry.
     retry: false,
   });
+  const write = useMutation({
+    mutationFn: ({ body }: WriteInput) => mergeMemberAccounts(body),
+    // A failed write is never sent again on its own: Try again is the
+    // admin's call, and it sends the same body with the same mergeId.
+    retry: false,
+    onSuccess: (result, { closedName }) => onMerged({ result, closedName }),
+    onError: (error) => {
+      const status = statusOf(error);
+      if (retryable(status)) return;
+      setUnticks((count) => count + 1);
+      // The server re-checks at merge time. A 409 means it found a block
+      // this page did not show (a wallet frozen meanwhile): read the pair
+      // again so it shows as 10C.
+      if (status === 409) void query.refetch();
+    },
+  });
+
   if (query.isPending || (query.isError && query.isFetching)) {
     return (
       <DrillBlock title={SHEET_TITLE}>
@@ -178,20 +322,20 @@ function PreviewSheet({
   }
   if (query.isError) {
     const status = statusOf(query.error);
-    const reason = getApiErrorMessage(query.error);
+    const reasonText = getApiErrorMessage(query.error);
     return (
       <DrillBlock title={SHEET_TITLE}>
         {retryable(status) ? (
           <StateBlock
             variant="error"
             what="the two accounts"
-            reason={reason}
+            reason={reasonText}
             onRetry={() => void query.refetch()}
           />
         ) : (
           // A refusal (403, 404, 400) is the server's sentence as sent.
           <p role="alert" className={RED_BOX}>
-            {reason}
+            {reasonText}
           </p>
         )}
       </DrillBlock>
@@ -200,15 +344,118 @@ function PreviewSheet({
   const preview = query.data;
   const block = mergeBlockView(preview);
   const { kept, closed } = mergePair(preview, keep);
+  const writeError = write.isError ? write.error : null;
+  const failed = writeError !== null && retryable(statusOf(writeError));
+  // While the write is out, or waiting for Try again, what is on screen is
+  // what gets sent: nothing in the sheet can change.
+  const locked = checking || write.isPending || failed;
+
+  async function onMerge() {
+    const seen = query.data;
+    write.reset();
+    setChanged(false);
+    setChecking(true);
+    // Read the pair again at the moment of the merge (review L1 on #5141), so
+    // a wallet frozen since the compare is caught here and not only by the
+    // server. Merge accounts stays locked meanwhile.
+    const fresh = await query.refetch();
+    if (!alive.current) return;
+    setChecking(false);
+    // A failed read shows its own error; a block shows as 10C.
+    if (!fresh.isSuccess || mergeBlockView(fresh.data)) return;
+    // Anything else that changed: the admin confirmed what they saw, so they
+    // check the new figures and tick again. Equal answers keep the same
+    // object (React Query's structural sharing), so this is a deep compare.
+    if (fresh.data !== seen) {
+      setChanged(true);
+      setUnticks((count) => count + 1);
+      return;
+    }
+    const pair = mergePair(fresh.data, keep);
+    write.mutate({
+      body: toMergeRequest({
+        keptUserId: pair.kept.userId,
+        closedUserId: pair.closed.userId,
+        reason,
+        mergeId: mergeIdFor(pair.kept.userId, pair.closed.userId),
+        pictures,
+      }),
+      closedName: pair.closed.name,
+    });
+  }
+
+  function tryAgain() {
+    // The same body, so the same mergeId: a write the server already did
+    // answers `duplicate`, and the money never moves twice.
+    if (write.variables) write.mutate(write.variables);
+  }
+
+  const check = mergeReasonCheck(reason);
   return (
     <>
       <DrillBlock title={SHEET_TITLE}>
-        <MergeCompare preview={preview} keep={keep} onKeep={setKeep} />
+        <MergeCompare
+          preview={preview}
+          keep={keep}
+          onKeep={setKeep}
+          locked={locked}
+        />
       </DrillBlock>
       {block ? (
         <BlockedBox block={block} from={from} />
       ) : (
-        <AfterBox kept={kept} closed={closed} />
+        <>
+          <AfterBox kept={kept} closed={closed} />
+          <ConfirmBlock
+            reason={reason}
+            onReason={setReason}
+            pictures={pictures}
+            onPictures={setPictures}
+            locked={locked}
+            message={
+              changed ? (
+                <Notice tone="rule">
+                  The two accounts changed since you opened them. Check them
+                  again, then tick the box.
+                </Notice>
+              ) : writeError === null ? null : failed ? (
+                <div
+                  role="alert"
+                  className={`${RED_BOX} flex flex-col items-start gap-2`}
+                >
+                  <p className="m-0">{getApiErrorMessage(writeError)}</p>
+                  <p className="text-ggc-caption m-0">
+                    Try again sends the same merge, so nothing moves twice.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={write.isPending}
+                    onClick={tryAgain}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : (
+                // A refusal (400, 403, 404, 409, 413) in the server's words.
+                <p role="alert" className={RED_BOX}>
+                  {getApiErrorMessage(writeError)}
+                </p>
+              )
+            }
+            tick={
+              <TickConfirm
+                mode="unlocks"
+                text={`I checked both accounts belong to ${kept.name}`}
+                actionLabel={
+                  checking || write.isPending ? "Merging…" : MERGE_LABEL
+                }
+                onAction={() => void onMerge()}
+                resetKey={`${kept.userId} ${closed.userId} ${unticks}`}
+                disabled={!check.ok}
+              />
+            }
+          />
+        </>
       )}
     </>
   );
@@ -252,10 +499,13 @@ function MergeCompare({
   preview,
   keep,
   onKeep,
+  locked,
 }: {
   preview: AdminV2MemberMergePreviewResponse;
   keep: MergeSide;
   onKeep: (side: MergeSide) => void;
+  /** The write is out or waiting for Try again: the kept side can't change. */
+  locked: boolean;
 }) {
   const group = useId();
   const rows: CompareRow[] = mergeCompareRows(preview).map((row) => ({
@@ -283,6 +533,7 @@ function MergeCompare({
             name={preview.member.name}
             checked={keep === "member"}
             onPick={() => onKeep("member")}
+            disabled={locked}
           />
         ),
       }}
@@ -296,6 +547,7 @@ function MergeCompare({
             name={preview.other.name}
             checked={keep === "other"}
             onPick={() => onKeep("other")}
+            disabled={locked}
           />
         ),
       }}
@@ -305,11 +557,31 @@ function MergeCompare({
           icon="swap"
           size={36}
           bordered
+          disabled={locked}
           onClick={() => onKeep(keep === "member" ? "other" : "member")}
         />
       }
       rows={rows}
     />
+  );
+}
+
+/** The label and value rows of the After and Merged boxes. */
+function FactLines({ lines }: { lines: readonly MergeAfterLine[] }) {
+  return (
+    <dl className="m-0 flex flex-col gap-1.5">
+      {lines.map((line) => (
+        <div
+          key={line.label}
+          className="text-ggc-body grid min-h-8 grid-cols-[200px_minmax(0,1fr)] items-center gap-3"
+        >
+          <dt className="text-ggc-ink-muted">{line.label}</dt>
+          <dd className="text-ggc-ink m-0 [overflow-wrap:anywhere]">
+            {line.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -327,10 +599,7 @@ function AfterBox({
   const headingId = useId();
   const after = mergeAfter(kept, closed);
   return (
-    <section
-      aria-labelledby={headingId}
-      className="border-ggc-accent-tint-line bg-ggc-accent-tint rounded-ggc-xl flex flex-col gap-3 border px-5 py-4"
-    >
+    <section aria-labelledby={headingId} className={GREEN_BOX}>
       <h2
         id={headingId}
         className="text-ggc-card-title text-ggc-accent-strong m-0 font-bold"
@@ -338,20 +607,208 @@ function AfterBox({
         After the merge
       </h2>
       <p className="text-ggc-body text-ggc-ink m-0">{after.intro}</p>
-      <dl className="m-0 flex flex-col gap-1.5">
-        {after.lines.map((line) => (
-          <div
-            key={line.label}
-            className="text-ggc-body grid min-h-8 grid-cols-[200px_minmax(0,1fr)] items-center gap-3"
-          >
-            <dt className="text-ggc-ink-muted">{line.label}</dt>
-            <dd className="text-ggc-ink m-0 [overflow-wrap:anywhere]">
-              {line.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <FactLines lines={after.lines} />
       <p className="text-ggc-body text-ggc-ink m-0 font-bold">{after.closes}</p>
+    </section>
+  );
+}
+
+/** The picked file as a data URL: the thumbnail's `src`, and the body's base64. */
+async function dataUrlOf(file: File, type: string): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  // In slices, so a 1 MB picture never spreads a million arguments at once.
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+  return `data:${type};base64,${btoa(binary)}`;
+}
+
+/**
+ * Optional proof pictures: JPG or PNG, at most 4, 1 MB each. `ImageUpload`
+ * refuses a wrong type or size before anything is read, naming the rule; each
+ * picture shows as a 100 × 76 `ProofPhoto` thumbnail with a Remove button.
+ */
+function PictureField({
+  pictures,
+  onPictures,
+  disabled,
+}: {
+  pictures: readonly MergePicture[];
+  onPictures: Dispatch<SetStateAction<MergePicture[]>>;
+  disabled: boolean;
+}) {
+  const next = useRef(0);
+  const [readError, setReadError] = useState<string | null>(null);
+  const full = pictures.length >= ADMIN_V2_MEMBER_MERGE_MAX_PICTURES;
+
+  function add(file: File) {
+    const contentType = ADMIN_V2_MEMBER_MERGE_PICTURE_TYPES.find(
+      (type) => type === file.type,
+    );
+    if (!contentType) return;
+    setReadError(null);
+    next.current += 1;
+    const key = `picture-${next.current}`;
+    dataUrlOf(file, contentType).then(
+      (dataUrl) =>
+        onPictures((current) =>
+          current.length >= ADMIN_V2_MEMBER_MERGE_MAX_PICTURES
+            ? current
+            : [...current, { key, fileName: file.name, contentType, dataUrl }],
+        ),
+      () => setReadError(`"${file.name}" could not be read. Choose it again.`),
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {full ? (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-ggc-body text-ggc-ink font-medium">
+            Pictures
+          </span>
+          <p className="text-ggc-caption text-ggc-ink-faint m-0">
+            {`You added ${ADMIN_V2_MEMBER_MERGE_MAX_PICTURES} pictures, the most a merge takes. Remove one to add another.`}
+          </p>
+        </div>
+      ) : (
+        <ImageUpload
+          label="Pictures"
+          types={ADMIN_V2_MEMBER_MERGE_PICTURE_TYPES}
+          maxBytes={ADMIN_V2_MEMBER_MERGE_MAX_PICTURE_BYTES}
+          hint={`Optional, up to ${ADMIN_V2_MEMBER_MERGE_MAX_PICTURES} pictures.`}
+          file={null}
+          onFile={add}
+          disabled={disabled}
+        />
+      )}
+      {readError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {readError}
+        </p>
+      ) : null}
+      {pictures.length > 0 ? (
+        <ul className="m-0 flex list-none flex-wrap gap-3 p-0">
+          {pictures.map((picture, index) => (
+            <li key={picture.key} className="flex items-start gap-1">
+              <ProofPhoto
+                photos={[
+                  {
+                    key: picture.key,
+                    label: `Picture ${index + 1}`,
+                    src: picture.dataUrl,
+                    fileName: picture.fileName,
+                  },
+                ]}
+              />
+              <IconButton
+                label={`Remove picture ${index + 1}`}
+                icon="close"
+                size={28}
+                disabled={disabled}
+                onClick={() =>
+                  onPictures((current) =>
+                    current.filter((item) => item.key !== picture.key),
+                  )
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Board 10A's confirm: why the admin is merging (required), optional
+ * pictures, any message from the last press, then the tick that unlocks
+ * Merge accounts.
+ */
+function ConfirmBlock({
+  reason,
+  onReason,
+  pictures,
+  onPictures,
+  locked,
+  message,
+  tick,
+}: {
+  reason: string;
+  onReason: (value: string) => void;
+  pictures: readonly MergePicture[];
+  onPictures: Dispatch<SetStateAction<MergePicture[]>>;
+  locked: boolean;
+  message: ReactNode;
+  tick: ReactNode;
+}) {
+  const check = mergeReasonCheck(reason);
+  return (
+    <DrillBlock title={CONFIRM_TITLE}>
+      <div className="flex max-w-[640px] flex-col gap-4">
+        <FormField
+          as="textarea"
+          label={REASON_LABEL}
+          value={reason}
+          onChange={(event) => onReason(event.target.value)}
+          required
+          rows={3}
+          disabled={locked}
+          state={check.invalid ? "invalid" : "default"}
+          help={check.help}
+        />
+        <PictureField
+          pictures={pictures}
+          onPictures={onPictures}
+          disabled={locked}
+        />
+        {message}
+        {tick}
+      </div>
+    </DrillBlock>
+  );
+}
+
+/**
+ * Board 10D: the merge is done. What moved, from the write's answer, a way
+ * back to the kept account (even when the admin started on the one that
+ * closed) and to Platform activity, where the merge is recorded.
+ */
+function MergedSheet({
+  merged,
+  from,
+}: {
+  merged: MergeResult;
+  from: string | null;
+}) {
+  const headingId = useId();
+  const { result, closedName } = merged;
+  const view = mergeDoneView(result, closedName);
+  return (
+    <section aria-labelledby={headingId} className={GREEN_BOX}>
+      <h2
+        id={headingId}
+        className="text-ggc-card-title text-ggc-accent-strong m-0 font-bold"
+      >
+        Accounts merged
+      </h2>
+      <p className="text-ggc-body text-ggc-ink m-0">{view.intro}</p>
+      {view.again ? (
+        <p className="text-ggc-body text-ggc-ink m-0 font-bold">{view.again}</p>
+      ) : null}
+      <FactLines lines={view.lines} />
+      <div className="flex flex-wrap gap-2">
+        <ButtonLink
+          variant="primary"
+          href={memberLinks(result.keptUserId, from, false).hub}
+        >
+          {`Back to ${result.keptName}`}
+        </ButtonLink>
+        <ButtonLink variant="secondary" href="/activity">
+          Open Platform activity
+        </ButtonLink>
+      </div>
     </section>
   );
 }
@@ -404,8 +861,9 @@ function BlockedBox({
 }
 
 /**
- * A real API before #4336: the sheet is drawn greyed with no values, and no
- * preview is asked for (guideline section 6).
+ * A real API before #4336: the sheet and the confirm are drawn greyed with no
+ * values, and no preview is asked for and no merge is sent (guideline
+ * section 6).
  */
 function WaitingSheet({
   heading,
@@ -424,28 +882,54 @@ function WaitingSheet({
     right: EMPTY_VALUE,
   }));
   return (
-    <DrillBlock title={SHEET_TITLE}>
-      <StateBlock variant="waiting">
-        <SideBySideCompare
-          label={COMPARE_LABEL}
-          left={{
-            title: <MemberCell name={heading} id={userId} />,
-            action: <KeepRadio group={group} name={heading} checked disabled />,
-          }}
-          right={{
-            title: <MemberCell name={otherName} id={other.userId} />,
-            action: (
-              <KeepRadio
-                group={group}
-                name={otherName}
-                checked={false}
-                disabled
-              />
-            ),
-          }}
-          rows={rows}
-        />
-      </StateBlock>
-    </DrillBlock>
+    <>
+      <DrillBlock title={SHEET_TITLE}>
+        <StateBlock variant="waiting">
+          <SideBySideCompare
+            label={COMPARE_LABEL}
+            left={{
+              title: <MemberCell name={heading} id={userId} />,
+              action: (
+                <KeepRadio group={group} name={heading} checked disabled />
+              ),
+            }}
+            right={{
+              title: <MemberCell name={otherName} id={other.userId} />,
+              action: (
+                <KeepRadio
+                  group={group}
+                  name={otherName}
+                  checked={false}
+                  disabled
+                />
+              ),
+            }}
+            rows={rows}
+          />
+        </StateBlock>
+      </DrillBlock>
+      <DrillBlock title={CONFIRM_TITLE}>
+        <StateBlock variant="waiting">
+          <div className="flex max-w-[640px] flex-col gap-4">
+            <FormField
+              as="textarea"
+              label={REASON_LABEL}
+              value=""
+              readOnly
+              disabled
+              rows={3}
+            />
+            <TickConfirm
+              mode="unlocks"
+              text={`I checked both accounts belong to ${heading}`}
+              actionLabel={MERGE_LABEL}
+              onAction={() => undefined}
+              resetKey="waiting"
+              disabled
+            />
+          </div>
+        </StateBlock>
+      </DrillBlock>
+    </>
   );
 }

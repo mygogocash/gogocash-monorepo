@@ -8,10 +8,11 @@ import {
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergeGoGoPass,
   type AdminV2MemberMergePreviewResponse,
+  type AdminV2MemberMergeResponse,
 } from "@gogocash/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { formatDateTimeParts } from "../format";
+import { formatDateTimeLine, formatDateTimeParts } from "../format";
 
 import {
   isSameMember,
@@ -21,7 +22,11 @@ import {
   mergeCompareRows,
   mergedWalletBalance,
   mergeGoGoPassWords,
+  mergeDoneView,
   mergePair,
+  mergeReasonCheck,
+  toMergeRequest,
+  type MergePicture,
 } from "./memberMergeModel";
 
 afterEach(() => {
@@ -375,5 +380,193 @@ describe("memberMergeEndpointsReady > the server gate until #4336", () => {
   it("a real API > not ready, so no preview is asked for", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
     expect(memberMergeEndpointsReady()).toBe(false);
+  });
+});
+
+describe("mergeReasonCheck > Why you are merging: trimmed, 1 to 500 characters", () => {
+  it("empty or only spaces > not ready yet, and not an error", () => {
+    for (const reason of ["", "   ", "\n\t"]) {
+      expect(mergeReasonCheck(reason)).toEqual({
+        ok: false,
+        invalid: false,
+        help: "Required. Up to 500 characters.",
+      });
+    }
+  });
+
+  it("1 to 500 characters once trimmed > ready, with the count", () => {
+    expect(mergeReasonCheck("  a  ")).toEqual({
+      ok: true,
+      invalid: false,
+      help: "1 of 500 characters",
+    });
+    expect(mergeReasonCheck(`${"x".repeat(500)}   `)).toEqual({
+      ok: true,
+      invalid: false,
+      help: "500 of 500 characters",
+    });
+  });
+
+  it("over 500 once trimmed > an error that says the limit", () => {
+    expect(mergeReasonCheck("x".repeat(501))).toEqual({
+      ok: false,
+      invalid: true,
+      help: "501 of 500 characters. Shorten it to 500 or fewer.",
+    });
+  });
+});
+
+describe("toMergeRequest > the one place the write's body is built", () => {
+  const base = {
+    keptUserId: "u1",
+    closedUserId: "u4",
+    reason: "  Same person, two phone numbers \n",
+    mergeId: "7f9c1c2e-3b7d-4f0e-9a51-2a1b3c4d5e6f",
+  };
+
+  it("no pictures > the pictures key is left out, the reason is trimmed, confirmed is true", () => {
+    const body = toMergeRequest({ ...base, pictures: [] });
+    expect(body).toEqual({
+      keptUserId: "u1",
+      closedUserId: "u4",
+      reason: "Same person, two phone numbers",
+      mergeId: "7f9c1c2e-3b7d-4f0e-9a51-2a1b3c4d5e6f",
+      confirmed: true,
+    });
+    expect("pictures" in body).toBe(false);
+  });
+
+  it("pictures > base64 with no data: prefix, and only the contract's keys", () => {
+    const pictures: MergePicture[] = [
+      {
+        key: "p1",
+        fileName: "chat.png",
+        contentType: "image/png",
+        dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+      },
+      {
+        key: "p2",
+        fileName: "id-card.jpg",
+        contentType: "image/jpeg",
+        dataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      },
+    ];
+    expect(toMergeRequest({ ...base, pictures }).pictures).toEqual([
+      {
+        fileName: "chat.png",
+        contentType: "image/png",
+        dataBase64: "iVBORw0KGgo=",
+      },
+      {
+        fileName: "id-card.jpg",
+        contentType: "image/jpeg",
+        dataBase64: "/9j/4AAQSkZJRg==",
+      },
+    ]);
+  });
+
+  it("a file name over 120 characters > cut to 120, keeping its extension", () => {
+    const [picture] =
+      toMergeRequest({
+        ...base,
+        pictures: [
+          {
+            key: "p1",
+            fileName: `${"a".repeat(130)}.png`,
+            contentType: "image/png",
+            dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          },
+        ],
+      }).pictures ?? [];
+    expect(picture.fileName).toBe(`${"a".repeat(116)}.png`);
+  });
+});
+
+describe("mergeDoneView > board 10D, what the 201 says moved", () => {
+  const result: AdminV2MemberMergeResponse = {
+    mergeId: "7f9c1c2e-3b7d-4f0e-9a51-2a1b3c4d5e6f",
+    duplicate: false,
+    mergedAt: "2026-11-01T03:04:00.000Z",
+    mergedBy: "Super Admin",
+    keptUserId: "u1",
+    keptName: "Alice Smith",
+    closedUserId: "u4",
+    closedLabel: "Merged into Alice Smith",
+    reason: "Same person, two phone numbers",
+    pictures: [],
+    moved: {
+      walletBalance: 1385.73,
+      conversions: 5,
+      friendsInvited: 5,
+      withdrawals: 3,
+      pendingWithdrawals: 1,
+      questPoints: 135,
+      payoutMethods: 2,
+      gogopass: "kept",
+      signInMethods: ["email", "phone", "line", "google"],
+    },
+    activityAction: "member.accounts_merged",
+  };
+
+  it("names both accounts and lists when, who and what moved", () => {
+    const view = mergeDoneView(result, "Ben Lee");
+    expect(view.intro).toBe("Everything from Ben Lee moved into Alice Smith.");
+    expect(view.again).toBeNull();
+    expect(view.lines).toEqual([
+      { label: "Merged on", value: formatDateTimeLine(result.mergedAt) },
+      { label: "Merged by", value: "Super Admin" },
+      { label: "Closed account", value: "Ben Lee · Merged into Alice Smith" },
+      { label: "Wallet balance", value: "1,385.73 THB" },
+      { label: "Conversions", value: "5" },
+      { label: "Friends invited", value: "5" },
+      { label: "Withdrawals", value: "3, 1 pending" },
+      { label: "Quest points this month", value: "135" },
+      { label: "Payout methods", value: "2 moved from Ben Lee" },
+      { label: "GoGoPass", value: "Alice Smith kept their GoGoPass." },
+      { label: "Sign-in methods", value: "Email, Phone, LINE, Google" },
+      { label: "Reason", value: "Same person, two phone numbers" },
+      { label: "Pictures", value: "None" },
+    ]);
+  });
+
+  it("duplicate, a GoGoPass that moved, no payout methods and two pictures", () => {
+    const view = mergeDoneView(
+      {
+        ...result,
+        duplicate: true,
+        pictures: [
+          { fileName: "chat.png", contentType: "image/png" },
+          { fileName: "id-card.jpg", contentType: "image/jpeg" },
+        ],
+        moved: {
+          ...result.moved,
+          walletBalance: 1385.739,
+          pendingWithdrawals: 0,
+          payoutMethods: 0,
+          gogopass: "moved",
+        },
+      },
+      "Ben Lee",
+    );
+    expect(view.again).toBe(
+      "This merge was already done, so nothing moved again.",
+    );
+    const line = (label: string) =>
+      view.lines.find((row) => row.label === label)?.value;
+    expect(line("Wallet balance")).toBe("1,385.73 THB");
+    expect(line("Withdrawals")).toBe("3");
+    expect(line("Payout methods")).toBe("None moved");
+    expect(line("GoGoPass")).toBe("Ben Lee's GoGoPass moved to Alice Smith.");
+    expect(line("Pictures")).toBe("chat.png, id-card.jpg");
+  });
+
+  it("no GoGoPass moved > says so", () => {
+    const view = mergeDoneView(
+      { ...result, moved: { ...result.moved, gogopass: "none" } },
+      "Ben Lee",
+    );
+    expect(view.lines.find((row) => row.label === "GoGoPass")?.value).toBe(
+      "No GoGoPass moved.",
+    );
   });
 });

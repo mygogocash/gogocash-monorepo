@@ -1,17 +1,22 @@
 /**
- * Merge two accounts (#4337, page 3 boards 10A to 10C): what the page draws
- * from the preview in `packages/contracts/src/admin-v2-member-merge.ts`. The
- * page reads; the write and its confirm are the next PR on this card.
+ * Merge two accounts (#4337, page 3 boards 10A to 10D): what the page draws
+ * from the preview and the write's answer in
+ * `packages/contracts/src/admin-v2-member-merge.ts`, and the write's body.
  */
 import {
   ADMIN_V2_MEMBER_MERGE_FACTS,
+  ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
+  ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH,
   ADMIN_V2_MEMBER_MERGE_SIGN_IN_METHODS,
   adminV2MemberMergeGoGoPassOutcome,
   cutMoney2,
   sumMoneyLines,
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergeFact,
+  type AdminV2MemberMergePictureType,
   type AdminV2MemberMergePreviewResponse,
+  type AdminV2MemberMergeRequest,
+  type AdminV2MemberMergeResponse,
   type AdminV2MemberMergeSignInMethod,
 } from "@gogocash/contracts";
 
@@ -319,4 +324,170 @@ export function mergeBlockView(
     if (account) return { kind: "frozen", message: blocked.message, account };
   }
   return { kind: "other", message: blocked.message };
+}
+
+/* ---------- The confirm and the write ---------- */
+
+/** "Why you are merging" as the write needs it: trimmed, 1 to 500 characters. */
+export type MergeReasonCheck = {
+  /** The reason can be sent. */
+  ok: boolean;
+  /** Too long: the field turns red. Empty is not an error, only not ready. */
+  invalid: boolean;
+  /** The field's helper line. */
+  help: string;
+};
+
+export function mergeReasonCheck(reason: string): MergeReasonCheck {
+  const length = reason.trim().length;
+  const max = ADMIN_V2_MEMBER_MERGE_REASON_MAX_LENGTH;
+  if (length === 0) {
+    return {
+      ok: false,
+      invalid: false,
+      help: `Required. Up to ${count(max)} characters.`,
+    };
+  }
+  if (length > max) {
+    return {
+      ok: false,
+      invalid: true,
+      help: `${count(length)} of ${count(max)} characters. Shorten it to ${count(max)} or fewer.`,
+    };
+  }
+  return {
+    ok: true,
+    invalid: false,
+    help: `${count(length)} of ${count(max)} characters`,
+  };
+}
+
+/** One optional proof picture as the page holds it before the write. */
+export type MergePicture = {
+  /** The page's own key for the list; never sent. */
+  key: string;
+  fileName: string;
+  contentType: AdminV2MemberMergePictureType;
+  /** The file as a data URL: the thumbnail's `src`, and the body's base64 once the prefix is cut. */
+  dataUrl: string;
+};
+
+/** The contract wants standard base64, with no `data:<type>;base64,` in front. */
+function base64Of(dataUrl: string): string {
+  if (!dataUrl.startsWith("data:")) return dataUrl;
+  return dataUrl.slice(dataUrl.indexOf(",") + 1);
+}
+
+/** The server refuses a name over 120 characters: cut the stem, keep the extension. */
+function pictureFileName(name: string): string {
+  const trimmed = name.trim();
+  const max = ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH;
+  if (trimmed.length <= max) return trimmed;
+  const dot = trimmed.lastIndexOf(".");
+  const extension =
+    dot > 0 && trimmed.length - dot <= 10 ? trimmed.slice(dot) : "";
+  return `${trimmed.slice(0, max - extension.length)}${extension}`;
+}
+
+/**
+ * The write's body, built in this one place. `confirmed` is the tick, so it
+ * is always true: the page builds a body only after the tick and the press.
+ * `pictures` is left out when there are none.
+ */
+export function toMergeRequest(input: {
+  keptUserId: string;
+  closedUserId: string;
+  reason: string;
+  mergeId: string;
+  pictures: readonly MergePicture[];
+}): AdminV2MemberMergeRequest {
+  const body: AdminV2MemberMergeRequest = {
+    keptUserId: input.keptUserId,
+    closedUserId: input.closedUserId,
+    reason: input.reason.trim(),
+    mergeId: input.mergeId,
+    confirmed: true,
+  };
+  if (input.pictures.length > 0) {
+    body.pictures = input.pictures.map((picture) => ({
+      fileName: pictureFileName(picture.fileName),
+      contentType: picture.contentType,
+      dataBase64: base64Of(picture.dataUrl),
+    }));
+  }
+  return body;
+}
+
+/** Board 10D: what the write's 201 says happened. */
+export type MergeDone = {
+  intro: string;
+  /** Set when the server answered `duplicate: true`: nothing moved this time. */
+  again: string | null;
+  lines: MergeAfterLine[];
+};
+
+function doneGoGoPassWords(
+  result: AdminV2MemberMergeResponse,
+  closedName: string,
+): string {
+  switch (result.moved.gogopass) {
+    case "moved":
+      return `${closedName}'s GoGoPass moved to ${result.keptName}.`;
+    case "kept":
+      return `${result.keptName} kept their GoGoPass.`;
+    default:
+      return "No GoGoPass moved.";
+  }
+}
+
+/**
+ * The 10D lines, from the write's answer (`moved` is the kept account after
+ * the merge). `closedName` comes from the preview: the answer carries only
+ * the closed account's id and its new admin line.
+ */
+export function mergeDoneView(
+  result: AdminV2MemberMergeResponse,
+  closedName: string,
+): MergeDone {
+  const { moved } = result;
+  const withdrawals =
+    moved.pendingWithdrawals > 0
+      ? `${count(moved.withdrawals)}, ${count(moved.pendingWithdrawals)} pending`
+      : count(moved.withdrawals);
+  return {
+    intro: `Everything from ${closedName} moved into ${result.keptName}.`,
+    again: result.duplicate
+      ? "This merge was already done, so nothing moved again."
+      : null,
+    lines: [
+      { label: "Merged on", value: formatDateTimeLine(result.mergedAt) },
+      { label: "Merged by", value: result.mergedBy },
+      {
+        label: "Closed account",
+        value: `${closedName} · ${result.closedLabel}`,
+      },
+      { label: "Wallet balance", value: money(moved.walletBalance) },
+      { label: "Conversions", value: count(moved.conversions) },
+      { label: "Friends invited", value: count(moved.friendsInvited) },
+      { label: "Withdrawals", value: withdrawals },
+      { label: "Quest points this month", value: count(moved.questPoints) },
+      {
+        label: "Payout methods",
+        value:
+          moved.payoutMethods === 0
+            ? "None moved"
+            : `${count(moved.payoutMethods)} moved from ${closedName}`,
+      },
+      { label: "GoGoPass", value: doneGoGoPassWords(result, closedName) },
+      { label: "Sign-in methods", value: signInWords(moved.signInMethods) },
+      { label: "Reason", value: result.reason },
+      {
+        label: "Pictures",
+        value:
+          result.pictures.length === 0
+            ? "None"
+            : result.pictures.map((picture) => picture.fileName).join(", "),
+      },
+    ],
+  };
 }
