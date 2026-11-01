@@ -10,6 +10,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { bangkokIsoWeek, type BangkokIsoWeek } from 'src/utils/bangkok-day';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { OpsAlertService } from './ops-alert.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
 import {
   UNTAGGED_ORDER_MATCH,
   UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV,
@@ -114,6 +115,7 @@ export class UntaggedOrdersWeeklyService {
     private readonly opsAlerts: OpsAlertService,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<Offer>,
+    private readonly alertSettings?: UntaggedOrderAlertSettingsService,
   ) {}
 
   async weeklyReport(
@@ -122,10 +124,11 @@ export class UntaggedOrdersWeeklyService {
   ): Promise<UntaggedWeeklyReport> {
     const read = await this.readWeeks(now, weeks);
     const brandByOffer = await this.brandPageIdsForRows(read.rows);
+    const settings = await this.resolveAlertSettings();
     return {
       timezone: 'Asia/Bangkok',
-      threshold: resolveUntaggedOrderWeeklyThreshold().threshold,
-      alert_enabled: isUntaggedOrderAlertEnabled(),
+      threshold: settings.weekly_threshold,
+      alert_enabled: settings.alert_enabled,
       weeks: read.weeks,
       // Named fields, so nothing read for the alert reaches the page.
       rows: read.rows.map((row) => ({
@@ -138,6 +141,26 @@ export class UntaggedOrdersWeeklyService {
         brand_page_id:
           brandByOffer.get(`${row.source}:${row.offer_id}`) ?? null,
       })),
+    };
+  }
+
+  /** #4955 — stored settings when wired; else env (tests / legacy inject). */
+  private async resolveAlertSettings(): Promise<{
+    weekly_threshold: number;
+    alert_enabled: boolean;
+  }> {
+    if (this.alertSettings) {
+      return this.alertSettings.read();
+    }
+    const { threshold, fallback } = resolveUntaggedOrderWeeklyThreshold();
+    if (fallback) {
+      this.logger.warn(
+        `untagged_orders_misconfigured setting=${UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV} fallback=${threshold}`,
+      );
+    }
+    return {
+      weekly_threshold: threshold,
+      alert_enabled: isUntaggedOrderAlertEnabled(),
     };
   }
 
@@ -293,16 +316,12 @@ export class UntaggedOrdersWeeklyService {
   async sweepAndAlert(
     now: Date = new Date(),
   ): Promise<{ shops: number; status: UntaggedOrdersAlertStatus }> {
-    if (!isUntaggedOrderAlertEnabled()) {
+    const settings = await this.resolveAlertSettings();
+    if (!settings.alert_enabled) {
       return { shops: 0, status: 'disabled' };
     }
     try {
-      const { threshold, fallback } = resolveUntaggedOrderWeeklyThreshold();
-      if (fallback) {
-        this.logger.warn(
-          `untagged_orders_misconfigured setting=${UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV} fallback=${threshold}`,
-        );
-      }
+      const threshold = settings.weekly_threshold;
       const read = await this.readWeeks(now, ALERT_WEEKS);
 
       let shops = 0;

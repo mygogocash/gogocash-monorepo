@@ -5,7 +5,9 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   Equals,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
@@ -149,6 +151,87 @@ export class InvolveRefreshApplyDto extends MoneyOperationConfirmDto {
   @IsString()
   @Matches(COHORT)
   cohort: string;
+}
+
+/** #4955 — partners the generalised refresh accepts. */
+export const PARTNER_REFRESH_PARTNERS = [
+  'involve',
+  'optimise',
+  'accesstrade',
+  'impact',
+] as const;
+export type PartnerRefreshPartner = (typeof PARTNER_REFRESH_PARTNERS)[number];
+
+/**
+ * #4955 — preview a partner refresh for one network. Mode is either a month
+ * (`cohort`, optional `offer_id` brand filter on the preview) or an ID batch
+ * (`conversion_ids`). Exactly one mode required.
+ */
+export class PartnerRefreshPreviewDto {
+  @ApiProperty({ enum: PARTNER_REFRESH_PARTNERS })
+  @IsIn([...PARTNER_REFRESH_PARTNERS])
+  partner: PartnerRefreshPartner;
+
+  @ApiPropertyOptional({
+    description: 'Month to refresh, YYYY-MM (month mode).',
+    example: '2026-08',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(COHORT)
+  cohort?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional programme id to filter the preview (one brand).',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  offer_id?: number;
+
+  @ApiPropertyOptional({
+    description: 'Conversion ids to refresh (ID-batch mode). Cap 50.',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  conversion_ids?: string[];
+}
+
+export class PartnerRefreshApplyDto extends MoneyOperationConfirmDto {
+  @ApiProperty({ enum: PARTNER_REFRESH_PARTNERS })
+  @IsIn([...PARTNER_REFRESH_PARTNERS])
+  partner: PartnerRefreshPartner;
+
+  @ApiPropertyOptional({ description: 'Month to refresh, YYYY-MM.' })
+  @IsOptional()
+  @IsString()
+  @Matches(COHORT)
+  cohort?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional programme id recorded on the preview.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  offer_id?: number;
+
+  @ApiPropertyOptional({
+    description: 'Conversion ids to refresh (ID-batch mode).',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  conversion_ids?: string[];
 }
 
 /** `GET /admin/money-operations/unclaimed` (#3108 slice 3): one page of the list. */

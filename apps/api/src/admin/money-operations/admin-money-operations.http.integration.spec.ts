@@ -315,5 +315,17 @@ describe('admin money operations HTTP boundary', () => {
       roles: ['superadmin'],
       permissions: undefined,
     });
+    expect(tier('listHeldRules')).toEqual({
+      roles: ['viewer'],
+      permissions: undefined,
+    });
+    expect(tier('previewPartnerRefresh')).toEqual({
+      roles: ['approver'],
+      permissions: ['conversion:manage'],
+    });
+    expect(tier('applyPartnerRefresh')).toEqual({
+      roles: ['superadmin'],
+      permissions: undefined,
+    });
   });
 });

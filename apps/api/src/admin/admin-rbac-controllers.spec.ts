@@ -255,6 +255,12 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     const C = UntaggedOrdersAdminController;
     expect(rolesOnMethod(C, 'weekly')).toEqual(['viewer']);
     expect(permissionsOnMethod(C, 'weekly')).toEqual([]);
+    expect(rolesOnMethod(C, 'getSettings')).toEqual(['viewer']);
+    expect(permissionsOnMethod(C, 'getSettings')).toEqual([]);
+    expect(rolesOnMethod(C, 'patchSettings')).toEqual(['approver']);
+    expect(permissionsOnMethod(C, 'patchSettings')).toEqual([
+      'conversion:manage',
+    ]);
     expect(classGuards(C)).toEqual([AuthAdminGuard, RolesGuard]);
   });
 

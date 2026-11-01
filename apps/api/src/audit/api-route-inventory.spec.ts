@@ -688,6 +688,9 @@ describe('API route inventory', () => {
     //   `viewer`, HQ-only in the controller. Counts of orders with no member
     //   tag per shop per Bangkok ISO week; no order number, no member. Read
     //   only.
+    // 2026-11-01 (#4955): GET+PATCH /admin/untagged-orders/settings on the
+    //   same controller (+2 paths); GET held-conversion-rules and POST
+    //   partner-refresh/preview|apply on money-operations (+3 paths).
     // 2026-10-21 (#3130 slice D): ProgrammeRulesController (+1 controller)
     //   with GET /admin/programme-rules/report, GET and POST
     //   /admin/programme-rules/offer/{offerId} (+2 paths, +3 total, +3
@@ -917,12 +920,18 @@ describe('API route inventory', () => {
       //   POST /admin/search/rules/clash-check on SearchController. `support` +
       //   brands:manage like createRule; market-scoped via the offer. Dry-run;
       //   no write, not MCP-allowlisted.
-      total: 675,
+      // +4 paths / +5 total / +5 role_gated 2026-11-01 (#4955):
+      //   GET /admin/money-operations/held-conversion-rules (`viewer`);
+      //   GET+PATCH /admin/untagged-orders/settings share one path
+      //   (`viewer` / `approver`+conversion:manage); POST
+      //   partner-refresh/preview|apply. Apply fail-closed behind
+      //   ADMIN_PARTNER_REFRESH_APPLY_ENABLED.
+      total: 680,
       controllers: 115,
-      paths: 586,
+      paths: 590,
       public: 97,
       authenticated: 149,
-      role_gated: 416,
+      role_gated: 421,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1030,6 +1039,8 @@ describe('API route inventory', () => {
     const admin = ['AuthAdminGuard', 'RolesGuard'];
     for (const [method, path, role] of [
       ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      // #4955: SEC-9 hold rule metadata (auto_enabled false).
+      ['GET', '/admin/money-operations/held-conversion-rules', 'viewer'],
       // #3108 slice 3: the read-only Unclaimed list.
       ['GET', '/admin/money-operations/unclaimed', 'viewer'],
       ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
@@ -1039,6 +1050,9 @@ describe('API route inventory', () => {
       ['POST', '/admin/money-operations/mycashback/adjudicate', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/preview', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/apply', 'superadmin'],
+      // #4955: multi-partner refresh (apply kill-switched).
+      ['POST', '/admin/money-operations/partner-refresh/preview', 'approver'],
+      ['POST', '/admin/money-operations/partner-refresh/apply', 'superadmin'],
       // #3103: changes who a held untagged Involve order is credited to.
       ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
       ['POST', '/admin/money-operations/claim-attach', 'approver'],
@@ -1067,15 +1081,28 @@ describe('API route inventory', () => {
     }
   });
 
-  // #3130 slice C: the untagged-order weekly counts are a `viewer` read;
-  // the controller refuses anyone below head office.
-  it('classifies the untagged-orders weekly route', () => {
+  // #3130 / #4955: weekly counts + alert settings.
+  it('classifies the untagged-orders routes', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/untagged-orders/weekly'),
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/untagged-orders/settings'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/untagged-orders/settings'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
     });
   });
 
