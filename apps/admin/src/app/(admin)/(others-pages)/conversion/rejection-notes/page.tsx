@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import ConversionSubNav from "@/components/conversion/ConversionSubNav";
 import RejectionNotesPanel from "@/components/conversion/RejectionNotesPanel";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import RejectionNotesRedesignPage from "@/redesign/rejection-notes/RejectionNotesPage";
 
 export const metadata: Metadata = {
   title: "Rejection notes | GoGoCash Admin",
@@ -18,6 +20,9 @@ export const metadata: Metadata = {
  */
 export default async function RejectionNotesPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 19 (#4204), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=rejection-notes.
+  if (isAdminDesignMixOn("rejection-notes"))
+    return <RejectionNotesRedesignPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb
