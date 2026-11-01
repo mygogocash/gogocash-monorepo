@@ -1,5 +1,7 @@
 import ShopLinksPage from "@/components/shop-links/ShopLinksPage";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import MarketplaceShopsPage from "@/redesign/marketplace-shops/MarketplaceShopsPage";
 import { Metadata } from "next";
 import { Suspense } from "react";
 import {
@@ -11,8 +13,13 @@ export const metadata: Metadata = {
   title: "Shops | GoGoCash Admin",
 };
 
+/**
+ * Partners › Marketplace shops — classic ShopLinksPage, or redesign tab 39
+ * (#4227) when `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `marketplace-shops`.
+ */
 export default async function ShopsPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("marketplace-shops")) return <MarketplaceShopsPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb
