@@ -1455,3 +1455,67 @@ describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () =
     }
   });
 });
+
+/**
+ * #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+ * transactions and Platform activity exports (a bulk export is not a
+ * read-only viewer's list), 10 a minute, and not MCP-readable. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Conversion list export guards (#4364)', () => {
+  const handler = proto.exportConversionList as object;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminController,
+    } as unknown as ExecutionContext);
+
+  it('declares support, the rate limit at 10 a minute, and no MCP access', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets support and up through', () => {
+    for (const role of [
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a viewer, the Accountant, a session with no role and a custom role', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'acct-1', role: 'accountant' },
+      { sub: 'legacy-1' },
+      {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'conversion:manage'],
+      },
+    ]) {
+      expect(() => run(user)).toThrow(ForbiddenException);
+    }
+  });
+});
