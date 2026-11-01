@@ -20,18 +20,37 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 | --- | --- | --- | --- |
 | Name, Email Address, Phone Number, Other Financial Info | App Functionality | Yes | No |
 | User ID | App Functionality, Analytics | Yes | No |
-| Coarse Location | Third-Party Advertising, Analytics | Yes | No |
+| Coarse Location | App Functionality, Third-Party Advertising, Analytics | Yes | No |
 | Device ID | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
 | Product Interaction | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
 | Advertising Data | Third-Party Advertising, Analytics | Yes | Yes |
-| Crash Data, Performance Data, Other Diagnostic Data | Analytics, App Functionality | Yes | No |
+| Other Usage Data | Analytics | Yes | No |
+| Purchase History | App Functionality | Yes | No |
+| Other User Content | App Functionality | Yes | No |
+| Other Data | Analytics, App Functionality | Yes | No |
+| Crash Data | Analytics, App Functionality | Yes | No |
+| Performance Data, Other Diagnostic Data | Third-Party Advertising, Analytics, App Functionality | Yes | No |
 
 - Other Financial Info is the PromptPay or bank payout method for withdrawals.
 - Device ID: IDFA is read only if the member allows tracking under ATT.
 - Diagnostic and identifier sources: EAS Observe, Google Mobile Ads,
-  reCAPTCHA Enterprise (phone sign-in), Facebook, Firebase, and PostHog
-  (handled errors and API latency, under the identified member, after the
-  member allows analytics).
+  reCAPTCHA Enterprise (phone sign-in), Google Sign-In, the LINE SDK (User
+  ID), Facebook, Firebase, and PostHog (handled errors and API latency, under
+  the identified member, after the member allows analytics).
+- Other Usage Data and Other Data are declared because Google Sign-In's
+  privacy manifest declares them (linked); it also uses Coarse Location for
+  App Functionality.
+- Purchase History is the missing-order claim: the shop, order ID, purchase
+  date and amount go to `/offer/saveMissingOrder`, and the claim is kept and
+  shown back to the member. Other User Content is the claim's free-text note.
+- Google Mobile Ads also declares Third-Party Advertising on Performance Data
+  and Other Diagnostic Data, so those rows carry it.
+- Not declared, on purpose (founder's call, 1 Nov 2026, #5116):
+  - **Developer's Advertising or Marketing**, which Google Mobile Ads declares
+    on six types: GoGoCash runs no house or cross-promotion ads through AdMob,
+    only third-party rewarded video.
+  - **Product Personalization**, which Facebook's login kit declares on Product
+    Interaction and User ID: Limited Login personalises nothing.
 - Crash Data, Performance Data and Other Diagnostic Data are all linked,
   because reCAPTCHA Enterprise and PostHog link them to the member.
 - Sentry is inert because the production EAS environment sets no DSN. It starts
@@ -43,11 +62,13 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 - Precise Location
 - Contacts, Photos, Camera, Microphone
 - Browsing History
-- Purchases: GoGoSpend ships in the binary, but production product access is
-  Allowlist with no grants (1 Nov 2026), so no purchase data is collected.
-  - Declare Purchase History (linked, App Functionality) before anyone is
-    granted GoGoSpend.
-- Other Usage Data from installed apps — **GoGoTrack is off**; no Usage Access on iOS store path
+- GoGoSpend's spending data: GoGoSpend ships in the binary, but production
+  product access is Allowlist with no grants (1 Nov 2026). Purchase History is
+  declared above for missing-order claims; check that row still covers
+  GoGoSpend before anyone is granted it.
+- Usage of other installed apps: **GoGoTrack is off**, and there is no Usage
+  Access on the iOS store path. Other Usage Data above covers Google Sign-In
+  only.
 
 Coarse Location is not listed here because it is now declared above: Google
 Mobile Ads' own privacy manifest declares it.
@@ -67,8 +88,8 @@ collection and SDK auto-init are off; the SDK starts only after consent.
   declares it, because the app uses Limited Login with auto events off.
 - The declarations above are published in App Store Connect (1 Nov 2026).
 - The Facebook SDK privacy manifests also list **Other Data Types** (not linked,
-  Analytics). These are not declared because the app uses Limited Login with
-  automatic app events and advertiser ID collection off.
+  Analytics). Other Data is declared above anyway, linked, because Google
+  Sign-In declares it.
 
 ---
 
