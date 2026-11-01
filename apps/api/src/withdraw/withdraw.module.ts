@@ -23,9 +23,17 @@ import {
 } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { AccountClosurePayoutService } from './account-closure-payout.service';
+import { AccountClosurePayoutController } from './account-closure-payout.controller';
+import { UserModule } from 'src/user/user.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
+import {
+  ReauthProof,
+  ReauthProofSchema,
+} from 'src/auth/schemas/reauth-proof.schema';
+import { ReauthProofService } from 'src/auth/reauth-proof.service';
 import { FeeRate, FeeRateSchema } from './schemas/feeRate.schema';
 import {
   WithdrawMethod,
@@ -46,6 +54,7 @@ import {
   PartnerRereadHealthSchema,
 } from './schemas/partner-reread-health.schema';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
+import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -119,6 +128,9 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
     EmailModule,
     NotificationModule,
     OpsAlertModule,
+    // #3113 decision 17: AccountClosurePayoutService hands the closure payout
+    // to UserService. No cycle: UserModule's imports never reach this module.
+    UserModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -157,20 +169,25 @@ import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
         schema: GoGoPassBenefitRedemptionSchema,
       },
       { name: Membership.name, schema: MembershipSchema },
+      // #4661: the manual MiniPay route spends a `payout_wallet` proof (#4417).
+      { name: ReauthProof.name, schema: ReauthProofSchema },
     ]),
   ],
-  controllers: [WithdrawController],
+  controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
     StablecoinWithdrawFeeSeed,
     UserContactOtpService,
     AdminMemberErasureService,
+    AccountClosurePayoutService,
     JwtService,
     TasksService,
     JobService,
     PartnerRereadHealthService,
+    PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    ReauthProofService,
   ],
   exports: [WithdrawService],
 })

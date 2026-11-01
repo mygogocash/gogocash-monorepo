@@ -2,13 +2,14 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { CLOSURE_PAYOUT_COPY, type ClosurePayoutNotice } from "@mobile/account/accountClosurePayout";
 import { ACCOUNT_DELETION_CONFIRM_WORD } from "@mobile/account/useAccountDataRights";
 import { GuideSection } from "@mobile/design/guide/GuideControls";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import { TextInput } from "@mobile/theme/AppText";
-import { CalendarX, ChevronRight, Crown, DownloadSimple, LogOut, Scales } from "@mobile/theme/icons";
+import { CalendarX, ChevronRight, Crown, DownloadSimple, LogOut, Scales, Wallet } from "@mobile/theme/icons";
 import { useGuide, useGuideStyles } from "@mobile/design/guide/useGuide";
 
 import { GUIDE_NAV_CLEARANCE } from "../wallet/WalletGuide";
@@ -16,11 +17,15 @@ import { SETTINGS_GUIDE_COPY as COPY } from "./settingsGuideCopy";
 import { DangerButton, SettingsHeader, SettingsList, SettingsRow, UnderlineButton, ValueCaret } from "./SettingsGuideParts";
 
 export type DeleteAccountGuideProps = {
+  /** #3113 decision 17: the balance box, or null while there is nothing to show. */
+  closure?: ClosurePayoutNotice | null;
   onBack(): void;
   onCancel(): void;
   onDelete(): void;
   onDownload(): void;
   onText(text: string): void;
+  /** Opens the member's withdraw screen ("Withdraw first"). */
+  onWithdrawFirst?: () => void;
   /** GoGoPass members only: where to manage it, or that it was bought on another platform. */
   pass: { elsewhere: boolean; onManage: (() => void) | null } | null;
   pending: boolean;
@@ -55,6 +60,39 @@ function PassNote({ pass }: { pass: NonNullable<DeleteAccountGuideProps["pass"]>
           <GText color={g.ink2} size={14}>
             {tc(COPY.passElsewhere)}
           </GText>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** #3113 decision 17 (A's screen): the balance now and "Withdraw first", in the GoGoPass box's look. */
+function ClosureNote({ notice, onWithdrawFirst }: { notice: ClosurePayoutNotice; onWithdrawFirst?: () => void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
+  const tc = useCopy();
+  const line = useCopyLine();
+  return (
+    <View style={styles.pass} testID="delete-guide-closure-payout">
+      <View style={styles.whiteDisc}>
+        <Wallet color={g.ink2} size={20} />
+      </View>
+      <View style={styles.passWords}>
+        {notice.title ? (
+          <GText bold size={16}>
+            {line(notice.title)}
+          </GText>
+        ) : null}
+        <GText color={g.ink2} size={14}>
+          {line(notice.body)}
+        </GText>
+        {notice.withdrawFirst && onWithdrawFirst ? (
+          <MotionPressable hoverLift={false} accessibilityLabel={tc(CLOSURE_PAYOUT_COPY.withdrawFirst)} accessibilityRole="link" onPress={onWithdrawFirst} style={styles.passLink}>
+            <GText bold color={g.greenText} size={14}>
+              {tc(CLOSURE_PAYOUT_COPY.withdrawFirst)}
+            </GText>
+            <ChevronRight color={g.greenText} size={16} />
+          </MotionPressable>
         ) : null}
       </View>
     </View>
@@ -97,7 +135,7 @@ function ConfirmWordBox({ onText, text }: { onText: (text: string) => void; text
  * will happen, download first, type DELETE, then ลบบัญชีถาวร — Surface and not
  * ready until the word is exact, Red once it is, working while it is sent.
  */
-export function DeleteAccountGuide({ onBack, onCancel, onDelete, onDownload, onText, pass, pending, text }: DeleteAccountGuideProps) {
+export function DeleteAccountGuide({ closure = null, onBack, onCancel, onDelete, onDownload, onText, onWithdrawFirst, pass, pending, text }: DeleteAccountGuideProps) {
   const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const ready = text === ACCOUNT_DELETION_CONFIRM_WORD;
@@ -118,6 +156,7 @@ export function DeleteAccountGuide({ onBack, onCancel, onDelete, onDownload, onT
           </SettingsList>
         </View>
         {pass ? <PassNote pass={pass} /> : null}
+        {closure ? <ClosureNote notice={closure} onWithdrawFirst={onWithdrawFirst} /> : null}
         <ConfirmWordBox onText={onText} text={text} />
         <View style={styles.actions}>
           <DangerButton disabled={!ready} label={tc(COPY.deleteForever)} loading={pending} loadingLabel={tc(COPY.deleting)} onPress={onDelete} />

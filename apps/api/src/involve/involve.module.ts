@@ -5,6 +5,8 @@ import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
 import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 import {
   InvolveTrackingLivenessRun,
   InvolveTrackingLivenessRunSchema,
@@ -25,6 +27,10 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import {
   WalletAdjustment,
@@ -49,6 +55,7 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
@@ -98,6 +105,7 @@ import {
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       {
         name: AffiliateMintReservation.name,
@@ -151,10 +159,16 @@ import {
     InvolveTrackingLivenessService,
     InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
+    // #3109 (D28): the mint ledger keeps a row by its member's order status.
+    MintLedgerRetentionService,
+    MintLedgerRetentionCron,
     ConversionIngestService,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     RejectionReasonService,
+    // #3118 item 5: injected @Optional() into ConversionIngestService, so
+    // involve.module.spec asserts it stays registered here.
+    FlaggedProgrammeHoldService,
     JwtService,
     RateLimitGuard,
   ],

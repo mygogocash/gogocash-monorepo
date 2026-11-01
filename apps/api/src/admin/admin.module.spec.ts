@@ -10,12 +10,17 @@ import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activa
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
+import { ReferralAttributionRepairService } from 'src/admin/referrals/referral-attribution-repair.service';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { WalletAdjustment } from './wallets/schemas/wallet-adjustment.schema';
 import { WalletsService } from './wallets/wallets.service';
+import { User } from 'src/user/schemas/user.schema';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -88,6 +93,22 @@ describe('AdminModule referral claim approval wiring', () => {
 });
 
 /*
+ * #2608 D17 — the inviter repair queues join points on the quest outbox, and
+ * its undo reads quest progress. Both are plain constructor dependencies, so a
+ * missing registration stops the boot; this test names the cause.
+ */
+describe('AdminModule inviter repair wiring', () => {
+  it('registers the quest outbox and the quest progress models the repair uses', () => {
+    expect(providersOf(AdminModule)).toContain(
+      ReferralAttributionRepairService,
+    );
+    for (const name of [QuestOutbox.name, QuestTaskProgress.name]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
+  });
+});
+
+/*
  * FE-1 — UserAdminService takes the login lockout as a plain constructor
  * dependency, so this registration is what makes Nest refuse to boot without
  * the per-account backoff instead of running login unthrottled.
@@ -109,5 +130,22 @@ describe('AdminModule admin login backoff wiring', () => {
       AdminInviteService,
     ) as unknown[];
     expect(injected).toContain(AdminLoginLockout);
+  });
+});
+
+/*
+ * #4363 (BE-05): the member lookup. Its service injects the User model, which
+ * AdminModule registers itself, so a missing provider stops the boot; this
+ * names the cause. (The route inventory boots in preview mode, which does not
+ * build providers.)
+ */
+describe('AdminModule member lookup wiring', () => {
+  it('lists the lookup controller, provides its service and registers the User model', () => {
+    expect(
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AdminModule) as
+        unknown[] | undefined) ?? [],
+    ).toContain(MemberLookupController);
+    expect(providersOf(AdminModule)).toContain(MemberLookupService);
+    expect(featureModelTokens()).toContain(getModelToken(User.name));
   });
 });

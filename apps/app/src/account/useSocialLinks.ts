@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
+import type {
+  RequestStepUpProof,
+  RequestTelegramAgain,
+} from "@mobile/auth/addSignInProof";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -22,6 +26,7 @@ import {
   type SocialLinkProvider,
   type SocialLinkState,
 } from "@mobile/auth/socialLinkClient";
+import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 import {
   isRestrictedInAppBrowser,
   openSocialLinkInExternalBrowser,
@@ -29,6 +34,7 @@ import {
   SocialLinkInAppBrowserError,
 } from "@mobile/account/socialLinkInAppBrowser";
 import {
+  SocialLinkStepUpClosedError,
   toSocialLinkOutcome,
   type SocialLinkOutcome,
 } from "@mobile/account/socialLinkOutcome";
@@ -115,9 +121,35 @@ async function assertBackendSessionOwner(
   }
 }
 
+/** #4417: at most this many "confirm it's you" rounds for one link. */
+const MAX_STEP_UP_ROUNDS = 2;
+
+/**
+ * #4417 s3d: how old Telegram's confirmation may be to go again with the
+ * proof. A refused link keeps it usable for 60 seconds (#4610); this leaves 20
+ * for the trip and for a clock that is a little off.
+ */
+const TELEGRAM_LINK_RESEND_SECONDS = 40;
+
+/** Whether Telegram's confirmation can still go again, by this device's clock. */
+function isFreshForTelegramLink(payload: TelegramAuthPayload): boolean {
+  const ageSeconds = Math.floor(Date.now() / 1000) - payload.auth_date;
+  return ageSeconds >= 0 && ageSeconds <= TELEGRAM_LINK_RESEND_SECONDS;
+}
+
 async function acquireCredentialAndLink(
   provider: SocialLinkProvider,
-  args: { apiUrl: string; expectedIdentity: MobileSessionIdentity },
+  args: {
+    apiUrl: string;
+    expectedIdentity: MobileSessionIdentity;
+    /** #4417: the page's sheet; absent, a step-up refusal keeps its words. */
+    requestProof?: RequestStepUpProof;
+    /**
+     * #4417 s3d: the page's step that opens Telegram again from the member's
+     * tap. The Telegram link runs step 1 only when the page gives both.
+     */
+    requestTelegramAgain?: RequestTelegramAgain;
+  },
 ): Promise<SocialLinkState> {
   if (provider === "google" || provider === "facebook") {
     let idToken: string;
@@ -146,38 +178,100 @@ async function acquireCredentialAndLink(
         await import("@mobile/auth/nativeFacebookAuth");
       ({ idToken } = await signInWithNativeFacebook());
     }
-    const context = await requireBackendSession(args.expectedIdentity);
-    const next = await linkFirebaseSocialAccount({
-      apiUrl: args.apiUrl,
-      backendAccessToken: context.backendAccessToken,
-      idToken,
-    });
-    await assertBackendSessionOwner(
-      context.sessionStore,
-      args.expectedIdentity,
-    );
-    return next;
+    // #4417: while a server switch is on, the link may ask "confirm it's you"
+    // first. Step 1 runs in the page's sheet, then the same token goes again
+    // with the proof. The proof lives only in this call.
+    let reauthProof: string | undefined;
+    for (let round = 0; ; round += 1) {
+      const context = await requireBackendSession(args.expectedIdentity);
+      try {
+        const next = await linkFirebaseSocialAccount({
+          apiUrl: args.apiUrl,
+          backendAccessToken: context.backendAccessToken,
+          idToken,
+          ...(reauthProof ? { reauthProof } : {}),
+        });
+        await assertBackendSessionOwner(
+          context.sessionStore,
+          args.expectedIdentity,
+        );
+        return next;
+      } catch (error) {
+        if (
+          !(error instanceof SocialLinkError) ||
+          (error.code !== "STEP_UP_REQUIRED" &&
+            error.code !== "SUPPORT_REQUIRED") ||
+          round >= MAX_STEP_UP_ROUNDS ||
+          !args.requestProof
+        ) {
+          throw error;
+        }
+        const proof = await args.requestProof({
+          again: reauthProof !== undefined,
+          purpose: "social_link",
+          support: error.code === "SUPPORT_REQUIRED",
+        });
+        if (!proof) throw new SocialLinkStepUpClosedError();
+        reauthProof = proof;
+      }
+    }
   }
 
   if (provider === "telegram") {
-    const { getTelegramBotUsername, requestTelegramLogin } =
+    const { getTelegramBotId, requestTelegramLogin } =
       await import("@mobile/auth/telegramLogin");
-    const botUsername = getTelegramBotUsername();
-    if (!botUsername) {
+    // #4666: Telegram's pop-up takes the bot's numeric id, as sign-in passes it
+    // (CustomerAuthScreen); a username never opens it.
+    const botId = getTelegramBotId();
+    if (!botId) {
       throw new SocialLinkError("PROVIDER_UNAVAILABLE");
     }
-    const payload = await requestTelegramLogin(botUsername);
-    const context = await requireBackendSession(args.expectedIdentity);
-    const next = await linkTelegramAccount({
-      apiUrl: args.apiUrl,
-      backendAccessToken: context.backendAccessToken,
-      payload,
-    });
-    await assertBackendSessionOwner(
-      context.sessionStore,
-      args.expectedIdentity,
-    );
-    return next;
+    let payload = await requestTelegramLogin(botId);
+    // #4417 s3d: while a server switch is on, the link may ask "confirm it's
+    // you" first. A refused link keeps Telegram's confirmation usable for 60
+    // seconds (#4610): a quick step 1 sends the same one again with the proof;
+    // after that the member signs in to Telegram once more, from a tap of
+    // their own, with the proof already in hand. The proof lives only here.
+    let reauthProof: string | undefined;
+    for (let round = 0; ; round += 1) {
+      const context = await requireBackendSession(args.expectedIdentity);
+      try {
+        const next = await linkTelegramAccount({
+          apiUrl: args.apiUrl,
+          backendAccessToken: context.backendAccessToken,
+          payload,
+          ...(reauthProof ? { reauthProof } : {}),
+        });
+        await assertBackendSessionOwner(
+          context.sessionStore,
+          args.expectedIdentity,
+        );
+        return next;
+      } catch (error) {
+        if (
+          !(error instanceof SocialLinkError) ||
+          (error.code !== "STEP_UP_REQUIRED" &&
+            error.code !== "SUPPORT_REQUIRED") ||
+          round >= MAX_STEP_UP_ROUNDS ||
+          !args.requestProof ||
+          !args.requestTelegramAgain
+        ) {
+          throw error;
+        }
+        const proof = await args.requestProof({
+          again: reauthProof !== undefined,
+          purpose: "telegram_link",
+          support: error.code === "SUPPORT_REQUIRED",
+        });
+        if (!proof) throw new SocialLinkStepUpClosedError();
+        reauthProof = proof;
+        if (!isFreshForTelegramLink(payload)) {
+          const again = await args.requestTelegramAgain();
+          if (!again) throw new SocialLinkStepUpClosedError();
+          payload = again;
+        }
+      }
+    }
   }
 
   const {
@@ -198,19 +292,46 @@ async function acquireCredentialAndLink(
     const { accessToken, profile } = await requestLineLogin(undefined, {
       redirectUri: buildLineLinkCallbackUrl(window.location.href),
     });
-    const context = await requireBackendSession(args.expectedIdentity);
-    const next = await linkLineAccount({
-      apiUrl: args.apiUrl,
-      backendAccessToken: context.backendAccessToken,
-      idLine: profile.userId,
-      lineAccessToken: accessToken,
-    });
-    await assertBackendSessionOwner(
-      context.sessionStore,
-      args.expectedIdentity,
-    );
-    clearPendingLineLinkOwnerScope();
-    return next;
+    // #4417 s3d-2: while a server switch is on, the link may ask "confirm
+    // it's you" first. Step 1 runs in the page's sheet, then the same LIFF
+    // token goes again with the proof: the server checks it with LINE on
+    // every try and never burns it. The proof lives only in this call.
+    let reauthProof: string | undefined;
+    for (let round = 0; ; round += 1) {
+      const context = await requireBackendSession(args.expectedIdentity);
+      try {
+        const next = await linkLineAccount({
+          apiUrl: args.apiUrl,
+          backendAccessToken: context.backendAccessToken,
+          idLine: profile.userId,
+          lineAccessToken: accessToken,
+          ...(reauthProof ? { reauthProof } : {}),
+        });
+        await assertBackendSessionOwner(
+          context.sessionStore,
+          args.expectedIdentity,
+        );
+        clearPendingLineLinkOwnerScope();
+        return next;
+      } catch (error) {
+        if (
+          !(error instanceof SocialLinkError) ||
+          (error.code !== "STEP_UP_REQUIRED" &&
+            error.code !== "SUPPORT_REQUIRED") ||
+          round >= MAX_STEP_UP_ROUNDS ||
+          !args.requestProof
+        ) {
+          throw error;
+        }
+        const proof = await args.requestProof({
+          again: reauthProof !== undefined,
+          purpose: "line_link",
+          support: error.code === "SUPPORT_REQUIRED",
+        });
+        if (!proof) throw new SocialLinkStepUpClosedError();
+        reauthProof = proof;
+      }
+    }
   } catch (error) {
     if (!(error instanceof LineLoginRedirectStartedError)) {
       clearPendingLineLinkOwnerScope();
@@ -219,7 +340,18 @@ async function acquireCredentialAndLink(
   }
 }
 
-export function useSocialLinks(): SocialLinkController {
+export function useSocialLinks(
+  options: {
+    requestProof?: RequestStepUpProof;
+    requestTelegramAgain?: RequestTelegramAgain;
+  } = {},
+): SocialLinkController {
+  // #4417: the page's "Confirm it's you" sheet; the latest one is used.
+  const requestProofRef = useRef(options.requestProof);
+  requestProofRef.current = options.requestProof;
+  // #4417 s3d: the page's step that opens Telegram again; the latest one is used.
+  const requestTelegramAgainRef = useRef(options.requestTelegramAgain);
+  requestTelegramAgainRef.current = options.requestTelegramAgain;
   const env = getMobileEnv();
   const backendSupported = env.accountDataSource === "backend";
   const sessionSnapshot = useMobileSessionSnapshot();
@@ -356,9 +488,18 @@ export function useSocialLinks(): SocialLinkController {
           code: "UNSUPPORTED_PLATFORM",
         } as const);
       }
-      return run(provider, (args) => acquireCredentialAndLink(provider, args), {
-        status: "linked",
-      });
+      return run(
+        provider,
+        (args) =>
+          acquireCredentialAndLink(provider, {
+            ...args,
+            requestProof: requestProofRef.current,
+            requestTelegramAgain: requestTelegramAgainRef.current,
+          }),
+        {
+          status: "linked",
+        },
+      );
     },
     [isProviderSupported, run],
   );

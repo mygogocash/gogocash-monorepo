@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /** The five fixed step titles of a claim, in order. */
 export const CLAIM_STEP_TITLES = [
   "Member filed the claim",
@@ -99,6 +101,159 @@ export default function ProgressSteps({ steps, label = "Progress" }: Props) {
                 </span>
               ) : null}
             </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** Where one step of a numbered flow stands. */
+export type NumberedStepState = "done" | "current" | "todo";
+
+export type NumberedStep = {
+  /** The step's name: "Pick partner and month", "Tasks". Unique in the list. */
+  title: string;
+  /** One caption line under the title. */
+  sub?: string;
+  state: NumberedStepState;
+  /** `down` only: the step's own content, drawn under its title. `across` ignores it. */
+  content?: ReactNode;
+};
+
+export type NumberedStepsProps = {
+  /** In order. The page sets each state. */
+  steps: readonly NumberedStep[];
+  /** The list's accessible name: "Refresh from partner, steps". */
+  label: string;
+  /**
+   * `down` (default): numbered sections down the page, each with its content
+   * (pages 22 and 43). `across`: the steps of a flow in one row above it
+   * (page 59, Create brand); the page draws the current step under the row.
+   */
+  direction?: "down" | "across";
+};
+
+/** What a screen reader hears after each title in a numbered flow. */
+const NUMBERED_WORDS: Record<NumberedStepState, string> = {
+  done: "done",
+  current: "current step",
+  todo: "not yet",
+};
+
+/** `accent` only between two done steps, as in ProgressSteps. */
+function connectorColour(step: NumberedStep, next: NumberedStep): string {
+  return step.state === "done" && next.state === "done"
+    ? "bg-ggc-accent"
+    : "bg-ggc-line";
+}
+
+/** ProgressSteps' 24px dot: a tick once done, the step's number otherwise. */
+function StepDot({
+  state,
+  number,
+}: {
+  state: NumberedStepState;
+  number: number;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`rounded-ggc-pill text-ggc-caption flex h-6 w-6 shrink-0 items-center justify-center font-bold ${DOT[state]}`}
+    >
+      {state === "done" ? "✓" : number}
+    </span>
+  );
+}
+
+/**
+ * The NumberedSteps card: the numbered steps of a flow, in ProgressSteps' look
+ * (the same 24px dots, a tick once done, 2px connectors). The current step
+ * carries `aria-current="step"`, and every title says its state in words for
+ * screen readers. The steps are not links; the page moves between them.
+ */
+export function NumberedSteps({
+  steps,
+  label,
+  direction = "down",
+}: NumberedStepsProps) {
+  if (direction === "across") {
+    return (
+      <ol
+        aria-label={label}
+        className="m-0 flex list-none items-start gap-3 p-0"
+      >
+        {steps.map((step, index) => {
+          const next = steps[index + 1];
+          return (
+            <li
+              key={step.title}
+              aria-current={step.state === "current" ? "step" : undefined}
+              className={`flex min-w-0 items-start gap-3 ${next ? "flex-1" : ""}`}
+            >
+              <StepDot state={step.state} number={index + 1} />
+              <span className="flex min-w-0 flex-col gap-0.5 pt-0.5">
+                <span className={`text-ggc-body ${TITLE[step.state]}`}>
+                  {step.title}
+                  <span className="sr-only">
+                    {` (${NUMBERED_WORDS[step.state]})`}
+                  </span>
+                </span>
+                {step.sub ? (
+                  <span className="text-ggc-caption text-ggc-ink-faint tabular-nums">
+                    {step.sub}
+                  </span>
+                ) : null}
+              </span>
+              {next ? (
+                <span
+                  aria-hidden="true"
+                  className={`mt-3 h-0.5 min-w-4 flex-1 ${connectorColour(step, next)}`}
+                />
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
+  return (
+    <ol aria-label={label} className="m-0 flex list-none flex-col p-0">
+      {steps.map((step, index) => {
+        const next = steps[index + 1];
+        return (
+          <li
+            key={step.title}
+            aria-current={step.state === "current" ? "step" : undefined}
+            className="grid grid-cols-[24px_minmax(0,1fr)] gap-3"
+          >
+            <span className="flex flex-col items-center">
+              <StepDot state={step.state} number={index + 1} />
+              {next ? (
+                <span
+                  aria-hidden="true"
+                  className={`min-h-2.5 w-0.5 flex-auto ${connectorColour(step, next)}`}
+                />
+              ) : null}
+            </span>
+            <div
+              className={`flex min-w-0 flex-col gap-3 ${next ? "pb-8" : ""}`}
+            >
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 className={`text-ggc-card-title m-0 ${TITLE[step.state]}`}>
+                  {step.title}
+                  <span className="sr-only">
+                    {` (${NUMBERED_WORDS[step.state]})`}
+                  </span>
+                </h2>
+                {step.sub ? (
+                  <p className="text-ggc-caption text-ggc-ink-faint m-0 tabular-nums">
+                    {step.sub}
+                  </p>
+                ) : null}
+              </div>
+              {step.content}
+            </div>
           </li>
         );
       })}

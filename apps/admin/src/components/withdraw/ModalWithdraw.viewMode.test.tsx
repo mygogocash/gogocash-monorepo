@@ -13,7 +13,14 @@
  * What each version shows differs by outcome, because the EVIDENCE differs:
  * an approval is proven by a payment slip, a rejection by its reason.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -417,4 +424,201 @@ describe("withdraw modal > transfer returned", () => {
     expect(returnButton()).toBeNull();
     expect(saveButton()).toBeNull();
   });
+});
+
+/*
+ * #3106 owner call 3: a USDC payout is worked at six decimals, and the operator
+ * pastes the copied figure into the wallet, so the copy must match the line.
+ */
+describe("withdraw modal > a six-decimal token payout (#3106 owner call 3)", () => {
+  it("shows the transfer at six decimals and copies that exact amount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_final: 0.335,
+        })}
+      />,
+    );
+
+    const transferBlock = screen.getByText("Amount to transfer")
+      .parentElement as HTMLElement;
+    expect(within(transferBlock).getByText("10.2205 USDC")).toBeInTheDocument();
+
+    fireEvent.click(within(transferBlock).getByTitle("Copy transfer amount"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("10.2205"));
+  });
+
+  it("states a couponed token fee at six decimals: base, coupon discount, then the fee (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          withdraw_fee_base: 0.5555,
+          withdraw_fee_discount: 0.2205,
+          withdraw_fee_final: 0.335,
+          coupon_code: "SAVE",
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.5555 − 0.2205 coupon → 0.335");
+  });
+
+  it("states a percentage-only token fee at six decimals when no fee is stored (#3106 owner call 3)", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "pending",
+          method: "crypto",
+          currency: "USDC",
+          amount_total: 10.5555,
+          percent_fee: 5,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Withdraw fee: 0.527775 USDC");
+  });
+});
+
+/*
+ * #3473: the modal states when the member was asked and the last day the
+ * expiry job stored, while the request waits on the member and on a request the
+ * job ended. It never computes the ask plus 15 days, and dates left on a
+ * decided request are not shown.
+ */
+describe("withdraw modal > the bank details deadline (#3473)", () => {
+  // The ask is a local time, as the modal prints it; the deadline is stored.
+  const askedAt = new Date(2026, 9, 13, 20, 10);
+  // Due 29 Oct 00:00 Bangkok, so the member's last day is 28 Oct.
+  const storedDeadline = "2026-10-28T17:00:00.000Z";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-14T03:00:00.000Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("an awaiting request shows the ask and the stored last day, counted down", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "awaiting_payout_details",
+          payout_correction_requested_at: askedAt,
+          payout_correction_expires_at: storedDeadline,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Bank details request");
+    expect(body()).toContain("Asked the member on 13/10/2026 20:10.");
+    expect(body()).toContain(
+      "Last day to update: 28/10/2026. Expires in 14 days.",
+    );
+  });
+
+  it("before the job stores a deadline, it shows the ask and no date, never the ask plus 15 days", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "awaiting_payout_details",
+          payout_correction_requested_at: askedAt,
+        })}
+      />,
+    );
+
+    expect(body()).toContain("Asked the member on 13/10/2026 20:10.");
+    expect(body()).not.toMatch(/Last day to update/);
+    // 13 Oct plus 15 days.
+    expect(body()).not.toContain("28/10/2026");
+  });
+
+  it("a request the job ended keeps its ask and the last day it had", () => {
+    vi.setSystemTime(new Date("2026-10-15T03:00:00.000Z"));
+    render(
+      <Harness
+        row={rowWith({
+          status: "rejected",
+          rejection_code: "payout_details_expired",
+          payout_correction_requested_at: new Date(2026, 8, 29, 11, 20),
+          // Due 15 Oct 00:00 Bangkok, so the last day was 14 Oct.
+          payout_correction_expires_at: "2026-10-14T17:00:00.000Z",
+        })}
+      />,
+    );
+
+    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0);
+    expect(body()).toContain("Asked the member on 29/09/2026 11:20.");
+    expect(body()).toContain(
+      "Last day to update: 14/10/2026. Deadline passed.",
+    );
+  });
+
+  it("a decided request never shows the dates left on its row", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "approved",
+          slip_file: "s.png",
+          payout_correction_requested_at: askedAt,
+          payout_correction_expires_at: storedDeadline,
+        })}
+      />,
+    );
+
+    expect(body()).not.toMatch(/Bank details request/);
+    expect(body()).not.toMatch(/Last day to update/);
+  });
+
+  it.each([
+    // The member fixed their details: Pending again, both dates left on the row.
+    ["a pending request the member fixed", { status: "pending" }],
+    // The bank sent the transfer back: the old dates are still on the row.
+    [
+      "a returned request",
+      {
+        status: "returned",
+        slip_file: "s.png",
+        return_reason: "KBank: account closed.",
+        return_evidence_file: "return.png",
+      },
+    ],
+    // An admin rejected it while it waited: not the expiry job, so not Expired.
+    [
+      "a request an admin rejected",
+      { status: "rejected", rejection_reason: "Duplicate request." },
+    ],
+  ])(
+    "%s, with both dates still on the row, never shows them",
+    (_label, overrides) => {
+      render(
+        <Harness
+          row={rowWith({
+            ...overrides,
+            payout_correction_requested_at: askedAt,
+            payout_correction_expires_at: storedDeadline,
+          })}
+        />,
+      );
+
+      expect(body()).not.toMatch(/Bank details request/);
+      expect(body()).not.toMatch(/Asked the member on/);
+      expect(body()).not.toMatch(/Last day to update/);
+    },
+  );
 });

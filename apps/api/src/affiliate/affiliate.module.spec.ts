@@ -10,6 +10,7 @@ import {
   AffiliateNetworkProvider,
 } from './affiliate-provider.interface';
 import { AffiliateModule } from './affiliate.module';
+import { InvolveAffiliateProvider } from './involve.provider';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
@@ -112,6 +113,18 @@ describe('AffiliateModule', () => {
     );
   });
 
+  /**
+   * #3884 slice 2: the auto-live step is injected @Optional() into the Involve
+   * provider, so a dropped registration fails silently. Matched by class name,
+   * so this file needs no import of the service and fails for "not registered".
+   */
+  it('registers the programme auto-live step', () => {
+    const providers = Reflect.getMetadata('providers', AffiliateModule) ?? [];
+    expect(
+      providers.map((provider: { name?: unknown }) => provider.name),
+    ).toContain('ProgrammeAutoLiveService');
+  });
+
   it('imports the audit trail and the ops alerts the auto-return uses', () => {
     const imports = Reflect.getMetadata('imports', AffiliateModule) ?? [];
     expect(imports).toEqual(
@@ -138,6 +151,12 @@ describe('AffiliateModule', () => {
       builder = builder.overrideProvider(token).useValue({});
     }
     const moduleRef = await builder.compile();
+
+    // #3884 slice 2: the auto-live step is injected @Optional() into the Involve
+    // provider. A dropped provider leaves the injection undefined, silently.
+    expect(
+      moduleRef.get(InvolveAffiliateProvider)['autoLive']?.constructor?.name,
+    ).toBe('ProgrammeAutoLiveService');
 
     const providers =
       moduleRef.get<AffiliateNetworkProvider[]>(AFFILIATE_PROVIDERS);

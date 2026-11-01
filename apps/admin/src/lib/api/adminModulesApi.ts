@@ -26,6 +26,7 @@ import type {
   ReferralPayoutPage,
   ReferralUnpaidPage,
   ReferralBonusState,
+  ReferralBonusTakenBack,
   ReferralReceipt,
   ScoringConfig,
   SearchRule,
@@ -314,13 +315,42 @@ export async function putCreditScoreConfig(body: ScoringConfig) {
   return data;
 }
 
+/**
+ * #4070: `GET /admin/credit-scores/:userId` answers `{ user: { _id, email,
+ * username, credit_score, credit_tier, createdAt }, breakdown }`
+ * (credit-scores.service.ts `getUserDetail`), not the `CreditScore` names.
+ * Read as a `CreditScore`, every field was undefined, so the live card showed
+ * 0 and the tier fell back to Bronze. The API sends no time the score last
+ * changed (`createdAt` is when the account was opened), so `lastUpdated`
+ * stays empty; `history` and `factors` are read only when the answer carries
+ * them.
+ */
+function creditScoreDetailFromApi(value: unknown): CreditScore | null {
+  if (!isRecord(value) || !isRecord(value.user)) return null;
+  const user = value.user;
+  return {
+    userId: String(user._id ?? ""),
+    userName: String(user.username ?? ""),
+    email: String(user.email ?? ""),
+    currentScore: numberOrDefault(user.credit_score, 0),
+    tier: creditTierFromApi(user.credit_tier),
+    lastUpdated: "",
+    history: Array.isArray(value.history)
+      ? (value.history as CreditScore["history"])
+      : [],
+    factors: Array.isArray(value.factors)
+      ? (value.factors as CreditScore["factors"])
+      : [],
+  };
+}
+
 export async function getCreditScoreDetail(userId: string) {
   if (!userId) return null;
   try {
-    const { data } = await client.get<CreditScore | null>(
+    const { data } = await client.get<unknown>(
       `/admin/credit-scores/${userId}`,
     );
-    return isRecord(data) ? (data as CreditScore) : null;
+    return creditScoreDetailFromApi(data);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -340,9 +370,9 @@ type CreditScoreAuditRow = {
 
 /**
  * The API answers its stored `creditscoreaudits` rows (`admin_id`,
- * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`); the
- * sample data answers the camelCase names. Read both, so the Audit is not blank
- * on the live API (#4070).
+ * `admin_label`, `admin_role`, `previous_score`, `new_score`, `createdAt`), and
+ * the mock serves the same shape (#4070). The camelCase names are still read
+ * for older fixtures.
  */
 function creditScoreAuditFromApi(value: unknown): CreditScoreAuditRow {
   const row = isRecord(value) ? value : {};
@@ -622,6 +652,26 @@ function bonusState(value: unknown): ReferralBonusState {
 }
 
 /**
+ * 18B (#4812, R119): `taken_back` as the API sends it on a paid bonus the
+ * clawback took back. Only `open` and `final` are read; anything else, or
+ * nothing, is absent, so a value the screen does not know never says taken
+ * back.
+ */
+function takenBackOf(value: unknown): { takenBack?: ReferralBonusTakenBack } {
+  return value === "open" || value === "final" ? { takenBack: value } : {};
+}
+
+/**
+ * 18B (#4812, R119): a count of bonuses taken back, as the insights send it.
+ * Only a whole number, never below 0, is read; anything else is not.
+ */
+function wholeCountOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/**
  * One API row to one table row. Shared by the whole-programme list and by one
  * member's own tab so the two screens read identically — the same reason the
  * server builds both from one query.
@@ -696,11 +746,15 @@ export async function getReferralPayouts(params: {
     data?: {
       _id?: string;
       state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string;
       conversion_id?: number | string;
       inviter?: { _id?: string; username?: string };
       friend?: { _id?: string; username?: string };
       bonus?: number;
+      /** #4361: the bonus row's currency; null when it cannot be read. */
+      bonus_currency?: string | null;
     }[];
     meta?: {
       page?: number;
@@ -715,6 +769,7 @@ export async function getReferralPayouts(params: {
     data: (data?.data ?? []).map((row) => ({
       id: row._id ?? "",
       state: bonusState(row.state),
+      ...takenBackOf(row.taken_back),
       paidAt: row.paid_at ?? "",
       conversionId:
         row.conversion_id === undefined || row.conversion_id === null
@@ -725,6 +780,8 @@ export async function getReferralPayouts(params: {
       friendId: row.friend?._id ?? "",
       friendName: row.friend?.username ?? "",
       bonus: num(row.bonus),
+      // #4361: null, never THB, when the API cannot read the currency.
+      bonusCurrency: row.bonus_currency || null,
     })),
     page: meta.page ?? params.page ?? 1,
     limit: meta.limit ?? params.limit ?? 20,
@@ -817,8 +874,25 @@ export async function getReferralInsights(params: {
     friends_shopped?: number;
     join_to_shop_percent?: number | null;
     bonus_paid?: number;
+    bonus_paid_other_currencies?: {
+      currency?: string;
+      count?: number;
+      amount?: number;
+      /**
+       * 18B (#4812, R119): of these, how many were taken back; sent only when >
+       * 0.
+       */
+      taken_back_count?: number;
+    }[];
+    bonus_paid_currency_unknown?: number;
+    /**
+     * 18B (#4812, R119): of the THB bonuses, how many were taken back; sent
+     * only when > 0.
+     */
+    bonus_paid_taken_back?: number;
   }>("/admin/referral-insights", { params: qp(params) });
 
+  const takenBack = wholeCountOf(data?.bonus_paid_taken_back);
   return {
     range: data?.range ?? params.range ?? "30d",
     currency: data?.currency ?? "THB",
@@ -830,6 +904,27 @@ export async function getReferralInsights(params: {
         ? data.join_to_shop_percent
         : null,
     bonusPaid: num(data?.bonus_paid),
+    // #4361: what Bonus paid (THB only) leaves out. Each other currency keeps
+    // its own code and money; nothing is converted or added to THB.
+    bonusPaidOtherCurrencies: (data?.bonus_paid_other_currencies ?? []).map(
+      (other) => {
+        // 18B (#4812, R119): how many of this currency's bonuses were taken
+        // back; its count and money stay gross (founder, R119).
+        const takenBackCount = wholeCountOf(other.taken_back_count);
+        return {
+          currency: other.currency ?? "",
+          count: num(other.count),
+          amount: num(other.amount),
+          ...(takenBackCount === undefined ? {} : { takenBackCount }),
+        };
+      },
+    ),
+    bonusPaidCurrencyUnknown: num(data?.bonus_paid_currency_unknown),
+    // 18B (#4812, R119): of the THB bonuses in Bonus paid, how many were taken
+    // back, read only above 0; Bonus paid above stays gross (founder, R119).
+    ...(takenBack !== undefined && takenBack > 0
+      ? { bonusPaidTakenBack: takenBack }
+      : {}),
   };
 }
 
@@ -1079,6 +1174,8 @@ export async function getReferralReceipt(
     lines?: {
       conversion_id?: string;
       state?: string;
+      /** 18B (#4812, R119): a paid bonus the clawback took back. */
+      taken_back?: string;
       paid_at?: string | null;
       friend_received?: number | null;
       percent?: number;
@@ -1106,6 +1203,7 @@ export async function getReferralReceipt(
     lines: (data?.lines ?? []).map((line) => ({
       conversion_id: line.conversion_id ?? "",
       state: bonusState(line.state),
+      ...takenBackOf(line.taken_back),
       paid_at: line.paid_at ?? null,
       friend_received:
         typeof line.friend_received === "number" &&
@@ -1335,6 +1433,10 @@ export async function getRewardHistory(
     kind?: RewardHistoryKind;
     from?: string;
     to?: string;
+    /** #4178: the admin ID from `getRewardGivers`. */
+    given_by?: string;
+    /** #4178: part of a username, member ID, reason or reference. */
+    q?: string;
   } = {},
 ) {
   const { data } = await client.get<{
@@ -1342,6 +1444,20 @@ export async function getRewardHistory(
     meta: { total: number; page: number; limit: number; totalPages: number };
   }>("/admin/rewards", { params });
   return data;
+}
+
+/**
+ * #4178: one admin in the Given by filter of `GET /admin/rewards`: an ID and a
+ * username, never an email.
+ */
+export type RewardGiver = { id: string; name: string };
+
+/** #4178: the admins who gave a reward this admin can see. */
+export async function getRewardGivers(): Promise<RewardGiver[]> {
+  const { data } = await client.get<{ data: RewardGiver[] }>(
+    "/admin/rewards/givers",
+  );
+  return dataArray<RewardGiver>(data);
 }
 
 export async function resolveCashbackRequest(

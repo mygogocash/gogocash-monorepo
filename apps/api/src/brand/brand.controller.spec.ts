@@ -1,7 +1,9 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 
-import { HQ_ACCESS } from '../admin/scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { PERMISSIONS_KEY } from '../admin/permissions.decorator';
+import { ROLES_KEY } from '../admin/roles.decorator';
 import { BrandController } from './brand.controller';
 
 describe('BrandController merchandising permissions', () => {
@@ -125,5 +127,110 @@ describe('BrandController delete (#2875)', () => {
       'brand-1',
       HQ_ACCESS,
     );
+  });
+});
+
+describe('BrandController switch (#3981)', () => {
+  const COUNTRY_ACCESS: AdminGeoAccess = {
+    scope: { kind: 'country', countryCodes: ['TH'] },
+    countrySet: ['TH'],
+  };
+  const setup = (access: AdminGeoAccess = HQ_ACCESS) => {
+    const brandService = {
+      softDelete: jest
+        .fn()
+        .mockResolvedValue({ id: 'brand-1', disabled: true }),
+      switchBrand: jest.fn().mockResolvedValue({
+        id: 'brand-1',
+        on: false,
+        programs: 4,
+        switched_off: null,
+      }),
+    };
+    const adminScope = {
+      resolveFromRequest: jest.fn().mockResolvedValue(access),
+    };
+    const controller = new BrandController(
+      brandService as never,
+      adminScope as never,
+    );
+    return { controller, brandService, adminScope };
+  };
+  const request = (role: string) =>
+    ({
+      user: { sub: 'admin-1', email: 'ops@gogocash.co', role },
+    }) as never;
+  const handler = () =>
+    (BrandController.prototype as unknown as Record<string, object>)
+      .switchBrand;
+
+  it('is PATCH /brand/:id/switch', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, handler())).toBe(':id/switch');
+    expect(Reflect.getMetadata(METHOD_METADATA, handler())).toBe(
+      RequestMethod.PATCH,
+    );
+  });
+
+  it('asks the same role and permission as the delete', () => {
+    const remove = BrandController.prototype.remove;
+    expect(Reflect.getMetadata(ROLES_KEY, handler())).toEqual(['support']);
+    expect(Reflect.getMetadata(ROLES_KEY, handler())).toEqual(
+      Reflect.getMetadata(ROLES_KEY, remove),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler())).toEqual([
+      'brands:manage',
+    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler())).toEqual(
+      Reflect.getMetadata(PERMISSIONS_KEY, remove),
+    );
+  });
+
+  it('switches within the admin scope, recorded under the signed-in admin', async () => {
+    const { controller, brandService, adminScope } = setup(COUNTRY_ACCESS);
+    const req = request('support');
+
+    await controller.switchBrand(
+      'brand-1',
+      { on: false, reason: 'Partner contract paused' },
+      req,
+    );
+
+    expect(adminScope.resolveFromRequest).toHaveBeenCalledWith(req);
+    expect(brandService.switchBrand).toHaveBeenCalledWith(
+      'brand-1',
+      { on: false, reason: 'Partner contract paused' },
+      COUNTRY_ACCESS,
+      { id: 'admin-1', label: 'ops@gogocash.co' },
+    );
+    expect(brandService.softDelete).not.toHaveBeenCalled();
+  });
+
+  it('answers what the service answers', async () => {
+    const { controller } = setup();
+
+    await expect(
+      controller.switchBrand('brand-1', { on: true }, request('support')),
+    ).resolves.toEqual({
+      id: 'brand-1',
+      on: false,
+      programs: 4,
+      switched_off: null,
+    });
+  });
+
+  it('leaves DELETE /brand/:id as it was: no reason, and force stays superadmin', async () => {
+    const { controller, brandService } = setup();
+
+    await controller.remove('brand-1', request('support'));
+    expect(brandService.softDelete).toHaveBeenCalledWith(
+      'brand-1',
+      HQ_ACCESS,
+      { id: 'admin-1', label: 'ops@gogocash.co' },
+      { force: false },
+    );
+    expect(brandService.switchBrand).not.toHaveBeenCalled();
+    expect(() =>
+      controller.remove('brand-1', request('support'), 'true'),
+    ).toThrow(ForbiddenException);
   });
 });

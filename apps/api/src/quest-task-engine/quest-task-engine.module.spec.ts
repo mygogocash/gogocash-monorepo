@@ -4,8 +4,11 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { JwtModule } from '@nestjs/jwt';
+import { getModelToken } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 
@@ -37,5 +40,28 @@ describe('QuestTaskEngineModule auth wiring', () => {
     ) as unknown[];
 
     expect(imports).toContain(OpsAlertModule);
+  });
+
+  /**
+   * #3106 — QuestReconciliationService locks the cashback of an order a
+   * verified resolution approves. It reads the order through the Conversion
+   * model and an Off Max cap's live global limit through the FeeRate model,
+   * so both must be registered here.
+   */
+  it('registers the Conversion and FeeRate models for the cashback lock after a verified resolution', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      QuestTaskEngineModule,
+    ) as Array<{ providers?: Array<{ provide?: unknown }> }>;
+    const tokens = imports.flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+
+    expect(tokens).toEqual(
+      expect.arrayContaining([
+        getModelToken(Conversion.name),
+        getModelToken(FeeRate.name),
+      ]),
+    );
   });
 });

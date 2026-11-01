@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -10,6 +11,7 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -43,9 +45,17 @@ import {
   type ProgrammeForShop,
   type ShopMarketplace,
 } from './shop-link.rules';
+import {
+  SHOP_ORDER_WINDOW_DAYS,
+  shopOrderCountsPipeline,
+  shopeeThShopIdOf,
+  type ShopOrderCounts,
+} from './shop-link-order-counts';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+/** The Shops page's order count read gives up after this; the page then shows no counts. */
+const ORDER_COUNTS_MAX_TIME_MS = 3_000;
 
 const PROGRAMME_FIELDS =
   'offer_name offer_name_display source countries countries_iso is_global merchant_domains disabled status partner_availability cashback_allowed';
@@ -97,7 +107,8 @@ export type ShopLinkView = {
 };
 
 export type ShopLinkListResponse = {
-  data: ShopLinkView[];
+  /** Each row adds its 30-day order counts (#2835). */
+  data: (ShopLinkView & ShopOrderCounts)[];
   total: number;
   /** Of `total`, how many are switched on (ignores the name search). */
   on: number;
@@ -182,6 +193,7 @@ function checkLogo(value: string | null | undefined): string | null {
  */
 @Injectable()
 export class ShopLinksService {
+  private readonly logger = new Logger(ShopLinksService.name);
   /** Once the unique index is seen, it stays (the migration never drops it). */
   private uniqueIndexesReady = false;
 
@@ -190,6 +202,9 @@ export class ShopLinksService {
     private readonly shopLinkModel: Model<ShopLink>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly activity: AdminActivityService,
+    // #2835: read only, for the Shops list's 30-day order counts.
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
   ) {}
 
   /**
@@ -240,10 +255,12 @@ export class ShopLinksService {
     ]);
 
     const programmes = await this.programmesById(rows.map((r) => r.offer_id));
+    const orderCounts = await this.orderCountsByShopId(rows);
     return {
-      data: rows.map((row) =>
-        this.view(row, programmes.get(String(row.offer_id))),
-      ),
+      data: rows.map((row) => ({
+        ...this.view(row, programmes.get(String(row.offer_id))),
+        ...this.orderCountsFor(row, orderCounts),
+      })),
       total,
       on,
       page,
@@ -517,6 +534,83 @@ export class ShopLinksService {
       .find({ _id: { $in: unique } }, PROGRAMME_FIELDS)
       .lean()) as unknown as StoredProgramme[];
     return new Map(offers.map((o) => [String(o._id), o]));
+  }
+
+  /**
+   * #2835 — one aggregate for the page: Shopee TH orders of the last 30 days
+   * for every shop on the page whose link names its Shopee shop number.
+   * Nothing is read when no link on the page does. The counts are extra
+   * information: if the read fails or runs past ORDER_COUNTS_MAX_TIME_MS, the
+   * page still lists its shops, with no counts (null). The log line carries the
+   * error name and the server's one-word code name when it gives one, never the
+   * message.
+   */
+  private async orderCountsByShopId(
+    rows: StoredShopLink[],
+  ): Promise<Map<string, { orders: number; same_shop_orders: number }> | null> {
+    const shopIds = [
+      ...new Set(
+        rows
+          .map((row) => shopeeThShopIdOf(row.shop_key))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    if (!shopIds.length) return new Map();
+    const since = new Date(
+      Date.now() - SHOP_ORDER_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+    );
+    let grouped: {
+      _id: unknown;
+      orders?: unknown;
+      same_shop_orders?: unknown;
+    }[];
+    try {
+      grouped = (await this.conversionModel.aggregate(
+        shopOrderCountsPipeline(shopIds, since),
+        { maxTimeMS: ORDER_COUNTS_MAX_TIME_MS },
+      )) as unknown as typeof grouped;
+    } catch (error) {
+      // The server's codeName (for example MaxTimeMSExpired) tells a timeout
+      // from other server errors; only a one-word code is logged, never the
+      // message, which can name hosts.
+      const codeName = (error as { codeName?: unknown } | null)?.codeName;
+      const code =
+        typeof codeName === 'string' && /^[A-Za-z]+$/.test(codeName)
+          ? ` code=${codeName}`
+          : '';
+      this.logger.warn(
+        `shop_link_order_counts_failed reason=${error instanceof Error ? error.name : 'unknown'}${code}`,
+      );
+      return null;
+    }
+    return new Map(
+      grouped.map((group) => [
+        String(group._id),
+        {
+          orders: Number(group.orders) || 0,
+          same_shop_orders: Number(group.same_shop_orders) || 0,
+        },
+      ]),
+    );
+  }
+
+  /**
+   * A username link has no count (null), and neither does any link when the
+   * count read failed (counts null); a numbered shop with no orders has 0.
+   */
+  private orderCountsFor(
+    row: StoredShopLink,
+    counts: Map<string, { orders: number; same_shop_orders: number }> | null,
+  ): ShopOrderCounts {
+    const shopId = shopeeThShopIdOf(row.shop_key);
+    if (shopId === null || counts === null) {
+      return { orders_30d: null, same_shop_orders_30d: null };
+    }
+    const found = counts.get(shopId);
+    return {
+      orders_30d: found?.orders ?? 0,
+      same_shop_orders_30d: found?.same_shop_orders ?? 0,
+    };
   }
 
   private view(

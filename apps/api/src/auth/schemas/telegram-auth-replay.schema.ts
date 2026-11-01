@@ -23,6 +23,11 @@ export type TelegramAuthReplayDocument = HydratedDocument<TelegramAuthReplay>;
  * PAST the end of that payload's own acceptance window. That ordering is
  * load-bearing: a row that expired while its payload was still fresh would hand
  * the replay back.
+ *
+ * #3670 slice 2: the "prove it's you" step burns Login Widget payloads in the
+ * same `widget` scope (slice 2a), and LINE ID tokens under `line_id_token`
+ * (slice 2b), keyed on the claims LINE verified, so one confirmation or one
+ * LINE sign-in proves once.
  */
 @Schema({ timestamps: true })
 export class TelegramAuthReplay {

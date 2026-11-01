@@ -10,6 +10,11 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import { Connection, Model, Types } from 'mongoose';
+import {
+  parseIso2,
+  type AdminV2LegalDocumentDefinition,
+  type AdminV2LegalDocumentsResponse,
+} from '@gogocash/contracts';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { User } from 'src/user/schemas/user.schema';
@@ -371,7 +376,7 @@ export class LegalDocumentService {
     return asPublic(row);
   }
 
-  async getAdminDocuments() {
+  async getAdminDocuments(): Promise<AdminV2LegalDocumentsResponse> {
     const [documents, revisions] = await Promise.all([
       this.documentModel.find().sort({ slug: 1 }).lean(),
       this.revisionModel.find().sort({ slug: 1, createdAt: -1 }).lean(),
@@ -1080,7 +1085,7 @@ export class LegalDocumentService {
     }
   }
 
-  private asAdminDefinition(row: any) {
+  private asAdminDefinition(row: any): AdminV2LegalDocumentDefinition {
     return {
       id: String(row._id),
       slug: String(row.slug),
@@ -1088,6 +1093,10 @@ export class LegalDocumentService {
       revision: Number(row.revision),
       archivedAt: row.archived_at ? iso(row.archived_at) : null,
       updatedAt: row.updatedAt ? iso(row.updatedAt) : null,
+      // The one country a `<slug>-<market>` variant serves (#1907), or null
+      // for a base document, which every country without its own variant
+      // reads. `parseIso2` sends the stored code upper-case, never as text.
+      market: parseIso2(row.market) ?? null,
     };
   }
 

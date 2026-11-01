@@ -13,6 +13,11 @@ import {
   canonicalConversionStatus,
 } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import {
+  GoGoPassBillingMemberDataService,
+  type GoGoPassBillingMemberPage,
+} from 'src/customer-billing/gogopass-billing-member-data.service';
+import { referralBonusTakenBackOf } from 'src/point/referral-bonus-state';
 import { Point } from 'src/point/schemas/point.schema';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -246,7 +251,10 @@ const RELATED_TYPE: Record<Source, MemberActivityRelatedType> = {
 /** Explicit field lists: nothing else (bank details, keys, contact) is read. */
 const WITHDRAW_FIELDS =
   'status amount_total amount_net currency createdAt updatedAt approved_at paid_at returned_at';
-const ADJUSTMENT_FIELDS = 'type amount currency reason createdAt';
+// 18B (#4812, R119): of a line's `partner_reversal`, only the two fields that
+// say it is the nightly clawback's take-back or give-back of a referral bonus.
+const ADJUSTMENT_FIELDS =
+  'type amount currency reason createdAt partner_reversal.kind partner_reversal.subject';
 const POINT_FIELDS = 'type point action createdAt';
 const FRIEND_FIELDS = 'createdAt';
 const CONVERSION_PROJECTION = {
@@ -259,6 +267,10 @@ const CONVERSION_PROJECTION = {
   payoutNew: 1,
   datetime_conversion: 1,
   lifecycle_occurred_at: 1,
+  // 18B (#4812, R119): the clawback's markers on a referral bonus, read only to
+  // title a paid invite reward it took back.
+  referral_bonus_reversal_open_at: 1,
+  referral_bonus_reversal_final_at: 1,
 } as const;
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
@@ -270,7 +282,8 @@ type MemberRef = { _id: Types.ObjectId };
  *
  * Read-only: every event is derived from records that already exist
  * (withdrawals, conversions, wallet adjustments, points, invited friends).
- * Nothing new is stored.
+ * Nothing new is stored. #4069: it also reads the member's GoGoPass billing
+ * page through GoGoPassBillingMemberDataService.
  */
 @Injectable()
 export class MemberActivityService {
@@ -285,6 +298,8 @@ export class MemberActivityService {
     private readonly walletAdjustmentModel: Model<WalletAdjustment>,
     @InjectModel(Point.name) private readonly pointModel: Model<Point>,
     @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
+    // #4069: the member's GoGoPass billing rows, under the member read rules.
+    private readonly billingData: GoGoPassBillingMemberDataService,
   ) {}
 
   async list(
@@ -344,6 +359,26 @@ export class MemberActivityService {
       data: merged.slice((page - 1) * limit, page * limit),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * #4069: one member's GoGoPass billing history, newest first, and their
+   * trial use, for the admin member page. The same member lookup and country
+   * scope as the timeline; an unlinked MyCashback id reads as no member. The
+   * rows, their read rules and the page bounds are
+   * GoGoPassBillingMemberDataService's.
+   */
+  async billing(
+    userId: string,
+    query: { page?: number; limit?: number },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<GoGoPassBillingMemberPage> {
+    const member = await this.resolveMember(userId, access);
+    return this.billingData.pageForMember(
+      member?._id ?? null,
+      query.page,
+      query.limit,
+    );
   }
 
   private resolveRange(
@@ -641,6 +676,9 @@ export class MemberActivityService {
         });
         return {
           ...base,
+          ...(spec.type === 'invite_reward'
+            ? { title: inviteRewardTitleOf(spec.title, row) }
+            : {}),
           amount: payout
             ? numberOrNull(row.payout)
             : feeKnown
@@ -655,6 +693,7 @@ export class MemberActivityService {
       case 'adjustment':
         return {
           ...base,
+          title: referralBonusLineTitleOf(row) ?? spec.title,
           amount: numberOrNull(row.amount),
           currency: stringOrNull(row.currency),
           status: null,
@@ -678,6 +717,45 @@ export class MemberActivityService {
         };
     }
   }
+}
+
+/** 18B (#4812, R119): the titles of the nightly clawback's two lines. */
+const REFERRAL_BONUS_TAKEN_BACK = 'Referral bonus taken back';
+const REFERRAL_BONUS_GIVEN_BACK = 'Referral bonus given back';
+
+/**
+ * 18B (#4812, R119): a wallet line the nightly clawback wrote to take back or
+ * give back an inviter's referral bonus is titled for what it is, from its
+ * stored `partner_reversal` (`subject: 'referral_bonus'`), so an admin never
+ * reads it as a colleague's manual debit or credit. null for every other line:
+ * an admin's own debit or credit, and a partner's take-back or restore.
+ */
+function referralBonusLineTitleOf(row: Row): string | null {
+  const line = row.partner_reversal as
+    { kind?: unknown; subject?: unknown } | null | undefined;
+  if (line?.subject !== 'referral_bonus') return null;
+  if (line.kind === 'take_back') return REFERRAL_BONUS_TAKEN_BACK;
+  if (line.kind === 'restore') return REFERRAL_BONUS_GIVEN_BACK;
+  return null;
+}
+
+/**
+ * 18B (#4812, R119): a paid invite reward the clawback took back says so, open
+ * or final, from the bonus's own markers. It stays paid and its amount stays
+ * whole (founder, R119); the take-back is its own line.
+ */
+function inviteRewardTitleOf(title: string, row: Row): string {
+  const takenBack = referralBonusTakenBackOf({
+    bonus: {
+      conversion_status: row.conversion_status,
+      referral_bonus_reversal_open_at: row.referral_bonus_reversal_open_at,
+      referral_bonus_reversal_final_at: row.referral_bonus_reversal_final_at,
+    },
+    payout: {},
+  });
+  if (takenBack === 'final') return `${title}, taken back (final)`;
+  if (takenBack === 'open') return `${title}, taken back`;
+  return title;
 }
 
 function numberOrNull(value: unknown): number | null {

@@ -202,6 +202,39 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
     });
   });
 
+  it("withdrawals > a request the expiry job ended reads Expired, an admin's rejection reads Rejected (#3473, #4356)", () => {
+    const withdrawals = buildMemberHub(
+      source({
+        withdrawals: [
+          {
+            id: "w-expired",
+            status: "rejected",
+            rejectionCode: "payout_details_expired",
+            createdAt: new Date(2026, 9, 14, 9, 12),
+            amountNet: 1980,
+            amountTotal: 2000,
+            wallet: "GGC",
+            destination: "Kasikorn Bank",
+          },
+          {
+            id: "w-refused",
+            status: "rejected",
+            createdAt: new Date(2026, 8, 2, 18, 44),
+            amountNet: 500,
+            amountTotal: 500,
+            wallet: "MCB",
+            destination: "SCB",
+          },
+        ],
+      }),
+    ).cards.find((card) => card.kind === "withdrawals");
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.pill)).toMatchObject([
+      { label: "Expired" },
+      { label: "Rejected" },
+    ]);
+  });
+
   it("cards > the board's order: Activity and Login history after Withdrawals", () => {
     expect(buildMemberHub(source()).cards.map((card) => card.kind)).toEqual([
       "attention",
@@ -279,6 +312,44 @@ describe("member hub as the MemberC board draws it (owner, 25 Oct 2026)", () => 
       },
     ]);
     expect(activity.note).toBeNull();
+  });
+
+  it("activity > a token event keeps its six decimals, cut; a baht event stays at satang (#3106 owner call 3)", () => {
+    const events = [
+      event({
+        type: "withdrawal_requested",
+        id: "usdc",
+        title: "Withdrawal requested",
+        amount: 10.2205,
+        currency: "USDC",
+        occurred_at: new Date(2026, 9, 14, 9, 12).toISOString(),
+      }),
+      event({
+        type: "wallet_credit",
+        id: "usd",
+        title: "Wallet credit",
+        amount: 0.123456,
+        currency: "USD",
+        occurred_at: new Date(2026, 9, 13, 9, 12).toISOString(),
+      }),
+      event({
+        type: "withdrawal_requested",
+        id: "thb",
+        title: "Withdrawal requested",
+        amount: 1980.5555,
+        currency: "THB",
+        occurred_at: new Date(2026, 9, 12, 9, 12).toISOString(),
+      }),
+    ];
+    const activity = buildMemberHub(
+      source({ activity: { state: "ready", events } }),
+    ).cards.find((card) => card.kind === "activity");
+    if (activity?.kind !== "activity") throw new Error("missing activity");
+    expect(activity.items.map((item) => item.title)).toEqual([
+      "Withdrawal requested · 10.2205 USDC",
+      "Wallet credit · 0.123456 USD",
+      "Withdrawal requested · 1,980.55 THB",
+    ]);
   });
 
   it("activity > says plainly when there is none, or when it could not load", () => {
@@ -415,6 +486,64 @@ describe("member hub", () => {
     expect(withdrawals.pendingCount).toBe("1 pending");
     expect(withdrawals.rows[0]?.label).toBe("14/10/2026 · 09:12");
     expect(withdrawals.rows[0]?.value).toBe("1,980.00 THB");
+  });
+
+  it("withdrawals and attention > a token request prints its legs at six decimals, cut, and a baht one at satang (#3106 owner call 3)", () => {
+    const hub = buildMemberHub(
+      source({
+        withdrawals: [
+          {
+            id: "w-usdc",
+            status: "pending",
+            createdAt: new Date(2026, 9, 14, 9, 12),
+            amountNet: 10.2205,
+            amountTotal: 10.5555,
+            currency: "USDC",
+            wallet: "GGC",
+            destination: "MiniPay",
+          },
+          {
+            id: "w-thb",
+            status: "approved",
+            createdAt: new Date(2026, 8, 2, 18, 44),
+            amountNet: 1980,
+            amountTotal: 2000,
+            currency: "THB",
+            wallet: "GGC",
+            destination: "Kasikorn Bank",
+          },
+        ],
+      }),
+    );
+    const attention = hub.cards.find((card) => card.kind === "attention");
+    if (attention?.kind !== "attention") throw new Error("missing attention");
+    expect(attention.items[0]?.amount).toBe("10.2205 USDC to send");
+    expect(attention.items[0]?.sub).toMatch(/^Asked 10\.5555 USDC on /);
+    const withdrawals = hub.cards.find((card) => card.kind === "withdrawals");
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.value)).toEqual([
+      "10.2205 USDC",
+      "1,980.00 THB",
+    ]);
+    expect(withdrawals.rows.map((row) => row.sub)).toEqual([
+      "GGC · MiniPay · asked 10.5555 USDC",
+      "GGC · Kasikorn Bank · asked 2,000.00 THB",
+    ]);
+  });
+
+  it("withdrawals > a row with no currency prints in baht to the satang, as before", () => {
+    const withdrawals = buildMemberHub(source()).cards.find(
+      (card) => card.kind === "withdrawals",
+    );
+    if (withdrawals?.kind !== "withdrawals") throw new Error("missing");
+    expect(withdrawals.rows.map((row) => row.value)).toEqual([
+      "1,980.00 THB",
+      "500.00 THB",
+    ]);
+    expect(withdrawals.rows.map((row) => row.sub)).toEqual([
+      "GGC · Kasikorn Bank · asked 2,000.00 THB",
+      "MCB · SCB · asked 500.00 THB",
+    ]);
   });
 
   it("leaves out score history and does not draw a QR", () => {
@@ -704,5 +833,26 @@ describe("member links", () => {
     expect(memberLinks("user-1", "mycashback", false).origin.label).toBe(
       "MyCashback users",
     );
+  });
+});
+
+describe("deleted member (#4066)", () => {
+  const base = source().user;
+
+  it("reads the purge's anonymizedAt", () => {
+    const gone = source({
+      user: { ...base, anonymizedAt: "2026-10-02T03:00:00.000Z" },
+    });
+    expect(buildMemberHub(gone).deleted).toBe(true);
+    expect(buildMemberProfile(gone).deleted).toBe(true);
+  });
+
+  it("the old name alone, or no purge yet, is not erased", () => {
+    const named = source({
+      user: { ...base, fullName: "User data deleted", anonymizedAt: null },
+    });
+    expect(buildMemberHub(named).deleted).toBe(false);
+    expect(buildMemberProfile(named).deleted).toBe(false);
+    expect(buildMemberHub(source()).deleted).toBe(false);
   });
 });

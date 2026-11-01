@@ -94,7 +94,9 @@ function friendColumns(
           >
             {row.earn}
           </span>
-          <span className="text-ggc-caption text-ggc-ink-faint">THB</span>
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {row.pending ? `THB · ${row.pending} pending` : "THB"}
+          </span>
         </span>
       ),
     },
@@ -180,7 +182,12 @@ export default function MemberReferralsPage({
     summary?.data ?? [],
     summary?.maxConversions ?? 0,
   );
-  const totals = summary?.totals ?? { friends: 0, conversions: 0, earned: 0 };
+  const totals = summary?.totals ?? {
+    friends: 0,
+    conversions: 0,
+    earned: 0,
+    pending: 0,
+  };
   const total = summary?.total ?? 0;
 
   let friendsBody;
@@ -337,6 +344,11 @@ export default function MemberReferralsPage({
             label="Earned"
             value={formatMoney(cutMoney2(totals.earned).toFixed(2))}
             tone="green"
+            sub={
+              totals.pending > 0
+                ? `${formatMoney(cutMoney2(totals.pending).toFixed(2))} pending`
+                : undefined
+            }
           />
         </div>
         <DrillBlock

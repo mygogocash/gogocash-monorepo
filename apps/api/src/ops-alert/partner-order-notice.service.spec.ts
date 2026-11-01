@@ -239,6 +239,65 @@ describe('PartnerOrderNoticeService (#3133)', () => {
     ]);
   });
 
+  it('#3107 D36 > counts the postbacks that waited for the daily pull in one window, and names each order once with its latest arrival', async () => {
+    const { service, aggregate } = harness();
+    const first = new Date('2026-10-06T09:00:00.000Z');
+    const second = new Date('2026-10-06T04:00:00.000Z');
+    aggregate.mockResolvedValue([
+      { _id: '9101', count: 2, latest_at: first },
+      { _id: '9102', count: 1, latest_at: second },
+    ]);
+    const from = new Date('2026-10-05T17:00:00.000Z');
+    const to = new Date('2026-10-06T17:00:00.000Z');
+
+    await expect(
+      service.awaitingPullBetween('involve', from, to),
+    ).resolves.toEqual({
+      postbacks: 3,
+      orders: [
+        { conversion_id: '9101', latest_at: first },
+        { conversion_id: '9102', latest_at: second },
+      ],
+    });
+    expect(aggregate).toHaveBeenCalledWith([
+      {
+        $match: {
+          partner: 'involve',
+          received_at: { $gte: from, $lt: to },
+          outcome: 'dropped',
+          reason: 'postback_awaits_pull',
+        },
+      },
+      {
+        $group: {
+          _id: '$conversion_id',
+          count: { $sum: 1 },
+          latest_at: { $max: '$received_at' },
+        },
+      },
+    ]);
+  });
+
+  it('#3107 D36 > given a waiting postback logged without a conversion id > then it is counted but names no order', async () => {
+    const { service, aggregate } = harness();
+    const at = new Date('2026-10-06T09:00:00.000Z');
+    aggregate.mockResolvedValue([
+      { _id: null, count: 1, latest_at: at },
+      { _id: '9101', count: 1, latest_at: at },
+    ]);
+
+    await expect(
+      service.awaitingPullBetween(
+        'involve',
+        new Date('2026-10-05T17:00:00.000Z'),
+        new Date('2026-10-06T17:00:00.000Z'),
+      ),
+    ).resolves.toEqual({
+      postbacks: 2,
+      orders: [{ conversion_id: '9101', latest_at: at }],
+    });
+  });
+
   it('#3133 > given an Optimise save that was refused > then the alert names Optimise and the order', async () => {
     process.env[CONVERSION_SAVE_FAILURE_ALERT_ENABLED_ENV] = '1';
     const { service, dispatch } = harness();

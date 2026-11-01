@@ -4058,6 +4058,7 @@ describe('OfferService', () => {
       expect(offerQuery.select).toHaveBeenCalledWith(
         'offer_id offer_name source',
       );
+      expect(offerQuery.lean).toHaveBeenCalledTimes(1);
       expect(offerModel.findOne).not.toHaveBeenCalled();
       expect(result.map((row: any) => row.offer_name)).toEqual([
         'Shopee',
@@ -4093,6 +4094,43 @@ describe('OfferService', () => {
       ]);
     });
 
+    it('findMyOffer > given offers returned in a different order > then rows keep deeplink order and shape, and an unknown offer keeps an undefined offer_name', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const rows = [
+        { _id: 'd3', offer_id: 3, user_id: userId, deeplink: 'https://a' },
+        { _id: 'd2', offer_id: 2, user_id: userId, deeplink: 'https://b' },
+        { _id: 'd1', offer_id: 1, user_id: userId, deeplink: 'https://c' },
+      ];
+      deeplinkModel.find.mockReturnValue(makeQuery(rows));
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 1, offer_name: 'Lazada' },
+          { offer_id: 3, offer_name: 'Shopee' },
+        ]),
+      );
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result).toEqual([
+        { ...rows[0], offer_name: 'Shopee' },
+        { ...rows[1], offer_name: undefined },
+        { ...rows[2], offer_name: 'Lazada' },
+      ]);
+      // Same keys as the per-row version: offer_name is present even when no
+      // offer matched, so the serialized JSON is unchanged.
+      expect(Object.keys(result[1])).toEqual([
+        '_id',
+        'offer_id',
+        'user_id',
+        'deeplink',
+        'offer_name',
+      ]);
+    });
+
     it.each([
       [{ page: 1, limit: 0 }, 0, 10],
       [{ page: 1, limit: 5000 }, 0, 50],
@@ -4113,6 +4151,32 @@ describe('OfferService', () => {
         expect(offerModel.find).not.toHaveBeenCalled();
       },
     );
+
+    it('findMyOffer > given paging > then deeplinks are sorted newest first by _id before skip/limit', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const deeplinkQuery = makeQuery([]);
+      deeplinkModel.find.mockReturnValue(deeplinkQuery);
+
+      await service.findMyOffer(userId.toHexString(), { page: 3, limit: 20 });
+
+      expect(deeplinkModel.find).toHaveBeenCalledWith({ user_id: userId });
+      expect(deeplinkQuery.sort).toHaveBeenCalledWith({ _id: -1 });
+      expect(deeplinkQuery.skip).toHaveBeenCalledWith(40);
+      expect(deeplinkQuery.limit).toHaveBeenCalledWith(20);
+    });
+
+    it('findMyOffer > given no deeplinks > then it returns [] without querying offers', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(
+        service.findMyOffer(userId.toHexString(), { page: 1, limit: 10 }),
+      ).resolves.toEqual([]);
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+    });
   });
 
   describe('favoriteOfferByUser (heart toggle)', () => {

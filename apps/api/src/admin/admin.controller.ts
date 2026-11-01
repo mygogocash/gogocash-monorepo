@@ -98,6 +98,7 @@ import {
   isSettledWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
 import {
+  optionalAdminActor,
   requireAdminActor,
   requireMoneyApprovalActor,
 } from './activity/admin-activity.actor';
@@ -1155,13 +1156,15 @@ export class AdminController {
       : HQ_ACCESS;
     // #3112: a "Partner allows cashback" answer is audited with who saved it,
     // and so is a member rate above partner x 70% (S4), so a save that sends
-    // either needs the admin's identity.
+    // either needs the admin's identity. Any other save passes the admin when
+    // the session names one, so a brand-terms version records who saved it
+    // (#3106).
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
       updateData.product_type !== undefined
         ? requireAdminActor(req ?? {})
-        : undefined;
+        : optionalAdminActor(req ?? {});
     return this.adminService.updateOffer(id, updateData, access, actor);
   }
 
@@ -1271,6 +1274,24 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(req)
       : HQ_ACCESS;
     return this.adminService.getOfferMemberRateCheck(id, access);
+  }
+
+  /**
+   * #3106: one brand's terms history for the brand page, read only: every
+   * save that moved its Max cap or member rate, newest first, with when it
+   * took effect and who saved it. Same gate as the member-rate check above.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @RequirePermission('brands:view')
+  @Get('offer/:id/terms-history')
+  async getOfferTermsHistory(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.getOfferTermsHistory(id, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -1461,6 +1482,50 @@ export class AdminController {
       summary: 'Viewed MyCashback user list',
       search: query?.search,
       result,
+    });
+    return result;
+  }
+
+  /**
+   * #4361 (BE-02, page 24): the Linked, Not linked and Banned counts above
+   * the list, for the list's own query (paging and sort ignored, `status` set
+   * by each frame). The list's guards and rate limit; head office only, like
+   * the list. A search makes a count an existence check over email, phone,
+   * buyer ID and name, so every view writes a read row like the list's: the
+   * kind and length of the search, the accounts counted and, for a search,
+   * the accounts it matched (owner call, 31 Oct 2026), never the search.
+   * The scope service is required here, so a wiring mistake fails closed.
+   */
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('list-mycashback-users/summary')
+  async listMyCashbackUsersSummary(
+    @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
+    @Req() req: Request,
+  ) {
+    requireAdminActor(req);
+    const access = await this.adminScope.resolveFromRequest(req);
+    // Either read failing fails the view, so no row is written short.
+    const [result, matchedIds] = await Promise.all([
+      this.adminService.myCashbackUsersSummary(query ?? {}, access),
+      this.adminService.myCashbackUsersMatchedIds(query ?? {}, access),
+    ]);
+    const { linked, unlinked } = result.summary.counts;
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.summary_viewed',
+      entity_type: 'usermycashback',
+      summary: 'Viewed MyCashback user counts',
+      search: query?.search,
+      // As the list's row: the accounts the search matched (at most the
+      // list's largest page) and every account counted (Linked and Not
+      // linked split them), so a row naming fewer than it counted is capped.
+      result: {
+        data: matchedIds.map((_id) => ({ _id })),
+        pagination: { total: linked + unlinked },
+      },
     });
     return result;
   }

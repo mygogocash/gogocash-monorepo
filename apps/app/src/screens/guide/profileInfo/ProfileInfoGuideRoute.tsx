@@ -32,8 +32,11 @@ import { useGuideStyles } from "@mobile/design/guide/useGuide";
 import { goBackOr } from "@mobile/navigation/goBackOr";
 
 import { ProfileInfoGuide, type ProfileInfoSignInRow } from "./ProfileInfoGuide";
+import { useProfileInfoEmailChange } from "./useProfileInfoEmailChange";
 import { useProfileInfoPassword } from "./useProfileInfoPassword";
+import { useProfileInfoPhoneChange } from "./useProfileInfoPhoneChange";
 import { useProfileInfoSave } from "./useProfileInfoSave";
+import { useAddSignInStepUp } from "./useAddSignInStepUp";
 
 /** Today's four ways in, by their own brand names (Apple and X stay dormant, as today). */
 const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider: SocialLinkProvider }> = [
@@ -46,7 +49,8 @@ const SIGN_IN: ReadonlyArray<{ brand: ProfileSocialBrand; name: string; provider
 function useSignInRows() {
   const tc = useCopy();
   const toast = useToast();
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks();
+  const stepUp = useAddSignInStepUp();
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof, requestTelegramAgain: stepUp.requestTelegramAgain });
   const rows: ProfileInfoSignInRow[] = SIGN_IN.map((entry) => ({
     ...entry,
     busy: busyProvider === entry.provider,
@@ -74,7 +78,7 @@ function useSignInRows() {
       playHaptic("saveFailed");
     }
   };
-  return { rows, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
+  return { rows, sheet: stepUp.sheet, toggle: (provider: SocialLinkProvider) => void toggle(provider) };
 }
 
 /** Today's postcode list loads on first use; the page asks for it and gets it once. */
@@ -113,6 +117,8 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
   const toast = useToast();
   const { save, saving, values } = useProfileInfoSave(session, profileResource);
   const password = useProfileInfoPassword(session);
+  const emailChange = useProfileInfoEmailChange(session);
+  const phoneChange = useProfileInfoPhoneChange(session);
   const signIn = useSignInRows();
   const postcode = usePostcodeLookup();
   const storedPhoto = typeof session.avatar_url === "string" && session.avatar_url.trim() ? session.avatar_url.trim() : null;
@@ -127,6 +133,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
         <ProfileInfoGuide
           address={{ address: values.address, city: values.city, country: values.country, state: values.state, zip: values.zip }}
           email={resolveProfileEmail(session)}
+          emailChange={emailChange}
           initial={(resolveProfileInitials(session) ?? "").charAt(0)}
           myInfo={{ birthdate: values.birthdate, gender: values.gender, username: values.username }}
           name={name}
@@ -149,6 +156,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           onToggleSignIn={signIn.toggle}
           password={password}
           phone={phone}
+          phoneChange={phoneChange}
           photo={{
             busy: photo.uploading,
             // After a Terms refusal the same tap opens the Terms prompt, as today's photo does.
@@ -162,6 +170,7 @@ export function ProfileInfoGuideRoute({ profileResource, session }: { profileRes
           userId={userId}
         />
       </KeyboardAwareScreen>
+      {signIn.sheet}
     </View>
   );
 }

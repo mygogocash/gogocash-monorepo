@@ -452,8 +452,33 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
     expect(confirmNativePhoneOtp).toHaveBeenCalledWith(
       { confirm, verificationId: "native-verification-id" },
       "654321",
+      {},
     );
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("given freshSignIn on a phone app > then passes it to the native confirm (#3665)", async () => {
+    platformOS.current = "android";
+    const confirmNativePhoneOtp = vi
+      .fn()
+      .mockResolvedValue({ idToken: "fresh-code-token" });
+    vi.doMock("@mobile/auth/nativePhoneAuth", () => ({
+      confirmNativePhoneOtp: (...args: unknown[]) =>
+        confirmNativePhoneOtp(...args),
+    }));
+
+    const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+    const confirmation = {
+      confirm: vi.fn(),
+      verificationId: "native-verification-id",
+    };
+
+    await expect(
+      confirmPhoneOtp(confirmation, "654321", { freshSignIn: true }),
+    ).resolves.toEqual({ idToken: "fresh-code-token" });
+    expect(confirmNativePhoneOtp).toHaveBeenCalledWith(confirmation, "654321", {
+      freshSignIn: true,
+    });
   });
 
   it("given a WEB confirmation that also carries a verificationId > then confirms via confirm(), never the native import", async () => {

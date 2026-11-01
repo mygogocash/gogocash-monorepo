@@ -18,6 +18,10 @@ import {
   QuestOutbox,
   QuestOutboxSchema,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  QuestTaskProgress,
+  QuestTaskProgressSchema,
+} from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -100,10 +104,13 @@ import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { PartnerListsModule } from './partner-lists/partner-lists.module';
+import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { FindCampaignService } from './find-campaign/find-campaign.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -122,7 +129,10 @@ import { UniversalSearchController } from './universal-search/universal-search.c
 import { UniversalSearchService } from './universal-search/universal-search.service';
 import { MemberActivityController } from './member-activity/member-activity.controller';
 import { MemberActivityService } from './member-activity/member-activity.service';
+import { MemberLookupController } from './member-lookup/member-lookup.controller';
+import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
+import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -162,6 +172,10 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -279,6 +293,7 @@ import {
 } from './search/schemas/blacklist.schema';
 
 import { InvolveModule } from 'src/involve/involve.module';
+import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
@@ -292,6 +307,7 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
 
 @Module({
   imports: [
@@ -311,6 +327,10 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
     InvolveModule,
+    // #3890: FindCampaignService calls OptimiseService.findOfferByOfferId for
+    // the Optimise cashback rule. AffiliateModule imports OptimiseModule but
+    // does not re-export OptimiseService.
+    OptimiseModule,
     AffiliateModule,
     // WithdrawService is a provider of THIS module (see providers below) and now
     // injects NotificationService, so AdminModule needs its exporting module too
@@ -335,6 +355,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: BrandTermsVersion.name, schema: BrandTermsVersionSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },
       { name: ShopLink.name, schema: ShopLinkSchema },
@@ -390,9 +411,13 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
         schema: ReferralAttributionRepairSchema,
       },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
-      // Written, not read: an approved missing-inviter claim queues the
-      // inviter's quest join points here (#2819).
+      // An approved missing-inviter claim (#2819) and an inviter repair
+      // (#2608 D17) queue the inviter's quest join points here; the repair's
+      // undo also reads it for an account event still waiting.
       { name: QuestOutbox.name, schema: QuestOutboxSchema },
+      // Read, not written: an inviter repair's undo asks whether the repaired
+      // inviter was ever paid quest points for the friend (#2608 D17).
+      { name: QuestTaskProgress.name, schema: QuestTaskProgressSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },
@@ -436,6 +461,10 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3112 accept this list: the short-list guard's state and the super
     // admin accept of a refused partner list, /admin/partner-lists/*.
     PartnerListsModule,
+    // #3133 B4: the admin test-order log, /admin/tracking-test-orders/*.
+    TrackingTestOrdersModule,
+    // #4069: the member page's GoGoPass billing read (MemberActivityService).
+    GoGoPassBillingLedgerDataModule,
   ],
   controllers: [
     AdminController,
@@ -466,19 +495,27 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     // #3477: one member's activity timeline (read-only, country-scoped,
     // access-logged).
     MemberActivityController,
+    // #4363: the member lookup the v2 pages share (exact email, phone or
+    // member ID; read-only, country-scoped, rate limited, access-logged).
+    MemberLookupController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
+    // #3133 F2: the saved shop orders watch runs, head office only. The
+    // service comes from OpsAlertModule, which also runs the watch.
+    ShopOrdersWatchAdminController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
     BrandPagesController,
+    FindCampaignController,
     ShopLinksController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
     BrandPagesService,
+    FindCampaignService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
@@ -512,6 +549,7 @@ import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module
     AdminMoneyOperationsService,
     UniversalSearchService,
     MemberActivityService,
+    MemberLookupService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

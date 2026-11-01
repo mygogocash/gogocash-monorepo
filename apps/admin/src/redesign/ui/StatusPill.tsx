@@ -15,7 +15,7 @@ type Props = (
       label?: never;
     }
   | {
-      /** Free text in sentence case, e.g. a partner source or "ploy.k · Approver". */
+      /** Free text in sentence case, e.g. a partner source or `personRoleLabel` ("Admin · krit.s"). */
       label: string;
       tone: StatusTone;
       status?: never;

@@ -25,6 +25,7 @@ import {
   isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
   KNOWN_CASHBACK_DISALLOWED_PROGRAMMES,
+  programmeForbidsCashbackFor,
 } from './cashback-allowed';
 
 /*
@@ -594,6 +595,47 @@ describe('assertInvolveCardAllowsCashback (#3118 follow-up)', () => {
     await expect(check()).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
 
+  it.each<[string, Record<string, unknown>[]]>([
+    [
+      'the second',
+      [
+        { source: 'involve', offer_id: CARD_ID, provider_offer_id: 5001 },
+        { offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
+      ],
+    ],
+    [
+      'the first',
+      [
+        {
+          source: 'involve',
+          offer_id: CARD_ID,
+          provider_offer_id: PROGRAMME_ID,
+        },
+        { offer_id: CARD_ID, provider_offer_id: 5001 },
+      ],
+    ],
+  ])(
+    'C8: refuses a card when %s of the two programmes its rows wrap says No (#4414)',
+    async (_label, cardRows) => {
+      // A card has at most two Involve rows (source involve, and a legacy row
+      // with no source), so it can wrap two programmes. Every one is read.
+      const { exists, check } = card([
+        ...cardRows,
+        { source: 'involve', offer_id: 5001 },
+        { source: 'involve', offer_id: PROGRAMME_ID, cashback_allowed: false },
+      ]);
+
+      await expect(check()).rejects.toBeInstanceOf(
+        UnprocessableEntityException,
+      );
+      expect(exists).toHaveBeenCalledWith({
+        offer_id: PROGRAMME_ID,
+        source: { $in: ['involve', null] },
+        cashback_allowed: false,
+      });
+    },
+  );
+
   it('C7: resolves when only a manual row or another network says No', async () => {
     const { check } = card([
       { source: 'manual', offer_id: CARD_ID, provider_offer_id: PROGRAMME_ID },
@@ -645,5 +687,111 @@ describe('involveProgrammeForbidsCashback (#3118 follow-up)', () => {
     await expect(
       involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
     ).resolves.toBe(false);
+  });
+
+  it('F3: a failed read rejects with the read error, so the manual-link check fails closed (#4414)', async () => {
+    // The in-mint relink catches this error at its own call site (#4414). The
+    // shared read must keep throwing for every other caller.
+    const failure = Object.assign(new Error('operation exceeded time limit'), {
+      name: 'MongoServerError',
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+    });
+    const exists = jest.fn().mockRejectedValue(failure);
+
+    await expect(
+      involveProgrammeForbidsCashback({ exists } as never, PROGRAMME_ID),
+    ).rejects.toBe(failure);
+    await expect(
+      assertInvolveWrappedProgrammeAllowsCashback(
+        { exists } as never,
+        PROGRAMME_ID,
+      ),
+    ).rejects.toBe(failure);
+  });
+});
+
+describe('programmeForbidsCashbackFor (#3118 item 5)', () => {
+  const ROWS = [
+    { source: 'involve', offer_id: 1732, cashback_allowed: false },
+    { offer_id: 3337, cashback_allowed: false },
+    { source: 'involve', offer_id: 4648, cashback_allowed: true },
+    {
+      source: 'involve',
+      offer_id: 5555,
+      provider_offer_id: 4648,
+      cashback_allowed: false,
+    },
+    { source: 'accesstrade', offer_id: 777, cashback_allowed: false },
+  ];
+
+  it("C1: reads the programme's own Involve rows, legacy rows with no source included, in one exact query", async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 1732),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(exists).toHaveBeenCalledWith({
+      offer_id: 1732,
+      source: { $in: ['involve', null] },
+      cashback_allowed: false,
+    });
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 3337),
+    ).resolves.toBe(true);
+  });
+
+  it('C2 (PIN): a No on a relinked card does not mark the programme it wraps', async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 4648),
+    ).resolves.toBe(false);
+  });
+
+  it("C3: reads only the order's own network", async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'accesstrade', 777),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenLastCalledWith({
+      offer_id: 777,
+      source: { $in: ['accesstrade'] },
+      cashback_allowed: false,
+    });
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 777),
+    ).resolves.toBe(false);
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'optimise', 1732),
+    ).resolves.toBe(false);
+  });
+
+  it('C4: reads a numeric text id as the number', async () => {
+    const exists = jest.fn(programmeRows(ROWS));
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', '1732'),
+    ).resolves.toBe(true);
+    expect(exists).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 1732 }),
+    );
+  });
+
+  it.each([0, -5, 1.5, Number.NaN, '', '  ', 'abc', null, undefined])(
+    'C5 (PIN): an id of %p names no programme, so nothing is read',
+    async (offerId) => {
+      const exists = jest.fn(programmeRows(ROWS));
+      await expect(
+        programmeForbidsCashbackFor({ exists } as never, 'involve', offerId),
+      ).resolves.toBe(false);
+      expect(exists).not.toHaveBeenCalled();
+    },
+  );
+
+  it('C6: a failed read rejects, so the ingest writes nothing (fails closed)', async () => {
+    const failure = new Error('read failed');
+    const exists = jest.fn().mockRejectedValue(failure);
+    await expect(
+      programmeForbidsCashbackFor({ exists } as never, 'involve', 1732),
+    ).rejects.toBe(failure);
   });
 });

@@ -243,6 +243,29 @@ export class UserIdentityService {
   }
 
   /**
+   * #4644: account erasure removes every `user_identities` row of the member,
+   * active and released. The rows hold the wallet, LINE, Telegram, Google and
+   * Facebook ids the erasure removes from the account itself, and an active
+   * row kept its pair claimed (`uniq_user_identity`): with the read canary on,
+   * a MiniPay sign-in by that wallet found the erased account, and the wallet
+   * could never register again. Deleted rather than released, because a
+   * released row still names the wallet next to the erased account, nothing
+   * reads released rows, and the money history keeps its own copy
+   * (`withdraws`, partner event receipts). A re-run deletes nothing more.
+   *
+   * `user_id` is a Mixed path (#2867, `mixed-object-id-paths.ts`) that
+   * Mongoose does not cast, so both stored forms are matched. Store errors
+   * propagate on purpose: the erasure then skips the anonymizing write and
+   * retries the account on its next run.
+   */
+  async purgeForUser(userId: Types.ObjectId): Promise<{ identities: number }> {
+    const result = await this.identityModel.deleteMany({
+      user_id: { $in: [userId, userId.toHexString()] },
+    });
+    return { identities: result.deletedCount ?? 0 };
+  }
+
+  /**
    * Mint identity rows from the identity COLUMNS a legacy `User` document
    * already carries. Deliberately additive:
    *

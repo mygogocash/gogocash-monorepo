@@ -10,6 +10,12 @@ file — **read the concept before acting on its subject**, and read
 
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
+**Lessons loop:** before meaningful work, skim
+[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
+When you learn something reusable, add a dated entry in the **same PR** (or
+write `none` in the PR template). See
+[agent-lessons](knowledge/practice/agent-lessons.md).
+
 ## Hard rules
 
 Money-path concepts. Getting these wrong costs real money.
@@ -119,6 +125,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
+- **Stacked PRs** — How to split work into stacked, verifiable PRs, put stack order in the body, and why CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
 
 ## gototrack
 
@@ -160,6 +167,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## practice
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
+- **Agent lessons loop** — Every agent reads docs/agents/LESSONS.md before work and adds a reusable lesson in the same PR. `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
@@ -181,6 +189,10 @@ Money-path concepts. Getting these wrong costs real money.
 - **GoGoCompare** — Shop-page GoGoCash vs Shopback rate cards. The /compare paste-and-rank page is retired. `knowledge/product/gogocompare.md`
 - **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
 - **Spendee migrate-in study-case** — Internal Spendee export study so GoGoSpend migrate-in stays easy. Do not ship, publish, or message Spendee users. `knowledge/product/spendee-migrate-in.md`
+
+## quality
+
+- **Quality sample loop** — Daily read-only merged-PR sample, and when a finding must become a type or lint rule. `knowledge/quality/README.md`
 
 ## rewards
 

@@ -78,3 +78,50 @@ describe('TelegramBotService link buttons', () => {
     expect(JSON.stringify(sent)).not.toContain('web_app');
   });
 });
+
+describe('TelegramBotService.updateLoginSession', () => {
+  function makeWithCache(stored: Record<string, unknown> | undefined) {
+    // cache-manager resolves get/set asynchronously. A missing await on
+    // `get` made the session guard a Promise (always truthy), so an expired
+    // or never-created session was resurrected as `{ ...updates }`.
+    const cache = {
+      get: jest.fn(async () => stored),
+      set: jest.fn(async () => undefined),
+      del: jest.fn(async () => undefined),
+    };
+    const service = new TelegramBotService(
+      {} as never,
+      {} as never,
+      {} as never,
+      cache as never,
+    );
+    return { service, cache };
+  }
+
+  it('given no stored session > then it does not write one back', async () => {
+    const { service, cache } = makeWithCache(undefined);
+
+    await service.updateLoginSession(42, { awaitingInput: null });
+
+    expect(cache.get).toHaveBeenCalledWith('telegram_login_session_42');
+    expect(cache.set).not.toHaveBeenCalled();
+  });
+
+  it('given a stored session > then it writes the merged session', async () => {
+    const stored = {
+      telegramUserId: 42,
+      timestamp: 1,
+      awaitingInput: 'email',
+      email: 'a@b.co',
+    };
+    const { service, cache } = makeWithCache(stored);
+
+    await service.updateLoginSession(42, { awaitingInput: null });
+
+    expect(cache.set).toHaveBeenCalledTimes(1);
+    expect(cache.set).toHaveBeenCalledWith('telegram_login_session_42', {
+      ...stored,
+      awaitingInput: null,
+    });
+  });
+});

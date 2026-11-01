@@ -126,3 +126,55 @@ export function mapImpactActionToConversionPayload(
     raw: keptRaw(raw),
   };
 }
+
+/**
+ * A member tag as our Impact links set it: the 24-hex user id, with or without
+ * the `user_id:` prefix that the shared mapper adds.
+ */
+const IMPACT_NOTICE_MEMBER_TAG = /^(?:user_id:)?[0-9a-fA-F]{24}$/;
+
+/**
+ * #3111 slice 2: an Impact order notice, from the Event Notification URL set
+ * in the Impact portal. The URL template sends the Actions field names (Id,
+ * CampaignId, State, Payout, Amount, Currency, EventDate, SubId1), so a notice
+ * maps through `mapImpactActionToConversionPayload`, with four rules of its
+ * own:
+ * - D36 (founder, 25 Oct 2026): only the nightly re-read, our authenticated
+ *   pull, approves. An APPROVED notice is stored as pending and the partner's
+ *   word stays in `raw.State`. A REVERSED notice still rejects, as any
+ *   partner's notice may; only the nightly re-read (while it is on, for orders
+ *   Impact updated in the last four months) or an operator can move it back.
+ * - A notice without a readable EventDate or CreationDate is not stored: the
+ *   first write fixes `datetime_conversion` for good, so a guessed date would
+ *   outlive the real one the pull reads.
+ * - A notice is stored only with a positive programme id and a member tag in
+ *   the form our links set, because the first write fixes `offer_id` and
+ *   `aff_sub1` for good, so a malformed macro would stop the order from ever
+ *   being approved. The nightly pull still stores such rows.
+ * - `raw.source` reads `impact_notice`, so a row a notice wrote is told apart
+ *   from one the pull wrote.
+ */
+export function mapImpactNoticeToConversionPayload(
+  notice: ImpactAction,
+): Record<string, unknown> | null {
+  const rawDate = asString(notice.EventDate) ?? asString(notice.CreationDate);
+  if (!rawDate || Number.isNaN(new Date(rawDate).getTime())) return null;
+  const campaignId = asFiniteNumber(notice.CampaignId);
+  if (!Number.isSafeInteger(campaignId) || campaignId <= 0) return null;
+  const memberTag = asString(notice.SubId1);
+  if (!memberTag || !IMPACT_NOTICE_MEMBER_TAG.test(memberTag)) return null;
+  const mapped = mapImpactActionToConversionPayload(notice);
+  if (!mapped) return null;
+  const raw =
+    mapped.raw && typeof mapped.raw === 'object'
+      ? (mapped.raw as Record<string, unknown>)
+      : {};
+  return {
+    ...mapped,
+    conversion_status:
+      mapped.conversion_status === 'approved'
+        ? 'pending'
+        : mapped.conversion_status,
+    raw: { ...raw, source: 'impact_notice' },
+  };
+}

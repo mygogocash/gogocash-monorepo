@@ -1,0 +1,1233 @@
+/**
+ * Admin redesign v2, Phase 3 mock (#4377): answers the routes typed in
+ * `packages/contracts/src/admin-v2-brands-marketing.ts`, so the Brands pages
+ * build against the mock while the API lands. Fixture-only; `/api/backend`
+ * (real API) never reaches this module.
+ *
+ * Owned here (success answers come from this file's fixtures):
+ *   GET  /admin/brand-pages            key brand-list
+ *   GET  /admin/brand-pages/summary    key brand-list-summary
+ *   GET  /offer/admin/category/list    key category-list
+ *   PUT  /admin/category-order         key category-order
+ *   PATCH /brand/:id/switch            key brand-switch (#3981)
+ *   POST /admin/find-campaign          key find-campaign (#3890)
+ * The category routes read the categories mockApiCore.ts keeps
+ * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
+ * a category created in this session is listed and must be ordered. The
+ * public `/offer/get-category/list` stays with mockApiCore, unordered; the
+ * admin never reads it.
+ *
+ * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
+ * list of <key>:<state>, where state is
+ *   empty    the success shape with nothing in it (no rows; zero counts and
+ *            no countries; no categories);
+ *   error    500, the API's envelope with "Internal server error"
+ *            (the drawn "Could not load" or "Could not save");
+ *   refused  403, the API's envelope with the API's words: the list and its
+ *            summary answer the out-of-market words, the category list the
+ *            permission words, the category order the country-team words.
+ * "*" applies to every key; an exact key wins over "*". Unknown keys and
+ * states are ignored. Writes ignore "empty". Example:
+ *   NEXT_PUBLIC_ADMIN_V2_MOCK="brand-list:empty,category-list:error" npm run dev
+ * Unset: every route answers success. Tests set it with vi.stubEnv.
+ *
+ * Errors use the API's envelope (`SanitisedExceptionFilter`): `statusCode`,
+ * one `message` string, `timestamp` and `path` (the request path with each
+ * query value redacted), and no `error` key.
+ *
+ * Roles, as the API: the category order is support + brands:manage
+ * (mockApiCore refuses a role without brands:manage first). The reads sit at
+ * the viewer floor and are not checked. Markets are not modelled: every call
+ * reads as head office, and `refused` draws a country team.
+ *
+ * The brand switch keeps which fixture brands are switched off, in memory
+ * until reset. It counts a brand's programs that are not inactive as the ones
+ * a switch-off hides, but the list does not redraw them as inactive, and
+ * today's `GET /brand/:id`, which the brand page reads the switch from, is not
+ * answered here (nor is the brand page itself).
+ *
+ * Not modelled: unknown query or body keys (the API's pipe refuses them with
+ * "property <key> should not exist"; the typed client cannot send one), a
+ * country written as a name such as "Thailand" (the API reads it as TH; the
+ * mock answers 400), and a main-link pick made on one country's tab (each
+ * fixture pick is brand-wide, like a pick on the All tab).
+ */
+import {
+  ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_LIST_DEFAULT_LIMIT,
+  ADMIN_V2_BRAND_LIST_MAX_LIMIT,
+  ADMIN_V2_BRAND_LIST_SORTS,
+  ADMIN_V2_BRAND_LIST_WORLDWIDE,
+  ADMIN_V2_BRAND_PARTNERS,
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
+  ADMIN_V2_PROGRAM_STATES,
+  type AdminV2BrandListCounts,
+  type AdminV2BrandListProgram,
+  type AdminV2BrandListResponse,
+  type AdminV2BrandListRow,
+  type AdminV2BrandListSummary,
+  type AdminV2BrandPartner,
+  type AdminV2BrandsMarketingErrorBody,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchResponse,
+  type AdminV2CategoryOrderResponse,
+  type AdminV2FindCampaignFound,
+  type AdminV2FindCampaignPartner,
+  type AdminV2FindCampaignResponse,
+  type AdminV2ProgramState,
+  type AdminV2SummaryResponse,
+} from "@gogocash/contracts";
+import { mockCategories, mockCreatedCategories } from "@/app/api/mock/data";
+import { roleCan } from "@/lib/rbac/roleStore";
+import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+
+// Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
+// import from mockApiCore would close a cycle (mockApiCore imports this hook),
+// which the no-circular-deps guard counts even though it is erased at runtime.
+type MockApiInput = {
+  method: string;
+  path: string[];
+  searchParams: URLSearchParams;
+  body: unknown | undefined;
+  role?: string;
+};
+type MockApiResult = { status: number; body: unknown };
+
+type RouteKey =
+  | "brand-list"
+  | "brand-list-summary"
+  | "category-list"
+  | "category-order"
+  | "brand-switch"
+  | "find-campaign";
+type MockState = "empty" | "error" | "refused";
+const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
+
+const FORBIDDEN_MESSAGE =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+/** The API's `ADMIN_GEO_OUT_OF_SCOPE`: a country outside the admin's markets. */
+const OUT_OF_MARKETS_MESSAGE = "This record is outside your assigned markets.";
+/** The API's `assertCanMutateGlobal`: categories are the same in every country. */
+const COUNTRY_TEAM_MESSAGE =
+  "Country teams cannot change worldwide brand settings.";
+const INTERNAL_MESSAGE = "Internal server error";
+const REFUSED_MESSAGES: Record<RouteKey, string> = {
+  "brand-list": OUT_OF_MARKETS_MESSAGE,
+  "brand-list-summary": OUT_OF_MARKETS_MESSAGE,
+  "category-list": FORBIDDEN_MESSAGE,
+  "category-order": COUNTRY_TEAM_MESSAGE,
+  "brand-switch": OUT_OF_MARKETS_MESSAGE,
+  "find-campaign": FORBIDDEN_MESSAGE,
+};
+
+/** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
+const FIND_CAMPAIGNS: ReadonlyArray<{
+  partner: AdminV2FindCampaignPartner;
+  tracking_link: string;
+  found: AdminV2FindCampaignFound;
+}> = [
+  {
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=4242",
+    found: {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "4242",
+      rate: "5%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "accesstrade",
+    tracking_link: "https://atth.me/x?mcn=9001",
+    found: {
+      status: "found",
+      name: "Lazada AT",
+      campaign_id: "9001",
+      rate: "3%",
+      countries: [],
+      approved: true,
+      tracking_days: null,
+      confirm_days: null,
+      cashback_rule: null,
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "optimise",
+    tracking_link: "https://omgt1.com/c/1001",
+    found: {
+      status: "found",
+      name: "Acme Store",
+      campaign_id: "1001",
+      rate: "5",
+      countries: ["Thailand"],
+      approved: null,
+      tracking_days: 30,
+      confirm_days: null,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+];
+/** `ListBrandPagesQueryDto`'s bounds. */
+const MAX_COUNTRY_LENGTH = 40;
+const MAX_SEARCH_LENGTH = 100;
+const MAX_PAGE = 100_000;
+/** validator's isLength counts a surrogate pair, or a variation selector after a character, as one. */
+const VARIATION_SELECTORS = String.fromCharCode(0xfe0e, 0xfe0f);
+const HIGH_SURROGATE = `${String.fromCharCode(0xd800)}-${String.fromCharCode(0xdbff)}`;
+const LOW_SURROGATE = `${String.fromCharCode(0xdc00)}-${String.fromCharCode(0xdfff)}`;
+const SELECTOR_AFTER_CHARACTER = new RegExp(
+  `[^${VARIATION_SELECTORS}][${VARIATION_SELECTORS}]`,
+  "g",
+);
+const SURROGATE_PAIR = new RegExp(`[${HIGH_SURROGATE}][${LOW_SURROGATE}]`, "g");
+
+/** The API's `PARTNER_LABELS`: the partner a row shows. */
+const PARTNER_LABELS: Record<AdminV2BrandPartner, string> = {
+  involve: "Involve Asia",
+  accesstrade: "AccessTrade",
+  optimise: "Optimise",
+  impact: "Impact",
+  manual: "Manual link",
+};
+/** The API's `STATE_RANK`: a row's programmes after the main link. */
+const STATE_RANK: Record<AdminV2ProgramState, number> = {
+  live: 1,
+  inactive: 2,
+  hidden_by_partner: 3,
+  pending_review: 3,
+  rejected: 3,
+  cashback_not_allowed: 3,
+};
+/** Where the summary counts each programme state. */
+const PROGRAM_COUNT_KEY: Record<
+  AdminV2ProgramState,
+  keyof AdminV2BrandListCounts
+> = {
+  live: "programs_live",
+  inactive: "programs_inactive",
+  hidden_by_partner: "programs_hidden_by_partner",
+  pending_review: "programs_pending_review",
+  rejected: "programs_rejected",
+  cashback_not_allowed: "programs_cashback_not_allowed",
+};
+
+/** One programme (an offer) as the list reads it. */
+type LinkSeed = {
+  id: string;
+  /** The Brand record it is grouped into; null for a loose link. */
+  brand: string | null;
+  /** `offer_name`. */
+  name: string;
+  /** `offer_name_display`; "" when not set. */
+  display: string;
+  source: AdminV2BrandPartner;
+  state: AdminV2ProgramState;
+  /** `commission_store` when above 0, else null. */
+  rate: number | null;
+  /** ISO-2 codes; empty for a worldwide link. */
+  countries: string[];
+  worldwide: boolean;
+  /** `extra_store`: the brand's Top Brands link. */
+  topBrand: boolean;
+  category: string;
+  logo: string;
+};
+
+type BrandSeed = {
+  id: string;
+  name: string;
+  logo: string;
+  /** The main link picked on the All tab; null for none. */
+  pick: string | null;
+};
+
+/** A built row and the links behind it (the partner filter reads their sources). */
+type BuiltRow = { row: AdminV2BrandListRow; links: LinkSeed[] };
+
+type MockCategory = (typeof mockCategories)[number] & {
+  lifecycle_status?: string | null;
+};
+
+const ID_PREFIX = "665f0c0ffee00000000b";
+
+function seed(
+  n: string,
+  brand: string | null,
+  name: string,
+  source: AdminV2BrandPartner,
+  state: AdminV2ProgramState,
+  rate: number | null,
+  where: string,
+  category: string,
+  more: { display?: string; topBrand?: boolean } = {},
+): LinkSeed {
+  const worldwide = where === ADMIN_V2_BRAND_LIST_WORLDWIDE;
+  return {
+    id: `${ID_PREFIX}${n}`,
+    brand: brand === null ? null : `${ID_PREFIX}${brand}`,
+    name,
+    display: more.display ?? "",
+    source,
+    state,
+    rate,
+    countries: worldwide ? [] : [where],
+    worldwide,
+    topBrand: more.topBrand === true,
+    category,
+    logo: "",
+  };
+}
+
+/**
+ * Shopee has seven links (every programme state in Thailand, one link in
+ * Singapore) and a pick; Agoda is worldwide with a pick; Adidas has one link
+ * (a programme row with its brand); Banana IT has no brand; Central has no
+ * live link; Zalora has two live links and no pick, so no main link.
+ */
+const BRANDS: BrandSeed[] = [
+  {
+    id: `${ID_PREFIX}1001`,
+    name: "Shopee",
+    logo: "",
+    pick: `${ID_PREFIX}0001`,
+  },
+  { id: `${ID_PREFIX}1002`, name: "Lazada", logo: "", pick: null },
+  { id: `${ID_PREFIX}1003`, name: "Agoda", logo: "", pick: `${ID_PREFIX}0010` },
+  { id: `${ID_PREFIX}1004`, name: "Adidas", logo: "", pick: null },
+  { id: `${ID_PREFIX}1005`, name: "Central", logo: "", pick: null },
+  { id: `${ID_PREFIX}1006`, name: "Zalora", logo: "", pick: null },
+];
+const BRAND_BY_ID = new Map(BRANDS.map((brand) => [brand.id, brand]));
+const LINKS: LinkSeed[] = [
+  seed(
+    "0001",
+    "1001",
+    "Shopee TH - CPS",
+    "involve",
+    "live",
+    15,
+    "TH",
+    "Marketplace",
+    { topBrand: true },
+  ),
+  seed(
+    "0002",
+    "1001",
+    "Shopee TH - App",
+    "involve",
+    "live",
+    3.5,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0003",
+    "1001",
+    "Shopee TH - Mall",
+    "accesstrade",
+    "pending_review",
+    5.6,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0004",
+    "1001",
+    "Shopee TH - KOL",
+    "involve",
+    "inactive",
+    12.69,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0005",
+    "1001",
+    "Shopee TH - New",
+    "involve",
+    "hidden_by_partner",
+    5.49,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0006",
+    "1001",
+    "Shopee TH - Coupons",
+    "optimise",
+    "cashback_not_allowed",
+    1.4,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0007",
+    "1002",
+    "Lazada TH - CPS",
+    "involve",
+    "live",
+    8.5,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0008",
+    "1002",
+    "Lazada TH - App",
+    "accesstrade",
+    "rejected",
+    6,
+    "TH",
+    "Marketplace",
+  ),
+  seed(
+    "0009",
+    "1003",
+    "Agoda - CPS",
+    "optimise",
+    "live",
+    4,
+    ADMIN_V2_BRAND_LIST_WORLDWIDE,
+    "Travel",
+  ),
+  seed(
+    "0010",
+    "1003",
+    "Agoda - Hotels",
+    "impact",
+    "live",
+    6,
+    ADMIN_V2_BRAND_LIST_WORLDWIDE,
+    "Travel",
+  ),
+  seed(
+    "0011",
+    null,
+    "Banana IT TH - CPS",
+    "involve",
+    "inactive",
+    5,
+    "TH",
+    "Electronics",
+    { display: "Banana IT" },
+  ),
+  seed(
+    "0012",
+    "1004",
+    "Adidas TH - CPS",
+    "manual",
+    "live",
+    7,
+    "TH",
+    "Fashion",
+    { topBrand: true },
+  ),
+  seed(
+    "0013",
+    "1005",
+    "Central TH - CPS",
+    "involve",
+    "pending_review",
+    3,
+    "TH",
+    "Department store",
+  ),
+  seed(
+    "0014",
+    "1005",
+    "Central TH - App",
+    "optimise",
+    "hidden_by_partner",
+    2,
+    "TH",
+    "Department store",
+  ),
+  seed(
+    "0015",
+    "1001",
+    "Shopee SG - CPS",
+    "involve",
+    "live",
+    3.2,
+    "SG",
+    "Marketplace",
+  ),
+  seed(
+    "0016",
+    "1006",
+    "Zalora TH - CPS",
+    "involve",
+    "live",
+    9,
+    "TH",
+    "Fashion",
+  ),
+  seed(
+    "0017",
+    "1006",
+    "Zalora TH - App",
+    "accesstrade",
+    "live",
+    4,
+    "TH",
+    "Fashion",
+  ),
+];
+
+/** Category ids in the saved order; empty until the first save. */
+let categoryOrder: string[] = [];
+
+/** #3981: the fixture brands switched off in this session, by brand id. */
+const switchedOff = new Map<string, AdminV2BrandSwitchedOff>();
+
+export function __resetMockAdminV2BrandsMarketingForTest(): void {
+  categoryOrder = [];
+  switchedOff.clear();
+}
+
+function ok(body: unknown): MockApiResult {
+  return { status: 200, body };
+}
+
+/** The one builder for every error: the API's envelope; a list of messages is joined with ", ". */
+function apiError(
+  status: number,
+  message: string | string[],
+  path: string,
+): MockApiResult {
+  const body: AdminV2BrandsMarketingErrorBody = {
+    statusCode: status,
+    message: Array.isArray(message) ? message.join(", ") : message,
+    timestamp: new Date().toISOString(),
+    path,
+  };
+  return { status, body };
+}
+
+/** The request path as the filter logs it: each query value redacted, the names kept. */
+function apiPath(input: MockApiInput): string {
+  const base = `/${input.path.join("/")}`;
+  const names = [...input.searchParams.keys()];
+  if (names.length === 0) return base;
+  return `${base}?${names.map((name) => `${name}=[redacted]`).join("&")}`;
+}
+
+function isMockState(value: string | undefined): value is MockState {
+  return MOCK_STATES.some((state) => state === value);
+}
+
+/** `NEXT_PUBLIC_ADMIN_V2_MOCK`, read on every request: an exact key wins over "*". */
+function stateFor(key: RouteKey): MockState | null {
+  const states = new Map<string, MockState>();
+  for (const part of (process.env.NEXT_PUBLIC_ADMIN_V2_MOCK ?? "").split(",")) {
+    const [name, state] = part.split(":").map((text) => text.trim());
+    if (name && isMockState(state)) states.set(name, state);
+  }
+  return states.get(key) ?? states.get("*") ?? null;
+}
+
+function bodyObject(body: unknown): Record<string, unknown> {
+  return typeof body === "object" && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : {};
+}
+
+/** validator's isLength count, which `@MaxLength` reads. */
+function validatorLength(value: string): number {
+  return (
+    value.length -
+    (value.match(SELECTOR_AFTER_CHARACTER) ?? []).length -
+    (value.match(SURROGATE_PAIR) ?? []).length
+  );
+}
+
+/* ---------- Rows, as the API builds them ---------- */
+
+/** The API's `inCountry`: a worldwide link counts in every country; GLOBAL lists only those. */
+function inCountry(link: LinkSeed, country: string): boolean {
+  if (link.worldwide) return true;
+  if (country === ADMIN_V2_BRAND_LIST_WORLDWIDE) return false;
+  return link.countries.includes(country);
+}
+
+/** The API's `effectiveMainLinkId`: the pick while it is live here, else the only live link. */
+function mainOf(links: LinkSeed[], pick: string | null): LinkSeed | null {
+  const picked = links.find((link) => link.id === pick);
+  if (picked && picked.state === "live") return picked;
+  const live = links.filter((link) => link.state === "live");
+  return live.length === 1 ? live[0] : null;
+}
+
+/** The API's `orderProgrammes`: the main link, live worldwide links, by state, then A to Z. */
+function inRowOrder(links: LinkSeed[], main: LinkSeed | null): LinkSeed[] {
+  const rank = (link: LinkSeed) => {
+    if (link === main) return 0;
+    if (link.worldwide && link.state === "live") return 0.5;
+    return STATE_RANK[link.state];
+  };
+  return [...links].sort(
+    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
+  );
+}
+
+function programmeOf(link: LinkSeed): AdminV2BrandListProgram {
+  return {
+    offer_id: link.id,
+    name: link.name,
+    partner: PARTNER_LABELS[link.source],
+    state: link.state,
+  };
+}
+
+/** NEW `top_brand`: one of the brand's links, in any country, is its Top Brands link. */
+function isTopBrand(brandId: string): boolean {
+  return LINKS.some((link) => link.brand === brandId && link.topBrand);
+}
+
+/** The API's `brandRow`: a brand with more than one link in total. */
+function brandRow(brand: BrandSeed, members: LinkSeed[]): AdminV2BrandListRow {
+  const main = mainOf(members, brand.pick);
+  const programmes = inRowOrder(members, main);
+  const lead = main ?? members[0];
+  return {
+    kind: "brand",
+    brand_id: brand.id,
+    offer_id: null,
+    name: brand.name || programmes[0].name,
+    category: lead.category,
+    logo: brand.logo || lead.logo,
+    programmes: programmes.map(programmeOf),
+    main_link: main ? { offer_id: main.id, name: main.name } : null,
+    customer_rate: main ? main.rate : null,
+    status: programmes.some((link) => link.state === "live")
+      ? "live"
+      : "inactive",
+    worldwide: programmes.every((link) => link.worldwide),
+    top_brand: isTopBrand(brand.id),
+  };
+}
+
+/** The API's `looseRow`: a link with no brand, or the only link of its brand. */
+function looseRow(
+  link: LinkSeed,
+  brand: BrandSeed | null,
+): AdminV2BrandListRow {
+  const live = link.state === "live";
+  return {
+    kind: "programme",
+    brand_id: brand ? brand.id : null,
+    offer_id: link.id,
+    name: brand?.name || link.display || link.name,
+    category: link.category,
+    logo: brand?.logo || link.logo,
+    programmes: [programmeOf(link)],
+    main_link: live ? { offer_id: link.id, name: link.name } : null,
+    customer_rate: live ? link.rate : null,
+    status: live ? "live" : "inactive",
+    worldwide: link.worldwide,
+    top_brand: link.topBrand,
+  };
+}
+
+/** The API's `list()` before its filters: grouped brands, then loose links. */
+function rowsFor(country: string): BuiltRow[] {
+  const grouped = new Map<string, LinkSeed[]>();
+  const loose: LinkSeed[] = [];
+  for (const link of LINKS.filter((item) => inCountry(item, country))) {
+    if (link.brand && BRAND_BY_ID.has(link.brand)) {
+      grouped.set(link.brand, [...(grouped.get(link.brand) ?? []), link]);
+    } else {
+      loose.push(link);
+    }
+  }
+  const rows: BuiltRow[] = [];
+  for (const [brandId, members] of grouped) {
+    const brand = BRAND_BY_ID.get(brandId);
+    if (!brand) continue;
+    const total = LINKS.filter((link) => link.brand === brandId).length;
+    rows.push(
+      total > 1
+        ? { row: brandRow(brand, members), links: members }
+        : { row: looseRow(members[0], brand), links: members },
+    );
+  }
+  for (const link of loose) {
+    rows.push({ row: looseRow(link, null), links: [link] });
+  }
+  return rows;
+}
+
+/* ---------- Filters and sort ---------- */
+
+function hasState(built: BuiltRow, state: string): boolean {
+  return built.row.programmes.some((programme) => programme.state === state);
+}
+
+function hasPartner(built: BuiltRow, partner: string): boolean {
+  return built.links.some((link) => link.source === partner);
+}
+
+/** Today's search: the row name, a programme name or a partner label. */
+function matchesSearch(built: BuiltRow, search: string): boolean {
+  const { row } = built;
+  if (row.name.toLowerCase().includes(search)) return true;
+  return row.programmes.some(
+    (programme) =>
+      programme.name.toLowerCase().includes(search) ||
+      programme.partner.toLowerCase().includes(search),
+  );
+}
+
+function byName(a: BuiltRow, b: BuiltRow): number {
+  return a.row.name.localeCompare(b.row.name);
+}
+
+function liveRank(built: BuiltRow): number {
+  return built.row.status === "live" ? 0 : 1;
+}
+
+function rateOf(built: BuiltRow): number {
+  return built.row.customer_rate ?? -1;
+}
+
+/** NEW `sort=live_rate`: live rows first, then the higher rate (none after), then A to Z. */
+function byLiveThenRate(a: BuiltRow, b: BuiltRow): number {
+  const live = liveRank(a) - liveRank(b);
+  const rate = rateOf(b) - rateOf(a);
+  return live || rate || byName(a, b);
+}
+
+/** Today's multi, status and search, and the NEW state and partner; each narrows on its own. */
+function filtered(rows: BuiltRow[], query: URLSearchParams): BuiltRow[] {
+  const multi = query.get("multi") === "true";
+  const status = query.get("status");
+  const state = query.get("state");
+  const partner = query.get("partner");
+  const search = (query.get("search") ?? "").trim().toLowerCase();
+  const order = query.get("sort") === "live_rate" ? byLiveThenRate : byName;
+  return rows
+    .filter((built) => !multi || built.row.programmes.length > 1)
+    .filter((built) => !status || built.row.status === status)
+    .filter((built) => !state || hasState(built, state))
+    .filter((built) => !partner || hasPartner(built, partner))
+    .filter((built) => !search || matchesSearch(built, search))
+    .sort(order);
+}
+
+/* ---------- Validation, as the API's pipe and service answer ---------- */
+
+/** The pipe's words for `country` (MaxLength, IsNotEmpty, IsString). */
+function countryMessages(raw: string | null): string[] {
+  const messages: string[] = [];
+  if (raw === null || validatorLength(raw) > MAX_COUNTRY_LENGTH) {
+    messages.push(
+      `country must be shorter than or equal to ${MAX_COUNTRY_LENGTH} characters`,
+    );
+  }
+  if (raw === null || raw === "") messages.push("country should not be empty");
+  if (raw === null) messages.push("country must be a string");
+  return messages;
+}
+
+/** The pipe's words for `search` (MaxLength; a sent value is always text). */
+function searchMessages(raw: string | null): string[] {
+  if (raw === null || validatorLength(raw) <= MAX_SEARCH_LENGTH) return [];
+  return [
+    `search must be shorter than or equal to ${MAX_SEARCH_LENGTH} characters`,
+  ];
+}
+
+/** The pipe's words for an `@IsIn` key. */
+function oneOf(
+  query: URLSearchParams,
+  name: string,
+  values: readonly string[],
+): string[] {
+  const raw = query.get(name);
+  if (raw === null || values.includes(raw)) return [];
+  return [`${name} must be one of the following values: ${values.join(", ")}`];
+}
+
+/** The pipe's words for `page` and `limit`: `@Type(() => Number)`, then Max, Min, IsInt. */
+function numberMessages(
+  query: URLSearchParams,
+  name: string,
+  max: number,
+): string[] {
+  const raw = query.get(name);
+  if (raw === null) return [];
+  const value = Number(raw);
+  const messages: string[] = [];
+  if (!(value <= max)) messages.push(`${name} must not be greater than ${max}`);
+  if (!(value >= 1)) messages.push(`${name} must not be less than 1`);
+  if (!Number.isInteger(value)) {
+    messages.push(`${name} must be an integer number`);
+  }
+  return messages;
+}
+
+/**
+ * The pipe's words for `ListBrandPagesQueryDto`: its keys in declaration
+ * order, each key's failures as the pipe reports them (the bottom decorator
+ * first), then the NEW keys the server appends.
+ */
+function listQueryMessages(query: URLSearchParams): string[] {
+  return [
+    ...countryMessages(query.get("country")),
+    ...searchMessages(query.get("search")),
+    ...oneOf(query, "multi", ["true", "false"]),
+    ...oneOf(query, "status", ["live", "inactive"]),
+    ...numberMessages(query, "page", MAX_PAGE),
+    ...numberMessages(query, "limit", ADMIN_V2_BRAND_LIST_MAX_LIMIT),
+    ...oneOf(query, "state", ADMIN_V2_PROGRAM_STATES),
+    ...oneOf(query, "partner", ADMIN_V2_BRAND_PARTNERS),
+    ...oneOf(query, "sort", ADMIN_V2_BRAND_LIST_SORTS),
+  ];
+}
+
+/** The API's country read: GLOBAL or INTERNATIONAL, else a two-letter code. */
+function normalizeCountry(raw: string): string | null {
+  const text = raw.trim().toUpperCase();
+  if (text === "GLOBAL" || text === "INTERNATIONAL") {
+    return ADMIN_V2_BRAND_LIST_WORLDWIDE;
+  }
+  return /^[A-Z]{2}$/.test(text) ? text : null;
+}
+
+/** The API's `positiveInt`: a whole number of at least 1, capped; else the fallback. */
+function positiveInt(
+  raw: string | null,
+  fallback: number,
+  max: number,
+): number {
+  const value = Math.floor(Number(raw));
+  return raw !== null && Number.isFinite(value) && value >= 1
+    ? Math.min(value, max)
+    : fallback;
+}
+
+/* ---------- Routes ---------- */
+
+function listBrands(
+  query: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const messages = listQueryMessages(query);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const country = normalizeCountry(query.get("country") ?? "");
+  if (country === null) {
+    return apiError(400, ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE, path);
+  }
+  const limit = positiveInt(
+    query.get("limit"),
+    ADMIN_V2_BRAND_LIST_DEFAULT_LIMIT,
+    ADMIN_V2_BRAND_LIST_MAX_LIMIT,
+  );
+  const page = positiveInt(query.get("page"), 1, Number.MAX_SAFE_INTEGER);
+  const rows = state === "empty" ? [] : filtered(rowsFor(country), query);
+  const answer: AdminV2BrandListResponse = {
+    data: rows.slice((page - 1) * limit, page * limit).map(({ row }) => row),
+    page,
+    limit,
+    total: rows.length,
+    totalPages: Math.ceil(rows.length / limit),
+  };
+  return ok(answer);
+}
+
+function emptyCounts(): AdminV2BrandListCounts {
+  return {
+    brands_live: 0,
+    brands_inactive: 0,
+    programs_live: 0,
+    programs_inactive: 0,
+    programs_hidden_by_partner: 0,
+    programs_pending_review: 0,
+    programs_rejected: 0,
+    programs_cashback_not_allowed: 0,
+  };
+}
+
+/** NEW: one country's frames, over every row the list shows there with no filter. */
+function countsFor(country: string): AdminV2BrandListCounts {
+  const counts = emptyCounts();
+  for (const { row } of rowsFor(country)) {
+    if (row.status === "live") counts.brands_live += 1;
+    else counts.brands_inactive += 1;
+    for (const programme of row.programmes) {
+      counts[PROGRAM_COUNT_KEY[programme.state]] += 1;
+    }
+  }
+  return counts;
+}
+
+/** NEW: each country a link names, plus GLOBAL when a worldwide link exists (head office). */
+function countryItems(): AdminV2BrandListSummary["items"] {
+  const codes = new Set(LINKS.flatMap((link) => link.countries));
+  if (LINKS.some((link) => link.worldwide)) {
+    codes.add(ADMIN_V2_BRAND_LIST_WORLDWIDE);
+  }
+  const items: AdminV2BrandListSummary["items"] = {};
+  for (const code of [...codes].sort()) {
+    items[code] = { counts: { brands: rowsFor(code).length } };
+  }
+  return items;
+}
+
+function brandSummary(
+  query: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const messages = countryMessages(query.get("country"));
+  if (messages.length > 0) return apiError(400, messages, path);
+  const country = normalizeCountry(query.get("country") ?? "");
+  if (country === null) {
+    return apiError(400, ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE, path);
+  }
+  const empty = state === "empty";
+  const answer: AdminV2SummaryResponse<AdminV2BrandListSummary> = {
+    summary: {
+      counts: empty ? emptyCounts() : countsFor(country),
+      totals: {},
+      items: empty ? {} : countryItems(),
+      asOf: new Date().toISOString(),
+    },
+  };
+  return ok(answer);
+}
+
+/** The categories the admin list shows, as mockApiCore reads them: active, or with no lifecycle yet. */
+function activeCategories(): MockCategory[] {
+  const all: MockCategory[] = [...mockCategories, ...mockCreatedCategories];
+  return all.filter(
+    (category) =>
+      category.lifecycle_status == null ||
+      category.lifecycle_status === "active",
+  );
+}
+
+/** NEW: the saved order first, then the categories with no place yet, oldest first. */
+function categoriesInOrder(): MockCategory[] {
+  const active = activeCategories();
+  const placed = categoryOrder.flatMap((id) =>
+    active.filter((category) => category._id === id),
+  );
+  const placedIds = new Set(placed.map((category) => category._id));
+  const unplaced = active.filter((category) => !placedIds.has(category._id));
+  return [...placed, ...unplaced];
+}
+
+function listCategories(
+  query: URLSearchParams,
+  state: MockState | null,
+): MockApiResult {
+  if (state === "empty") return ok([]);
+  // As mockApiCore and the API: a case-insensitive part of the name.
+  const search = (query.get("search") ?? "").toLowerCase();
+  return ok(
+    categoriesInOrder().filter(
+      (category) => !search || category.name.toLowerCase().includes(search),
+    ),
+  );
+}
+
+/** The pipe's words for the order body: IsString (each), ArrayNotEmpty, IsArray. */
+function orderBodyMessages(order: unknown): string[] {
+  const messages: string[] = [];
+  const values: unknown[] = Array.isArray(order) ? order : [order];
+  if (values.some((value) => typeof value !== "string")) {
+    messages.push("each value in order must be a string");
+  }
+  if (!Array.isArray(order) || order.length === 0) {
+    messages.push("order should not be empty");
+  }
+  if (!Array.isArray(order)) messages.push("order must be an array");
+  return messages;
+}
+
+/** NEW `PUT /admin/category-order`: exactly the categories shown, each once, else 409. */
+function saveCategoryOrder(body: unknown, path: string): MockApiResult {
+  const order = bodyObject(body).order;
+  const messages = orderBodyMessages(order);
+  if (messages.length > 0 || !Array.isArray(order)) {
+    return apiError(400, messages, path);
+  }
+  const ids = order.map(String);
+  const shown = activeCategories().map((category) => category._id);
+  const once = new Set(ids).size === ids.length;
+  const sameSize = ids.length === shown.length;
+  const known = ids.every((id) => shown.includes(id));
+  if (!once || !sameSize || !known) {
+    return apiError(409, ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE, path);
+  }
+  categoryOrder = ids;
+  const answer: AdminV2CategoryOrderResponse = { order: [...ids] };
+  return ok(answer);
+}
+
+/**
+ * `SwitchBrandDto` through the API's pipe (#3981), in the order it reports:
+ * `on`, then the reason's length, emptiness and type. The reason is trimmed
+ * first, and on a switch-on a blank one is no reason.
+ */
+function switchBodyMessages(on: unknown, reason: unknown): string[] {
+  const messages: string[] = [];
+  if (typeof on !== "boolean") messages.push("on must be a boolean value");
+  if (on === true && (reason === undefined || reason === "")) return messages;
+  if (
+    typeof reason !== "string" ||
+    validatorLength(reason) > ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH
+  ) {
+    messages.push(
+      `reason must be shorter than or equal to ${ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH} characters`,
+    );
+  }
+  if (reason === undefined || reason === null || reason === "") {
+    messages.push(ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE);
+  }
+  if (typeof reason !== "string") messages.push("reason must be a string");
+  return messages;
+}
+
+/** `PATCH /brand/:id/switch` (#3981), as `BrandService.switchBrand` answers. */
+function switchBrand(
+  brandId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const reason =
+    typeof fields.reason === "string" ? fields.reason.trim() : fields.reason;
+  const messages = switchBodyMessages(fields.on, reason);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const brand = BRANDS.find((seed) => seed.id === brandId);
+  if (!brand) return apiError(404, "Brand not found.", path);
+  const record = switchedOff.get(brandId);
+  if (fields.on === false) {
+    if (record) {
+      return apiError(409, `${brand.name} is already switched off.`, path);
+    }
+    const hidden = LINKS.filter(
+      (link) => link.brand === brandId && link.state !== "inactive",
+    ).length;
+    const next: AdminV2BrandSwitchedOff = {
+      reason: reason as string,
+      by: "admin@gogocash.co",
+      at: new Date().toISOString(),
+      program_count: hidden,
+    };
+    switchedOff.set(brandId, next);
+    const answer: AdminV2BrandSwitchResponse = {
+      id: brandId,
+      on: false,
+      programs: hidden,
+      switched_off: next,
+    };
+    return ok(answer);
+  }
+  if (!record) return apiError(409, `${brand.name} is already on.`, path);
+  switchedOff.delete(brandId);
+  const answer: AdminV2BrandSwitchResponse = {
+    id: brandId,
+    on: true,
+    programs: record.program_count,
+    switched_off: null,
+  };
+  return ok(answer);
+}
+
+/** As the API's `@Roles('support')` with `@RequirePermission('brands:manage')`. */
+function mayManageBrands(role: string): boolean {
+  return meetsApiRoleFloor(role, "support", () =>
+    roleCan(role, "brands:manage"),
+  );
+}
+
+/**
+ * Same match rule as the API Find service: same host and path, and every
+ * stored query param appears on the pasted link (extra pasted params are OK).
+ */
+function trackingLinkMatches(stored: string, pasted: string): boolean {
+  let storedUrl: URL;
+  let pastedUrl: URL;
+  try {
+    storedUrl = new URL(stored.trim());
+    pastedUrl = new URL(pasted.trim());
+  } catch {
+    return false;
+  }
+  if (
+    (storedUrl.protocol !== "http:" && storedUrl.protocol !== "https:") ||
+    (pastedUrl.protocol !== "http:" && pastedUrl.protocol !== "https:")
+  ) {
+    return false;
+  }
+  const host = (value: string) => value.toLowerCase().replace(/^www\./, "");
+  if (host(storedUrl.hostname) !== host(pastedUrl.hostname)) return false;
+  const pathOf = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+  if (pathOf(storedUrl.pathname) !== pathOf(pastedUrl.pathname)) {
+    return false;
+  }
+  for (const [key, value] of storedUrl.searchParams.entries()) {
+    if (pastedUrl.searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/** `POST /admin/find-campaign` body messages, pipe order: partner then link. */
+function findCampaignBodyMessages(partner: unknown, link: unknown): string[] {
+  const messages: string[] = [];
+  if (
+    typeof partner !== "string" ||
+    !(ADMIN_V2_FIND_CAMPAIGN_PARTNERS as readonly string[]).includes(partner)
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_FIND_CAMPAIGN_PARTNERS.join(", ")}`,
+    );
+  }
+  if (typeof link !== "string") {
+    messages.push("link must be a string");
+  } else if (!link.trim()) {
+    messages.push("link should not be empty");
+  } else if (
+    validatorLength(link.trim()) > ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH
+  ) {
+    messages.push(
+      `link must be shorter than or equal to ${ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH} characters`,
+    );
+  }
+  return messages;
+}
+
+/** `POST /admin/find-campaign` (#3890). */
+function findCampaign(body: unknown, path: string): MockApiResult {
+  const fields = bodyObject(body);
+  const partner = fields.partner;
+  const link =
+    typeof fields.link === "string" ? fields.link.trim() : fields.link;
+  const messages = findCampaignBodyMessages(partner, link);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const partnerKey = partner as AdminV2FindCampaignPartner;
+  if (partnerKey === "impact") {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    };
+    return ok(answer);
+  }
+  const match = FIND_CAMPAIGNS.find(
+    (row) =>
+      row.partner === partnerKey &&
+      trackingLinkMatches(row.tracking_link, String(link)),
+  );
+  if (!match) {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    };
+    return ok(answer);
+  }
+  // Fixture switch `find-campaign:empty` already returned not_found above via
+  // state; the Optimise cashback-unavailable fixture is a query key on link.
+  if (
+    partnerKey === "optimise" &&
+    String(link).includes("cashback_unavailable=1")
+  ) {
+    const answer: AdminV2FindCampaignFound = {
+      ...match.found,
+      cashback_rule: null,
+      cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+    };
+    return ok(answer);
+  }
+  return ok(match.found);
+}
+
+/** The mock key of a route this module owns, or null for every other route. */
+function routeKey(method: string, path: string[]): RouteKey | null {
+  const joined = path.join("/");
+  if (method === "GET" && joined === "admin/brand-pages") return "brand-list";
+  if (method === "GET" && joined === "admin/brand-pages/summary") {
+    return "brand-list-summary";
+  }
+  if (method === "GET" && joined === "offer/admin/category/list") {
+    return "category-list";
+  }
+  if (method === "PUT" && joined === "admin/category-order") {
+    return "category-order";
+  }
+  if (
+    method === "PATCH" &&
+    path.length === 3 &&
+    path[0] === "brand" &&
+    path[2] === "switch"
+  ) {
+    return "brand-switch";
+  }
+  if (method === "POST" && joined === "admin/find-campaign") {
+    return "find-campaign";
+  }
+  return null;
+}
+
+/**
+ * Answers the routes this module owns, or returns null so the next module
+ * (and then today's handlers in mockApiCore) answers. Synchronous, like the
+ * other hooks; `handleMockApiRequest` calls it after its own write check.
+ */
+export function tryMockAdminV2BrandsMarketingRequest(
+  input: MockApiInput,
+): MockApiResult | null {
+  const key = routeKey(input.method.toUpperCase(), input.path);
+  if (!key) return null;
+  const path = apiPath(input);
+  const role = input.role ?? "viewer";
+  // The brand switch, category order and Find have the same bar (support +
+  // brands:manage); mockApiCore asks no permission for a /brand write.
+  if (
+    (key === "category-order" ||
+      key === "brand-switch" ||
+      key === "find-campaign") &&
+    !mayManageBrands(role)
+  ) {
+    return apiError(403, FORBIDDEN_MESSAGE, path);
+  }
+  const state = stateFor(key);
+  if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
+  if (state === "refused") return apiError(403, REFUSED_MESSAGES[key], path);
+  if (key === "find-campaign") {
+    if (state === "empty") {
+      const answer: AdminV2FindCampaignResponse = {
+        status: "not_found",
+        message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+      };
+      return ok(answer);
+    }
+    return findCampaign(input.body, path);
+  }
+  const query = input.searchParams;
+  if (key === "brand-list") return listBrands(query, state, path);
+  if (key === "brand-list-summary") return brandSummary(query, state, path);
+  if (key === "category-list") return listCategories(query, state);
+  if (key === "brand-switch") {
+    return switchBrand(input.path[1] ?? "", input.body, path);
+  }
+  return saveCategoryOrder(input.body, path);
+}

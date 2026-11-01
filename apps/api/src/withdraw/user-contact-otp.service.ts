@@ -55,6 +55,25 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 /** Cleared after verify so the OTP code cannot be replayed; proof is `verified`. */
 const CONSUMED_OTP_HASH = 'verified';
 
+/**
+ * #4422: the refusal once the nightly purge has erased the member
+ * (`anonymized_at` is set). No code is sent or checked and no save runs, so
+ * no name, gender, birth date, email or phone is written back onto the erased
+ * row. A deletion still in its 30-day grace window is not refused: the member
+ * can still cancel it, and the purge blanks every personal-data field these
+ * routes write (name, gender, birth date, email, phone).
+ * Each route calls this after its market scope check, so an admin outside the
+ * member's markets gets the scope refusal and learns nothing of the deletion.
+ */
+const ERASED_MEMBER_MESSAGE =
+  "This member's personal data was removed, so their profile and contacts can't be changed.";
+
+function assertMemberNotErased(user: { anonymized_at?: Date | null }): void {
+  if (user.anonymized_at) {
+    throw new ConflictException(ERASED_MEMBER_MESSAGE);
+  }
+}
+
 function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -125,6 +144,46 @@ function withoutRetiredPasswordSignUp(
   return { ...after, id_firebase: undefined };
 }
 
+/**
+ * #4430 slice 2: every field this save reads to decide what it writes. The
+ * email decides a change or a clear, `oldPasswordLoginsOf` reads the login
+ * fields and `provider`, and the last sign-in guard reads the rest. The write
+ * is filtered on the value each had when the save read the member, so a change
+ * in between (a Profile link, the member's own email change, a sign-in that
+ * rewrites `provider`) makes the write match nothing instead of landing on a
+ * member this save never checked.
+ */
+export const CONTACT_SAVE_READ_FIELDS = [
+  'email',
+  'mobile',
+  'provider',
+  'id_firebase',
+  'id_google',
+  'id_facebook',
+  'id_password',
+  'verified_phone_e164',
+  'id_line',
+  'id_telegram',
+] as const;
+
+/**
+ * The compare-and-set filter: `_id` plus each read field as it was read. A
+ * field the member did not have must still be missing; a stored null matches
+ * null. Each field is read by name, as `signInFieldsAfterSave` does, because
+ * spreading a Mongoose document copies none of its schema paths.
+ */
+function contactSaveFilter(
+  userId: Types.ObjectId,
+  user: Partial<Record<(typeof CONTACT_SAVE_READ_FIELDS)[number], unknown>>,
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = { _id: userId };
+  for (const field of CONTACT_SAVE_READ_FIELDS) {
+    const value = user[field];
+    filter[field] = value === undefined ? { $exists: false } : value;
+  }
+  return filter;
+}
+
 @Injectable()
 export class UserContactOtpService {
   constructor(
@@ -150,6 +209,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     if (channel === 'mobile') {
       throw new BadRequestException(
@@ -201,6 +261,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
 
     const doc = await this.otpModel.findOne({ userId, channel, target }).exec();
     if (
@@ -245,6 +306,7 @@ export class UserContactOtpService {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    assertMemberNotErased(user);
     // #3113 two-person rule: an admin may not rewrite the contacts of the
     // member account that has their own sign-in email, or they could clear
     // the email and then approve their own withdrawal.
@@ -366,10 +428,11 @@ export class UserContactOtpService {
     }
     const hasAddToSet = Object.keys(addToSet).length > 0;
     if (hasSet || hasUnset) {
+      let saved: unknown = null;
       try {
-        await this.userModel
-          .findByIdAndUpdate(
-            userId,
+        saved = await this.userModel
+          .findOneAndUpdate(
+            contactSaveFilter(userId, user),
             {
               ...(hasSet ? { $set: patch } : {}),
               ...(hasUnset ? { $unset: unset } : {}),
@@ -387,6 +450,17 @@ export class UserContactOtpService {
           );
         }
         throw error;
+      }
+      // #4430 slice 2: the member changed between the read and this write, so
+      // what this save decided (the retire, the queue, the guard) no longer
+      // holds. Nothing was written, no proof is spent and no email is sent;
+      // the admin reloads the member and saves again.
+      if (!saved) {
+        throw new ConflictException({
+          code: 'MEMBER_CHANGED_DURING_SAVE',
+          message:
+            "This member's sign-in details changed while you were saving. Reload the member and try again.",
+        });
       }
     }
 

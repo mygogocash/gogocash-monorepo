@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
+import {
+  CONVERSION_REJECTION_REASON_TYPES,
+  type ConversionRejectionReasonType,
+} from 'src/common/conversion-rejection-reason';
 import {
   REWARD_KINDS,
   REWARD_REFERENCE_MAX,
@@ -39,6 +43,69 @@ export class CompensationOrder {
 
 export const CompensationOrderSchema =
   SchemaFactory.createForClass(CompensationOrder);
+
+/**
+ * #3107 D3-B: the partner reversal a system line records. `take_back` is the
+ * member cashback of an order the partner reversed after it was Confirmed
+ * (a debit); `restore` gives the same amount back when the partner confirms the
+ * order again (a credit). Written once per episode by `applyPartnerReversal`,
+ * never by an admin; `admin_id` reads `system:partner-reversal`.
+ */
+@Schema({ _id: false })
+export class PartnerReversalLine {
+  @Prop({ required: true, type: String, enum: ['take_back', 'restore'] })
+  kind: 'take_back' | 'restore';
+
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId })
+  conversion_object_id: Types.ObjectId;
+
+  @Prop({ required: true, trim: true, maxlength: 64 })
+  conversion_id: string;
+
+  @Prop({ required: true, trim: true, lowercase: true, maxlength: 32 })
+  source: string;
+
+  @Prop({ required: true, type: Number, min: 1 })
+  episode: number;
+
+  @Prop({ required: true, trim: true, lowercase: true, maxlength: 32 })
+  partner_status: string;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: CONVERSION_REJECTION_REASON_TYPES,
+  })
+  reason_type?: ConversionRejectionReasonType;
+
+  @Prop({ required: true, trim: true, maxlength: 200 })
+  brand: string;
+
+  /**
+   * 18B (#4812): set only on a line that takes back or gives back an inviter's
+   * referral bonus (`point/referral-bonus-clawback.ts`, `admin_id`
+   * `system:referral-bonus-reversal`). On such a line `conversion_object_id`
+   * and `conversion_id` name the friend's order, and `brand` reads
+   * "Referral bonus", never the friend's shop. Absent on a D3-B line.
+   */
+  @Prop({ type: String, required: false, enum: ['referral_bonus'] })
+  subject?: 'referral_bonus';
+
+  /** 18B (#4812): the referral bonus conversion the line takes back or gives back. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  bonus_conversion_object_id?: Types.ObjectId;
+
+  /**
+   * 18B (#4812): on a take-back line, true when the friend's order ended
+   * rejected. A final take-back is never given back, and a run that stopped
+   * before marking the bonus finishes it as final from this flag.
+   */
+  @Prop({ type: Boolean, required: false })
+  final?: boolean;
+}
+
+const PartnerReversalLineSchema =
+  SchemaFactory.createForClass(PartnerReversalLine);
 
 @Schema({ timestamps: true })
 export class WalletAdjustment {
@@ -90,6 +157,10 @@ export class WalletAdjustment {
    */
   @Prop({ type: CompensationOrderSchema, required: false })
   compensation_order?: CompensationOrder;
+
+  /** #3107 D3-B: set only on a system take-back or restore line. No index. */
+  @Prop({ type: PartnerReversalLineSchema, required: false })
+  partner_reversal?: PartnerReversalLine;
 
   @Prop({ required: true })
   admin_id: string;

@@ -485,7 +485,7 @@ describe('OfferController', () => {
     // for 300 (QuestTable) and 200 (pending review). If someone "tidies" the
     // clamp down into the service, this fails instead of the console silently
     // truncating to 100 rows.
-    it('findAllAdmin > given the admin console limit of 300 > then forwards it UNCAPPED', async () => {
+    it('findAllAdmin > given the admin console limit of 300 > then forwards it untruncated', async () => {
       await controller.findAllAdmin(makeRequest({ limit: '300' }));
 
       expect(service.findAll).toHaveBeenCalledWith(1, 300, '', '', '', true, {
@@ -495,6 +495,34 @@ describe('OfferController', () => {
         countrySet: 'all',
       });
     });
+
+    // Code-health audit 2026-09: the admin list had no ceiling at all, and
+    // `limit=0` reached Mongo as `.limit(0)`: "no limit". It clamps to 500
+    // (headroom over the console's largest request, 300) instead of
+    // rejecting, matching the public list's clamp.
+    it.each([
+      ['100000', 500],
+      ['501', 500],
+      ['500', 500],
+      ['0', 10],
+      ['-4', 10],
+      ['abc', 10],
+    ])(
+      'findAllAdmin > given limit=%p > then forwards the clamped limit %p',
+      async (raw, expected) => {
+        await controller.findAllAdmin(makeRequest({ limit: raw }));
+
+        expect(service.findAll).toHaveBeenCalledWith(
+          1,
+          expected,
+          '',
+          '',
+          '',
+          true,
+          expect.any(Object),
+        );
+      },
+    );
 
     it('findAllAdmin > given status and source filters > then forwards them inside the curation-filter object', async () => {
       await controller.findAllAdmin(

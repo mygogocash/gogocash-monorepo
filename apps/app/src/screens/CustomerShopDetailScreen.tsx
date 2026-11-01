@@ -73,6 +73,8 @@ import {
   decideShopNowPath,
 } from "@mobile/features/firstShopPath";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
+import { useProgrammeShopLinks } from "@mobile/api/programmeShopLinks";
+import type { ProgrammeShopLink } from "@mobile/api/programmeShopLinksModel";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
@@ -126,6 +128,7 @@ import {
 } from "@mobile/api/referralBonusCopy";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import {
+  clearPendingShopNowIntent,
   consumePendingShopNowIntentDetails,
   peekPendingShopNowIntent,
   setPendingShopNowIntent,
@@ -171,6 +174,7 @@ import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import type { ShopDetail } from "@mobile/screens/customerShopDetail/shopDetailModel";
 import { translateTrackingDetail } from "@mobile/screens/customerShopDetail/ShopTrackingPeriod";
 import { useShopShare } from "@mobile/screens/customerShopDetail/useShopShare";
+import { ShopLinksSection } from "@mobile/screens/customerShopDetail/ShopLinksSection";
 import { BrandGuideBody } from "@mobile/screens/guide/brand/BrandGuide";
 import { brandGuideSampleCoupons } from "@mobile/screens/guide/brand/brandGuideModel";
 
@@ -335,6 +339,20 @@ export function CustomerShopDetailScreen({
   const shopPull = usePullToRefresh(() => Promise.all([merchantResource.retry(), couponResource.retry()]));
   const { colors: themeColors } = useTheme();
   const coupons = mapPublicShopCoupons(couponResource.data);
+  // #2835 (D15): the programme's shops inside Shopee or Lazada, read only for
+  // a live partner programme (not a manual offer, not an Xtra shop page). The
+  // server lists none while SHOP_LINKS_MEMBER_ENABLED is off, and the page is
+  // then exactly as before.
+  const shopLinks = useProgrammeShopLinks({
+    enabled:
+      merchantReady &&
+      merchantResource.source === "backend" &&
+      shop.source !== "manual" &&
+      !liveXtra,
+    merchantId: shop.merchantId,
+    offerId: shop.offerId,
+    source: affiliateMintSource(shop.source),
+  });
   const shopTerms = resolveShopTerms({
     customTerms: shop.customTerms,
     fallback: shop.terms,
@@ -687,6 +705,42 @@ export function CustomerShopDetailScreen({
     void openMerchantUrl(attempt);
   };
 
+  // #2835 (D15): one shop inside Shopee or Lazada. The same click-out as Shop
+  // Now (overlay, fail-closed wall, Try again), but the member mint opens that
+  // shop's own page, so the partner can count the order as same-shop.
+  const beginShopLinkRedirect = (shopLink: ProgrammeShopLink) => {
+    if (clickoutInFlightRef.current) return;
+    const requestIdentity = screenOwnerRef.current;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(session, requestIdentity)
+    ) {
+      return;
+    }
+    const attempt: ClickoutAttempt = {
+      identity: requestIdentity,
+      route: currentClickoutRoute(),
+    };
+    clickoutAttemptRef.current = attempt;
+    clickoutInFlightRef.current = true;
+    redirectOpenedRef.current = false;
+    setRedirectFailed(false);
+    setFailureKind(null);
+    // Capture THIS shop so a retry re-opens the same shop page, never the home page.
+    retryRedirectRef.current = () => beginShopLinkRedirect(shopLink);
+    mintedLinkRef.current = mintUserTrackingLink({
+      apiUrl: getMobileEnv().apiUrl,
+      deeplink: shopLink.shopUrl,
+      merchantId: shop.merchantId,
+      offerId: shop.offerId,
+      onFallback: reportMintFallback,
+      requestIdentity,
+      source: affiliateMintSource(shop.source),
+    });
+    setRedirecting(true);
+    void openMerchantUrl(attempt);
+  };
+
   const handleShopNow = () => {
     if (clickoutInFlightRef.current) {
       return;
@@ -817,6 +871,59 @@ export function CustomerShopDetailScreen({
       }
       case "mint_on_session":
         beginCouponRedirect(coupon);
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
+    }
+  };
+
+  const handleOpenShopLink = (shopLink: ProgrammeShopLink) => {
+    if (clickoutInFlightRef.current) return;
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
+      return;
+    }
+
+    activationStartedAtRef.current = Date.now();
+    trackCashbackActivationStarted(null, {
+      brandId: shop.id,
+      offerId: shop.offerId,
+      cashbackRate: shop.cashback,
+      source: "shop_detail_shop_link",
+      ...shopActivationDetail(shop, liveXtra, xtraShopId),
+      destinationKind: "shop",
+      destinationUrl: shopLink.shopUrl,
+      shopName: shopLink.shopName,
+    });
+
+    switch (shopNowPath) {
+      case "login_then_mint": {
+        trackCashbackActivationAbandoned(null, {
+          brandId: shop.id,
+          lastStage: "login_required",
+          elapsedMs:
+            activationStartedAtRef.current == null
+              ? undefined
+              : Date.now() - activationStartedAtRef.current,
+        });
+        // No resume after sign-in yet: the member taps the shop again. Any
+        // older Shop Now intent is dropped, so signing in never opens the home
+        // page in place of the shop they chose.
+        clearPendingShopNowIntent();
+        router.push(
+          buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never,
+        );
+        return;
+      }
+      case "mint_on_session":
+        beginShopLinkRedirect(shopLink);
         return;
       default: {
         const _exhaustive: never = shopNowPath;
@@ -1126,6 +1233,11 @@ export function CustomerShopDetailScreen({
             status={couponResource.status}
             title={shop.deals.title}
           />
+          <ShopLinksSection
+            brand={shop.brand}
+            onOpenShop={handleOpenShopLink}
+            shops={shopLinks}
+          />
           <ShopCashbackTipsPanel shop={shop} />
         </View>
       </View>
@@ -1339,6 +1451,13 @@ export function CustomerShopDetailScreen({
         onUseCoupon={handleUseCoupon}
         refreshControl={refreshControl}
         shop={shop}
+        shopLinksSlot={
+          <ShopLinksSection
+            brand={shop.brand}
+            onOpenShop={handleOpenShopLink}
+            shops={shopLinks}
+          />
+        }
         topInset={insets.top}
       />
     ) : null;

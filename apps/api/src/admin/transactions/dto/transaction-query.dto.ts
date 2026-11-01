@@ -7,8 +7,23 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import {
+  ADMIN_V2_TRANSACTION_RANGES,
+  type AdminV2TransactionRange,
+  type AdminV2TransactionsQuery,
+} from '@gogocash/contracts';
 
-export class TransactionQueryDto {
+/**
+ * `GET /admin/transactions` and its export. #4195 BE-31 adds `range` and
+ * `flagged` (typed in `packages/contracts/src/admin-v2-money-home.ts`),
+ * declared after `status` on this class, not on a subclass, so the pipe
+ * reports a refused query in the contract's order: page, limit, search, type,
+ * status, range, flagged.
+ */
+export class TransactionQueryDto implements Pick<
+  AdminV2TransactionsQuery,
+  'range' | 'flagged'
+> {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })
   @IsOptional()
   @IsNumberString()
@@ -44,6 +59,35 @@ export class TransactionQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  /**
+   * #4195 BE-31: the drawn chips 7D, 30D and 90D. Only rows dated inside the
+   * window of the dashboard preset with the same name: now minus that many
+   * days of 24 hours, up to now, both included. Absent means all time.
+   * Another value is 400 in the IsIn words, which are
+   * `ADMIN_V2_TRANSACTION_RANGE_MESSAGE`.
+   */
+  @ApiPropertyOptional({
+    description:
+      'Only rows dated in the last 7, 30 or 90 days of 24 hours, up to now. Absent: all time.',
+    enum: ADMIN_V2_TRANSACTION_RANGES,
+  })
+  @IsOptional()
+  @IsIn(ADMIN_V2_TRANSACTION_RANGES)
+  range?: AdminV2TransactionRange;
+
+  /**
+   * #4195 BE-31: "true" keeps the flagged rows only; absent means every row.
+   * Another value, "false" included, is 400 with
+   * `ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE`.
+   */
+  @ApiPropertyOptional({
+    description: 'Only flagged rows: "true". Absent: every row.',
+    enum: ['true'],
+  })
+  @IsOptional()
+  @IsIn(['true'])
+  flagged?: 'true';
 }
 
 export class FlagTransactionDto {

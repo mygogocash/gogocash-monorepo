@@ -111,9 +111,10 @@ ARG EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0
 # keeps today's app until a market is ready.
 ARG EXPO_PUBLIC_ENABLE_CHAT_HUB=0
 ARG EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0
-# #2587 slice 1 — GoGoLink server resolver. Fail-closed ("1" only); the client
-# resolver stays the default and the fallback.
-ARG EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0
+# #2587 GoGoLink server resolver, on since founder decision D32 (29 Oct 2026).
+# Fail-closed ("1" only). Rollback: set the app-web Railway variable to 0 and
+# rebuild; the client resolver also stays the fallback for any server error.
+ARG EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1
 # VAPID public key for Web Push. Public by design; the private half is
 # server-side only and must never be baked into a client bundle.
 ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY

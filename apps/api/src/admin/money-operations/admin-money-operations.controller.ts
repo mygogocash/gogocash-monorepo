@@ -1,8 +1,18 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RequirePermission } from '../permissions.decorator';
 import { Roles } from '../roles.decorator';
@@ -18,6 +28,8 @@ import {
   InvolveRefreshPreviewDto,
   MyCashbackAdjudicationDto,
   MyCashbackAdjudicationPreviewDto,
+  StrandedListQueryDto,
+  UnclaimedListQueryDto,
 } from './dto/money-operation.dto';
 
 /**
@@ -30,6 +42,8 @@ import {
  * - held conversions: `approver` + conversion:manage, the tier the existing
  *   per-row release already uses (moves an existing row between states).
  *   The list is `viewer`, like the conversion table it narrows.
+ * - unclaimed orders (#3108 slice 3): the list is `viewer`, read only, one
+ *   page, HQ-only in the service. Attach member is the claim-attach below.
  * - MyCashback ownership: `approver` + withdraw:approve, the tier of the
  *   existing admin MyCashback claim (it decides whose withdrawal a balance
  *   funds).
@@ -52,12 +66,25 @@ export class AdminMoneyOperationsController {
   constructor(
     private readonly service: AdminMoneyOperationsService,
     private readonly adminScope: AdminScopeService,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   @Roles('viewer')
   @Get('held-conversions')
   async listHeld(@Req() request: Request) {
     return this.service.listHeldConversions(
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  @Roles('viewer')
+  @Get('unclaimed')
+  async listUnclaimed(
+    @Query() query: UnclaimedListQueryDto,
+    @Req() request: Request,
+  ) {
+    return this.service.listUnclaimedConversions(
+      query,
       await this.adminScope.resolveFromRequest(request),
     );
   }
@@ -118,10 +145,31 @@ export class AdminMoneyOperationsController {
   @Roles('approver')
   @RequirePermission('withdraw:approve')
   @Get('mycashback/stranded')
-  async listStranded(@Req() request: Request) {
-    return this.service.listStrandedMyCashbackAccounts(
+  async listStranded(
+    @Query() query: StrandedListQueryDto,
+    @Req() request: Request,
+  ) {
+    const result = await this.service.listStrandedMyCashbackAccounts(
       await this.adminScope.resolveFromRequest(request),
+      query.q,
     );
+    // #4195 BE-29: a search looks an account up by its phone, email or ids,
+    // so it is a personal-data read. The log keeps the match count, the kind
+    // and length of the search and the matched account ids, never the search
+    // text. If the log cannot be written, the search fails.
+    if (result.q) {
+      await recordAdminRead(this.adminActivity, request, {
+        action: 'mycashback.stranded_searched',
+        entity_type: 'usermycashback',
+        summary: 'Searched stranded MyCashback accounts',
+        search: query.q,
+        result: {
+          data: result.rows.map((row) => ({ _id: row.account_id })),
+          pagination: { total: result.total },
+        },
+      });
+    }
+    return result;
   }
 
   @Roles('approver')

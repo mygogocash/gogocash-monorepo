@@ -259,6 +259,15 @@ export class Withdraw {
   payout_correction_noticed_at?: Date;
 
   /**
+   * When the day-12 reminder for the current deadline was claimed (#3473). The
+   * daily job stamps it with a compare-and-set before it sends, so a rerun or a
+   * restart never reminds twice. Cleared with the deadline, so a new deadline
+   * gets a reminder of its own.
+   */
+  @Prop({ type: Date, required: false })
+  payout_correction_reminded_at?: Date;
+
+  /**
    * Why the system ended this request, when it did (#3473). Only the expiry job
    * sets it, always together with `status: 'rejected'`.
    */
@@ -400,6 +409,14 @@ export class Withdraw {
   @Prop({ type: String, required: false, uppercase: true, trim: true })
   coupon_code?: string;
 
+  /**
+   * #3113 decision 17: true on the one payout filed when the member asked to
+   * delete their account. Its fee is waived (`withdraw_fee_final: 0`), and this
+   * flag is the reason. Absent on every other withdrawal.
+   */
+  @Prop({ type: Boolean, required: false })
+  account_closure_payout?: boolean;
+
   // ── Returned bank transfer (#3113) ─────────────────────────────────────────
   //
   // Written only on `approved -> returned`, in the same atomic update as the
@@ -450,6 +467,32 @@ export class Withdraw {
    */
   @Prop({ type: Number, required: false, min: 0 })
   sla_paused_bank_days?: number;
+
+  // Payout wallet check (#4661). Written once, when a manual MiniPay request
+  // is created, and never changed. Absent on rows created before #4661 and on
+  // every other kind of withdrawal.
+
+  /**
+   * True when `address` is not the account's MiniPay sign-in wallet
+   * (`provenPayoutWallet`, #4655), including an account that does not sign
+   * in with a MiniPay wallet; false when it is. The admin flags true rows.
+   */
+  @Prop({ type: Boolean, required: false })
+  payout_address_differs_from_signin_wallet?: boolean;
+
+  /**
+   * How the member proved it was them before naming that other wallet: the
+   * method of the spent `payout_wallet` proof (REAUTH_PROOF_METHODS, #4417).
+   */
+  @Prop({ type: String, required: false })
+  payout_wallet_step_up_method?: string;
+
+  /**
+   * Set together with `payout_wallet_step_up_method`. Before this time
+   * `markWithdrawPaid` refuses the row (409 `PAYOUT_WALLET_COOLDOWN`).
+   */
+  @Prop({ type: Date, required: false })
+  payout_wallet_cooldown_ends_at?: Date;
 }
 
 export const WithdrawSchema = SchemaFactory.createForClass(Withdraw);

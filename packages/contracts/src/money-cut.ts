@@ -37,6 +37,23 @@ export function cutMoney2(value: number): number {
 }
 
 /**
+ * Whole micro-units (millionths) in an amount, cut toward zero, never
+ * rounded. For the six-decimal lanes: USD and the $-pegged tokens (USDT,
+ * USDC, cUSD) are withdrawn and paid in micro-units (#3106 owner calls).
+ * Float noise is settled at a thousandth of a micro-unit, the guard the FX
+ * ingest uses: at this scale a 10,000 USD amount is 1e10 micro-units, where
+ * one binary step is already about 2e-6, so the six-digit satang guard would
+ * be finer than the doubles. 0.5 - 0.165 is 0.335 (335000), not 334999.
+ * Non-finite is 0.
+ */
+export function cutMoneyToMicro(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const micro = Math.trunc(Number((value * 1_000_000).toFixed(3)));
+  // Never hand back -0: it would print as "-0.00".
+  return micro === 0 ? 0 : micro;
+}
+
+/**
  * The total of order lines that were already cut, added in whole satang so no
  * binary dust reaches the total, and never cut again. A line that still has
  * more than 2 decimals is cut on the way in, never rounded.

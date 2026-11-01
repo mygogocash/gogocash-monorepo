@@ -12,9 +12,9 @@ describe('attribution repair routes > who can reach them', () => {
       ReferralAttributionRepairController.prototype[method],
     );
 
-  it('keeps both writes at approver, like settling a claim', () => {
-    expect(roleOf('apply')).toEqual(['approver']);
-    expect(roleOf('undo')).toEqual(['approver']);
+  it('puts both writes at superadmin: a repair moves money (founder decision D17)', () => {
+    expect(roleOf('apply')).toEqual(['superadmin']);
+    expect(roleOf('undo')).toEqual(['superadmin']);
   });
 
   it('lets a viewer read history and preview, which write nothing', () => {

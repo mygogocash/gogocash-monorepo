@@ -46,9 +46,12 @@ vi.mock("@mobile/auth/firebasePhoneAuth", () => ({
 }));
 
 const exchangeFirebaseIdToken = vi.fn();
+const signOutRefusedFirebaseSignIn = vi.fn();
 vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: (...args: unknown[]) =>
     exchangeFirebaseIdToken(...args),
+  signOutRefusedFirebaseSignIn: (...args: unknown[]) =>
+    signOutRefusedFirebaseSignIn(...args),
   getFirebaseLoginExchangeErrorKind: (error: unknown) =>
     typeof error === "object" &&
     error !== null &&
@@ -172,6 +175,8 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     sendPhoneOtp.mockReset();
     confirmPhoneOtp.mockReset();
     exchangeFirebaseIdToken.mockReset();
+    signOutRefusedFirebaseSignIn.mockReset();
+    signOutRefusedFirebaseSignIn.mockResolvedValue(undefined);
     signInWithSocialProvider.mockReset();
     completeFirebaseSocialRedirect.mockReset();
     completeFirebaseSocialRedirect.mockResolvedValue(null);
@@ -851,6 +856,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(confirmPhoneOtp).toHaveBeenCalledTimes(1);
     expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
     expect(sendPhoneOtp).toHaveBeenCalledTimes(1);
+    expect(signOutRefusedFirebaseSignIn).not.toHaveBeenCalled();
     expect(routerReplace).toHaveBeenCalledWith("/");
   });
 
@@ -910,8 +916,115 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       ).toBeNull();
       expect(readStoredSession()).toBeNull();
       expect(routerReplace).not.toHaveBeenCalled();
+      // #2816 LOW-1: only an identity-verification refusal signs Firebase out.
+      expect(signOutRefusedFirebaseSignIn).toHaveBeenCalledTimes(
+        kind === "identity-verification" ? 1 : 0,
+      );
+      if (kind === "identity-verification") {
+        // The refused sign-in is signed out, so Next confirms the code again.
+        const retryButton = screen.getByRole("button", { name: "Next" });
+        await waitFor(() => {
+          expectButtonDisabled(retryButton, false);
+        });
+        fireEvent.click(retryButton);
+        await waitFor(() => {
+          expect(confirmPhoneOtp).toHaveBeenCalledTimes(2);
+        });
+      }
     },
   );
+
+  it("#2816 > given the API says the phone sign-in is stale > asks for a new code, signs Firebase out and never re-sends that token", async () => {
+    confirmPhoneOtp
+      .mockResolvedValueOnce({ idToken: "stale-phone-token" })
+      .mockResolvedValueOnce({ idToken: "new-code-token" });
+    exchangeFirebaseIdToken
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Phone sign-in is stale."), {
+          kind: "phone-sign-in-stale",
+          status: 401,
+        }),
+      )
+      .mockResolvedValueOnce({
+        access_token: "fresh-code-session",
+        provider: "firebase",
+      });
+
+    await reachOtpStepAndSubmit("654321");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Your phone sign-in has expired. Request a new code and try again.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(signOutRefusedFirebaseSignIn).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText("Could not sign in. Please try again."),
+    ).toBeNull();
+    // The copy names a new code as the remedy, so Resend is tappable now.
+    expectButtonDisabled(
+      screen.getByRole("button", { name: "Resend ?" }),
+      false,
+    );
+
+    const retryButton = screen.getByRole("button", { name: "Next" });
+    await waitFor(() => {
+      expectButtonDisabled(retryButton, false);
+    });
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("fresh-code-session");
+    });
+    expect(confirmPhoneOtp).toHaveBeenCalledTimes(2);
+    expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
+    expect(exchangeFirebaseIdToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({ idToken: "new-code-token" }),
+    );
+  });
+
+  it("#2816 > given the API says the phone is not linked > signs Firebase out and the next Next confirms a code again", async () => {
+    confirmPhoneOtp
+      .mockResolvedValueOnce({ idToken: "verified-phone-token" })
+      .mockResolvedValueOnce({ idToken: "second-phone-token" });
+    exchangeFirebaseIdToken.mockRejectedValue(
+      Object.assign(new Error("Phone sign-in needs account linking."), {
+        kind: "phone-link-required",
+        status: 401,
+      }),
+    );
+
+    await reachOtpStepAndSubmit("654321");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(signOutRefusedFirebaseSignIn).toHaveBeenCalledTimes(1);
+
+    const retryButton = screen.getByRole("button", { name: "Next" });
+    await waitFor(() => {
+      expectButtonDisabled(retryButton, false);
+    });
+    fireEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
+    });
+    expect(confirmPhoneOtp).toHaveBeenCalledTimes(2);
+    expect(exchangeFirebaseIdToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({ idToken: "second-phone-token" }),
+    );
+    // Let the second refusal settle before the test ends.
+    await waitFor(() => {
+      expect(signOutRefusedFirebaseSignIn).toHaveBeenCalledTimes(2);
+    });
+  });
 
   it("backend mode > given session persistence fails > retrying Next persists the cached session without reconfirming or re-exchanging", async () => {
     confirmPhoneOtp.mockResolvedValue({ idToken: "firebase-id-token" });

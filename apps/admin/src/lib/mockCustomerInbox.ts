@@ -85,6 +85,19 @@ function seedThreads(): CustomerInboxThread[] {
       lastMessageAt: "2026-09-26T11:00:02.000Z",
       staffLastReadAt: null,
     },
+    {
+      id: "66f6a1b2c3d4e5f6a7b8c9d6",
+      channel: "messenger",
+      channelUserId: "mock-psid-1002",
+      gogocashUserId: null,
+      linked: false,
+      linkedHow: null,
+      status: "open",
+      lastInboundAt: "2026-09-10T10:00:00.000Z",
+      messagingWindowEndsAt: "2026-09-11T10:00:00.000Z",
+      lastMessageAt: "2026-09-10T10:00:00.000Z",
+      staffLastReadAt: null,
+    },
   ];
 }
 
@@ -188,6 +201,16 @@ function seedMessages(): Record<string, CustomerInboxMessage[]> {
         outcome: "helped",
       },
     ],
+    "66f6a1b2c3d4e5f6a7b8c9d6": [
+      {
+        id: "66f6a1b2c3d4e5f6a7b8ca31",
+        direction: "inbound",
+        body: "Is my cashback coming?",
+        createdAt: "2026-09-10T10:00:00.000Z",
+        sentByAdminId: null,
+        kind: "text",
+      },
+    ],
   };
 }
 
@@ -199,6 +222,14 @@ const claims = new Map<
   { threadId: string; body: string; messageId: string }
 >();
 let sequence = 0;
+
+/** Test-only (#4380): the seeded chats and messages again, with no claims. */
+export function __resetMockCustomerInboxForTest(): void {
+  threads = seedThreads();
+  messages = seedMessages();
+  claims.clear();
+  sequence = 0;
+}
 
 function snapshotFor(thread: CustomerInboxThread) {
   return thread.linked

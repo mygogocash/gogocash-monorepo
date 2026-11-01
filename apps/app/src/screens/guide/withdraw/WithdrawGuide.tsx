@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { motion } from "@mobile/theme/motion";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { PaidOnlyWithdrawNotice } from "@mobile/components/PaidOnlyWithdrawNotice";
 import { GuideCopyPill } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { useCountUp } from "@mobile/design/guide/useCountUp";
@@ -72,6 +73,11 @@ export type WithdrawGuideProps = {
   /** The plain fee per withdrawal, for the rules. */
   baseFee: number;
   minimum: number;
+  /**
+   * #3107: the paid-only cut-over the server announces (ISO instant); the
+   * notice sits under the amount. Null or absent shows nothing.
+   */
+  paidOnlyFrom?: string | null;
   /** The business-day range shown to the member, for example "3-5". */
   processingDays: string;
   /** MyCashback added to this withdrawal; 0 when none is. */
@@ -240,6 +246,11 @@ function WithdrawFill({ props }: { props: WithdrawGuideProps }) {
           title={tc(withdrawCopy.screenTitle)}
         />
         <AmountBox props={props} />
+        <PaidOnlyWithdrawNotice
+          from={props.paidOnlyFrom}
+          style={styles.notice}
+          testID="withdraw-paid-only-notice"
+        />
         <View style={[styles.group, styles.accountGroup]}>
           <GText color={g.ink2} size={14}>
             {tc("Withdraw to account")}
@@ -760,6 +771,7 @@ const createStyles = (g: GuidePalette) =>
     menuRow: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 8 },
     note: { alignItems: "flex-start", backgroundColor: g.surface, borderRadius: 12, flexDirection: "row", gap: 8, padding: 12 },
     noteWords: { flex: 1 },
+    notice: { marginTop: 32 },
     page: { paddingHorizontal: GUIDE_EDGE },
     reference: { flexShrink: 1 },
     root: { backgroundColor: g.page, flex: 1 },

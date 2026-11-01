@@ -1282,6 +1282,50 @@ describe('InvolveService', () => {
     });
   });
 
+  describe('checkLegacyMintDestination (#2835)', () => {
+    const REVIEWED_SHOPEE = {
+      source: 'involve',
+      offer_id: 5031,
+      merchant_id: 103877,
+      tracking_link: 'https://invol.co/aff_m?offer_id=5031&aff_id=1',
+      merchant_domains: ['shopee.co.th'],
+    };
+    const catalogue = (row: Record<string, unknown> | null) =>
+      offerModel.findOne.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(row),
+        }),
+      });
+
+    it('checkLegacyMintDestination > given a deeplink host outside the reviewed merchant domains > then it refuses before any mint', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://evil.example/landing',
+        }),
+      ).rejects.toThrow('deeplink host does not match the selected merchant');
+      expect(offerModel.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ offer_id: 5031, merchant_id: 103877 }),
+      );
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('checkLegacyMintDestination > given a shop page on the reviewed domain > then it lets the mint through', async () => {
+      catalogue(REVIEWED_SHOPEE);
+
+      await expect(
+        service.checkLegacyMintDestination({
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shopee.co.th/xiaomi.thailand',
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('rationed page destination (#3054)', () => {
     it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
       const user = { _id: new Types.ObjectId() };
@@ -1339,6 +1383,13 @@ describe('InvolveService', () => {
   });
 
   describe('shop now page refusals (#3054 review)', () => {
+    // A relink test queues a second partner answer for a mint that a refused
+    // relink never makes. Drop it after every test, pass or fail, so it can
+    // never answer the next test's partner call (#4414).
+    afterEach(() => {
+      mockedAxios.post.mockReset();
+    });
+
     // The real shape of the permanent refusal on /deeplink/generate (see the
     // test above): an HTTP 500 "Something went wrong", which becomes a 502
     // PROVIDER_REJECTED.
@@ -1602,10 +1653,152 @@ describe('InvolveService', () => {
         { _id: stored._id },
         { $set: expect.objectContaining({ provider_offer_id: 777 }) },
       );
-      // The relink's mint never ran, so the response queued for it is dropped
-      // here. Otherwise it would answer the next test's partner call.
-      mockedAxios.post.mockReset();
     });
+
+    // #4414: a read error on the replacement campaign's "Partner allows
+    // cashback" flag, in the Mongo driver's shape (no partner `response`).
+    const flagReadFailure = () =>
+      Object.assign(new Error('operation exceeded time limit'), {
+        name: 'MongoServerError',
+        code: 50,
+        codeName: 'MaxTimeMSExpired',
+      });
+
+    // The other partner answer that starts a relink: the programme is not
+    // available (#1232).
+    const programmeUnavailable = () =>
+      Object.assign(new Error('Request failed with status code 422'), {
+        response: {
+          status: 422,
+          data: {
+            status: 'error',
+            message: 'Program is not available in Involve Asia',
+          },
+        },
+      });
+
+    it.each<[string, () => Error, number, number, string]>([
+      [
+        'a 422 programme-unavailable refusal',
+        programmeUnavailable,
+        422,
+        422,
+        'PROVIDER_PROGRAM_UNAVAILABLE',
+      ],
+      [
+        'the permanent 500 refusal',
+        permanentRefusal,
+        500,
+        502,
+        'PROVIDER_REJECTED',
+      ],
+    ])(
+      "createAffiliate > given %s and a failed read of the replacement campaign's cashback flag at the brand circuit's 10th failure (#4414) > then the refusal stays definite: no relink, no second mint, the reservation is fenced as rejected and the circuit hides the row, and the warn names the error code and both ids",
+      async (_label, refusal, providerStatus, status, code) => {
+        // Nine failures in a row already, so this refusal is the brand
+        // circuit's 10th (#4414 review L4).
+        const { user, stored } = arrangeProgrammeMint({
+          preview_url: 'https://shop.example/',
+          offer_name: 'Shop',
+          consecutive_mint_failures: 9,
+        });
+        arrangeReplacement();
+        offerModel.findOneAndUpdate.mockReturnValue(
+          query({ ...stored, consecutive_mint_failures: 10 }),
+        );
+        const leak = 'operation exceeded time limit';
+        const logger = (service as any).logger;
+        const loggerSpies = (
+          ['warn', 'error', 'log', 'debug', 'verbose'] as const
+        ).map((method) =>
+          jest.spyOn(logger, method).mockImplementation(() => undefined),
+        );
+        const warn = loggerSpies[0];
+        // Only the relink's read fails. The card check before the mint sends
+        // no $or, so it still reads "not flagged".
+        offerModel.exists.mockImplementation(
+          async (filter: { $or?: unknown }) => {
+            if (Array.isArray(filter.$or)) throw flagReadFailure();
+            return null;
+          },
+        );
+        // The second answer lets a fail-open relink mint, so the test can see it.
+        mockedAxios.post
+          .mockRejectedValueOnce(refusal())
+          .mockResolvedValueOnce({
+            data: { data: { tracking_link: 'https://track.example/relinked' } },
+          });
+        deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+        await expect(
+          service.createAffiliate(
+            {
+              offer_id: 349,
+              merchant_id: 7349,
+              deeplink: 'https://merchant.example/product/1',
+            } as never,
+            user._id.toString(),
+          ),
+        ).rejects.toMatchObject({ status, response: { code } });
+        // The relink reached the read, so this test is not vacuous.
+        expect(offerModel.exists).toHaveBeenCalledWith({
+          source: { $in: ['involve', null] },
+          cashback_allowed: false,
+          $or: [{ offer_id: 777 }, { provider_offer_id: 777 }],
+        });
+        // A flag that was not read never relinks or mints.
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+        expect(offerModel.updateOne).not.toHaveBeenCalledWith(
+          { _id: stored._id },
+          { $set: expect.objectContaining({ provider_offer_id: 777 }) },
+        );
+        // The partner's refusal is fenced as definite, never left uncertain.
+        expect(Array.from(reservationStore.values())[0]).toMatchObject({
+          status: 'provider_rejected',
+          provider_status_code: providerStatus,
+        });
+        // #4414 review L4: the circuit counts the refusal once, as a definite
+        // failure, so at its threshold it hides the row.
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: stored._id },
+          expect.objectContaining({ $inc: { consecutive_mint_failures: 1 } }),
+          expect.anything(),
+        );
+        expect(offerModel.updateOne).toHaveBeenCalledWith(
+          expect.objectContaining({ _id: stored._id }),
+          {
+            $set: expect.objectContaining({
+              partner_availability: 'unavailable',
+              partner_hidden_reason: 'mint_failures',
+            }),
+          },
+        );
+        // #4414 review L3 / N2: the warn names the read error by its name
+        // and code, and the card and programme ids. No logger method carries
+        // the error's message (watching warn alone would miss a leak on error;
+        // JSON.stringify of an Error is "{}", so dump message too).
+        for (const spy of loggerSpies) {
+          const dumped = spy.mock.calls
+            .flat()
+            .map((arg) =>
+              arg instanceof Error
+                ? `${arg.name}: ${arg.message}`
+                : typeof arg === 'string'
+                  ? arg
+                  : JSON.stringify(arg),
+            )
+            .join('\n');
+          expect(dumped).not.toContain(leak);
+        }
+        const warned = warn.mock.calls.map(([line]) => String(line));
+        expect(
+          warned.filter((line) => line.startsWith('Involve relink skipped')),
+        ).toEqual([
+          'Involve relink skipped for offer 349: the cashback flag of replacement programme 777 could not be read (name=MongoServerError code=50 codeName=MaxTimeMSExpired), so the partner refusal stands.',
+        ]);
+      },
+    );
   });
 
   describe('readCachedDestinationForUser (#3054 review round 2)', () => {
@@ -3680,7 +3873,10 @@ describe('InvolveService', () => {
           { offer_id: 1, merchant_id: 2, email: 'nobody@x.co' } as never,
           'nobody@x.co',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     it('createAffiliateAi > given an existing deeplink > then returns it without calling Involve', async () => {
@@ -4833,7 +5029,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -4845,7 +5044,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
@@ -4890,7 +5092,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           new Types.ObjectId().toString(),
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
     });
 
     // A malformed (non-24-hex) id must take the not-found path, not throw a raw
@@ -4901,7 +5106,10 @@ describe('InvolveService', () => {
           { page: 1, limit: 10 } as never,
           'not-a-valid-object-id',
         ),
-      ).rejects.toThrow('User not found');
+      ).rejects.toMatchObject({
+        message: 'User not found',
+        response: { statusCode: 404 },
+      });
       expect(userModel.findOne).not.toHaveBeenCalled();
     });
 
@@ -5202,6 +5410,346 @@ describe('InvolveService', () => {
           ),
         }),
       );
+    });
+
+    describe('member status words (#3107)', () => {
+      const CUT_OVER = '2026-11-10T00:00:00+07:00';
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      let previousCutOver: string | undefined;
+      const user = { _id: new Types.ObjectId() };
+
+      beforeEach(() => {
+        previousCutOver = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        userModel.findOne.mockResolvedValue(user);
+        feeRateModel.findOne.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+        });
+        mockConvertToUSD.mockResolvedValue({ usdAmount: 0 });
+        mockConvertToTHB.mockResolvedValue({ amount: 0 });
+      });
+
+      afterEach(() => {
+        if (previousCutOver === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousCutOver;
+        }
+      });
+
+      function thb(
+        id: string,
+        status: string,
+        payoutNew: number,
+        extra: Record<string, unknown> = {},
+      ): Record<string, unknown> {
+        return {
+          _id: id,
+          conversion_id: id,
+          conversion_status: status,
+          currency: 'THB',
+          offer_name: 'Shopee TH - CPS',
+          payoutNew,
+          ...extra,
+        };
+      }
+
+      function waiting(extra: Record<string, unknown> = {}) {
+        return {
+          conversion_status: 'approved',
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          datetime_conversion: AFTER,
+          partner_approved_at: AFTER,
+          ...extra,
+        };
+      }
+
+      async function run(rows: Record<string, unknown>[]) {
+        conversionModel.aggregate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(rows),
+        });
+        return service.getConversationAllPage(
+          { page: 1, limit: 10 } as never,
+          user._id.toString(),
+        );
+      }
+
+      function statusById(rows: unknown): Record<string, unknown> {
+        return Object.fromEntries(
+          (rows as Record<string, unknown>[]).map((row) => [
+            row.conversion_id,
+            row.conversion_status,
+          ]),
+        );
+      }
+
+      function pipeline(): Array<Record<string, any>> {
+        return conversionModel.aggregate.mock.calls[0][0];
+      }
+
+      it('getConversationAllPage > given processing, reversed, declined and cancelled rows > then the member reads pending or rejected and the totals follow', async () => {
+        const result = await run([
+          thb('c-approved', 'approved', 100),
+          thb('c-pending', 'pending', 9),
+          thb('c-processing', 'processing', 4),
+          thb('c-reversed', 'reversed', 6),
+          thb('c-declined', 'declined', 8),
+          thb('c-cancelled', 'cancelled', 1),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-approved': 'approved',
+          'c-pending': 'pending',
+          'c-processing': 'pending',
+          'c-reversed': 'rejected',
+          'c-declined': 'rejected',
+          'c-cancelled': 'rejected',
+        });
+        expect(result.totalTHB.pending).toBe(13);
+        expect(result.totalTHB.approved).toBe(100);
+      });
+
+      it('getConversationAllPage > given a hold the team can still release > then it reads pending and counts as pending, and a hold no release can pay keeps quarantined', async () => {
+        const result = await run([
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-compensated', 'quarantined', 7, {
+            member_hold: {
+              flag_reason: 'order_compensated',
+              original_conversion_status: 'approved',
+            },
+          }),
+          thb('c-refused', 'quarantined', 3, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'rejected',
+            },
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-held': 'pending',
+          'c-compensated': 'quarantined',
+          'c-refused': 'quarantined',
+        });
+        expect(result.totalTHB.pending).toBe(40);
+        expect(result.totalTHB.approved).toBe(0);
+      });
+
+      it('getConversationAllPage > given the switch 1 and a held (flagged) approved order > then it reads quarantined and leaves the approved total, unless its take-back line is open (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = '1';
+        try {
+          const result = await run([
+            thb('c-held', 'approved', 40, {
+              member_hold: {
+                flagged: true,
+                flag_reason: 'missing_merchant_id',
+              },
+            }),
+            thb('c-take-back', 'approved', 7, {
+              member_hold: { flagged: true, partner_reversal_open_at: AFTER },
+            }),
+            thb('c-clean', 'approved', 100, { member_hold: {} }),
+          ]);
+
+          expect(statusById(result.data)).toEqual({
+            'c-held': 'quarantined',
+            'c-take-back': 'approved',
+            'c-clean': 'approved',
+          });
+          expect(result.totalTHB.approved).toBe(107);
+          expect(result.totalTHB.pending).toBe(0);
+          for (const row of result.data) {
+            expect(row).not.toHaveProperty('member_hold');
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
+      it('getConversationAllPage > given the switch unset or false > then a held (flagged) approved order reads approved and stays in the approved total, as before (#3108 item 4)', async () => {
+        const previousSwitch = process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+        try {
+          for (const value of [undefined, 'false']) {
+            if (value === undefined) {
+              delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+            } else {
+              process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = value;
+            }
+            const result = await run([
+              thb('c-held', 'approved', 40, {
+                member_hold: {
+                  flagged: true,
+                  flag_reason: 'missing_merchant_id',
+                },
+              }),
+              thb('c-clean', 'approved', 100, { member_hold: {} }),
+            ]);
+
+            expect(statusById(result.data)).toEqual({
+              'c-held': 'approved',
+              'c-clean': 'approved',
+            });
+            expect(result.totalTHB.approved).toBe(140);
+          }
+        } finally {
+          if (previousSwitch === undefined) {
+            delete process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED;
+          } else {
+            process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previousSwitch;
+          }
+        }
+      });
+
+      it('getConversationAllPage > given the cut-over > then an Involve order approved after it and not yet paid reads pending and leaves the approved total', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'pending',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(120);
+        expect(result.totalTHB.pending).toBe(40);
+      });
+
+      it('getConversationAllPage > given the cut-over unset > then an approved order reads approved and no paid-only fact is projected', async () => {
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+        ]);
+
+        expect(statusById(result.data)).toEqual({
+          'c-waiting': 'approved',
+          'c-paid': 'approved',
+          'c-legacy-paid': 'approved',
+        });
+        expect(result.totalTHB.approved).toBe(160);
+        expect(pipeline()[1].$addFields).toEqual({
+          member_hold: {
+            flag_reason: '$flag_reason',
+            release_refused_reason: '$raw.release_refused_reason',
+            hold_release: '$hold_release',
+            flagged: '$flagged',
+            partner_reversal_open_at: '$partner_reversal_open_at',
+            original_conversion_status: '$raw.original_conversion_status',
+          },
+        });
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project).not.toHaveProperty('member_paid_only');
+      });
+
+      it('getConversationAllPage > given the cut-over > then the facts are read before the status is rewritten and never leave the service', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+
+        const result = await run([
+          thb('c-waiting', 'approved', 40, {
+            member_hold: {},
+            member_paid_only: waiting(),
+          }),
+          thb('c-paid', 'approved', 100, {
+            member_hold: {},
+            member_paid_only: waiting({ partner_paid_at: AFTER }),
+          }),
+          thb('c-legacy-paid', 'approved', 20, {
+            member_hold: {},
+            member_paid_only: waiting({ conversion_status: 'paid' }),
+          }),
+          thb('c-held', 'quarantined', 40, {
+            member_hold: {
+              flag_reason: 'unmatched_attribution',
+              original_conversion_status: 'approved',
+            },
+          }),
+        ]);
+
+        expect(pipeline()[0]).toHaveProperty('$match');
+        expect(pipeline()[1]).toEqual({
+          $addFields: {
+            member_hold: {
+              flag_reason: '$flag_reason',
+              release_refused_reason: '$raw.release_refused_reason',
+              hold_release: '$hold_release',
+              flagged: '$flagged',
+              partner_reversal_open_at: '$partner_reversal_open_at',
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            member_paid_only: {
+              conversion_status: '$conversion_status',
+              source: '$source',
+              offer_name: '$offer_name',
+              quest_synthetic_reward: '$quest_synthetic_reward',
+              datetime_conversion: '$datetime_conversion',
+              partner_status: '$partner_status',
+              partner_paid_at: '$partner_paid_at',
+              partner_approved_at: '$partner_approved_at',
+              partner_reversal_open_at: '$partner_reversal_open_at',
+            },
+          },
+        });
+        expect(
+          pipeline().findIndex(
+            (s) => s.$addFields && 'conversion_status' in s.$addFields,
+          ),
+        ).toBe(2);
+        const project = pipeline().find((s) => '$project' in s).$project;
+        expect(project.member_hold).toBe(1);
+        expect(project.member_paid_only).toBe(1);
+        for (const row of result.data) {
+          expect(row).not.toHaveProperty('member_hold');
+          expect(row).not.toHaveProperty('member_paid_only');
+        }
+      });
+
+      it('getConversationAllPage > given a reversed order with no note > then it reads rejected and keeps the reason its own word gives', async () => {
+        const result = await run([
+          thb('c-reversed', 'reversed', 6, { offer_name_display: 'Shopee' }),
+        ]);
+
+        expect(result.data[0]).toEqual(
+          expect.objectContaining({
+            conversion_status: 'rejected',
+            rejection_reason_type: 'cancelled_or_returned',
+            rejection_brand: 'Shopee',
+          }),
+        );
+      });
     });
   });
 

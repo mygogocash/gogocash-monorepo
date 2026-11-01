@@ -1,4 +1,5 @@
 import {
+  adminV2MemberName,
   isUserLocale,
   SUPPORT_CHAT_PAGE_DEFAULT,
   SUPPORT_STAFF_TEXT_MAX,
@@ -6,6 +7,9 @@ import {
   type SupportDeliveryKind,
   type SupportDeliveryState,
   type SupportThreadStatus,
+  type AdminV2CustomerInboxCounts,
+  type AdminV2CustomerInboxSummary,
+  type AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
@@ -30,6 +34,11 @@ import {
   type AdminCountrySet,
   type AdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  noSummaryPart,
+} from '../admin/summary/admin-v2-summary';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -172,6 +181,19 @@ function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
 }
 
 /**
+ * #4361: the paged list's thread filter (channel, status, waiting), shared by
+ * the list and its side-menu counts so a count never filters differently
+ * from the rows it stands for.
+ */
+function threadListMatch(query: ThreadListFilters): Record<string, unknown> {
+  const match: Record<string, unknown> = {};
+  if (query.channel) match.channel = query.channel;
+  const statuses = resolveStatusFilter(query.status, query.unanswered);
+  if (statuses) match.status = { $in: statuses };
+  return match;
+}
+
+/**
  * Every support thread that belongs to one member (PDPA export and erasure):
  * threads linked to the account, plus their in-app thread by its key, which
  * is the user id itself (T5).
@@ -230,6 +252,12 @@ export type SupportThreadListQuery = {
   cursor?: string;
   limit?: number;
 };
+
+/** The list filters a side-menu count can apply (no paging). */
+export type ThreadListFilters = Pick<
+  SupportThreadListQuery,
+  'channel' | 'status' | 'unanswered'
+>;
 
 export type SupportThreadPageQuery = {
   before?: string;
@@ -667,7 +695,7 @@ export class SupportInboxService {
         .sort({ last_inbound_at: -1 })
         .limit(cap)
         .lean();
-      return rows.map((row) => this.serializeThread(row as ThreadRow));
+      return this.serializeThreads(rows as ThreadRow[]);
     }
     if (isEmptyCountryAssignment(access.countrySet)) return [];
     const rows = (await this.threads.aggregate([
@@ -675,7 +703,7 @@ export class SupportInboxService {
       { $sort: { last_inbound_at: -1 } },
       { $limit: cap },
     ])) as ThreadRow[];
-    return rows.map((row) => this.serializeThread(row));
+    return this.serializeThreads(rows);
   }
 
   /**
@@ -692,10 +720,7 @@ export class SupportInboxService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return { items: [], next_cursor: null };
     }
-    const match: Record<string, unknown> = {};
-    if (query.channel) match.channel = query.channel;
-    const statuses = resolveStatusFilter(query.status, query.unanswered);
-    if (statuses) match.status = { $in: statuses };
+    const match = threadListMatch(query);
     const cursor = query.cursor ? decodeSupportCursor(query.cursor) : null;
     const scope = isHqCountrySet(access.countrySet)
       ? []
@@ -749,9 +774,68 @@ export class SupportInboxService {
         ? encodeSupportCursor(last.sort_at, last._id)
         : null;
     return {
-      items: page.map((row) => this.serializeThread(row)),
+      items: await this.serializeThreads(page),
       next_cursor,
     };
+  }
+
+  /**
+   * #4361 (BE-02, page 12): `GET /admin/customer-inbox/summary`, the side
+   * menu counts. Each count applies the paged list's filters except the one
+   * its menu item sets (`waiting` sets `unanswered`, a channel item sets
+   * `channel`, `all` applies none), through the list's own filter and market
+   * scope, so a count equals the rows its item opens. One bounded `$count`
+   * per item; an empty country assignment counts nothing without reading.
+   * Counts only: no member and no message text leave the aggregate.
+   * The page should refresh these counts on a view change, not on the list's
+   * 15 s poll: each call runs five counts, and for a country or region admin
+   * each one joins users once per linked thread.
+   */
+  async summarizeThreads(
+    query: ThreadListFilters = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2CustomerInboxSummary>> {
+    const counts: AdminV2CustomerInboxCounts = {
+      all: 0,
+      waiting: 0,
+      in_app: 0,
+      line_oa: 0,
+      messenger: 0,
+    };
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const scope = threadScopeStages(access.countrySet);
+      const count = async (frame: ThreadListFilters): Promise<number> => {
+        const pipeline: PipelineStage[] = [
+          { $match: threadListMatch(frame) },
+          ...scope,
+          { $count: 'threads' },
+        ];
+        const [row] = (await this.threads.aggregate(pipeline, {
+          maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS,
+        })) as Array<{ threads?: unknown }>;
+        return Math.trunc(Number(row?.threads) || 0);
+      };
+      const { channel, status, unanswered } = query;
+      const [all, waiting, inApp, lineOa, messenger] = await Promise.all([
+        count({}),
+        count({ channel, status, unanswered: true }),
+        count({ status, unanswered, channel: 'in_app' }),
+        count({ status, unanswered, channel: 'line_oa' }),
+        count({ status, unanswered, channel: 'messenger' }),
+      ]);
+      Object.assign(counts, {
+        all,
+        waiting,
+        in_app: inApp,
+        line_oa: lineOa,
+        messenger,
+      });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
   }
 
   /**
@@ -764,8 +848,11 @@ export class SupportInboxService {
       .find({ thread_id: thread._id, ...DELIVERED_ONLY })
       .sort({ createdAt: 1 })
       .lean();
+    const [serialized] = await this.serializeThreads([
+      thread as unknown as ThreadRow,
+    ]);
     return {
-      thread: this.serializeThread(thread),
+      thread: serialized,
       messages: messages.map((row) => this.serializeMessage(row as MessageRow)),
       snapshot: await this.snapshotForThread(thread),
     };
@@ -801,8 +888,11 @@ export class SupportInboxService {
       rows.length > limit && oldest?.createdAt instanceof Date
         ? encodeSupportCursor(oldest.createdAt, oldest._id)
         : null;
+    const [serialized] = await this.serializeThreads([
+      thread as unknown as ThreadRow,
+    ]);
     return {
-      thread: this.serializeThread(thread),
+      thread: serialized,
       messages: page.map((row) => this.serializeMessage(row)),
       snapshot: await this.snapshotForThread(thread),
       next_before,
@@ -1346,14 +1436,52 @@ export class SupportInboxService {
     return thread;
   }
 
-  private serializeThread(row: ThreadRow) {
+  /**
+   * #3667 (BE-01): each thread carries `memberName` from the linked member's
+   * username. Unlinked chats (and blank usernames) get a null name.
+   */
+  private async serializeThreads(rows: ThreadRow[]) {
+    const usernames = await this.usernamesByUserId(
+      rows
+        .map((row) =>
+          row.gogocash_user_id ? String(row.gogocash_user_id) : null,
+        )
+        .filter((id): id is string => id !== null),
+    );
+    return rows.map((row) => this.serializeThread(row, usernames));
+  }
+
+  private async usernamesByUserId(
+    userIds: string[],
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(userIds.filter((id) => id.length > 0))];
+    const map = new Map<string, string>();
+    if (ids.length === 0) return map;
+    const users = (await this.users
+      .find({ _id: { $in: ids } })
+      .select({ username: 1 })
+      .lean()) as Array<{ _id: unknown; username?: unknown }>;
+    for (const user of users ?? []) {
+      map.set(
+        String(user._id),
+        typeof user.username === 'string' ? user.username : '',
+      );
+    }
+    return map;
+  }
+
+  private serializeThread(
+    row: ThreadRow,
+    usernames: Map<string, string> = new Map(),
+  ) {
+    const gogocashUserId = row.gogocash_user_id
+      ? String(row.gogocash_user_id)
+      : null;
     return {
       id: String(row._id),
       channel: row.channel,
       channelUserId: row.channel_user_id,
-      gogocashUserId: row.gogocash_user_id
-        ? String(row.gogocash_user_id)
-        : null,
+      gogocashUserId,
       linked: Boolean(row.gogocash_user_id),
       linkedHow: row.linked_how ?? null,
       status: row.status,
@@ -1373,6 +1501,9 @@ export class SupportInboxService {
           }
         : null,
       supportBlockedUntil: row.support_blocked_until ?? null,
+      memberName: adminV2MemberName(
+        gogocashUserId ? usernames.get(gogocashUserId) : undefined,
+      ),
     };
   }
 

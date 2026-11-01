@@ -270,14 +270,23 @@ describe("Remaining customer route parity", () => {
     const offerScreen = readMobileFile(
       "src/screens/CustomerProfileOffersScreen.tsx",
     );
+    const offerModel = readMobileFile(
+      "src/screens/guide/offer/offerGuideModel.ts",
+    );
+    const offerGuide = readMobileFile("src/screens/guide/offer/OfferGuide.tsx");
     const phoneScreen = readMobileFile(
       "src/screens/CustomerProfilePhoneScreen.tsx",
     );
 
-    expect(offerScreen).toContain("offer_id");
-    expect(offerScreen).toContain("deeplink");
-    expect(offerScreen).toContain("createdAt");
+    // #3673 — offer_id / deeplink / createdAt live on the fixture model + guide
+    // rows; the screen wires copyToClipboard and resolveMyOfferRows.
+    expect(offerModel).toContain("offer_id");
+    expect(offerModel).toContain("deeplink");
+    expect(offerModel).toContain("createdAt");
+    expect(offerGuide).toContain("createdAt");
+    expect(offerGuide).toContain("deeplink");
     expect(offerScreen).toContain("copyToClipboard");
+    expect(offerScreen).toContain("resolveMyOfferRows");
 
     expect(phoneScreen).toContain("Link Your Phone Number");
     expect(phoneScreen).toContain("Verification Code");

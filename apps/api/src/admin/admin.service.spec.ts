@@ -6,7 +6,9 @@ import {
   ForbiddenException,
   HttpException,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
@@ -59,7 +61,9 @@ import { CountriesService } from 'src/countries/countries.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import {
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
@@ -99,6 +103,38 @@ function makeQuery<T>(value: T) {
 }
 
 /**
+ * #4809: a MyCashback companion read as Mongo answers it, for
+ * `withdrawModel.find.mockImplementationOnce`. It keeps the halves of the
+ * parents in `parent_withdraw_id.$in`, in stored order. With
+ * `mycashback_voided_at: null` (Mongo matches it on null and on a missing
+ * field) a voided half is left out; without it every half comes back. Any
+ * other key or void value throws, so a changed filter cannot pass unnoticed.
+ */
+function companionRead(halves: Record<string, unknown>[]) {
+  const routed = new Set(['parent_withdraw_id', 'mycashback_voided_at']);
+  return (filter: Record<string, any>) => {
+    const extra = Object.keys(filter).filter((key) => !routed.has(key));
+    if (extra.length > 0) {
+      throw new Error(`unrouted companion filter: ${extra.join(',')}`);
+    }
+    const voidClause = 'mycashback_voided_at' in filter;
+    if (voidClause && filter.mycashback_voided_at !== null) {
+      throw new Error('unrouted void clause');
+    }
+    const parents = ((filter.parent_withdraw_id?.$in ?? []) as unknown[]).map(
+      (id) => String(id),
+    );
+    return makeQuery(
+      halves.filter(
+        (half) =>
+          parents.includes(String(half.parent_withdraw_id)) &&
+          (!voidClause || half.mycashback_voided_at == null),
+      ),
+    );
+  };
+}
+
+/**
  * #3129: a query over real Mongoose offer documents. Without `.lean()` it
  * resolves hydrated documents, as `find().exec()` does at runtime (their
  * fields are prototype getters, not own properties); after `.lean()` it
@@ -123,6 +159,7 @@ describe('AdminService', () => {
   let goGoPassBenefitRedemptionModel: any;
   let userModel: any;
   let feeRateModel: any;
+  let involveShopModel: { find: jest.Mock };
   let offerModel: any;
   let brandModel: any;
   let categoryModel: any;
@@ -170,6 +207,12 @@ describe('AdminService', () => {
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
   let withdrawMethodModel: any;
+  // #3106: the brand-terms history the fee and brand saves append to.
+  let brandTermsVersionModel: {
+    create: jest.Mock;
+    find: jest.Mock;
+    countDocuments: jest.Mock;
+  };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -241,6 +284,11 @@ describe('AdminService', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    brandTermsVersionModel = {
+      create: jest.fn().mockResolvedValue([]),
+      find: jest.fn(() => makeQuery([])),
+      countDocuments: jest.fn(() => makeQuery(0)),
+    };
     withdrawMethodModel = {
       // A returned transfer flags the member's saved methods for that account
       // (#3113); no saved method unless a test arranges one.
@@ -279,6 +327,7 @@ describe('AdminService', () => {
     feeRateModel.find = jest.fn();
     feeRateModel.findOne = jest.fn();
     feeRateModel.findOneAndUpdate = jest.fn();
+    involveShopModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     offerModel = {
       find: jest.fn(),
       findById: jest.fn(),
@@ -447,6 +496,10 @@ describe('AdminService', () => {
         },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
+        {
+          provide: getModelToken(InvolveShop.name),
+          useValue: involveShopModel,
+        },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -513,6 +566,10 @@ describe('AdminService', () => {
         {
           provide: getModelToken(WithdrawMethod.name),
           useValue: withdrawMethodModel,
+        },
+        {
+          provide: getModelToken(BrandTermsVersion.name),
+          useValue: brandTermsVersionModel,
         },
         { provide: getConnectionToken(), useValue: connection },
       ],
@@ -1241,6 +1298,7 @@ describe('AdminService', () => {
 
       expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
         parent_withdraw_id: { $in: [parentId] },
+        mycashback_voided_at: null,
       });
       expect(result.data).toHaveLength(1);
       expect(result.data[0]).toMatchObject({
@@ -1262,6 +1320,102 @@ describe('AdminService', () => {
       withdrawModel.find
         .mockReturnValueOnce(makeQuery([parent]))
         .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    it('PIN (#4661): getWithdrawAll > given a manual row with the payout-wallet fields > then the admin row carries them as stored', async () => {
+      const id = new Types.ObjectId();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const stored = {
+        _id: id,
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
+    });
+
+    // #4809: a voided MyCashback half no longer settles (#810), so the amount
+    // cell, built from the attached half, must not use it. The list keeps one
+    // half per parent and the last one read wins, so the voided half comes
+    // back LAST here.
+    it('getWithdrawAll > given a live half and a voided half read last > then only the live half is attached (#4809)', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 500,
+        toObject() {
+          return { _id: parentId, amount_total: 500 };
+        },
+      };
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 25,
+              mycashback_voided_at: new Date('2026-10-30T00:00:00.000Z'),
+            },
+          ]),
+        );
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        mycashback_companion: { amount_total: 40 },
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [parentId] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    it('getWithdrawAll > given only a voided half > then no companion is attached (#4809)', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 500,
+        toObject() {
+          return { _id: parentId, amount_total: 500 };
+        },
+      };
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: parentId,
+              amount_total: 25,
+              mycashback_voided_at: new Date('2026-10-30T00:00:00.000Z'),
+            },
+          ]),
+        );
       withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
 
       const result = await service.getWithdrawAll();
@@ -1685,11 +1839,13 @@ describe('AdminService', () => {
         expect(parentUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
         const [, companionUpdate] = withdrawModel.updateMany.mock.calls[0];
         expect(companionUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
       });
 
@@ -1734,6 +1890,7 @@ describe('AdminService', () => {
             $unset: {
               payout_correction_expires_at: '',
               payout_correction_noticed_at: '',
+              payout_correction_reminded_at: '',
             },
           },
           { session },
@@ -1773,6 +1930,7 @@ describe('AdminService', () => {
         expect(parentUpdate.$unset).toEqual({
           payout_correction_expires_at: '',
           payout_correction_noticed_at: '',
+          payout_correction_reminded_at: '',
         });
         expect(parentUpdate.$set.payout_correction_requested_at).toEqual(
           expect.any(Date),
@@ -3613,6 +3771,257 @@ describe('AdminService', () => {
     });
   });
 
+  describe('updateRequestWithdraw > a row whose own MyCashback void stamp is set (#4809)', () => {
+    const VOIDED_AT = new Date('2026-08-01T00:00:00.000Z');
+    const ADMIN_REFUSAL =
+      'This MyCashback withdrawal was voided, so it cannot be moved toward payment. Nothing was changed.';
+    const actor = { id: 'admin-1', label: 'Approver' };
+    const freshSlip = 'https://media.example/voided-row-slip.png';
+    const unvoided: Array<[string, Record<string, unknown>]> = [
+      ['null', { mycashback_voided_at: null }],
+      ['missing', {}],
+    ];
+
+    // A legacy MyCashback row with no parent link, as #810 left it.
+    const arrange = (row: Record<string, unknown>) => {
+      const id = new Types.ObjectId().toString();
+      const ownerId = new Types.ObjectId();
+      const stored = {
+        _id: new Types.ObjectId(id),
+        user_id: ownerId,
+        method: 'bank_transfer',
+        status: 'pending',
+        account_number: '1234567890',
+        amount_total: 97.87,
+        amount_net: 97.87,
+        currency: 'THB',
+        mycashback_id: [new Types.ObjectId()],
+        ...row,
+      };
+      withdrawModel.findById.mockReturnValue(makeQuery(stored));
+      userModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: ownerId, wallet_frozen: false }),
+      );
+      withdrawModel.findOneAndUpdate.mockImplementation(
+        (_filter: unknown, update: { $set?: Record<string, unknown> }) =>
+          makeQuery({ ...stored, ...(update?.$set ?? {}) }),
+      );
+      return { id, stored };
+    };
+
+    const expectRefusedWithNothingWritten = async (call: Promise<unknown>) => {
+      await expect(call).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'WITHDRAW_MCB_ROW_VOIDED',
+          message: ADMIN_REFUSAL,
+        }),
+      });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(withdrawModel.updateMany).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    };
+
+    it('given a pending row > then an ask for payout details is refused and nothing is written', async () => {
+      const { id } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a row already waiting for payout details > then a fresh ask is refused and nothing is written', async () => {
+      const { id } = arrange({
+        status: 'awaiting_payout_details',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['bank_name'],
+          },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a pending row with payout evidence > then approval is refused and nothing is written', async () => {
+      const { id } = arrange({
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a fresh payout slip > then approval is refused and the upload is deleted', async () => {
+      const { id } = arrange({ mycashback_voided_at: VOIDED_AT });
+      storedMediaService.upload.mockResolvedValue(freshSlip);
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          { originalname: 'slip.png' } as Express.Multer.File,
+          actor,
+        ),
+      );
+      expect(storedMediaService.deleteStored).toHaveBeenCalledWith(freshSlip);
+    });
+
+    it('given a legacy completed row > then renaming it to approved is refused and nothing is written', async () => {
+      const { id } = arrange({
+        status: 'completed',
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it.each(['pending', 'awaiting_payout_details'])(
+      'given a %s row > then rejecting it is still allowed',
+      async (status) => {
+        const { id } = arrange({ status, mycashback_voided_at: VOIDED_AT });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Voided MyCashback row.',
+          },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('rejected');
+      },
+    );
+
+    it('given an approved row > then recording a returned transfer is still allowed', async () => {
+      const { id } = arrange({
+        status: 'approved',
+        slip_file: 'stored-payout-slip',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await service.updateRequestWithdraw(
+        { id, status: 'returned', return_reason: 'Account closed.' } as never,
+        { originalname: 'bank-return.png' } as Express.Multer.File,
+        actor,
+      );
+
+      const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.status).toBe('returned');
+    });
+
+    it('given an approved row > then a replay of approved writes nothing and is not refused', async () => {
+      const { id, stored } = arrange({
+        status: 'approved',
+        slip_file: 'stored-evidence',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a row waiting for payout details > then the admin undo back to pending is refused too (founder call F1)', async () => {
+      const { id } = arrange({
+        status: 'awaiting_payout_details',
+        mycashback_voided_at: VOIDED_AT,
+      });
+
+      await expectRefusedWithNothingWritten(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      );
+    });
+
+    it('given a pending row > then a pending save is not refused (#4809 LOW 2)', async () => {
+      const { id, stored } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then the ask still goes through',
+      async (_label, stamp) => {
+        const { id } = arrange({ ...stamp });
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+          },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('awaiting_payout_details');
+      },
+    );
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then approval still goes through',
+      async (_label, stamp) => {
+        const { id } = arrange({ slip_file: 'stored-evidence', ...stamp });
+
+        await service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          actor,
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('approved');
+      },
+    );
+  });
+
   describe('withdraw status transaction invariants', () => {
     const actor = { id: 'admin-7', label: 'Approver' };
 
@@ -4499,6 +4908,232 @@ describe('AdminService', () => {
       expect(project.ingest_fx_at).toBe(1);
     });
 
+    describe('paid-only label (#3107 follow-up 6)', () => {
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      const BEFORE = new Date('2026-11-01T03:00:00.000Z');
+      let previousPaidOnly: string | undefined;
+
+      beforeEach(() => {
+        previousPaidOnly = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+      });
+
+      afterEach(() => {
+        if (previousPaidOnly === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousPaidOnly;
+        }
+      });
+
+      /** A list row as Mongo returns it while the facts are projected. */
+      function listRow(
+        id: string,
+        facts: Record<string, unknown>,
+      ): Record<string, unknown> {
+        return {
+          _id: id,
+          conversion_id: id,
+          conversion_status: facts.conversion_status,
+          payout: 40,
+          payoutNew: 36,
+          admin_paid_only: { ...facts },
+        };
+      }
+
+      function listProject(): Record<string, unknown> {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        const stage = pipeline.find(
+          (s): s is { $project: Record<string, unknown> } =>
+            typeof s.$project === 'object' && s.$project !== null,
+        );
+        return stage!.$project;
+      }
+
+      it('getConversionAll > given the cut-over set > then the row projection carries the admin facts', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+        conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+        await service.getConversionAll();
+
+        expect(listProject().admin_paid_only).toEqual({
+          conversion_status: '$conversion_status',
+          source: '$source',
+          offer_name: '$offer_name',
+          quest_synthetic_reward: '$quest_synthetic_reward',
+          datetime_conversion: '$datetime_conversion',
+          partner_status: '$partner_status',
+          partner_paid_at: '$partner_paid_at',
+          partner_approved_at: '$partner_approved_at',
+          partner_reversal_open_at: '$partner_reversal_open_at',
+        });
+      });
+
+      it('getConversionAll > given the cut-over set > then an Involve order approved after it and not paid is marked and keeps its stored status', async () => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = '2026-11-10T00:00:00+07:00';
+        const involve = {
+          conversion_status: 'approved',
+          source: 'involve',
+          offer_name: 'Shopee TH - CPS',
+          datetime_conversion: BEFORE,
+          partner_approved_at: AFTER,
+        };
+        conversionModel.aggregate
+          .mockReturnValueOnce(
+            makeQuery([
+              listRow('waiting', involve),
+              listRow('paid', { ...involve, partner_paid_at: AFTER }),
+              listRow('accesstrade', { ...involve, source: 'accesstrade' }),
+              listRow('pending', { ...involve, conversion_status: 'pending' }),
+            ]),
+          )
+          .mockReturnValueOnce(makeQuery([{ total: 4 }]));
+
+        const result = await service.getConversionAll();
+
+        const rows = result.data as Array<Record<string, unknown>>;
+        expect(
+          rows.map((r) => ({
+            id: r._id,
+            status: r.conversion_status,
+            marked: r.awaiting_partner_payment ?? null,
+            facts: 'admin_paid_only' in r,
+          })),
+        ).toEqual([
+          { id: 'waiting', status: 'approved', marked: true, facts: false },
+          { id: 'paid', status: 'approved', marked: null, facts: false },
+          { id: 'accesstrade', status: 'approved', marked: null, facts: false },
+          { id: 'pending', status: 'pending', marked: null, facts: false },
+        ]);
+        expect(result.pagination.total).toBe(4);
+      });
+
+      it('getConversionAll > given the cut-over unset > then the projection gains nothing and no row is marked', async () => {
+        const plain = {
+          _id: 'plain',
+          conversion_id: 'plain',
+          conversion_status: 'approved',
+          payout: 40,
+        };
+        conversionModel.aggregate
+          .mockReturnValueOnce(makeQuery([{ ...plain }]))
+          .mockReturnValueOnce(makeQuery([{ total: 1 }]));
+
+        const result = await service.getConversionAll();
+
+        expect({
+          projected: 'admin_paid_only' in listProject(),
+          rows: result.data,
+        }).toEqual({ projected: false, rows: [plain] });
+      });
+    });
+
+    describe('taken-back label (#3107 D3-B follow-up 2)', () => {
+      let previousPaidOnly: string | undefined;
+
+      beforeEach(() => {
+        previousPaidOnly = process.env.PAID_ONLY_WITHDRAW_FROM;
+        delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+      });
+
+      afterEach(() => {
+        if (previousPaidOnly === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previousPaidOnly;
+        }
+      });
+
+      function listProject(): Record<string, unknown> {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        const stage = pipeline.find(
+          (s): s is { $project: Record<string, unknown> } =>
+            typeof s.$project === 'object' && s.$project !== null,
+        );
+        return stage!.$project;
+      }
+
+      it('getConversionAll > given the cut-over unset > then the projection carries the take-back marker', async () => {
+        conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+        await service.getConversionAll();
+
+        expect(listProject().admin_partner_reversal_open_at).toBe(
+          '$partner_reversal_open_at',
+        );
+      });
+
+      it('getConversionAll > given an order with an open take-back > then it is marked, keeps its stored status, and no marker key reaches the response', async () => {
+        const openAt = new Date('2026-10-29T00:00:00Z');
+        conversionModel.aggregate
+          .mockReturnValueOnce(
+            makeQuery([
+              {
+                _id: 'taken',
+                conversion_id: 'taken',
+                conversion_status: 'approved',
+                payout: 40,
+                admin_partner_reversal_open_at: openAt,
+              },
+              {
+                _id: 'plain',
+                conversion_id: 'plain',
+                conversion_status: 'approved',
+                payout: 40,
+              },
+            ]),
+          )
+          .mockReturnValueOnce(makeQuery([{ total: 2 }]));
+
+        const result = await service.getConversionAll();
+
+        const rows = result.data as Array<Record<string, unknown>>;
+        expect(
+          rows.map((r) => ({
+            id: r._id,
+            status: r.conversion_status,
+            marked: r.partner_reversal_open ?? null,
+            key: 'admin_partner_reversal_open_at' in r,
+          })),
+        ).toEqual([
+          { id: 'taken', status: 'approved', marked: true, key: false },
+          { id: 'plain', status: 'approved', marked: null, key: false },
+        ]);
+      });
+    });
+
+    it('getConversionAll > given the list projection > then it includes which rate priced an ingest FX row (#3097)', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+
+      await service.getConversionAll();
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, unknown>
+      >;
+      const projectStage = pipeline.find(
+        (stage): stage is { $project: Record<string, unknown> } =>
+          typeof stage.$project === 'object' && stage.$project !== null,
+      );
+      expect({
+        source: projectStage?.$project.ingest_fx_source,
+        botDay: projectStage?.$project.ingest_fx_bot_day,
+        lastGood: projectStage?.$project.ingest_fx_last_good,
+      }).toEqual({ source: 1, botDay: 1, lastGood: 1 });
+    });
+
     // #1890 — scope the conversion ledger to one launch market. Same
     // denormalisation as withdrawals: `market` is stamped on the row at ingest
     // so the $match stays a single indexed field test.
@@ -5336,6 +5971,85 @@ describe('AdminService', () => {
         { upsert: true, returnDocument: 'after', session },
       );
     });
+
+    // #3106: a fee % or global Max cap change is a brand-terms version, written
+    // in the fee save's transaction.
+    it('updateFeeRate > given a fee % change > then it records a terms version in the same transaction (#3106)', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 25 }),
+      );
+
+      const t0 = Date.now();
+      await service.updateFeeRate(
+        { system: 25 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+      const t1 = Date.now();
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      // #3106: the fee % version takes effect at the save, not a later instant.
+      const at = (
+        brandTermsVersionModel.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            scope: 'fee_structure',
+            fee_rate_id: feeId,
+            effective_from: expect.any(Date),
+            before: { fee_percent: 30, global_max_cap: null },
+            after: { fee_percent: 25, global_max_cap: null },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+          }),
+        ],
+        { session },
+      );
+    });
+
+    it('updateFeeRate > given only a withdrawal fee change > then no terms version is recorded', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, global_withdraw_fee: 25 }),
+      );
+
+      await service.updateFeeRate(
+        { global_withdraw_fee: 25 } as never,
+        feeId,
+        HQ_ACCESS,
+        feeActor,
+      );
+
+      expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateFeeRate > given the terms version cannot be written > then the fee save fails with it', async () => {
+      const feeId = new Types.ObjectId().toHexString();
+      feeRateModel.findOne.mockReturnValue(makeQuery(storedFee(feeId)));
+      feeRateModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: feeId, system: 25 }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+
+      await expect(
+        service.updateFeeRate(
+          { system: 25 } as never,
+          feeId,
+          HQ_ACCESS,
+          feeActor,
+        ),
+      ).rejects.toThrow('version write failed');
+    });
   });
 
   describe('getFeeRateHistory', () => {
@@ -5379,6 +6093,190 @@ describe('AdminService', () => {
         page: 2,
         limit: 10,
       });
+    });
+  });
+
+  describe('getOfferTermsHistory', () => {
+    const offerObjectId = new Types.ObjectId();
+    const offerId = offerObjectId.toHexString();
+    const vnOffer = () => ({
+      _id: offerObjectId,
+      source: 'involve',
+      offer_id: 5031,
+      countries_iso: ['VN'],
+    });
+
+    it('getOfferTermsHistory > given an offer the admin may read > then it lists its versions by the stamp join key (#3106)', async () => {
+      const offerQuery = makeQuery(vnOffer());
+      offerModel.findById.mockReturnValue(offerQuery);
+      const versionId = new Types.ObjectId();
+      brandTermsVersionModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: versionId,
+            scope: 'offer',
+            effective_from: new Date('2026-10-28T03:15:00.000Z'),
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            actor_role: 'superadmin',
+            offer_source: 'involve',
+            offer_id: 5031,
+          },
+        ]),
+      );
+      brandTermsVersionModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getOfferTermsHistory(offerId, HQ_ACCESS);
+
+      expect(offerQuery.select).toHaveBeenCalledWith(
+        'source offer_id countries countries_iso',
+      );
+      expect(brandTermsVersionModel.find).toHaveBeenCalledWith({
+        scope: 'offer',
+        offer_source: 'involve',
+        offer_id: 5031,
+        offer_ref: offerObjectId,
+      });
+      expect(result).toEqual({
+        total: 1,
+        data: [
+          {
+            id: versionId.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+          },
+        ],
+      });
+    });
+
+    it('getOfferTermsHistory > given two offers that share a join key > then the one asked for lists only its own versions and total (#3106)', async () => {
+      // A legacy offer stored without a source and an 'involve' offer with the
+      // same offer_id coalesce to one join key; only the offer's _id tells the
+      // two histories apart.
+      const legacy = {
+        _id: new Types.ObjectId(),
+        offer_id: 5031,
+        countries_iso: ['VN'],
+      };
+      const involve = {
+        _id: new Types.ObjectId(),
+        source: 'involve',
+        offer_id: 5031,
+        countries_iso: ['VN'],
+      };
+      const offers = [legacy, involve];
+      offerModel.findById.mockImplementation((id: Types.ObjectId) =>
+        makeQuery(offers.find((offer) => offer._id.equals(id)) ?? null),
+      );
+      const legacyVersion = {
+        _id: new Types.ObjectId(),
+        scope: 'offer',
+        offer_ref: legacy._id,
+        offer_source: 'involve',
+        offer_id: 5031,
+        effective_from: new Date('2026-10-28T03:15:00.000Z'),
+        before: { max_cap: null, member_rate: 7 },
+        after: { max_cap: 10, member_rate: 7 },
+        actor_id: 'admin-7',
+        actor_label: 'ploy.k',
+        actor_role: 'superadmin',
+      };
+      const involveVersion = {
+        ...legacyVersion,
+        _id: new Types.ObjectId(),
+        offer_ref: involve._id,
+        effective_from: new Date('2026-10-28T04:00:00.000Z'),
+      };
+      const stored: Record<string, unknown>[] = [legacyVersion, involveVersion];
+      // Equality on every filter key, as a find matches: the join key alone
+      // matches both offers' versions, and offer_ref tells them apart.
+      const storedMatching = (filter: Record<string, unknown>) =>
+        stored.filter((row) =>
+          Object.entries(filter).every(
+            ([key, value]) => String(row[key]) === String(value),
+          ),
+        );
+      brandTermsVersionModel.find.mockImplementation((filter) =>
+        makeQuery(storedMatching(filter)),
+      );
+      brandTermsVersionModel.countDocuments.mockImplementation((filter) =>
+        makeQuery(storedMatching(filter).length),
+      );
+
+      const legacyHistory = await service.getOfferTermsHistory(
+        legacy._id.toHexString(),
+        HQ_ACCESS,
+      );
+      expect(legacyHistory).toEqual({
+        total: 1,
+        data: [
+          {
+            id: legacyVersion._id.toHexString(),
+            effective_from: '2026-10-28T03:15:00.000Z',
+            actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
+            before: { max_cap: null, member_rate: 7 },
+            after: { max_cap: 10, member_rate: 7 },
+          },
+        ],
+      });
+      const involveHistory = await service.getOfferTermsHistory(
+        involve._id.toHexString(),
+        HQ_ACCESS,
+      );
+      expect(involveHistory.total).toBe(1);
+      expect(involveHistory.data.map((entry) => entry.id)).toEqual([
+        involveVersion._id.toHexString(),
+      ]);
+    });
+
+    it("getOfferTermsHistory > given an offer outside the admin's markets > then it is refused and no version is read", async () => {
+      offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
+      const thAccess = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+      await expect(
+        service.getOfferTermsHistory(offerId, thAccess),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given no offer with that id > then it answers not found and reads no version', async () => {
+      offerModel.findById.mockReturnValue(makeQuery(null));
+      await expect(
+        service.getOfferTermsHistory(offerId, HQ_ACCESS),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given an id that is not an ObjectId > then it is refused before any read', async () => {
+      await expect(
+        service.getOfferTermsHistory('not-an-id', HQ_ACCESS),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(offerModel.findById).not.toHaveBeenCalled();
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getOfferTermsHistory > given a service built without the brand terms history model > then it answers 503, not an empty list or a TypeError (#3106)', async () => {
+      // The Nest-built `service` always has the model; only a service built
+      // without the optional model reaches this guard.
+      const withoutHistory = Object.create(
+        AdminService.prototype,
+      ) as AdminService;
+      Object.assign(withoutHistory as unknown as Record<string, unknown>, {
+        offerModel,
+      });
+      offerModel.findById.mockReturnValue(makeQuery(vnOffer()));
+
+      await expect(
+        withoutHistory.getOfferTermsHistory(offerId, HQ_ACCESS),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(offerModel.findById).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.find).not.toHaveBeenCalled();
     });
   });
 
@@ -5769,6 +6667,290 @@ describe('AdminService', () => {
 
   describe('updateOffer', () => {
     const offerId = new Types.ObjectId().toHexString();
+
+    // #3106: a save that moves a brand's Max cap or member rate appends a
+    // brand-terms version, naming who saved it.
+    it('updateOffer > given a Max cap switched on > then it records the brand terms version with who saved it (#3106)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      const t0 = Date.now();
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+      const t1 = Date.now();
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      // #3106: the brand save's version takes effect at the save, not a later instant.
+      const at = (
+        brandTermsVersionModel.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+      expect(brandTermsVersionModel.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_ref: offerId,
+            offer_source: 'involve',
+            offer_id: 42,
+            before: { max_cap: 0, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94 },
+            actor_id: 'admin-7',
+            effective_from: expect.any(Date),
+          }),
+        ],
+      ]);
+    });
+
+    it('updateOffer > given a save that leaves the Max cap and member rate as they were > then no terms version is recorded', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { offer_name_display: 'Nike' });
+
+      expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('updateOffer > given an AccessTrade brand whose Max cap is switched on > then the version is keyed to AccessTrade, not Involve (#3106)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_source: 'accesstrade',
+            offer_id: 42,
+          }),
+        ],
+      ]);
+    });
+
+    it('updateOffer > given the terms version cannot be written outside a transaction > then the brand save still succeeds', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await expect(
+          service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+            id: 'admin-7',
+            label: 'ploy.k',
+            role: 'superadmin',
+          }),
+        ).resolves.toMatchObject({ max_cap: 10 });
+        expect(errorLog).toHaveBeenCalledWith(
+          expect.stringContaining('brand_terms_version_not_recorded offer='),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
+    it("updateOffer > through the integrity write > given a member rate change > then the version is written in the save's session (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 5,
+        }),
+      );
+
+      await service.updateOffer(offerId, { commission_store: 5 });
+
+      expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            before: { max_cap: 50, member_rate: 2.94 },
+            after: { max_cap: 50, member_rate: 5 },
+            actor_id: null,
+          }),
+        ],
+        { session },
+      );
+    });
+
+    it("updateOffer > through the integrity write > given the version cannot be written in the save's session > then the save fails with it (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 50,
+          commission_store: 5,
+        }),
+      );
+      brandTermsVersionModel.create.mockRejectedValueOnce(
+        new Error('version write failed'),
+      );
+
+      await expect(
+        service.updateOffer(offerId, { commission_store: 5 }),
+      ).rejects.toThrow('version write failed');
+    });
+
+    it("updateOffer > through the integrity write > given a Max-cap-only save from a signed-in admin > then the version names that admin and is written in the save's session (#3106)", async () => {
+      const session = { id: 'integrity-session' };
+      categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
+        writer(session),
+      );
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        }),
+      );
+
+      await service.updateOffer(offerId, { max_cap: 10 }, HQ_ACCESS, {
+        id: 'admin-7',
+        label: 'ploy.k',
+        role: 'superadmin',
+      });
+
+      expect(brandTermsVersionModel.create).toHaveBeenCalledTimes(1);
+      expect(brandTermsVersionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            actor_id: 'admin-7',
+            after: { max_cap: 10, member_rate: 2.94 },
+          }),
+        ],
+        { session },
+      );
+    });
 
     it('updateOffer > before activation > preserves the standalone legacy update before readiness or durable media gates', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
@@ -8029,6 +9211,114 @@ describe('AdminService', () => {
         });
       });
 
+      it('given an upsize above partner x 70% > then it is saved as typed and flagged, and the shop rate is not rewritten', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 4883,
+          offer_name: 'Agoda',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, upsize_special_commission: 4.9 }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { upsize_special_commission: 4.9 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.upsize_special_commission).toBe(4.9);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              status: 'over_ceiling',
+              percent_ceiling: 2.94,
+              findings: [
+                {
+                  field: 'upsize_special_commission',
+                  member: '4.9%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
+      it('given an Xtra shop stored above its partner rate > then the save is flagged and the shop row is not written', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 5031,
+          offer_name: 'Shopee',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, commission_store: 2.94 }),
+        );
+        involveShopModel.find.mockReturnValue(
+          makeQuery([
+            {
+              shopId: 1001,
+              shopName: 'Boosted',
+              cashbackRate: 0.05,
+              commissionRateRaw: '0.042',
+            },
+          ]),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 2.94 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.commission_store).toBe(2.94);
+        expect(persisted).not.toHaveProperty('cashbackRate');
+        expect(involveShopModel.find).toHaveBeenCalledTimes(1);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              findings: [
+                {
+                  field: 'xtra:Boosted',
+                  member: '3.5%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
       it('given a saved member rate at partner x 70%, cut > then nothing is flagged', async () => {
         categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
           legacy(),
@@ -8345,6 +9635,66 @@ describe('AdminService', () => {
       ).rejects.toMatchObject({
         status: 400,
         message: 'A category named "Taken" already exists.',
+      });
+    });
+
+    // A raw `Error` reaches the sanitised filter as a 500, which told admins
+    // the server broke when the category was simply gone or edited meanwhile.
+    it('updateCategory > before activation, given an unknown id > then it rejects with 404', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      categoryModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateCategory(categoryId, { name: 'Travel' }),
+      ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
+      expect(categoryModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given an unknown id > then it rejects with 404', async () => {
+      categoryModel.findById.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.updateCategory(categoryId, { name: 'Travel' }),
+      ).rejects.toMatchObject({ status: 404, message: 'Category not found' });
+      expect(
+        categoryIntegrity.updateLegacyCategoryMetadata,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given the category was archived before the media commit > then it rejects with 404', async () => {
+      categoryModel.findById.mockReturnValue(
+        makeQuery({ _id: categoryId, name: 'Travel', image: 'old.png' }),
+      );
+      categoryModel.findOne.mockReturnValue(makeQuery(null));
+      storedMediaService.upload.mockResolvedValue('new.png');
+
+      await expect(
+        service.updateCategory(categoryId, {
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        }),
+      ).rejects.toMatchObject({
+        status: 404,
+        message: 'Category not found or inactive',
+      });
+      expect(categoryModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCategory > given a concurrent edit bumped the revision > then it rejects with 409', async () => {
+      categoryModel.findById.mockReturnValue(
+        makeQuery({ _id: categoryId, name: 'Travel', image: 'old.png' }),
+      );
+      categoryModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+      storedMediaService.upload.mockResolvedValue('new.png');
+
+      await expect(
+        service.updateCategory(categoryId, {
+          image: { originalname: 'new.png' } as Express.Multer.File,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: 'Category changed; refresh and try again.',
       });
     });
 
@@ -11504,6 +12854,124 @@ describe('AdminService', () => {
       expect(
         withdrawModel.find.mock.results[0].value.select,
       ).toHaveBeenCalledWith(expect.stringContaining(' bank_name '));
+    });
+
+    // #4809: the totals leave a voided MyCashback half out (#810). The summary
+    // keeps one half per parent and the last one read wins, so the pending
+    // request's voided half comes back LAST; the transferred request's only
+    // half is voided.
+    it('getWithdrawSummary > given voided MyCashback halves > then the totals leave them out (#4809)', async () => {
+      const pendingId = new Types.ObjectId();
+      const paidId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: pendingId,
+              status: 'pending',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+              createdAt: new Date('2026-10-01T00:00:00.000Z'),
+            },
+            {
+              _id: paidId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: pendingId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+            {
+              parent_withdraw_id: paidId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 490 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 490,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [pendingId, paidId] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    // #4809 LOW 3: the voided-halves case above gives the transferred parent
+    // only a voided half, so skipping companions on settled rows still totals
+    // 490. A live half on a settled parent pins transferred at 530 (the live
+    // 40). Dropping the void clause lets the later voided 25 win, 515.
+    it('getWithdrawSummary > given a settled parent with a live half > then transferred includes that half (#4809)', async () => {
+      const settledId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: settledId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 0, totalThb: 0 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 530,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [settledId] },
+        mycashback_voided_at: null,
+      });
     });
   });
 });

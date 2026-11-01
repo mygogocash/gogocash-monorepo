@@ -23,6 +23,7 @@ import {
 } from "@mobile/account/myCashbackSurfaces";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
 import { useSocialLinks } from "@mobile/account/useSocialLinks";
+import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
 import {
   formatProfileWalletAmountTHB,
@@ -555,7 +556,8 @@ function ProfileSocialLinkSection() {
   const toast = useToast();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks();
+  const stepUp = useAddSignInStepUp();
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks({ requestProof: stepUp.requestProof, requestTelegramAgain: stepUp.requestTelegramAgain });
 
   const handlePress = async (provider: SocialLinkProvider) => {
     if (!state.links[provider] && !isProviderSupported(provider)) {
@@ -653,6 +655,7 @@ function ProfileSocialLinkSection() {
           );
         })}
       </View>
+      {stepUp.sheet}
     </View>
   );
 }

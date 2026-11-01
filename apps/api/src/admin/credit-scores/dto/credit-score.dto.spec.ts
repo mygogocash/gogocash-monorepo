@@ -57,4 +57,25 @@ describe('OverrideCreditScoreDto under the global ValidationPipe (#4070)', () =>
       'property adminId should not exist',
     );
   });
+
+  it.each([
+    ['an empty', ''],
+    ['a whitespace-only', '   '],
+  ])('refuses %s reason with 400 (#4070)', async (_label, reason) => {
+    const response = await request(app.getHttpServer())
+      .put('/credit-score-override-test')
+      .send({ newScore: 650, reason });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(
+      'reason should not be empty',
+    );
+  });
+
+  it('trims the reason it accepts (#4070)', async () => {
+    const response = await request(app.getHttpServer())
+      .put('/credit-score-override-test')
+      .send({ newScore: 650, reason: '  goodwill  ' });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ newScore: 650, reason: 'goodwill' });
+  });
 });

@@ -17,6 +17,7 @@ import {
   REFERRAL_TILE_VALUE,
 } from "@/components/referral/referralTableStyle";
 import { getReferralInsights } from "@/lib/api/adminModulesApi";
+import type { ReferralInsights } from "@/types/adminModules";
 import type { DashboardInsightRangeValue } from "@/types/api";
 
 /**
@@ -50,6 +51,9 @@ const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
 /** Where the money tile goes. */
 const PAYOUT_LEDGER_HREF = "/referral-payouts";
 
+/** #4361: a line under a tile's foot, in the foot's role and colour. */
+const TILE_NOTE = "text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400";
+
 /**
  * A figure, its heading and the sentence that stops it being misread.
  *
@@ -60,11 +64,14 @@ const PAYOUT_LEDGER_HREF = "/referral-payouts";
 function Tile({
   label,
   value,
+  notes = [],
   foot,
   href,
 }: {
   label: string;
   value: string;
+  /** #4361: lines under the foot, such as money the figure leaves out. */
+  notes?: readonly string[];
   foot: string;
   href?: string;
 }) {
@@ -73,6 +80,11 @@ function Tile({
       <p className={REFERRAL_TILE_LABEL}>{label}</p>
       <p className={REFERRAL_TILE_VALUE}>{value}</p>
       <p className={REFERRAL_TILE_FOOT}>{foot}</p>
+      {notes.map((note) => (
+        <p key={note} className={TILE_NOTE}>
+          {note}
+        </p>
+      ))}
     </>
   );
   if (!href) return <div className={REFERRAL_TILE}>{body}</div>;
@@ -84,6 +96,47 @@ function Tile({
       {body}
     </Link>
   );
+}
+
+/** 18B (#4812, R119): "N taken back" for a count above 0, else nothing. */
+function takenBackWords(count: number | undefined): string | null {
+  return count !== undefined && count > 0
+    ? `${count.toLocaleString()} taken back`
+    : null;
+}
+
+/**
+ * #4361: the paid bonuses Bonus paid (THB only) leaves out, one line each:
+ * each other currency in its own money, as the API sends them (A to Z),
+ * never added to THB and never converted; then how many have a currency
+ * that cannot be read. 18B (#4812, R119): a currency line says how many of
+ * its bonuses were taken back; its money stays gross. An unknown currency
+ * joins no count, as it joins no total.
+ */
+function paidApart(data: ReferralInsights | undefined): string[] {
+  const lines = (data?.bonusPaidOtherCurrencies ?? []).map((other) => {
+    const takenBack = takenBackWords(other.takenBackCount);
+    const money = `Also ${other.amount.toLocaleString()} ${other.currency}`;
+    return takenBack ? `${money} · ${takenBack}` : money;
+  });
+  const unknown = data?.bonusPaidCurrencyUnknown ?? 0;
+  if (unknown > 0) {
+    lines.push(
+      `${unknown.toLocaleString()} ${unknown === 1 ? "bonus" : "bonuses"} in an unknown currency`,
+    );
+  }
+  return lines;
+}
+
+/**
+ * 18B (#4812, R119): how many of the THB bonuses in Bonus paid the clawback
+ * took back, so it is the first line under the THB figure and its foot,
+ * before any other currency. They stay in Bonus paid, which is gross; no
+ * line when none.
+ */
+function takenBackNote(data: ReferralInsights | undefined): string[] {
+  const takenBack = takenBackWords(data?.bonusPaidTakenBack);
+  return takenBack ? [takenBack] : [];
 }
 
 export default function ReferralInsightsPanel() {
@@ -156,6 +209,7 @@ export default function ReferralInsightsPanel() {
           <Tile
             label="Paid bonus"
             value={count(data?.bonusPaid)}
+            notes={[...takenBackNote(data), ...paidApart(data)]}
             foot={`${data?.currency ?? "THB"} · opens the payouts list`}
             href={PAYOUT_LEDGER_HREF}
           />

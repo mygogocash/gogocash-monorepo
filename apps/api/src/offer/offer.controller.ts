@@ -81,11 +81,29 @@ const OFFER_PUBLIC_MAX_LIMIT = 100;
 const OFFER_PUBLIC_DEFAULT_LIMIT = 10;
 const OFFER_PUBLIC_MAX_PAGE = 1000;
 
+/**
+ * Admin list (`GET /offer/admin`) page-size ceiling. The console's largest
+ * request is 300 (QuestTable brand list; pending review asks for 200), so 500
+ * leaves headroom. Clamped rather than rejected, like the public list, so a
+ * future larger console request is truncated instead of failing outright.
+ */
+const OFFER_ADMIN_MAX_LIMIT = 500;
+const OFFER_ADMIN_DEFAULT_LIMIT = 10;
+
 /** Clamp to [1, max], mapping NaN/0/negative to `fallback`. */
 function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
   const parsed = Math.floor(Number(raw));
   if (!Number.isFinite(parsed) || parsed < 1) return fallback;
   return Math.min(parsed, max);
+}
+
+/**
+ * #4361: how the admin category list reads `search`, shared by the list and
+ * its summary so the rows and the counts read the same text. Never trimmed,
+ * as the list has never trimmed it.
+ */
+function adminCategorySearch(request: Request): string {
+  return request.query.search ? request.query.search?.toString() : '';
 }
 
 @Controller('offer')
@@ -413,7 +431,11 @@ export class OfferController {
   })
   findAllAdmin(@Req() request: Request) {
     const page = request.query.page ? Number(request.query.page) : 1;
-    const limit = request.query.limit ? Number(request.query.limit) : 10;
+    const limit = clampPositiveInt(
+      request.query.limit,
+      OFFER_ADMIN_DEFAULT_LIMIT,
+      OFFER_ADMIN_MAX_LIMIT,
+    );
     const search = request.query.search ? request.query.search?.toString() : '';
     const category = request.query.category
       ? request.query.category?.toString()
@@ -508,8 +530,38 @@ export class OfferController {
   })
   @Get('admin/category/list')
   getAdminCategoryList(@Req() request: Request) {
-    const search = request.query.search ? request.query.search?.toString() : '';
-    return this.offerService.getAdminCategoryList(search);
+    return this.offerService.getAdminCategoryList(adminCategorySearch(request));
+  }
+
+  /**
+   * #4361 (BE-02, pages 33 and 38): per category the list above shows for the
+   * same search, its live brands and the live brands on its terms. It has the
+   * list's guards exactly (viewer, readable through the admin MCP, no
+   * permission, no rate limit) and the list's reading of `search`; every other
+   * query key is ignored, as on the list. Categories are global, like the
+   * list, so no country scope is read. No read row: the list writes none, and
+   * no member data is counted.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @AdminMcpRead()
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search Category name',
+  })
+  @ApiOperation({
+    summary:
+      'Admin: per listed category, its live brands and the live brands on its terms.',
+  })
+  @Get('admin/category/list/summary')
+  getAdminCategoryListSummary(@Req() request: Request) {
+    return this.offerService.getAdminCategoryListSummary(
+      adminCategorySearch(request),
+    );
   }
 
   @ApiQuery({

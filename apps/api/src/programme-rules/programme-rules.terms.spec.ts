@@ -188,4 +188,32 @@ describe('partner terms text and hash', () => {
     expect(isPromotionMethod('cashback')).toBe(true);
     expect(isPromotionMethod('cash back')).toBe(false);
   });
+
+  it('pins the stored hash of an en-dash text (#4419: dashes stay out of the hash)', () => {
+    // Computed on origin/main aba8f8c27, before #4419. Dash normalisation must
+    // not reach partnerTermsHash, or every synced en-dash text reads as changed.
+    expect(
+      partnerTermsHash(
+        'Allowed promotion methods:\n- Cash' +
+          String.fromCharCode(0x2013) +
+          'back',
+      ),
+    ).toBe('c39008526e4f46807a76a1559fc1f4787655d584cac808b6635bdcdd96a7cd60');
+  });
+});
+
+describe('parsePartnerTerms dash forms (#4419)', () => {
+  const EN_DASH = String.fromCharCode(0x2013);
+
+  it('reads an en dash in cash-back as a hyphen, under an allowed or a prohibited heading', () => {
+    expect(
+      parsePartnerTerms('Allowed promotion methods:\n- Cash' + EN_DASH + 'back')
+        .cashback,
+    ).toBe('allowed');
+    expect(
+      parsePartnerTerms(
+        'Prohibited promotion methods:\n- Cash' + EN_DASH + 'back',
+      ).cashback,
+    ).toBe('prohibited');
+  });
 });

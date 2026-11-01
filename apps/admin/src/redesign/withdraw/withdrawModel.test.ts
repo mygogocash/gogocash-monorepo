@@ -10,6 +10,7 @@ import {
   payToSummary,
   payoutKind,
   withdrawBoardPill,
+  withdrawDisplayStatus,
   withdrawPill,
 } from "./withdrawModel";
 import {
@@ -77,6 +78,27 @@ describe("amountLines", () => {
     const lines = amountLines(manualCrypto);
     expect(lines.transfer).toBe("45.00 USDC");
     expect(lines.feeWorking).toBe("");
+  });
+
+  it("given a crypto row past 2 decimals > then six decimals on every amount line, cut (#3106 owner call 3)", () => {
+    expect(
+      amountLines({
+        ...manualCrypto,
+        amount_total: 10.5555,
+        withdraw_fee_final: 0.335,
+        withdraw_fee_base: 0.5,
+        withdraw_fee_discount: 0.165,
+        coupon_code: "HALF",
+      }),
+    ).toEqual({
+      transfer: "10.2205 USDC",
+      transferCopy: "10.2205",
+      breakdown: "GGC 10.5555 · Fee 0.335",
+      deducted: "10.5555 USDC",
+      deductedFrom: "GGC 10.5555",
+      fee: "− 0.335 USDC",
+      feeWorking: "0.50 fee − 0.165 coupon HALF",
+    });
   });
 });
 
@@ -205,5 +227,38 @@ describe("manualPayoutTuple", () => {
     ["a short wallet", { address: "0x1234" }],
   ])("given %s > then null, so it cannot be marked paid", (_, patch) => {
     expect(manualPayoutTuple({ ...manualCrypto, ...patch })).toBeNull();
+  });
+});
+
+describe("withdrawDisplayStatus > the expiry job's rejection reads Expired (#3473, #4356)", () => {
+  it("given rejected with payout_details_expired > then expired, and the pill reads Expired", () => {
+    const row = {
+      status: "rejected",
+      rejection_code: "payout_details_expired",
+    };
+    expect(withdrawDisplayStatus(row)).toBe("expired");
+    expect(withdrawBoardPill(withdrawDisplayStatus(row)).label).toBe("Expired");
+  });
+
+  it("given the stored word in another case > then still expired", () => {
+    expect(
+      withdrawDisplayStatus({
+        status: " Rejected ",
+        rejection_code: "payout_details_expired",
+      }),
+    ).toBe("expired");
+  });
+
+  it("given an admin's rejection > then rejected", () => {
+    expect(withdrawDisplayStatus({ status: "rejected" })).toBe("rejected");
+  });
+
+  it("given the code on a request that is not rejected > then its own status", () => {
+    expect(
+      withdrawDisplayStatus({
+        status: "pending",
+        rejection_code: "payout_details_expired",
+      }),
+    ).toBe("pending");
   });
 });

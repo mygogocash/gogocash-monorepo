@@ -6,6 +6,9 @@ import {
   settleFxRefreshesForTests,
 } from 'src/utils/helper';
 
+import { mapListCheckToWalletTxRows } from '../../../app/src/api/walletTransactions';
+
+import { toMemberListCheck } from './member-withdraw';
 import { QUEST_REWARD_OFFER_NAME } from './synthetic-payout-conversion';
 import { WithdrawService } from './withdraw.service';
 
@@ -92,6 +95,31 @@ const PRODUCTION_WITHDRAWAL: WithdrawRow = {
   mycashback_id: [],
 };
 
+/** A partner take-back of ฿50 on the first order, as applyPartnerReversal writes it. */
+const TAKE_BACK_LINE = {
+  _id: new Types.ObjectId(),
+  user_id: USER_ID,
+  type: 'debit',
+  amount: 50,
+  currency: 'THB',
+  reason: 'Lazada notice: Order was cancelled or returned',
+  admin_id: 'system:partner-reversal',
+  admin_name: 'Partner notice (automatic)',
+  idempotency_key: 'partner-reversal:6720f0f0f0f0f0f0f0f0f0b2:1:take_back',
+  idempotency_effect_hash: 'a'.repeat(64),
+  createdAt: new Date('2026-10-29T03:00:00.000Z'),
+  partner_reversal: {
+    kind: 'take_back',
+    conversion_object_id: CONVERSIONS[0]._id,
+    conversion_id: '9100',
+    source: 'involve',
+    episode: 1,
+    partner_status: 'rejected',
+    reason_type: 'cancelled_or_returned',
+    brand: 'Lazada',
+  },
+};
+
 /**
  * Emulates the two Mongo predicates the reads use: `{ mycashback_id: [] }`
  * matches only a literal empty array, and `status: { $in }` is exact.
@@ -114,7 +142,7 @@ function matchesWithdrawFilter(
 
 function buildService(
   withdrawals: WithdrawRow[],
-  adjustments: Array<{ type: string; amount: number; currency: string }>,
+  adjustments: Array<Record<string, unknown>>,
 ): WithdrawService {
   // No MyCashback link: the GoGoCash balance is the whole subject here.
   const user = { _id: USER_ID, market: 'TH', mycashback_linked_ids: [] };
@@ -392,5 +420,114 @@ describe('wallet ledger: list-check figures add up to the withdrawable balance',
       both.check.totalPayoutTHB,
       10,
     );
+  });
+
+  describe('#3107 D3-B member display: the take-back line in the wallet answers', () => {
+    it('given a 50 take-back on the production member > then the balance drops by 50, nothing is owed, and only the member list-check carries the line', async () => {
+      const service = buildService([PRODUCTION_WITHDRAWAL], [TAKE_BACK_LINE]);
+      const check = await service.checkWithdraw(USER_ID.toString());
+      const member = await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { memberStatusWords: true },
+      );
+      const admin = await service.listCheckWithdrawNew(USER_ID.toString());
+
+      expect(check.netAmountTHB).toBeCloseTo(256.36, 10);
+      expect('amountStillOwedTHB' in check).toBe(false);
+      expect(
+        (member as unknown as Record<string, unknown>).partnerReversalLines,
+      ).toEqual([
+        {
+          _id: String(TAKE_BACK_LINE._id),
+          kind: 'take_back',
+          amount: 50,
+          currency: 'THB',
+          brand: 'Lazada',
+          reason_type: 'cancelled_or_returned',
+          conversion_id: '9100',
+          createdAt: '2026-10-29T03:00:00.000Z',
+        },
+      ]);
+      expect('partnerReversalLines' in admin).toBe(false);
+      expect(
+        (member as unknown as Record<string, unknown>).walletAdjustmentSumThb,
+      ).toEqual({ netAmount: -50, count: 1 });
+    });
+
+    it('given a take-back bigger than the balance > then the withdrawable is 0 and 93.64 is still owed', async () => {
+      const service = buildService(
+        [PRODUCTION_WITHDRAWAL],
+        [{ ...TAKE_BACK_LINE, amount: 400 }],
+      );
+      const check = await service.checkWithdraw(USER_ID.toString());
+
+      expect(check.netAmountTHB).toBe(0);
+      expect(check.totalPayoutTHB).toBeCloseTo(-93.64, 10);
+      expect(
+        (check as unknown as Record<string, unknown>).amountStillOwedTHB,
+      ).toBe(93.64);
+    });
+
+    // pin: passes on main; it is what kills MA11 and MA13.
+    it('given an admin debit bigger than the balance and no take-back > then nothing is said to be owed and no line is sent', async () => {
+      const service = buildService(
+        [PRODUCTION_WITHDRAWAL],
+        [{ type: 'debit', amount: 400, currency: 'THB' }],
+      );
+      const check = await service.checkWithdraw(USER_ID.toString());
+      const member = await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { memberStatusWords: true },
+      );
+
+      expect(check.netAmountTHB).toBe(0);
+      expect('amountStillOwedTHB' in check).toBe(false);
+      expect('partnerReversalLines' in member).toBe(false);
+    });
+
+    it("given the take-back line > then the app's own mapper shows it as its own row, worded as the line's stored reason", async () => {
+      const service = buildService([PRODUCTION_WITHDRAWAL], [TAKE_BACK_LINE]);
+      const member = await service.listCheckWithdrawNew(
+        USER_ID.toString(),
+        undefined,
+        {},
+        { memberStatusWords: true },
+      );
+      const rows = mapListCheckToWalletTxRows(
+        toMemberListCheck(member as { withdrawList?: unknown }),
+      );
+      const adjustment = rows.filter((row) => row.kind === 'adjustment');
+
+      expect(adjustment.map((row) => row.id)).toEqual([
+        `adj-${String(TAKE_BACK_LINE._id)}`,
+      ]);
+      expect(
+        adjustment.map((row) => ({
+          amount: row.amount,
+          brand: row.brand,
+          currency: row.currency,
+          id: row.id,
+          notice: row.partnerNotice,
+        })),
+      ).toEqual([
+        {
+          amount: '-50.00',
+          brand: 'Lazada',
+          currency: 'THB',
+          id: `adj-${String(TAKE_BACK_LINE._id)}`,
+          notice: {
+            brand: 'Lazada',
+            reason: 'Order was cancelled or returned',
+          },
+        },
+      ]);
+      expect(
+        `${adjustment[0].partnerNotice?.brand} notice: ${adjustment[0].partnerNotice?.reason}`,
+      ).toBe(TAKE_BACK_LINE.reason);
+    });
   });
 });

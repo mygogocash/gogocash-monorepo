@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import type {
+  CreditTier,
   MembershipTier,
   Subscription,
   SubscriptionPlan,
@@ -10,9 +15,11 @@ import type {
 import { EMPTY_VALUE } from "../format";
 import {
   auditLines,
+  billingHistoryLines,
   billingLines,
   factorBars,
   filterBillingLines,
+  formatBillingAmount,
   membershipCard,
   scoreChart,
   subscriptionCard,
@@ -97,10 +104,25 @@ describe("benefit cards (board 3A, owner, 25 Oct 2026)", () => {
       value: "01/10/2026 to 01/11/2026",
     });
     expect(card.rows2).toEqual([
-      { label: "Trial", value: "30 days" },
+      { label: "Trial", value: "30 days (unknown)" },
       { label: "Grace period", value: "3 days" },
     ]);
     expect(card.admin.label).toBe("Open subscription admin →");
+  });
+
+  it("trial > used or unknown, and a stray status never reads not used (#4069)", () => {
+    const trialOf = (status: string) =>
+      subscriptionCard(subscription, plan, status).rows2.find(
+        (row) => row.label === "Trial",
+      )?.value;
+    expect(trialOf("used")).toBe("30 days (used)");
+    expect(trialOf("unknown")).toBe("30 days (unknown)");
+    expect(trialOf("not used")).toBe("30 days (unknown)");
+    expect(trialOf("not_used")).toBe("30 days (unknown)");
+    expect(trialOf("NOT USED")).toBe("30 days (unknown)");
+    for (const status of ["used", "unknown", "not used", "not_used", ""]) {
+      expect(trialOf(status) ?? "").not.toMatch(/not used/i);
+    }
   });
 
   it("none > the card's own title and a line saying so", () => {
@@ -117,9 +139,100 @@ describe("billing history", () => {
     expect(billingLines(null, undefined, subscription)).toEqual([]);
   });
 
+  it("minor units > 4900 is 49.00 THB, and a half-baht is not rounded away (#4069)", () => {
+    expect(formatBillingAmount(4900, "THB")).toBe("49.00 THB");
+    expect(formatBillingAmount(4950, "thb")).toBe("49.50 THB");
+    expect(formatBillingAmount(1, "THB")).toBe("0.01 THB");
+    expect(formatBillingAmount(-4900, "THB")).toBe("-49.00 THB");
+    expect(formatBillingAmount(123_456_789, "THB")).toBe("1,234,567.89 THB");
+    expect(formatBillingAmount(0, "THB")).toBe("0.00 THB");
+    expect(formatBillingAmount(null, "THB")).toBe(EMPTY_VALUE);
+    expect(formatBillingAmount(49.5, "THB")).toBe(EMPTY_VALUE);
+    expect(formatBillingAmount(4900, null)).toBe(EMPTY_VALUE);
+    expect(formatBillingAmount(4900, "TH")).toBe(EMPTY_VALUE);
+    expect(formatBillingAmount(1200, "JPY")).toBe("1,200.00 JPY");
+    expect(formatBillingAmount(25000, "VND")).toBe("25,000.00 VND");
+    expect(formatBillingAmount(1234, "KWD")).toBe(EMPTY_VALUE);
+    expect(formatBillingAmount(-1200, "JPY")).toBe("-1,200.00 JPY");
+  });
+
+  it("currency scale matches the ledger, including a currency added later (#4069)", () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../../apps/api/src/customer-billing/gogopass-billing-ledger.money.ts",
+      ),
+      "utf8",
+    );
+    const codes = (name: string) => {
+      const block = source.match(
+        new RegExp(`const ${name} = new Set\\(\\[([\\s\\S]*?)\\]\\);`),
+      );
+      expect(
+        block,
+        `${name} not found in the ledger money module`,
+      ).toBeTruthy();
+      return [...block![1].matchAll(/'([A-Z]{3})'/g)].map((match) => match[1]);
+    };
+    for (const code of codes("ZERO_DECIMAL_CURRENCIES")) {
+      expect(formatBillingAmount(1200, code)).toBe(`1,200.00 ${code}`);
+      expect(formatBillingAmount(1200, code)).not.toBe(`12.00 ${code}`);
+    }
+    for (const code of codes("THREE_DECIMAL_CURRENCIES")) {
+      expect(formatBillingAmount(1234, code)).toBe(EMPTY_VALUE);
+      expect(formatBillingAmount(1234, code)).not.toContain("12.34");
+      expect(formatBillingAmount(1234, code)).not.toContain("1.23");
+    }
+  });
+
+  it("anonymized member and another member's row show nothing (#4069)", () => {
+    const row = {
+      id: "row-1",
+      event_type: "renewal",
+      occurred_at: "2026-10-15T12:00:00.000Z",
+      product_id: "gogopass_plus_monthly",
+      store: "play_store",
+      environment: "production",
+      price_minor: 4900,
+      currency: "THB",
+    };
+    expect(
+      billingHistoryLines([row], { userId: "u1", anonymized: true }),
+    ).toEqual([]);
+    expect(
+      billingHistoryLines(
+        [{ ...row, user_id: "someone-else", price_minor: 8800 }],
+        {
+          userId: "u1",
+          anonymized: false,
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      billingHistoryLines(
+        [
+          {
+            ...row,
+            id: "camel",
+            userId: "someone-else",
+            price_minor: 8800,
+            product_id: "other_member_plan",
+          },
+        ],
+        { userId: "u1", anonymized: false },
+      ),
+    ).toEqual([]);
+    const kept = billingHistoryLines(
+      [row, { ...row, id: "row-2", user_id: "u1", price_minor: 100 }],
+      { userId: "u1", anonymized: false },
+    );
+    expect(kept.map((line) => line.amount)).toEqual(["49.00 THB", "1.00 THB"]);
+    expect(kept.every((line) => !("user_id" in line))).toBe(true);
+  });
+
   it("filters > benefit, status, method and a search on benefit or amount", () => {
-    // billingLines builds no rows until the billing ledger (#4069) exists, so
-    // the filter is tested on its own fixture rows.
+    // billingLines never builds rows from membership dates (#4069), so the
+    // filter is tested on its own fixture rows.
     const lines: BillingLine[] = [
       {
         id: "0",
@@ -300,5 +413,32 @@ describe("factors, tier and audit", () => {
         },
       ])[0]?.by,
     ).toBe(EMPTY_VALUE);
+  });
+
+  it("audit > the stored admin id goes under the name, because an admin can rename (#4070)", () => {
+    const entry = {
+      adminId: "admin-7",
+      adminLabel: "nok.s",
+      adminRole: "approver",
+      fromScore: 690,
+      toScore: 700,
+      reason: "goodwill",
+      timestamp: new Date(2026, 7, 2, 14, 10).toISOString(),
+    };
+    expect(auditLines([entry])[0]).toMatchObject({
+      by: "nok.s · Approver",
+      byId: "admin-7",
+    });
+    // An older row already shows its id as the name, so no second copy.
+    expect(
+      auditLines([{ ...entry, adminLabel: "", adminRole: "" }])[0]?.byId,
+    ).toBeUndefined();
+  });
+
+  it("tier > a stored tier outside the four bands shows its name with no band (#4070)", () => {
+    expect(tierStat("none" as CreditTier, undefined)).toEqual({
+      value: "None",
+      sub: "",
+    });
   });
 });

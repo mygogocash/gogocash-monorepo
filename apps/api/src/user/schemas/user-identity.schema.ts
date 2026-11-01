@@ -38,6 +38,11 @@ export const USER_IDENTITY_UNIQUE_INDEX = {
  *    time, without ever letting two accounts claim the same identity at the
  *    same time (see {@link USER_IDENTITY_UNIQUE_INDEX}).
  *
+ *    One exception: account erasure deletes every row of the member, released
+ *    ones too (#4644, `UserIdentityService.purgeForUser`). Those rows name the
+ *    person's wallet, LINE, Telegram, Google or Facebook id next to an account
+ *    that must no longer identify them.
+ *
  * autoIndex is off so an API deployment cannot race the migration script
  * and try to build the unique index over unresolved duplicate pairs.
  */

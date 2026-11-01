@@ -204,7 +204,7 @@ function expectNoHoldFacts(result: { allConversions: unknown }): void {
 }
 
 describe('listCheckWithdrawNew held orders (#3095)', () => {
-  it('listCheckWithdrawNew > given memberStatusWords > then the row projection reads the three hold facts', async () => {
+  it('listCheckWithdrawNew > given memberStatusWords > then the row projection reads the three hold facts and the two held-order facts (#3108 item 4)', async () => {
     const { service, aggregate } = makeService(rows());
 
     await service.listCheckWithdrawNew(
@@ -221,6 +221,8 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
       flag_reason: '$flag_reason',
       release_refused_reason: '$raw.release_refused_reason',
       hold_release: '$hold_release',
+      flagged: '$flagged',
+      partner_reversal_open_at: '$partner_reversal_open_at',
     });
     expect(Object.keys(project)).not.toContain('flag_reason');
   });
@@ -375,6 +377,203 @@ describe('listCheckWithdrawNew held orders (#3095)', () => {
     expect(wallet.get('conv-h-rejected')).toMatchObject({
       status: 'failed',
       statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-h-compensated')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'On hold',
+    });
+  });
+});
+
+/** #3107 follow-up 5: one row per stored word the member must not see. */
+function plain(id: string, status: string, payoutNew: number): Row {
+  return {
+    _id: id,
+    conversion_id: id,
+    conversion_status: status,
+    offer_name: 'Shopee TH - CPS',
+    currency: 'THB',
+    payout: payoutNew,
+    payoutNew,
+  };
+}
+
+function wordRows(): Row[] {
+  return [
+    plain('w-approved', 'approved', 100),
+    plain('w-paid', 'paid', 20),
+    plain('w-pending', 'pending', 9),
+    plain('w-processing', 'processing', 4),
+    plain('w-rejected', 'rejected', 3),
+    plain('w-reversed', 'reversed', 6),
+    plain('w-declined', 'declined', 8),
+    plain('w-cancelled', 'cancelled', 1),
+    plain('w-failed', 'failed', 50),
+    held('h-compensated', 7, 'approved', { flag_reason: 'order_compensated' }),
+  ];
+}
+
+function statusById(rows: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    (rows as Row[]).map((row) => [row.conversion_id, row.conversion_status]),
+  );
+}
+
+describe('listCheckWithdrawNew member status words (#3107)', () => {
+  it('listCheckWithdrawNew > given memberStatusWords > then every row reads pending, approved or rejected and the buckets and totals follow', async () => {
+    const { service } = makeService(wordRows());
+
+    const result = await service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      { memberStatusWords: true },
+    );
+
+    expect(statusById(result.allConversions)).toEqual({
+      'w-approved': 'approved',
+      'w-paid': 'approved',
+      'w-pending': 'pending',
+      'w-processing': 'pending',
+      'w-rejected': 'rejected',
+      'w-reversed': 'rejected',
+      'w-declined': 'rejected',
+      'w-cancelled': 'rejected',
+      'w-failed': 'rejected',
+      'h-compensated': 'quarantined',
+    });
+    expect(Object.keys(result.data).sort()).toEqual([
+      'approved',
+      'pending',
+      'quarantined',
+      'rejected',
+    ]);
+    const buckets = result.data as Record<
+      string,
+      { count: number; totalPayout: number }
+    >;
+    expect(buckets.approved).toMatchObject({ count: 2, totalPayout: 120 });
+    expect(buckets.pending).toMatchObject({ count: 2, totalPayout: 13 });
+    expect(buckets.rejected).toMatchObject({ count: 5, totalPayout: 68 });
+    expect(buckets.quarantined).toMatchObject({
+      count: 1,
+      totalPayout: 7,
+    });
+    expect(
+      (
+        result.totalsByStatusAndCurrency as Array<{
+          status: string;
+          totalTHB: number;
+        }>
+      )
+        .map((t) => [t.status, t.totalTHB])
+        .sort(),
+    ).toEqual([
+      ['approved', 120],
+      ['pending', 13],
+      ['quarantined', 7],
+      ['rejected', 68],
+    ]);
+  });
+
+  it('listCheckWithdrawNew > given no option > then every row keeps its stored status', async () => {
+    const { service } = makeService(wordRows());
+
+    const result = await service.listCheckWithdrawNew(USER_ID);
+
+    expect(statusById(result.allConversions)).toEqual({
+      'w-approved': 'approved',
+      'w-paid': 'paid',
+      'w-pending': 'pending',
+      'w-processing': 'processing',
+      'w-rejected': 'rejected',
+      'w-reversed': 'reversed',
+      'w-declined': 'declined',
+      'w-cancelled': 'cancelled',
+      'w-failed': 'failed',
+      'h-compensated': 'quarantined',
+    });
+    expect(Object.keys(result.data).sort()).toEqual([
+      'approved',
+      'cancelled',
+      'declined',
+      'failed',
+      'pending',
+      'processing',
+      'quarantined',
+      'rejected',
+      'reversed',
+    ]);
+  });
+
+  it('listCheckWithdrawNew > given memberStatusWords > then a cancelled, reversed or failed order keeps the reason its own word gives', async () => {
+    const member = await makeService(wordRows()).service.listCheckWithdrawNew(
+      USER_ID,
+      undefined,
+      {},
+      { memberStatusWords: true },
+    );
+    const admin =
+      await makeService(wordRows()).service.listCheckWithdrawNew(USER_ID);
+
+    for (const id of [
+      'w-reversed',
+      'w-cancelled',
+      'w-declined',
+      'w-rejected',
+    ]) {
+      expect(findRow(member.allConversions, id).rejection_reason_type).toBe(
+        findRow(admin.allConversions, id).rejection_reason_type,
+      );
+    }
+    expect(findRow(member.allConversions, 'w-reversed')).toMatchObject({
+      conversion_status: 'rejected',
+      rejection_reason_type: 'cancelled_or_returned',
+    });
+    expect(findRow(member.allConversions, 'w-cancelled')).toMatchObject({
+      conversion_status: 'rejected',
+      rejection_reason_type: 'cancelled_or_returned',
+    });
+    expect(findRow(member.allConversions, 'w-failed')).toMatchObject({
+      conversion_status: 'rejected',
+      rejection_reason_type: 'other',
+    });
+  });
+
+  it('mapListCheckToWalletTxRows > given the member response > then a declined order reads Failed and a processing order reads Pending in every app build', async () => {
+    const { service } = makeService(wordRows());
+
+    const member = toMemberListCheck(
+      await service.listCheckWithdrawNew(
+        USER_ID,
+        undefined,
+        {},
+        { memberStatusWords: true },
+      ),
+    );
+    const wallet = new Map(
+      mapListCheckToWalletTxRows(member).map((row) => [row.id, row] as const),
+    );
+
+    expect(wallet.get('conv-w-declined')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-w-reversed')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-w-failed')).toMatchObject({
+      status: 'failed',
+      statusLabel: 'Failed',
+    });
+    expect(wallet.get('conv-w-processing')).toMatchObject({
+      status: 'pending',
+      statusLabel: 'Pending',
+    });
+    expect(wallet.get('conv-w-paid')).toMatchObject({
+      status: 'success',
+      statusLabel: 'Success',
     });
     expect(wallet.get('conv-h-compensated')).toMatchObject({
       status: 'failed',

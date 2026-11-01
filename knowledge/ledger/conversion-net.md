@@ -3,7 +3,7 @@ type: Policy
 title: Conversion net (fee + Max cap)
 description: Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-10-28T00:00:00Z
+timestamp: 2026-10-29T00:00:00Z
 ---
 
 # Conversion net (fee + Max cap)
@@ -79,13 +79,74 @@ its purchase time, and money is cut to 2 decimals, never rounded
 - A purchase stored before #3106 has no terms and keeps the formula above,
   uncut, so no amount a member already has moves.
   `scripts/backfill-purchase-terms-snapshot.ts` reports what stamping those
-  would change (dry run by default).
+  would change (dry run by default): how many it would stamp and skip and
+  why, how many amounts the cut moves and by how much (in total, on the
+  largest order and on the most-changed member's approved orders), and with
+  `--list` one CSV row per order it would change or skip. There is no dated
+  history of past terms, so a stamp freezes today's live terms. Founder
+  decision D4 (#3106): stamp them after that dry run. An apply needs
+  `--apply --confirm=<apply_key>` from a dry run of the same database, Fee
+  Structure and Max cap start times, writes each purchase once, and never
+  touches the payout, a withdrawal or a bonus.
 - The referral bonus is a cut share of the friend's cut cashback
   (`referralBonusSatang`), for the payment and the unpaid-bonus report alike.
 - The one JS helper is `cutMoney2` in `@gogocash/contracts` (API, app,
   admin); its MongoDB twin is `cutMoney2Expression`.
-- Not on main yet: when the amount locks (Confirmed, #3107); main keeps its
-  current behaviour. A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+- A Max cap of 0 or below is Off since #4110 (#2837 / D1).
+- Owner calls (#3106, answered on the ticket):
+  - **Withdrawal-fee coupons:** the fee the member pays is cut at the
+    currency's scale (whole satang for THB, whole micro-units for the USD
+    lane) and the discount is the base fee, cut to that scale, minus that fee
+    (`applyWithdrawFeeCouponDiscount`): 33.32% off a 20 THB fee, the member
+    pays 13.33 and the discount reads 6.67. The GoGoPass waiver cuts too.
+  - **Written exceptions to cut, never round:** goal progress keeps the
+    nearest whole satang (`contributionFromConversion`), because it is not
+    money paid, charged or owed; a quest's spend goal counts each order's THB
+    value that way, so a 999.999 THB order counts 1,000.00. The token-lane
+    balance gate also still rounds to the nearest micro-unit
+    (`toWithdrawMinorUnits`, kept by #3858), so a 10.5555555 USDC balance is
+    allowed and printed as 10.555556, half a micro-unit above the balance.
+  - **Token lanes keep six decimals:** USD, USDT, USDC and cUSD balances are
+    compared at six decimals, the refusal text prints that maximum
+    (`formatWithdrawableBalance`), and admin works, shows and copies token
+    rows at six decimals, cut (`withdrawAmountBreakdown.ts`), on the Withdraw
+    board, the modal, the member Withdrawals list and the member overview.
+    Token totals are not covered yet: the Withdraw page's Total Withdrawn tile
+    (every currency, under a THB label) and its per-status tiles (2 decimals).
+    The shared six-decimal cut is `cutMoneyToMicro` in `@gogocash/contracts`.
+
+## Lock at Confirmed (#3106)
+
+Owner decision, 2 Oct 2026: while Pending the amount follows the partner; at
+Confirmed the member's cashback is locked for good; a later partner change is
+its own line, never a silent re-price.
+
+Behind `CASHBACK_LOCK_ENABLED` (only the literal `1` turns it on; see
+`knowledge/delivery/kill-switches.md`):
+
+- Every ingest (pull, postback, admin, re-ingest) calls
+  `lockConfirmedCashback` (`apps/api/src/withdraw/cashback-lock.ts`) before it
+  writes the partner's notice and again as its last write. A reviewed hold
+  release and a claim attach call it right after they approve an order, and
+  the task-v2 reconciliation right after it applies or replays a
+  provider-verified quarantine payload (`after_reconciliation`, dormant
+  today). A
+  stored order that is Confirmed (`isConfirmedConversion`, #3107), has saved
+  terms and has no lock gets `locked_cashback` =
+  `purchaseTermsNet(payout, terms)` (cut to 2 decimals), `locked_payout` and
+  `locked_at`, once.
+- The `payoutNew` stages (wallet, admin conversion list, customer purchase
+  list), the withdrawal gate (`checkWithdraw`), the referral friend net
+  (`friendNetCashbackFrom`) and the missing-order claim panel
+  (`memberCashbackOf`) pay `locked_cashback` when it is set
+  (`lockedCashbackOf`). `payout` keeps the partner's latest amount for the
+  later partner-change line; D3-B keeps approved to rejected and back as today.
+- Not locked, so worked out exactly as before: Pending orders, payouts
+  GoGoCash minted, a stored payout of 0, rows waiting for an exchange rate,
+  and orders without saved terms. An order Confirmed before the switch was
+  turned on is locked at the amount it already shows, at its first partner
+  read after that.
+- Switch off: nothing new is locked and saved locks are not read.
 
 ## Postbacks cannot set the purchase time on trust (SEC-9)
 

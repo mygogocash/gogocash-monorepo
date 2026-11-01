@@ -1,4 +1,5 @@
 import {
+  currentPasswordLoginOf,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
@@ -141,5 +142,56 @@ describe('passwordSignInRetired (#3664)', () => {
     ).toBe(false);
     expect(passwordSignInRetired(account, '  ', 'password')).toBe(false);
     expect(passwordSignInRetired(null, 'pw-old', 'password')).toBe(false);
+  });
+});
+
+describe('currentPasswordLoginOf (#3664)', () => {
+  it('is id_password when the account has one, even a uid an email change retired', () => {
+    expect(
+      currentPasswordLoginOf({
+        id_firebase: 'line_a',
+        provider: 'line',
+        id_password: 'pw-a',
+        retired_password_uids: ['pw-a'],
+      }),
+    ).toBe('pw-a');
+  });
+
+  it("is a password sign-up's main login, trimmed, with the provider in any case", () => {
+    expect(
+      currentPasswordLoginOf({ id_firebase: ' pw-b ', provider: ' Password ' }),
+    ).toBe('pw-b');
+  });
+
+  it('is empty when an email change retired the main login and nothing replaced it', () => {
+    expect(
+      currentPasswordLoginOf({
+        id_firebase: 'pw-b',
+        provider: 'password',
+        retired_password_uids: ['pw-b'],
+      }),
+    ).toBe('');
+  });
+
+  it('is empty for a non-password provider with no id_password', () => {
+    expect(
+      currentPasswordLoginOf({ id_firebase: 'g-1', provider: 'google.com' }),
+    ).toBe('');
+  });
+
+  it('is empty for no account, and for an account with no fields', () => {
+    expect(currentPasswordLoginOf(null)).toBe('');
+    expect(currentPasswordLoginOf(undefined)).toBe('');
+    expect(currentPasswordLoginOf({})).toBe('');
+  });
+
+  it('ignores a non-string id_password and falls back to the main login', () => {
+    expect(
+      currentPasswordLoginOf({
+        id_password: 42,
+        id_firebase: 'pw-c',
+        provider: 'password',
+      }),
+    ).toBe('pw-c');
   });
 });

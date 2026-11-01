@@ -61,7 +61,12 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
         with:
-          packages: "tools platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1"
+          # No `tools`: it was removed from the SDK repository, and asking for
+          # it makes cmdline-tools 20.0's sdkmanager exit 1 before any build
+          # (#2993). android-37.0 + build-tools 37.0.0 are what RN 0.88 and
+          # app.config.js compileSdkVersion 37 build with; 36 stays for
+          # libraries that pin their own compileSdk.
+          packages: "platform-tools platforms;android-36 platforms;android-37.0 build-tools;36.0.0 build-tools;37.0.0 ndk;27.1.12297006 cmake;3.22.1"
 
       - name: Install EAS CLI
         run: |
@@ -84,6 +89,18 @@ jobs:
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "SCCACHE_DIRECT=true" >> "$GITHUB_ENV"
 
+      - name: Give the Gradle daemon enough heap for R8
+        run: |
+          set -euo pipefail
+          # The project's gradle.properties template pins -Xmx2048m, and R8
+          # (:app:minifyReleaseWithR8) exhausts it: the daemon stopped with "the
+          # JVM garbage collector is thrashing" (run 5gn3wqtjml). A project
+          # property cannot raise the daemon. GRADLE_USER_HOME's
+          # gradle.properties outranks the project's file.
+          mkdir -p "${HOME}/.gradle"
+          echo 'org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' >> "${HOME}/.gradle/gradle.properties"
+          grep '^org\.gradle\.jvmargs=' "${HOME}/.gradle/gradle.properties"
+
       - name: EAS build --local (Android)
         working-directory: apps/app
         env:
@@ -94,7 +111,6 @@ jobs:
           # env aligned with eas.json Phase 1 knobs where they still apply.
           EAS_USE_CACHE: "1"
           EAS_GRADLE_CACHE: "1"
-          ORG_GRADLE_PROJECT_org.gradle.jvmargs: "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
           ORG_GRADLE_PROJECT_org.gradle.configuration-cache: "true"
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
         run: |

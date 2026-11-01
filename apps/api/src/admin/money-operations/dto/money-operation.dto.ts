@@ -1,12 +1,19 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import {
+  ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH,
+  type AdminV2StrandedAccountsQuery,
+} from '@gogocash/contracts';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   Equals,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -107,6 +114,23 @@ export class MyCashbackAdjudicationDto extends MoneyOperationConfirmDto {
   user_id: string;
 }
 
+/**
+ * #4195 BE-29: `GET /admin/money-operations/mycashback/stranded` query. The
+ * pipe counts `q` before it is trimmed, as the contract says; the service
+ * trims it and reads a blank one as no search. Any other key is refused.
+ */
+export class StrandedListQueryDto implements AdminV2StrandedAccountsQuery {
+  @ApiPropertyOptional({
+    description:
+      'An account id (24 hex), an email, a buyer id or a phone number. Exact matches only.',
+    maxLength: ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH)
+  q?: string;
+}
+
 export class InvolveRefreshPreviewDto {
   @ApiProperty({
     description: 'Month to refresh, YYYY-MM.',
@@ -127,8 +151,32 @@ export class InvolveRefreshApplyDto extends MoneyOperationConfirmDto {
   cohort: string;
 }
 
+/** `GET /admin/money-operations/unclaimed` (#3108 slice 3): one page of the list. */
+export class UnclaimedListQueryDto {
+  @ApiPropertyOptional({ minimum: 1, maximum: 1000, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
 const INVOLVE_CONVERSION_ID = /^\d{1,20}$/;
-const ORDER_ID = /^[A-Za-z0-9_.:-]+$/;
+/**
+ * #3108: the characters the order-number key reader keeps (letters, digits and
+ * `._/-`, `looksLikeMerchantOrderId`), plus `:` as before, so every order
+ * number the Unclaimed list shows can be attached.
+ */
+const ORDER_ID = /^[A-Za-z0-9_.:/-]+$/;
 
 /**
  * #3103 — attach the member who filed a missing-order claim to ONE held

@@ -25,6 +25,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { useHomeServicePreference } from "@mobile/navigation/homeServicePreference";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
+import { InviteePhonePrompt } from "@mobile/referral/InviteePhonePrompt";
 import { HomeV2DailyRewardsCard } from "@mobile/screens/home/HomeV2DailyRewardsCard";
 import { selectHomePromotions } from "@mobile/screens/home/HomeV2PromotionsGrid";
 import { useServiceNavigation } from "@mobile/screens/home/HomeServiceLauncher";
@@ -263,6 +264,8 @@ export const HomeGuideSheet = forwardRef<View, { brandCatalogData: unknown }>(fu
     <>
       <ServiceGrid rates={homeGuideTopRates(brandCatalogData, topBrands.map((brand) => brand.cashback))} />
       <QuickCards onCheckIn={checkInBuilt ? () => setCheckInOpen(true) : null} />
+      {/* #2586 D18: asks an invited friend to verify their phone; nothing for anyone else. */}
+      <InviteePhonePrompt />
       <GuideFlashSaleBar />
       <FavoriteShops topBrands={topBrands} />
       <Deals topBrands={topBrands} />

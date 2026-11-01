@@ -1,9 +1,14 @@
-import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { PointModule } from './point.module';
+import { TasksService } from './tasksService';
 
 describe('PointModule wiring', () => {
   const importedModules = (): unknown[] =>
@@ -33,5 +38,29 @@ describe('PointModule wiring', () => {
       (entry?.providers ?? []).map((provider) => provider?.provide),
     );
     expect(tokens).toContain(getModelToken(Brand.name));
+  });
+
+  /**
+   * 18B (#4812): the nightly clawback writes through the WalletAdjustment
+   * model, injected @Optional() and last into TasksService. A dropped
+   * registration or a dropped @InjectModel would only log "not wired".
+   */
+  it('registers the WalletAdjustment model for the referral bonus clawback', () => {
+    const tokens = (
+      importedModules() as Array<{ providers?: Array<{ provide?: unknown }> }>
+    ).flatMap((entry) =>
+      (entry?.providers ?? []).map((provider) => provider?.provide),
+    );
+    expect(tokens).toContain(getModelToken(WalletAdjustment.name));
+  });
+
+  it('injects the WalletAdjustment model into TasksService', () => {
+    const declared = (Reflect.getMetadata(
+      SELF_DECLARED_DEPS_METADATA,
+      TasksService,
+    ) ?? []) as Array<{ param?: unknown }>;
+    expect(declared.map((entry) => entry.param)).toContain(
+      getModelToken(WalletAdjustment.name),
+    );
   });
 });

@@ -931,6 +931,132 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       expect(String(filter.user_id)).toBe(USER_ID.toHexString());
     });
 
+    describe('#3107 D3 paid-only cut-over through the claim projection', () => {
+      const CUT_OVER = '2026-11-10T00:00:00+07:00';
+      const BEFORE = new Date('2026-11-01T03:00:00.000Z');
+      const AFTER = new Date('2026-11-20T03:00:00.000Z');
+      const previous = process.env.PAID_ONLY_WITHDRAW_FROM;
+
+      beforeEach(() => {
+        process.env.PAID_ONLY_WITHDRAW_FROM = CUT_OVER;
+      });
+
+      afterEach(() => {
+        if (previous === undefined) {
+          delete process.env.PAID_ONLY_WITHDRAW_FROM;
+        } else {
+          process.env.PAID_ONLY_WITHDRAW_FROM = previous;
+        }
+      });
+
+      /**
+       * The claim's withdrawable flag, read through the same restricted
+       * projection the claim view uses, so a field the projection drops is missing.
+       */
+      async function claimWithdrawable(row: Record<string, unknown>) {
+        const service = new MissingOrdersService(
+          makeModel() as never,
+          makeOfferModel() as never,
+          undefined,
+          undefined,
+          conversionStore([{ ...trackedRow, ...row }]) as never,
+        );
+        const result = await service.findOne(CLAIM_ID.toHexString());
+        return result.partnerSettlement?.withdrawable;
+      }
+
+      it('given a partner-paid order bought after the cut-over > then the claim view reads the paid time and says withdrawable', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_paid_at: AFTER,
+          }),
+        ).toBe(true);
+      });
+
+      it('given an order approved after the cut-over but bought before it > then the claim view reads the approval time and waits', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: BEFORE,
+            partner_approved_at: AFTER,
+          }),
+        ).toBe(false);
+      });
+
+      it('given an order bought after the cut-over and not paid > then the claim view waits', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+          }),
+        ).toBe(false);
+      });
+
+      it('given an order approved after the cut-over and not paid, with an open take-back > then the claim view still says withdrawable, as the gate counts it', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_approved_at: AFTER,
+            partner_reversal_open_at: AFTER,
+          }),
+        ).toBe(true);
+      });
+
+      it('given an order bought after the cut-over whose partner word is paid > then the claim view says withdrawable', async () => {
+        expect(
+          await claimWithdrawable({
+            conversion_status: 'approved',
+            datetime_conversion: AFTER,
+            partner_status: 'paid',
+          }),
+        ).toBe(true);
+      });
+    });
+
+    describe('#3106 lock at Confirmed through the claim projection', () => {
+      const previous = process.env.CASHBACK_LOCK_ENABLED;
+      afterEach(() => {
+        if (previous === undefined) delete process.env.CASHBACK_LOCK_ENABLED;
+        else process.env.CASHBACK_LOCK_ENABLED = previous;
+      });
+
+      /**
+       * The claim's member cashback, read through the same restricted
+       * projection the claim view uses, so a field the projection drops is missing.
+       */
+      async function claimCashback(row: Record<string, unknown>) {
+        const service = new MissingOrdersService(
+          makeModel() as never,
+          makeOfferModel() as never,
+          undefined,
+          undefined,
+          conversionStore([{ ...trackedRow, ...row }]) as never,
+        );
+        const result = await service.findOne(CLAIM_ID.toHexString());
+        return result.partnerSettlement?.cashback;
+      }
+      const lockedLine = {
+        conversion_status: 'approved',
+        currency: 'THB',
+        payout: 30,
+        terms_fee_percent: 30,
+        locked_cashback: 28,
+      };
+
+      it('findOne > #3106 > given an order locked at Confirmed and the switch on > then the claim view shows the locked cashback, read through its projection', async () => {
+        process.env.CASHBACK_LOCK_ENABLED = '1';
+        expect(await claimCashback(lockedLine)).toBe(28);
+      });
+
+      it('findOne > #3106 > given the switch off > then the claim view prices the partner amount on the saved terms', async () => {
+        delete process.env.CASHBACK_LOCK_ENABLED;
+        expect(await claimCashback(lockedLine)).toBe(21);
+      });
+    });
+
     it('findOne > given only a sibling order of the same checkout, or the checkout id itself > then an empty list', async () => {
       const service = new MissingOrdersService(
         makeModel(canonicalClaim({ order_id: '112233445566' })) as never,
@@ -1602,6 +1728,205 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         }),
       ).resolves.toMatchObject({ byStage: { noAnswer: 0 } });
       expect(model.countDocuments).not.toHaveBeenCalled();
+    });
+
+    /** Dates by instant, ObjectIds by bytes. String(date) is not chronological. */
+    function compareSortValue(left: unknown, right: unknown): number {
+      if (left instanceof Date && right instanceof Date) {
+        return left.getTime() - right.getTime();
+      }
+      const leftText =
+        left instanceof Types.ObjectId ? left.toHexString() : String(left);
+      const rightText =
+        right instanceof Types.ObjectId ? right.toHexString() : String(right);
+      if (leftText < rightText) return -1;
+      if (leftText > rightText) return 1;
+      return 0;
+    }
+
+    /**
+     * Members the scope read would return. A query with no market clause
+     * returns every member, so a list that forgot the country filter fails.
+     */
+    function usersInMarkets(
+      members: Array<{ _id: Types.ObjectId; market: string }>,
+    ) {
+      return {
+        find: jest.fn((filter: Record<string, any>) => {
+          const markets = filter?.market?.$in as string[] | undefined;
+          const matched = markets
+            ? members.filter((member) => markets.includes(member.market))
+            : members;
+          const query: Record<string, jest.Mock> = {};
+          query.select = jest.fn(() => query);
+          query.lean = jest.fn(() => query);
+          query.exec = jest
+            .fn()
+            .mockResolvedValue(matched.map((member) => ({ _id: member._id })));
+          return query;
+        }),
+      };
+    }
+
+    it('findAll > given stage=no_answer and a country admin > then the list reads only claims in their markets', async () => {
+      const vnUser = USER_ID;
+      const thUser = new Types.ObjectId('507f1f77bcf86cd799439099');
+      const model = makeModel();
+      const userModel = usersInMarkets([
+        { _id: vnUser, market: 'VN' },
+        { _id: thUser, market: 'TH' },
+      ]);
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      await service.findAll(
+        { page: '1', limit: '20', stage: 'no_answer' },
+        {
+          scope: { kind: 'country', countryCodes: ['VN'] },
+          countrySet: ['VN'],
+        },
+      );
+
+      expect(userModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ market: { $in: ['VN'] } }),
+      );
+      const filter = model.find.mock.calls[0]?.[0] as
+        Record<string, any> | undefined;
+      expect(filter?.user_id).toEqual({ $in: [vnUser] });
+      expect(filter?.user_id.$in).not.toContainEqual(thUser);
+      expect(filter?.status).toEqual({
+        $in: ['under_review', 'investigating'],
+      });
+      expect(filter?.partner_record_status).toBeNull();
+      expect(model.countDocuments).toHaveBeenCalledWith(
+        expect.objectContaining({ user_id: { $in: [vnUser] } }),
+      );
+    });
+
+    it('findAll > given stage=no_answer and a country admin with no members in their markets > then an empty page', async () => {
+      const model = makeModel();
+      const userModel = usersInMarkets([{ _id: USER_ID, market: 'TH' }]);
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+        userModel as never,
+      );
+
+      const result = await service.findAll(
+        { page: '1', limit: '20', stage: 'no_answer' },
+        {
+          scope: { kind: 'country', countryCodes: ['LA'] },
+          countrySet: ['LA'],
+        },
+      );
+
+      expect(result).toEqual({
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
+      expect(model.find).not.toHaveBeenCalled();
+      expect(model.countDocuments).not.toHaveBeenCalled();
+    });
+
+    it('findAll > given stage=no_answer > then the cutoff is exactly 30 days ago and a send at that instant is included', async () => {
+      const now = new Date('2026-10-28T00:00:00.000Z');
+      const boundary = new Date(now.getTime() - 30 * DAY_MS);
+      jest.useFakeTimers({ now });
+      try {
+        const model = makeModel();
+        const service = new MissingOrdersService(
+          model as never,
+          makeOfferModel() as never,
+        );
+
+        await service.findAll({ page: '1', limit: '20', stage: 'no_answer' });
+
+        const filter = model.find.mock.calls[0]?.[0] as
+          Record<string, any> | undefined;
+        // 28 Oct minus 30 days is 28 Sep. $lte keeps a send at that instant.
+        expect(boundary.toISOString()).toBe('2026-09-28T00:00:00.000Z');
+        expect(filter?.partner_submitted_at).toEqual({
+          $type: 'date',
+          $lte: boundary,
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('findAll > given stage=no_answer > then the page is oldest send first, with _id breaking a tie', async () => {
+      const sameSend = new Date('2026-08-01T00:00:00.000Z');
+      const olderTie = new Types.ObjectId('507f1f77bcf86cd799439021');
+      const newerTie = new Types.ObjectId('507f1f77bcf86cd799439022');
+      const oldest = new Types.ObjectId('507f1f77bcf86cd799439030');
+      const rows = [
+        canonicalClaim({
+          _id: newerTie,
+          partner_submitted_at: sameSend,
+          createdAt: new Date('2026-09-01T00:00:00.000Z'),
+          order_id: 'NEWER-TIE',
+        }),
+        canonicalClaim({
+          _id: oldest,
+          partner_submitted_at: new Date('2026-07-01T00:00:00.000Z'),
+          createdAt: new Date('2026-09-02T00:00:00.000Z'),
+          order_id: 'OLDEST',
+        }),
+        canonicalClaim({
+          _id: olderTie,
+          partner_submitted_at: sameSend,
+          createdAt: new Date('2026-08-15T00:00:00.000Z'),
+          order_id: 'OLDER-TIE',
+        }),
+      ];
+      let sortSpec: Record<string, number> = {};
+      const listQuery: Record<string, jest.Mock> = {};
+      listQuery.sort = jest.fn((spec: Record<string, number>) => {
+        sortSpec = spec;
+        return listQuery;
+      });
+      for (const method of ['skip', 'limit', 'lean']) {
+        listQuery[method] = jest.fn().mockReturnValue(listQuery);
+      }
+      listQuery.exec = jest.fn(async () =>
+        [...rows].sort((left, right) => {
+          for (const [key, direction] of Object.entries(sortSpec)) {
+            const compared = compareSortValue(left[key], right[key]);
+            if (compared !== 0) return compared * direction;
+          }
+          return 0;
+        }),
+      );
+      const model = makeModel();
+      model.find.mockReturnValue(listQuery);
+      const service = new MissingOrdersService(
+        model as never,
+        makeOfferModel() as never,
+      );
+
+      const result = await service.findAll({
+        page: '1',
+        limit: '20',
+        stage: 'no_answer',
+      });
+
+      expect(listQuery.sort).toHaveBeenCalledWith({
+        partner_submitted_at: 1,
+        _id: 1,
+      });
+      expect(result.data.map((claim) => claim.id)).toEqual([
+        oldest.toHexString(),
+        olderTie.toHexString(),
+        newerTie.toHexString(),
+      ]);
+      expect(result.data.map((claim) => claim.partnerSubmittedAt)).toEqual([
+        '2026-07-01T00:00:00.000Z',
+        '2026-08-01T00:00:00.000Z',
+        '2026-08-01T00:00:00.000Z',
+      ]);
     });
   });
 });

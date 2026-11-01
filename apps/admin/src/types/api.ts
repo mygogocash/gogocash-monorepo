@@ -1378,6 +1378,12 @@ export interface DataWithdrawsList {
   payout_correction_note?: string;
   /** When an admin asked the member to fix their payout details. */
   payout_correction_requested_at?: string | Date;
+  /**
+   * #3473: the deadline the daily expiry job stored, the first instant after
+   * the last day the member can update on. Absent until the job stamps it, and
+   * never stamped for a member the job cannot email.
+   */
+  payout_correction_expires_at?: string | null;
   /** The admin's reason, on a rejected request. */
   rejection_reason?: string;
   /** Why the system ended the request, when it did (#3473). */
@@ -1452,6 +1458,19 @@ export interface DataConversion {
    * will fail the same way.
    */
   release_refused_reason?: string | null;
+  /**
+   * #3107 follow-up 6: `true` only while paid-only withdrawals are on and the
+   * partner approved this order but has not paid GoGoCash yet, so it is not
+   * withdrawable. Absent otherwise.
+   */
+  awaiting_partner_payment?: true;
+  /**
+   * #3107 D3-B: `true` only while the partner's take-back of this order is
+   * open: the partner reversed it after it was Confirmed, a take-back line on
+   * the member's balance offsets its cashback, and it stays approved. Absent
+   * otherwise.
+   */
+  partner_reversal_open?: true;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
@@ -1481,6 +1500,10 @@ export interface DataConversion {
   original_bonus_payout?: number | null;
   ingest_fx_rate?: number | null;
   ingest_fx_at?: Date | string | null;
+  /** #3097 — which rate priced the pin; absent on rows priced before it was kept. */
+  ingest_fx_source?: string | null;
+  ingest_fx_bot_day?: string | null;
+  ingest_fx_last_good?: boolean | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */
@@ -1651,4 +1674,28 @@ export interface FeeRateHistoryResponse {
   total: number;
   page: number;
   limit: number;
+}
+
+/** A brand's Max cap and member rate as a terms version records them (#3106). */
+export interface OfferTerms {
+  /** Above 0 is On; 0, below 0 or null is Off (the platform-wide cap applies). */
+  max_cap: number | null;
+  /** `commission_store`, a percent. */
+  member_rate: number | null;
+}
+
+/** One saved change to a brand's Max cap or member rate (#3106). */
+export interface OfferTermsHistoryEntry {
+  id: string;
+  /** When the change took effect: the save time. */
+  effective_from: string | null;
+  actor: { id: string | null; label: string | null; role: string | null };
+  before: OfferTerms;
+  after: OfferTerms;
+}
+
+/** `GET /admin/offer/:id/terms-history`: the newest 50 listed changes, newest first. */
+export interface OfferTermsHistoryResponse {
+  data: OfferTermsHistoryEntry[];
+  total: number;
 }

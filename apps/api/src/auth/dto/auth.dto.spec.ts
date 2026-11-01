@@ -7,6 +7,7 @@ import {
   MobileAuthCallbackDto,
   MobileAuthHandoffDto,
   RegistrationTermsEvidenceDto,
+  RequestOtpDto,
   SignInFirebaseDto,
   TelegramAuthDto,
 } from './auth.dto';
@@ -140,5 +141,22 @@ describe('MobileAuthCallbackDto', () => {
     await expect(
       pipe.transform({ ...valid, refresh_token: 'nope' }, metadata),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+/**
+ * #3664: the app's emailLink maps a request-otp 400 whose message contains
+ * "valid email address" to EMAIL_INVALID (a@b.c, which its shape check lets
+ * through). This pins the server text that mapping depends on.
+ */
+describe('RequestOtpDto (#3664)', () => {
+  it('refuses a@b.c with the valid-email-address message', async () => {
+    const dto = plainToInstance(RequestOtpDto, { email: 'a@b.c' });
+    const emailMessages = (await validate(dto))
+      .filter((error) => error.property === 'email')
+      .flatMap((error) => Object.values(error.constraints ?? {}));
+    expect(emailMessages).toEqual(
+      expect.arrayContaining([expect.stringContaining('valid email address')]),
+    );
   });
 });

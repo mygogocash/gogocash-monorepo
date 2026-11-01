@@ -318,6 +318,57 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(quoteToThb).toHaveBeenCalledWith('USD', occurredAt);
   });
 
+  it('goal progress counts an order to the nearest satang, the written exception to cut-never-round (#3106 owner call 2)', async () => {
+    const quoteToThb = jest.fn().mockResolvedValue({
+      rate: 33.35,
+      as_of: new Date('2026-07-17T00:00:00.000Z'),
+      source: 'test-fx',
+    });
+    await expect(
+      contributionFromConversion(
+        {
+          event_type: 'approved',
+          occurred_at: new Date('2026-07-16T23:59:00.000Z'),
+          current: {
+            conversion_status: 'approved',
+            sale_amount: 29.99,
+            payout: 1,
+            currency: 'USD',
+          },
+        },
+        { quoteToThb },
+        0,
+      ),
+    ).resolves.toMatchObject({
+      delta_thb_minor: 100_017,
+      active_thb_minor: 100_017,
+    });
+  });
+
+  it('a 30 USD order at 33.3333 counts 1,000.00 THB toward the goal (#3106 owner call 2)', async () => {
+    const quoteToThb = jest.fn().mockResolvedValue({
+      rate: 33.3333,
+      as_of: new Date('2026-07-17T00:00:00.000Z'),
+      source: 'test-fx',
+    });
+    await expect(
+      contributionFromConversion(
+        {
+          event_type: 'approved',
+          occurred_at: new Date('2026-07-16T23:59:00.000Z'),
+          current: {
+            conversion_status: 'approved',
+            sale_amount: 30,
+            payout: 1,
+            currency: 'USD',
+          },
+        },
+        { quoteToThb },
+        0,
+      ),
+    ).resolves.toMatchObject({ active_thb_minor: 100_000 });
+  });
+
   it('memoizes one immutable FX snapshot per currency and reference date', async () => {
     const quote = {
       rate: 35,
@@ -693,6 +744,22 @@ describe('QuestTaskProgressService pure contracts', () => {
       shouldEvaluateContribution: true,
       audienceQualificationDenied: false,
     });
+  });
+
+  it('#3118 item 6: an order held for review is not earning, so it moves no quest task until it is released', () => {
+    const questEnd = new Date('2026-07-31T16:59:59.999Z');
+    const held = {
+      event_type: 'pending',
+      occurred_at: new Date('2026-07-18T00:00:00.000Z'),
+      current: {
+        conversion_status: 'quarantined',
+        sale_amount: 150,
+        payout: 5,
+      },
+    };
+    expect(
+      conversionTransitionPolicy(held, questEnd, true, 0, true),
+    ).toMatchObject({ currentlyEarning: false });
   });
 
   it('returns all-audience and matching-tier quests but hides ineligible tiers', async () => {

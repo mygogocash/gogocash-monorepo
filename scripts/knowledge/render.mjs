@@ -16,7 +16,13 @@ Generated index of the GoGoCash knowledge base. Each line points at a concept
 file — **read the concept before acting on its subject**, and read
 \`knowledge/<domain>/index.md\` before starting work in an unfamiliar area.
 
-Canonical source: [knowledge/index.md](knowledge/index.md).`;
+Canonical source: [knowledge/index.md](knowledge/index.md).
+
+**Lessons loop:** before meaningful work, skim
+[docs/agents/LESSONS.md](docs/agents/LESSONS.md) for the area you will touch.
+When you learn something reusable, add a dated entry in the **same PR** (or
+write \`none\` in the PR template). See
+[agent-lessons](knowledge/practice/agent-lessons.md).`;
 
 const isIndex = (concept) => concept.data.type === 'Index';
 const tagsOf = (concept) => (Array.isArray(concept.data.tags) ? concept.data.tags : []);

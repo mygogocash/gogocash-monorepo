@@ -11,11 +11,17 @@
  * false, so Paid is not claimed.
  *
  * Cashback is the member net the wallet pays (`purchaseTermsNet` when the
- * row has saved terms, otherwise `cappedConversionNet`). Nothing here writes
- * a conversion or a balance.
+ * row has saved terms, otherwise `cappedConversionNet`). An order locked at
+ * Confirmed (#3106) shows `locked_cashback`. Nothing here writes a conversion
+ * or a balance.
  */
 import type { MissingOrderPartnerSettlement } from '@gogocash/contracts';
+import {
+  isConfirmedConversion,
+  resolvePaidOnlyWithdrawFrom,
+} from 'src/common/confirmed-conversion';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { lockedCashbackOf } from 'src/withdraw/cashback-lock';
 import { isFeeExemptConversion } from 'src/withdraw/synthetic-payout-conversion';
 import {
   cappedConversionNet,
@@ -126,6 +132,10 @@ export function memberCashbackOf(
   row: Record<string, unknown>,
   pricing: SettlementPricing,
 ): number | null {
+  // #3106: an order locked at Confirmed shows the locked cashback, whatever
+  // the partner's amount says now. Minted payouts are never locked.
+  const locked = isFeeExemptConversion(row) ? null : lockedCashbackOf(row);
+  if (locked !== null) return locked;
   const payout = finiteNumber(row.payout);
   if (payout === null) return null;
   if (isFeeExemptConversion(row)) return payout;
@@ -178,10 +188,11 @@ export function memberCashbackOf(
   );
 }
 
-/** The wallet would count this line: canonically approved, and not held. */
+/** The wallet would count this line: Confirmed by the gate's rule, and not held. */
 export function conversionWithdrawable(row: Record<string, unknown>): boolean {
   if (row.flagged === true || row.ingest_fx_pending === true) return false;
-  return canonicalConversionStatus(row.conversion_status) === 'approved';
+  // #3107 D3: the withdraw gate's rule, so the claim view and the wallet agree.
+  return isConfirmedConversion(row, resolvePaidOnlyWithdrawFrom());
 }
 
 function isoOrNull(value: unknown): string | null {

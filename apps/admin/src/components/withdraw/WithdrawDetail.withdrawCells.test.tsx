@@ -272,7 +272,54 @@ describe("WithdrawDetail > amounts are cut, never rounded (#3106)", () => {
       expect(cellText(column.renderCell?.({ value: 0.1 + 0.2, row }))).toBe(
         "0.30 THB",
       );
+      // Baht is never grouped in this grid: a switch to the grouped formatter fails here.
+      expect(cellText(column.renderCell?.({ value: 1234.5, row }))).toBe(
+        "1234.50 THB",
+      );
     }
+  });
+
+  it("withdraw grid > a non-numeric amount prints as before: a numeric string is read, a missing one prints no figure (#3106)", async () => {
+    const columns = await withdrawColumns();
+    const row = { currency: "THB" };
+
+    for (const field of ["amount_total", "amount_net"]) {
+      const column = columnByField(columns, field);
+      expect(cellText(column.renderCell?.({ value: "1234.5", row }))).toBe(
+        "1234.50 THB",
+      );
+      expect(cellText(column.renderCell?.({ value: null, row }))).toBe("THB");
+    }
+  });
+
+  it("withdraw grid > a six-decimal token row prints six decimals, cut, and never rounds up (#3106 owner call 3)", async () => {
+    const columns = await withdrawColumns();
+    const row = { currency: "USDC" };
+
+    expect(
+      cellText(
+        columnByField(columns, "amount_total").renderCell?.({
+          value: 10.5555,
+          row,
+        }),
+      ),
+    ).toBe("10.5555 USDC");
+    expect(
+      cellText(
+        columnByField(columns, "amount_net").renderCell?.({
+          value: 10.2205,
+          row,
+        }),
+      ),
+    ).toBe("10.2205 USDC");
+    expect(
+      cellText(
+        columnByField(columns, "amount_net").renderCell?.({
+          value: 24.9999999,
+          row,
+        }),
+      ),
+    ).toBe("24.999999 USDC");
   });
 
   it("conversion grid > prints the GGC and member earnings cut", async () => {

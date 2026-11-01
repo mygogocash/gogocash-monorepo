@@ -16,6 +16,7 @@ import {
   type RefreshOfferOptions,
 } from './affiliate-provider.interface';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
+import { ProgrammeAutoLiveService } from './programme-auto-live.service';
 import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 
 /**
@@ -33,6 +34,8 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     // #3112 S2. Optional for hand-built specs; affiliate.module.spec asserts
     // the service is registered.
     @Optional() private readonly autoReturn?: CatalogueAutoReturnService,
+    // #3884 slice 2; module spec pins injection.
+    @Optional() private readonly autoLive?: ProgrammeAutoLiveService,
   ) {}
 
   isEnabled(): boolean {
@@ -59,6 +62,8 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     // After the terms record, so the rules gate reads this run's terms.
     // Never throws.
     if (this.autoReturn) await this.autoReturn.returnRelistedInvolve(rows);
+    // #3884 slice 2: after the auto-return, report-only in dry-run. Never throws.
+    if (this.autoLive) await this.autoLive.goLiveApprovedInvolve(rows);
     return { upserted: rows.length };
   }
 

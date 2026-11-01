@@ -83,6 +83,12 @@ import {
   isSyntheticFirebaseId,
 } from 'src/auth/social-link-policy';
 import { type OldPasswordLogins } from 'src/auth/retired-password-login';
+import {
+  RETIRED_PASSWORD_UIDS_INDEX,
+  isRetiredPasswordUidsIndexReady,
+  retiredPasswordUidFilter,
+} from './retired-password-uids-index.migration';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -112,6 +118,7 @@ import {
 import { User } from './schemas/user.schema';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
@@ -160,7 +167,6 @@ function withCanonicalCountry<T extends { country?: string | null }>(
  * from a user-facing request.
  */
 const SELF_EDITABLE_PROFILE_FIELDS = [
-  'address',
   'username',
   'country',
   'birthdate',
@@ -188,6 +194,18 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
 // legacy migration data, stored values are untouched, and it is still returned
 // in the PDPA profile export. Reinstate a write path deliberately — with a link
 // flow, not an allowlist entry — if the product ever needs one.
+
+// `address` was removed from the list above (#4655). It is the crypto payout
+// wallet, and POST /withdraw/signature authorized payouts to it, so a session
+// alone could point a member's payout at any wallet. Only a MiniPay SIWE proof
+// sets it to a wallet now (AuthService.signInMiniPaySiwe and
+// linkMiniPayIdentity); other writes only clear or keep it, and
+// the signature is issued only for the account's MiniPay sign-in wallet
+// (withdraw/payout-wallet.ts). Like `email_mcb`, it is dropped rather than
+// rejected: UpdateUserDto still declares it, so an old client that sends it
+// does not 400 the whole save under `forbidNonWhitelisted`. No first-party
+// client sends it: Personal Information writes its street address as
+// `legal_address` (apps/app/src/account/profileUpdatePayload.ts).
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -441,6 +459,13 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralProgramme.name)
     private readonly referralProgrammeModel?: Model<ReferralProgramme>,
+    /**
+     * #4644: the member's sign-in identities (`user_identities`), erased with
+     * the account. Optional like the rest; the module graph always supplies
+     * it (UserModule provides UserIdentityService).
+     */
+    @Optional()
+    private readonly userIdentities?: UserIdentityService,
   ) {}
 
   /**
@@ -1275,7 +1300,7 @@ export class UserService {
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
-    if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
+    if (isQuestTaskV2Enabled()) {
       throw new ServiceUnavailableException({
         code: 'CENTRAL_REGISTRATION_REQUIRED',
         message:
@@ -1644,12 +1669,29 @@ export class UserService {
     }
   }
 
-  /** One clause per field that can hold a Firebase login, for an `$or`. */
+  /**
+   * One clause per field that can hold a Firebase login, for an `$or`. Each is
+   * `$eq` with `$type: 'string'`: on `id_google`, `id_facebook` and
+   * `id_password` the `$type` makes it imply the partial unique index filter,
+   * which a bare equality does not, so the `$or` can use those indexes.
+   * `id_firebase` has a full unique index, where the same shape is harmless.
+   * See `pointLedgerKeyFilter`. Every check builds its clauses here, so none
+   * can drift from the others.
+   *
+   * #4430: a uid that is not a non-empty string throws. It would match no row
+   * and read as "free"; no caller passes one (each uid comes from a verified
+   * token or a stored login), so the check fails closed instead.
+   */
   private static firebaseLoginClauses(
     firebaseUid: string,
     fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
   ) {
-    return fields.map((field) => ({ [field]: firebaseUid }));
+    if (typeof firebaseUid !== 'string' || firebaseUid.trim() === '') {
+      throw new Error('A Firebase login lookup needs a non-empty uid.');
+    }
+    return fields.map((field) => ({
+      [field]: { $eq: firebaseUid, $type: 'string' as const },
+    }));
   }
 
   /**
@@ -1668,6 +1710,17 @@ export class UserService {
    * No index spans the four fields, so this is check-then-write: two requests
    * for the same login landing at the same moment can both pass. Both need the
    * credential owner.
+   *
+   * #4430: `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`), and only after those
+   * fields miss. Unlinking Google or Facebook removes only that field, so a
+   * password login an email change retired can be left only in this list, and
+   * linking it here would capture that sign-in the same way registration
+   * would. The list is its own query, hinted to `user_retired_password_uids_v1`,
+   * so a missing index fails the lookup instead of scanning users. The linking
+   * account is left out, so a member can re-link a uid they themselves retired.
+   * A failed lookup refuses the link. Until the flag is exactly `true` the list
+   * is not asked. Phone history and LINE or Telegram ids are not this list.
    */
   async firebaseLoginHeldByAnotherAccount(
     userId: Types.ObjectId | string,
@@ -1678,7 +1731,71 @@ export class UserService {
       _id: { $ne: userId },
       $or: UserService.firebaseLoginClauses(firebaseUid, fields),
     });
-    return Boolean(holder);
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists({
+          _id: { $ne: userId },
+          ...retiredPasswordUidFilter(firebaseUid),
+        })
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the registration lookup does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
+  }
+
+  /**
+   * #4430: whether any account, erased ones included, already holds this
+   * Firebase login in a field that signs in with it (`FIREBASE_LOGIN_FIELDS`).
+   * Registration asks before it makes an account whose `id_firebase` would be
+   * this login: sign-in looks `id_firebase` up first, so that new account
+   * would capture the holder's linked Google, Facebook or password sign-in.
+   *
+   * `firebase_phone_uids` is not asked: it is history, not a sign-in (see
+   * `loginInUseByLiveAccount`), and a phone login moves with its number to
+   * whoever holds the number now (#2803).
+   *
+   * `retired_password_uids` is asked too, once its index is attested
+   * (RETIRED_PASSWORD_UIDS_INDEX_READY exactly `true`): unlinking Google or
+   * Facebook removes only that field, so a password login an email change
+   * retired can be left only in this list. It is its own query, hinted to
+   * `user_retired_password_uids_v1`, so a missing index makes the lookup fail
+   * instead of scanning users, and a failed lookup refuses the registration.
+   * The sign-in link check asks this same list and leaves the linking account
+   * out. Until the flag is exactly `true` neither check asks the list.
+   */
+  async firebaseLoginHeldByAnyAccount(firebaseUid: string): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      $or: UserService.firebaseLoginClauses(firebaseUid),
+    });
+    if (holder) return true;
+    if (!isRetiredPasswordUidsIndexReady()) return false;
+    let retiredHolder: unknown;
+    try {
+      retiredHolder = await this.userModel
+        .exists(retiredPasswordUidFilter(firebaseUid))
+        .hint(RETIRED_PASSWORD_UIDS_INDEX.name);
+    } catch (error) {
+      // The driver's message can quote the query, uid included, so only the
+      // error's name is logged, as the order-key search does.
+      this.logger.error(
+        `Retired password login lookup failed (${
+          error instanceof Error ? error.name : 'unknown'
+        }) (#4430)`,
+      );
+      throw new Error('The retired password login lookup failed (#4430).');
+    }
+    return Boolean(retiredHolder);
   }
 
   /**
@@ -1705,9 +1822,13 @@ export class UserService {
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
-        throw new ConflictException(
-          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
-        );
+        // Same coded conflict as the pre-check. A message-only ConflictException
+        // reaches the client without a code the app can branch on (#4542).
+        throw new ConflictException({
+          code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+          message:
+            'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        });
       }
       throw error;
     }
@@ -1856,6 +1977,42 @@ export class UserService {
   /** 30-day grace window before the anonymizing purge (Play soft-delete). */
   static readonly DELETION_GRACE_DAYS = ACCOUNT_DELETION_GRACE_DAYS;
 
+  /**
+   * #3113 decision 17 (founder, 30 Oct 2026): files the account-closure payout.
+   * Set at boot by AccountClosurePayoutService (WithdrawModule): this module
+   * cannot import WithdrawModule without a cycle (WithdrawModule > PointModule
+   * > PartnerModule > UserModule). Unset in tests that do not set it.
+   */
+  private accountClosurePayout?: (userId: string) => Promise<unknown>;
+
+  setAccountClosurePayout(handler: (userId: string) => Promise<unknown>): void {
+    this.accountClosurePayout = handler;
+  }
+
+  /**
+   * The deletion request waits for the filing: usually a few seconds, and at
+   * worst about two minutes of transaction retries while another withdrawal
+   * by the same member holds its lock. The payout never fails the deletion:
+   * the schedule is already written, and every error is caught here (#3113
+   * slice 2, review LOW 1). The error log carries the error class and
+   * `userRef`, the last 6 characters of the member id, as the withdrawal ops
+   * alerts do (review LOW 4); never an email, a phone number or a name.
+   */
+  private async runAccountClosurePayout(userId: string): Promise<void> {
+    const handler = this.accountClosurePayout;
+    if (!handler) return;
+    const userRef = String(userId).slice(-6);
+    try {
+      await handler(userId);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Account closure payout failed: ${
+          error instanceof Error ? error.name : 'unknown error'
+        } userRef=${userRef}`,
+      );
+    }
+  }
+
   async requestAccountDeletion(id: string, now: Date = new Date()) {
     const update = accountDeletionRequestUpdate(now);
     const scheduledFor = update.deletion_scheduled_for;
@@ -1886,6 +2043,9 @@ export class UserService {
             ),
           );
       }
+      // #3113 decision 17: on closure, file the Confirmed balance as one
+      // fee-free bank withdrawal. After the schedule is written; never fails it.
+      await this.runAccountClosurePayout(id);
       return {
         deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
       };
@@ -1900,6 +2060,9 @@ export class UserService {
     if (!pending?.deletion_scheduled_for) {
       throw new UnauthorizedException('User not found');
     }
+    // A repeat request retries a payout that failed or was not filed yet; the
+    // payout itself files at most one per account.
+    await this.runAccountClosurePayout(id);
     return { deletionScheduledFor: pending.deletion_scheduled_for };
   }
 
@@ -2531,7 +2694,12 @@ export class UserService {
       }
 
       try {
-        await this.goGoPassAccountLifecycle.prepareAnonymization(user._id, now);
+        // The RevenueCat id is still on `user` here: the write below clears it.
+        await this.goGoPassAccountLifecycle.prepareAnonymization(
+          user._id,
+          now,
+          user.revenuecat_app_user_id,
+        );
       } catch (error) {
         this.deletionLogger.error(
           `GoGoPass account cleanup failed for user ${userIdHex} — retrying next run`,
@@ -2786,6 +2954,28 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Converted referral visit purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #4644: the member's sign-in identities (`user_identities`): the
+      // wallet, LINE, Telegram, Google and Facebook ids the write below
+      // removes from the account. An active row kept the pair claimed, so
+      // with the read canary on a MiniPay sign-in by that wallet found this
+      // erased account and the wallet could never register again. Deleted,
+      // not released (UserIdentityService.purgeForUser says why). Before the
+      // anonymizing write, with the same retry rule as every step above.
+      try {
+        const wiped = await this.userIdentities?.purgeForUser(user._id);
+        if ((wiped?.identities ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.identities} sign-in identity record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in identity purge failed for user ${userIdHex}, retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

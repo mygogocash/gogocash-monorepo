@@ -15,9 +15,12 @@ import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
+import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -121,6 +124,20 @@ describe('InvolveModule wiring', () => {
     expect(providers).toContain(InvolveMintQuotaService);
   });
 
+  // #3109 (D28): unregistered, nothing fails at boot; mint-ledger rows just
+  // keep expiring 90 days after their last write, whatever their orders say.
+  it('registers the mint-ledger retention service and its daily run', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        MintLedgerRetentionService,
+        MintLedgerRetentionCron,
+      ]),
+    );
+  });
+
   // #3131 — ConversionIngestService injects RejectionReasonService
   // @Optional(), so a dropped provider would silently stop typing rejected
   // orders. Its two models must be registered for it to boot.
@@ -139,5 +156,15 @@ describe('InvolveModule wiring', () => {
         getModelToken(RejectionReasonNoteMap.name),
       ]),
     );
+  });
+
+  // #3118 item 5: ConversionIngestService injects FlaggedProgrammeHoldService
+  // @Optional(), so a dropped provider would stop holding new orders on a
+  // programme marked "Partner allows cashback: No", with no boot error.
+  it('registers FlaggedProgrammeHoldService, the read behind the flagged-programme hold', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(FlaggedProgrammeHoldService);
   });
 });

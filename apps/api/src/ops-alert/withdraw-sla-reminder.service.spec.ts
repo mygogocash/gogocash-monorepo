@@ -6,16 +6,42 @@ describe('WithdrawSlaReminderService', () => {
     companions: Record<string, unknown>[] = [],
     dispatchImpl?: (input: { occurrenceId: string }) => { status: string },
   ) {
-    const lean = jest.fn().mockResolvedValue(rows);
-    const limit = jest.fn().mockReturnValue({ lean });
-    const sort = jest.fn().mockReturnValue({ limit });
+    // #4809: the parent read as Mongo answers it. `mycashback_voided_at: null`
+    // matches null and a missing field, so a row whose own void stamp is set
+    // is left out; a read without the clause gets every row. Any other void
+    // value throws, so a changed filter cannot pass unnoticed.
+    const parentsFor = (filter: Record<string, unknown>) => {
+      if (!('mycashback_voided_at' in filter)) return rows;
+      if (filter.mycashback_voided_at !== null) {
+        throw new Error('unrouted parent void clause');
+      }
+      return rows.filter((parent) => parent.mycashback_voided_at == null);
+    };
+    // #4809: the companion read as Mongo answers it. `mycashback_voided_at:
+    // null` matches null and a missing field, so a voided half is left out; a
+    // read without the clause gets every half. Any other key or void value
+    // throws, so a changed filter cannot pass unnoticed.
+    const routed = new Set(['parent_withdraw_id', 'mycashback_voided_at']);
+    const halvesFor = (filter: Record<string, unknown>) => {
+      const extra = Object.keys(filter).filter((key) => !routed.has(key));
+      if (extra.length > 0) {
+        throw new Error(`unrouted companion filter: ${extra.join(',')}`);
+      }
+      if (!('mycashback_voided_at' in filter)) return companions;
+      if (filter.mycashback_voided_at !== null) {
+        throw new Error('unrouted void clause');
+      }
+      return companions.filter((half) => half.mycashback_voided_at == null);
+    };
     const find = jest
       .fn()
       .mockImplementation((filter: Record<string, unknown>) => {
         if (filter.parent_withdraw_id) {
-          return { lean: jest.fn().mockResolvedValue(companions) };
+          return { lean: jest.fn().mockResolvedValue(halvesFor(filter)) };
         }
-        return { sort };
+        const lean = jest.fn().mockResolvedValue(parentsFor(filter));
+        const limit = jest.fn().mockReturnValue({ lean });
+        return { sort: jest.fn().mockReturnValue({ limit }) };
       });
     const dispatch = jest.fn().mockImplementation((input) => {
       if (dispatchImpl) return Promise.resolve(dispatchImpl(input));
@@ -54,6 +80,8 @@ describe('WithdrawSlaReminderService', () => {
         { parent_withdraw_id: { $exists: false } },
         { parent_withdraw_id: null },
       ],
+      // #4809: a row whose own void stamp is set is never paged.
+      mycashback_voided_at: null,
     });
   });
 
@@ -316,6 +344,7 @@ describe('WithdrawSlaReminderService', () => {
       parent_withdraw_id: {
         $in: ['6a9cf37806b605463f5437b1', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
       },
+      mycashback_voided_at: null,
     });
     expect(dispatch.mock.calls[0][0]).toMatchObject({
       event: 'ops.withdrawal.sla_overdue',
@@ -352,5 +381,89 @@ describe('WithdrawSlaReminderService', () => {
       count: '2 of 3',
       pausedDays: '1 working day',
     });
+  });
+
+  // #4809: a voided MyCashback half no longer settles (#810), so the amount
+  // ops wire leaves it out, as the member's payout-details notices do
+  // (`liveCompanionTotals`, pinned by #4807).
+  describe('a voided MyCashback half (#4809)', () => {
+    const voidedAt = new Date('2026-09-06T06:00:00.000Z');
+
+    it('given a live half and a voided half > then the amount leaves the voided half out', async () => {
+      const { service, dispatch, find } = build(
+        [row({ amount_total: 500, withdraw_fee_final: 10 })],
+        [
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 40,
+            mycashback_voided_at: null,
+          },
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 25,
+            mycashback_voided_at: voidedAt,
+          },
+        ],
+      );
+
+      await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch.mock.calls[0][0].vars.amount).toBe('530.00');
+      expect(find.mock.calls[1][0]).toEqual({
+        parent_withdraw_id: { $in: ['6a9cf37806b605463f5437b1'] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    it('given only a voided half > then the amount is the GoGoCash half less the fee', async () => {
+      const { service, dispatch } = build(
+        [row({ amount_total: 500, withdraw_fee_final: 10 })],
+        [
+          {
+            parent_withdraw_id: '6a9cf37806b605463f5437b1',
+            amount_total: 25,
+            mycashback_voided_at: voidedAt,
+          },
+        ],
+      );
+
+      await service.sweepAndAlert(new Date('2026-09-07T23:00:00.000Z'));
+
+      expect(dispatch.mock.calls[0][0].vars.amount).toBe('490.00');
+    });
+  });
+
+  describe('a row whose own MyCashback void stamp is set (#4809)', () => {
+    const nearlyDue = new Date('2026-09-07T23:00:00.000Z');
+    const unvoided: Array<[string, Record<string, unknown>]> = [
+      ['null', { mycashback_voided_at: null }],
+      ['missing', {}],
+    ];
+
+    it('given a pending row whose own void stamp is set > then it is never paged', async () => {
+      const { service, dispatch } = build([
+        row({ mycashback_voided_at: new Date('2026-08-01T00:00:00.000Z') }),
+      ]);
+
+      await expect(service.sweepAndAlert(nearlyDue)).resolves.toEqual({
+        alerted: 0,
+        status: 'noop',
+      });
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each(unvoided)(
+      'given the same row with the stamp %s > then it is paged as before',
+      async (_label, stamp) => {
+        const { service, dispatch } = build([row({ ...stamp })]);
+
+        await expect(service.sweepAndAlert(nearlyDue)).resolves.toEqual({
+          alerted: 1,
+          status: 'sent',
+        });
+        expect(dispatch).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });

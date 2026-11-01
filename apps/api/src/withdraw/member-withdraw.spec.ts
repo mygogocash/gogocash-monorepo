@@ -529,6 +529,7 @@ describe('toPdpaWithdraw', () => {
     'method',
     'paid_at',
     'payout_correction_corrected_at',
+    'payout_correction_expires_at',
     'payout_correction_fields',
     'payout_correction_note',
     'payout_correction_previous_account_name',
@@ -654,6 +655,7 @@ describe('toPdpaWithdraw', () => {
       'payout_correction_fields',
       'payout_correction_note',
       'return_fixed_at',
+      'payout_correction_expires_at',
       'createdAt',
       'updatedAt',
       'tx_hash',
@@ -702,6 +704,7 @@ describe('toPdpaWithdraw', () => {
       'payout_correction_fields',
       'payout_correction_note',
       'return_fixed_at',
+      'payout_correction_expires_at',
       'createdAt',
       'updatedAt',
     ]);

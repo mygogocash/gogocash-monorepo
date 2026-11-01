@@ -48,6 +48,7 @@ import {
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
 import { formatCutAmount } from "@/lib/currencyFormat";
+import { formatWithdrawTransferCopyAmount } from "./withdrawAmountBreakdown";
 import { sumMoneyLines } from "@gogocash/contracts";
 import {
   withdrawStatusLabel,
@@ -70,6 +71,7 @@ import { isDirty } from "@/lib/isDirty";
 import { shouldShowMockOtpHint } from "@/lib/mockOtpHint";
 import {
   deleteWithdrawUserData,
+  type DeleteWithdrawUserDataResult,
   updateWithdrawUserProfile,
 } from "@/lib/api/withdrawUserContactApi";
 import WithdrawUserContactEditor from "@/components/withdraw/WithdrawUserContactEditor";
@@ -94,6 +96,7 @@ import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
   canonicalConversionStatus,
+  conversionStatusOverride,
   isApprovedConversionStatus,
 } from "@/lib/conversionStatus";
 import {
@@ -128,6 +131,61 @@ type DetailTab =
   | "deleteData";
 
 const DELETE_USER_DATA_CONFIRM_PHRASE = "DELETE";
+
+/**
+ * #4422: what the Delete user data tab says once a deletion has started, read
+ * from the member summary's own fields (#4066). The API never sends
+ * `fullName`, so the old "User data deleted" check never matched and the form
+ * stayed active. Null while no deletion has started.
+ */
+function userDataDeletionNotice(
+  user: ResDataWithdrawsListByUser["user"] | undefined,
+): string | null {
+  if (user?.anonymizedAt) {
+    return `This member's personal data was removed on ${formatDate(user.anonymizedAt)}. Money records are kept.`;
+  }
+  if (user?.deletionScheduledFor) {
+    return `Deletion scheduled: this member's personal data is removed after ${formatDate(user.deletionScheduledFor)}. Money records are kept.`;
+  }
+  return null;
+}
+
+/**
+ * #4422: the toast after Delete user data, from the answer's `status`
+ * (AdminMemberErasureService). Only `scheduled` started a deletion here. The
+ * other answers wrote nothing, so they give the real date instead of
+ * promising 30 days.
+ */
+function userDataDeletionToast(
+  result: DeleteWithdrawUserDataResult | undefined,
+): { started: boolean; message: string } {
+  const scheduledFor = result?.deletionScheduledFor;
+  const anonymizedAt = result?.anonymizedAt;
+  switch (result?.status) {
+    case "scheduled":
+      return {
+        started: true,
+        message:
+          "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
+      };
+    case "already_scheduled":
+      return {
+        started: false,
+        message: scheduledFor
+          ? `Deletion already scheduled: this member's personal data is removed after ${formatDate(scheduledFor)}. Money records are kept.`
+          : "Deletion already scheduled for this member. Money records are kept.",
+      };
+    case "already_deleted":
+      return {
+        started: false,
+        message: anonymizedAt
+          ? `Already deleted: this member's personal data was removed on ${formatDate(anonymizedAt)}. Money records are kept.`
+          : "Already deleted: this member's personal data was removed. Money records are kept.",
+      };
+    default:
+      return { started: false, message: "Deletion requested." };
+  }
+}
 
 const TABS: { id: DetailTab; label: string }[] = [
   { id: "user", label: "User Info" },
@@ -559,12 +617,33 @@ const WithdrawDetail = () => {
         headerName: "Status",
         width: 100,
         renderCell: (params) => {
+          // #3107 follow-up 6: the API marks an approved order that still
+          // waits for the partner's payment. It is not withdrawable yet, so
+          // it reads in the pending colour with its label. The label is one
+          // truncating line with its line height reset, as the Offer name cell
+          // does: the column is 100px wide and this grid lets text wrap, so a
+          // wrapped label would draw over the rows below. The full text stays
+          // in the tooltip and the accessible name.
+          // #3107 D3-B: "Taken back" (red) for an order with an open take-back
+          // and for a take-back line, "Restored" (green) for a restore line.
+          const override = conversionStatusOverride(params.row);
+          const tone =
+            override?.tone ??
+            (isApprovedConversionStatus(params.value)
+              ? "positive"
+              : canonicalConversionStatus(params.value) === "pending"
+                ? "pending"
+                : "negative");
           return (
-            <span
-              className={`${isApprovedConversionStatus(params.value) ? "text-green-600" : canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
+            <div
+              className={`flex h-full w-full min-w-0 flex-col justify-center leading-tight ${tone === "positive" ? "text-green-600" : tone === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              title={override?.label}
+              aria-label={override?.label}
             >
-              {params.value}
-            </span>
+              <span className="block truncate">
+                {override?.label ?? params.value}
+              </span>
+            </div>
           );
         },
       },
@@ -659,9 +738,18 @@ const WithdrawDetail = () => {
         headerName: "Requested Amount",
         width: 130,
         renderCell: (params) => {
+          // #3106 owner call 3: a bare amount, cut, never grouped. THB stays at
+          // satang; a token row keeps six decimals. A non-number keeps the
+          // formatCutAmount fallback it had before.
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },
@@ -673,7 +761,13 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span>
-              {formatCutAmount(params.value)} {params?.row?.currency}
+              {typeof params.value === "number"
+                ? formatWithdrawTransferCopyAmount(
+                    params.value,
+                    params?.row?.currency,
+                  )
+                : formatCutAmount(params.value)}{" "}
+              {params?.row?.currency}
             </span>
           );
         },
@@ -1140,12 +1234,29 @@ const WithdrawDetail = () => {
   }, [id]);
 
   useEffect(() => {
-    if (!editUserFromQuery || !withdrawDetail?.user) return;
+    // #4422: no editor for an erased member, as the Edit user button is off;
+    // the API refuses the save as well.
+    if (
+      !editUserFromQuery ||
+      !withdrawDetail?.user ||
+      withdrawDetail.user.anonymizedAt
+    ) {
+      return;
+    }
     if (openedEditFromQueryRef.current) return;
     openedEditFromQueryRef.current = true;
     setActiveTab("user");
     beginEditUser();
   }, [editUserFromQuery, withdrawDetail?.user, beginEditUser]);
+
+  useEffect(() => {
+    // #4422: a summary cached before the purge (the cache lives 30 minutes)
+    // can open the editor; close it once the refetch reports the erasure.
+    if (withdrawDetail?.user?.anonymizedAt) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- close the editor once a refetch reports the erasure
+      setEditingUser(false);
+    }
+  }, [withdrawDetail?.user?.anonymizedAt]);
 
   const cancelEditUser = () => {
     setEditingUser(false);
@@ -1203,8 +1314,9 @@ const WithdrawDetail = () => {
     }
   };
 
-  const isUserDataDeleted =
-    withdrawDetail?.user?.fullName === "User data deleted";
+  // #4422: the deletion state comes from the member summary (#4066).
+  const isUserDataDeleted = Boolean(withdrawDetail?.user?.anonymizedAt);
+  const deletionNotice = userDataDeletionNotice(withdrawDetail?.user);
 
   const handleDeleteUserData = async () => {
     if (!withdrawUserId) return;
@@ -1212,10 +1324,13 @@ const WithdrawDetail = () => {
     setDeleteUserDataError(null);
     setDeleteUserDataLoading(true);
     try {
-      await deleteWithdrawUserData({ userId: withdrawUserId });
-      toast.success(
-        "Deletion scheduled: this member's personal data is removed in 30 days. Money records are kept.",
-      );
+      const result = await deleteWithdrawUserData({ userId: withdrawUserId });
+      const notice = userDataDeletionToast(result);
+      if (notice.started) {
+        toast.success(notice.message);
+      } else {
+        toast(notice.message);
+      }
       setDeleteConfirmText("");
       await fetchWithdrawDetail();
       await fetchMCBDetail();
@@ -2234,10 +2349,9 @@ const WithdrawDetail = () => {
                 </p>
               </div>
 
-              {isUserDataDeleted ? (
+              {deletionNotice ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                  User data for this profile has already been removed. Lists and
-                  profile fields below are cleared in the mock environment.
+                  {deletionNotice}
                 </div>
               ) : (
                 <>

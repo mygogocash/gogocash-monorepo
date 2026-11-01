@@ -14,6 +14,15 @@
  * #3483: the admin list-check marks every reward with `row_kind: "reward"`
  * and a `reward_kind`. Those rows read as Prize, Giveaway or Compensation;
  * an old reward with no recorded type keeps its old pill.
+ *
+ * #3107: a partner take-back or restore line (`row_kind: "partner_reversal"`)
+ * reads as Take-back or Restore.
+ *
+ * 18B (#4812, R119): the same line for an inviter's referral bonus
+ * (`partner_reversal_subject: "referral_bonus"`) reads as Referral bonus taken
+ * back or Referral bonus given back, never in the partner's words. Its Type
+ * pill says the shorter Bonus taken back or Bonus given back, which fits the
+ * pill (founder, 1 Nov 2026, #4812).
  */
 export const CONVERSION_TYPES = [
   "affiliate",
@@ -23,6 +32,10 @@ export const CONVERSION_TYPES = [
   "prize",
   "giveaway",
   "compensation",
+  "take_back",
+  "restore",
+  "referral_take_back",
+  "referral_restore",
 ] as const;
 
 export type ConversionType = (typeof CONVERSION_TYPES)[number];
@@ -32,12 +45,70 @@ const REFERRAL_BONUS_OFFER_NAME = "referral_bonus_conversion";
 const EXTRA_CASHBACK_OFFER_NAME = "Extra cashback";
 const REWARD_KINDS = new Set(["prize", "giveaway", "compensation"]);
 
-export function classifyConversionType(row: {
-  offer_name?: unknown;
-  quest_synthetic_reward?: unknown;
+/**
+ * 18B (#4812, R119): the titles of a referral bonus take-back and give-back
+ * line.
+ */
+const REFERRAL_BONUS_TAKEN_BACK = "Referral bonus taken back";
+const REFERRAL_BONUS_GIVEN_BACK = "Referral bonus given back";
+
+/**
+ * 18B: the Type pill words of those two lines, short so they fit the pill
+ * (founder, 1 Nov 2026, #4812). The titles above stay on every other surface.
+ */
+const REFERRAL_BONUS_TAKEN_BACK_PILL = "Bonus taken back";
+const REFERRAL_BONUS_GIVEN_BACK_PILL = "Bonus given back";
+
+/**
+ * 18B (#4812, R119): the fields that tell a take-back or restore line apart.
+ */
+type PartnerReversalFields = {
   row_kind?: unknown;
-  reward_kind?: unknown;
-}): ConversionType {
+  partner_reversal_kind?: unknown;
+  partner_reversal_subject?: unknown;
+};
+
+/**
+ * 18B (#4812, R119): the title of an inviter's referral bonus take-back or
+ * give-back line, as the API marks it (`partner_reversal_subject:
+ * "referral_bonus"`), or null for every other row, a partner (D3-B)
+ * take-back or restore line included. Never a shop name, never the partner's
+ * Take-back or Restore.
+ */
+export function referralBonusLineTitle(
+  row: PartnerReversalFields | null | undefined,
+): string | null {
+  if (
+    row?.row_kind !== "partner_reversal" ||
+    row.partner_reversal_subject !== "referral_bonus"
+  ) {
+    return null;
+  }
+  if (row.partner_reversal_kind === "take_back") {
+    return REFERRAL_BONUS_TAKEN_BACK;
+  }
+  if (row.partner_reversal_kind === "restore") return REFERRAL_BONUS_GIVEN_BACK;
+  return null;
+}
+
+export function classifyConversionType(
+  row: PartnerReversalFields & {
+    offer_name?: unknown;
+    quest_synthetic_reward?: unknown;
+    reward_kind?: unknown;
+  },
+): ConversionType {
+  // #3107 review r2 LOW 5: a partner take-back or restore line is its own
+  // type, never a reward. 18B (#4812, R119): so is a referral bonus's.
+  if (row.row_kind === "partner_reversal") {
+    const referral = row.partner_reversal_subject === "referral_bonus";
+    if (row.partner_reversal_kind === "take_back") {
+      return referral ? "referral_take_back" : "take_back";
+    }
+    if (row.partner_reversal_kind === "restore") {
+      return referral ? "referral_restore" : "restore";
+    }
+  }
   if (
     row.row_kind === "reward" &&
     typeof row.reward_kind === "string" &&
@@ -103,5 +174,31 @@ export const CONVERSION_TYPE_META: Record<
     label: "Compensation",
     pill: ADJUSTMENT_PILL,
     title: "Compensation given by an admin, with its reference",
+  },
+  take_back: {
+    label: "Take-back",
+    pill: ADJUSTMENT_PILL,
+    title:
+      "Automatic line: the partner reversed this order after it was Confirmed, so its cashback is taken back from the balance",
+  },
+  restore: {
+    label: "Restore",
+    pill: REFERRAL_PILL,
+    title:
+      "Automatic line: the partner confirmed the order again, so the take-back is given back",
+  },
+  // 18B (#4812, R119): the colours of the partner's lines; the words are the
+  // referral bonus's own.
+  referral_take_back: {
+    label: REFERRAL_BONUS_TAKEN_BACK_PILL,
+    pill: ADJUSTMENT_PILL,
+    title:
+      "Automatic line: the invited friend's order was reversed or rejected after the bonus was paid, so the inviter's referral bonus is taken back from the balance",
+  },
+  referral_restore: {
+    label: REFERRAL_BONUS_GIVEN_BACK_PILL,
+    pill: REFERRAL_PILL,
+    title:
+      "Automatic line: the invited friend's order was confirmed again, so the referral bonus taken back is given back",
   },
 };

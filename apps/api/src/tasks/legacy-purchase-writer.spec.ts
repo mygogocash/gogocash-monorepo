@@ -969,4 +969,56 @@ describe('awardReconciledPurchaseConversion', () => {
       });
     });
   });
+  describe('#3100 slice 3: a purchase the repair stamped credits the balance only', () => {
+    it('given the repair stamped it balance-only > then the points are credited under purchase_balance_only with the same payout key, the purchase completes, and the referral bonus still runs', async () => {
+      const conversion = readyConversion({
+        currency: 'THB',
+        sale_amount: 200,
+        legacy_point_balance_only: true,
+      });
+      const state = { ...conversion } as Record<string, unknown>;
+      const conversionModel = {
+        updateOne: jest.fn(
+          async (
+            _filter: unknown,
+            update: { $set?: Record<string, unknown> },
+          ) => {
+            Object.assign(state, update.$set ?? {});
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+        ),
+        findOne: jest.fn(),
+      };
+      const pointService = {
+        addPointsToUser: jest.fn(async () => ({})),
+        hasOtherPurchaseCredit: jest.fn().mockResolvedValue(false),
+      };
+      const referralBonus = jest.fn(async () => ({ status: 'no_referrer' }));
+
+      await expect(
+        awardReconciledPurchaseConversion(conversion, {
+          conversionModel: conversionModel as never,
+          pointService,
+          thbPerUsd: 35,
+          referralBonus,
+        }),
+      ).resolves.toEqual({
+        payout_key: conversion.legacy_point_payout_key,
+        amount: 200,
+      });
+      expect(pointService.addPointsToUser).toHaveBeenCalledWith(
+        conversion.user_id,
+        200,
+        conversion.conversion_id,
+        'purchase_balance_only',
+        conversion.legacy_point_payout_key,
+      );
+      expect(state).toMatchObject({
+        add_point: true,
+        legacy_point_reconciliation_status: 'completed',
+        legacy_point_amount: 200,
+      });
+      expect(referralBonus).toHaveBeenCalledTimes(1);
+    });
+  });
 });

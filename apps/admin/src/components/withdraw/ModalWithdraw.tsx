@@ -19,12 +19,14 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import {
+  formatWithdrawAmount,
   formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
 } from "./withdrawAmountBreakdown";
 import {
   PAYOUT_DETAILS_EXPIRED_EXPLANATION,
   isPayoutDetailsExpired,
+  payoutDetailsClock,
   withdrawStatusLabel,
 } from "@/lib/withdrawRowDisplay";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
@@ -210,6 +212,21 @@ const ModalWithdraw = ({
     withdrawRow?.currency === "USDT" ||
     withdrawRow?.currency === "cUSD" ||
     withdrawRow?.currency === "CUSD";
+  // #3473: when the member was asked, and the last day the expiry job stored.
+  // Shown while the request waits on the member and on a request the job
+  // ended. A member's fix and an admin's decision leave both dates on the row,
+  // so every other status leaves them out.
+  const payoutClock =
+    withdrawRow &&
+    (recordStatus === "awaiting_payout_details" || isExpiredRecord)
+      ? payoutDetailsClock(withdrawRow)
+      : null;
+  const payoutClockLines = [
+    payoutClock?.asked ? `Asked the member on ${payoutClock.asked}.` : null,
+    payoutClock?.deadline
+      ? `Last day to update: ${payoutClock.deadline.lastDay}. ${payoutClock.deadline.countdown}.`
+      : null,
+  ].filter((line): line is string => line !== null);
 
   /**
    * Approving is refused server-side without payout evidence
@@ -391,15 +408,15 @@ const ModalWithdraw = ({
                 send the wallet deduction.
               </p>
               <p className="inline-flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-                {isCryptoCurrency
-                  ? `${transferBreakdown.total} ${withdrawRow.currency}`
-                  : `${formatPrice(transferBreakdown.total)}${
-                      withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
-                    }`}
+                {`${formatWithdrawAmount(
+                  transferBreakdown.total,
+                  withdrawRow.currency,
+                )}${withdrawRow.currency ? ` ${withdrawRow.currency}` : ""}`}
                 <CopyButton
                   title="Copy transfer amount"
                   value={formatWithdrawTransferCopyAmount(
                     transferBreakdown.total,
+                    withdrawRow.currency,
                   )}
                 />
               </p>
@@ -419,13 +436,21 @@ const ModalWithdraw = ({
                 {typeof withdrawRow.withdraw_fee_final === "number" ? (
                   <p>
                     Withdraw fee:{" "}
-                    {formatPrice(withdrawRow.withdraw_fee_base ?? 0)}
+                    {formatWithdrawAmount(
+                      withdrawRow.withdraw_fee_base ?? 0,
+                      withdrawRow.currency,
+                    )}
                     {withdrawRow.withdraw_fee_discount
-                      ? ` − ${formatPrice(
+                      ? ` − ${formatWithdrawAmount(
                           withdrawRow.withdraw_fee_discount ?? 0,
+                          withdrawRow.currency,
                         )} coupon`
                       : ""}{" "}
-                    → {formatPrice(withdrawRow.withdraw_fee_final)}
+                    →{" "}
+                    {formatWithdrawAmount(
+                      withdrawRow.withdraw_fee_final,
+                      withdrawRow.currency,
+                    )}
                     {!isCryptoCurrency && withdrawRow.currency
                       ? ` ${withdrawRow.currency}`
                       : ""}
@@ -433,17 +458,31 @@ const ModalWithdraw = ({
                 ) : transferBreakdown.fee > 0 ? (
                   <p>
                     Withdraw fee:{" "}
-                    {isCryptoCurrency
-                      ? `${transferBreakdown.fee} ${withdrawRow.currency}`
-                      : `${formatPrice(transferBreakdown.fee)}${
-                          withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
-                        }`}
+                    {`${formatWithdrawAmount(
+                      transferBreakdown.fee,
+                      withdrawRow.currency,
+                    )}${withdrawRow.currency ? ` ${withdrawRow.currency}` : ""}`}
                   </p>
                 ) : null}
                 {withdrawRow.coupon_code ? (
                   <p>Coupon: {withdrawRow.coupon_code}</p>
                 ) : null}
               </div>
+            </div>
+          ) : null}
+          {payoutClockLines.length > 0 ? (
+            <div>
+              <p className="text-head-sm mb-1 font-medium text-gray-800 dark:text-gray-300">
+                Bank details request
+              </p>
+              {payoutClockLines.map((line) => (
+                <p
+                  key={line}
+                  className="text-head-md-desc text-gray-800 dark:text-white/90"
+                >
+                  {line}
+                </p>
+              ))}
             </div>
           ) : null}
           {viewMode ? (

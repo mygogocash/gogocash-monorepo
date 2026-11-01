@@ -62,11 +62,12 @@ describe("FormField", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it("default look: 40px, line-strong border, field fill, body text", () => {
+  it("default look: 36px, line-strong border, field fill, body text", () => {
     render(<FormField label="Reason" />);
 
     const input = screen.getByRole("textbox", { name: "Reason" });
-    expect(input.className).toContain("h-10");
+    expect(input.className).toContain("h-9");
+    expect(input.className).not.toContain("h-10");
     expect(input.className).toContain("border-ggc-line-strong");
     expect(input.className).toContain("bg-ggc-field");
     expect(input.className).toContain("rounded-ggc-md");
@@ -178,6 +179,31 @@ describe("FormField", () => {
     ).toContain("border-ggc-line-strong");
   });
 
+  it("an icon that comes and goes keeps the same input, so focus and the caret stay in it (MemberLookupField's answers)", () => {
+    const { rerender } = render(
+      <FormField label="Member" defaultValue="somchai@example.com" />,
+    );
+    const input = screen.getByRole("textbox", {
+      name: "Member",
+    }) as HTMLInputElement;
+    input.focus();
+    input.setSelectionRange(7, 7);
+    rerender(
+      <FormField
+        label="Member"
+        defaultValue="somchai@example.com"
+        state="valid"
+        icon="tickCircle"
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "Member" })).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe(7);
+    rerender(<FormField label="Member" defaultValue="somchai@example.com" />);
+    expect(screen.getByRole("textbox", { name: "Member" })).toBe(input);
+    expect(input).toHaveFocus();
+  });
+
   it("a live helper exists before it has text, so the check result is announced", () => {
     render(<FormField label="Member ID" mono live />);
 
@@ -210,6 +236,8 @@ describe("FormField", () => {
     );
 
     const select = screen.getByRole("combobox", { name: "Type" });
+    expect(select.className).toContain("h-9");
+    expect(select.className).not.toContain("h-10");
     expect(select.className).toContain("px-2.5");
     expect(screen.getAllByRole("option")).toHaveLength(2);
     await user.selectOptions(select, "Prize");

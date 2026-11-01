@@ -111,14 +111,32 @@ wins over the name guess. If two offers claim the same host, neither wins.
 - Failures log the host only, never the path or query string.
 - The route keeps its 30/min per-IP rate limit.
 
-The temporary #2254 / GGC-332 parent-mint exception for allow-listed Shopee
-shops is client-only. With the server resolver on, those products settle as
-`product_not_covered` like every other uncovered Shopee TH product.
+No Shopee shop gets the #2254 / GGC-332 parent-mint exception. Its allow-list
+(`GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS` in `golinkResolve.ts`) has been
+empty since #2449 reverted the dogfood on 5 Sep 2026, and the mint still refuses
+Shopee product links for Involve 5031/103877 (`product-deeplink-policy.ts`).
+Both resolvers settle an uncovered Shopee TH product as `product_not_covered`,
+so the server resolver changes no Shopee verdict. If a device test on #2254
+ever lifts that block, a shop allow-list must go into the server resolver as
+well as the app.
 
 The app only asks the server when `EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1`.
-The flag is fail-closed and pinned `"0"` in eas.json, both web Dockerfiles, and
-docker-bake. With the flag on, the app still falls back to the client resolver
-on any error: a non-2xx response, a missing decision, or a malformed decision.
+The flag is fail-closed. Since founder decision D32 (29 Oct 2026) it is `"1"`
+in every eas.json build profile, both web Dockerfiles and docker-bake. An OTA
+does not read eas.json: it reads the EAS `production` environment, so the value
+must be `"1"` there too. `scripts/validate-production-mobile-ota-env.mjs` pins
+that value in `EXPECTED_VALUES`, so a production OTA is refused until the EAS
+`production` value is `"1"`. Before the next OTA, set `"1"` in the EAS
+`production` and `preview` environments. Rollback: set it to `"0"` where the
+build reads it. For an OTA, change the EAS `production` value and the
+`EXPECTED_VALUES` pin to `"0"` in the same change. The preflight refuses an
+EAS-only `"0"`, and the pin reaches production only through a promote, because
+`scripts/ota-update-production.sh` publishes only when HEAD equals `main`,
+`preview` and `production`. A store build reverts through eas.json, a Depot-built
+app-web image through docker-bake.hcl, and a Railway-built web image through the
+app-web Railway variable (`Dockerfile.web.railway`). With the flag on, the app
+still falls back to the client resolver on any error: a non-2xx response, a
+missing decision, or a malformed decision.
 Two client-side rules still apply on top of the server's answer. With
 `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` off, an Xtra outcome is downgraded to
 `product_not_covered`. A server `invalid_url` settles as `unmatched` and is

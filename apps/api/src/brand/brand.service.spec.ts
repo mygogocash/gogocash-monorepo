@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -633,7 +634,12 @@ describe('BrandService', () => {
       );
       const brandId = new Types.ObjectId();
       const save = jest.fn().mockResolvedValue(undefined);
-      brandModel.findById.mockResolvedValue({ _id: brandId, save });
+      const brand: Record<string, unknown> = {
+        _id: brandId,
+        save,
+        switched_off: { reason: 'Contract paused', offer_ids: [] },
+      };
+      brandModel.findById.mockResolvedValue(brand);
       offerModel.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
       await expect(service.softDelete(String(brandId))).resolves.toEqual({
@@ -642,6 +648,9 @@ describe('BrandService', () => {
       });
 
       expect(save).toHaveBeenCalledWith();
+      expect(brand.disabled).toBe(true);
+      // #3981 follow-up to #4910: a deleted brand keeps no switch-off record.
+      expect(brand.switched_off).toBeUndefined();
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },
         { $set: { disabled: true } },
@@ -665,7 +674,7 @@ describe('BrandService', () => {
 
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
-        { $set: { disabled: true } },
+        { $set: { disabled: true }, $unset: { switched_off: 1 } },
         { returnDocument: 'after', session },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
@@ -1760,6 +1769,232 @@ describe('BrandService', () => {
         { $set: { max_cap: 0 } },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+  });
+
+  describe('updateIntegration > brand-terms history (#3106)', () => {
+    const brandId = new Types.ObjectId();
+    const integrationId = new Types.ObjectId();
+    const admin = { id: 'admin-7', label: 'ploy.k' };
+
+    /**
+     * The service with the full constructor argument list. The brand-terms
+     * model is the last argument and is @Optional(): a positional build that
+     * stops short of it would silently skip the history under test.
+     */
+    function serviceWithHistory(termsVersion: { create: jest.Mock }) {
+      return new BrandService(
+        brandModel as never,
+        offerModel as never,
+        brandRouteModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        catalogService as never,
+        categoryIntegrity as never,
+        mediaRegistry as never,
+        policyMediaWrite as never,
+        adminActivity as never,
+        affiliateProviders as never,
+        brandGroupingModel as never,
+        programmeRules as never,
+        termsVersion as never,
+      );
+    }
+
+    /**
+     * A stored offer read that honours `.select()` as Mongoose does: `_id` plus
+     * the projected keys. `makeLeanQuery` ignores the projection, so a key the
+     * service stops selecting would otherwise go unseen by these tests.
+     */
+    function projectedOfferRead(stored: Record<string, unknown>) {
+      let projected: string[] | null = null;
+      const query = {
+        select: jest.fn(),
+        session: jest.fn().mockReturnThis(),
+        lean: jest.fn(async () =>
+          Object.fromEntries(
+            Object.entries(stored).filter(
+              ([key]) =>
+                key === '_id' || projected === null || projected.includes(key),
+            ),
+          ),
+        ),
+      };
+      query.select.mockImplementation((fields: string) => {
+        projected = fields.split(/\s+/).filter(Boolean);
+        return query;
+      });
+      return query;
+    }
+
+    /** One brand save: the offer as stored before the write, and as the write returns it. */
+    function arrangeSave(
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+    ) {
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      );
+      offerModel.findOne.mockImplementation(() =>
+        projectedOfferRead({ _id: integrationId, ...before }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        ...after,
+      });
+    }
+
+    it('given the Max cap switched on > then one brand-terms version records the change and who saved it', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        { source: 'involve', offer_id: 42, max_cap: 0, commission_store: 2.94 },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      const t0 = Date.now();
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+      const t1 = Date.now();
+
+      expect(offerModel.findOne).toHaveBeenCalledWith({
+        _id: integrationId,
+        brand_id: brandId,
+      });
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // #3106: the version takes effect at the save, not a later instant.
+      const at = (
+        termsVersion.create.mock.calls[0][0][0].effective_from as Date
+      ).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+      expect(termsVersion.create.mock.calls[0]).toEqual([
+        [
+          expect.objectContaining({
+            scope: 'offer',
+            offer_ref: integrationId,
+            offer_source: 'involve',
+            offer_id: 42,
+            before: { max_cap: 0, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94 },
+            actor_id: 'admin-7',
+            actor_label: 'ploy.k',
+            effective_from: expect.any(Date),
+          }),
+        ],
+      ]);
+    });
+
+    it('given an AccessTrade integration whose Max cap is switched on > then the version is keyed to AccessTrade, not Involve', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 0,
+          commission_store: 2.94,
+        },
+        {
+          source: 'accesstrade',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        offer_source: 'accesstrade',
+        offer_id: 42,
+      });
+    });
+
+    it('given a save that moves neither the Max cap nor the member rate > then no version is recorded', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 10 } as never,
+        admin,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given the version cannot be written > then the save stands and the failure is logged', async () => {
+      const termsVersion = {
+        create: jest.fn().mockRejectedValue(new Error('version write failed')),
+      };
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        arrangeSave(
+          {
+            source: 'involve',
+            offer_id: 42,
+            max_cap: 0,
+            commission_store: 2.94,
+          },
+          {
+            source: 'involve',
+            offer_id: 42,
+            max_cap: 10,
+            commission_store: 2.94,
+          },
+        );
+
+        await expect(
+          serviceWithHistory(termsVersion).updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { max_cap: 10 } as never,
+            admin,
+          ),
+        ).resolves.toBeDefined();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(
+          expect.stringContaining('brand_terms_version_not_recorded'),
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
     });
   });
 
@@ -3731,6 +3966,401 @@ describe('BrandService', () => {
         },
         expect.any(Object),
       );
+    });
+  });
+
+  describe('commitBulkImpactAttach > brand-terms history (#4554)', () => {
+    const brandId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const importer = { id: 'admin-9', label: 'bulk.ops@gogocash.co' };
+    const oppoLink = 'https://oppoth.pxf.io/c/6999675/3845909/50849';
+    /** A 10% partner rate: member rate 7 at the 30% Fee Structure fee. */
+    const percentRow = {
+      brand_name: 'OPPO',
+      campaign_id: 50849,
+      tracking_link: oppoLink,
+      commission_type: 'percent' as const,
+      default_rate: 10,
+    };
+
+    /**
+     * The service with the full constructor argument list. The brand-terms
+     * model is the last argument and is @Optional(): a positional build that
+     * stops short of it would silently skip the history under test.
+     */
+    function serviceWithHistory(termsVersion: { create: jest.Mock }) {
+      return new BrandService(
+        brandModel as never,
+        offerModel as never,
+        brandRouteModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        catalogService as never,
+        categoryIntegrity as never,
+        mediaRegistry as never,
+        policyMediaWrite as never,
+        adminActivity as never,
+        affiliateProviders as never,
+        brandGroupingModel as never,
+        programmeRules as never,
+        termsVersion as never,
+      );
+    }
+
+    /**
+     * What an await without `.lean()` gets: Mongoose hydrates the document
+     * and casts each Number path the version reads, as its castNumber does:
+     * '12' -> 12, true -> 1, '' -> null. `.lean()` skips this.
+     */
+    function hydrated(stored: Record<string, unknown>) {
+      const out = { ...stored };
+      for (const key of ['offer_id', 'max_cap', 'commission_store']) {
+        const value = out[key];
+        if (typeof value === 'string' || typeof value === 'boolean') {
+          out[key] = value === '' ? null : Number(value);
+        }
+      }
+      return out;
+    }
+
+    /**
+     * One stored offer behind a findOneAndUpdate that answers as Mongoose
+     * does: every filter key must match, `$set` is applied, and the answer is
+     * the document as it was before the write unless `returnDocument: 'after'`
+     * (or `new: true`) asks for the one after. Awaited as it is, the query
+     * answers the hydrated document; through `.lean()`, the stored one.
+     */
+    function storeOffer(initial: Record<string, unknown>) {
+      let doc: Record<string, unknown> = { ...initial };
+      offerModel.findOneAndUpdate.mockImplementation(
+        (
+          filter: Record<string, unknown>,
+          update: { $set?: Record<string, unknown> },
+          options: { returnDocument?: string; new?: boolean } = {},
+        ) => {
+          const matches = Object.entries(filter).every(
+            ([key, value]) => String(doc[key]) === String(value),
+          );
+          if (!matches) return makeAwaitableQuery(null);
+          const found = { ...doc };
+          doc = { ...doc, ...(update.$set ?? {}) };
+          const wantsAfter =
+            options.returnDocument === 'after' || options.new === true;
+          const answer = wantsAfter ? { ...doc } : found;
+          const query = makeAwaitableQuery(hydrated(answer));
+          query.lean.mockResolvedValue(answer);
+          return query;
+        },
+      );
+      return { stored: () => doc };
+    }
+
+    /** The OPPO Impact link as stored: Max cap 12, member rate 5. */
+    function storedOppo(overrides: Record<string, unknown> = {}) {
+      return {
+        _id: offerId,
+        brand_id: brandId,
+        source: 'impact',
+        offer_id: 50849,
+        max_cap: 12,
+        commission_store: 5,
+        ...overrides,
+      };
+    }
+
+    /** The preview reads: one OPPO brand whose Impact link is attached. */
+    function arrangeAttachedOppo() {
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: offerId,
+            brand_id: brandId,
+            source: 'impact',
+            tracking_link: oppoLink,
+            provider_external_id: '50849',
+            offer_id: 50849,
+          },
+        ]),
+      );
+    }
+
+    it('given a CSV row that moves the member rate > then one version records the rate before and after, who ran the import and when', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      storeOffer(storedOppo());
+
+      const t0 = Date.now();
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+      const t1 = Date.now();
+
+      expect(result.errors).toEqual([]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      const record = termsVersion.create.mock.calls[0][0][0];
+      expect(record).toEqual({
+        scope: 'offer',
+        effective_from: expect.any(Date),
+        before: { max_cap: 12, member_rate: 5 },
+        after: { max_cap: 12, member_rate: 7 },
+        actor_id: 'admin-9',
+        actor_label: 'bulk.ops@gogocash.co',
+        actor_role: null,
+        offer_ref: offerId,
+        offer_source: 'impact',
+        offer_id: 50849,
+      });
+      // The version takes effect at the import, not a later instant.
+      const at = (record.effective_from as Date).getTime();
+      expect(at).toBeGreaterThanOrEqual(t0);
+      expect(at).toBeLessThanOrEqual(t1);
+    });
+
+    it('given the same CSV committed twice > then only the first commit records a version, and the second still writes the row', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+      const service = serviceWithHistory(termsVersion);
+
+      await service.commitBulkImpactAttach({ rows: [percentRow] }, importer);
+      const rerun = await service.commitBulkImpactAttach(
+        { rows: [percentRow] },
+        importer,
+      );
+
+      expect(offer.stored().commission_store).toBe(7);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+      expect(rerun.errors).toEqual([]);
+      expect(rerun.commission_updated).toEqual([
+        expect.objectContaining({
+          integration_id: String(offerId),
+          commission_store: 7,
+        }),
+      ]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the version cannot be written > then the row stands and the failure is logged without who ran it', async () => {
+      const termsVersion = {
+        create: jest.fn().mockRejectedValue(new Error('version write failed')),
+      };
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        arrangeAttachedOppo();
+        const offer = storeOffer(storedOppo());
+
+        const result = await serviceWithHistory(
+          termsVersion,
+        ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+        expect(result.errors).toEqual([]);
+        expect(result.commission_updated).toEqual([
+          expect.objectContaining({
+            integration_id: String(offerId),
+            commission_store: 7,
+          }),
+        ]);
+        expect(offer.stored().commission_store).toBe(7);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            entity_id: String(offerId),
+            metadata: expect.objectContaining({ source: 'impact_bulk_csv' }),
+          }),
+        );
+        expect(errorLog).toHaveBeenCalledWith(
+          `brand_terms_version_not_recorded offer=${String(offerId)} reason=Error`,
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
+    it('given another save moved the Max cap after an earlier read of the link > then the version names the document this write replaced', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      // A read made before the write still sees Max cap 12, but a brand-page
+      // save set it to 20 before this write landed.
+      offerModel.findOne.mockReturnValue(makeLeanQuery(storedOppo()));
+      storeOffer(storedOppo({ max_cap: 20 }));
+
+      await serviceWithHistory(termsVersion).commitBulkImpactAttach(
+        { rows: [percentRow] },
+        importer,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 20, member_rate: 5 },
+        after: { max_cap: 20, member_rate: 7 },
+      });
+    });
+
+    it('given a row that attaches a new Impact link and sets its rate > then the version records the rate set on the new link', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      const newOfferId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'InVideo', default_country: 'Thailand' },
+        ]),
+      );
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, default_country: 'Thailand' }),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'InVideo',
+          brand_slug: 'invideo',
+          default_country: 'Thailand',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(makeAwaitableQuery(null));
+      offerModel.create.mockResolvedValue([
+        { _id: newOfferId, source: 'impact' },
+      ]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: newOfferId,
+            countries: 'Thailand',
+            disabled: true,
+            status: 'pending_review',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      // The new link as the attach stores it: member rate 0, Max cap 0.
+      storeOffer({
+        _id: newOfferId,
+        brand_id: brandId,
+        source: 'impact',
+        offer_id: 12258,
+        max_cap: 0,
+        commission_store: 0,
+      });
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'InVideo',
+              campaign_id: 12258,
+              tracking_link: 'https://invideo.sjv.io/c/6999675/883681/12258',
+              commission_type: 'percent',
+              default_rate: 10,
+            },
+          ],
+          countries: ['Thailand'],
+        },
+        importer,
+      );
+
+      expect(result.attached).toEqual([
+        expect.objectContaining({ integration_id: String(newOfferId) }),
+      ]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        offer_ref: newOfferId,
+        offer_source: 'impact',
+        offer_id: 12258,
+        before: { max_cap: 0, member_rate: 0 },
+        after: { max_cap: 0, member_rate: 7 },
+        actor_id: 'admin-9',
+      });
+    });
+
+    it('given a flat-rate CSV row > then no version is recorded, as the member rate is left as stored', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: oppoLink,
+              commission_type: 'flat',
+              default_rate: 5,
+              currency: 'THB',
+            },
+          ],
+        },
+        importer,
+      );
+
+      expect(result.commission_updated).toHaveLength(1);
+      expect(offer.stored().commission_store).toBe(5);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given a link whose stored Max cap is a string > then the write reads it raw, and the version records no Max cap on either side, as the live cap reader does', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeAttachedOppo();
+      storeOffer(storedOppo({ max_cap: '12' }));
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      expect(result.errors).toEqual([]);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      // Hydration would cast '12' to 12. The live cap reader reads the link
+      // raw and keeps only a number, so it sees no Max cap here either.
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: null, member_rate: 5 },
+        after: { max_cap: null, member_rate: 7 },
+      });
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const write = offerModel.findOneAndUpdate.mock.results[0].value;
+      expect(write.lean).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the activity entry cannot be written > then the version is still recorded, as the rate write stands', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      adminActivity.append.mockRejectedValueOnce(new Error('activity down'));
+      arrangeAttachedOppo();
+      const offer = storeOffer(storedOppo());
+
+      const result = await serviceWithHistory(
+        termsVersion,
+      ).commitBulkImpactAttach({ rows: [percentRow] }, importer);
+
+      // The row is reported, but its rate write stands. A re-run finds rate 7
+      // and records nothing, so the version must exist already.
+      expect(result.errors).toEqual([
+        expect.objectContaining({
+          brand_name: 'OPPO',
+          reason: 'activity down',
+        }),
+      ]);
+      expect(offer.stored().commission_store).toBe(7);
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 12, member_rate: 5 },
+        after: { max_cap: 12, member_rate: 7 },
+      });
     });
   });
 

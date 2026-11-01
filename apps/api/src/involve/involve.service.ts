@@ -18,6 +18,8 @@ import {
   CreateAffiliateDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
+import { INVOLVE_GENERAL_DESTINATION_SENTINEL } from './involve-general-destination';
+import { assertLegacyMintDestination } from './legacy-mint-destination';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
@@ -49,6 +51,12 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
+import {
+  memberConversionStatusWord,
+  memberHoldFactsProjection,
+  memberPaidOnlyFactsProjection,
+} from 'src/withdraw/member-conversion-status';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -199,8 +207,6 @@ const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 const AFFILIATE_SOURCE = 'involve';
 const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
-const GENERAL_DESTINATION_SENTINEL =
-  'gogocash:affiliate:general-destination:v1';
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
@@ -389,7 +395,7 @@ function destinationHash(destination: string): string {
 
 function destinationIdentityHash(destination: string): string {
   return destinationHash(
-    destination ? destination : GENERAL_DESTINATION_SENTINEL,
+    destination ? destination : INVOLVE_GENERAL_DESTINATION_SENTINEL,
   );
 }
 
@@ -1082,6 +1088,15 @@ export class InvolveService implements OnModuleInit {
       user._id.toString(),
       options,
     );
+  }
+
+  /**
+   * #2835: POST /involve/create-affiliate only. The checks the member mint
+   * makes before this route mints (see assertLegacyMintDestination). Not used
+   * by the member mint, which checks in resolveMintTarget, or by GoGoTrack.
+   */
+  checkLegacyMintDestination(dto: CreateAffiliateDto): Promise<void> {
+    return assertLegacyMintDestination(this.offerModel, dto);
   }
 
   /**
@@ -3416,14 +3431,25 @@ export class InvolveService implements OnModuleInit {
     // #3118: never move a card onto a programme the partner forbids cashback
     // on. Returning null makes the caller answer with the partner's own
     // refusal, exactly as when no replacement is found.
-    if (
-      await involveProgrammeForbidsCashback(
+    // #4414: a failed read of that flag returns null too. The partner has
+    // already refused this mint for certain, so null keeps that refusal
+    // definite: the caller fences it and the member gets the partner's own
+    // answer. A read error that escaped would look like an uncertain partner
+    // failure instead, leaving the reservation provider_started and the
+    // member a 502. A flag that was not read never relinks or mints.
+    let replacementForbidsCashback: boolean;
+    try {
+      replacementForbidsCashback = await involveProgrammeForbidsCashback(
         this.offerModel,
         built.provider_offer_id,
-      )
-    ) {
-      return null;
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Involve relink skipped for offer ${storedOffer.offer_id}: the cashback flag of replacement programme ${built.provider_offer_id} could not be read (${sanitizedIndexErrorContext(error)}), so the partner refusal stands.`,
+      );
+      replacementForbidsCashback = true;
     }
+    if (replacementForbidsCashback) return null;
     // The link is repaired and the id claimed, but a mint never revives the
     // row. The shared builder also sets availability for the gated admin
     // relink, so it is dropped at this call site only.
@@ -3882,9 +3908,10 @@ export class InvolveService implements OnModuleInit {
       // (programme-intake-rules.ts). Off, or a programme already stored:
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
+      const intakeUpdate = withIntakeAnswer(update, intake);
       const written = await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        withIntakeAnswer(update, intake),
+        intakeUpdate,
         { upsert: intake.insert, ...writeOptions },
       );
       // #3884: an answer the sync seeded on a NEW programme gets a system row,
@@ -3898,6 +3925,9 @@ export class InvolveService implements OnModuleInit {
         written.upsertedId != null
       ) {
         const actor = catalogueSyncActor('involve');
+        // #4419: the market this insert seeded (seedInsertCountries), so an admin
+        // scoped to a country sees the row. A global row has no market key.
+        const seededMarket = intakeUpdate.$setOnInsert.countries_iso;
         await this.adminActivity?.appendRequired(
           {
             occurred_at: now,
@@ -3911,6 +3941,9 @@ export class InvolveService implements OnModuleInit {
             metadata: {
               cashback_allowed_before: null,
               cashback_allowed: intake.cashbackAllowed,
+              ...(Array.isArray(seededMarket) && seededMarket.length > 0
+                ? { market: seededMarket }
+                : {}),
             },
           },
           session,
@@ -4052,11 +4085,11 @@ export class InvolveService implements OnModuleInit {
     allowAuthRetry = true,
   ) {
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const id_user = user._id.toString();
     let token = await this.cacheManager.get('access_token_involve');
@@ -4292,11 +4325,11 @@ export class InvolveService implements OnModuleInit {
       payload = payload.data as RequestGetConversion;
     }
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
@@ -4307,6 +4340,9 @@ export class InvolveService implements OnModuleInit {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: the cut-over the member's words read. Unset, blank or
+    // invalid is off: no order waits for the partner's payment.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
     // const allConversions = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${id}` },
@@ -4317,6 +4353,22 @@ export class InvolveService implements OnModuleInit {
       .aggregate([
         {
           $match: buildUserConversionScopeFilter(user._id),
+        },
+        {
+          // #3095, #3107: the stored facts the member's word reads, taken
+          // before the next stage rewrites conversion_status (a legacy
+          // `paid` row counts as partner-paid only while it still reads
+          // `paid`). Removed from every row below, so no fact reaches a
+          // response.
+          $addFields: {
+            member_hold: {
+              ...memberHoldFactsProjection(),
+              original_conversion_status: '$raw.original_conversion_status',
+            },
+            ...(paidOnlyFrom
+              ? { member_paid_only: memberPaidOnlyFactsProjection() }
+              : {}),
+          },
         },
         {
           // Canonicalise conversion_status ONCE, up front: lowercased, and
@@ -4432,6 +4484,9 @@ export class InvolveService implements OnModuleInit {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3095, #3107: the facts added above, removed in the loop below.
+            member_hold: 1,
+            ...(paidOnlyFrom ? { member_paid_only: 1 } : {}),
           },
         },
         // {
@@ -4449,11 +4504,29 @@ export class InvolveService implements OnModuleInit {
         },
       ])
       .exec();
-    // #3131 — the same server-decided rejection fields as list-check. This
-    // route is member-only, so a typed rejected order also loses the
-    // partner's own note in the rows it returns.
+    // #3131 — the same server-decided rejection fields as list-check, from
+    // the stored status. This route is member-only, so a typed rejected
+    // order also loses the partner's own note in the rows it returns.
+    // #3095, #3107: then each row is sent as pending, approved or rejected
+    // (`memberConversionStatusWord`), so the totals below follow the
+    // member's words. Amounts are not read or changed here.
     for (const item of allConversions) {
+      // The facts never leave this loop.
+      const holdFacts = item.member_hold;
+      const paidOnlyFacts = item.member_paid_only;
+      delete item.member_hold;
+      delete item.member_paid_only;
       Object.assign(item, resolveMemberRejectionFields(item));
+      const word = memberConversionStatusWord(
+        {
+          conversion_status: item.conversion_status,
+          original_conversion_status: holdFacts?.original_conversion_status,
+        },
+        holdFacts,
+        paidOnlyFacts,
+        paidOnlyFrom,
+      );
+      if (word !== item.conversion_status) item.conversion_status = word;
     }
     const memberConversions = withoutPartnerRejectionNotes(allConversions);
     // const fee = await this.feeRateModel.findOne().exec();

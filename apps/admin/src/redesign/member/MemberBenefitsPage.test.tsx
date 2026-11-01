@@ -26,7 +26,16 @@ const api = vi.hoisted(() => ({
   putCreditScoreOverride: vi.fn(),
 }));
 
+const http = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+}));
+
 vi.mock("@/lib/api/adminModulesApi", () => api);
+vi.mock("@/lib/axios/client", () => ({
+  default: { get: http.get, post: http.post },
+  fetcherPost: (url: string) => http.post(url),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
@@ -117,6 +126,46 @@ beforeEach(() => {
   });
   api.putMembershipUserAction.mockResolvedValue({});
   api.putCreditScoreOverride.mockResolvedValue({});
+  http.post.mockResolvedValue({ user: { anonymizedAt: null } });
+  http.get.mockResolvedValue(billingBody([]));
+});
+
+const billingBody = (
+  rows: readonly Record<string, unknown>[],
+  extra: Record<string, unknown> = {},
+) => ({
+  data: {
+    data: rows,
+    meta: {
+      total: rows.length,
+      page: 1,
+      limit: 100,
+      totalPages: rows.length > 0 ? 1 : 0,
+    },
+    trial: { status: "unknown", first_event_at: null },
+    recording: rows.length > 0,
+    ...extra,
+  },
+});
+
+const ledgerRow = (
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  id: "row-1",
+  event_type: "renewal",
+  occurred_at: "2026-10-15T12:00:00.000Z",
+  product_id: "gogopass_plus_monthly",
+  new_product_id: null,
+  period_type: "normal",
+  store: "play_store",
+  environment: "production",
+  price_minor: 4900,
+  currency: "THB",
+  reason: null,
+  is_family_share: false,
+  purchased_at: null,
+  expires_at: null,
+  ...overrides,
 });
 
 afterEach(() => {
@@ -188,11 +237,7 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
       }),
     ).toBeTruthy();
     await screen.findByText("Monthly", { selector: "[data-benefit-card] *" });
-    expect(
-      screen.getByText(
-        "No billing records yet. Billing history needs a billing source (#4069).",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText("No billing records yet.")).toBeTruthy();
     expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
     expect(screen.queryByLabelText("Status")).toBeNull();
     expect(screen.queryByText("Credit card")).toBeNull();
@@ -238,6 +283,31 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(screen.getByText("1 change")).toBeTruthy();
   });
 
+  it("audit > the stored admin id under the name and role (#4070)", async () => {
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Audit" });
+    await waitFor(() =>
+      expect(within(table).getByText("nok.s · Approver")).toBeTruthy(),
+    );
+    expect(within(table).getByText("admin-7")).toBeTruthy();
+  });
+
+  it("credit score > a member the API never scored shows the tier None, not a crash (#4070)", async () => {
+    api.getCreditScoreDetail.mockResolvedValue({
+      userId: "u1",
+      userName: "",
+      email: "",
+      currentScore: 0,
+      tier: "none",
+      lastUpdated: "",
+      history: [],
+      factors: [],
+    });
+    renderPage();
+    expect(await screen.findByText("None")).toBeTruthy();
+    expect(screen.queryByText(/is undefined to undefined/)).toBeNull();
+  });
+
   it("scoring configuration > the button opens the read-only weights and bands", async () => {
     renderPage();
     expect(screen.queryByText("Scoring weights (%)")).toBeNull();
@@ -247,5 +317,129 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(await screen.findByText("Scoring weights (%)")).toBeTruthy();
     expect(screen.getByText("Tier thresholds")).toBeTruthy();
     expect(screen.getByText("501 to 800")).toBeTruthy();
+  });
+});
+
+describe("GoGoPass billing history (#4069)", () => {
+  it("reads the member billing route and shows minor units as money, with no new rounding", async () => {
+    http.get.mockResolvedValue(
+      billingBody([
+        ledgerRow({ id: "satang", price_minor: 4900 }),
+        ledgerRow({ id: "half", price_minor: 4950 }),
+        ledgerRow({ id: "one", price_minor: 1 }),
+        ledgerRow({ id: "refund", price_minor: -4900 }),
+        ledgerRow({ id: "commas", price_minor: 123_456_789 }),
+        ledgerRow({ id: "blank", price_minor: null }),
+      ]),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Billing history" });
+    expect(http.get).toHaveBeenCalledWith(
+      "/admin/members/u1/billing?page=1&limit=100",
+    );
+    expect(within(table).getByText("49.00 THB")).toBeTruthy();
+    expect(within(table).getByText("49.50 THB")).toBeTruthy();
+    expect(within(table).getByText("0.01 THB")).toBeTruthy();
+    expect(within(table).getByText("-49.00 THB")).toBeTruthy();
+    expect(within(table).getByText("1,234,567.89 THB")).toBeTruthy();
+    expect(within(table).queryByText("4,900.00 THB")).toBeNull();
+    expect(within(table).queryByText("50.00 THB")).toBeNull();
+    expect(within(table).queryByText("4900")).toBeNull();
+  });
+
+  it("trial unknown never reads not used, including a status that already says so", async () => {
+    http.get.mockResolvedValue(
+      billingBody([], {
+        trial: { status: "not used", first_event_at: null },
+        recording: false,
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("30 days (unknown)")).toBeTruthy();
+    expect(screen.queryByText(/not used/i)).toBeNull();
+
+    cleanup();
+    http.get.mockResolvedValue(
+      billingBody([], {
+        trial: { status: "used", first_event_at: "2026-09-01T00:00:00.000Z" },
+        recording: true,
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("30 days (used)")).toBeTruthy();
+    expect(screen.queryByText(/not used/i)).toBeNull();
+  });
+
+  it("a failed billing read shows the error and no invented rows", async () => {
+    http.get.mockRejectedValue({ data: { message: "Billing unavailable" } });
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Billing unavailable",
+    );
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(screen.queryByText("Credit card")).toBeNull();
+    expect(screen.queryByText("Paid")).toBeNull();
+  });
+
+  it("an empty ledger, including one that is not recording, shows the empty state and no invented rows", async () => {
+    http.get.mockResolvedValue(
+      billingBody([], {
+        recording: false,
+        trial: { status: "unknown", first_event_at: null },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("No billing records yet.")).toBeTruthy();
+    expect(screen.queryByText(/needs a billing source/i)).toBeNull();
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(screen.queryByText("Credit card")).toBeNull();
+    expect(screen.queryByText("Cash")).toBeNull();
+    expect(screen.queryByText("Paid")).toBeNull();
+  });
+
+  it("an anonymized member shows no billing rows", async () => {
+    http.post.mockResolvedValue({
+      user: { anonymizedAt: "2026-10-02T03:00:00.000Z" },
+    });
+    http.get.mockResolvedValue(
+      billingBody([ledgerRow()], {
+        trial: { status: "used", first_event_at: "2026-09-01T00:00:00.000Z" },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("No billing records yet.")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Billing history" })).toBeNull();
+    expect(screen.queryByText("49.00 THB")).toBeNull();
+    expect(screen.queryByText("gogopass_plus_monthly")).toBeNull();
+    expect(screen.getByText("30 days (unknown)")).toBeTruthy();
+    expect(screen.queryByText("30 days (used)")).toBeNull();
+  });
+
+  it("rows already written stay on screen when the ledger is no longer recording", async () => {
+    http.get.mockResolvedValue(
+      billingBody([ledgerRow()], { recording: false }),
+    );
+    renderPage();
+    expect(await screen.findByText("49.00 THB")).toBeTruthy();
+    expect(screen.queryByText("No billing records yet.")).toBeNull();
+  });
+
+  it("a row linked to another member is not shown", async () => {
+    http.get.mockResolvedValue(
+      billingBody([
+        ledgerRow({ id: "ours", price_minor: 4900 }),
+        ledgerRow({
+          id: "theirs",
+          user_id: "someone-else",
+          price_minor: 8800,
+          product_id: "other_member_plan",
+        }),
+      ]),
+    );
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Billing history" });
+    expect(within(table).getByText("49.00 THB")).toBeTruthy();
+    expect(screen.queryByText("88.00 THB")).toBeNull();
+    expect(screen.queryByText("other_member_plan")).toBeNull();
   });
 });

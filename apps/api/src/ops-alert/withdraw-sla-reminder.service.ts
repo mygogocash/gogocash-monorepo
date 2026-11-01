@@ -4,7 +4,11 @@ import { Model, Types } from 'mongoose';
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import { bankTransferPayoutAmount } from 'src/withdraw/withdraw-dual-payout';
+import {
+  bankTransferPayoutAmount,
+  liveCompanionMongoFilter,
+  notSelfVoidedMongoFilter,
+} from 'src/withdraw/withdraw-dual-payout';
 import { withdrawSlaPausedBankDays } from 'src/withdraw/withdraw-sla-clock';
 import { canonicalWithdrawStatus } from 'src/withdraw/withdraw-status';
 import { OpsAlertService } from './ops-alert.service';
@@ -31,8 +35,11 @@ function toDate(value: unknown): Date | null {
 /**
  * The amount operators paste into the bank app (#3106, founder approval
  * 2026-10-21): the API's one wire-amount formula, so each leg is cut to 2
- * decimals (never rounded) and the fee keeps its 2dp arithmetic, exactly like
- * the admin amount cell. `mcb` is already a sum of cut companion legs.
+ * decimals (never rounded) and the fee keeps its 2dp arithmetic. For THB rows
+ * this is exactly the admin amount cell. A token row is cut at 2 decimals here
+ * too, not six (#3106 follow-up). `mcb` is already a sum of the cut legs of
+ * the companions that still settle: a voided half (#810) is left out, as the
+ * member's payout-details notices leave it out (#4809).
  */
 function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
   return bankTransferPayoutAmount(ggc, mcb, fee);
@@ -122,6 +129,9 @@ export class WithdrawSlaReminderService {
           { parent_withdraw_id: { $exists: false } },
           { parent_withdraw_id: null },
         ],
+        // #4809: a row whose own MyCashback void stamp is set (#810) is never
+        // paged. Left out in the read, so voided rows cannot fill the batch.
+        ...notSelfVoidedMongoFilter(),
       })
       .sort({ createdAt: 1 })
       .limit(MAX_BATCH)
@@ -155,12 +165,11 @@ export class WithdrawSlaReminderService {
       return { alerted: 0, status: 'noop' };
     }
 
+    // #4809: only the halves that still settle. A voided MyCashback half no
+    // longer settles (#810), so it is not part of the amount ops wire.
+    const parentIds = emails.map((email) => email.row._id);
     const companions = (await this.withdrawModel
-      .find({
-        parent_withdraw_id: {
-          $in: emails.map((email) => email.row._id),
-        },
-      })
+      .find(liveCompanionMongoFilter({ $in: parentIds }))
       .lean()) as unknown as Array<{
       parent_withdraw_id?: Types.ObjectId | string;
       amount_total?: number;

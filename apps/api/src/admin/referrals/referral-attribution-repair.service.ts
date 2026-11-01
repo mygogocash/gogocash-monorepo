@@ -5,6 +5,13 @@ import { ClientSession, Model, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import {
+  everAwardedProgressFilter,
+  referralScopeKey,
+} from 'src/quest-task-engine/quest-task-progress.service';
+import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { QuestTaskProgress } from 'src/quest-task-engine/schemas/quest-task-progress.schema';
 import { NO_INVITER_YET } from 'src/user/referral-claim-settle';
 import { resolveReferralCodeToUserId } from 'src/user/referral-code.util';
 import { User } from 'src/user/schemas/user.schema';
@@ -20,6 +27,7 @@ import {
   applyAttributionRepair,
   hashRepairRecord,
   previewAttributionRepair,
+  repairQueuesJoinPoints,
   undoAttributionRepair,
   type AttributionRepairStore,
   type RepairActor,
@@ -67,6 +75,16 @@ export class ReferralAttributionRepairService {
     private readonly repairModel: Model<ReferralAttributionRepair>,
     private readonly adminActivity: AdminActivityService,
     private readonly referralProgramme: ReferralProgrammeService,
+    /*
+     * Where a repair queues the inviter's JOIN POINTS (D17), and where its
+     * undo looks for an account event still waiting. Required: a repair that
+     * cannot queue its points must not run (that was the #2777 gap).
+     */
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel: Model<QuestOutbox>,
+    /* Read only: whether the repaired inviter was ever paid quest points. */
+    @InjectModel(QuestTaskProgress.name)
+    private readonly questProgressModel: Model<QuestTaskProgress>,
   ) {}
 
   private store(): AttributionRepairStore {
@@ -180,6 +198,59 @@ export class ReferralAttributionRepairService {
           input as Parameters<AdminActivityService['appendRequired']>[0],
           s(session) ?? undefined,
         ),
+      queueJoinPoints: async (friendId, inviterId, occurredAt, session) => {
+        const doc = buildReferralAttributionRepairedOutboxDoc({
+          userId: new Types.ObjectId(friendId),
+          referrerId: new Types.ObjectId(inviterId),
+          occurredAt,
+        });
+        const res = await this.questOutboxModel.updateOne(
+          {
+            source_type: doc.source_type,
+            source_event_id: doc.source_event_id,
+          },
+          { $setOnInsert: doc },
+          { upsert: true, session: s(session) },
+        );
+        return Number(res?.upsertedCount ?? 0) === 1
+          ? 'queued'
+          : 'already_queued';
+      },
+      questPointsEarned: async (friendId, inviterId, session) => {
+        if (!OBJECT_ID_HEX.test(friendId) || !OBJECT_ID_HEX.test(inviterId)) {
+          return false;
+        }
+        const friend = new Types.ObjectId(friendId);
+        const inviter = new Types.ObjectId(inviterId);
+        const row = await this.questProgressModel
+          .findOne({
+            progress_scope_key: {
+              $in: [
+                referralScopeKey(inviter, friend, 'joined'),
+                referralScopeKey(inviter, friend, 'purchased'),
+              ],
+            },
+            ...everAwardedProgressFilter(),
+          })
+          .select('_id')
+          .session(s(session))
+          .lean()
+          .exec();
+        return Boolean(row);
+      },
+      joinPointsUnsettled: async (friendId, session) => {
+        const row = await this.questOutboxModel
+          .findOne({
+            source_type: 'account_registration',
+            aggregate_id: friendId.toLowerCase(),
+            status: { $in: ['pending', 'leased', 'retryable'] },
+          })
+          .select('_id')
+          .session(s(session))
+          .lean()
+          .exec();
+        return Boolean(row);
+      },
       transaction: async (fn) => {
         for (let attempt = 1; ; attempt += 1) {
           const session = await this.userModel.db.startSession();
@@ -206,6 +277,8 @@ export class ReferralAttributionRepairService {
       store: this.store(),
       now: () => new Date(),
       maxConversions: reward.inviter_max_conversions,
+      // Read per request (#2608 D17 brake).
+      queueJoinPoints: repairQueuesJoinPoints(),
     };
   }
 

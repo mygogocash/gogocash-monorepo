@@ -1,191 +1,192 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
-import { BRAND_DELETE_BLOCKED } from "@/components/brand/BrandDeleteCard";
+import type {
+  AdminV2BrandSwitchedOff,
+  AdminV2BrandSwitchRequest,
+  AdminV2BrandSwitchResponse,
+} from "@gogocash/contracts";
+
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { formatDateTimeLine } from "../../format";
 import Button from "../../ui/Button";
-import { Dialog, ErrorLine } from "../parts";
+import ConfirmDialog from "../../ui/ConfirmDialog";
+import { ErrorLine } from "../parts";
 
-type Step = "idle" | "confirm" | "blocked" | "force";
+function programs(count: number) {
+  return `${count} ${count === 1 ? "program" : "programs"}`;
+}
+
+/** The switch the open dialog was opened for, fixed until it closes. */
+type Opened = { on: boolean; hidden: string };
 
 /**
- * "Switch off brand": the danger frame and its dialog. It calls today's
- * `DELETE /brand/:id`, which switches the brand off (`brands:manage`). The
- * API refuses while the brand still has programs or a Group links grouping
- * and says why; a superadmin may then switch it off anyway, which switches
- * off every program too and is recorded under their name. The board's reason
- * box and "switch it on again" need the server first, so they are left out.
+ * "Switch off brand" (#3981): `PATCH /brand/:id/switch` (`brands:manage`).
+ * Switching off asks why; the reason is saved to Platform activity under the
+ * admin's name. Members stop seeing the brand and the programs that were on,
+ * which are kept, with their conversions and missing-conversion claims. A
+ * switched-off brand says who switched it off, when and why, and is switched
+ * on again here, which shows exactly the programs the switch-off hid.
+ *
+ * `switchedOff` is undefined while the brand's state is still being read, so
+ * neither action is offered until it is known. A brand deleted with
+ * `DELETE /brand/:id` (`deleted`) has no switch. After a refusal the page
+ * reads the state again (`onRefused`); the open dialog keeps the switch it
+ * was opened for, and the frame shows the new state once it closes.
  */
 export default function SwitchOffSection({
   brandName,
   programCount,
-  canForce,
-  onSwitchOff,
-  loadWarnings,
+  switchedOff,
+  deleted = false,
+  stateError,
+  onSwitch,
   onDone,
+  onRefused,
 }: {
   brandName: string;
   programCount: number;
-  canForce: boolean;
-  onSwitchOff: (options: { force: boolean }) => Promise<unknown>;
-  loadWarnings: () => Promise<{ warnings: string[] }>;
-  onDone: () => void;
+  switchedOff: AdminV2BrandSwitchedOff | null | undefined;
+  deleted?: boolean;
+  stateError?: string | null;
+  onSwitch: (
+    input: AdminV2BrandSwitchRequest,
+  ) => Promise<AdminV2BrandSwitchResponse>;
+  onDone: (result: AdminV2BrandSwitchResponse) => void;
+  onRefused?: () => void;
 }) {
-  const [step, setStep] = useState<Step>("idle");
+  const [opened, setOpened] = useState<Opened | null>(null);
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const checkId = useRef(0);
 
-  const open = async () => {
+  const close = useCallback(() => {
+    setOpened(null);
     setError(null);
-    setWarnings([]);
-    setStep("confirm");
-    const id = ++checkId.current;
-    setChecking(true);
-    try {
-      const result = await loadWarnings();
-      if (id === checkId.current) setWarnings(result.warnings ?? []);
-    } catch {
-      if (id === checkId.current) {
-        setWarnings([
-          `Could not check whether a grouping moved programs out of ${brandName}. If one did, undoing it afterwards leaves those programs where they are.`,
-        ]);
-      }
-    } finally {
-      if (id === checkId.current) setChecking(false);
-    }
-  };
+  }, []);
 
-  const close = () => {
-    checkId.current += 1;
-    setStep("idle");
-    setError(null);
-  };
-
-  const run = async (force: boolean) => {
+  const run = async (dialog: Opened, reason: string) => {
     setBusy(true);
     setError(null);
     try {
-      await onSwitchOff({ force });
-      setStep("idle");
-      onDone();
-    } catch (caught) {
-      const code = (caught as { code?: unknown } | null)?.code;
-      setError(
-        getApiErrorMessage(caught, "The brand could not be switched off."),
+      const result = await onSwitch(
+        dialog.on
+          ? { on: true, ...(reason ? { reason } : {}) }
+          : { on: false, reason },
       );
-      if (!force && code === BRAND_DELETE_BLOCKED) setStep("blocked");
+      setOpened(null);
+      onDone(result);
+    } catch (caught) {
+      setError(
+        getApiErrorMessage(
+          caught,
+          dialog.on
+            ? "The brand could not be switched on."
+            : "The brand could not be switched off.",
+        ),
+      );
+      onRefused?.();
     } finally {
       setBusy(false);
     }
   };
 
-  const programs = `${programCount} ${programCount === 1 ? "program" : "programs"}`;
+  const isOff = Boolean(switchedOff);
+  const quiet = isOff || (deleted && !switchedOff);
 
   return (
     <section
       aria-labelledby="brand-off-title"
-      className="rounded-ggc-xl bg-ggc-danger-soft flex flex-wrap items-center gap-4 border border-[color-mix(in_srgb,var(--color-ggc-danger)_30%,var(--color-ggc-surface))] px-4 py-3.5"
+      className={`rounded-ggc-xl flex flex-wrap items-center gap-4 border px-4 py-3.5 ${
+        quiet
+          ? "bg-ggc-subtle border-ggc-line"
+          : "bg-ggc-danger-soft border-[color-mix(in_srgb,var(--color-ggc-danger)_30%,var(--color-ggc-surface))]"
+      }`}
     >
       <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-0.5">
         <h2
           id="brand-off-title"
-          className="text-ggc-body text-ggc-danger m-0 font-bold"
+          className={`text-ggc-body m-0 font-bold ${quiet ? "text-ggc-ink" : "text-ggc-danger"}`}
         >
-          Switch off {brandName}
+          {switchedOff
+            ? `${brandName} is switched off`
+            : deleted
+              ? `${brandName} is deleted`
+              : `Switch off ${brandName}`}
         </h2>
-        <p className="text-ggc-body text-ggc-ink m-0">
-          Switches the brand off. While it still has programs or a Group links
-          grouping, only a superadmin can, and its {programs} are switched off
-          with it.
-        </p>
+        {switchedOff ? (
+          <>
+            <p className="text-ggc-body text-ggc-ink m-0">
+              {`Members don't see ${brandName} or the ${programs(switchedOff.program_count)} it hid. Its programs, conversions and missing-conversion claims are kept.`}
+            </p>
+            <p className="text-ggc-body text-ggc-ink m-0">
+              {`Reason: ${switchedOff.reason}`}
+            </p>
+            <p className="text-ggc-body text-ggc-ink-muted m-0">
+              {`Switched off by ${switchedOff.by} · ${formatDateTimeLine(switchedOff.at)}`}
+            </p>
+          </>
+        ) : deleted ? (
+          <p className="text-ggc-body text-ggc-ink m-0">
+            It was deleted, not switched off, so it cannot be switched on again
+            here.
+          </p>
+        ) : (
+          <p className="text-ggc-body text-ggc-ink m-0">
+            {`Members stop seeing ${brandName} and its ${programs(programCount)}. Its programs, conversions and missing-conversion claims stay as they are, and you can switch it on again here.`}
+          </p>
+        )}
+        {stateError ? <ErrorLine>{stateError}</ErrorLine> : null}
       </div>
-      <Button variant="dangerOutline" onClick={() => void open()}>
-        Switch off brand
-      </Button>
-
-      {step !== "idle" ? (
-        <Dialog
-          title={`Switch off ${brandName}?`}
-          onClose={close}
-          footer={
-            step === "confirm" ? (
-              <>
-                <Button variant="secondary" disabled={busy} onClick={close}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="danger"
-                  disabled={busy || checking}
-                  onClick={() => void run(false)}
-                >
-                  {busy
-                    ? "Switching off…"
-                    : checking
-                      ? "Checking…"
-                      : "Switch off brand"}
-                </Button>
-              </>
-            ) : step === "blocked" ? (
-              <>
-                <Button variant="secondary" disabled={busy} onClick={close}>
-                  Close
-                </Button>
-                {canForce ? (
-                  <Button
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => setStep("force")}
-                  >
-                    Switch off anyway
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => setStep("blocked")}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="danger"
-                  disabled={busy}
-                  onClick={() => void run(true)}
-                >
-                  {busy ? "Switching off…" : "Switch off anyway"}
-                </Button>
-              </>
-            )
+      {switchedOff ? (
+        <Button
+          variant="primary"
+          onClick={() =>
+            setOpened({
+              on: true,
+              hidden: programs(switchedOff.program_count),
+            })
           }
         >
-          {step === "force" ? (
-            <p className="m-0">
-              Every program of {brandName} is switched off too. This is recorded
-              under your name.
-            </p>
-          ) : (
-            <p className="m-0">
-              GoGoCash checks {brandName} first: it refuses while the brand
-              still has programs or a Group links grouping, and says why.
-            </p>
-          )}
-          {warnings.length ? (
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
-              {warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          ) : null}
-          {error ? <ErrorLine>{error}</ErrorLine> : null}
-        </Dialog>
-      ) : null}
+          Switch on again
+        </Button>
+      ) : deleted ? null : (
+        <Button
+          variant="dangerOutline"
+          disabled={switchedOff === undefined}
+          onClick={() => setOpened({ on: false, hidden: "" })}
+        >
+          Switch off brand
+        </Button>
+      )}
+
+      <ConfirmDialog
+        open={opened !== null}
+        title={
+          opened?.on
+            ? `Switch ${brandName} on again?`
+            : `Switch off ${brandName}?`
+        }
+        consequence={
+          opened?.on
+            ? `Members see ${brandName} again, with the ${opened.hidden} the switch-off hid. Programs that were off before it stay off.`
+            : `Members stop seeing ${brandName} and its programs until it is switched on again. Its programs, conversions and missing-conversion claims are kept.`
+        }
+        confirmLabel={
+          opened?.on
+            ? `Switch ${brandName} on again`
+            : `Switch off ${brandName}`
+        }
+        tone={opened?.on ? "primary" : "danger"}
+        reason={{ required: !opened?.on }}
+        busy={busy}
+        error={error}
+        onConfirm={(reason) => {
+          if (opened) void run(opened, reason);
+        }}
+        onCancel={close}
+      />
     </section>
   );
 }

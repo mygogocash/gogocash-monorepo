@@ -18,6 +18,7 @@ import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { CreditScoresService } from './credit-scores.service';
 import {
+  CreditScoreHistoryQueryDto,
   CreditScoreQueryDto,
   UpdateCreditScoreConfigDto,
   OverrideCreditScoreDto,
@@ -50,6 +51,21 @@ export class CreditScoresController {
     );
   }
 
+  /**
+   * #4361 (BE-02, page 25): members per credit tier for the list's own
+   * query (paging ignored, `tier` left to the frames), with the list's tier
+   * and market scope. Declared above `:userId`, which would otherwise take
+   * `summary` as a member id.
+   */
+  @Roles('viewer')
+  @Get('summary')
+  async summary(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
+    return this.creditScoresService.summary(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
   @Roles('viewer')
   @Get('config')
   getConfig() {
@@ -76,6 +92,25 @@ export class CreditScoresController {
   async getAudit(@Param('userId') userId: string, @Req() req?: Request) {
     return this.creditScoresService.getAudit(
       userId,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /**
+   * #3480 (BE-25, board 3A): the member's credit score by Bangkok month, for
+   * the Score history range filter. The audit route's guards, lookup and
+   * market scope. Read only.
+   */
+  @Roles('viewer')
+  @Get(':userId/history')
+  async getScoreHistory(
+    @Param('userId') userId: string,
+    @Query() query: CreditScoreHistoryQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.creditScoresService.getScoreHistory(
+      userId,
+      query,
       await this.resolveAccess(req),
     );
   }

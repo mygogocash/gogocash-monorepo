@@ -64,6 +64,8 @@ export function storedWithdraw(overrides: Record<string, unknown> = {}) {
     payout_correction_note:
       'The account number does not match the name on the account.',
     payout_correction_requested_at: new Date('2026-10-03T01:00:00.000Z'),
+    // #3473: due 19 Oct 00:00 Bangkok, so the last day is 18 Oct.
+    payout_correction_expires_at: new Date('2026-10-18T17:00:00.000Z'),
     payout_correction_requested_by: `admin-${STAFF_ONLY_MARKER}-corrector`,
     payout_correction_previous_account_number: `${STAFF_ONLY_MARKER}-0000`,
     payout_correction_previous_account_name: `${STAFF_ONLY_MARKER} old name`,

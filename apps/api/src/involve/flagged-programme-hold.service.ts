@@ -1,0 +1,26 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import { programmeForbidsCashbackFor } from 'src/offer/cashback-allowed';
+import { Offer, type OfferSource } from 'src/offer/schemas/offer.schema';
+
+/**
+ * #3118 item 5: the read behind the flagged-programme hold
+ * (`holdFlaggedProgrammeOrder`, conversion-ingest.service.ts). Injected
+ * @Optional() so the hand-built ingest specs keep their behaviour. InvolveModule
+ * registers it and involve.module.spec asserts that, because an unregistered
+ * reader would stop new holds without any boot error. A row already held keeps
+ * its hold without it.
+ */
+@Injectable()
+export class FlaggedProgrammeHoldService {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+  ) {}
+
+  /** Whether the programme a conversion names is marked No on its network. */
+  forbidsCashback(source: OfferSource, offerId: unknown): Promise<boolean> {
+    return programmeForbidsCashbackFor(this.offerModel, source, offerId);
+  }
+}

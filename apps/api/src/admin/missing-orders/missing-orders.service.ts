@@ -78,6 +78,8 @@ const SETTLEMENT_PROJECTION = [
   'currency',
   'terms_fee_percent',
   'terms_max_cap',
+  // #3106: the cashback locked at Confirmed (`lockedCashbackOf`).
+  'locked_cashback',
   'createdAt',
   'updatedAt',
   'lifecycle_occurred_at',
@@ -91,6 +93,13 @@ const SETTLEMENT_PROJECTION = [
   'upsize_window_matched',
   'upsize_max_cap_snapshot',
   'source',
+  // #3107 D3: the facts `isConfirmedConversion` reads. Without them the claim
+  // view would wait on a paid order and release an order that waits for payment.
+  'partner_status',
+  'partner_paid_at',
+  'partner_approved_at',
+  // #3107 D3-B: an open take-back keeps the order counted, as the gate does.
+  'partner_reversal_open_at',
   'raw.status',
   'raw.conversion_status',
   'raw.partner_payment_status',

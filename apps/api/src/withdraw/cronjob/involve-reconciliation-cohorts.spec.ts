@@ -2,13 +2,18 @@ import {
   CONFIRMED_REREAD_DAYS,
   INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   INVOLVE_NEVER_STORED_FLOOR_COHORT,
+  INVOLVE_PAYMENT_OVERDUE_DAYS,
   INVOLVE_RECONCILIATION_BOUNDS,
   REJECTED_REREAD_DAYS,
+  awaitingPartnerPaymentMongoMatch,
   decideInvolveReRead,
   finalStatusWindowOpen,
   involveCohortRange,
   involveCohortsBetween,
+  isAwaitingPartnerPayment,
   isInvolveCohort,
+  openNotPendingConversionMongoMatch,
+  partnerPaymentOverdueMongoMatch,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
   rereadWindowStart,
@@ -343,5 +348,514 @@ describe('involve-reconciliation-cohorts (#3098, #3110)', () => {
       expect(involveCohortRange('2024-02').end_date).toBe('2024-02-29');
       expect(() => involveCohortRange('2026-13')).toThrow('INVALID_COHORT');
     });
+  });
+});
+
+/*
+ * #3107: the until-paid predicates and their Mongo twins. The twins are
+ * evaluated by a matcher with MongoDB's semantics for only the operators they
+ * use: a bare `null` and `$in` holding null match a missing or null field,
+ * `$ne` is plain inequality, `$gt` compares numbers only (a text id never
+ * matches), `$gte` / `$lte` compare Dates, `$type: 'date'` matches a Date. `$not`
+ * negates its operators (a missing field matches). Any other operator throws,
+ * so a new one cannot pass silently.
+ */
+type MatchRow = Record<string, unknown>;
+
+function matchesOperator(value: unknown, operator: string, operand: unknown) {
+  switch (operator) {
+    case '$in':
+      return (operand as unknown[]).some((option) =>
+        option === null
+          ? value === undefined || value === null
+          : value === option,
+      );
+    case '$ne':
+      return value !== operand;
+    case '$nin':
+      return !matchesOperator(value, '$in', operand);
+    case '$gt':
+      return typeof value === 'number' && value > (operand as number);
+    case '$gte':
+      return (
+        value instanceof Date && value.getTime() >= (operand as Date).getTime()
+      );
+    case '$not':
+      return !Object.entries(operand as MatchRow).every(
+        ([inner, innerOperand]) => matchesOperator(value, inner, innerOperand),
+      );
+    case '$lt':
+      // Used inside `$not` by the take-back window (#3107 D3-B).
+      return (
+        value instanceof Date && value.getTime() < (operand as Date).getTime()
+      );
+    case '$lte':
+      return (
+        value instanceof Date && value.getTime() <= (operand as Date).getTime()
+      );
+    case '$type':
+      if (operand !== 'date')
+        throw new Error(`unsupported $type ${String(operand)}`);
+      return value instanceof Date;
+    default:
+      throw new Error(`unsupported operator ${operator}`);
+  }
+}
+
+function matchesFilter(row: MatchRow, filter: MatchRow): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === '$or') {
+      return (condition as MatchRow[]).some((part) => matchesFilter(row, part));
+    }
+    const value = row[key];
+    if (condition === null) return value === undefined || value === null;
+    if (typeof condition === 'object' && !(condition instanceof Date)) {
+      return Object.entries(condition as MatchRow).every(
+        ([operator, operand]) => matchesOperator(value, operator, operand),
+      );
+    }
+    return value === condition;
+  });
+}
+
+describe('until-paid re-read (#3107)', () => {
+  const READ_AT = new Date('2027-01-15T00:00:00.000Z');
+  const STAMP = new Date('2026-11-12T03:00:00.000Z');
+  const JUNE = new Date('2026-06-10T00:00:00.000Z');
+  const base: MatchRow = {
+    conversion_id: 9001,
+    conversion_status: 'approved',
+    source: 'involve',
+    datetime_conversion: new Date('2026-10-15T05:00:00.000Z'),
+  };
+  const awaitingRows: Array<{
+    name: string;
+    row: MatchRow;
+    awaiting: boolean;
+  }> = [
+    {
+      name: 'approved, bought from October, not paid',
+      row: base,
+      awaiting: true,
+    },
+    {
+      name: 'stamped approval, bought before October',
+      row: { ...base, datetime_conversion: JUNE, partner_approved_at: STAMP },
+      awaiting: true,
+    },
+    {
+      name: 'no stamp, bought at the last instant of September',
+      row: {
+        ...base,
+        datetime_conversion: new Date('2026-09-30T23:59:59.999Z'),
+      },
+      awaiting: false,
+    },
+    {
+      name: 'no stamp, bought at the first instant of October',
+      row: {
+        ...base,
+        datetime_conversion: new Date('2026-10-01T00:00:00.000Z'),
+      },
+      awaiting: true,
+    },
+    {
+      name: 'no source (legacy Involve)',
+      row: { ...base, source: undefined },
+      awaiting: true,
+    },
+    { name: 'null source', row: { ...base, source: null }, awaiting: true },
+    {
+      name: 'AccessTrade',
+      row: { ...base, source: 'accesstrade' },
+      awaiting: false,
+    },
+    {
+      name: 'paid time set',
+      row: { ...base, partner_paid_at: STAMP },
+      awaiting: false,
+    },
+    {
+      name: 'paid time null',
+      row: { ...base, partner_paid_at: null },
+      awaiting: true,
+    },
+    {
+      name: 'partner word paid',
+      row: { ...base, partner_status: 'paid' },
+      awaiting: false,
+    },
+    {
+      name: 'partner word approved',
+      row: { ...base, partner_status: 'approved' },
+      awaiting: true,
+    },
+    {
+      name: 'legacy stored paid',
+      row: { ...base, conversion_status: 'paid' },
+      awaiting: false,
+    },
+    {
+      name: 'pending',
+      row: { ...base, conversion_status: 'pending' },
+      awaiting: false,
+    },
+    {
+      name: 'rejected',
+      row: { ...base, conversion_status: 'rejected' },
+      awaiting: false,
+    },
+    {
+      name: 'our own payout row (negative id)',
+      row: { ...base, conversion_id: -5 },
+      awaiting: false,
+    },
+    {
+      name: 'id stored as text',
+      row: { ...base, conversion_id: '9001' },
+      awaiting: false,
+    },
+    {
+      name: 'no purchase date, stamped',
+      row: {
+        ...base,
+        datetime_conversion: undefined,
+        partner_approved_at: STAMP,
+      },
+      awaiting: false,
+    },
+    {
+      name: 'purchase date as text',
+      row: { ...base, datetime_conversion: '2026-10-15' },
+      awaiting: false,
+    },
+    {
+      name: 'stamp as text, bought before October',
+      row: {
+        ...base,
+        datetime_conversion: JUNE,
+        partner_approved_at: '2026-11-12',
+      },
+      awaiting: false,
+    },
+    {
+      name: 'Create Reward row: positive hashed id, quest payout flag',
+      row: {
+        ...base,
+        conversion_id: 762748192318023,
+        offer_name: 'reward_conversion_quest',
+        quest_synthetic_reward: true,
+      },
+      awaiting: false,
+    },
+    {
+      name: 'reserved reward name alone, no payout flag',
+      row: { ...base, offer_name: 'reward_conversion_quest' },
+      awaiting: false,
+    },
+    {
+      name: 'referral bonus name, no payout flag',
+      row: { ...base, offer_name: 'referral_bonus_conversion' },
+      awaiting: false,
+    },
+    {
+      name: 'open take-back inside the re-read window',
+      row: {
+        ...base,
+        partner_approved_at: STAMP,
+        partner_reversal_open_at: new Date('2027-01-10T00:00:00.000Z'),
+      },
+      awaiting: true,
+    },
+    {
+      name: 'open take-back exactly 90 days before the run',
+      row: {
+        ...base,
+        partner_reversal_open_at: new Date('2026-10-17T00:00:00.000Z'),
+      },
+      awaiting: true,
+    },
+    {
+      name: 'open take-back one millisecond older than the window',
+      row: {
+        ...base,
+        partner_reversal_open_at: new Date('2026-10-16T23:59:59.999Z'),
+      },
+      awaiting: false,
+    },
+    {
+      name: 'open take-back long ago',
+      row: {
+        ...base,
+        partner_approved_at: STAMP,
+        partner_reversal_open_at: new Date('2026-06-01T00:00:00.000Z'),
+      },
+      awaiting: false,
+    },
+    {
+      name: 'a non-date marker reads as no take-back',
+      row: { ...base, partner_reversal_open_at: '2026-06-01' },
+      awaiting: true,
+    },
+    {
+      name: 'a null marker reads as no take-back',
+      row: { ...base, partner_reversal_open_at: null },
+      awaiting: true,
+    },
+  ];
+
+  it.each(awaitingRows)(
+    'isAwaitingPartnerPayment: $name',
+    ({ row, awaiting }) => {
+      expect({
+        row,
+        awaiting: isAwaitingPartnerPayment(row, READ_AT),
+      }).toEqual({
+        row,
+        awaiting,
+      });
+    },
+  );
+
+  it.each(awaitingRows)('the Mongo twin agrees: $name', ({ row, awaiting }) => {
+    expect({
+      row,
+      awaiting: matchesFilter(row, awaitingPartnerPaymentMongoMatch(READ_AT)),
+    }).toEqual({ row, awaiting });
+  });
+
+  const APPROVED_BY = new Date('2026-08-20T00:00:00.000Z');
+  const overdueRows: Array<{ name: string; row: MatchRow; overdue: boolean }> =
+    [
+      {
+        name: 'approved exactly at the cut-off',
+        row: { ...base, partner_approved_at: APPROVED_BY },
+        overdue: true,
+      },
+      {
+        name: 'approved 1 ms after the cut-off',
+        row: {
+          ...base,
+          partner_approved_at: new Date(APPROVED_BY.getTime() + 1),
+        },
+        overdue: false,
+      },
+      {
+        name: 'approved long before',
+        row: { ...base, partner_approved_at: JUNE },
+        overdue: true,
+      },
+      { name: 'no stamp', row: base, overdue: false },
+      {
+        name: 'paid time set',
+        row: { ...base, partner_approved_at: JUNE, partner_paid_at: STAMP },
+        overdue: false,
+      },
+      {
+        name: 'partner word paid',
+        row: { ...base, partner_approved_at: JUNE, partner_status: 'paid' },
+        overdue: false,
+      },
+      {
+        name: 'AccessTrade',
+        row: { ...base, partner_approved_at: JUNE, source: 'accesstrade' },
+        overdue: false,
+      },
+      {
+        name: 'legacy stored paid',
+        row: { ...base, partner_approved_at: JUNE, conversion_status: 'paid' },
+        overdue: false,
+      },
+      {
+        name: 'negative id',
+        row: { ...base, partner_approved_at: JUNE, conversion_id: -1 },
+        overdue: false,
+      },
+      {
+        name: 'no source',
+        row: { ...base, partner_approved_at: JUNE, source: undefined },
+        overdue: true,
+      },
+      {
+        name: 'Create Reward row with a stamped approval (defence in depth)',
+        row: {
+          ...base,
+          partner_approved_at: JUNE,
+          conversion_id: 762748192318023,
+          offer_name: 'reward_conversion_quest',
+          quest_synthetic_reward: true,
+        },
+        overdue: false,
+      },
+      {
+        name: 'an open take-back is never overdue',
+        row: {
+          ...base,
+          partner_approved_at: APPROVED_BY,
+          partner_reversal_open_at: new Date('2026-09-01T00:00:00.000Z'),
+        },
+        overdue: false,
+      },
+      {
+        name: 'a non-date marker is still overdue',
+        row: {
+          ...base,
+          partner_approved_at: APPROVED_BY,
+          partner_reversal_open_at: 'x',
+        },
+        overdue: true,
+      },
+    ];
+
+  it.each(overdueRows)(
+    'partnerPaymentOverdueMongoMatch: $name',
+    ({ row, overdue }) => {
+      expect({
+        row,
+        overdue: matchesFilter(
+          row,
+          partnerPaymentOverdueMongoMatch(APPROVED_BY),
+        ),
+      }).toEqual({ row, overdue });
+    },
+  );
+
+  const openBase: MatchRow = {
+    conversion_id: 7001,
+    source: 'involve',
+    datetime_conversion: JUNE,
+  };
+  const openRows: Array<{ name: string; row: MatchRow; open: boolean }> = [
+    {
+      name: 'processing',
+      row: { ...openBase, conversion_status: 'processing' },
+      open: true,
+    },
+    {
+      name: 'blank status',
+      row: { ...openBase, conversion_status: '' },
+      open: true,
+    },
+    { name: 'missing status', row: openBase, open: true },
+    {
+      name: 'null status',
+      row: { ...openBase, conversion_status: null },
+      open: true,
+    },
+    {
+      name: 'held as unconfirmed_first_approval',
+      row: {
+        ...openBase,
+        conversion_status: 'quarantined',
+        flag_reason: 'unconfirmed_first_approval',
+      },
+      open: true,
+    },
+    {
+      name: 'held as predates_mint',
+      row: {
+        ...openBase,
+        conversion_status: 'quarantined',
+        flag_reason: 'predates_mint',
+      },
+      open: true,
+    },
+    {
+      name: 'held for another reason',
+      row: {
+        ...openBase,
+        conversion_status: 'quarantined',
+        flag_reason: 'activation_mismatch',
+      },
+      open: false,
+    },
+    {
+      name: 'pending (the Pending lookup has it)',
+      row: { ...openBase, conversion_status: 'pending' },
+      open: false,
+    },
+    {
+      name: 'approved',
+      row: { ...openBase, conversion_status: 'approved' },
+      open: false,
+    },
+    {
+      name: 'processing at AccessTrade',
+      row: {
+        ...openBase,
+        conversion_status: 'processing',
+        source: 'accesstrade',
+      },
+      open: false,
+    },
+    {
+      name: 'processing, negative id',
+      row: { ...openBase, conversion_status: 'processing', conversion_id: -2 },
+      open: false,
+    },
+    {
+      name: 'processing, no purchase date',
+      row: {
+        ...openBase,
+        conversion_status: 'processing',
+        datetime_conversion: undefined,
+      },
+      open: false,
+    },
+    {
+      name: 'processing, no source',
+      row: { ...openBase, conversion_status: 'processing', source: undefined },
+      open: true,
+    },
+  ];
+
+  it.each(openRows)(
+    'openNotPendingConversionMongoMatch: $name',
+    ({ row, open }) => {
+      expect({
+        row,
+        open: matchesFilter(row, openNotPendingConversionMongoMatch()),
+      }).toEqual({ row, open });
+    },
+  );
+
+  it("the take-back window is counted from the run's instant", () => {
+    expect(
+      awaitingPartnerPaymentMongoMatch(READ_AT).partner_reversal_open_at,
+    ).toEqual({ $not: { $lt: new Date('2026-10-17T00:00:00.000Z') } });
+  });
+
+  it('builds each filter fresh on every call, since Mongoose mutates filters', () => {
+    expect(awaitingPartnerPaymentMongoMatch(READ_AT)).not.toBe(
+      awaitingPartnerPaymentMongoMatch(READ_AT),
+    );
+    expect(awaitingPartnerPaymentMongoMatch(READ_AT)).toEqual(
+      awaitingPartnerPaymentMongoMatch(READ_AT),
+    );
+    expect(openNotPendingConversionMongoMatch()).not.toBe(
+      openNotPendingConversionMongoMatch(),
+    );
+    const first = partnerPaymentOverdueMongoMatch(APPROVED_BY);
+    expect(first).not.toBe(partnerPaymentOverdueMongoMatch(APPROVED_BY));
+    expect((first.partner_approved_at as { $lte: Date }).$lte).not.toBe(
+      APPROVED_BY,
+    );
+  });
+
+  it('merges the open and awaiting-payment months with the status months, once each, oldest first', () => {
+    expect(
+      selectStatusBasedReconciliationCohorts({
+        pendingCohorts: ['2026-03'],
+        confirmedRecentCohorts: [],
+        rejectedRecentCohorts: [],
+        openClaimCohorts: [],
+        openCohorts: ['2026-02', 'bad'],
+        awaitingPaymentCohorts: ['2026-01', '2026-03'],
+      }),
+    ).toEqual(['2026-01', '2026-02', '2026-03']);
+  });
+
+  it('lists an order 75 days after approval: 30 days past the 45-day terms', () => {
+    expect(INVOLVE_PAYMENT_OVERDUE_DAYS).toBe(75);
   });
 });

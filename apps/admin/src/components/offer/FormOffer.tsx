@@ -95,6 +95,15 @@ import {
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import {
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
+  maxCapCurrency,
+  maxCapHasComma,
+  parseMaxCapAmount,
+  takeMaxCapTyped,
+} from "@/lib/offerMaxCap";
+import {
   SHOPBACK_CAVEAT_LABELS,
   shopbackRateFromList,
   upsertShopbackRate,
@@ -1702,6 +1711,13 @@ const FormOffer = ({
   const [shopbackAsOfDraft, setShopbackAsOfDraft] = useState("");
   const [shopbackCaveatDraft, setShopbackCaveatDraft] =
     useState<OfferCompetitorCaveat>("in_app_only");
+  // #2849: Max cap is a switch here too, as on Create brand. The amount is
+  // kept as the typed text, so a "." survives typing ("7.5" saves 7.5, never
+  // 75). Off saves 0, which the API reads as Off; an absent max_cap keeps the
+  // old cap on the server.
+  const [maxCapOn, setMaxCapOn] = useState(false);
+  const [maxCapText, setMaxCapText] = useState("");
+  const capCurrency = maxCapCurrency(offer?.currency);
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
         OfferRequestForm,
@@ -1711,7 +1727,7 @@ const FormOffer = ({
         | "product_types"
         | "commission_entry_mode"
         | "competitor_rates"
-      > & { commissionRaw: string })
+      > & { commissionRaw: string; maxCapOn: boolean; maxCapText: string })
     | null
   >(null);
 
@@ -1722,6 +1738,10 @@ const FormOffer = ({
     );
     setShopbackAsOfDraft(existingShopback?.as_of ?? "");
     setShopbackCaveatDraft(existingShopback?.caveat ?? "in_app_only");
+    const savedCapOn = form.max_cap != null && form.max_cap > 0;
+    const savedCapText = savedCapOn ? String(form.max_cap) : "";
+    setMaxCapOn(savedCapOn);
+    setMaxCapText(savedCapText);
     setCashbackSnapshot({
       commission_store: form.commission_store,
       all_product_types: form.all_product_types,
@@ -1730,6 +1750,8 @@ const FormOffer = ({
       commission_entry_mode: form.commission_entry_mode,
       competitor_rates: form.competitor_rates,
       commissionRaw,
+      maxCapOn: savedCapOn,
+      maxCapText: savedCapText,
     });
     setCashbackSaveError(null);
     setEditingCashback(true);
@@ -1759,6 +1781,8 @@ const FormOffer = ({
           ? formatPercentAmount(cashbackSnapshot.commission_store)
           : "",
       );
+      setMaxCapOn(cashbackSnapshot.maxCapOn);
+      setMaxCapText(cashbackSnapshot.maxCapText);
     }
     setCashbackSaveError(null);
     setCashbackEditKey((k) => k + 1);
@@ -1780,6 +1804,33 @@ const FormOffer = ({
         return;
       }
     }
+    // #2849: an untouched Max cap is saved as it was loaded, so a legacy cap
+    // outside the 7-digit, 2-decimal rule never blocks a commission save. A
+    // touched one: Off saves 0, which the API stores and reads as Off (no
+    // shop cap; the platform-wide safety cap applies), and On saves exactly
+    // the typed amount, or nothing is saved.
+    const maxCapTouched =
+      cashbackSnapshot != null &&
+      (maxCapOn !== cashbackSnapshot.maxCapOn ||
+        maxCapText !== cashbackSnapshot.maxCapText);
+    let maxCapToSave = form.max_cap;
+    if (maxCapTouched) {
+      if (maxCapOn) {
+        const typed = parseMaxCapAmount(maxCapText);
+        if (typed == null) {
+          // A comma is never a digit or a dot: it gets its own message.
+          setCashbackSaveError(
+            maxCapHasComma(maxCapText)
+              ? MAX_CAP_USE_DOT_MESSAGE
+              : MAX_CAP_REQUIRED_MESSAGE,
+          );
+          return;
+        }
+        maxCapToSave = typed;
+      } else {
+        maxCapToSave = 0;
+      }
+    }
     const competitorRates = upsertShopbackRate(
       form.competitor_rates,
       hasShopbackRate
@@ -1797,7 +1848,7 @@ const FormOffer = ({
       const fd = new FormData();
       appendCashbackPatchFields(fd, {
         commission_store: commissionStore,
-        max_cap: form.max_cap,
+        max_cap: maxCapToSave,
         all_product_types: form.all_product_types,
         product_types: form.product_types,
         competitor_rates: competitorRates,
@@ -1810,6 +1861,7 @@ const FormOffer = ({
       setForm((prev) => ({
         ...prev,
         commission_store: commissionStore,
+        max_cap: maxCapToSave,
         competitor_rates: competitorRates,
       }));
       setFormBaseline((prev) => ({
@@ -1818,7 +1870,7 @@ const FormOffer = ({
           ...prev.snapshot,
           commission_store: commissionStore,
           all_product_types: form.all_product_types,
-          max_cap: form.max_cap,
+          max_cap: maxCapToSave,
           product_types: form.product_types,
           commission_entry_mode: form.commission_entry_mode,
           competitor_rates: competitorRates,
@@ -1829,7 +1881,7 @@ const FormOffer = ({
           ? {
               ...prev,
               commission_store: commissionStore,
-              max_cap: form.max_cap,
+              max_cap: maxCapToSave,
               all_product_types: form.all_product_types,
               product_types: form.product_types,
               competitor_rates: competitorRates,
@@ -1865,6 +1917,8 @@ const FormOffer = ({
         commission_entry_mode: form.commission_entry_mode,
         competitor_rates: form.competitor_rates,
         commissionRaw,
+        maxCapOn,
+        maxCapText,
       },
       cashbackSnapshot,
     ) ||
@@ -2326,18 +2380,18 @@ const FormOffer = ({
                       offer._id}
                   </h3>
                   <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200">
-                    Edit offer
+                    {canEdit ? "Edit offer" : "View offer"}
                   </span>
                 </>
               ) : (
                 <h3 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-                  Edit offer
+                  {canEdit ? "Edit offer" : "View offer"}
                 </h3>
               )}
             </div>
             <p className="max-w-2xl text-sm leading-snug text-pretty text-gray-500 dark:text-gray-400">
               <span className="font-semibold text-gray-900 dark:text-white">
-                You edit
+                {canEdit ? "You edit" : "A Super Admin edits"}
               </span>{" "}
               names, caps, tracking links, images, and display tags.{" "}
               <span className="font-semibold text-gray-900 dark:text-white">
@@ -2346,9 +2400,11 @@ const FormOffer = ({
               show partner feed data (not saved from this screen).
             </p>
             <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
-                Editable fields below
-              </span>
+              {canEdit ? (
+                <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 uppercase dark:bg-emerald-500/20 dark:text-emerald-200">
+                  Editable fields below
+                </span>
+              ) : null}
               <span className="inline-flex items-center rounded-md bg-gray-500/10 px-2 py-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400">
                 Partner feed = read-only
               </span>
@@ -3317,27 +3373,73 @@ const FormOffer = ({
                   <div>
                     <FieldLabel
                       label="Max cap"
-                      description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                      description={`The most a customer can earn from one purchase, after the ${feePercent}% fee.`}
                     />
                     {editingCashback ? (
-                      <Input
-                        type="text"
-                        name="max_cap"
-                        value={form.max_cap ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          const n = Number(v);
-                          setForm((prev) => ({
-                            ...prev,
-                            max_cap:
-                              v.trim() === "" || !Number.isFinite(n) ? null : n,
-                          }));
-                        }}
-                        disabled={isLoading}
-                      />
+                      <div className="flex items-start gap-3">
+                        <Switch
+                          label=""
+                          ariaLabel="Max cap"
+                          checked={maxCapOn}
+                          onChange={(on) => {
+                            setMaxCapOn(on);
+                            if (!on) setMaxCapText("");
+                          }}
+                          disabled={isLoading}
+                        />
+                        <div className="min-w-0 flex-1">
+                          {maxCapOn ? (
+                            <>
+                              <div className="flex flex-wrap gap-2">
+                                <div className="w-[220px] max-w-full">
+                                  <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    name="max_cap"
+                                    ariaLabel="Max cap amount"
+                                    value={maxCapText}
+                                    onChange={(e) => {
+                                      // Digits and one dot: up to 7 digits and 2
+                                      // decimals. A comma is shown as typed and
+                                      // refused on Save.
+                                      const next = takeMaxCapTyped(
+                                        maxCapText,
+                                        e.target.value.trim(),
+                                      );
+                                      setMaxCapText(next);
+                                    }}
+                                    disabled={isLoading}
+                                  />
+                                </div>
+                                <span
+                                  data-testid="offer-max-cap-currency"
+                                  className="text-head-sm inline-flex h-11 w-24 items-center rounded-lg border border-gray-300 bg-gray-50 px-3.5 text-gray-600 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400"
+                                >
+                                  {capCurrency}
+                                </span>
+                              </div>
+                              {maxCapHasComma(maxCapText) ? (
+                                <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                                  {MAX_CAP_USE_DOT_MESSAGE}
+                                </p>
+                              ) : null}
+                              <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                                THB when the shop pays in THB, USD for any other
+                                currency.
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
+                              {MAX_CAP_OFF_COPY}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     ) : (
                       <p className={CASHBACK_READONLY_VALUE}>
-                        {form.max_cap != null ? form.max_cap : "—"}
+                        {form.max_cap != null && form.max_cap > 0
+                          ? `${form.max_cap} ${capCurrency}`
+                          : MAX_CAP_OFF_COPY}
                       </p>
                     )}
                   </div>

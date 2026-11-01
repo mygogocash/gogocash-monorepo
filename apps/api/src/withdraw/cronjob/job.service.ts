@@ -19,6 +19,10 @@ import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
+  isInvolveReconciliationEnabled,
+  isInvolveRereadUntilPaidEnabled,
+} from 'src/withdraw/involve-reconciliation-enabled';
+import {
   MissionOrder,
   type MissionOrderDocument,
 } from 'src/offer/schemas/missing-order.schema';
@@ -30,11 +34,15 @@ import {
   OPEN_CLAIM_STATUSES,
   REJECTED_CONVERSION_STATUSES,
   REJECTED_REREAD_DAYS,
+  awaitingPartnerPaymentMongoMatch,
   decideInvolveReRead,
   finalStatusWindowOpen,
+  hasOpenTakeBackDate,
   involveCohortRange,
   involveCohortsBetween,
+  isAwaitingPartnerPayment,
   isInvolveCohort,
+  openNotPendingConversionMongoMatch,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
   rereadWindowStart,
@@ -58,7 +66,10 @@ export type ReconcileInvolveHistoricalCohortsOptions = {
   /**
    * When true (the nightly cron), also pull older months that still have at
    * least one Pending Involve conversion, however old, within the per-run
-   * limits below.
+   * limits below. #3107: unless INVOLVE_REREAD_UNTIL_PAID_ENABLED=false, such a
+   * run also reads older months with an open row that is not exactly Pending or
+   * an approved row still waiting for Involve's payment, and passes those
+   * waiting rows on.
    */
   includeAllPending?: boolean;
   /**
@@ -77,6 +88,13 @@ export type ReconcileInvolveHistoricalCohortsOptions = {
    * still follow the older-month rules and the time budget.
    */
   cohorts?: string[];
+  /**
+   * #3107: Admin Refresh from partner (and its preview) re-reads an order
+   * with an open take-back at any age. The nightly cron and the CLI do not
+   * set this, so an old take-back still leaves the until-paid pass after 90
+   * days. A plain final row in the same month stays outside the lookback.
+   */
+  reReadOpenTakeBack?: boolean;
   /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxOlderCohortsPerRun}. */
   maxOlderCohorts?: number;
   /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort}. */
@@ -191,7 +209,14 @@ const FLOOR_ALERT_MAX_IDS = 20;
 const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
 
 /** Our stored row for one Involve `conversion_id`, as the re-read needs it. */
-type StoredInvolveRow = { status: unknown; changedAt: unknown };
+type StoredInvolveRow = {
+  status: unknown;
+  changedAt: unknown;
+  /** #3107: approved and still waiting for Involve's payment (false when the run does not re-read waiting rows). */
+  awaitingPayment: boolean;
+  /** #3107: `partner_reversal_open_at` is a real Date. A string marker does not count. */
+  openTakeBack: boolean;
+};
 
 /**
  * The stored-row map key for an Involve `conversion_id`: the same `Number()`
@@ -480,6 +505,33 @@ export class JobService {
   }
 
   /**
+   * #3107: distinct `YYYY-MM` purchase months (UTC) of the Involve rows `match`
+   * finds, oldest first. `match` is one of the fresh filters from
+   * involve-reconciliation-cohorts.ts.
+   */
+  private async listInvolveCohortsMatching(
+    match: Record<string, unknown>,
+  ): Promise<string[]> {
+    if (!this.conversionModel) return [];
+    const rows = await this.conversionModel
+      .aggregate<{ _id: unknown }>([
+        { $match: match as never },
+        {
+          $group: {
+            _id: {
+              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
+            },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec();
+    return rows
+      .map((row) => String(row._id ?? '').trim())
+      .filter(isInvolveCohort);
+  }
+
+  /**
    * #3110: purchase months (UTC) of missing-order claims still waiting for
    * the partner, oldest first, so a late partner record for an old purchase
    * is read in and the claim can be decided (#3115). A claim filed before
@@ -525,9 +577,11 @@ export class JobService {
    * The older-month candidates for one run, from each lookup in turn (one
    * query at a time, so the nightly run never stacks them on the database).
    * A failed lookup is logged and reported; the run goes on without it.
+   * #3107: with `untilPaid`, also the open-not-pending and awaiting-payment lookups.
    */
   private async discoverOlderCohorts(
     byStatus: boolean,
+    untilPaid: boolean,
     now: Date,
   ): Promise<{ cohorts: string[]; discoveryFailed: boolean }> {
     let discoveryFailed = false;
@@ -548,8 +602,40 @@ export class JobService {
     const pendingCohorts = await lookup('pending', () =>
       this.listInvolvePendingCohorts(),
     );
+    // #3107: months the pull must keep reading until their orders settle or
+    // are paid. Skipped entirely with the brake on, so that run is today's.
+    const openCohorts = untilPaid
+      ? await lookup('open', () =>
+          this.listInvolveCohortsMatching(openNotPendingConversionMongoMatch()),
+        )
+      : [];
+    const awaitingPaymentCohorts = untilPaid
+      ? await lookup('awaiting_payment', () =>
+          this.listInvolveCohortsMatching(
+            awaitingPartnerPaymentMongoMatch(now),
+          ),
+        )
+      : [];
+    if (untilPaid) {
+      this.logger.log(
+        `involve_reconciliation_until_paid_months open=${openCohorts.length}` +
+          ` awaiting_payment=${awaitingPaymentCohorts.length}`,
+      );
+    }
     if (!byStatus) {
-      return { cohorts: pendingCohorts, discoveryFailed };
+      return {
+        cohorts: untilPaid
+          ? selectStatusBasedReconciliationCohorts({
+              pendingCohorts,
+              confirmedRecentCohorts: [],
+              rejectedRecentCohorts: [],
+              openClaimCohorts: [],
+              openCohorts,
+              awaitingPaymentCohorts,
+            })
+          : pendingCohorts,
+        discoveryFailed,
+      };
     }
     const confirmedRecentCohorts = await lookup('confirmed', () =>
       this.listInvolveRecentFinalCohorts(
@@ -578,6 +664,8 @@ export class JobService {
         confirmedRecentCohorts,
         rejectedRecentCohorts,
         openClaimCohorts,
+        openCohorts,
+        awaitingPaymentCohorts,
       }),
       discoveryFailed,
     };
@@ -605,13 +693,15 @@ export class JobService {
    * #3110: with `includeByStatus` the older months also come from the
    * Confirmed (30 days), Rejected (90 days) and open-claim lookups, under the
    * same limits; see the option.
+   *
+   * #3107: see INVOLVE_REREAD_UNTIL_PAID_ENABLED; the until-paid months share the same limits.
    */
   async reconcileInvolveHistoricalCohorts(
     monthsBackOrOptions:
       | number
       | ReconcileInvolveHistoricalCohortsOptions = INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   ): Promise<ReconcileInvolveHistoricalCohortsResult> {
-    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
+    if (!isInvolveReconciliationEnabled()) {
       this.logger.log(
         'Involve historical reconciliation disabled via INVOLVE_RECONCILIATION_ENABLED=false',
       );
@@ -645,6 +735,13 @@ export class JobService {
     let deferred: string[] = [];
     let discoveryFailed = false;
     const byStatus = options.includeByStatus === true;
+    // #3107: the until-paid months and rows join only a run that discovers
+    // its months (the nightly cron, the CLI's --include-all-pending), never an
+    // explicit month list, so the admin preview still matches its apply.
+    const untilPaid =
+      !(options.cohorts && options.cohorts.length > 0) &&
+      (options.includeAllPending === true || byStatus) &&
+      isInvolveRereadUntilPaidEnabled();
     if (options.cohorts && options.cohorts.length > 0) {
       const explicit = [...new Set(options.cohorts)].sort();
       if (
@@ -660,7 +757,7 @@ export class JobService {
     } else {
       recent = lookback;
       if (options.includeAllPending || byStatus) {
-        const found = await this.discoverOlderCohorts(byStatus, now);
+        const found = await this.discoverOlderCohorts(byStatus, untilPaid, now);
         discoveryFailed = found.discoveryFailed;
         const picked = pickOlderPendingCohorts(
           found.cohorts.filter((cohort) => cohort < lookback[0]),
@@ -688,6 +785,12 @@ export class JobService {
           // #3110: in an older month, a final row whose own status window
           // is open is re-read too. The recent window re-reads every row.
           statusWindowsAt: byStatus && !cohortInLookback ? now : undefined,
+          // #3107: in an older month, an approved row still waiting for
+          // Involve's payment is re-read too, judged at the run's instant.
+          awaitingPaymentAt: untilPaid && !cohortInLookback ? now : undefined,
+          // #3107: Refresh opts in. The nightly cron and the CLI do not, so
+          // an old take-back still leaves the until-paid pass after 90 days.
+          reReadOpenTakeBack: options.reReadOpenTakeBack === true,
         });
         results.push(result);
         totalIngested += result.ingested;
@@ -750,7 +853,9 @@ export class JobService {
    * partner" screen). It uses the same partner read, the same lookback and the
    * same per-row rule ({@link decideInvolveReRead}), so a row the apply would
    * skip as a backwards move, or as never stored before the floor (#4157), is
-   * reported as skipped here too. Nothing is
+   * reported as skipped here too. An order with an open take-back is
+   * classified as the Refresh apply classifies it: re-read at any age, while
+   * a plain final row in an older month stays outside the lookback. Nothing is
    * written. At most `maxPages` pages of 100 rows are read; a preview that
    * stopped there says so.
    */
@@ -797,7 +902,7 @@ export class JobService {
           decision: decideInvolveReRead(
             storedStatus,
             row.conversion_status,
-            cohortInLookback,
+            cohortInLookback || storedRow?.openTakeBack === true,
             this.neverStoredCohort(storedRow, cohort),
           ),
         });
@@ -820,6 +925,10 @@ export class JobService {
       deadline?: number;
       /** #3110: judge each final row's own status window at this instant. */
       statusWindowsAt?: Date;
+      /** #3107: also re-read a final row that is approved and still waiting for Involve's payment, judged at this instant. */
+      awaitingPaymentAt?: Date;
+      /** #3107: Refresh re-reads an open take-back at any age. Nightly and CLI leave this unset. */
+      reReadOpenTakeBack?: boolean;
     },
   ): Promise<InvolveCohortReconciliation> {
     const { start_date: start, end_date: end } = involveCohortRange(cohort);
@@ -870,6 +979,7 @@ export class JobService {
         const stored = await this.storedInvolveRows(
           rows,
           limits.cohortInLookback,
+          limits.awaitingPaymentAt,
         );
         for (const row of rows) {
           const storedRow = stored.get(storedRowKey(row.conversion_id));
@@ -883,7 +993,11 @@ export class JobService {
                   storedRow?.status,
                   storedRow?.changedAt,
                   statusWindowsAt,
-                )),
+                )) ||
+              (limits.awaitingPaymentAt !== undefined &&
+                storedRow?.awaitingPayment === true) ||
+              (limits.reReadOpenTakeBack === true &&
+                storedRow?.openTakeBack === true),
             this.neverStoredCohort(storedRow, cohort),
           );
           if (decision === 'skip_never_stored_before_floor') {
@@ -1002,13 +1116,15 @@ export class JobService {
 
   /**
    * Our stored status (and, for the #3110 status windows, when the row last
-   * changed) per Involve `conversion_id` for one page of partner rows.
+   * changed; for #3107, whether it is approved and still waiting for Involve's
+   * payment) per Involve `conversion_id` for one page of partner rows.
    * Without the model the recent window behaves as before #3098 (every row
    * passed on); an older month cannot be read safely and fails instead.
    */
   private async storedInvolveRows(
     rows: ReadonlyArray<Record<string, unknown>>,
     cohortInLookback: boolean,
+    awaitingPaymentAt?: Date,
   ): Promise<Map<string, StoredInvolveRow>> {
     const statuses = new Map<string, StoredInvolveRow>();
     if (!this.conversionModel) {
@@ -1028,20 +1144,32 @@ export class JobService {
     const stored = await this.conversionModel
       .find(
         { conversion_id: { $in: ids }, source: INVOLVE_SOURCE_MATCH },
-        { conversion_id: 1, conversion_status: 1, updatedAt: 1 },
+        {
+          conversion_id: 1,
+          conversion_status: 1,
+          updatedAt: 1,
+          source: 1,
+          datetime_conversion: 1,
+          partner_approved_at: 1,
+          partner_paid_at: 1,
+          partner_status: 1,
+          // #3107: payouts GoGoCash minted are never waiting for Involve.
+          offer_name: 1,
+          quest_synthetic_reward: 1,
+          // #3107 D3-B: an old take-back leaves the until-paid re-read.
+          partner_reversal_open_at: 1,
+        },
       )
-      .lean<
-        Array<{
-          conversion_id: unknown;
-          conversion_status?: unknown;
-          updatedAt?: unknown;
-        }>
-      >()
+      .lean<Array<Record<string, unknown>>>()
       .exec();
     for (const row of stored) {
       statuses.set(storedRowKey(row.conversion_id), {
         status: row.conversion_status,
         changedAt: row.updatedAt,
+        awaitingPayment:
+          awaitingPaymentAt !== undefined &&
+          isAwaitingPartnerPayment(row, awaitingPaymentAt),
+        openTakeBack: hasOpenTakeBackDate(row.partner_reversal_open_at),
       });
     }
     return statuses;

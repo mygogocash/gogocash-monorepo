@@ -18,7 +18,24 @@
 // retry for FX_RETRY_AFTER_FAILURE_MS after a failure, and reads a person waits
 // on may opt into stale-while-revalidate, so they never wait on the site while
 // a table young enough for a fallback exists.
-import { cleanFxRates, getFxRatePersistence } from 'src/fx/fx-rate-persistence';
+//
+// #3097 (founder decision D7): with BOT_FX_ENABLED=1 and BOT_FX_API_KEY set,
+// the Bank of Thailand daily rate (`src/fx/bot-fx-rates.ts`) is asked first for
+// the currencies it publishes. exchangerate-api.com answers whenever BOT cannot,
+// and is the only source while the switch is off. Every stored table names the
+// source that priced it.
+import {
+  BOT_FX_SOURCE,
+  fetchBotFxRates,
+  isBotFxEnabled,
+  resetBotFxStateForTests,
+} from 'src/fx/bot-fx-rates';
+import {
+  cleanFxRates,
+  EXCHANGERATE_API_FX_SOURCE,
+  getFxRatePersistence,
+  type FxRateSource,
+} from 'src/fx/fx-rate-persistence';
 
 const FX_TTL_MS = 10 * 60 * 1000;
 const FX_TIMEOUT_MS = 5000;
@@ -38,12 +55,26 @@ const FX_FUTURE_SKEW_MS = FX_TTL_MS;
  * wallet balance did that once per conversion group, 20 s in all.
  */
 const FX_RETRY_AFTER_FAILURE_MS = 60 * 1000;
+/**
+ * #3097 — one rate table and which table it is: the provider, the Bank of
+ * Thailand day, and whether it answered as a last-good fallback.
+ */
+type FxTable = {
+  readonly rates: Record<string, number>;
+  readonly source: FxRateSource;
+};
+
 const fxRatesCache = new Map<
   string,
-  { rates: Record<string, number>; expiresAt: number; fetchedAt: number }
+  {
+    rates: Record<string, number>;
+    expiresAt: number;
+    fetchedAt: number;
+    source: FxRateSource;
+  }
 >();
 /** The one upstream request per base in flight; concurrent callers share it. */
-const fxRefreshes = new Map<string, Promise<Record<string, number> | null>>();
+const fxRefreshes = new Map<string, Promise<FxTable | null>>();
 /**
  * Bases whose last fetch failed, with the moment the site may be asked again.
  * An entry stays until a fetch succeeds, so an outage is logged once.
@@ -74,6 +105,7 @@ function resetFxRatesCacheForTests(): void {
   fxRatesCache.clear();
   fxRefreshes.clear();
   fxRetryAfter.clear();
+  resetBotFxStateForTests();
 }
 
 /** Test seam: wait for the background refreshes still in flight. */
@@ -84,16 +116,21 @@ async function settleFxRefreshesForTests(): Promise<void> {
 /**
  * #3097 — the last good table for `base` without calling the upstream: process
  * memory first, then the stored snapshot. Either is used only while it is
- * younger than FX_LAST_GOOD_MAX_AGE_MS. Never throws; null means "no usable
- * rate", which callers already treat as unpriceable.
+ * younger than FX_LAST_GOOD_MAX_AGE_MS, and either answers as a last-good
+ * table (`source.lastGood`), with the provider and BOT day it was fetched
+ * with. Never throws; null means "no usable rate", which callers already
+ * treat as unpriceable.
  */
 async function lastGoodExchangeRates(
   base: string,
   now: number = Date.now(),
-): Promise<Record<string, number> | null> {
+): Promise<FxTable | null> {
   const cached = fxRatesCache.get(base);
   if (cached && isYoungEnough(cached.fetchedAt, now)) {
-    return cached.rates;
+    return {
+      rates: cached.rates,
+      source: { ...cached.source, lastGood: true },
+    };
   }
   const persistence = getFxRatePersistence();
   if (!persistence) return null;
@@ -108,14 +145,25 @@ async function lastGoodExchangeRates(
   if (!rates || fetchedAt === undefined || !isYoungEnough(fetchedAt, now)) {
     return null;
   }
+  // A stored table names the provider it was saved with. A row stored before
+  // that names none, and none is guessed. A BOT day only travels with a BOT
+  // table: a row an older server re-saved from exchangerate-api.com can still
+  // carry the day an earlier BOT table left on it.
+  const source: FxRateSource = {
+    provider: snapshot?.source ?? null,
+    botDay:
+      snapshot?.source === BOT_FX_SOURCE ? (snapshot?.botDay ?? null) : null,
+    lastGood: true,
+  };
   // Hold the stored table for one TTL so a sustained outage does not read
   // Mongo on every conversion, but never past the age limit.
   fxRatesCache.set(base, {
     rates,
     fetchedAt,
     expiresAt: Math.min(now + FX_TTL_MS, fetchedAt + FX_LAST_GOOD_MAX_AGE_MS),
+    source,
   });
-  return rates;
+  return { rates, source };
 }
 
 /**
@@ -138,13 +186,24 @@ async function fetchExchangeRates(
     refreshExchangeRates(base).catch(() => undefined);
     return cached.rates;
   }
+  return (await refreshExchangeRates(base))?.rates ?? null;
+}
+
+/**
+ * #3097 — the table for `base` with its source, for the one caller that stores
+ * it (`convertToUSDWithSource`). The same cache, the same shared request and
+ * the same fallbacks as `fetchExchangeRates`, without stale-while-revalidate.
+ */
+async function fetchExchangeTable(base: string): Promise<FxTable | null> {
+  const cached = fxRatesCache.get(base);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { rates: cached.rates, source: cached.source };
+  }
   return refreshExchangeRates(base);
 }
 
 /** Every caller for `base` shares the request already in progress. */
-function refreshExchangeRates(
-  base: string,
-): Promise<Record<string, number> | null> {
+function refreshExchangeRates(base: string): Promise<FxTable | null> {
   const inFlight = fxRefreshes.get(base);
   if (inFlight) return inFlight;
   const refresh = loadExchangeRates(base).finally(() => {
@@ -161,9 +220,69 @@ function describeFxError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function loadExchangeRates(
+/** One live rate table and the source that priced it. */
+type LiveFxTable = {
+  readonly rates: Record<string, number>;
+  readonly source: string;
+  /** #3097 — the Bank of Thailand day of a BOT table; null for exchangerate-api.com. */
+  readonly botDay: string | null;
+};
+
+/**
+ * #3097 (D7): the Bank of Thailand first when its switch is on and it prices
+ * this base, else exchangerate-api.com. Throws only when exchangerate-api.com
+ * fails, so the outage handling in loadExchangeRates is unchanged. With the
+ * switch off this asks exchangerate-api.com at once, exactly as before.
+ */
+async function fetchLiveRates(base: string, now: number): Promise<LiveFxTable> {
+  if (isBotFxEnabled()) {
+    const bot = await fetchBotFxRates(base, {
+      now: new Date(now),
+      fetchImpl: (input, init) => fetch(input, init),
+    });
+    if (bot) {
+      return { rates: bot.rates, source: BOT_FX_SOURCE, botDay: bot.period };
+    }
+  }
+  return {
+    rates: await fetchExchangerateApiRates(base),
+    source: EXCHANGERATE_API_FX_SOURCE,
+    botDay: null,
+  };
+}
+
+/**
+ * exchangerate-api.com v4: free, no key, no contract, every base it serves.
+ * Throws on any failure, with the messages the outage log has always shown.
+ */
+async function fetchExchangerateApiRates(
   base: string,
-): Promise<Record<string, number> | null> {
+): Promise<Record<string, number>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.exchangerate-api.com/v4/latest/${base}`,
+      { signal: controller.signal },
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to fetch exchange rate for ${base}`);
+    }
+    const data = await response.json();
+    // #3928: keep only positive rates under currency codes, and treat a 200
+    // with none as a failure: a broken answer then falls back to the last good
+    // table instead of being cached as fresh for FX_TTL_MS.
+    const rates = cleanFxRates(data?.rates);
+    if (!rates) {
+      throw new Error(`Exchange rates not found for ${base}`);
+    }
+    return rates;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadExchangeRates(base: string): Promise<FxTable | null> {
   const now = Date.now();
   const retryAt = fxRetryAfter.get(base);
   if (retryAt !== undefined && retryAt > now) {
@@ -173,39 +292,25 @@ async function loadExchangeRates(
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
-    try {
-      const response = await fetch(
-        `https://api.exchangerate-api.com/v4/latest/${base}`,
-        { signal: controller.signal },
-      );
-      if (!response.ok) {
-        throw new Error(`Failed to fetch exchange rate for ${base}`);
-      }
-      const data = await response.json();
-      // #3928 — keep only positive rates under currency codes, and treat a
-      // 200 with none as a failure: a broken answer then falls back to the
-      // last good table instead of being cached as fresh for FX_TTL_MS.
-      const rates = cleanFxRates(data?.rates);
-      if (!rates) {
-        throw new Error(`Exchange rates not found for ${base}`);
-      }
-      fxRatesCache.set(base, {
-        rates,
-        expiresAt: now + FX_TTL_MS,
-        fetchedAt: now,
-      });
-      persistLastGood(base, rates, now);
-      if (fxRetryAfter.delete(base)) {
-        console.log(
-          `FX rates for ${base}: the exchange-rate site answers again`,
-        );
-      }
-      return rates;
-    } finally {
-      clearTimeout(timer);
+    const live = await fetchLiveRates(base, now);
+    const source: FxRateSource = {
+      provider: live.source,
+      botDay: live.botDay,
+      lastGood: false,
+    };
+    fxRatesCache.set(base, {
+      rates: live.rates,
+      expiresAt: now + FX_TTL_MS,
+      fetchedAt: now,
+      source,
+    });
+    persistLastGood(base, live.rates, now, live.source, live.botDay);
+    if (fxRetryAfter.delete(base)) {
+      // Name the source that priced it: with BOT on, BOT can come back while
+      // exchangerate-api.com, which other currencies depend on, is still down.
+      console.log(`FX rates for ${base}: priced again by ${live.source}`);
     }
+    return { rates: live.rates, source };
   } catch (error) {
     // #3928 — one warning per outage, not one per conversion.
     if (!fxRetryAfter.has(base)) {
@@ -235,12 +340,14 @@ function persistLastGood(
   base: string,
   rates: Record<string, number>,
   fetchedAt: number,
+  source: string,
+  botDay: string | null,
 ): void {
   const persistence = getFxRatePersistence();
   const cleaned = cleanFxRates(rates);
   if (!persistence || !cleaned) return;
   persistence
-    .saveLastGood(base, cleaned, new Date(fetchedAt))
+    .saveLastGood(base, cleaned, new Date(fetchedAt), source, botDay)
     .catch(() => undefined);
 }
 
@@ -258,6 +365,35 @@ async function convertToUSD(
     return { usdAmount: null, exchangeRate: null };
   }
   return { usdAmount: amount * exchangeRate, exchangeRate };
+}
+
+/**
+ * #3097 — `convertToUSD` plus which table priced the rate (`fxSource`), for
+ * partner-order ingest, which stores it on the order. `fxSource` is null
+ * whenever no table priced anything: USD itself, or no usable rate.
+ */
+async function convertToUSDWithSource(
+  currency: string,
+  amount: number,
+): Promise<{
+  usdAmount: number | null;
+  exchangeRate: number | null;
+  fxSource: FxRateSource | null;
+}> {
+  if (currency === 'USD') {
+    return { usdAmount: amount, exchangeRate: 1, fxSource: null };
+  }
+
+  const table = await fetchExchangeTable(currency);
+  const exchangeRate = table?.rates.USD;
+  if (!table || !exchangeRate || !Number.isFinite(exchangeRate)) {
+    return { usdAmount: null, exchangeRate: null, fxSource: null };
+  }
+  return {
+    usdAmount: amount * exchangeRate,
+    exchangeRate,
+    fxSource: table.source,
+  };
 }
 
 async function convertToTHB(
@@ -378,6 +514,7 @@ const thaiBanks = [
 ];
 export {
   convertToUSD,
+  convertToUSDWithSource,
   thaiBanks,
   convertToTHB,
   rateCurrencyUSD,

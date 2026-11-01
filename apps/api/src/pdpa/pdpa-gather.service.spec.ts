@@ -41,6 +41,7 @@ function makeService(options?: {
   campaignInbox?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
   trackingTaps?: { gatherForUser: jest.Mock };
+  goGoPassBilling?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -314,6 +315,7 @@ function makeService(options?: {
     options?.campaignInbox as never,
     options?.dailyCheckin as never,
     options?.trackingTaps as never,
+    options?.goGoPassBilling as never,
   );
 
   return {
@@ -812,6 +814,7 @@ describe('PdpaGatherService > withdrawals', () => {
         payout_correction_note:
           'The account number does not match the name on the account.',
         return_fixed_at: null,
+        payout_correction_expires_at: new Date('2026-10-18T17:00:00.000Z'),
         createdAt: stored.createdAt,
         updatedAt: stored.updatedAt,
         tx_hash: '',
@@ -1045,5 +1048,38 @@ describe('PdpaGatherService > tracking taps', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.trackingTaps).toEqual([]);
+  });
+});
+
+/**
+ * #4069: GoGoPass billing rows are the member's own billing records, so an
+ * access (PDPA s.30) or portability (s.31) request must include them. The
+ * owning module applies the member read rules and allowlists the fields.
+ */
+describe('PdpaGatherService > GoGoPass billing', () => {
+  it('gatherForUser > given billing rows > then the bundle carries them', async () => {
+    const row = {
+      eventType: 'renewal',
+      occurredAt: new Date('2026-10-01T00:00:00Z'),
+      priceMinor: 4900,
+      currency: 'THB',
+    };
+    const goGoPassBilling = {
+      gatherForUser: jest.fn().mockResolvedValue({ goGoPassBilling: [row] }),
+    };
+    const { service } = makeService({ goGoPassBilling });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(goGoPassBilling.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.goGoPassBilling).toEqual([row]);
+  });
+
+  it('gatherForUser > given the module is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.goGoPassBilling).toEqual([]);
   });
 });

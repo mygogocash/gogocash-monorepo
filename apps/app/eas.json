@@ -18,7 +18,7 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -28,7 +28,6 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "1",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -51,7 +50,7 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -61,7 +60,6 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -93,7 +91,7 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -106,7 +104,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -140,7 +137,7 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -153,7 +150,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },
@@ -175,7 +171,7 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -186,7 +182,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.1"
@@ -217,7 +212,7 @@
         "EXPO_PUBLIC_ENABLE_HOME_WIDGETS": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "1",
         "EXPO_PUBLIC_ENABLE_DAILY_CHECKIN": "0",
-        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "0",
+        "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER": "1",
         "EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED": "0",
         "EXPO_PUBLIC_ENABLE_FLASH_SALE": "0",
         "EXPO_PUBLIC_ENABLE_FLOATING_WIDGET": "0",
@@ -230,7 +225,6 @@
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
-        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true",
         "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E": "0"
       },

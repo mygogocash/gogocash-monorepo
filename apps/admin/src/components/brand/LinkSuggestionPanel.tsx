@@ -163,9 +163,11 @@ function CandidateRow({
 function SuggestionBox({
   suggestion,
   programmes,
+  canPickMainLink,
 }: {
   suggestion: LinkSuggestion;
   programmes: BrandProgramme[];
+  canPickMainLink: boolean;
 }) {
   const pick = suggestion.candidates.find(
     (c) => c.offer_id === suggestion.suggested_offer_id,
@@ -209,14 +211,18 @@ function SuggestionBox({
       </p>
       {pick && !suggestion.matches_main ? (
         <p className="mt-1 text-gray-600 dark:text-gray-400">
-          Nothing changes until an admin uses “Make main link”.
+          {canPickMainLink
+            ? "Nothing changes until an admin uses “Make main link”."
+            : "Nothing changes until a Super Admin makes it the main link."}
         </p>
       ) : null}
       {!suggestion.rates_comparable ? (
         <p className="mt-1 text-amber-700 dark:text-amber-600">
           Partners report rates differently (some after our fee, some before),
-          and a fixed amount has no percent to compare. Check each partner page,
-          then pick one with “Make main link”.
+          and a fixed amount has no percent to compare.{" "}
+          {canPickMainLink
+            ? "Check each partner page, then pick one with “Make main link”."
+            : "Check each partner page, then ask a Super Admin to pick the main link."}
         </p>
       ) : null}
       <details className="mt-2">
@@ -246,20 +252,28 @@ function SuggestionBox({
 
 /**
  * The suggested main link per country (#2879, suggest only). It is advice:
- * the admin still switches with “Make main link”, which is saved and logged.
+ * a Super Admin still switches with “Make main link”, which is saved and
+ * logged.
  */
 export default function LinkSuggestionPanel({
   suggestions,
   programmes,
+  canPickMainLink,
 }: {
   suggestions: LinkSuggestion[];
   programmes: BrandProgramme[];
+  canPickMainLink: boolean;
 }) {
   if (!suggestions.length) return null;
   return (
     <div className="mt-4 flex flex-col gap-2.5">
       {suggestions.map((s) => (
-        <SuggestionBox key={s.country} suggestion={s} programmes={programmes} />
+        <SuggestionBox
+          key={s.country}
+          suggestion={s}
+          programmes={programmes}
+          canPickMainLink={canPickMainLink}
+        />
       ))}
     </div>
   );

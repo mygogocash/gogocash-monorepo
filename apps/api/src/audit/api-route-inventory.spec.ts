@@ -624,6 +624,14 @@ describe('API route inventory', () => {
     //   +1 authenticated). Step 1 of adding a first phone: a fresh password or
     //   main Facebook sign-in, or a code to the account's email, earns a
     //   single-use phone_add proof. Firebase + terms + per-member rate limit.
+    // 2026-10-29 (#4417): POST /auth/reauth/add-sign-in (+1 path, +1 total,
+    //   +1 authenticated). Step 1 of adding any sign-in method: the same
+    //   proofs as add-phone, each issued for one add route by `purpose`.
+    //   Firebase + terms + per-member rate limit.
+    // 2026-10-29 (#3670 slice 2c): POST /auth/reauth/minipay-nonce (+1 path,
+    //   +1 total, +1 authenticated). A single-use SIWE nonce bound to the
+    //   member, its main MiniPay wallet and one add purpose, for the MiniPay
+    //   "prove it's you". Firebase + terms + per-member rate limit.
     // 2026-10-20: #2842 port (archive 266df73ec) adds GET
     //   /offer/admin/category/list (+1 path, +1 total, +1 role_gated) at
     //   `viewer`. The public GET /offer/get-category/list now returns only
@@ -693,14 +701,40 @@ describe('API route inventory', () => {
     //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
     //   `viewer`, country-scoped like list-check-admin, access-logged as
     //   member.activity_viewed. Read only; stores nothing new.
+    // 2026-10-29 (#4069 S1c): GET /admin/members/{userId}/billing on the same
+    //   controller (+1 path, +1 total, +1 role_gated). `viewer`, the same
+    //   member lookup and country scope as the activity read, access-logged
+    //   as member.billing_viewed, not MCP-allowlisted. Read only: the
+    //   member's GoGoPass billing ledger rows and trial use.
+    // 2026-10-30 (#4363, BE-05): MemberLookupController (+1 controller) with
+    //   GET /admin/members/lookup (+1 path, +1 total, +1 role_gated).
+    //   `viewer` on the guard with no permission list, so a custom role is
+    //   refused; the handler admits support and up and the built-in
+    //   Accountant. Rate limited per admin, country scoped, access-logged as
+    //   member.lookup_viewed, not MCP-allowlisted. Read only: one member by an
+    //   exact email, phone number or member ID.
+    // 2026-10-30 (#3113 slice 2): AccountClosurePayoutController (+1
+    //   controller) with GET /withdraw/account-closure-payout (+1 path, +1
+    //   total, +1 authenticated). Firebase + terms like POST /withdraw/check,
+    //   `essential`, and like the member's other withdraw reads not rate
+    //   limited. Read only: the member's own closure payout plan for the
+    //   app's "withdraw first" step (balance, minimum, reason, bank last 4).
+    // 2026-10-31 (#3981): PATCH /brand/{id}/switch on BrandController (+1
+    //   path, +1 total, +1 role_gated). `support` with brands:manage and the
+    //   admin's markets, like DELETE /brand/{id}. Switches a brand off with a
+    //   required reason (its programs that were on are hidden and recorded)
+    //   or back on (exactly those programs are shown again); each switch is
+    //   one admin activity event. Not MCP-allowlisted.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2608):
       // ReferralAttributionRepairController. GET (history, `viewer`) and POST
-      // (apply, `approver`) /admin/referrals/{friendId}/attribution-repairs,
-      // POST .../preview (`viewer`, writes nothing) and POST
-      // /admin/referral-attribution-repairs/{repairId}/undo (`approver`).
+      // (apply) /admin/referrals/{friendId}/attribution-repairs, POST
+      // .../preview (`viewer`, writes nothing) and POST
+      // /admin/referral-attribution-repairs/{repairId}/undo. Apply and undo
+      // were `approver`; since 2026-10-28 (#2608, founder decision D17) both
+      // are `superadmin`. Still role_gated, so no count moved.
       // +1 controller / +3 paths / +4 total / +4 role_gated 2026-10-20 (#2850
       // port): BrandPagesController, described above.
       // +1 path / +1 total / +1 authenticated 2026-10-20 (#3665):
@@ -771,14 +805,99 @@ describe('API route inventory', () => {
       //   /withdraw/delete-user-data, `superadmin`. It starts the member flow's
       //   30-day account deletion and writes one admin activity event in the
       //   same transaction.
-      total: 645,
-      controllers: 107,
-      paths: 558,
-      public: 96,
-      authenticated: 146,
-      role_gated: 392,
+      // +1 controller / +1 path / +1 total / +1 public 2026-10-28 (#2835):
+      //   ShopLinksMemberController with GET /shop-links. Public like GET
+      //   /explore/shops: the brand page is public, it returns no member
+      //   data, and it answers { shops: [] } with no read while
+      //   SHOP_LINKS_MEMBER_ENABLED is off.
+      // +1 controller / +1 path / +2 total / +2 internal 2026-10-29 (#3111
+      //   slice 2): ImpactController with GET and POST /impact/postback,
+      //   behind ImpactPostbackTokenGuard (fail-closed IMPACT_POSTBACK_SECRET)
+      //   and RateLimitGuard, like the other partner postbacks. Closed (503)
+      //   unless ENABLE_IMPACT_CONVERSION_INGESTION=true and the Impact gate.
+      // +1 controller / +2 paths / +3 total / +3 role_gated 2026-10-29 (#3133
+      //   B4): TrackingTestOrdersAdminController, the admin test-order log.
+      //   GET /admin/tracking-test-orders (`viewer`), POST (`support`) and
+      //   PATCH /admin/tracking-test-orders/{id}/result (`support`). HQ only,
+      //   no member data, every write in the activity log.
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#3106): GET
+      //   /admin/offer/{id}/terms-history at `viewer` + brands:view, country
+      //   scoped, like /admin/offer/{id}/member-rate-check. One brand's Max
+      //   cap and member rate versions, newest first. Read only, not
+      //   MCP-allowlisted.
+      // +1 path / +1 total / +1 authenticated 2026-10-29 (#4417):
+      //   POST /auth/reauth/add-sign-in, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#4069 S1c): GET
+      //   /admin/members/{userId}/billing, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#3108 slice 3):
+      //   GET /admin/money-operations/unclaimed, `viewer`, HQ-only, read only.
+      //   The held untagged Involve orders with no member, and the missing-order
+      //   claims that name their order numbers. Reads at most one page.
+      // +1 path / +1 total / +1 authenticated 2026-10-29 (#3670 slice 2c):
+      //   POST /auth/reauth/minipay-nonce, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-29 (#3133
+      //   F2): ShopOrdersWatchAdminController, GET
+      //   /admin/shop-orders-watch/runs (`viewer`, HQ only). The saved daily
+      //   shop orders watch runs. Read only.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4177): GET
+      //   /admin/rewards/summary, `viewer` and country scoped like GET
+      //   /admin/rewards. The Rewards and compensation totals: this Bangkok
+      //   month and year per currency and reward type. Read only, not
+      //   MCP-allowlisted; members are counted, never listed.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4178): GET
+      //   /admin/rewards/givers, `viewer`, geo scoped like GET /admin/rewards.
+      //   The admins who gave a reward, for the Given by filter: ID and
+      //   username only, never an email. Read only, not MCP-allowlisted.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-30
+      //   (#4363): MemberLookupController, described above.
+      // +2 paths / +2 total / +2 role_gated 2026-10-30 (#4361 slice 1): GET
+      //   /admin/credit-scores/summary (`viewer`, country scoped like GET
+      //   /admin/credit-scores) and GET /admin/customer-inbox/summary
+      //   (`viewer` + inbox:view, country scoped like the inbox list). The
+      //   BE-02 count summaries: counts only, read only, not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 2): GET
+      //   /admin/list-mycashback-users/summary, `viewer` with the list's rate
+      //   limit, head office only like GET /admin/list-mycashback-users, and
+      //   access-logged as usermycashback.summary_viewed. Counts only, read
+      //   only, not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 4): GET
+      //   /admin/referral-payouts/summary, `viewer` and Thailand-only like GET
+      //   /admin/referral-payouts. The Paid and Not paid counts of the
+      //   ledger's rows and the paid total in THB. Read only, not
+      //   MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 6): GET
+      //   /offer/admin/category/list/summary, `viewer` and MCP-readable like
+      //   GET /offer/admin/category/list, and global like it (no country
+      //   scope). Per listed category: its live brands and the live brands
+      //   on its terms. Read only, no read row.
+      // +1 path / +1 total / +1 role_gated 2026-10-30 (#4361 slice 5): GET
+      //   /admin/withdraw-fee-coupons/summary, `viewer` like GET
+      //   /admin/withdraw-fee-coupons, and Thailand-only like it since
+      //   2026-10-31 (403 before any read; no count change). Live and Ended
+      //   coupons, the uses this Bangkok month and the THB fee waived. Read
+      //   only, no read row, not MCP-allowlisted.
+      // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
+      //   (#3113 slice 2): AccountClosurePayoutController, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3480): GET
+      //   /admin/credit-scores/{userId}/history, `viewer` with the audit
+      //   route's lookup and market scope. One member's credit score by
+      //   Bangkok month, from creditscoreaudits. Read only, no read row, not
+      //   MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3981): PATCH
+      //   /brand/{id}/switch, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#3890):
+      //   FindCampaignController with POST /admin/find-campaign. `support` +
+      //   brands:manage like POST /brand. Reads synced partner campaigns by
+      //   pasted tracking link; Optimise cashback from one live lookup. No
+      //   write, not MCP-allowlisted.
+      total: 670,
+      controllers: 114,
+      paths: 581,
+      public: 97,
+      authenticated: 149,
+      role_gated: 411,
       partner_scoped: 1,
-      internal: 10,
+      internal: 12,
     });
 
     const keys = inventory.routes.map(
@@ -795,6 +914,38 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/verify' }),
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
+    );
+  });
+
+  // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in
+  // the controller (the inventory counts the role, not the scope).
+  it('classifies the shop orders watch runs as a viewer read', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/shop-orders-watch/runs'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+  });
+
+  // #4178: the Given by list of the Rewards history is a viewer read, geo
+  // scoped in the service like GET /admin/rewards.
+  it('classifies the rewards Given by list as a viewer read (#4178)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/rewards/givers')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4177: the Rewards and compensation totals are a viewer read, country
+  // scoped in the service like GET /admin/rewards.
+  it('classifies the rewards summary as a viewer read', () => {
+    expect(findRoute(inventory, 'GET', '/admin/rewards/summary')).toMatchObject(
+      {
+        classification: 'role-gated',
+        roles: ['viewer'],
+      },
     );
   });
 
@@ -852,6 +1003,8 @@ describe('API route inventory', () => {
     const admin = ['AuthAdminGuard', 'RolesGuard'];
     for (const [method, path, role] of [
       ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      // #3108 slice 3: the read-only Unclaimed list.
+      ['GET', '/admin/money-operations/unclaimed', 'viewer'],
       ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
       ['POST', '/admin/money-operations/held-conversions/decide', 'approver'],
       ['GET', '/admin/money-operations/mycashback/stranded', 'approver'],
@@ -950,6 +1103,28 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4069: one member's GoGoPass billing history. Read only, the `viewer`
+  // floor of the activity read on the same page.
+  it('classifies the admin member billing route (#4069)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/billing'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4363: the member lookup. `viewer` on the guard; the handler then admits
+  // support and up and the built-in Accountant. Rate limited per admin.
+  it('classifies the admin member lookup route (#4363)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/members/lookup')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
       roles: ['viewer'],
     });
   });
@@ -1140,6 +1315,22 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/delete-user-data'),
     ).toMatchObject({ classification: 'role-gated' });
+  });
+
+  // #3113 slice 2: the app's "withdraw first" read is guarded like the member
+  // balance read POST /withdraw/check.
+  it('classifies GET /withdraw/account-closure-payout as authenticated, guarded like POST /withdraw/check (#3113)', () => {
+    const expected = {
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard'],
+      roles: [],
+    };
+    expect(
+      findRoute(inventory, 'GET', '/withdraw/account-closure-payout'),
+    ).toMatchObject(expected);
+    expect(findRoute(inventory, 'POST', '/withdraw/check')).toMatchObject(
+      expected,
+    );
   });
 
   it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {
@@ -1411,11 +1602,14 @@ describe('API route inventory', () => {
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
-    // #3665 / #3670: proving the current phone, proving it is you before a
-    // first phone, and the phone link that spends either proof.
+    // #3665 / #3670 / #4417: proving the current phone, proving it is you
+    // before a first phone or any other sign-in method, and the phone link
+    // that spends either proof.
     for (const path of [
       '/auth/reauth/phone',
       '/auth/reauth/add-phone',
+      '/auth/reauth/add-sign-in',
+      '/auth/reauth/minipay-nonce',
       '/auth/firebase',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
@@ -1461,6 +1655,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
+    });
+    // #3981: switching a brand off and on has the delete's bar.
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}/switch')).toMatchObject({
+      classification: 'role-gated',
+      roles: findRoute(inventory, 'DELETE', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'DELETE', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
     });
     expect(
       findRoute(
@@ -1556,6 +1762,10 @@ describe('API route inventory', () => {
       roles: ['superadmin'],
     });
     expect(findRoute(inventory, 'GET', '/countries')).toMatchObject({
+      classification: 'public',
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/shop-links')).toMatchObject({
       classification: 'public',
       roles: [],
     });
@@ -1655,6 +1865,28 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['superadmin'],
     });
+    for (const method of ['GET', 'POST'] as const) {
+      expect(findRoute(inventory, method, '/impact/postback')).toMatchObject({
+        classification: 'internal',
+        guards: ['ImpactPostbackTokenGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
+    expect(
+      findRoute(inventory, 'GET', '/admin/tracking-test-orders'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/tracking-test-orders'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/tracking-test-orders/{id}/result'),
+    ).toMatchObject({ classification: 'role-gated', roles: ['support'] });
   });
 
   it('fails closed on unknown or conflicting guard constructors', () => {
@@ -2307,5 +2539,135 @@ describe('API route inventory', () => {
         ]),
       );
     }
+  });
+
+  // #3480 (BE-25): the score history carries the audit route's guards and
+  // role; the service applies the same lookup and market scope.
+  it('classifies the score history read exactly like the audit read (#3480)', () => {
+    const audit = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/audit',
+    );
+    const history = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/history',
+    );
+    expect(history).toEqual({
+      ...audit,
+      path: '/admin/credit-scores/{userId}/history',
+      handler: 'getScoreHistory',
+    });
+    expect(history).toMatchObject({
+      classification: 'role-gated',
+      controller: 'CreditScoresController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's
+  // guards; the service keeps them Thailand-only, like the ledger.
+  it('classifies the referral payouts summary exactly like its ledger (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/referral-payouts');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/referral-payouts/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/referral-payouts/summary',
+      handler: 'listPayoutsSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'ReferralsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
+  // list's guards; the services apply the country scope.
+  it('classifies the BE-02 list summaries as viewer reads (#4361)', () => {
+    for (const path of [
+      '/admin/credit-scores/summary',
+      '/admin/customer-inbox/summary',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
+    }
+  });
+
+  // #4361 (BE-02 slice 2): the MyCashback users counts carry the list's
+  // guards, its rate limit included; the service keeps them head office only.
+  it('classifies the MyCashback users summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/list-mycashback-users');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/list-mycashback-users/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/list-mycashback-users/summary',
+      handler: 'listMyCashbackUsersSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminController',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 6): the category counts carry the category list's
+  // guards (on the handler; OfferController has no class guards) and are
+  // MCP-readable like it; global like the list, no country scope.
+  it('classifies the category summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/offer/admin/category/list');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/offer/admin/category/list/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/offer/admin/category/list/summary',
+      handler: 'getAdminCategoryListSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'OfferController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 5): the fee coupon frames carry the coupon list's
+  // guards; both are Thailand-only, refused in the service, not a guard.
+  it('classifies the fee coupons summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/withdraw-fee-coupons');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/withdraw-fee-coupons/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/withdraw-fee-coupons/summary',
+      handler: 'summary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'WithdrawFeeCouponsController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 });

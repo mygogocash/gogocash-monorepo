@@ -368,3 +368,69 @@ describe('NotificationActivityService.list > referral.friend_joined', () => {
     expect(stored).toEqual({ inviterReward: 'cash' });
   });
 });
+
+/**
+ * #3107 paid-only: the Activity row for a tracked purchase says what the email
+ * said. The selector that picks the paid-only sentence has to survive the
+ * write, or the row would re-render with today's sentence.
+ */
+describe('NotificationActivityService.list > cashback.tracked (#3107)', () => {
+  const TRACKED_VARS = {
+    amount: '42.50',
+    currency: 'THB',
+    merchant: 'Shopee',
+    reference: '9120',
+  };
+
+  it("given a row stored with the paid-only selector > then it says the cashback waits for the store's payment", async () => {
+    const { service } = await buildService({
+      rows: [
+        row({
+          event_key: 'cashback.tracked',
+          vars: { ...TRACKED_VARS, withdrawableWhen: 'partner_paid' },
+        }),
+      ],
+    });
+    const page = await service.list(USER_ID);
+    expect(page.data[0].body).toContain(
+      'pay GoGoCash for it. Once the store has paid, the cashback moves to your withdrawable balance.',
+    );
+  });
+
+  it.each([
+    ['no selector', TRACKED_VARS],
+    ['a legacy row with no vars', undefined],
+  ])("given %s > then it keeps today's sentence", async (_label, vars) => {
+    const { service } = await buildService({
+      rows: [row({ event_key: 'cashback.tracked', vars })],
+    });
+    const page = await service.list(USER_ID);
+    expect(page.data[0].body).toContain(
+      'Once it does, the cashback moves to your withdrawable balance.',
+    );
+  });
+
+  it('given the selector is written > then the stored vars keep it and still drop undeclared fields', () => {
+    const Delivery =
+      mongoose.models.NotificationDeliveryVarsSpec ??
+      mongoose.model(
+        'NotificationDeliveryVarsSpec',
+        NotificationDeliverySchema,
+      );
+    const doc = new Delivery({
+      user_id: new Types.ObjectId(),
+      event_key: 'cashback.tracked',
+      channel: 'in_app',
+      idempotency_key: 'cashback.tracked:in_app:involve:conversion:9120',
+      vars: {
+        ...TRACKED_VARS,
+        withdrawableWhen: 'partner_paid',
+        payout: '42.5',
+      },
+    });
+    expect(doc.toObject().vars).toEqual({
+      ...TRACKED_VARS,
+      withdrawableWhen: 'partner_paid',
+    });
+  });
+});

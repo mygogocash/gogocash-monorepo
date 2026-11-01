@@ -8,6 +8,15 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutsCounts,
+  type AdminV2ReferralPayoutsSummary,
+  type AdminV2ReferralUnpaidMeta,
+  type AdminV2ReferralUnpaidReason,
+  type AdminV2ReferralUnpaidResponse,
+  type AdminV2SummaryResponse,
+} from '@gogocash/contracts';
+import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
   requireOneOf,
@@ -18,7 +27,9 @@ import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import {
   referralBonusPaidAt,
   referralBonusStateOf,
+  referralBonusTakenBackOf,
   type ReferralBonusState,
+  type ReferralBonusTakenBack,
 } from 'src/point/referral-bonus-state';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { dashboardRange } from '../dashboard/dashboard-range';
@@ -89,6 +100,11 @@ import {
   mergeMarketScope,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
+import {
+  ADMIN_V2_SUMMARY_MAX_TIME_MS,
+  adminV2SummaryBlock,
+  thbSummaryTotal,
+} from '../summary/admin-v2-summary';
 
 /**
  * The one market the Referrals table reads. Tied to the THB label the table
@@ -178,7 +194,30 @@ export type ReferralInsights = {
   friends_shopped: number;
   /** `null`, never 0, when nobody joined: a rate with no denominator. */
   join_to_shop_percent: number | null;
+  /** #4361: THB only. */
   bonus_paid: number;
+  /**
+   * #4361: paid bonuses credited in another currency, A to Z, each with its
+   * count and its amount cut to 2 decimals, never added to `bonus_paid` and
+   * never converted. Sent only when there is one.
+   */
+  bonus_paid_other_currencies?: {
+    currency: string;
+    count: number;
+    amount: number;
+    /** 18B (#4812): how many of them were taken back; sent only when one was. */
+    taken_back_count?: number;
+  }[];
+  /**
+   * #4361: paid bonuses whose currency cannot be read (no bonus row, or a
+   * code that is not three letters), in no total. Sent only when there is one.
+   */
+  bonus_paid_currency_unknown?: number;
+  /**
+   * 18B (#4812): of the THB bonuses in `bonus_paid`, how many the clawback took
+   * back. They stay in `bonus_paid`, which is gross. Sent only when there is one.
+   */
+  bonus_paid_taken_back?: number;
 };
 
 type ReferralInsightPeopleRow = {
@@ -225,6 +264,169 @@ function paidOrMintedWithin(
   return {
     $or: [{ paid_at: range }, { paid_at: null, createdAt: range }],
   };
+}
+
+/**
+ * #4195 BE-30: the "why not paid" filter as asked, or null for every owed
+ * bonus. The pipe already refuses any other value (`ReferralUnpaidQueryDto`);
+ * this stops an internal caller from reading a misspelt reason as "nothing
+ * owed".
+ */
+function unpaidReasonOf(
+  reason: string | undefined,
+): AdminV2ReferralUnpaidReason | null {
+  if (reason === undefined) return null;
+  return requireOneOf(
+    reason,
+    ADMIN_V2_REFERRAL_UNPAID_REASONS,
+    'reason filter',
+  );
+}
+
+/**
+ * #4195 BE-30: what is owed split by why, over every owed bonus whatever the
+ * filter asks for. Each reason adds whole satang and divides by 100 once, as
+ * `owedTotal` does, so the split and the total agree to the satang (adding
+ * satang / 100 per bonus left binary dust such as 1.3900000000000001). An
+ * unvalued bonus is counted and adds 0.
+ */
+function unpaidByReason(
+  owed: readonly {
+    reason: AdminV2ReferralUnpaidReason;
+    satang: number | null;
+  }[],
+): AdminV2ReferralUnpaidMeta['byReason'] {
+  const totals = new Map<
+    AdminV2ReferralUnpaidReason,
+    { satang: number; count: number }
+  >();
+  for (const o of owed) {
+    const at = totals.get(o.reason) ?? { satang: 0, count: 0 };
+    at.satang += o.satang ?? 0;
+    at.count += 1;
+    totals.set(o.reason, at);
+  }
+  const byReason: AdminV2ReferralUnpaidMeta['byReason'] = {};
+  for (const [reason, at] of totals) {
+    byReason[reason] = { owed: at.satang / 100, count: at.count };
+  }
+  return byReason;
+}
+
+/**
+ * #3484 S2b (M3): the paid bonuses among payouts read with their states, in
+ * whole satang. Each bonus is cut before it is added, and only a bonus that
+ * reads as paid counts. The insights' Bonus paid and the #4361 Paid frame
+ * total through this one rule.
+ */
+function paidSatangOf(
+  rows: readonly { state: ReferralBonusState; bonus_amount?: unknown }[],
+): number {
+  let total = 0;
+  for (const row of rows) {
+    if (row.state !== 'paid') continue;
+    total +=
+      typeof row.bonus_amount === 'number'
+        ? cutMoneyToMinor(row.bonus_amount)
+        : 0;
+  }
+  return total;
+}
+
+/**
+ * #4361: the currency a bonus row was credited in, read as the payout writer
+ * reads a purchase's (`legacy-purchase-writer.ts`), because the writer
+ * decided what was paid. Blank (`''`, null or missing) is THB, as the
+ * writer's `|| 'THB'` reads it; a string is upper-cased, never trimmed. Null
+ * when it cannot be read: any other non-string, or a string that is not then
+ * three letters A to Z (the ISO 4217 shape, not checked against the list),
+ * such as 764, 'BAHT' or ' USD'. A payout with no bonus row never reaches
+ * this: `payoutBonusCurrencyOf` reads it as unknown.
+ */
+function bonusCurrencyCodeOf(value: unknown): string | null {
+  if ((value ?? '') === '') return 'THB';
+  if (typeof value !== 'string') return null;
+  const code = value.toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/**
+ * #4361: the currency a payout's bonus was credited in, from its bonus row;
+ * the payout row stores none. Null, never THB, when there is no bonus row (a
+ * Point-era payout or damaged data): that currency cannot be known.
+ */
+function payoutBonusCurrencyOf(
+  bonus: Record<string, unknown> | undefined,
+): string | null {
+  return bonus ? bonusCurrencyCodeOf(bonus.currency) : null;
+}
+
+/** #4361: a payout row with the state and the currency of its bonus row. */
+type PayoutWithState = Record<string, unknown> & {
+  state: ReferralBonusState;
+  bonus_currency: string | null;
+  /** 18B (#4812): a paid bonus taken back; it stays paid and in every total. */
+  taken_back?: ReferralBonusTakenBack;
+};
+
+/**
+ * #4361: the paid bonuses among payouts read with their states, split by the
+ * currency each was credited in. One rule for the insights' Bonus paid and
+ * the summary's paid total: THB in whole satang; each other currency, A to
+ * Z, with its count and minor units, never added to THB and never converted;
+ * and how many cannot be read, which join no total. Each bonus is cut to the
+ * cent before it is added (`paidSatangOf`).
+ */
+function paidByCurrencyOf(rows: readonly PayoutWithState[]): {
+  thbSatang: number;
+  others: { currency: string; count: number; minor: number }[];
+  unknown: number;
+} {
+  const byCurrency = new Map<string, PayoutWithState[]>();
+  let unknown = 0;
+  for (const row of rows) {
+    if (row.state !== 'paid') continue;
+    if (row.bonus_currency === null) {
+      unknown += 1;
+      continue;
+    }
+    const bonuses = byCurrency.get(row.bonus_currency) ?? [];
+    bonuses.push(row);
+    byCurrency.set(row.bonus_currency, bonuses);
+  }
+  const others = [...byCurrency.keys()]
+    .sort()
+    .filter((code) => code !== REFERRAL_CURRENCY)
+    .map((code) => {
+      const bonuses = byCurrency.get(code);
+      return {
+        currency: code,
+        count: bonuses.length,
+        minor: paidSatangOf(bonuses),
+      };
+    });
+  return {
+    thbSatang: paidSatangOf(byCurrency.get(REFERRAL_CURRENCY) ?? []),
+    others,
+    unknown,
+  };
+}
+
+/**
+ * 18B (#4812): how many paid bonuses the clawback took back, per currency, for
+ * the insights to show beside Bonus paid. It follows `paidByCurrencyOf`: a
+ * bonus whose currency cannot be read joins no count, as it joins no total.
+ */
+function takenBackByCurrencyOf(
+  rows: readonly PayoutWithState[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.state !== 'paid' || row.taken_back === undefined) continue;
+    if (row.bonus_currency === null) continue;
+    counts.set(row.bonus_currency, (counts.get(row.bonus_currency) ?? 0) + 1);
+  }
+  return counts;
 }
 
 @Injectable()
@@ -300,21 +502,34 @@ export class ReferralsService {
    *
    * Owed is decided by the same functions the nightly report uses, so this
    * screen and the 6am note can never disagree about what a purchase owes.
+   *
+   * #4195 BE-30: `reason` keeps only that reason's bonuses in `data`,
+   * `total`, `totalPages` and `owedTotal`, before the page is cut;
+   * `byReason` still splits every owed bonus. Both add whole satang and
+   * divide by 100 once.
    */
   async listUnpaid(
-    query: { page?: string; limit?: string } = {},
+    query: { page?: string; limit?: string; reason?: string } = {},
     access: AdminGeoAccess = HQ_ACCESS,
     now: Date = new Date(),
-  ) {
+  ): Promise<AdminV2ReferralUnpaidResponse> {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const reason = unpaidReasonOf(query.reason);
 
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
 
     if (!this.conversionModel || !this.feeRateModel || !this.offerModel) {
       return {
-        data: [] as unknown[],
-        meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
+        data: [],
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+          owedTotal: 0,
+          byReason: {},
+        },
       };
     }
 
@@ -347,7 +562,7 @@ export class ReferralsService {
 
     const owed: {
       doc: Record<string, unknown>;
-      reason: string;
+      reason: AdminV2ReferralUnpaidReason;
       satang: number | null;
       /** The friend's cashback the bonus was valued on. */
       netCashback: number | undefined;
@@ -375,7 +590,8 @@ export class ReferralsService {
       }
       owed.push({
         doc,
-        reason: verdict.reason,
+        // `classifyBonusDebt` owes for gave_up, rounded_away or stuck only.
+        reason: verdict.reason as AdminV2ReferralUnpaidReason,
         satang,
         netCashback: row.netCashback,
       });
@@ -384,8 +600,14 @@ export class ReferralsService {
     // Largest first: the row that decides whether anybody acts goes on top.
     owed.sort((a, b) => (b.satang ?? 0) - (a.satang ?? 0));
 
-    const owedTotalSatang = owed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
-    const pageRows = owed.slice((page - 1) * limit, (page - 1) * limit + limit);
+    // #4195 BE-30: the filter keeps one reason's bonuses before the total
+    // and the page are taken. `byReason` below still reads `owed`.
+    const listed = reason ? owed.filter((o) => o.reason === reason) : owed;
+    const owedTotalSatang = listed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
+    const pageRows = listed.slice(
+      (page - 1) * limit,
+      (page - 1) * limit + limit,
+    );
 
     const friendIds = [
       ...new Set(
@@ -455,10 +677,10 @@ export class ReferralsService {
         };
       }),
       meta: {
-        total: owed.length,
+        total: listed.length,
         page,
         limit,
-        totalPages: Math.max(1, Math.ceil(owed.length / limit)),
+        totalPages: Math.max(1, Math.ceil(listed.length / limit)),
         // Everything matching, not the page on screen: finance opens this to
         // total it, and a page total is wrong in the quiet way that gets
         // believed.
@@ -469,15 +691,7 @@ export class ReferralsService {
          * rounding" and "฿12 that broke" are the same number and call for
          * completely different things.
          */
-        byReason: owed.reduce<Record<string, { owed: number; count: number }>>(
-          (acc, o) => {
-            const at = (acc[o.reason] ??= { owed: 0, count: 0 });
-            at.owed += (o.satang ?? 0) / 100;
-            at.count += 1;
-            return acc;
-          },
-          {},
-        ),
+        byReason: unpaidByReason(owed),
       },
     };
   }
@@ -1179,7 +1393,9 @@ export class ReferralsService {
       ),
       inviterId
         ? this.userModel
-            .findById(inviterId)
+            // The inviter can live in another market. An admin who cannot see
+            // that market gets no header rather than the inviter's name.
+            .findOne(mergeMarketScope({ _id: inviterId }, access.countrySet))
             .select('username')
             .lean()
             .exec()
@@ -1426,9 +1642,16 @@ export class ReferralsService {
         .lean()
         .exec(),
     ]);
-    const paidSatang = await this.paidBonusSatang(
+    // #4361: Bonus paid is THB only; a bonus credited in another currency is
+    // listed apart, and one whose currency cannot be read is counted apart.
+    const withStates = await this.payoutsWithStates(
       payouts as unknown as Record<string, unknown>[],
     );
+    const paid = paidByCurrencyOf(withStates);
+    // 18B (#4812): of the paid bonuses, how many the clawback took back, split
+    // by currency as Bonus paid is. They stay in Bonus paid, which is gross
+    // (founder, R119).
+    const takenBack = takenBackByCurrencyOf(withStates);
 
     const row = people[0];
     const friendsJoined = countOf(row?.friends_joined);
@@ -1441,9 +1664,32 @@ export class ReferralsService {
       friends_joined: friendsJoined,
       friends_shopped: friendsShopped,
       join_to_shop_percent: percentOf(friendsShopped, friendsJoined),
-      // Whole satang, summed in TypeScript from the paid bonuses of the window and
-      // shown in baht. Each line was cut before it was added, so nothing is rounded.
-      bonus_paid: paidSatang / 100,
+      // Whole satang, summed in TypeScript from the paid THB bonuses of the
+      // window and shown in baht. Each line was cut before it was added, so
+      // nothing is rounded.
+      bonus_paid: paid.thbSatang / 100,
+      // #4361: sent only when there is one, so an all-THB answer is as before.
+      ...(paid.others.length > 0
+        ? {
+            bonus_paid_other_currencies: paid.others.map((other) => ({
+              currency: other.currency,
+              count: other.count,
+              amount: other.minor / 100,
+              // 18B (#4812): sent only when one of them was taken back.
+              ...(takenBack.has(other.currency)
+                ? { taken_back_count: takenBack.get(other.currency) }
+                : {}),
+            })),
+          }
+        : {}),
+      ...(paid.unknown > 0
+        ? { bonus_paid_currency_unknown: paid.unknown }
+        : {}),
+      // 18B (#4812): of the THB bonuses in Bonus paid, how many were taken
+      // back; sent only when there is one.
+      ...(takenBack.has(REFERRAL_CURRENCY)
+        ? { bonus_paid_taken_back: takenBack.get(REFERRAL_CURRENCY) }
+        : {}),
     };
   }
 
@@ -1485,40 +1731,8 @@ export class ReferralsService {
     const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter: Record<string, any> = {};
-
-    const search = query.search?.trim() ?? '';
-    if (search) {
-      if (/^\d+$/.test(search)) {
-        filter.source_conversion_id = Number(search);
-      } else if (Types.ObjectId.isValid(search)) {
-        // Either side of the payment. Support is handed a user id without being
-        // told whether that person invited or was invited.
-        const id = new Types.ObjectId(search);
-        filter.$or = [{ referrer_id: id }, { referee_id: id }];
-      } else {
-        /*
-         * Neither an order number nor an id. Answer with nothing rather than
-         * dropping the clause: a narrow question answered with the whole ledger
-         * reads as "these are the matches".
-         */
-        return this.emptyPayoutPage(page, limit);
-      }
-    }
-
-    const from = this.dayStart(query.from);
-    const to = this.dayEnd(query.to);
-    if (from || to) {
-      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
-      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
-      filter.$and = [
-        ...(filter.$and ?? []),
-        paidOrMintedWithin({
-          ...(from ? { $gte: from } : {}),
-          ...(to ? { $lte: to } : {}),
-        }),
-      ];
-    }
+    const filter = this.payoutLedgerFilter(query);
+    if (!filter) return this.emptyPayoutPage(page, limit);
 
     const [rows, total] = await Promise.all([
       this.referralPayoutModel
@@ -1579,11 +1793,18 @@ export class ReferralsService {
           state: referralBonusStateOf(input),
           // Set only for a paid bonus: a waiting or voided one has no paid date.
           paid_at: referralBonusPaidAt(input),
+          // 18B (#4812): a paid bonus taken back stays paid; this says so.
+          ...(referralBonusTakenBackOf(input)
+            ? { taken_back: referralBonusTakenBackOf(input) }
+            : {}),
           conversion_id: (r as { source_conversion_id?: number })
             .source_conversion_id,
           inviter: party((r as { referrer_id?: unknown }).referrer_id),
           friend: party((r as { referee_id?: unknown }).referee_id),
           bonus: (r as { bonus_amount?: number }).bonus_amount ?? 0,
+          // #4361: the currency its bonus row was credited in, or null when
+          // it cannot be read; the payout row stores none.
+          bonus_currency: payoutBonusCurrencyOf(input.bonus),
         };
       }),
       meta: {
@@ -1596,13 +1817,127 @@ export class ReferralsService {
   }
 
   /**
+   * #4361 (BE-02, page 13): `GET /admin/referral-payouts/summary`, the Paid
+   * and Not paid frames above the payout ledger. Both count the ledger's own
+   * rows for the same search and period (paging ignored), by the state each
+   * row shows: Paid, or Not paid (waiting for the partner, or voided), so the
+   * two add up to the ledger's total. The paid total adds each paid THB bonus
+   * cut to whole satang, by the rule the insights' Bonus paid uses. A bonus
+   * credited in another currency (its bonus row says which; the payout row
+   * stores none) totals in its own item, never added to THB and never
+   * converted, and one whose currency cannot be read is counted apart and
+   * added to no total. Thailand only and refused like the ledger; every read
+   * is bounded.
+   */
+  async referralPayoutsSummary(
+    query: { search?: string; from?: string; to?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2ReferralPayoutsSummary>> {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const counts: AdminV2ReferralPayoutsCounts = { paid: 0, not_paid: 0 };
+    let thbSatang = 0;
+    const items: AdminV2ReferralPayoutsSummary['items'] = {};
+    const filter = this.payoutLedgerFilter(query);
+    if (filter) {
+      const payouts = (await this.referralPayoutModel
+        .find(filter, 'idempotency_key bonus_amount voided_at createdAt')
+        .lean()
+        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+        .exec()) as unknown as Record<string, unknown>[];
+      const rows = await this.payoutsWithStates(
+        payouts,
+        ADMIN_V2_SUMMARY_MAX_TIME_MS,
+      );
+      counts.paid = rows.filter((row) => row.state === 'paid').length;
+      counts.not_paid = rows.length - counts.paid;
+      // #4361: each paid bonus totals in the currency its bonus row was
+      // credited in, read with its state. THB is the paid total; any other
+      // currency is an item of its own, A to Z, never added to THB and never
+      // converted.
+      const paid = paidByCurrencyOf(rows);
+      // Counted apart and added to no total. Sent only when there is one, so
+      // an all-THB answer is the one #4734 sent.
+      if (paid.unknown > 0) counts.paid_currency_unknown = paid.unknown;
+      thbSatang = paid.thbSatang;
+      for (const other of paid.others) {
+        // Whole cents added and divided once, as `thbSummaryTotal` cuts THB.
+        items[other.currency] = {
+          counts: { paid: other.count },
+          totals: {
+            paid: { amount: other.minor / 100, currency: other.currency },
+          },
+        };
+      }
+    }
+    return adminV2SummaryBlock(
+      {
+        counts,
+        totals: { paid: thbSummaryTotal(thbSatang / 100) },
+        items,
+      },
+      now,
+    );
+  }
+
+  /**
+   * #4361: the payout ledger's filter for its search and period, shared by
+   * the rows (`listPayouts`) and the Paid and Not paid frames
+   * (`referralPayoutsSummary`) so the two cannot drift. Null is the ledger's
+   * answer for a search that is neither an order number nor an id: nothing.
+   */
+  private payoutLedgerFilter(query: {
+    search?: string;
+    from?: string;
+    to?: string;
+  }): Record<string, any> | null {
+    const filter: Record<string, any> = {};
+
+    const search = query.search?.trim() ?? '';
+    if (search) {
+      if (/^\d+$/.test(search)) {
+        filter.source_conversion_id = Number(search);
+      } else if (Types.ObjectId.isValid(search)) {
+        // Either side of the payment. Support is handed a user id without being
+        // told whether that person invited or was invited.
+        const id = new Types.ObjectId(search);
+        filter.$or = [{ referrer_id: id }, { referee_id: id }];
+      } else {
+        /*
+         * Neither an order number nor an id. Answer with nothing rather than
+         * dropping the clause: a narrow question answered with the whole ledger
+         * reads as "these are the matches".
+         */
+        return null;
+      }
+    }
+
+    const from = this.dayStart(query.from);
+    const to = this.dayEnd(query.to);
+    if (from || to) {
+      // #3484 S2b (M1): the window reads a paid bonus by its paid day, and a waiting
+      // or voided one by its mint day. `$and` keeps it apart from the search's `$or`.
+      filter.$and = [
+        ...(filter.$and ?? []),
+        paidOrMintedWithin({
+          ...(from ? { $gte: from } : {}),
+          ...(to ? { $lte: to } : {}),
+        }),
+      ];
+    }
+    return filter;
+  }
+
+  /**
    * #3484 S2b: the bonus rows behind a set of payouts, keyed by payout key. A
    * payout's key is its bonus row's `referral_bonus_payout_key`, so one `$in`
    * reads them all. Without the conversion model no bonus row is found, and each
-   * payout reads from its own row.
+   * payout reads from its own row. #4361: with the currency each bonus was
+   * credited in, so every caller reads the state and the currency together.
    */
   private async bonusRowsByPayoutKey(
     keys: readonly string[],
+    maxTimeMS?: number,
   ): Promise<Map<string, Record<string, unknown>>> {
     const unique = [...new Set(keys.filter((key) => key !== ''))];
     if (unique.length === 0) return new Map();
@@ -1614,13 +1949,15 @@ export class ReferralsService {
         'The referral bonus rows cannot be read: the Conversion model is not injected.',
       );
     }
-    const rows = (await this.conversionModel
+    const read = this.conversionModel
       .find(
         { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
-        'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
+        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
       )
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+      .lean();
+    // #4361: the summary bounds this read; every other caller reads unbounded.
+    if (maxTimeMS !== undefined) read.maxTimeMS(maxTimeMS);
+    const rows = (await read.exec()) as unknown as Record<string, unknown>[];
     return new Map(
       rows.map((row) => [String(row.referral_bonus_payout_key), row]),
     );
@@ -1629,12 +1966,15 @@ export class ReferralsService {
   /**
    * #3484 S2b: each payout row, with the state of its bonus row. A payout with no
    * bonus row reads from its own void stamp, as `referralBonusStateOf` decides.
+   * #4361: and the currency its bonus row was credited in, from the same read.
    */
   private async payoutsWithStates(
     rows: Record<string, unknown>[],
-  ): Promise<(Record<string, unknown> & { state: ReferralBonusState })[]> {
+    maxTimeMS?: number,
+  ): Promise<PayoutWithState[]> {
     const bonusByKey = await this.bonusRowsByPayoutKey(
       rows.map((row) => String(row.idempotency_key ?? '')),
+      maxTimeMS,
     );
     let unbacked = 0;
     const withStates = rows.map((row) => {
@@ -1642,7 +1982,13 @@ export class ReferralsService {
       const state = referralBonusStateOf({ bonus, payout: row });
       // Minted after the cut-over with no bonus row: damaged data, read as waiting.
       if (!bonus && state === 'pending') unbacked += 1;
-      return { ...row, state };
+      const takenBack = referralBonusTakenBackOf({ bonus, payout: row });
+      return {
+        ...row,
+        state,
+        bonus_currency: payoutBonusCurrencyOf(bonus),
+        ...(takenBack ? { taken_back: takenBack } : {}),
+      };
     });
     if (unbacked > 0) {
       this.logger.warn(
@@ -1650,25 +1996,6 @@ export class ReferralsService {
       );
     }
     return withStates;
-  }
-
-  /**
-   * #3484 S2b (M3): the paid bonuses of a set of payouts, in whole satang. Each bonus
-   * is cut before it is added, and only a bonus that reads as paid counts.
-   */
-  private async paidBonusSatang(
-    payouts: Record<string, unknown>[],
-  ): Promise<number> {
-    const withStates = await this.payoutsWithStates(payouts);
-    let total = 0;
-    for (const row of withStates) {
-      if (row.state !== 'paid') continue;
-      total +=
-        typeof row.bonus_amount === 'number'
-          ? cutMoneyToMinor(row.bonus_amount)
-          : 0;
-    }
-    return total;
   }
 
   private emptyPayoutPage(page: number, limit: number) {

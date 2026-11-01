@@ -18,6 +18,13 @@ report says approved purchases are still without their points.
   refuse, the writer skips a purchase the retired job already paid and a USD
   purchase on a night with no usable rate, and one failing purchase no longer
   stops the others. Follow 'Before and after apply' below.
+- Slice 3 makes the credit balance-only (founder, 2 and 30 Oct 2026: closed
+  leaderboard months stay frozen; repaired points credit to balances only). The
+  `apply` stamp marks each purchase `legacy_point_balance_only: true`, and the
+  writer then credits `action: 'purchase_balance_only'` instead of `purchase`.
+  The balance (`GET /point`) adds every credit whatever its action, so members
+  are paid in full; no leaderboard month counts it, closed or open. In `dry`
+  nothing is stamped, so nothing changes until `apply`.
 
 ## What the nightly job does
 
@@ -28,11 +35,41 @@ report says approved purchases are still without their points.
   then `planPurchasePayoutStamp` in `apps/api/src/point/purchase-payout-repair.ts`,
   then the ledger check, and only then stamps a candidate purchase `ready`. In
   `dry` it only counts the purchases it would stamp ("would become payable"). In
-  `apply` it writes the stamp.
+  `apply` it writes the stamp, with `legacy_point_balance_only: true` since
+  slice 3.
 - The award loop pays every purchase stamped `ready`, through
   `awardReconciledPurchaseConversion` in `apps/api/src/tasks/legacy-purchase-writer.ts`.
   It runs in every mode, so a purchase stamped `ready` by any route is paid that
-  night.
+  night. Since slice 3 a purchase carrying that mark is credited under
+  `action: 'purchase_balance_only'`. Since slice 3b the hand-run legacy reward
+  reconciliation (`apps/api/scripts/reconcile-legacy-quest-rewards.ts`) writes
+  the mark with its own `ready` stamp too. Only a purchase stamped `ready` before
+  slice 3b without the mark is credited as `purchase`, which counts in its
+  purchase month on the legacy monthly leaderboard.
+- The hand-run reconciliation's `--apply` confirms the dry run's evidence
+  checksum, which covers the data only, not the code. A dry run from one
+  build and an apply from another both pass it, so an apply from a build
+  before slice 3b would still write `ready` stamps without the mark. Run
+  `--dry-run` and `--apply` from the same commit, at or after
+  `d86a7ec8d` (#3100 slice 3b). Before the apply, check that no
+  `purchase-state:` operation in the dry-run report leaves a row `ready`
+  without the mark: each one that sets
+  `legacy_point_reconciliation_status: 'ready'` must either also set
+  `legacy_point_balance_only: true` or target a row that already has it.
+  An operation sets only the fields that change (`addPurchaseState`), so a
+  row that already has the mark, such as one un-stamped in step 6 of 'Before
+  and after apply' (the mark stays), gets an operation without it, and
+  nothing in the report shows that mark. Take those ids from the archived
+  dry-run JSON report, never by hand. This prints how many there are, then
+  the list to paste:
+  `jq -r '[.operations[] | select((.identity | startswith("purchase-state:")) and .set.legacy_point_reconciliation_status == "ready" and .set.legacy_point_balance_only != true) | .id] | (length | tostring), (map("ObjectId(\"" + . + "\")") | join(", "))' <dry-run-report.json>`
+  Then, with a read-only user on the database the apply writes to (mongosh
+  starts in `test`), count how many of those rows carry the mark:
+  `db.conversions.countDocuments({ _id: { $in: [<the list jq printed>] }, legacy_point_balance_only: true })`
+  The count must equal the number jq printed. A smaller count fails the
+  check whatever the cause (a row without the mark, the wrong database, an
+  id without `ObjectId()`, an id left out): stop, and do not apply. If jq
+  prints 0, there is nothing to look up.
 - Reach: once the repair is on (`dry` or `apply`), both the repair and the award
   scan look back `PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS` (90) days from approval. The
   approval date is `lifecycle_occurred_at`, or the purchase date for a row with no
@@ -96,7 +133,16 @@ selected by the nightly award scan, so it is not a payment risk today.
    window moves one day each night, so purchases approved more than 90 days ago
    drop out. Also read `error=` in the repair line and `points=` in the award line
    (points on the purchases completed that night, including a replay of an earlier
-   credit). `error=` above 0 needs a developer.
+   credit). `error=` above 0 needs a developer. Since slice 3 a second repair
+   line, `Purchase payout repair (dry): payable points=<n> usd_unpriced=<u>
+   (balance only)`, gives the points `apply` would credit to balances for those
+   purchases: THB purchases and frozen amounts are summed; the `<u>` USD
+   purchases are priced by the writer with that night's rate, so they are
+   counted, not summed.
+   Before apply, read the audit's inside "stamped ready but still unpaid" count
+   (`inside.stamped_ready` in `--json`). It should be 0. If it is not, a developer
+   checks those rows for `legacy_point_balance_only: true` first: a row stamped
+   `ready` before slice 3b without the mark is credited as `purchase`.
 3. **Apply.** The founder sets `PURCHASE_PAYOUT_REPAIR=apply`. At the next midnight
    the repair stamps the rows `ready`, and the award loop pays them. It logs
    `Purchase payout award: paid=<n> points=<n> skipped=<reasons> failed=<n>`.
@@ -114,12 +160,24 @@ selected by the nightly award scan, so it is not a payment risk today.
      because it showed points as withdrawable cash and would have sent about 2,552
      notices (up to 277 to one member). Members see the points in their history. A
      correct purchase notice is a follow-up.
-   - **Leaderboards:** the live monthly leaderboards add purchase points by the
-     purchase date, so paying the backlog changes the standings of July, August,
-     September and October 2026 (27 Oct counts: 143, 1,550, 847 and 12 purchases).
-     Before apply, the founder confirms that no prize decision for those periods is
-     still open, or chooses a balance-only credit instead (see "Approvals older than
-     90 days", option B).
+   - **Leaderboards:** none change (founder, 2 and 30 Oct 2026). Since slice 3
+     every purchase the repair stamps is credited under
+     `action: 'purchase_balance_only'`. The balance adds it; the legacy monthly
+     leaderboard leaves it out; the live quest scoring reads only `purchase`
+     rows. Only quest months on live scoring are unaffected: the API runs
+     `QUEST_PROVISIONAL_SCORE_MODE=live`, the quest's id is in
+     `QUEST_PROVISIONAL_SCORE_QUEST_IDS`, and its `provisional_scoring.state`
+     is `live` or `frozen` (see
+     [the provisional-score rollout](../current-quest-provisional-score-rollout.md)),
+     and their boards score purchases from the orders. With the mode at
+     `shadow` or `off` (`off` is the rollback value), the legacy monthly
+     leaderboard serves every quest month. A quest month served by
+     the legacy monthly leaderboard shows none of these credits while `apply` is
+     on: an open month there shows no purchase points for its new approvals, and
+     its rank prizes read that same board. (task_v2 boards never counted purchase
+     credits.) The member's own "Your points by month" chart places every credit
+     on the day it is credited, so the backpay shows in the window of the apply
+     night.
 5. **Verify:** re-run the audit. The inside "payable" count should be near 0, and
    "stamped ready but still unpaid" should be 0. A `failed=` count above 0 needs a
    developer. Each failing purchase is named in the log by its conversion `_id`.
@@ -140,6 +198,9 @@ selected by the nightly award scan, so it is not a payment risk today.
         `legacy_point_reconciliation_status: 'ready'`, `add_point: { $ne: true }` and
         `legacy_point_amount: { $exists: false }`.
 
+     Leave `legacy_point_balance_only` in place: a row stamped again later, by any
+     route, still pays balance-only.
+
      Rows that already have a frozen `legacy_point_amount` stay `ready` on purpose:
      the next run completes them without a second credit, because the payout key
      replays.
@@ -152,6 +213,9 @@ selected by the nightly award scan, so it is not a payment risk today.
 
    Credits already made stay; the ledger has no reversal for them.
 
+   Do not revert slice 3 after `apply`: its leaderboard filter is what keeps
+   balance-only credits off the months they were bought in.
+
 ## Approvals older than 90 days
 
 The nightly job never reaches an approval older than 90 days, so those members are
@@ -160,9 +224,14 @@ founder decision:
 
 - Option A: credit them as normal purchases. This changes the closed monthly
   leaderboards that are computed live from purchase points.
-- Option B: credit the balance only, so the closed leaderboards stay frozen. The
-  legacy reward reconciliation then needs to learn the new row shape. Option B is not
-  built yet: it needs its own slice before it can replace apply.
+- Option B: credit the balance only, so the closed leaderboards stay frozen. Slice
+  3 built this credit for the nightly window (`legacy_point_balance_only` on the
+  purchase, `action: 'purchase_balance_only'` on the credit), and the legacy reward
+  reconciliation reads it as the purchase's points. A catch-up for approvals older
+  than 90 days is still not built. Since slice 3b a hand-run reconciliation apply
+  marks every purchase it stamps `ready`, older approvals included. No payer
+  reaches those, so the mark pays nothing until a catch-up exists, and an
+  Option A catch-up would have to ignore it.
 
 The audit's purchase-month table gives the figures for that decision.
 

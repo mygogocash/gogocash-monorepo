@@ -388,6 +388,12 @@ export async function contributionFromConversion(
       ? { rate: 1, as_of: occurredAt, source: 'identity:THB' }
       : await fx.quoteToThb(currency, occurredAt);
   if (!quote) throw new QuestFxUnavailableError(currency);
+  // #3106 owner call 2: goal progress is not money. It counts an order's
+  // value toward a points goal; nobody is paid, charged or shown a balance
+  // from it, and FX already moves it on every partner update. So it keeps
+  // the nearest whole satang (a 999.999 THB order counts 1,000.00) and is the
+  // one written exception to "cut, never round"
+  // (knowledge/ledger/conversion-net.md).
   const originalAmountMinor = Math.round(amount * 100);
   const normalized = Math.round(amount * quote.rate * 100);
   return {
@@ -546,6 +552,23 @@ export function referralScopeKey(
   stage: ReferralStage,
 ): string {
   return `referrer:${beneficiaryId.toHexString()}:referee:${refereeId.toHexString()}:stage:${stage}`;
+}
+
+/**
+ * A progress row that has paid its beneficiary at some point: active now,
+ * completed, or awarded in an earlier epoch (#2819 C6). The one definition:
+ * the referral fences in this file use it, and so does the admin inviter
+ * repair's undo (#2608 D17), which must refuse once the repaired inviter has
+ * been paid quest points for the friend.
+ */
+export function everAwardedProgressFilter() {
+  return {
+    $or: [
+      { active_award: true },
+      { completed: true },
+      { award_epoch: { $gt: 0 } },
+    ],
+  };
 }
 
 /**
@@ -1365,13 +1388,7 @@ export class QuestTaskProgressService {
   }
 
   private everAwardedFilter() {
-    return {
-      $or: [
-        { active_award: true },
-        { completed: true },
-        { award_epoch: { $gt: 0 } },
-      ],
-    };
+    return everAwardedProgressFilter();
   }
 
   private async acquireAwardCapacity(

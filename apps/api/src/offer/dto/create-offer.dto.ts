@@ -18,6 +18,16 @@ import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
  */
 export class CreateOfferDto {}
 
+/**
+ * Page-size ceiling for the member's claim list body
+ * (`POST /offer/missing-order`). Without it one request could read a member's
+ * whole claim history, and `limit: 0` reaches Mongo as "no limit". The
+ * customer app sends 10 (claim history) or 20 (support claim picker), so 100
+ * is headroom. `POST /offer/my-offers` keeps its own, tighter cap of 50
+ * (GetMyOfferDto).
+ */
+export const CUSTOMER_LIST_MAX_LIMIT = 100;
+
 export class GetMyOfferDto {
   // Bounded: `limit: 0` reached MongoDB as "no limit".
   @Type(() => Number)
@@ -59,8 +69,15 @@ export class SaveMissingOrderDto {
 }
 
 export class GetMissingOrderDto {
-  @ApiProperty({ required: true, default: 10 })
+  @ApiProperty({
+    required: true,
+    default: 10,
+    minimum: 1,
+    maximum: CUSTOMER_LIST_MAX_LIMIT,
+  })
   @IsNumber()
+  @Min(1)
+  @Max(CUSTOMER_LIST_MAX_LIMIT)
   limit: number;
 
   @ApiProperty({ required: true, default: 1 })

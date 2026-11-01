@@ -219,6 +219,17 @@ describe("withdrawal requests", () => {
     expect(requestLines([request({})], user)[0]?.statusNote).toBe("");
   });
 
+  it("given a request the expiry job ended > then its pill reads Expired (#3473, #4356)", () => {
+    const expired = {
+      ...request({ status: "rejected" }),
+      rejection_code: "payout_details_expired",
+    } as WithdrawList;
+    expect(requestLines([expired], user)[0]?.pill.label).toBe("Expired");
+    expect(
+      requestLines([request({ status: "rejected" })], user)[0]?.pill.label,
+    ).toBe("Rejected");
+  });
+
   it("settled MyCashback request > MCB, Attached, View", () => {
     const [line] = requestLines(
       [
@@ -250,6 +261,57 @@ describe("withdrawal requests", () => {
     // The review panel reads both legs from the one row.
     expect(lines[0]?.row.mycashback_companion).toMatchObject({
       amount_total: 500,
+    });
+  });
+
+  it("token request > a USDC row keeps six decimals on both amounts, cut; a baht row stays at satang (#3106 owner call 3)", () => {
+    const [token] = requestLines(
+      [
+        request({
+          currency: "USDC",
+          method: "crypto",
+          amount_total: 10.5555,
+          amount_net: 10.2205,
+          withdraw_fee_final: 0.335,
+        }),
+      ],
+      user,
+    );
+    expect(token).toMatchObject({
+      requested: "10.5555 USDC",
+      net: "10.2205 USDC",
+    });
+
+    const [baht] = requestLines(
+      [request({ amount_total: 10.5555, amount_net: 10.2205 })],
+      user,
+    );
+    expect(baht).toMatchObject({ requested: "10.55 THB", net: "10.22 THB" });
+  });
+
+  it("two-wallet token request > one row, both USDC legs added at six decimals (#3106 owner call 3)", () => {
+    const ggc = request({
+      currency: "USDC",
+      method: "crypto",
+      amount_total: 10.5555,
+      amount_net: 10.2205,
+      withdraw_fee_final: 0.335,
+    });
+    const mcb = request({
+      _id: "w1-mcb",
+      currency: "USDC",
+      method: "crypto",
+      amount_total: 0.5,
+      amount_net: 0.5,
+      mycashback_id: ["m1"],
+      parent_withdraw_id: "w1",
+    });
+    const lines = requestLines([ggc, mcb], user);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      wallet: "GGC + MCB",
+      requested: "11.0555 USDC",
+      net: "10.7205 USDC",
     });
   });
 

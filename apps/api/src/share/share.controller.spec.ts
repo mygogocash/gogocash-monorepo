@@ -276,6 +276,21 @@ describe('ShareController over HTTP', () => {
     }
   });
 
+  it('PIN: given the generic image itself fails to render > then a 500, not an image and not a hang', async () => {
+    const render = jest
+      .spyOn(ShareService.prototype, 'imagePng')
+      .mockRejectedValue(new Error('renderer down'));
+    try {
+      nest = await app(questModel(null), jest.fn());
+      const res = await request(nest.getHttpServer())
+        .get('/share/og/generic.png')
+        .expect(500);
+      expect(res.headers['content-type']).not.toBe('image/png');
+    } finally {
+      render.mockRestore();
+    }
+  });
+
   it('given an unknown quest image or a name without .png > then the generic image with a short cache', async () => {
     const quest = questModel(null);
     nest = await app(quest, jest.fn());

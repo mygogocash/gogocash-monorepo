@@ -1,0 +1,504 @@
+/**
+ * Admin redesign v2, Phase 4 contracts (#4378), slices 1 and 2: the Money
+ * list reads and the dashboard insights read. Agreed before the server work,
+ * so the Money and Home pages build against the admin mock
+ * (`apps/admin/src/lib/mockAdminV2MoneyHome.ts`) while the API adds the same
+ * filters (#4195).
+ *
+ * - BE-29 (#4195): search on the stranded MyCashback accounts (page 14).
+ * - BE-30 (#4195): the "why not paid" filter on the unpaid referral bonuses
+ *   (page 13).
+ * - BE-31 (#4195): the date range and flagged-only filters on Transactions
+ *   (page 16).
+ * - BE-28 (#3679) and BE-27 (#4366): money per currency and the country
+ *   filter on the dashboard insights (pages 7 and 10), typed as the API
+ *   answers today (#4416, #3678).
+ *
+ * Every route keeps today's answer; each NEW part is marked NEW. A client
+ * treats a NEW response field as optional until its server ticket ships it,
+ * and sends a NEW query key only once the server takes it: today's API
+ * refuses an unknown query key with 400 ("property <name> should not exist"),
+ * except on the stranded list, which reads no query and ignores every key.
+ * Field case follows the API module each route lives in. Erasable TypeScript
+ * only: the API loads this file at Node runtime.
+ *
+ * BE-27's GoGoCash share joins the insights types once #4366 defines it.
+ * BE-06 (the Cash flow feed) and BE-12 (batch and scheduled rewards) wait on
+ * open decisions recorded on #4378.
+ */
+import type { WithdrawRejectionCode } from "./withdraw-rejection-code.ts";
+
+/* ---------- Errors (every route below) ---------- */
+
+/**
+ * What a refused or failed request answers with. The API's global filter
+ * (`apps/api/src/common/sanitised-exception.filter.ts`) sends one envelope for
+ * every status: `{ statusCode, message, timestamp, path }`. `message` is one
+ * string; a list of validation messages is joined with ", ". There is no
+ * `error` key. `path` is the request path with each query value redacted
+ * (`?q=[redacted]`). Pages show `message` as it is; a 5xx or a network
+ * failure is the drawn "Could not load" state.
+ * - 400 validation: the ValidationPipe's messages, in the DTO's order.
+ * - 403 refused: the same envelope with the API's words.
+ * - 429: the same envelope, plus the fields the filter allowlists for a rate
+ *   limit (`code`, `retry_after_seconds`, `bucket`).
+ * - 500: `{ statusCode: 500, message: "Internal server error", timestamp, path }`.
+ */
+export interface AdminV2MoneyHomeErrorBody {
+  statusCode: number;
+  /** One string; a list of validation messages is joined with ", ". */
+  message: string;
+  /** Stamped on every error by the API's filter. */
+  timestamp: string;
+  /** The request path, query values redacted, stamped by the API's filter. */
+  path: string;
+  /** A rate-limit 429 only: the allowlisted fields. */
+  code?: string;
+  retry_after_seconds?: number;
+  bucket?: string;
+}
+
+/* ---------- BE-29 (#4195): stranded MyCashback accounts (page 14) ---------- */
+
+/**
+ * Today's route: `approver` plus `withdraw:approve` (a custom role holding
+ * `withdraw:approve` passes; the built-in Accountant ranks as viewer and is
+ * refused), head office only. A country admin gets 403 with
+ * `ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE`.
+ */
+export const ADMIN_V2_STRANDED_ACCOUNTS_PATH =
+  "/admin/money-operations/mycashback/stranded";
+export const ADMIN_V2_MONEY_OPERATIONS_HQ_ONLY_MESSAGE =
+  "Money and attribution decisions are HQ-only.";
+/** The most rows one answer carries; `truncated` says that more matched. */
+export const ADMIN_V2_STRANDED_LIST_LIMIT = 200;
+/** NEW: the longest `q` the API takes, counted before trimming. */
+export const ADMIN_V2_STRANDED_SEARCH_MAX_LENGTH = 254;
+export const ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE =
+  "q must be shorter than or equal to 254 characters";
+
+/**
+ * NEW query. `q` is trimmed; blank means no search. It finds an account by
+ * an exact match, never by part of a value:
+ * - 24 hex characters: the account id, case ignored;
+ * - text with "@": the email, case ignored;
+ * - anything else: the buyer id exactly as stored, or the phone number, where
+ *   both sides keep only their digits and a leading "+66" reads as "0" (so
+ *   "+66 81 234 5678" and "081-234-5678" find a stored "0812345678").
+ * Longer than 254 characters: 400 with
+ * `ADMIN_V2_STRANDED_SEARCH_TOO_LONG_MESSAGE`. The API logs a search as the
+ * personal-data read `mycashback.stranded_searched` (name to confirm on
+ * #4195), never with the search text.
+ *
+ * Today's API reads no query on this route, so it answers a `q` with the
+ * whole list. Treat the rows as search results only when the answer's `q`
+ * equals the trimmed search sent (the typed client checks this).
+ */
+export interface AdminV2StrandedAccountsQuery {
+  q?: string;
+}
+
+/** One funded MyCashback account that no member holds a link to. */
+export interface AdminV2StrandedAccount {
+  /** The MyCashback account id (24 hex). */
+  account_id: string;
+  /** The buyer id as stored; null when the account has none. */
+  buyer_id: string | null;
+  /** "***" and the last 4 characters of the stored phone, or "(none)". */
+  phone: string;
+  /** The first character, "***@" and the domain, or "(none)". */
+  email: string;
+  /**
+   * THB in the balance (entries in other currencies are left out), as exact
+   * decimal text: no exponent, no trailing zeros, sometimes more than 2
+   * decimals. Show it as text; never add it up in the browser.
+   */
+  balance_thb: string;
+}
+
+/**
+ * `GET /admin/money-operations/mycashback/stranded`: the accounts with THB
+ * above 0 that no member links, by account id, at most 200 rows. `total`,
+ * `truncated` and `total_thb` cover every match, not only the rows sent.
+ */
+export interface AdminV2StrandedAccountsResponse {
+  rows: AdminV2StrandedAccount[];
+  total: number;
+  /** True when more than 200 matched. */
+  truncated: boolean;
+  /** Exact decimal text: every match's `balance_thb` added; "0" for none. */
+  total_thb: string;
+  /** NEW: the search the API applied (trimmed), or null for none. Today's API leaves it out. */
+  q?: string | null;
+}
+
+/* ---------- BE-30 (#4195): unpaid referral bonuses (page 13) ---------- */
+
+/**
+ * Today's route, `viewer` (a custom role is refused: the route has no
+ * `@RequirePermission`). Thailand only: an admin whose markets leave out TH
+ * gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`. Every amount is THB.
+ */
+export const ADMIN_V2_REFERRAL_UNPAID_PATH = "/admin/referral-unpaid";
+export const ADMIN_V2_OUT_OF_SCOPE_MESSAGE =
+  "This record is outside your assigned markets.";
+export const ADMIN_V2_REFERRAL_UNPAID_DEFAULT_LIMIT = 20;
+export const ADMIN_V2_REFERRAL_UNPAID_MAX_LIMIT = 1000;
+
+/**
+ * Why an owed bonus is not paid: the words the nightly report splits by
+ * (`classifyBonusDebt`, `apps/api/src/point/referral-bonus-watch.ts`).
+ * - gave_up: eight nights of failures, and the retry stopped.
+ * - rounded_away: settled as a zero bonus although the friend earned
+ *   cashback (the whole-baht floor that ended on 19 Sep 2026; D7 on #4348
+ *   decides what happens to these).
+ * - stuck: no nightly pass has moved it for more than three days.
+ */
+export const ADMIN_V2_REFERRAL_UNPAID_REASONS = [
+  "gave_up",
+  "rounded_away",
+  "stuck",
+] as const;
+export type AdminV2ReferralUnpaidReason =
+  (typeof ADMIN_V2_REFERRAL_UNPAID_REASONS)[number];
+export const ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE =
+  "reason must be one of the following values: gave_up, rounded_away, stuck";
+
+/**
+ * `GET /admin/referral-unpaid` query. `page` and `limit` are number strings,
+ * else 400 "<name> must be a number string"; a `page` below 1 reads as 1, and
+ * `limit` is cut to 1..1000 (20 when absent or 0). The route shares the
+ * payout ledger's DTO, which also takes `search`, `from` and `to`; this route
+ * ignores them, so they are not typed here.
+ *
+ * `reason` (#4714): only that reason's bonuses count in `data`, `total`,
+ * `totalPages` and `owedTotal`; `byReason` still splits every owed bonus, so
+ * the reason frames keep their numbers. Another value is 400 with
+ * `ADMIN_V2_REFERRAL_UNPAID_REASON_MESSAGE`. The pipe reports `reason` first
+ * (the unpaid DTO's own key), then `page` and `limit`; a list of messages
+ * is joined with ", ".
+ */
+export interface AdminV2ReferralUnpaidQuery {
+  page?: number;
+  limit?: number;
+  reason?: AdminV2ReferralUnpaidReason;
+}
+
+/** One side of a bonus. */
+export interface AdminV2ReferralUnpaidPerson {
+  /** The member id; "" when not on record. */
+  _id: string;
+  /** "" when the account has none or is not found. */
+  username: string;
+}
+
+/** One owed bonus: a friend's purchase whose inviter was not paid. */
+export interface AdminV2ReferralUnpaidRow {
+  /** The purchase's conversion row id (24 hex). */
+  _id: string;
+  /** The purchase's conversion number; absent when the row has none. */
+  conversion_id?: number;
+  /** Who is owed; `_id` is "" when the friend has no inviter on record. */
+  inviter: AdminV2ReferralUnpaidPerson;
+  /** Who bought. */
+  friend: AdminV2ReferralUnpaidPerson;
+  /**
+   * THB the friend earned on the purchase, the figure the bonus is valued
+   * on. Null when the API cannot read it (JSON has no NaN); `owed` is null
+   * then too.
+   */
+  friend_cashback: number | null;
+  /** THB owed: whole satang divided by 100. Null when it cannot be valued. */
+  owed: number | null;
+  reason: AdminV2ReferralUnpaidReason;
+}
+
+/** One reason's share of what is owed. */
+export interface AdminV2ReferralUnpaidReasonTotal {
+  /**
+   * THB. Whole satang added for that reason, then divided by 100 once, as
+   * `owedTotal` does, so the split and the total agree to the satang. An
+   * unvalued bonus is counted and adds 0.
+   */
+  owed: number;
+  count: number;
+}
+
+export interface AdminV2ReferralUnpaidMeta {
+  total: number;
+  page: number;
+  limit: number;
+  /** At least 1, also when nothing is owed. */
+  totalPages: number;
+  /** THB owed across every page: satang added, then divided by 100 once. */
+  owedTotal: number;
+  /** Every reason that has an owed bonus, across every page. */
+  byReason: Partial<
+    Record<AdminV2ReferralUnpaidReason, AdminV2ReferralUnpaidReasonTotal>
+  >;
+}
+
+/** `GET /admin/referral-unpaid`: largest owed first, an unvalued bonus as 0. */
+export interface AdminV2ReferralUnpaidResponse {
+  data: AdminV2ReferralUnpaidRow[];
+  meta: AdminV2ReferralUnpaidMeta;
+}
+
+/* ---------- BE-31 (#4195): Transactions (page 16) ---------- */
+
+/** Today's route, `viewer` (a custom role is refused); the admin's countries apply. */
+export const ADMIN_V2_TRANSACTIONS_PATH = "/admin/transactions";
+export const ADMIN_V2_TRANSACTIONS_DEFAULT_LIMIT = 20;
+export const ADMIN_V2_TRANSACTIONS_MAX_LIMIT = 100;
+
+export const ADMIN_V2_TRANSACTION_TYPES = ["conversion", "withdrawal"] as const;
+export type AdminV2TransactionType =
+  (typeof ADMIN_V2_TRANSACTION_TYPES)[number];
+
+/**
+ * NEW: the drawn chips 7D, 30D and 90D. Each is the window of the dashboard
+ * preset with the same name (`apps/api/src/admin/dashboard/dashboard-range.ts`):
+ * from now minus that many days of 24 hours, up to now, both included.
+ */
+export const ADMIN_V2_TRANSACTION_RANGES = ["7d", "30d", "90d"] as const;
+export type AdminV2TransactionRange =
+  (typeof ADMIN_V2_TRANSACTION_RANGES)[number];
+
+export const ADMIN_V2_TRANSACTION_TYPE_MESSAGE =
+  "type must be one of the following values: conversion, withdrawal";
+export const ADMIN_V2_TRANSACTION_RANGE_MESSAGE =
+  "range must be one of the following values: 7d, 30d, 90d";
+export const ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE =
+  "flagged must be one of the following values: true";
+
+/**
+ * `GET /admin/transactions` query. The pipe checks the keys in this order and
+ * joins its messages with ", ".
+ * - `page`, `limit`: number strings; `page` below 1 reads as 1, `limit` is
+ *   cut to 1..100 (20 when absent or 0).
+ * - `search`: part of the text, case ignored: a conversion's shop name or
+ *   `aff_sub1`, a withdrawal's account name or bank name. (The API's DTO
+ *   text says email or username; the service reads neither.)
+ * - `type`: one kind only.
+ * - `status`: the stored status, exactly; on conversions `approved` or
+ *   `paid` finds both.
+ * - NEW `range`: only rows whose `date` is inside the window; absent means
+ *   all time.
+ * - NEW `flagged`: "true" for flagged rows only; absent means every row.
+ * The export (`GET /admin/transactions/export`) shares this DTO.
+ */
+export interface AdminV2TransactionsQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  type?: AdminV2TransactionType;
+  status?: string;
+  range?: AdminV2TransactionRange;
+  flagged?: "true";
+}
+
+/** One conversion or withdrawal: the API's `UnifiedTransaction`. */
+export interface AdminV2TransactionRow {
+  /** The conversion or withdrawal id (24 hex). */
+  _id: string;
+  type: AdminV2TransactionType;
+  /** The member id; "" when the row has none. */
+  user_id: string;
+  /**
+   * The stored amount as it is, never cut: a conversion's commission
+   * (`payout`, what the partner pays GoGoCash), a withdrawal's
+   * `amount_total`; 0 when absent. In `currency`: show it through
+   * `cutMoney2`, and never add amounts in different currencies.
+   */
+  amount: number;
+  /** The stored currency code as it is; "THB" when the row has none. */
+  currency: string;
+  /**
+   * A conversion's status read canonically (trimmed, lower case, `paid`
+   * reads `approved`); a withdrawal's as stored.
+   */
+  status: string;
+  /** ISO 8601: a conversion's `datetime_conversion`, a withdrawal's `createdAt`. */
+  date: string;
+  /** Conversions only: the shop name, when stored. */
+  offer_name?: string;
+  flagged: boolean;
+  /** Withdrawals only: why the system ended it, when it did (#3473). */
+  rejection_code?: WithdrawRejectionCode;
+}
+
+export interface AdminV2TransactionsMeta {
+  total: number;
+  page: number;
+  limit: number;
+  /** 0 when nothing matches. */
+  totalPages: number;
+}
+
+/** `GET /admin/transactions`: conversions and withdrawals together, newest `date` first. */
+export interface AdminV2TransactionsResponse {
+  data: AdminV2TransactionRow[];
+  meta: AdminV2TransactionsMeta;
+}
+
+/* ---------- BE-28 (#3679) and BE-27 (#4366): dashboard insights (pages 7 and 10) ---------- */
+
+/**
+ * Today's route, `viewer` (a custom role is refused: the route has no
+ * `@RequirePermission`). One read feeds the Platform dashboard (page 7) and
+ * the Executive overview (page 10). The country filter (`market`, #3678) and
+ * the money per currency (#4416, `68f73aca4`) are live, so nothing below is
+ * NEW. This contract types the request and the money blocks; the answer's
+ * other blocks keep their admin types (`DashboardInsightsResponse` in
+ * `apps/admin/src/types/api.ts`).
+ */
+export const ADMIN_V2_DASHBOARD_INSIGHTS_PATH = "/admin/dashboard/insights";
+
+/**
+ * The preset windows: the last 7, 30 or 90 days of 24 hours up to now, each
+ * with a period before of the same length that ends 1 ms before the window
+ * starts; or all time, with no period before.
+ */
+export const ADMIN_V2_DASHBOARD_RANGE_PRESETS = [
+  "7d",
+  "30d",
+  "90d",
+  "all",
+] as const;
+export type AdminV2DashboardRangePreset =
+  (typeof ADMIN_V2_DASHBOARD_RANGE_PRESETS)[number];
+/** What the API reads for an absent, blank or unknown `range`. */
+export const ADMIN_V2_DASHBOARD_DEFAULT_RANGE: AdminV2DashboardRangePreset =
+  "30d";
+/**
+ * A custom window, `custom:<from>:<to>`: two real calendar days written
+ * YYYY-MM-DD, `from` not after `to`, read as Bangkok days (+07:00) with both
+ * days included. The period before has the same length and ends 1 ms before
+ * `from`.
+ */
+export type AdminV2DashboardCustomRange = `custom:${string}:${string}`;
+export type AdminV2DashboardRange =
+  AdminV2DashboardRangePreset | AdminV2DashboardCustomRange;
+
+export const ADMIN_V2_DASHBOARD_MARKET_MESSAGE =
+  "market must be a two-letter ISO 3166-1 alpha-2 code";
+/** The most Top brands rows one answer carries. */
+export const ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT = 8;
+/** The `currency` of a line whose conversions have no currency on record. */
+export const ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY = "UNKNOWN";
+
+/**
+ * `GET /admin/dashboard/insights` query. Another key is 400 ("property
+ * <name> should not exist").
+ * - `range`: trimmed, then a preset or a custom window. Anything else (an
+ *   unknown word, "7D", an impossible day, `from` after `to`) is not
+ *   refused: the API reads `ADMIN_V2_DASHBOARD_DEFAULT_RANGE`, and the
+ *   answer's `range` names the window it read.
+ * - `market`: two letters in any case (read upper case), or empty for every
+ *   market the admin may see; anything else is 400 with
+ *   `ADMIN_V2_DASHBOARD_MARKET_MESSAGE`. A market outside the admin's
+ *   countries, or an admin whose countries resolve to none, is 403 with
+ *   `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`, never an empty dashboard. TH also
+ *   counts the conversions stored without a market. The market narrows the
+ *   conversions, members and withdrawals; MyCashback reach, clicks,
+ *   catalogue health, rewards and quests have no market and are not
+ *   narrowed.
+ */
+export interface AdminV2DashboardInsightsQuery {
+  range?: AdminV2DashboardRange;
+  market?: string;
+}
+
+/**
+ * One currency's money, in that currency (#3679): amounts in different
+ * currencies are never added together.
+ * - `currency`: the stored code, trimmed and upper case;
+ *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when the conversions have none.
+ *   Ingest stores non-THB money as USD, so Vietnam shows mostly a USD line.
+ * - `conversions`: every status, as the conversion counts.
+ * - `gmv` (sale) and `payout` (commission, what the partner pays
+ *   GoGoCash): approved, pending and paid conversions only (status trimmed,
+ *   any case). Major units; each conversion is cut to 2 decimals (never
+ *   rounded) before the sum.
+ */
+export interface AdminV2DashboardCurrencyMoney {
+  currency: string;
+  conversions: number;
+  gmv: number;
+  payout: number;
+}
+
+/** A Top brands row: one partner offer with conversions in the window. */
+export interface AdminV2DashboardTopOffer {
+  offerId: number;
+  /** The newest conversion's shop name; "Unknown offer" when it has none. */
+  offerName: string;
+  /** The newest conversion's merchant id. */
+  merchantId: number;
+  /** The partner, lower case; "involve" when the conversion names none. */
+  networkId: string;
+  /** The publisher account; "default" when the conversion names none. */
+  providerAccount: string;
+  /** The catalogue offer's public logo (#3677), or null. */
+  logoUrl: string | null;
+  conversions: number;
+  /** THB only: a conversion in another currency adds nothing. */
+  gmv: number;
+  payout: number;
+  /** Always "THB": the currency of `gmv` and `payout`. */
+  currency: "THB";
+  /**
+   * Every currency, most conversions first, then by `currency`. Its THB
+   * line equals `gmv` and `payout`.
+   */
+  moneyByCurrency: AdminV2DashboardCurrencyMoney[];
+}
+
+/** A By partner row: one partner with conversions in the window. */
+export interface AdminV2DashboardNetwork {
+  /** The partner, lower case; "involve" when the conversion names none. */
+  networkId: string;
+  /** "Involve Asia", "Optimise" or "AccessTrade"; else the id ("Unknown" if blank). */
+  networkName: string;
+  /** Distinct offers (offer id and publisher account) with conversions. */
+  offersCount: number;
+  conversions: number;
+  /** THB only, as on a Top brands row. */
+  gmv: number;
+  payout: number;
+  /** Always "THB". */
+  currency: "THB";
+  /** As on a Top brands row. */
+  moneyByCurrency: AdminV2DashboardCurrencyMoney[];
+}
+
+/**
+ * The money blocks of `GET /admin/dashboard/insights`, exactly as the API
+ * answers them (#4416). The answer carries more blocks
+ * (`DashboardInsightsResponse` in the admin); its other THB figures (the KPI
+ * totals, `payoutRatio`, the statistics) follow the THB-only rule of a row's
+ * `gmv`.
+ */
+export interface AdminV2DashboardInsightsMoney {
+  /** Always "THB": the currency of every THB-only figure. */
+  currency: "THB";
+  /**
+   * One line per currency in the window: most conversions first, then by
+   * the stored code (so a missing code sorts first). The lines'
+   * `conversions` add up to the KPI conversion count, and the THB line
+   * equals the KPI sale and payout totals.
+   */
+  currencyBreakdown: AdminV2DashboardCurrencyMoney[];
+  /**
+   * The same for the period before; null for `all`, which has none. Pair a
+   * line with `currencyBreakdown` by `currency`, never by position.
+   */
+  priorCurrencyBreakdown: AdminV2DashboardCurrencyMoney[] | null;
+  /**
+   * At most `ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT` offers: most conversions
+   * first, then by `networkId`, `providerAccount` and `offerId`.
+   */
+  topOffers: AdminV2DashboardTopOffer[];
+  /** Every partner: most conversions first, then by `networkId`. */
+  networkBreakdown: AdminV2DashboardNetwork[];
+}

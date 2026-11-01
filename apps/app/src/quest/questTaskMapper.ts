@@ -34,6 +34,14 @@ export type QuestTaskRow = {
   referralRules?: "v2";
   /** #2586 — friends that count per inviter in this quest, when stated. */
   maxReferrals?: number;
+  /**
+   * #2586 D18: when this task's quest started (ISO), on the referral task
+   * only, and only while the server runs the approved rules. The invited
+   * friend's phone prompt shows only to a member who joined at or after it:
+   * the join points answer to the quest that was live on the day the friend
+   * joined.
+   */
+  questStartsAt?: string;
   capReached?: boolean;
   capReason?: "max_awards_per_user" | "max_referrals_per_user";
   current: number;
@@ -58,6 +66,7 @@ export type QuestTaskRow = {
 type CanonicalQuestProgress = {
   quest_id?: unknown;
   tasks?: unknown;
+  window?: unknown;
 };
 
 type CanonicalQuestTask = {
@@ -93,6 +102,13 @@ function readCompletionRule(value: unknown): QuestTaskCompletionRule | undefined
     : undefined;
 }
 
+/** The quest's `window.start_at` when it is a readable instant, else unstated. */
+function readQuestStartsAt(questWindow: unknown): string | undefined {
+  const startAt = isRecord(questWindow) ? questWindow.start_at : undefined;
+  if (typeof startAt !== "string") return undefined;
+  return Number.isFinite(Date.parse(startAt)) ? startAt : undefined;
+}
+
 const taskIconByType: Record<CanonicalQuestTaskType, QuestTaskIcon> = {
   brand_purchase: "go",
   friend_referral: "glow",
@@ -123,8 +139,9 @@ function mapQuestProgress(raw: unknown, locale: Locale): QuestTaskRow[] {
   const questId = firstText(quest.quest_id);
   if (!questId || !Array.isArray(quest.tasks)) return [];
 
+  const questStartsAt = readQuestStartsAt(quest.window);
   return quest.tasks
-    .map((task) => mapQuestTask(questId, task, locale))
+    .map((task) => mapQuestTask(questId, task, locale, questStartsAt))
     .filter((task): task is QuestTaskRow => task !== null);
 }
 
@@ -132,6 +149,7 @@ function mapQuestTask(
   questId: string,
   raw: unknown,
   locale: Locale,
+  questStartsAt: string | undefined,
 ): QuestTaskRow | null {
   if (!isRecord(raw)) return null;
   const task = raw as CanonicalQuestTask;
@@ -200,6 +218,7 @@ function mapQuestTask(
     ...(completionRule ? { completionRule } : {}),
     ...(referralRules ? { referralRules } : {}),
     ...(maxReferrals !== undefined ? { maxReferrals } : {}),
+    ...(referralRules && questStartsAt ? { questStartsAt } : {}),
     points: formatQuestPoints(points),
     pointsValue: points,
     progressLabel: formatProgress(

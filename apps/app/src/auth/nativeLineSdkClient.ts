@@ -20,7 +20,8 @@ type NativeLineProfile = {
 };
 
 type NativeLineLoginResult = {
-  accessToken?: { accessToken?: string };
+  // #3670 s3b: `idToken` comes only when `openid` is asked; Android sends null.
+  accessToken?: { accessToken?: string; idToken?: string | null };
   userProfile?: NativeLineProfile;
 };
 
@@ -54,7 +55,14 @@ function isNoNativeLineSessionError(error: unknown): boolean {
     return true;
   }
   const message = error instanceof Error ? error.message : "";
-  return /not (logged|signed) in/i.test(message) || /no (access )?token/i.test(message);
+  // #3670 review F1: Android's SDK answers a logout with no cached token as
+  // INTERNAL_ERROR "access token is null". There is no session to revoke then.
+  return (
+    /not (logged|signed) in/i.test(message) ||
+    /no (access )?token/i.test(message) ||
+    (readErrorCode(error) === "INTERNAL_ERROR" &&
+      /access token is null/i.test(message))
+  );
 }
 
 function readLineChannelId(): string {
@@ -166,6 +174,24 @@ export async function loginNativeLineSdk(channelId: string): Promise<{
       ...(profile?.pictureUrl ? { pictureUrl: profile.pictureUrl } : {}),
     },
   };
+}
+
+/**
+ * #3670 s3b: "Confirm it's you" with LINE. A LINE login made now that asks
+ * for `openid` beside `profile` (the Android module refuses a login result
+ * without a profile), and returns only that login's OpenID Connect ID token,
+ * or "" when LINE sent none (`openid` not granted). This adapter keeps and
+ * logs none of the access token, the profile or the ID token; LINE's SDK keeps
+ * its own copy of the session until logoutNativeLineSdk runs (after the proof
+ * request, #3670).
+ */
+export async function loginNativeLineSdkForIdToken(
+  channelId: string,
+): Promise<string> {
+  const Line = await ensureNativeLineSdkSetup(channelId);
+  const result = await Line.login({ scopes: ["profile", "openid"] });
+  const idToken = result.accessToken?.idToken;
+  return typeof idToken === "string" ? idToken.trim() : "";
 }
 
 /**

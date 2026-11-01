@@ -3,6 +3,8 @@
 // plus their withdrawals (withdrawList) — this folds both into one sorted list
 // of rows the wallet screen renders. Pure + defensive: unknown/partial docs
 // coerce to safe values so a malformed row can never crash the wallet.
+// #3107 D3-B: it also folds in the member's partner take-back and restore
+// lines (`partnerReversalLines`), each its own row.
 
 import {
   cutMoney2,
@@ -10,7 +12,8 @@ import {
   type ConversionRejectionReasonType,
 } from "@gogocash/contracts";
 
-export type WalletTxKind = "earn" | "withdraw";
+/** "adjustment": a partner take-back or restore line (#3107 D3-B), neither an earning nor a withdrawal. */
+export type WalletTxKind = "earn" | "withdraw" | "adjustment";
 export type WalletTxStatus = "success" | "pending" | "failed";
 
 /** Labeled earn-row identifier (#1019) — title is English for `tc()`, value never translated. */
@@ -54,6 +57,12 @@ export type WalletTxRow = {
    * either way.
    */
   failureReason?: string;
+  /**
+   * #3107 D3-B: a partner take-back or restore line only (kind "adjustment").
+   * `brand` is the shop's own name, never translated; `reason` is English
+   * for `tc()`. `formatWalletTxInfo` words the line "<Brand> notice: <reason>".
+   */
+  partnerNotice?: { brand: string; reason: string };
   /** Up to two copyable IDs (Conversion ID / Order ID). Empty when none. */
   identifiers: readonly WalletTxIdentifier[];
   /**
@@ -104,6 +113,12 @@ export type ListCheckResponse = {
   withdrawSumThbInProgress?: { grossAmount?: unknown; count?: unknown };
   /** Admin wallet credits minus debits; negative when debits are larger. */
   walletAdjustmentSumThb?: { netAmount?: unknown; count?: unknown };
+  /**
+   * #3107 D3-B: the partner take-back (debit) and restore (credit) lines, each
+   * already inside `walletAdjustmentSumThb`. Absent from an older API and for
+   * a member with none.
+   */
+  partnerReversalLines?: unknown;
 };
 
 /** True when the payload looks like a /withdraw/list-check response. */
@@ -288,6 +303,28 @@ const FAILED_ORDER_REASON_BY_TYPE: Readonly<
   repeat: "Repeat order",
   other: FAILED_ORDER_REASON_FALLBACK,
 };
+
+/**
+ * #3107 D3-B (founder decision D3, "B as recommended in #3783"): a partner
+ * reversal after Confirmed is its own line, "<Brand> notice: <reason>". The
+ * reasons are the ones the API stores on the take-back line
+ * (`TAKE_BACK_REASON_BY_TYPE`, apps/api/src/withdraw/partner-reversal-line.ts):
+ * the failed-order reasons, with the short form for `shop_cant_find`.
+ */
+const PARTNER_NOTICE_LINE = "{brand} notice: {reason}";
+
+const PARTNER_TAKE_BACK_REASON_BY_TYPE: Readonly<
+  Record<ConversionRejectionReasonType, string>
+> = {
+  ...FAILED_ORDER_REASON_BY_TYPE,
+  shop_cant_find: FAILED_ORDER_REASON_FALLBACK,
+};
+
+/** A restore: the partner confirmed the order again, so the amount is back. */
+const PARTNER_RESTORE_REASON = "Confirmed again";
+/** 18B (#4812): the inviter's referral bonus taken back, or given back. */
+const REFERRAL_BONUS_TAKEN_BACK = "Referral bonus taken back";
+const REFERRAL_BONUS_GIVEN_BACK = "Referral bonus given back";
 
 /** A partner note in the form FAILED_ORDER_REASON_BY_NOTE is keyed by. */
 function partnerNoteKey(note: string): string {
@@ -572,13 +609,24 @@ export function resolveFailedOrderReason(
 export function formatWalletTxInfo(
   row: Pick<
     WalletTxRow,
-    "info" | "infoIsOrderId" | "infoIsStatusFallback" | "infoValues"
+    | "info"
+    | "infoIsOrderId"
+    | "infoIsStatusFallback"
+    | "infoValues"
+    | "partnerNotice"
   >,
   tc: (
     english: string,
     values?: Readonly<Record<string, string | number>>,
   ) => string,
 ): string {
+  // A partner line: the reason is translated first, the brand stays as is.
+  if (row.partnerNotice) {
+    return tc(PARTNER_NOTICE_LINE, {
+      brand: row.partnerNotice.brand,
+      reason: tc(row.partnerNotice.reason),
+    });
+  }
   if (!row.info) return "";
   if (row.infoIsOrderId) {
     return `${tc("Order ID")}: ${row.info}`;
@@ -610,6 +658,7 @@ export function formatWalletTxListInfo(
     | "infoIsOrderId"
     | "infoIsStatusFallback"
     | "infoValues"
+    | "partnerNotice"
   >,
   tc: (
     english: string,
@@ -769,9 +818,81 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
 }
 
 /**
- * Fold earnings + withdrawals into one date-descending transaction list. An
- * empty or malformed payload yields [] (a valid zero-transaction wallet), never
- * an error.
+ * One partner take-back or restore line (#3107 D3-B) as its own row, or null
+ * when it is not one: an unknown kind or an amount that is not above 0. Status
+ * "success": the line is already applied to the balance.
+ */
+function mapPartnerReversalLine(raw: unknown, i: number): WalletTxRow | null {
+  if (raw == null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const line = raw as Record<string, unknown>;
+  const kind = str(line.kind);
+  if (kind !== "take_back" && kind !== "restore") return null;
+  const amount = num(line.amount);
+  if (!(amount > 0)) return null;
+  const brand = str(line.brand).trim() || "Partner";
+  const reasonType = str(line.reason_type).trim();
+  const reason =
+    kind === "restore"
+      ? PARTNER_RESTORE_REASON
+      : isConversionRejectionReasonType(reasonType)
+        ? PARTNER_TAKE_BACK_REASON_BY_TYPE[reasonType]
+        : FAILED_ORDER_REASON_FALLBACK;
+  const ts = tsOf(line.createdAt);
+  const conversionId = idStr(line.conversion_id);
+  // 18B (#4812): the inviter's referral bonus taken back or given back is worded
+  // as the bonus, like its own earn row: no shop and no partner notice, and the
+  // reference is the friend's purchase. An API without `subject` keeps the
+  // partner wording below.
+  if (str(line.subject) === "referral_bonus") {
+    return {
+      amount: formatSigned(amount, kind === "take_back" ? "-" : "+"),
+      brand: "Referral bonus",
+      brandIsLabel: true,
+      currency: str(line.currency).trim().toUpperCase() || "THB",
+      dateLabel: dateLabel(ts),
+      id: `adj-${idStr(line._id) || i}`,
+      identifiers: conversionId
+        ? [{ title: "Friend's Conversion ID", value: conversionId }]
+        : [],
+      info:
+        kind === "take_back"
+          ? REFERRAL_BONUS_TAKEN_BACK
+          : REFERRAL_BONUS_GIVEN_BACK,
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+      kind: "adjustment",
+      status: "success",
+      statusLabel: STATUS_LABEL.success,
+      ts,
+    };
+  }
+  return {
+    amount: formatSigned(amount, kind === "take_back" ? "-" : "+"),
+    brand,
+    brandIsLabel: false,
+    currency: str(line.currency).trim().toUpperCase() || "THB",
+    dateLabel: dateLabel(ts),
+    id: `adj-${idStr(line._id) || i}`,
+    identifiers: conversionId
+      ? [{ title: "Conversion ID", value: conversionId }]
+      : [],
+    // English, for search only: the screens word the row from partnerNotice.
+    info: `${brand} notice: ${reason}`,
+    infoIsOrderId: false,
+    // Not a purchase: no "Product" line in the guide's detail sheet.
+    infoIsStatusFallback: true,
+    kind: "adjustment",
+    partnerNotice: { brand, reason },
+    status: "success",
+    statusLabel: STATUS_LABEL.success,
+    ts,
+  };
+}
+
+/**
+ * Fold earnings, withdrawals and partner take-back / restore lines into one
+ * date-descending transaction list. An empty or malformed payload yields []
+ * (a valid zero-transaction wallet), never an error.
  */
 export function mapListCheckToWalletTxRows(payload: unknown): WalletTxRow[] {
   if (!isListCheckResponse(payload)) return [];
@@ -781,9 +902,16 @@ export function mapListCheckToWalletTxRows(payload: unknown): WalletTxRow[] {
   const withdrawals = Array.isArray(payload.withdrawList)
     ? payload.withdrawList
     : [];
+  const lines = Array.isArray(payload.partnerReversalLines)
+    ? payload.partnerReversalLines
+    : [];
   const rows = [
     ...conversions.map((c, i) => mapConversion(c, i)),
     ...withdrawals.map((w, i) => mapWithdraw(w, i)),
+    ...lines.flatMap((line, i) => {
+      const row = mapPartnerReversalLine(line, i);
+      return row ? [row] : [];
+    }),
   ];
   return rows.sort((a, b) => b.ts - a.ts);
 }

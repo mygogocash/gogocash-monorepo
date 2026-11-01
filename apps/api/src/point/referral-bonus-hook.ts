@@ -17,6 +17,7 @@ import {
   storedTermsCapIsOff,
   type PurchaseTermsFields,
 } from 'src/withdraw/withdraw-conversion-cap';
+import { lockedCashbackOf } from 'src/withdraw/cashback-lock';
 import {
   awardReferralBonusForConversion,
   type ReferralBonusInput,
@@ -24,6 +25,10 @@ import {
   type ReferrerCashCredit,
 } from './referral-bonus-writer';
 import { readStoredDate } from './referral-bonus-launch';
+import {
+  payoutRecordsDbOfModel,
+  recordPayoutAfterWrite,
+} from 'src/withdraw/payout-record-dual-write';
 
 /**
  * Look up the referrer for a given referred friend.
@@ -150,6 +155,11 @@ async function creditReferrerCash(
     },
     { upsert: true },
   );
+  // #3114 S2b: the bonus's payout record, found by its payout key; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(conversionModel), {
+    origin: 'conversions',
+    match: { referral_bonus_payout_key: credit.idempotencyKey },
+  });
 }
 
 /**
@@ -277,6 +287,10 @@ export function friendNetCashbackFrom(
   fee: FeeSingleton,
   input: FriendCashbackSource,
 ): number {
+  // #3106: a purchase locked at Confirmed pays the locked cashback, so the
+  // inviter's share is a share of that same figure.
+  const locked = lockedCashbackOf(input.sourcePurchaseTerms);
+  if (locked !== null) return locked;
   const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
     ? Number(fee?.max_cap)
     : Number.POSITIVE_INFINITY;

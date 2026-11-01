@@ -49,9 +49,20 @@ another account" 409 for email-password (#2804).
 - Erased accounts still count, unlike erasure's live-owner check: sign-in looks
   these fields up without an `anonymized_at` filter.
 - LINE and Telegram ids are not Firebase uids and only check their own field.
-- Registration (`signInFirebase` create) does not run this check yet: it checks
-  only `id_firebase` and the token provider's own field. Pairs linked before
-  #2804 may also still exist until cleaned.
+- Registration (`signInFirebase` create) refuses a uid that any account
+  already holds in one of these fields (`UserService.firebaseLoginHeldByAnyAccount`,
+  #4430), with the same `EMAIL_LINK_REQUIRED` answer as an address on no
+  account. Otherwise the new account would hold it as `id_firebase`, which
+  sign-in looks up first, and capture that member's linked Google, Facebook
+  or password sign-in. `firebase_phone_uids` is not searched: it is history,
+  and a phone login moves with its number (#2803). Pairs linked before #2804
+  may also still exist until cleaned.
+- Once `RETIRED_PASSWORD_UIDS_INDEX_READY` is exactly `true`, registration and
+  the link check also refuse a uid that another account keeps only in
+  `retired_password_uids`. The linking account's own list does not block a
+  re-link. That lookup is a separate query hinted to
+  `user_retired_password_uids_v1`. Until the flag is exactly `true`, neither
+  check asks the list. A failed hinted lookup refuses the link or registration.
 
 ## Unproven emails and old Firebase logins (SEC-4, SEC-7)
 
@@ -107,9 +118,13 @@ Three steps, all with the GoGoCash session in `Authorization`:
 
 `POST /auth/link/email-password` stays add-only: it still refuses to replace a
 verified email. A member with no verified email gets `NO_CURRENT_EMAIL` and adds
-one instead. Known gaps: the old password login stays at Firebase (not tracked
-for erasure), and for a password sign-up the old address still signs in through
-`id_firebase`. The old phone number is refused since #2816 (above).
+one instead. Since #4400 the API no longer signs in the old address's password
+login: it is queued for removal at Firebase, or retired when it is the password
+sign-up's main login (`retired_password_uids`). Since #3664, tokens from log-in,
+register and refresh carry `passwordLoginId` (`''` = none), recomputed from the
+account; the app offers Change password when this device's Firebase password user
+is that login or `firebaseId`. The API never reads the claim. The old phone
+number is refused since #2816 (above).
 
 ## Providers offered
 

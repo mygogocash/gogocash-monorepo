@@ -46,11 +46,20 @@ import {
 import {
   referralBonusSettleMode,
   settleReferralBonuses,
+  type ReferralBonusSettleMode,
 } from './referral-bonus-settle';
+import {
+  clawBackReferralBonuses,
+  referralBonusClawbackMode,
+} from './referral-bonus-clawback';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
+import {
+  buildReferralBonusClawbackNotifyHook,
+  buildReferralBonusNotifyHook,
+} from 'src/notification/reward-notify.hooks';
 
 @Injectable()
 export class TasksService {
@@ -89,6 +98,15 @@ export class TasksService {
     @Optional()
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
+    /*
+     * 18B (#4812): where the clawback step writes the inviters' take-back and
+     * give-back lines. @Optional() and LAST like the two above;
+     * point.module.spec.ts pins the registration and the injection, because
+     * without them the step only logs that it is not wired.
+     */
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {}
 
   /** One offers read per batch — never one per purchase. */
@@ -129,6 +147,11 @@ export class TasksService {
   ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
+    // #3100 slice 3: what the stamped purchases would credit, for the founder's
+    // check before apply. A USD purchase with no frozen amount is priced by the
+    // writer with that night's rate, so it is counted, not summed.
+    let stampedPoints = 0;
+    let stampedUsdUnpriced = 0;
 
     try {
       const candidates = await this.conversionModel
@@ -176,6 +199,8 @@ export class TasksService {
             continue;
           }
           stamped += 1;
+          if (verdict.pointsDue === null) stampedUsdUnpriced += 1;
+          else stampedPoints += verdict.pointsDue;
           if (mode !== 'apply') continue;
 
           /*
@@ -205,6 +230,10 @@ export class TasksService {
       this.logger.log(
         `Purchase payout repair (${mode}): made payable=${stamped} ` +
           `skipped=${detail || 'none'}`,
+      );
+      this.logger.log(
+        `Purchase payout repair (${mode}): payable points=${stampedPoints} ` +
+          `usd_unpriced=${stampedUsdUnpriced} (balance only)`,
       );
       if (mode !== 'apply' && stamped > 0) {
         this.logger.warn(
@@ -389,11 +418,22 @@ export class TasksService {
      * stack owns the crons and REFERRAL_BONUS_SETTLE_ENABLED is set (see
      * referral-bonus-settle.ts). A failed bonus is loud, like a failed purchase,
      * and only after every other bonus has been settled.
+     *
+     * #3484: the admin Payouts hold (`referral_bonus_paused`) holds this step
+     * too, because a promotion is the moment a bonus is paid. While the hold is
+     * on, or when it cannot be read, the step runs as off: it reads and writes
+     * nothing, and every pending bonus waits for the first run after the hold
+     * is released. The hold is read only when the step would run.
      */
-    const settleMode = referralBonusSettleMode({
+    const configuredSettleMode = referralBonusSettleMode({
       cronEnabled: isLegacyCronEnabled(),
       setting: process.env.REFERRAL_BONUS_SETTLE_ENABLED,
     });
+    const settleHold =
+      configuredSettleMode === 'off'
+        ? 'clear'
+        : await this.referralBonusSettleHold(configuredSettleMode);
+    const settleMode = settleHold === 'clear' ? configuredSettleMode : 'off';
     const settle = await settleReferralBonuses(
       {
         conversionModel: this.conversionModel,
@@ -409,6 +449,45 @@ export class TasksService {
         `Referral bonus settle (${settleMode}): scanned=${settle.scanned} promoted=${settle.promoted} voided=${settle.voided} waiting=${settle.waiting} unmatched=${settle.unmatched} lost=${settle.lost} repaired=${settle.repaired} failed=${settle.failed} capped=${settle.capped} would_promote=${settle.wouldPromote} would_void=${settle.wouldVoid}`,
       );
     }
+    /*
+     * 18B (#4812): the referral bonus clawback, right after the settle step
+     * (referral-bonus-clawback.ts). Only REFERRAL_BONUS_CLAWBACK_ENABLED=1
+     * takes a bonus back; any other value still gives back an open take-back,
+     * so a debit is never stranded. Like the settle step it needs the stack to
+     * own the crons and obeys the payouts hold: on hold, or a hold that cannot
+     * be read, it does nothing, and an unreadable hold fails the run last.
+     */
+    const clawbackMode = referralBonusClawbackMode({
+      cronEnabled: isLegacyCronEnabled(),
+      setting: process.env.REFERRAL_BONUS_CLAWBACK_ENABLED,
+    });
+    if (clawbackMode !== 'off' && !this.walletAdjustmentModel) {
+      this.logger.warn(
+        `Referral bonus clawback (${clawbackMode}) skipped: the wallet adjustment store is not wired.`,
+      );
+    }
+    const clawbackRuns =
+      clawbackMode !== 'off' && Boolean(this.walletAdjustmentModel);
+    const clawbackHold = clawbackRuns
+      ? await this.payoutsHoldFor(`Referral bonus clawback (${clawbackMode})`)
+      : 'clear';
+    let clawbackFailed = 0;
+    if (clawbackRuns && clawbackHold === 'clear') {
+      const clawback = await clawBackReferralBonuses(
+        {
+          conversionModel: this.conversionModel,
+          referralPayoutModel: this.referralPayoutModel,
+          walletAdjustmentModel: this.walletAdjustmentModel as never,
+          logger: this.logger,
+          notify: buildReferralBonusClawbackNotifyHook(this.notifications),
+        },
+        { mode: clawbackMode, now },
+      );
+      clawbackFailed = clawback.failed;
+      this.logger.log(
+        `Referral bonus clawback (${clawbackMode}): scanned=${clawback.scanned} took_back=${clawback.tookBack} restored=${clawback.restored} slots_freed=${clawback.slotsFreed} waiting=${clawback.waiting} unmatched=${clawback.unmatched} skipped=${clawback.skipped} lost=${clawback.lost} failed=${clawback.failed} capped=${clawback.capped} would_take_back=${clawback.wouldTakeBack} would_restore=${clawback.wouldRestore} notify_failed=${clawback.notifyFailed}`,
+      );
+    }
     if (tally.failed > 0 || repairErrors > 0) {
       // Still loud: the flow health record and GET /point/save-points see a
       // failure, but only after every other purchase that night was paid.
@@ -416,11 +495,66 @@ export class TasksService {
         `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
       );
     }
+    if (settleHold === 'unreadable') {
+      // Fail closed and loud: nothing was settled tonight, and the run says so.
+      throw new Error(
+        'Referral bonus settle: the payouts hold could not be read, so nothing was settled; see the log line above.',
+      );
+    }
     if (settle.failed > 0) {
       throw new Error(
         `Referral bonus settle: ${settle.failed} bonus(es) could not be settled; see the log lines above.`,
       );
     }
+    if (clawbackHold === 'unreadable') {
+      // Fail closed and loud, as the settle step does.
+      throw new Error(
+        'Referral bonus clawback: the payouts hold could not be read, so nothing was taken back or given back; see the log line above.',
+      );
+    }
+    if (clawbackFailed > 0) {
+      throw new Error(
+        `Referral bonus clawback: ${clawbackFailed} bonus(es) or page(s) could not be handled; see the log lines above.`,
+      );
+    }
+  }
+
+  /**
+   * #3484: whether the admin Payouts hold (`referral_bonus_paused`) lets the
+   * referral bonus settle step run tonight. Read exactly as the mint reads it
+   * in `buildReferralBonusHook`: only a stored `true` holds, and a composition
+   * without the programme service reads as running.
+   *
+   * A hold that cannot be read fails closed: the step is skipped, only the
+   * error's kind is logged (its text can carry member data), and `handleCron`
+   * fails the run after everything else in it has run.
+   */
+  private async referralBonusSettleHold(
+    mode: Exclude<ReferralBonusSettleMode, 'off'>,
+  ): Promise<'clear' | 'held' | 'unreadable'> {
+    return this.payoutsHoldFor(`Referral bonus settle (${mode})`);
+  }
+
+  /**
+   * 18B (#4812): the payouts hold for one nightly referral step, logged under
+   * that step's name, and read exactly as `referralBonusSettleHold` read it.
+   */
+  private async payoutsHoldFor(
+    step: string,
+  ): Promise<'clear' | 'held' | 'unreadable'> {
+    const programme = this.referralProgramme;
+    let settings: { referral_bonus_paused?: unknown } | undefined;
+    try {
+      settings = await programme?.rewardSettings();
+    } catch (error) {
+      this.logger.error(
+        `${step} skipped: the payouts hold could not be read (${referralDispatchErrorKind(error)}).`,
+      );
+      return 'unreadable';
+    }
+    if (settings?.referral_bonus_paused !== true) return 'clear';
+    this.logger.warn(`${step} skipped: payouts are on hold.`);
+    return 'held';
   }
 
   /**

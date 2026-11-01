@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomInt } from 'node:crypto';
+import { optimiseGeneralDestinationHash } from './optimise-general-destination';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -75,8 +76,6 @@ const OPTIMISE_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([
  */
 const OPTIMISE_CATALOG_READ_BUDGET_MS = 30 * 60_000;
 const OPTIMISE_DEFAULT_BASE = 'https://public.api.optimisemedia.com/v1';
-/** Deeplink identity hash sentinel for a general (no-destination) mint. */
-const GENERAL_DESTINATION_SENTINEL = 'optimise-general-destination';
 
 type OptimiseCampaign = Record<string, unknown>;
 
@@ -474,9 +473,8 @@ export class OptimiseService {
   }
 
   private destinationHash(destination: string): string {
-    return createHash('sha256')
-      .update(destination || GENERAL_DESTINATION_SENTINEL, 'utf8')
-      .digest('hex');
+    if (!destination) return optimiseGeneralDestinationHash();
+    return createHash('sha256').update(destination, 'utf8').digest('hex');
   }
 
   /**

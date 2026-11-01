@@ -1,4 +1,8 @@
 import { ExploreService } from './explore.service';
+import {
+  xtraMemberRate,
+  xtraPartnerFractionFloor,
+} from './involve-xtra.mappers';
 
 /**
  * Apply a Mongo projection string the way Mongoose does, so a test can prove
@@ -105,7 +109,11 @@ describe('ExploreService.listShops', () => {
 
     const filter = shopModel.find.mock.calls[0][0];
     expect(filter.shopType).toBe('mall');
-    expect(filter.cashbackRate).toEqual({ $gte: 0.02 });
+    // 0.02 is a member fraction. At the 30% fallback the stored partner
+    // fraction has to clear 0.02 / 0.7.
+    expect(filter.cashbackRate).toEqual({
+      $gte: xtraPartnerFractionFloor(0.02, 30),
+    });
     expect(String(filter.shopName)).toContain('alpha');
     expect(shopModel.__chain.sort).toHaveBeenCalledWith({
       syncedAt: -1,
@@ -338,6 +346,70 @@ describe('ExploreService.listShops lowest_cashback (design mix shop page)', () =
       _id: 1,
     });
   });
+
+  it('returns shops ordered by the member rate, highest first, cut and never the raw partner fraction', async () => {
+    const shopModel = chainModel(
+      [
+        { _id: 'low', shopId: 1, shopName: 'Low', cashbackRate: 0.015 },
+        { _id: 'high', shopId: 2, shopName: 'High', cashbackRate: 0.042 },
+      ],
+      2,
+    );
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const res = await service.listShops({ sort: 'highest_cashback' }, NOW);
+
+    expect(res.data.map((row) => row.shopId)).toEqual([2, 1]);
+    expect(res.data[0].cashbackRate).toBe(xtraMemberRate(0.042, 30));
+    expect(res.data[0].cashbackRate).toBe(0.0294);
+    // 1.5% x 0.7 = 1.05, cut, fraction 0.0105. Not the raw 0.015.
+    expect(res.data[1].cashbackRate).toBe(0.0105);
+    expect(shopModel.__chain.sort).toHaveBeenCalledWith({
+      cashbackRate: -1,
+      _id: 1,
+    });
+  });
+
+  it('lowest_cashback orders by the member rate, lowest first', async () => {
+    const shopModel = chainModel(
+      [
+        { _id: 'high', shopId: 2, cashbackRate: 0.042 },
+        { _id: 'low', shopId: 1, cashbackRate: 0.015 },
+      ],
+      2,
+    );
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    const res = await service.listShops({ sort: 'lowest_cashback' }, NOW);
+
+    expect(res.data.map((row) => row.shopId)).toEqual([1, 2]);
+    expect(res.data[0].cashbackRate).toBe(0.0105);
+  });
+
+  it('reads Fee Structure for the min-rate floor (25% fee, members keep 75%)', async () => {
+    const exec = jest.fn().mockResolvedValue({ system: 25 });
+    const lean = jest.fn().mockReturnValue({ exec });
+    const select = jest.fn().mockReturnValue({ lean });
+    const feeRateModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+      feeRateModel as never,
+    );
+
+    await service.listShops({ cashbackMin: 0.02 }, NOW);
+
+    expect(shopModel.find.mock.calls[0][0].cashbackRate).toEqual({
+      $gte: xtraPartnerFractionFloor(0.02, 25),
+    });
+  });
 });
 
 /**
@@ -379,7 +451,7 @@ describe('ExploreService.listShopsByIds', () => {
       _id: 'row-b',
       shopId: 202,
       shopName: 'Bravo',
-      cashbackRate: 0.02,
+      cashbackRate: xtraMemberRate(0.02, 30),
       offerId: 'offer-1',
     });
     expect(JSON.stringify(rows)).not.toContain('trackingLink');
@@ -461,7 +533,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       {
         shopId: 2422275,
         shopName: 'OPA Official',
-        cashbackRate: 0.7147,
+        cashbackRate: xtraMemberRate(0.7147, 30),
         offerId: 'offer-shopee',
       },
     ]);

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routerState = vi.hoisted(() => ({
@@ -110,6 +110,22 @@ vi.mock("@mobile/auth/socialLinkClient", () => {
   };
 });
 
+// #4417 s3d-2: the page's own "Confirm it's you" sheet. The hook itself is
+// covered by add-sign-in-step-up-hook.render.test.tsx; here it answers as each
+// test says, and its sheet is a marker that shows the page renders it.
+const stepUp = vi.hoisted(() => ({ requestProof: vi.fn() }));
+vi.mock("@mobile/screens/guide/profileInfo/useAddSignInStepUp", async () => {
+  const { createElement: h } = await import("react");
+  const { View } = await import("react-native");
+  return {
+    useAddSignInStepUp: () => ({
+      requestProof: stepUp.requestProof,
+      requestTelegramAgain: async () => null,
+      sheet: h(View, { testID: "line-callback-step-up-sheet" }),
+    }),
+  };
+});
+
 const hapticsSuccess = vi.hoisted(() => vi.fn());
 const hapticsError = vi.hoisted(() => vi.fn());
 // The screen names moments through the real policy table (playHaptic); only the
@@ -137,6 +153,7 @@ import {
   type ReferralStore,
 } from "@mobile/auth/pendingReferral";
 import { CustomerLineAuthCallbackScreen } from "@mobile/screens/CustomerLineAuthCallbackScreen";
+import { SocialLinkError } from "@mobile/auth/socialLinkClient";
 
 describe("CustomerLineAuthCallbackScreen", () => {
   beforeEach(() => {
@@ -419,6 +436,240 @@ describe("CustomerLineAuthCallbackScreen", () => {
       });
       expect(socialLink.linkLine).not.toHaveBeenCalled();
       expect(lineAuth.exchange).toHaveBeenCalledOnce();
+    });
+  });
+
+  // #4417 s3d-2: a link the server asks to confirm runs step 1 on this page,
+  // after the return from LINE, then sends the same LIFF token again with the
+  // proof. Neither the proof nor the token crosses the LINE redirect.
+  describe("intent=link and step 1 on this page (#4417 s3d-2)", () => {
+    const FIRST = {
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "existing-backend-token",
+      idLine: "U123",
+      lineAccessToken: "line-access",
+    };
+    const LINKED = {
+      canUnlink: { facebook: false, google: true, line: true, telegram: false },
+      links: { facebook: false, google: true, line: true, telegram: false },
+    };
+    const asked = () => new SocialLinkError("STEP_UP_REQUIRED", 400);
+
+    /** Every key and value in this page's web storage, as one string. */
+    function storedText(): string {
+      const parts: string[] = [];
+      for (const storage of [window.localStorage, window.sessionStorage]) {
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index) ?? "";
+          parts.push(key, storage.getItem(key) ?? "");
+        }
+      }
+      return parts.join("\n");
+    }
+
+    beforeEach(() => {
+      routerState.params = { callbackUrl: "/profile/info", intent: "link" };
+      stepUp.requestProof.mockReset();
+    });
+
+    it("the page renders its own Confirm it's you sheet", async () => {
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      expect(screen.getByTestId("line-callback-step-up-sheet")).toBeTruthy();
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+    });
+
+    it("PIN: the server links at once (switches off) > no step 1, today's request, then the profile", async () => {
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(stepUp.requestProof).not.toHaveBeenCalled();
+      expect(socialLink.linkLine.mock.calls).toEqual([[FIRST]]);
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+    });
+
+    it("the server asks > step 1 for line_link on this page, then the same LIFF token again with the proof, then the profile", async () => {
+      socialLink.linkLine
+        .mockRejectedValueOnce(asked())
+        .mockResolvedValueOnce(LINKED);
+      stepUp.requestProof.mockResolvedValueOnce("proof-1");
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(stepUp.requestProof.mock.calls).toEqual([
+        [{ again: false, purpose: "line_link", support: false }],
+      ]);
+      expect(socialLink.linkLine.mock.calls).toEqual([
+        [FIRST],
+        [{ ...FIRST, reauthProof: "proof-1" }],
+      ]);
+      expect(lineAuth.resume).toHaveBeenCalledTimes(1);
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+      // Nothing of the proof or the LIFF token is kept or put in a URL.
+      expect(storedText()).not.toContain("proof-1");
+      expect(storedText()).not.toContain("line-access");
+      expect(JSON.stringify(routerState.replace.mock.calls)).not.toContain(
+        "proof-1",
+      );
+    });
+
+    it("PIN (#4417 s3d-2 F1): the same account's token is refreshed during step 1 > round 1 sends the refreshed token with the proof", async () => {
+      socialLink.linkLine
+        .mockRejectedValueOnce(asked())
+        .mockResolvedValueOnce(LINKED);
+      stepUp.requestProof.mockImplementationOnce(async () => {
+        // The API client swapped in a new token for the same account while
+        // the sheet was open (an email or SMS code can take minutes).
+        sessionStore.getSession.mockResolvedValue({
+          _id: "user-a",
+          access_token: "refreshed-backend-token",
+          provider: "google",
+        });
+        return "proof-1";
+      });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(socialLink.linkLine.mock.calls).toEqual([
+        [FIRST],
+        [
+          {
+            ...FIRST,
+            backendAccessToken: "refreshed-backend-token",
+            reauthProof: "proof-1",
+          },
+        ],
+      ]);
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+    });
+
+    it("the member closes step 1 > back to the profile with no words, one request, the owner mark cleared", async () => {
+      socialLink.linkLine.mockRejectedValueOnce(asked());
+      stepUp.requestProof.mockResolvedValueOnce(null);
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(socialLink.linkLine).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Could not link LINE")).toBeNull();
+      expect(screen.queryByText("LINE account linked")).toBeNull();
+      expect(hapticsError).not.toHaveBeenCalled();
+      expect(hapticsSuccess).not.toHaveBeenCalled();
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+    });
+
+    it("the server says support > the sheet opens on support for line_link", async () => {
+      socialLink.linkLine.mockRejectedValueOnce(
+        new SocialLinkError("SUPPORT_REQUIRED", 400),
+      );
+      stepUp.requestProof.mockResolvedValueOnce(null);
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(stepUp.requestProof.mock.calls).toEqual([
+        [{ again: false, purpose: "line_link", support: true }],
+      ]);
+    });
+
+    it("the proof is refused twice > two rounds, the second says again, then the link-failed words", async () => {
+      socialLink.linkLine.mockRejectedValue(asked());
+      stepUp.requestProof
+        .mockResolvedValueOnce("proof-1")
+        .mockResolvedValueOnce("proof-2");
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("Could not link LINE")).toBeTruthy();
+      });
+      expect(stepUp.requestProof).toHaveBeenCalledTimes(2);
+      expect(stepUp.requestProof).toHaveBeenLastCalledWith({
+        again: true,
+        purpose: "line_link",
+        support: false,
+      });
+      expect(
+        socialLink.linkLine.mock.calls.map(([body]) => body.reauthProof),
+      ).toEqual([undefined, "proof-1", "proof-2"]);
+      expect(routerState.replace).not.toHaveBeenCalled();
+    });
+
+    it("after two refused proofs > Try again starts over and asks again, so nothing is stuck", async () => {
+      socialLink.linkLine.mockRejectedValue(asked());
+      stepUp.requestProof
+        .mockResolvedValueOnce("proof-1")
+        .mockResolvedValueOnce("proof-2")
+        .mockResolvedValueOnce(null);
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("Could not link LINE")).toBeTruthy();
+      });
+      // The button has just appeared: let it settle before the tap (#2219).
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(stepUp.requestProof).toHaveBeenCalledTimes(3);
+      expect(stepUp.requestProof).toHaveBeenLastCalledWith({
+        again: false,
+        purpose: "line_link",
+        support: false,
+      });
+      expect(lineAuth.resume).toHaveBeenCalledTimes(2);
+    });
+
+    it("the account changes during step 1 > the link-expired words, and the proof is never sent", async () => {
+      socialLink.linkLine.mockRejectedValueOnce(asked());
+      stepUp.requestProof.mockImplementationOnce(async () => {
+        sessionStore.getSession.mockResolvedValue({
+          _id: "user-b",
+          access_token: "other-backend-token",
+          provider: "google",
+        });
+        return "proof-1";
+      });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("LINE linking expired")).toBeTruthy();
+      });
+      expect(socialLink.linkLine).toHaveBeenCalledTimes(1);
+      expect(lineAuth.pendingOwnerScope).toBeNull();
+      expect(routerState.replace).not.toHaveBeenCalled();
+    });
+
+    it("PIN: a refusal that is not step 1 > its own words, no step 1", async () => {
+      socialLink.linkLine.mockRejectedValue(
+        new SocialLinkError("IDENTITY_TAKEN", 409),
+      );
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("Could not link LINE")).toBeTruthy();
+      });
+      expect(stepUp.requestProof).not.toHaveBeenCalled();
+      expect(socialLink.linkLine).toHaveBeenCalledTimes(1);
     });
   });
 });

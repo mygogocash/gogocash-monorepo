@@ -6,6 +6,7 @@ import { partnerLabel } from 'src/admin/brand-pages/brand-page.util';
 import { OpsAlertService } from './ops-alert.service';
 import {
   INVOLVE_NOTICE_PARTNER,
+  POSTBACK_AWAITS_PULL_NOTICE_REASON,
   bangkokDayKey,
   isConversionSaveFailureAlertEnabled,
   noticeCode,
@@ -37,6 +38,21 @@ export interface PartnerNoticeTotals {
   readonly held: number;
   readonly dropped: number;
   readonly save_failed: number;
+}
+
+/**
+ * #3107 D36 — Involve postbacks in one window that waited for the daily pull
+ * (logged `dropped` with reason `postback_awaits_pull`), and the orders they
+ * name. Partner conversion ids only, never a member.
+ */
+export interface AwaitingPullNotices {
+  /** Every such notice, including one logged without a usable conversion id. */
+  readonly postbacks: number;
+  /** Each order named once, with when its latest such notice arrived. */
+  readonly orders: readonly {
+    readonly conversion_id: string;
+    readonly latest_at: Date;
+  }[];
 }
 
 /**
@@ -153,6 +169,49 @@ export class PartnerOrderNoticeService {
       total: counts.saved + counts.held + counts.dropped + counts.save_failed,
       ...counts,
     };
+  }
+
+  /**
+   * #3107 D36 — the notices from `partner` received in `[from, to)` that were
+   * dropped as `postback_awaits_pull`, counted, and the orders they name with
+   * the arrival of each order's latest one. Read only, on the partner-and-time
+   * index, like `totalsBetween`.
+   */
+  async awaitingPullBetween(
+    partner: string,
+    from: Date,
+    to: Date,
+  ): Promise<AwaitingPullNotices> {
+    const rows = await this.noticeModel.aggregate<{
+      _id: unknown;
+      count: number;
+      latest_at: Date;
+    }>([
+      {
+        $match: {
+          partner,
+          received_at: { $gte: from, $lt: to },
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_NOTICE_REASON,
+        },
+      },
+      {
+        $group: {
+          _id: '$conversion_id',
+          count: { $sum: 1 },
+          latest_at: { $max: '$received_at' },
+        },
+      },
+    ]);
+    let postbacks = 0;
+    const orders: { conversion_id: string; latest_at: Date }[] = [];
+    for (const row of rows) {
+      postbacks += row.count;
+      if (typeof row._id === 'string') {
+        orders.push({ conversion_id: row._id, latest_at: row.latest_at });
+      }
+    }
+    return { postbacks, orders };
   }
 
   private async alertSaveFailed(input: {

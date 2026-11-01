@@ -22,7 +22,13 @@ export type UniversalSearchQueryKind =
   | "payout_id";
 
 export type UniversalSearchMatchKind =
-  "member" | "partner_record" | "claim" | "order_number" | "tap" | "payout";
+  | "member"
+  | "partner_record"
+  | "claim"
+  | "order_number"
+  | "tap"
+  | "payout"
+  | "order_key";
 
 export type UniversalSearchMember = {
   _id: string;
@@ -106,6 +112,8 @@ export type UniversalSearchResult = {
   claims_unavailable: boolean;
   compensations_unavailable: boolean;
   compensations_hidden: boolean;
+  /** #3132: the order-key read failed (its index is not built yet); order numbers then match on claims only. */
+  order_key_unavailable?: true;
 };
 
 const QUERY_KINDS: readonly UniversalSearchQueryKind[] = [
@@ -126,6 +134,7 @@ const MATCH_KINDS: readonly UniversalSearchMatchKind[] = [
   "order_number",
   "tap",
   "payout",
+  "order_key",
 ];
 
 export function emptyUniversalSearchResult(query = ""): UniversalSearchResult {
@@ -282,6 +291,9 @@ export async function universalSearch(
     claims_unavailable: body.claims_unavailable === true,
     compensations_unavailable: body.compensations_unavailable === true,
     compensations_hidden: body.compensations_hidden === true,
+    ...(body.order_key_unavailable === true
+      ? { order_key_unavailable: true as const }
+      : {}),
   };
 }
 

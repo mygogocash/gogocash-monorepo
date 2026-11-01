@@ -3,13 +3,20 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsIn,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+import {
+  ADD_SIGN_IN_PURPOSES,
+  type AddSignInPurpose,
+} from '../schemas/reauth-proof.schema';
 
 export class RegistrationTermsEvidenceDto {
   @ApiProperty({ required: false, example: '2.2' })
@@ -224,6 +231,22 @@ export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
   @IsString()
   @IsOptional()
   referral_id?: string;
+
+  /**
+   * GoGoCash sibling field, NOT part of Telegram's signed payload; stripped before HMAC verification.
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `telegram_link`,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   * The Telegram sign-in route (POST /auth/log-in/telegram) ignores it: the
+   * field is stripped before the HMAC.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**
@@ -283,13 +306,17 @@ export class FirebaseIdTokenDto {
   /**
    * #3665: the proof from POST /auth/reauth/phone, needed when the account
    * already has a verified phone and `idToken` proves a different number.
-   * #3670: the proof from POST /auth/reauth/add-phone, needed to add a first
-   * phone while PHONE_ADD_STEP_UP_ENABLED=1. Ignored otherwise.
+   * #3670: the `phone_add` proof from POST /auth/reauth/add-phone or
+   * /auth/reauth/add-sign-in, needed to add a first phone while
+   * PHONE_ADD_STEP_UP_ENABLED=1 or ADD_SIGN_IN_STEP_UP_ENABLED=1.
+   * #4417: on POST /auth/link/social, the `social_link` proof from POST
+   * /auth/reauth/add-sign-in, needed while ADD_SIGN_IN_STEP_UP_ENABLED=1.
+   * Ignored otherwise.
    */
   @ApiProperty({
     required: false,
     description:
-      'Proof from POST /auth/reauth/phone (to replace a verified phone) or POST /auth/reauth/add-phone (to add a first phone)',
+      'Proof from POST /auth/reauth/phone (to replace a verified phone), POST /auth/reauth/add-phone or /auth/reauth/add-sign-in (phone_add, a first phone; social_link, POST /auth/link/social)',
   })
   @IsString()
   @IsOptional()
@@ -312,11 +339,88 @@ export class ProveCurrentPhoneDto {
 }
 
 /**
+ * #3670 slice 2a: a Telegram Login Widget result, exactly as Telegram hands it
+ * to the app (`requestTelegramLogin()` in apps/app/src/auth/telegramLogin.ts).
+ * Every field is part of Telegram's signed data, so the app sends them
+ * unchanged and adds nothing. Used only inside the "prove it's you" bodies.
+ */
+export class TelegramReauthDto {
+  @ApiProperty({ example: 123456789 })
+  @Type(() => Number)
+  @IsNumber()
+  id: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  first_name: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  last_name?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  username?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  photo_url?: string;
+
+  @ApiProperty({ example: 1700000000 })
+  @Type(() => Number)
+  @IsNumber()
+  auth_date: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  hash: string;
+}
+
+/**
+ * #3670 slice 2c: an EIP-4361 (SIWE) message and its `personal_sign`
+ * signature, made in MiniPay by the account's main wallet over a nonce from
+ * POST /auth/reauth/minipay-nonce, in the shape MiniPay sign-in uses
+ * (buildMiniPaySiweMessage in apps/app/src/auth/minipaySiwe.ts). No address
+ * field: the server takes the wallet from the account. Used only inside the
+ * "prove it's you" bodies.
+ */
+export class MiniPayReauthDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  message: string;
+
+  @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{130}$/, {
+    message: 'signature must be a 0x-prefixed 130-char hex string',
+  })
+  signature: string;
+}
+
+/**
  * POST /auth/reauth/add-phone body (#3670, step 1 of adding a first phone).
  * Send exactly one: `idToken` from a Firebase sign-in made moments ago with
- * the account's own password or its main Facebook login, or `temp_token` from
+ * the account's own password or its main Facebook login, `temp_token` from
  * POST /auth/email/verify-otp for a code to the account's verified email (a
- * Google member sends that).
+ * Google member sends that), `telegram` (#3670 slice 2a): the Login Widget
+ * result of a fresh confirmation with the account's main Telegram login,
+ * `line_id_token` (#3670 slice 2b): the ID token of a fresh LINE login with
+ * the account's main LINE login, or `minipay` (#3670 slice 2c): a SIWE
+ * message and signature by the account's main MiniPay wallet over a nonce
+ * from POST /auth/reauth/minipay-nonce.
  */
 export class ProveForPhoneAddDto {
   @ApiProperty({
@@ -338,6 +442,134 @@ export class ProveForPhoneAddDto {
   @IsOptional()
   @MaxLength(4096)
   temp_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => TelegramReauthDto,
+    description:
+      "Telegram Login Widget result from a fresh confirmation with the account's main Telegram login, sent unchanged",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TelegramReauthDto)
+  telegram?: TelegramReauthDto;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "LINE ID token from a LINE login made in the last five minutes with the account's main LINE login (openid scope). Never a LINE access token.",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  line_id_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => MiniPayReauthDto,
+    description:
+      "MiniPay SIWE message and signature by the account's main wallet, over a nonce from POST /auth/reauth/minipay-nonce, made in the last five minutes",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MiniPayReauthDto)
+  minipay?: MiniPayReauthDto;
+}
+
+/**
+ * POST /auth/reauth/add-sign-in body (#4417, step 1 of adding any sign-in
+ * method). `purpose` names the one add route the proof is for. Send exactly
+ * one of `idToken` (a Firebase sign-in made moments ago through the account's
+ * own password, its main Facebook login, or a phone sign-up's own phone login),
+ * `temp_token` (POST /auth/email/verify-otp for a code to the account's
+ * verified email; a Google member sends that), `telegram` (#3670 slice 2a:
+ * the Login Widget result of a fresh confirmation with the account's main
+ * Telegram login), `line_id_token` (#3670 slice 2b: the ID token of a fresh
+ * LINE login with the account's main LINE login) and `minipay` (#3670 slice
+ * 2c: a SIWE message and signature by the account's main MiniPay wallet over
+ * a nonce from POST /auth/reauth/minipay-nonce).
+ */
+export class ProveForSignInAddDto {
+  @ApiProperty({
+    enum: [...ADD_SIGN_IN_PURPOSES],
+    description:
+      'The add route the proof is for: phone_add (POST /auth/firebase), social_link (POST /auth/link/social), email_password_link (POST /auth/link/email-password), line_link (POST /auth/link/line), telegram_link (POST /auth/link/telegram) or minipay_link (POST /auth/identities/minipay/link)',
+  })
+  @IsString()
+  @IsIn([...ADD_SIGN_IN_PURPOSES])
+  purpose: AddSignInPurpose;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Firebase ID token from a fresh sign-in with the account's own password, main Facebook login or phone sign-up login",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  idToken?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "Email OTP temp token from POST /auth/email/verify-otp for the account's verified email",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(4096)
+  temp_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => TelegramReauthDto,
+    description:
+      "Telegram Login Widget result from a fresh confirmation with the account's main Telegram login, sent unchanged",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TelegramReauthDto)
+  telegram?: TelegramReauthDto;
+
+  @ApiProperty({
+    required: false,
+    description:
+      "LINE ID token from a LINE login made in the last five minutes with the account's main LINE login (openid scope). Never a LINE access token.",
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(8192)
+  line_id_token?: string;
+
+  @ApiProperty({
+    required: false,
+    type: () => MiniPayReauthDto,
+    description:
+      "MiniPay SIWE message and signature by the account's main wallet, over a nonce from POST /auth/reauth/minipay-nonce, made in the last five minutes",
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => MiniPayReauthDto)
+  minipay?: MiniPayReauthDto;
+}
+
+/**
+ * POST /auth/reauth/minipay-nonce body (#3670 slice 2c): the add route the
+ * MiniPay proof is for. The nonce is bound to the member, the account's main
+ * MiniPay wallet and this purpose.
+ */
+export class MiniPayReauthNonceDto {
+  @ApiProperty({
+    enum: [...ADD_SIGN_IN_PURPOSES],
+    description:
+      'The add route the proof is for: the purpose then sent to POST /auth/reauth/add-sign-in, or phone_add for POST /auth/reauth/add-phone',
+  })
+  @IsString()
+  @IsIn([...ADD_SIGN_IN_PURPOSES])
+  purpose: AddSignInPurpose;
 }
 
 /**
@@ -432,6 +664,20 @@ export class LinkEmailPasswordDto {
   @IsString()
   @IsNotEmpty()
   temp_token: string;
+
+  /**
+   * #4417: the `email_password_link` proof from POST /auth/reauth/add-sign-in,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Proof from POST /auth/reauth/add-sign-in (purpose email_password_link)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**
@@ -448,6 +694,19 @@ export class LinkLineDto {
   @IsString()
   @IsNotEmpty()
   id_line: string;
+
+  /**
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `line_link`, needed
+   * while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 /**
@@ -548,6 +807,19 @@ export class MiniPaySiweLinkDto {
     message: 'signature must be a 0x-prefixed 130-char hex string',
   })
   signature: string;
+
+  /**
+   * #4417: the proof from POST /auth/reauth/add-sign-in for `minipay_link`,
+   * needed while ADD_SIGN_IN_STEP_UP_ENABLED=1. Ignored otherwise.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'Proof from POST /auth/reauth/add-sign-in for this link',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 export class LineAuthDto extends RegistrationTermsEvidenceDto {

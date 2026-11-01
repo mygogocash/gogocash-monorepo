@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsISO8601,
   IsInt,
   IsMongoId,
   IsNumber,
@@ -16,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -276,6 +278,21 @@ export class UpdateCatalogProductDto extends CreateCatalogProductDto {
 
   @IsOptional()
   inventory_quantity!: number;
+
+  /**
+   * #4369: the product's `updatedAt` as the page read it (`Date.toISOString`).
+   * When sent, the save lands only while the product is still at that
+   * version; otherwise it is refused with 409 `CATALOG_PRODUCT_CHANGED` and
+   * `current_stock`. Leave it out so a save without it (and archive) works
+   * as before. null, week, ordinal and offset forms are refused: they are
+   * not the instant the 409 sends back.
+   */
+  @ValidateIf((_body: unknown, value: unknown) => value !== undefined)
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, {
+    message: 'expected_updated_at must be a valid ISO 8601 date string',
+  })
+  expected_updated_at?: string;
 }
 
 export class UpdateShopDto {

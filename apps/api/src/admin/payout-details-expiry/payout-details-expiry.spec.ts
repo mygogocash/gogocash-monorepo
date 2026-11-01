@@ -1,7 +1,9 @@
 import {
+  PAYOUT_CORRECTION_REMINDER_LEAD_MS,
   PAYOUT_CORRECTION_WINDOW_MS,
   canExpireOnDeadline,
   isNoticeLate,
+  payoutCorrectionClockUnset,
   payoutDetailsExpiryMode,
   payoutDeadlineFrom,
 } from './payout-details-expiry';
@@ -144,6 +146,29 @@ describe('payout-details expiry (#3473) pure rules', () => {
     it('given a retry on the next daily tick > then the notice is late, so the deadline restarts', () => {
       expect(isNoticeLate(deadline, new Date(noticed.getTime() + DAY_MS))).toBe(
         true,
+      );
+    });
+  });
+
+  describe('the clock fields and the reminder lead (#3473 slice 2)', () => {
+    it('given an ask or re-ask > then the deadline, the notice and the reminder stamp are all cleared', () => {
+      expect(payoutCorrectionClockUnset()).toEqual({
+        payout_correction_expires_at: '',
+        payout_correction_noticed_at: '',
+        payout_correction_reminded_at: '',
+      });
+    });
+
+    it('given a notice at the 06:10 run on 9 Nov > then the reminder starts with the run on 21 Nov, day 12, and not the run before', () => {
+      // Due 25 Nov 00:00 Bangkok: the stated last day is 24 Nov.
+      const deadline = new Date('2026-11-24T17:00:00.000Z');
+      const day11Run = new Date('2026-11-19T23:10:00.000Z'); // 20 Nov 06:10 Bangkok
+      const day12Run = new Date('2026-11-20T23:10:00.000Z'); // 21 Nov 06:10 Bangkok
+      expect(deadline.getTime() - day11Run.getTime()).toBeGreaterThan(
+        PAYOUT_CORRECTION_REMINDER_LEAD_MS,
+      );
+      expect(deadline.getTime() - day12Run.getTime()).toBeLessThanOrEqual(
+        PAYOUT_CORRECTION_REMINDER_LEAD_MS,
       );
     });
   });

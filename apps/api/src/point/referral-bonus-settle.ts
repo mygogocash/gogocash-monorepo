@@ -1,4 +1,4 @@
-import type { Model } from 'mongoose';
+import type { Model, Types } from 'mongoose';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import {
@@ -6,8 +6,13 @@ import {
   canonicalConversionStatus,
   isRejectedConversionStatus,
 } from 'src/common/conversion-status';
+import { hasOpenPartnerReversal } from 'src/common/partner-reversal';
 import { isPartnerPaidConversion } from 'src/common/partner-paid';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import {
+  payoutRecordsDbOfModel,
+  recordPayoutAfterWrite,
+} from 'src/withdraw/payout-record-dual-write';
 import { referralBonusSourcePayoutKey } from './referral-bonus';
 import type {
   ReferralBonusAnalyticsHook,
@@ -78,6 +83,12 @@ function settleVerdictFor(source: Record<string, unknown>): SettleVerdict {
     const word = String(source.conversion_status).trim().toLowerCase();
     return { action: 'void', reason: `source_${word}` };
   }
+  // #3107 D3-B: a partner reversal after Confirmed keeps the friend's order
+  // approved and takes its cashback back as a line; the bonus is voided as a
+  // rejection voids it.
+  if (hasOpenPartnerReversal(source)) {
+    return { action: 'void', reason: 'source_partner_reversed' };
+  }
   // A `quarantined` status is not approved, so it holds below as well. The
   // reconciliation planner's quarantine marker is a separate hold of its own.
   const reconciliationHold =
@@ -144,6 +155,7 @@ export async function readFriendOrders(
         partner_status: 1,
         partner_paid_at: 1,
         legacy_point_reconciliation_status: 1,
+        partner_reversal_open_at: 1,
       },
     )
     .lean()) as unknown as Record<string, unknown>[];
@@ -251,7 +263,7 @@ function errorKind(error: unknown): string {
 }
 
 /** A compare-and-set that matched and changed its bonus. */
-function wonCompareAndSet(write: unknown): boolean {
+export function wonCompareAndSet(write: unknown): boolean {
   return (write as { modifiedCount?: number } | null)?.modifiedCount === 1;
 }
 
@@ -325,6 +337,11 @@ async function promoteBonus(
     return;
   }
   report.promoted += 1;
+  // #3114 S2b: the bonus's payout record follows it; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(deps.conversionModel), {
+    origin: 'conversions',
+    match: { _id: bonus._id as Types.ObjectId },
+  });
   // #3484 S2b (M1): the payout row carries the day it was paid, so the ledger and
   // the insights window a paid bonus by it. A stamped row is not matched again.
   await deps.referralPayoutModel.updateOne(
@@ -358,6 +375,11 @@ async function voidBonus(
     return;
   }
   report.voided += 1;
+  // #3114 S2b: the bonus's payout record follows it; never throws.
+  await recordPayoutAfterWrite(payoutRecordsDbOfModel(deps.conversionModel), {
+    origin: 'conversions',
+    match: { _id: bonus._id as Types.ObjectId },
+  });
   // A crash before this write leaves one slot counted for one night. The repair
   // at the start of the next apply run frees it.
   const key = String(bonus.referral_bonus_payout_key);

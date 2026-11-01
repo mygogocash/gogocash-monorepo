@@ -175,6 +175,10 @@ rows that a provider pull has populated with both `authoritative_payload` and
 `authoritative_verified_at`. It never promotes the original non-authoritative
 postback payload. The normal outbox consumer then performs progress and Point
 effects transactionally. It does not expose an arbitrary award command.
+With `CASHBACK_LOCK_ENABLED=1`, a resolution that applies or replays the
+verified payload also locks the order's member cashback when the order is now
+Confirmed (#3106, logged with `stage=after_reconciliation`; see
+`knowledge/delivery/kill-switches.md`).
 
 The outbox repair in this command scans every transition from the start. The
 60 s scheduled reconciliation does not: one process at a time holds a lease on

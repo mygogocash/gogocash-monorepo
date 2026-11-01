@@ -960,3 +960,125 @@ describe('ProgrammeRulesService.viewForOffer and report (#3130 slice D)', () => 
     expect(offerModel.find).not.toHaveBeenCalled();
   });
 });
+
+// #3884 slice 2: the go-live gate for a programme that goes live by itself. It
+// answers the same 409 as the manual gate, and passes a programme on the sync's
+// own reading of the partner terms only when no operator record is needed.
+describe('ProgrammeRulesService.assertAutoLiveAllowed (#3884 slice 2)', () => {
+  const codeOf = (error: unknown) =>
+    (error as ConflictException).getResponse() as { code?: string };
+  const ALLOWING = {
+    cashback: 'allowed',
+    allowed_methods: ['cashback', 'social_media'],
+    prohibited_methods: [],
+  };
+
+  it('passes on the sync-recorded partner terms alone, and says so', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(
+      termsRow('Allowed Promotion Methods: Cashback, Social Media', ALLOWING),
+    );
+
+    await expect(
+      service.assertAutoLiveAllowed(String(row._id)),
+    ).resolves.toEqual({ viaPartnerTerms: true });
+  });
+
+  it('refuses 409 PROGRAMME_RULES_MISSING with no record and no sync reading', async () => {
+    const row = offer();
+    const { service } = setup([row]);
+
+    const failure = await service
+      .assertAutoLiveAllowed(String(row._id))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_MISSING');
+  });
+
+  it('refuses PROGRAMME_RULES_PROHIBIT_CASHBACK when the operator record prohibits, even with an allowing sync reading', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(
+      operatorRow({
+        cashback: 'prohibited',
+        allowed_methods: [],
+        prohibited_methods: ['cashback'],
+      }),
+      termsRow('Allowed Promotion Methods: Cashback, Social Media', ALLOWING),
+    );
+
+    const failure = await service
+      .assertAutoLiveAllowed(String(row._id))
+      .catch((error: unknown) => error);
+
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_PROHIBIT_CASHBACK');
+  });
+
+  it('passes an operator record, and does not say the partner terms let it pass', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.rows.push(operatorRow());
+
+    await expect(
+      service.assertAutoLiveAllowed(String(row._id)),
+    ).resolves.toEqual({ viaPartnerTerms: false });
+  });
+
+  it('refuses an unknown programme with PROGRAMME_RULES_MISSING', async () => {
+    const { service } = setup([]);
+
+    const failure = await service
+      .assertAutoLiveAllowed(String(new Types.ObjectId()))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect(codeOf(failure).code).toBe('PROGRAMME_RULES_MISSING');
+  });
+
+  it('fails closed when the records cannot be read', async () => {
+    const row = offer();
+    const { service, records } = setup([row]);
+    records.findOne.mockImplementation(() => {
+      throw new Error('db down');
+    });
+
+    await expect(service.assertAutoLiveAllowed(row._id)).rejects.toThrow(
+      'db down',
+    );
+  });
+
+  it('writes nothing: no rules record, offer row, activity row or alert', async () => {
+    const row = offer();
+    const { service, records, offerModel, opsAlerts, adminActivity } = setup([
+      row,
+    ]);
+    records.rows.push(
+      termsRow('Allowed Promotion Methods: Cashback, Social Media', ALLOWING),
+    );
+
+    await service.assertAutoLiveAllowed(String(row._id));
+
+    for (const write of [
+      'create',
+      'updateOne',
+      'updateMany',
+      'findOneAndUpdate',
+      'deleteOne',
+      'deleteMany',
+    ] as const) {
+      expect(records[write]).not.toHaveBeenCalled();
+    }
+    for (const write of [
+      'updateOne',
+      'updateMany',
+      'findByIdAndUpdate',
+      'findOneAndUpdate',
+    ] as const) {
+      expect(offerModel[write]).not.toHaveBeenCalled();
+    }
+    expect(adminActivity.append).not.toHaveBeenCalled();
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+  });
+});

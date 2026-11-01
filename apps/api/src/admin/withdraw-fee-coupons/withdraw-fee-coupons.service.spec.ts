@@ -6,6 +6,11 @@ import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
+import {
   CreateWithdrawFeeCouponDto,
   UpdateWithdrawFeeCouponDto,
 } from './dto/withdraw-fee-coupon.dto';
@@ -134,6 +139,7 @@ describe('WithdrawFeeCouponsService', () => {
           end_at: '2026-12-31T00:00:00.000Z',
         },
         actor,
+        HQ_ACCESS,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
@@ -152,6 +158,7 @@ describe('WithdrawFeeCouponsService', () => {
           end_at: '2026-12-31T00:00:00.000Z',
         },
         actor,
+        HQ_ACCESS,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
@@ -170,7 +177,7 @@ describe('WithdrawFeeCouponsService', () => {
     });
     countDocuments.mockResolvedValue(0);
 
-    await service.list({ search: 'SAVE.*' });
+    await service.list({ search: 'SAVE.*' }, HQ_ACCESS);
 
     expect(find).toHaveBeenCalledWith({
       $or: [
@@ -197,6 +204,7 @@ describe('WithdrawFeeCouponsService', () => {
         end_at: '2026-12-31T00:00:00.000Z',
       },
       actor,
+      HQ_ACCESS,
     );
 
     expect(create).toHaveBeenCalledWith(
@@ -241,6 +249,7 @@ describe('WithdrawFeeCouponsService', () => {
             [property]: value,
           },
           actor,
+          HQ_ACCESS,
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(create).not.toHaveBeenCalled();
@@ -255,7 +264,7 @@ describe('WithdrawFeeCouponsService', () => {
         mockCreatedCoupon();
 
         await expect(
-          service.create(boundedCreateDto(), { ...actor, role }),
+          service.create(boundedCreateDto(), { ...actor, role }, HQ_ACCESS),
         ).rejects.toBeInstanceOf(ForbiddenException);
         expect(create).not.toHaveBeenCalled();
       },
@@ -266,7 +275,7 @@ describe('WithdrawFeeCouponsService', () => {
       mockCreatedCoupon();
 
       await expect(
-        service.create(boundedCreateDto(), approverActor),
+        service.create(boundedCreateDto(), approverActor, HQ_ACCESS),
       ).resolves.toMatchObject({ code: 'SAVE10' });
       expect(create).toHaveBeenCalledWith(
         [expect.objectContaining({ code: 'SAVE10' })],
@@ -310,7 +319,11 @@ describe('WithdrawFeeCouponsService', () => {
       mockCreatedCoupon();
 
       await expect(
-        service.create({ ...boundedCreateDto(), ...patch }, approverActor),
+        service.create(
+          { ...boundedCreateDto(), ...patch },
+          approverActor,
+          HQ_ACCESS,
+        ),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(create).not.toHaveBeenCalled();
     });
@@ -334,6 +347,7 @@ describe('WithdrawFeeCouponsService', () => {
             quantity: undefined,
           },
           superadminActor,
+          HQ_ACCESS,
         ),
       ).resolves.toMatchObject({
         discount_mode: 'waive',
@@ -347,7 +361,7 @@ describe('WithdrawFeeCouponsService', () => {
       appendRequired.mockRejectedValueOnce(new Error('audit unavailable'));
 
       await expect(
-        service.create(boundedCreateDto(), approverActor),
+        service.create(boundedCreateDto(), approverActor, HQ_ACCESS),
       ).rejects.toThrow('audit unavailable');
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(appendRequired).toHaveBeenCalledWith(
@@ -365,7 +379,7 @@ describe('WithdrawFeeCouponsService', () => {
       const service = await buildService();
 
       await expect(
-        service.update(couponId, { name: 'Renamed' }, supportActor),
+        service.update(couponId, { name: 'Renamed' }, supportActor, HQ_ACCESS),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(findById).not.toHaveBeenCalled();
     });
@@ -376,7 +390,7 @@ describe('WithdrawFeeCouponsService', () => {
       findById.mockResolvedValue(coupon);
 
       await expect(
-        service.update(couponId, { name: 'Renamed' }, approverActor),
+        service.update(couponId, { name: 'Renamed' }, approverActor, HQ_ACCESS),
       ).resolves.toMatchObject({ name: 'Save ten' });
       expect(findById).toHaveBeenCalledWith(couponId, null, { session });
       expect(coupon.save).toHaveBeenCalledWith({ session });
@@ -413,7 +427,7 @@ describe('WithdrawFeeCouponsService', () => {
         findById.mockResolvedValue(coupon);
 
         await expect(
-          service.update(couponId, dto, approverActor),
+          service.update(couponId, dto, approverActor, HQ_ACCESS),
         ).rejects.toBeInstanceOf(ForbiddenException);
         expect(coupon.save).not.toHaveBeenCalled();
       },
@@ -429,6 +443,7 @@ describe('WithdrawFeeCouponsService', () => {
           couponId,
           { discount_mode: 'waive', unlimited_quantity: true },
           superadminActor,
+          HQ_ACCESS,
         ),
       ).resolves.toMatchObject({ code: 'SAVE10' });
       expect(coupon.save).toHaveBeenCalledTimes(1);
@@ -441,7 +456,7 @@ describe('WithdrawFeeCouponsService', () => {
       appendRequired.mockRejectedValueOnce(new Error('audit unavailable'));
 
       await expect(
-        service.update(couponId, { name: 'Renamed' }, approverActor),
+        service.update(couponId, { name: 'Renamed' }, approverActor, HQ_ACCESS),
       ).rejects.toThrow('audit unavailable');
       expect(coupon.save).toHaveBeenCalledWith({ session });
       expect(appendRequired).toHaveBeenCalledWith(
@@ -450,6 +465,132 @@ describe('WithdrawFeeCouponsService', () => {
       );
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /*
+   * #4361: create and update (an edit, or a switch off) refuse by scope
+   * before any read, transaction or activity row: never a country team, TH
+   * included, as before; never markets without Thailand, as the list.
+   */
+  describe('scope on create and update (#4361)', () => {
+    const couponId = new Types.ObjectId().toHexString();
+    const COUNTRY_TEAMS =
+      'Country teams cannot change worldwide brand settings.';
+    const TH_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const VN_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const EMPTY_ASSIGNMENT: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: [] },
+      countrySet: [],
+    };
+    const SEA_REGION: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'],
+    };
+    const REGION_WITHOUT_TH: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['mekong'] },
+      countrySet: ['VN', 'LA'],
+    };
+
+    it.each<[string, AdminGeoAccess]>([
+      ['head office', HQ_ACCESS],
+      ['a region admin whose region has Thailand', SEA_REGION],
+    ])('lets %s create, edit and switch off', async (_label, access) => {
+      const service = await buildService();
+      mockCreatedCoupon();
+      const coupon = existingCoupon();
+      findById.mockResolvedValue(coupon);
+      await expect(
+        service.create(boundedCreateDto(), approverActor, access),
+      ).resolves.toMatchObject({ code: 'SAVE10' });
+      await expect(
+        service.update(couponId, { disabled: true }, approverActor, access),
+      ).resolves.toMatchObject({ code: 'SAVE10' });
+      expect(coupon.save).toHaveBeenCalledWith({ session });
+      expect(appendRequired).toHaveBeenCalledTimes(2);
+    });
+
+    it.each<[string, AdminGeoAccess, string]>([
+      ['a country admin with Thailand', TH_ONLY, COUNTRY_TEAMS],
+      ['a country admin without Thailand', VN_ONLY, COUNTRY_TEAMS],
+      ['an admin with an empty assignment', EMPTY_ASSIGNMENT, COUNTRY_TEAMS],
+      [
+        'a region admin whose region lacks Thailand',
+        REGION_WITHOUT_TH,
+        ADMIN_GEO_OUT_OF_SCOPE,
+      ],
+    ])(
+      'refuses %s on create and update, before any read, transaction or activity row',
+      async (_label, access, message) => {
+        const service = await buildService();
+        for (const store of [create, findById]) {
+          store.mockImplementation(() => {
+            throw new Error('a refused admin reached the store');
+          });
+        }
+        const refused = new ForbiddenException(message);
+        await expect(
+          service.create(boundedCreateDto(), superadminActor, access),
+        ).rejects.toThrow(refused);
+        await expect(
+          service.update(couponId, { disabled: true }, superadminActor, access),
+        ).rejects.toThrow(refused);
+        expect(startSession).not.toHaveBeenCalled();
+        expect(create).not.toHaveBeenCalled();
+        expect(findById).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, AdminGeoAccess, string]>([
+      ['a country admin with Thailand', TH_ONLY, COUNTRY_TEAMS],
+      [
+        'a region admin whose region lacks Thailand',
+        REGION_WITHOUT_TH,
+        ADMIN_GEO_OUT_OF_SCOPE,
+      ],
+    ])(
+      'refuses %s by scope first: before the role, the input and the id checks',
+      async (_label, access, message) => {
+        const service = await buildService();
+        const refused = new ForbiddenException(message);
+        await expect(
+          service.create(
+            { ...boundedCreateDto(), discount_value: -1 },
+            supportActor,
+            access,
+          ),
+        ).rejects.toThrow(refused);
+        await expect(
+          service.update('not-an-id', {}, supportActor, access),
+        ).rejects.toThrow(refused);
+        expect(startSession).not.toHaveBeenCalled();
+      },
+    );
+
+    it('requires the scope on list, summary, create and update (type-level)', () => {
+      // #4361 (#4794 LOW-3). The directives are the assertion: `tsc --noEmit`
+      // covers spec files and fails on an unused '@ts-expect-error' the day any
+      // of these takes a default again. Never called.
+      function omitTheScope(service: WithdrawFeeCouponsService) {
+        return [
+          // @ts-expect-error the scope is required
+          service.list({}),
+          // @ts-expect-error the scope is required
+          service.summary(undefined, new Date()),
+          // @ts-expect-error the scope is required
+          service.create(boundedCreateDto(), approverActor),
+          // @ts-expect-error the scope is required
+          service.update('id', {}, approverActor),
+        ];
+      }
+      expect(omitTheScope).toEqual(expect.any(Function));
     });
   });
 });

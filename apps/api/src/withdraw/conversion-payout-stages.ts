@@ -4,6 +4,7 @@ import {
   buildConversionMaxCapExpression,
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
+import { isCashbackLockEnabled } from './cashback-lock';
 import { cutMoney2Expression } from './cut-money';
 import { SYNTHETIC_PAYOUT_OFFER_NAMES } from './synthetic-payout-conversion';
 import {
@@ -40,11 +41,16 @@ import {
  *     `feeMaxCap` (#2837 / D1). Then cut to 2 decimals. Steps 2-3 are unchanged
  *     and uncut for every purchase without saved terms, so no amount a member
  *     already has moves.
+ *  5. #3106: while CASHBACK_LOCK_ENABLED is `1`, a purchase locked at
+ *     Confirmed (`locked_cashback`) pays that amount instead of steps 2-4
+ *     (`lockedCashbackOf` in cashback-lock.ts is the JS twin). Off, the stages
+ *     are exactly steps 1-4.
  *
  * The JS twin is `effectiveMaxCap` + `cappedConversionNet`, and
  * `storedPurchaseTerms` + `purchaseTermsNet` for step 4
  * (withdraw-conversion-cap.ts); test/conversion-payout-parity.e2e-spec.ts runs
- * these stages on a real MongoDB and checks every row against it.
+ * steps 1-4 on a real MongoDB and checks every row against it. Step 5 is
+ * checked against its JS twin in conversion-payout-stages.spec.ts only.
  */
 export function buildConversionPayoutStages(args: {
   /** `FeeRate.system`, the fee percentage GoGoCash keeps. */
@@ -59,6 +65,49 @@ export function buildConversionPayoutStages(args: {
    */
   upsizeEnforceFrom?: Date | null;
 }): PipelineStage.AddFields[] {
+  // Steps 2-4: what a purchase pays, on its saved terms or the live ones.
+  const purchasePayout: Record<string, unknown> = {
+    $cond: [
+      { $isNumber: '$terms_fee_percent' },
+      purchaseTermsPayoutExpression(args.feeMaxCap),
+      {
+        $let: {
+          vars: {
+            payoutAfterFee: {
+              $subtract: [
+                '$payout',
+                {
+                  $divide: [
+                    { $multiply: ['$payout', args.feeSystemPercent] },
+                    100,
+                  ],
+                },
+              ],
+            },
+            // #998 + SEC-9: the same time effectiveMaxCap judges —
+            // purchase time, else first stored, else capped.
+            conversionAt: conversionCapTimeExpression(),
+          },
+          in: {
+            $cond: [
+              // Pre-disclosure: FeeRate.system only — no Max cap.
+              { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
+              '$$payoutAfterFee',
+              {
+                $cond: [
+                  { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                  '$max_cap',
+                  '$$payoutAfterFee',
+                ],
+              },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  // Step 5 (#3106): read on every build, so a Railway change applies.
+  const lockOn = isCashbackLockEnabled();
   return [
     {
       $addFields: {
@@ -85,46 +134,7 @@ export function buildConversionPayoutStages(args: {
               ],
             },
             '$payout',
-            {
-              $cond: [
-                { $isNumber: '$terms_fee_percent' },
-                purchaseTermsPayoutExpression(args.feeMaxCap),
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', args.feeSystemPercent] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                      // #998 + SEC-9: the same time effectiveMaxCap judges —
-                      // purchase time, else first stored, else capped.
-                      conversionAt: conversionCapTimeExpression(),
-                    },
-                    in: {
-                      $cond: [
-                        // Pre-disclosure: FeeRate.system only — no Max cap.
-                        { $lt: ['$$conversionAt', args.maxCapEnforceFrom] },
-                        '$$payoutAfterFee',
-                        {
-                          $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
-                            '$$payoutAfterFee',
-                          ],
-                        },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
+            lockOn ? lockedCashbackExpression(purchasePayout) : purchasePayout,
           ],
         },
       },
@@ -183,4 +193,26 @@ export function purchaseTermsPayoutExpression(
       },
     },
   });
+}
+
+/**
+ * #3106 — step 5: the MongoDB twin of `lockedCashbackOf`. While the lock
+ * switch is on, an order carrying a locked cashback (a number at or above
+ * 0) pays it; anything else pays `otherwise`, steps 2-4.
+ */
+function lockedCashbackExpression(
+  otherwise: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    $cond: [
+      {
+        $and: [
+          { $isNumber: '$locked_cashback' },
+          { $gte: ['$locked_cashback', 0] },
+        ],
+      },
+      '$locked_cashback',
+      otherwise,
+    ],
+  };
 }

@@ -64,6 +64,20 @@ so the next cron retries (same pattern as Firebase delete failure).
 Anonymous `c:` consent-keyed rows are not joinable to an account and are out of
 scope for this purge path.
 
+## Sign-in identity purge (account deletion)
+
+`user_identities` can hold the member's wallet, LINE, Telegram, Google and
+Facebook ids next to their account id. Today only MiniPay wallet rows are
+written there. The anonymizing purge deletes every
+row of the member, active and released (`UserIdentityService.purgeForUser`,
+#4644), before it blanks PII. A failed delete skips the anonymize so the next
+cron retries, and that night's `ops.account.erasure_incomplete` alert counts
+the account. The rows are deleted, not released: a released row still names
+the wallet next to the erased account, nothing reads released rows, and the
+money history keeps its own copy (`withdraws`, partner event receipts).
+Accounts erased before #4644 can still hold rows; the read-only count is on
+the ticket.
+
 ## Terms acceptance and decision history
 
 PDPA data exports include the subject's minimized `termsAcceptances` evidence

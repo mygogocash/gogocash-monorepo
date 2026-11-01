@@ -12,6 +12,12 @@ import type { RewardKind } from '../rewards/reward-record';
 import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
+import {
+  recordPayoutAfterWrite,
+  recordPayoutSource,
+  resolvePayoutRecordDualWrite,
+  type PayoutDualWriteDb,
+} from 'src/withdraw/payout-record-dual-write';
 
 /**
  * The one write path for a `walletadjustments` row (#3483).
@@ -98,11 +104,17 @@ export async function commitWalletAdjustment(
 ): Promise<Record<string, unknown>> {
   const { userId, effect, actor, idempotencyKey } = input;
   const effectHash = walletAdjustmentEffectHash(effect);
+  // #3114 S2b: the payout record joins this transaction. The mode is decided
+  // before it starts, so reading the index can never abort the adjustment.
+  const payoutRecordsDb = deps.connection.db as unknown as PayoutDualWriteDb;
+  const payoutRecordMode = await resolvePayoutRecordDualWrite(payoutRecordsDb);
+  let createdId: Types.ObjectId | undefined;
   const session = await deps.connection.startSession();
   let adjustment: { toObject(): Record<string, unknown> } | undefined;
   try {
     await session.withTransaction(async () => {
       adjustment = undefined;
+      createdId = undefined;
       // Same per-user serialization point as withdrawal creation: orders this
       // write against every concurrent balance check and against a racing
       // retry of the same command.
@@ -163,6 +175,14 @@ export async function commitWalletAdjustment(
         session,
       );
       adjustment = created;
+      createdId = (created as { _id?: Types.ObjectId })._id;
+      if (payoutRecordMode === 'apply') {
+        await recordPayoutSource(
+          payoutRecordsDb,
+          { origin: 'walletadjustments', match: { _id: createdId } },
+          { mode: 'apply', now: new Date(), session },
+        );
+      }
     });
   } finally {
     await session.endSession();
@@ -170,6 +190,14 @@ export async function commitWalletAdjustment(
 
   if (!adjustment) {
     throw new ConflictException('Wallet adjustment was not committed');
+  }
+  // #3114 S2b: the dry run logs after the commit, outside the session.
+  if (createdId && payoutRecordMode === 'dry-run') {
+    await recordPayoutAfterWrite(
+      payoutRecordsDb,
+      { origin: 'walletadjustments', match: { _id: createdId } },
+      'dry-run',
+    );
   }
   return adjustment.toObject();
 }

@@ -254,6 +254,163 @@ describe("all conversions", () => {
       filterConversions(lines, { ...none, search: "48577" }, now),
     ).toHaveLength(1);
   });
+
+  it("a take-back line and a restore line are their own rows, signed, never rewards (#3107)", () => {
+    const takeBack = {
+      _id: "adj-1",
+      row_kind: "partner_reversal",
+      partner_reversal_kind: "take_back",
+      conversion_id: "900001",
+      offer_name: "Lazada",
+      reason: "Lazada notice: Order was cancelled or returned",
+      conversion_status: "approved",
+      payout: -50,
+      sale_amount: 0,
+      currency: "THB",
+      datetime_conversion: "2026-10-29T03:00:00.000Z",
+    };
+    const restore = {
+      ...takeBack,
+      _id: "adj-2",
+      partner_reversal_kind: "restore",
+      payout: 50,
+      reason: "Lazada notice: confirmed again",
+      datetime_conversion: "2026-11-05T03:00:00.000Z",
+    };
+
+    const lines = conversionLines([takeBack, restore], 30, []);
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({
+      key: "pr-adj-2",
+      type: { label: "Restore", tone: "plus" },
+      status: { label: "Restored", tone: "positive" },
+      offer: "Lazada",
+      sub: "Lazada notice: confirmed again",
+      ggc: "0.00",
+    });
+    expect(lines[1]).toMatchObject({
+      key: "pr-adj-1",
+      type: { label: "Take-back", tone: "danger" },
+      status: { label: "Taken back", tone: "danger" },
+      sub: "Lazada notice: Order was cancelled or returned",
+      ggc: "0.00",
+    });
+    expect(lines[1]?.user).toBe(lines[1]?.payout);
+    expect(lines[1]?.user.startsWith("-")).toBe(true);
+  });
+
+  /*
+   * 18B (#4812, R119): an inviter's referral bonus take-back or give-back line
+   * is titled for what it is: never its offer name ("Referral bonus", the API's
+   * label, or a shop), never the partner's Take-back or Restore. A partner's
+   * line beside it reads exactly as before.
+   */
+  it("a referral bonus take-back and give-back line are titled for what they are; a partner's line is unchanged (18B, R119)", () => {
+    const takenBack = {
+      _id: "adj-r1",
+      row_kind: "partner_reversal",
+      partner_reversal_kind: "take_back",
+      partner_reversal_subject: "referral_bonus",
+      conversion_id: "4419023",
+      offer_name: "Referral bonus",
+      reason:
+        "Referral bonus taken back: the friend's order 4419023 was rejected",
+      conversion_status: "approved",
+      payout: -32,
+      sale_amount: 0,
+      currency: "THB",
+      datetime_conversion: "2026-10-29T03:00:00.000Z",
+    };
+    const givenBack = {
+      ...takenBack,
+      _id: "adj-r2",
+      partner_reversal_kind: "restore",
+      reason: undefined,
+      payout: 32,
+      datetime_conversion: "2026-10-30T03:00:00.000Z",
+    };
+    const partner = {
+      ...takenBack,
+      _id: "adj-p1",
+      partner_reversal_subject: undefined,
+      offer_name: "Lazada",
+      reason: "Lazada notice: Order was cancelled or returned",
+      payout: -50,
+      datetime_conversion: "2026-10-28T03:00:00.000Z",
+    };
+
+    const lines = conversionLines([takenBack, givenBack, partner], 30, []);
+
+    expect(lines.map((line) => line.key)).toEqual([
+      "pr-adj-r2",
+      "pr-adj-r1",
+      "pr-adj-p1",
+    ]);
+    expect(lines[0]).toMatchObject({
+      offer: "Referral bonus given back",
+      sub: "",
+      // founder, 1 Nov 2026, #4812: short pill words; the offer keeps the title.
+      type: { label: "Bonus given back", tone: "plus" },
+      status: { label: "Given back", tone: "positive" },
+      payout: "32.00",
+      ggc: "0.00",
+      user: "32.00",
+    });
+    expect(lines[1]).toMatchObject({
+      offer: "Referral bonus taken back",
+      sub: "Referral bonus taken back: the friend's order 4419023 was rejected",
+      type: { label: "Bonus taken back", tone: "danger" },
+      status: { label: "Taken back", tone: "danger" },
+      ggc: "0.00",
+    });
+    expect(lines[1]?.user).toBe(lines[1]?.payout);
+    expect(lines[1]?.user.startsWith("-")).toBe(true);
+    for (const line of lines.slice(0, 2)) {
+      expect(
+        [line.offer, line.sub, line.type.label, line.status.label].join(" "),
+      ).not.toMatch(/Take-back|Restore|Partner notice/);
+    }
+    expect(lines[2]).toMatchObject({
+      offer: "Lazada",
+      sub: "Lazada notice: Order was cancelled or returned",
+      type: { label: "Take-back", tone: "danger" },
+      status: { label: "Taken back", tone: "danger" },
+    });
+    // R119: the type filter offers the referral bonus's lines under their own
+    // words.
+    const none = { type: "", status: "", period: "All time", search: "" };
+    expect(
+      filterConversions(
+        lines,
+        { ...none, type: "Bonus taken back" },
+        new Date(2026, 10, 1),
+      ).map((line) => line.key),
+    ).toEqual(["pr-adj-r1"]);
+  });
+
+  it("an order with an open take-back reads Taken back", () => {
+    const [line] = conversionLines(
+      [conversion({ partner_reversal_open: true })],
+      20,
+      [],
+    );
+
+    expect(line?.status).toEqual({ label: "Taken back", tone: "danger" });
+  });
+
+  it("an order waiting for the partner's payment reads the waiting label in the warning tone (#4512 follow-up)", () => {
+    const [line] = conversionLines(
+      [conversion({ awaiting_partner_payment: true })],
+      20,
+      [],
+    );
+
+    expect(line?.status).toEqual({
+      label: "Approved, waiting for partner payment",
+      tone: "warning",
+    });
+  });
 });
 
 describe("wallet freeze", () => {

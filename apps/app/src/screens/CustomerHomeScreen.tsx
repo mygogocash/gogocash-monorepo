@@ -131,6 +131,7 @@ import {
 } from "@mobile/account/topBrandResource";
 import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
+import { InviteePhonePrompt } from "@mobile/referral/InviteePhonePrompt";
 import { useGuide } from "@mobile/design/guide/useGuide";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeFavoriteShopsRow } from "./home/HomeFavoriteShopsRow";
@@ -647,6 +648,8 @@ export function CustomerHomeScreen() {
   const homeSections = (
     <>
       {homeLayout.isDesktop ? <LineMiniAppStoreLaunchSection /> : null}
+      {/* #2586 D18: classic phone and desktop Home; the design-guide sheet mounts its own. */}
+      <InviteePhonePrompt />
       {liveHomeModules.includes("hero_banners") ? null : chromeSandwich}
       {liveHomeModules.map((moduleId) => {
         if (moduleId === "hero_banners") {

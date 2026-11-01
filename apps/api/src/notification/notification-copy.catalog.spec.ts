@@ -323,6 +323,96 @@ describe('notification copy catalog > referral.friend_joined promises cash only 
 });
 
 /**
+ * #3107 paid-only: from the cut-over, an Involve purchase becomes withdrawable
+ * once the store has paid GoGoCash, not once it confirms the order. The sender
+ * says so with `withdrawableWhen: 'partner_paid'`; without it the notice keeps
+ * today's sentence word for word.
+ */
+describe('notification copy catalog > cashback.tracked says when the cashback becomes withdrawable (#3107)', () => {
+  const TODAY_LINE: Record<string, string> = {
+    en: 'Pending means the store still has to confirm your order. Once it does, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+    th: 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณ เมื่อยืนยันแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+    vi: 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn. Khi được xác nhận, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+  };
+  const PAID_LINE: Record<string, string> = {
+    en: 'Pending means the store still has to confirm your order and pay GoGoCash for it. Once the store has paid, the cashback moves to your withdrawable balance. Cancelled, refunded or returned orders do not earn cashback.',
+    th: 'รอดำเนินการหมายความว่าร้านค้ายังต้องยืนยันคำสั่งซื้อของคุณและชำระเงินให้ GoGoCash เมื่อร้านค้าชำระเงินแล้ว เงินคืนจะเข้าสู่ยอดที่ถอนได้ของคุณ คำสั่งซื้อที่ถูกยกเลิก คืนเงิน หรือส่งคืนจะไม่ได้รับเงินคืน',
+    vi: 'Chờ xử lý nghĩa là cửa hàng vẫn cần xác nhận đơn hàng của bạn và thanh toán cho GoGoCash. Khi cửa hàng đã thanh toán, khoản hoàn tiền sẽ chuyển vào số dư có thể rút của bạn. Đơn hàng bị hủy, hoàn tiền hoặc trả lại sẽ không được hoàn tiền.',
+  };
+
+  const render = (vars: Record<string, string>, locale: string) =>
+    renderNotificationCopy(
+      'cashback.tracked',
+      vars as Parameters<typeof renderNotificationCopy>[1],
+      locale,
+    );
+
+  it.each([...USER_LOCALES])(
+    "in %s > given no selector > then it keeps today's sentence",
+    (locale) => {
+      const rendered = render({ ...FULL_VARS }, locale);
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(TODAY_LINE[locale]);
+      expect(rendered.lines).not.toContain(PAID_LINE[locale]);
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    "in %s > given the cashback waits for the store's payment > then it says it becomes withdrawable once the store has paid",
+    (locale) => {
+      const rendered = render(
+        { ...FULL_VARS, withdrawableWhen: 'partner_paid' },
+        locale,
+      );
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.lines).toContain(PAID_LINE[locale]);
+      expect(rendered.lines).not.toContain(TODAY_LINE[locale]);
+    },
+  );
+
+  it.each([
+    ['PARTNER_PAID'],
+    [' partner_paid '],
+    ['paid'],
+    ['true'],
+    [''],
+  ] as const)(
+    "given a withdrawableWhen of %p > then it keeps today's sentence",
+    (value) => {
+      for (const locale of USER_LOCALES) {
+        const rendered = render(
+          { ...FULL_VARS, withdrawableWhen: value },
+          locale,
+        );
+        expect(rendered.lines).toContain(TODAY_LINE[locale]);
+        expect(rendered.lines).not.toContain(PAID_LINE[locale]);
+      }
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > both versions keep the subject, every other line and the caller values, and never print the selector',
+    (locale) => {
+      const today = render({ ...FULL_VARS }, locale);
+      const paid = render(
+        { ...FULL_VARS, withdrawableWhen: 'partner_paid' },
+        locale,
+      );
+      expect(paid.subject).toBe(today.subject);
+      expect(paid.lines.filter((line) => line !== PAID_LINE[locale])).toEqual(
+        today.lines.filter((line) => line !== TODAY_LINE[locale]),
+      );
+      const copy = [paid.subject, ...paid.lines].join('\n');
+      for (const value of ['1,250.75 THB', 'Shopee', 'ref-42']) {
+        expect(copy).toContain(value);
+      }
+      expect(copy).not.toMatch(/partner_paid|withdrawableWhen/);
+      expect(paid.push.body).toBe(paid.lines.join(' '));
+    },
+  );
+});
+
+/**
  * #2588 — member emails say what happened, what it means and what to do next.
  *
  * Pins the shape, not every word: each rewritten email must still carry the
@@ -343,6 +433,8 @@ describe('notification copy catalog > what happened, what it means, what to do',
     'withdrawal.rejected': ['1,250.75 THB', 'account name mismatch', 'ref-42'],
     'withdrawal.returned': ['1,250.75 THB', 'ref-42'],
     'quest.points_earned': ['120', 'Weekly streak', 'ref-42'],
+    'referral.bonus_taken_back': ['1,250.75 THB', 'ref-42'],
+    'referral.bonus_restored': ['1,250.75 THB', 'ref-42'],
   };
 
   /** The next-step phrase each locale uses, by key. */
@@ -386,6 +478,16 @@ describe('notification copy catalog > what happened, what it means, what to do',
       en: 'Open Quest in the GoGoCash app',
       th: 'เปิดเมนู Quest ในแอป GoGoCash',
       vi: 'Mở mục Quest trong ứng dụng GoGoCash',
+    },
+    'referral.bonus_taken_back': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
+    },
+    'referral.bonus_restored': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
     },
   };
 
@@ -597,4 +699,156 @@ describe('notification copy catalog > payout-details requests (#3473)', () => {
     );
     expect(rendered.text).not.toContain('ก่อนที่จะโอนเงินถอน');
   });
+});
+
+/**
+ * #3473 slice 2: the day-12 reminder repeats the deadline in each locale's
+ * member date format, on the Bangkok calendar, and the first notice's ending.
+ */
+describe('notification copy catalog > payout-details reminder (#3473)', () => {
+  // The last instant of 12 Nov in Bangkok.
+  const DUE_VARS = {
+    amount: '1,250.00',
+    currency: 'THB',
+    method: 'bank_transfer',
+    reference: 'ref-7',
+    dueAt: '2026-11-12T16:59:59.999Z',
+  };
+
+  it('reminder > given the last instant of the stated day > then each locale names that Bangkok day in its own format', () => {
+    const subject = (locale: 'en' | 'th' | 'vi') =>
+      renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        locale,
+      ).subject;
+
+    expect(subject('en')).toBe(
+      'Reminder: update your bank details by 12 Nov 2026',
+    );
+    expect(subject('th')).toBe(
+      'เตือนความจำ: อัปเดตข้อมูลบัญชีธนาคารภายในวันที่ 12 พ.ย. 2569',
+    );
+    expect(subject('vi')).toBe(
+      'Nhắc nhở: cập nhật thông tin ngân hàng chậm nhất vào ngày 12 thg 11, 2026',
+    );
+  });
+
+  it('reminder > given an amount > then every locale names the money and the reference, and English repeats the first notice ending word for word', () => {
+    for (const locale of USER_LOCALES) {
+      const rendered = renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        locale,
+      );
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.text).toContain('1,250.00 THB');
+      expect(rendered.text).toContain('ref-7');
+    }
+    const ending =
+      'If the details are not updated in time, the request ends and the full amount, including the withdrawal fee, goes back to your GoGoCash balance.';
+    expect(
+      renderNotificationCopy(
+        'withdrawal.payout_details_requested',
+        DUE_VARS,
+        'en',
+      ).lines,
+    ).toContain(ending);
+    expect(
+      renderNotificationCopy(
+        'withdrawal.payout_details_reminder',
+        DUE_VARS,
+        'en',
+      ).lines,
+    ).toContain(ending);
+  });
+
+  it('reminder > given no usable instant > then the copy still reads in full, without a date', () => {
+    for (const locale of USER_LOCALES) {
+      for (const dueAt of [undefined, 'not-a-date']) {
+        const rendered = renderNotificationCopy(
+          'withdrawal.payout_details_reminder',
+          { amount: '1.00', currency: 'THB', dueAt },
+          locale,
+        );
+        expect(rendered.locale).toBe(locale);
+        expect(rendered.lines.length).toBeGreaterThan(1);
+        expect(rendered.text).not.toMatch(/undefined|NaN|Invalid/);
+      }
+    }
+  });
+});
+
+/**
+ * 18B (#4812) slice 2: the inviter is told when a paid Referral bonus is taken
+ * back and when it is given back. The notice says what happened, gives the
+ * amount and the reference, and closes with the house next step. It names the
+ * Referral bonus, never the friend's shop, never points, and never asks for
+ * money back.
+ */
+describe('notification copy catalog > a Referral bonus taken back or given back (#4812)', () => {
+  const KEYS = [
+    'referral.bonus_taken_back',
+    'referral.bonus_restored',
+  ] as const;
+  const BONUS = {
+    en: 'Referral bonus',
+    th: 'โบนัสแนะนำเพื่อน',
+    vi: 'Thưởng giới thiệu',
+  } as const;
+  const CLOSING = {
+    en: ['You do not need to do anything.', 'Reference: ref-42'],
+    th: ['คุณไม่ต้องทำอะไรเพิ่ม', 'เลขอ้างอิง: ref-42'],
+    vi: ['Bạn không cần làm gì thêm.', 'Mã tham chiếu: ref-42'],
+  } as const;
+  const cases = USER_LOCALES.flatMap((locale) =>
+    KEYS.map((key) => [key, locale] as const),
+  );
+
+  it.each(cases)(
+    '%s in %s > names the Referral bonus and closes with the next step, never the shop, points or paying back',
+    (key, locale) => {
+      const rendered = renderNotificationCopy(key, FULL_VARS, locale);
+      const copy = [rendered.subject, ...rendered.lines].join('\n');
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.subject).toContain(BONUS[locale]);
+      expect(rendered.lines.slice(-2)).toEqual(CLOSING[locale]);
+      expect(copy).not.toContain('Shopee');
+      expect(copy).not.toMatch(/pay back|repay|points/i);
+      expect(copy).not.toContain('คะแนน');
+      expect(copy).not.toContain('điểm');
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
+    ],
+    [
+      'th',
+      'หากยอดเงินของคุณน้อยกว่านี้ ส่วนที่เหลือจะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องจ่ายเงินใดๆ ทั้งสิ้น',
+    ],
+    [
+      'vi',
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+    ],
+  ] as const)(
+    'referral.bonus_taken_back in %s > says a lower balance is covered by the next cashback and nothing is ever paid back',
+    (locale, line) => {
+      const taken = renderNotificationCopy(
+        'referral.bonus_taken_back',
+        FULL_VARS,
+        locale,
+      );
+      const given = renderNotificationCopy(
+        'referral.bonus_restored',
+        FULL_VARS,
+        locale,
+      );
+      expect(taken.lines[1]).toBe(line);
+      expect(given.lines).not.toContain(line);
+    },
+  );
 });

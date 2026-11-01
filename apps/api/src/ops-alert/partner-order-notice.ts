@@ -24,6 +24,15 @@ export const INVOLVE_NOTICE_SILENCE_AFTER_MS =
 
 export const INVOLVE_NOTICE_PARTNER = 'involve';
 
+/**
+ * #3107 D36: the order-notice log reason for an Involve postback that would
+ * have approved an order we store, or recorded Involve's `paid` word for one,
+ * and so wrote nothing and waits for the daily pull. The ingest writes it
+ * (`POSTBACK_AWAITS_PULL_REASON` in conversion-ingest.service.ts; the ingest
+ * spec pins that the two agree) and the 06:00 daily ops report counts it.
+ */
+export const POSTBACK_AWAITS_PULL_NOTICE_REASON = 'postback_awaits_pull';
+
 export function isInvolveNoticeSilenceAlertEnabled(
   raw: string | undefined = process.env[
     INVOLVE_NOTICE_SILENCE_ALERT_ENABLED_ENV

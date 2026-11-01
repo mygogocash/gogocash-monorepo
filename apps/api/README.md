@@ -65,7 +65,7 @@ A money/auth hardening pass landed — see [`/SECURITY_HARDENING.md`](../../SECU
 - **Bank-transfer concurrency** serialized in a per-user Mongo transaction (closes the double-withdraw TOCTOU; on-chain `create()` reorder → #41).
 - **Authz fixes:** withdraw-method IDOR scoped to owner; guarded the unauth cashback-balance route, the involve offer-mutation/`create-affiliate-ai` routes (the AI route via a fail-closed API key, `INVOLVE_AI_API_KEY`).
 - **FX** conversion is cached + timeout-bounded + fail-closed (no more silent-null that zeroed foreign-currency balances).
-- A real `checkWithdraw`↔Mongo integration test runs in CI (`test/withdraw-balance.e2e-spec.ts`).
+- A real `checkWithdraw`↔Mongo integration test (`test/withdraw-balance.e2e-spec.ts`), opt-in: it runs only with a loopback `QA_LOCAL_MONGO_URI`, in its own throwaway database. CI has no Mongo.
 
 ### Quest task-v2 rollout (2026-07-18)
 
@@ -139,7 +139,7 @@ src/
 
 test/
   app.e2e-spec.ts
-  withdraw-balance.e2e-spec.ts   # real checkWithdraw <-> Mongo integration test (runs in CI)
+  withdraw-balance.e2e-spec.ts   # real checkWithdraw <-> Mongo integration test (opt-in: loopback QA_LOCAL_MONGO_URI)
 ```
 
 ## 4. Runtime Bootstrap and Request Lifecycle
@@ -250,6 +250,18 @@ through the central transactional registration service.
 return the first record; reusing the key with different recipient/token/amount
 returns 409. Admin mark-paid requires explicit acknowledgement of the exact
 chain, normalized token, net amount, and recipient tuple.
+
+#4661: a MiniPay sign-up (`id_firebase = minipay:<wallet>`) is paid only to
+that wallet while `User.address` still names it. Another wallet answers 403
+`PAYOUT_WALLET_NOT_SIGN_IN_WALLET` while `ADD_SIGN_IN_STEP_UP_ENABLED` is off.
+While it is on, the body needs `reauth_proof` (a `payout_wallet` proof from
+`POST /auth/reauth/add-sign-in`; 400 `PAYOUT_WALLET_PROOF_REQUIRED` without a
+usable one), and mark-paid answers 409 `PAYOUT_WALLET_COOLDOWN` until 72 hours
+after the request. Every new manual row records
+`payout_address_differs_from_signin_wallet` for the paying admin. An account
+that does not sign in with a MiniPay wallet is otherwise unchanged. The legacy
+`POST /withdraw` without an active authorization accepts no address other than
+that wallet.
 
 The MiniPay admin-plus-TXID model proves a successful Celo transaction receipt
 and records an immutable operator audit. Token, recipient, and amount remain
@@ -374,10 +386,12 @@ Important endpoints:
 - `POST /auth/register`
 - `POST /auth/log-in/telegram`
 - `GET /auth/check-account-telegram/:id`
-- `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`, and so does adding a first phone while `PHONE_ADD_STEP_UP_ENABLED=1`)
+- `POST /auth/firebase` (phone verification/update; replacing a verified phone needs `reauth_proof`, and so does adding a first phone while `PHONE_ADD_STEP_UP_ENABLED=1` or `ADD_SIGN_IN_STEP_UP_ENABLED=1`)
 - `POST /auth/reauth/phone` (#3665: a fresh code to the current phone earns a single-use, 10-minute `reauth_proof`; only its SHA-256 is stored in `reauth_proofs`)
-- `POST /auth/reauth/add-phone` (#3670: a fresh password or main Facebook sign-in, or a code to its verified email, earns a single-use `phone_add` proof in the same store; a Google member uses the code)
+- `POST /auth/reauth/add-phone` (#3670: a fresh password or main Facebook sign-in, a fresh Telegram confirmation through the main Telegram login (#3670 slice 2a), a fresh LINE sign-in through the main LINE login (#3670 slice 2b), a fresh signature by the main MiniPay wallet (#3670 slice 2c), or a code to its verified email, earns a single-use `phone_add` proof in the same store; a Google member uses the code)
   - A member with no main-login proof, and no email or password login older than 7 days, is told to contact support (`SUPPORT_REQUIRED`). An email or password login attached by the session (`POST /auth/link/email-password`, or a sign-in that fills a blank email) proves nothing until it is 7 days old. The full fix, a proof before linking any sign-in method, is #4417. Before turning `PHONE_ADD_STEP_UP_ENABLED` on, support needs a way to handle `SUPPORT_REQUIRED` requests.
+- `POST /auth/reauth/add-sign-in` (#4417: the same proof for any add route, issued for one route by `purpose`: `phone_add`, `social_link` or `email_password_link`; a phone sign-up can also prove with a fresh phone sign-in through its own login, a Telegram sign-up with a fresh Telegram confirmation (`telegram`, #3670 slice 2a), a LINE sign-up with the ID token of a fresh LINE login (`line_id_token`, #3670 slice 2b; never a LINE access token), and a MiniPay sign-up with a fresh SIWE signature by its wallet over a nonce from `POST /auth/reauth/minipay-nonce` (`minipay`, #3670 slice 2c). While `ADD_SIGN_IN_STEP_UP_ENABLED=1`, `POST /auth/link/social`, `POST /auth/link/email-password` and a first phone on `POST /auth/firebase` each spend a proof of their own purpose, and the email-change step 1 applies the same 7-day rule. LINE (`line_link`), Telegram (`telegram_link`) and MiniPay (`minipay_link`) links do the same, `POST /auth/line-login` stops attaching LINE to an existing account by its email, and `GET /auth/social-links` lists the proofs that count in `step_up_methods`.)
+- `POST /auth/reauth/minipay-nonce` (#3670 slice 2c: a single-use, five-minute SIWE nonce for the MiniPay proof, bound to the member, its main MiniPay wallet and one add `purpose`; stored in `siwenonces`, and MiniPay sign-in and linking never consume it; only while `PHONE_ADD_STEP_UP_ENABLED=1` or `ADD_SIGN_IN_STEP_UP_ENABLED=1`)
 - `POST /auth/reauth/email` and `POST /auth/reauth/password` (#3664: a code to the current email, or a fresh sign-in with the account's password, earns a single-use `email_change` proof in the same store)
 - `POST /auth/email/change` (#3664: spends that proof with a code to the new email and swaps the verified email on the same account; a password account also sends the Firebase password login for the new address)
 - `POST /auth/log-in/ai`
@@ -390,6 +404,7 @@ Core behavior:
 - A Telegram identity may be bound to at most one user, enforced by the `uniq_user_id_telegram` partial unique index (`npm run migrate:telegram-id-index` for existing databases — dry-run by default; it names the conflicting users and refuses to build over them). `finalizeTelegramLogin()` additionally counts holders before resolving the account and refuses to sign in when the identity is ambiguous, so duplicates predating the index build cannot land in an arbitrary account.
 - Referral bonus trigger occurs on first sign-in if `referral_id` is provided and valid.
 - `verifyPhone()` binds mobile from verified Firebase phone token and enforces uniqueness.
+- `signInLine()` marks the stored email verified only when the code proved that same address, and never stores the proven address (#4417). While `ADD_SIGN_IN_STEP_UP_ENABLED=1` it signs in only to an account that already holds that LINE id; a match by email answers 409 `LINE_ACCOUNT_CONFLICT`.
 
 ---
 

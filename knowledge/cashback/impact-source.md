@@ -30,7 +30,8 @@ Order intake below).
 
 ## Admin Live gate
 
-Synced Impact rows (when Phase 2 sync lands) enter as `pending_review` +
+No catalogue sync adds an Impact programme (founder, 28 Oct 2026): an admin
+adds each one, and the CSV seed below enters rows as `pending_review` +
 `disabled: true`. Customer-facing Live uses the same admin approve + Live
 toggle as Optimise / Accesstrade.
 
@@ -79,9 +80,34 @@ A member rate that cuts to 0, or a payout with no percent (fixed amounts),
 seeds no member rate either. Of the 160 seeded rows, 153 carry a partner rate
 and 139 a member rate. Where no member rate is seeded, an admin sets one from
 the Impact terms before go-live. Rates are written on insert only: a re-run
-never replaces a rate an admin has reviewed. The dry run and `--write-seed`
-read no database and use the 30% default fee; `--apply` reads Fee Structure
-first and logs the fee it used.
+never replaces a rate an admin has reviewed. A re-run does set
+`sync_mode: 'managed'` on every programme it lists, including one an admin
+attached by hand as manual sync, which brings that row into the catalogue
+refresh below. The dry run and `--write-seed` read no database and use the
+30% default fee; `--apply` reads Fee Structure first and logs the fee it used.
+
+## Catalogue refresh (#3111)
+
+The Impact catalogue sync refreshes stored programmes only (founder, 28 Oct
+2026), behind `IMPACT_CATALOGUE_REFRESH_ENABLED` (`1` writes, `dry-run` only
+logs). It reads the account's ACTIVE contracts
+(`GET /Mediapartners/{AccountSID}/Contracts`) and, for each Impact programme
+already stored, rewrites only the partner's terms (`commissions`) and the sync
+stamps. It never inserts a programme, never writes the member rate
+(`commission_store`) and never changes the live switches, links or names.
+Terms are rebuilt only from one ACTIVE contract whose events are each a plain
+percent from 1 to 100 or a plain amount; anything else keeps the stored terms
+and is counted in the `impact_catalogue_refresh` log line. Run it in dry-run
+first: Impact does not document whether a rate reads `5` or `0.05`.
+
+Before setting `1`, and after any later seed apply, run the read-only count with
+`railway ssh --environment production --service gogocash-worker -- 'node -r ./scripts/register-swc-runtime.cjs scripts/count-impact-refresh-admin-rows.ts --confirm-target=<hosts>/<database>'`
+(npm is removed from that image; the container starts in `/app/apps/api`; production migrations used `mongodb.railway.internal:27017/gogocash`, see `docs/mongo-index-baseline.md`). On a local checkout: `npm run audit:impact-refresh-admin-rows -w gogocash-api -- --confirm-target=<hosts>/<database>`.
+`admin_attached` counts the rows an admin attached from a pasted Impact click
+URL (`commission_tracking: 'impact'`, born manual sync) that a seed apply has
+since set to managed: the refresh would replace any partner terms already stored on them.
+It must be 0 (see the `IMPACT_CATALOGUE_REFRESH_ENABLED` row in
+[kill-switches](../delivery/kill-switches.md)).
 
 ## Order intake (#3111)
 
@@ -95,9 +121,8 @@ on the run's `partner_reread_health` record. A mint writes a `deeplinks` receipt
 a member id, so an order counts only when it came through a member's own
 link. Switches: `ENABLE_IMPACT_CONVERSION_INGESTION=true` and
 `PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1` on the worker, plus the credentials
-and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is not built yet.
+and `IMPACT_ACTIVE_CONTRACT_GATE=1`. The notice route is `GET`/`POST /impact/postback` on `gogocash-api` (#3111 slice 2). Impact's Event Notification URL carries `token=<IMPACT_POSTBACK_SECRET>` and the Actions field names (`Id`, `CampaignId`, `State`, `Payout`, `Amount`, `Currency`, `EventDate`, `SubId1`). It is open only with `ENABLE_IMPACT_CONVERSION_INGESTION=true`, the credentials and `IMPACT_ACTIVE_CONTRACT_GATE=1` on that service. A notice never approves (D36): APPROVED is stored as pending, REVERSED rejects, and a notice with no event date, id, currency, positive programme id or member tag in our link form (24 hex, with or without `user_id:`) is skipped. Each notice is logged in `partner_order_notices` like Optimise's and AccessTrade's.
 
 ## Not this skeleton
 
-SKU sync, weekly digest, and Event Notification postback (#3111, a later slice): blocked on Phase 2
-eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.
+SKU sync and the weekly digest (#3111, later slices): blocked on Phase 2 eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.

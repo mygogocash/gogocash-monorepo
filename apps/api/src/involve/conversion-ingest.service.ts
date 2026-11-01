@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   Logger,
   Optional,
@@ -6,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
+  Conversion,
+} from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
@@ -16,9 +20,22 @@ import {
   PURCHASE_TERMS_SNAPSHOT_FIELDS,
   stampPurchaseTermsSnapshot,
 } from 'src/withdraw/purchase-terms-snapshot';
+import {
+  CASHBACK_LOCK_FIELDS,
+  type CashbackLockStage,
+  lockConfirmedCashbackAndLog,
+} from 'src/withdraw/cashback-lock';
+import { PARTNER_REVERSAL_ROW_FIELDS } from 'src/common/partner-reversal';
+import {
+  PARTNER_REVERSAL_OPEN_CODE,
+  PARTNER_REVERSAL_OPEN_MESSAGE,
+  applyPartnerReversal,
+  type PartnerReversalVerdict,
+} from 'src/withdraw/partner-reversal-line';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
-import { convertToUSD } from 'src/utils/helper';
+import { convertToUSDWithSource } from 'src/utils/helper';
 import {
   INGEST_FX_PENDING_REASON,
   isLedgerCurrency,
@@ -42,17 +59,23 @@ import {
 } from './involve-postback.mapper';
 import {
   ConversionLifecycleOptions,
+  type ConversionLifecycleOutcome,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
   applyCompensatedOrderHold,
+  applyFlaggedProgrammeHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
   ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
+  PROGRAMME_CASHBACK_NOT_ALLOWED_REASON,
+  PROGRAMME_HOLD_FIELD,
+  programmeHoldOf,
+  programmeNoCashbackHoldEnabled,
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
@@ -80,6 +103,7 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
+  approvedConversionStatusMongoMatch,
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
@@ -91,6 +115,10 @@ import {
   type PartnerStatusReceipt,
   partnerStatusWord,
 } from 'src/common/partner-paid';
+import {
+  resolvePaidOnlyWithdrawFrom,
+  waitsForPartnerPayment,
+} from 'src/common/confirmed-conversion';
 import {
   CLAIM_ATTACH_RAW_FIELDS,
   claimAttachRecordOf,
@@ -105,6 +133,8 @@ import {
   leftReviewableHold,
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
+import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
   type RecordPartnerNoticeInput,
@@ -117,6 +147,7 @@ import {
   orderCompensationKeysFilter,
   orderNumberKeysOf,
 } from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -169,6 +200,8 @@ type StoredTrustState = {
   user_id?: unknown;
   aff_sub1?: unknown;
   hold_release?: unknown;
+  // #3118 item 5: when the flagged-programme hold was first applied.
+  programme_cashback_held_at?: unknown;
   raw?: unknown;
   // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
   conversion_id?: unknown;
@@ -193,7 +226,26 @@ interface NetworkNoticeTrail {
   /** `save` from the write onwards; a throw before it is a lookup failure. */
   phase: 'lookup' | 'save';
   /** Set only when the notice was skipped on purpose, never on a failure. */
-  dropped?: 'released_row_postback';
+  dropped?: 'released_row_postback' | 'partner_reversal_refused';
+}
+
+/**
+ * #3107: the lifecycle's verdict on one write, filled in place by
+ * `storeConversion` for a caller that acts on it after the write.
+ * `upsertFromPostback` passes one, for its tracked notice and its notice-log
+ * row, and `upsertWithAttributionReceipt` for the Optimise and AccessTrade
+ * notice-log row; every other caller reads the returned payload as before. One
+ * object per call, so concurrent postbacks never share a verdict. It stays
+ * empty when nothing was written (a refusal returns null before any write).
+ */
+interface ConversionWriteReceipt {
+  outcome?: ConversionLifecycleOutcome['outcome'];
+  /**
+   * #3107 D3-B: true when the take-back line refused this notice
+   * (`applyPartnerReversal`), so nothing of it was written. The postback
+   * handlers note it as dropped (`partner_reversal_refused`), not saved.
+   */
+  partnerReversalRefused?: boolean;
 }
 
 /**
@@ -423,6 +475,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // first write by `stampPurchaseTermsSnapshot`. A feed that could set them
   // could set its own fee.
   ...PURCHASE_TERMS_SNAPSHOT_FIELDS,
+  // #3106: the locked member cashback is ours, written once by
+  // `lockConfirmedCashback` when the order is Confirmed. A feed that could set
+  // it could set its own cashback.
+  ...CASHBACK_LOCK_FIELDS,
   // #3109: the tap snapshot is ours, copied by `stampTapSnapshot` from the tap
   // record that `aff_sub3` names. No feed or replay may set it directly.
   ...TAP_SNAPSHOT_FIELDS,
@@ -430,15 +486,36 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // partner's note. The note stays in `affiliate_remarks`; a feed must never
   // choose the type itself.
   'rejection_reason_type',
+  // #2835: Shopee's shop on an Involve Shopee TH order is ours, copied once
+  // from `adv_sub5` by `stampProviderShop`. A feed or a replay that could set
+  // it could rewrite a shop already stored.
+  ...PROVIDER_SHOP_FIELDS,
   // #3108: the release receipt is ours, written by the reviewed release and by
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
   HOLD_RELEASE_FIELD,
+  // #3118 item 5: the flagged-programme hold time is ours, written once by
+  // `holdFlaggedProgrammeOrder`. A feed that could clear it could lift its
+  // own hold.
+  PROGRAMME_HOLD_FIELD,
   // #3484: the partner word and the paid time are ours, written by
   // `recordPartnerStatus` from the word the ingest read before the fold. A feed
   // that could set them could mark its own order as paid.
+  // #3107: the approval time is ours too, written by `recordApprovedTime` and,
+  // with the status they restore, by a reviewed release or claim-attach
+  // (`reviewedApprovalStamp`); a feed that could set it could date its own
+  // approval before the paid-only cut-over.
   'partner_status',
   'partner_paid_at',
+  'partner_approved_at',
+  // #3107 D3-B: the take-back marker is ours, written by `applyPartnerReversal`
+  // after the take-back line. A feed that could set it could open or close its
+  // own take-back.
+  ...PARTNER_REVERSAL_ROW_FIELDS,
+  // #3132: the order-number keys are ours, computed by `stampOrderNumberKeys`
+  // from the row's own order fields. A feed that could set them could make an
+  // order findable under a number it does not name.
+  'order_number_keys',
   // `market` is deliberately NOT stripped here. It cannot be injected: both
   // postback lanes build their payload through `mapPostbackQueryToConversion`,
   // an explicit field whitelist, and the admin lane builds its payload
@@ -465,12 +542,154 @@ function stripInternalAttributionFields(
   }
 }
 
-/** Outcomes after which the stored row carries the partner's word (#3484). */
+/**
+ * Outcomes after which the stored row carries the partner's word (#3484): the
+ * write kept this notice, so the stored status is the notice's own. #3107: the
+ * postback's tracked notice is sent only after one of them.
+ */
 const PARTNER_WORD_WRITTEN_OUTCOMES: ReadonlySet<string> = new Set([
   'applied',
   'legacy_applied',
   'duplicate',
 ]);
+
+/**
+ * #3107 D3: true when this lifecycle write moved the row into approved. The
+ * legacy path reports `legacy_applied` only for a new row or a status change.
+ * The v2 path names `from_status` only once the row's lifecycle is initialized,
+ * so a new row, and the first v2 write over a pre-v2 row, names none; the caller
+ * stamps such an `applied` only when this ingest first stored the row. A
+ * duplicate never counts, so a row approved before the stamp existed is never
+ * stamped by a later re-read.
+ */
+function movedIntoApproved(
+  outcome: ConversionLifecycleOutcome,
+  stored: Record<string, unknown>,
+): boolean {
+  if (outcome.outcome === 'legacy_applied') {
+    return canonicalConversionStatus(stored.conversion_status) === 'approved';
+  }
+  if (outcome.outcome === 'applied') {
+    return (
+      canonicalConversionStatus(
+        outcome.to_status ?? stored.conversion_status,
+      ) === 'approved' &&
+      canonicalConversionStatus(outcome.from_status) !== 'approved'
+    );
+  }
+  return false;
+}
+
+/**
+ * #3107 D36 (founder decision): only the daily pull approves. The order-notice
+ * log reason for an Involve postback that would have approved an order we
+ * store, or recorded the partner's `paid` word for one, and so wrote nothing.
+ */
+const POSTBACK_AWAITS_PULL_REASON = 'postback_awaits_pull';
+
+/**
+ * #3107 (#4483 follow-up 3): the order-notice log reason for an Involve
+ * postback that would have rewritten an order we already store as approved,
+ * and so wrote nothing.
+ */
+const POSTBACK_ON_APPROVED_ORDER_REASON = 'postback_on_approved_order';
+
+/**
+ * #3107 D3-B: the order-notice log reason for a partner reversal the take-back
+ * line refused (`applyPartnerReversal`): its line stands for it, so the notice
+ * wrote nothing.
+ */
+const PARTNER_REVERSAL_REFUSED_REASON = 'partner_reversal_refused';
+
+/**
+ * #3107 (#4483 follow-up 3): true when an Involve postback must change nothing
+ * because the order we store is already approved (a legacy `paid` row
+ * included) and the postback keeps it approved. Such a postback could only
+ * rewrite what the order pays (payout, sale amount, currency), its purchase
+ * time, its flag and its partner word, and it is as easy to forge as an
+ * approval, so, as with D36, those changes wait for the authenticated daily
+ * pull, which applies Involve's own figures. A postback that rejects the order
+ * still lands (decision B), and one that would move it back to pending or a
+ * hold goes on to the lifecycle's forward-only guard, which refuses it.
+ * Checked after `postbackAwaitsPull`, so Involve's `paid` word on an approved
+ * order is still noted as `postback_awaits_pull`.
+ *
+ * Brake: the D36 brake, `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that
+ * literal string only), restores the earlier rule. Read on every postback.
+ */
+function postbackKeepsApprovedOrder(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  return (
+    canonicalConversionStatus(stored.conversion_status) === 'approved' &&
+    canonicalConversionStatus(incomingStatus) === 'approved'
+  );
+}
+
+/**
+ * #3107 D36: true when an Involve postback must change nothing and wait for the
+ * authenticated daily pull. A postback carries one shared token and is easier
+ * to forge than our own pull of the partner's API, so for an order we already
+ * store it may no longer:
+ *  - move it to approved (from pending, processing, a hold, rejected or a blank
+ *    status), or
+ *  - carry Involve's `paid` word, which sets the partner-paid signal
+ *    (`partner_status`, `partner_paid_at`) that paid-only withdrawals and the
+ *    referral bonus release money on.
+ * A first-seen order is not judged here: it is stored, and a first-seen
+ * approval is held by SEC-9 (`unconfirmed_first_approval`) until the pull
+ * confirms it. A notice that keeps the order open, rejects it, or that an
+ * earlier guard holds (`incomingStatus` is then `quarantined`) is written as
+ * before.
+ *
+ * Brake: `INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED=false` (that literal string
+ * only) restores the earlier rule. Read on every postback.
+ */
+function postbackAwaitsPull(
+  stored: StoredTrustState | null,
+  incomingStatus: unknown,
+  partnerWord: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!stored) return false;
+  if (env.INVOLVE_POSTBACK_WAITS_FOR_PULL_ENABLED === 'false') return false;
+  if (partnerWord === 'paid') return true;
+  return (
+    canonicalConversionStatus(incomingStatus) === 'approved' &&
+    canonicalConversionStatus(stored.conversion_status) !== 'approved'
+  );
+}
+
+/**
+ * #3107 D3: the approval time a reviewed hold release or claim-attach writes
+ * in the same lifecycle write as the status it restores. The member first sees
+ * such an order as approved at that moment, so it is dated then: an order
+ * bought before the paid-only cut-over and released after it waits for the
+ * partner's payment like any order approved after it. Written only when the
+ * restored status is approved and the row stores no approval time (absent or
+ * null, the test `recordApprovedTime`'s filter makes); a stored time is kept,
+ * so the stamp stays write-once. In the status write itself, a later failure
+ * (the audit callback, the score) cannot leave the approved row unstamped, and
+ * a release or attach refused or replayed before that write writes nothing.
+ */
+function reviewedApprovalStamp(
+  stored: Record<string, unknown>,
+  restoredStatus: string,
+  at: Date,
+): { partner_approved_at?: Date } {
+  if (canonicalConversionStatus(restoredStatus) !== 'approved') return {};
+  if (
+    stored.partner_approved_at !== undefined &&
+    stored.partner_approved_at !== null
+  ) {
+    return {};
+  }
+  return { partner_approved_at: at };
+}
 
 /**
  * The partner's own status word for one ingest, read before the paid -> approved
@@ -554,6 +773,9 @@ export type QuarantineReleaseRefusal =
   // #3484 S1 review L6 — the restored row would be quarantined again by the same
   // integrity guard the claim-attach runs (a forged quest or referral-bonus name).
   | 'integrity_hold'
+  // #3118: the flagged-programme hold switch is on and the order carries the
+  // hold time, so it waits for that hold's own review. Not recorded on the row.
+  | 'programme_hold'
   | 'lifecycle_quarantined'
   | 'lifecycle_rejected';
 
@@ -599,6 +821,9 @@ export type ClaimAttachRefusal =
   | 'original_status_not_releasable'
   // Restoring the status would trip the amount / forged-name integrity guard.
   | 'integrity_hold'
+  // #3118: the flagged-programme hold switch is on and the order carries the
+  // hold time, so it waits for that hold's own review.
+  | 'programme_hold'
   | 'user_not_found'
   | 'user_disabled'
   | 'user_deletion_pending'
@@ -823,6 +1048,16 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(WalletAdjustment.name)
     private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
+    // #3106: the brand-terms history the purchase-terms stamp reads.
+    @Optional()
+    @InjectModel(BrandTermsVersion.name)
+    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #3118 item 5: the "Partner allows cashback: No" read for a new order.
+    // Missing = no new hold (a row already held keeps its hold, see
+    // holdFlaggedProgrammeOrder), so InvolveModule registers it and
+    // involve.module.spec asserts it is registered.
+    @Optional()
+    private readonly flaggedProgrammes?: FlaggedProgrammeHoldService,
   ) {}
 
   /**
@@ -1291,6 +1526,7 @@ export class ConversionIngestService {
    * The compensation fields are read too (#3114), so a later write keeps a hold.
    * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
    * the hold can look up the stored row's order keys too (#3114 round 3).
+   * So is the flagged-programme hold time (#3118 item 5), so a later write keeps it.
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1312,9 +1548,30 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${PROGRAMME_HOLD_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
+  }
+
+  /**
+   * #3132: sets `order_number_keys` on a write to the keys the stored row will
+   * name once the write lands (`orderNumberKeysAfterWrite`): the stored row's
+   * order fields, read as the hold reads them, overlaid by the write's own
+   * values. `stored` is the write-time read the hold uses, passed in, so this
+   * makes no read. An empty list is set too, so a row that carries the field has
+   * been keyed. Every insert and update the ingest makes through
+   * `storeConversion` passes here. The quarantine release and the claim attach
+   * write a copy of the stored row, so they keep its keys and add none; the
+   * backfill keys a row stored before this change.
+   */
+  private stampOrderNumberKeys(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+  ): void {
+    row[CONVERSION_ORDER_NUMBER_KEYS_FIELD] = orderNumberKeysAfterWrite(
+      stored as Record<string, unknown> | null,
+      row,
+    );
   }
 
   /**
@@ -1362,22 +1619,27 @@ export class ConversionIngestService {
    * #3114: hold a partner row for an order its member was compensated for, in
    * every lane (storeConversion is the one write gate). A rejection passes. A row
    * that already pays is never moved: money is never taken back, and an operator
-   * write skips the lifecycle's forward-only rule, so the stored status is read
-   * here. A held row stays held: a write that does not name the compensated order
-   * keeps the hold the stored row already carries. The keys looked up are the
-   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
-   * rejection that already landed cannot let a later write release the hold,
-   * whichever order-like value that write carries. Logs carry no member id and no
-   * amounts.
+   * write skips the lifecycle's forward-only rule, so the stored status comes
+   * from `stored`. A held row stays held: a write that does not name the
+   * compensated order keeps the hold the stored row already carries. The keys
+   * looked up are the union of the write's own keys and the stored row's keys
+   * (#3114 round 3), so a rejection that already landed cannot let a later write
+   * release the hold, whichever order-like value that write carries. Logs carry
+   * no member id and no amounts.
+   *
+   * #3132: `stored` is the write-time read of the stored row that storeConversion
+   * makes once per write, shared with the order-number keys. The hold makes no
+   * read of its own. It is null when the write names no conversion id or the row
+   * is not stored yet.
    */
   private async holdCompensatedOrder(
     row: Record<string, unknown>,
+    stored: StoredTrustState | null,
   ): Promise<Record<string, unknown>> {
     if (isRejectedConversionStatus(row.conversion_status)) return row;
     const source = (
       typeof row.source === 'string' && row.source ? row.source : 'involve'
     ) as NetworkSource;
-    const stored = await this.findPostbackPredecessor(row, source);
     const orderKeys = [
       ...new Set([
         ...orderNumberKeysOf(row),
@@ -1406,6 +1668,75 @@ export class ConversionIngestService {
       `compensated_order_held source=${source} conversion_id=${String(row.conversion_id)}`,
     );
     return applyCompensatedOrderHold(row, compensation);
+  }
+
+  /**
+   * #3118 item 5 (founder decision, 30 Oct 2026): an order on a programme
+   * marked "Partner allows cashback: No" is held for review, in every lane
+   * (storeConversion is the one write gate). storeConversion calls this only
+   * while the opt-in PROGRAMME_NO_CASHBACK_HOLD_ENABLED is on
+   * (`programmeNoCashbackHoldEnabled`); off, the write is today's. In order:
+   * - A row with a reviewed release receipt (`hold_release`) is never held
+   *   again: the review stands.
+   * - A row that carries the hold time (PROGRAMME_HOLD_FIELD) keeps the hold on
+   *   every write, even after the flag is removed, with no read. A rejection
+   *   still lands (it pays nobody) and the hold time stays, so a later approval
+   *   is held again. With the lifecycle wired, the forward-only rule refuses
+   *   that held write on a rejected row, so the order stays Rejected: it is
+   *   never credited either way.
+   * - A write that keeps the hold never stores a release receipt (#3118, the
+   *   #4715 review). The only receipt such a write can carry is the pull's
+   *   SEC-9 confirmation of another hold, which an off window can leave on a
+   *   held order. Stored beside the kept hold, it would lift the hold at the
+   *   next write with no programme review. A reviewed release writes through
+   *   the lifecycle, not through here, so its receipt is never dropped; once
+   *   it stands, the first rule applies. While the switch is on, that release
+   *   and the claim attach refuse an order that carries the hold time
+   *   (`programme_hold`), so a reason an off window left on it cannot end
+   *   this hold before the next write takes that reason over.
+   * - Otherwise only an order stored for the first time (`stored` is null) is
+   *   read against the flag. An order stored before the flag, whatever its
+   *   status, is left as it is: the decision never reaches back.
+   * - A new order on a flagged programme gets the hold time even when it is a
+   *   rejection or another guard holds it, so the hold follows the row.
+   * Without the reader no new order is held; a row already held still is. Logs
+   * carry no member id and no amounts.
+   */
+  private async holdFlaggedProgrammeOrder(
+    row: Record<string, unknown>,
+    stored: StoredTrustState | null,
+    source: NetworkSource,
+  ): Promise<Record<string, unknown>> {
+    if (holdReleaseOf(stored) !== null) return row;
+    if (programmeHoldOf(stored) !== null) {
+      this.logger.log(
+        `programme_cashback_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      // Never a release receipt beside a kept hold (see above).
+      const kept = { ...row };
+      if (HOLD_RELEASE_FIELD in kept) {
+        // The takeover overwrites flag_reason, so the dropped receipt's reason
+        // is the row's only record of the hold the pull confirmed. It is a
+        // quarantine reason, never member data.
+        const droppedReason = holdReleaseOf(kept)?.reason ?? 'unknown';
+        delete kept[HOLD_RELEASE_FIELD];
+        this.logger.warn(
+          `programme_cashback_hold_receipt_dropped source=${source} conversion_id=${String(row.conversion_id)} reason=${droppedReason}`,
+        );
+      }
+      return applyFlaggedProgrammeHold(kept);
+    }
+    if (stored !== null || !this.flaggedProgrammes) return row;
+    if (!(await this.flaggedProgrammes.forbidsCashback(source, row.offer_id))) {
+      return row;
+    }
+    this.logger.warn(
+      `programme_cashback_hold reason=${PROGRAMME_CASHBACK_NOT_ALLOWED_REASON} source=${source} conversion_id=${String(row.conversion_id)}`,
+    );
+    return {
+      ...applyFlaggedProgrammeHold(row),
+      [PROGRAMME_HOLD_FIELD]: new Date(),
+    };
   }
 
   /**
@@ -1471,6 +1802,14 @@ export class ConversionIngestService {
           : { outcome: 'save_failed', reason: 'refused', ...ids },
       );
       return null;
+    }
+    if (trail.dropped === PARTNER_REVERSAL_REFUSED_REASON) {
+      this.notePartnerNotice(trustedSource, {
+        outcome: 'dropped',
+        reason: trail.dropped,
+        ...ids,
+      });
+      return stored;
     }
     const savedStatus = String(stored.conversion_status ?? '')
       .trim()
@@ -1619,9 +1958,9 @@ export class ConversionIngestService {
     // confirm do. A hold for any other reason (an out-of-range amount, a forged
     // quest-reward name) keeps its flag after the pull, since the release refuses
     // those reasons too. The flag matters to flag-aware readers (quest provisional
-    // scoring, missing-order settlement). Balances match conversion_status, so the
-    // pull's status still applies there. The integrity guard below may still flag
-    // the payload for its own reasons.
+    // scoring, missing-order settlement, and, while the #3108 item 4 switch is on,
+    // the withdraw gate and the member words, which leave a flagged order out).
+    // The integrity guard below may still flag the payload for its own reasons.
     const liftedRelease =
       releaseReceipt !== null &&
       String(stored?.conversion_status ?? '')
@@ -1669,12 +2008,19 @@ export class ConversionIngestService {
         : carried;
 
     if (trail) trail.phase = 'save';
-    return this.storeConversion(
+    const receipt: ConversionWriteReceipt = {};
+    const written = await this.storeConversion(
       receipted,
       lifecycleOptions,
       pullTrust?.holdRelease ?? null,
       partner,
+      receipt,
     );
+    // #3107 D3-B: a notice the take-back line refused wrote nothing.
+    if (trail && receipt.partnerReversalRefused === true) {
+      trail.dropped = PARTNER_REVERSAL_REFUSED_REASON;
+    }
+    return written;
   }
 
   /**
@@ -1745,6 +2091,9 @@ export class ConversionIngestService {
     let phase: 'lookup' | 'save' = 'lookup';
     let payload: ReturnType<typeof mapPostbackQueryToConversion> = null;
     let finalized: Record<string, unknown> | null;
+    // #3107: the lifecycle's verdict on this postback's write, for the tracked
+    // notice at the end.
+    const writeReceipt: ConversionWriteReceipt = {};
     try {
       const manualActivation =
         claimedUserId !== null && Number.isInteger(providerOfferId)
@@ -1874,8 +2223,11 @@ export class ConversionIngestService {
           : UNMATCHED_ATTRIBUTION_REASON,
       );
       // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
-      // must still leave conversion_status != approved — attribution alone keeps
-      // a matched mint through with flagged:true, which balance queries ignore.
+      // must still leave conversion_status != approved: attribution alone keeps
+      // a matched mint through with flagged:true, which only the flag-aware
+      // readers read (see the receipt-lift comment in
+      // upsertWithAttributionReceipt); purchase points and the referral bonus
+      // read the status.
       // SEC-9 — then the postback-trust holds (backdated, unconfirmed approval).
       const guarded = withMemberClaimRecord(
         await this.applyPostbackTrust(
@@ -1891,23 +2243,59 @@ export class ConversionIngestService {
         claimAttachment,
       );
 
+      // #3484: the partner's own word from the query. The mapper folds it into
+      // conversion_status, so it is read here, before the write.
+      const partnerWord = partnerStatusWord(
+        firstQueryValue(sanitized, 'status', 'conversion_status'),
+      );
+      // #3107 D36: only the daily pull approves. A postback that would approve
+      // an order we store, or record the partner's `paid` word for one, writes
+      // nothing: it is noted as dropped and answered 200. The order stays as
+      // stored, so a pending one stays in the nightly re-read, which applies
+      // the partner's own status and word. See `postbackAwaitsPull`.
+      if (postbackAwaitsPull(stored, guarded.conversion_status, partnerWord)) {
+        this.logger.warn(
+          `${POSTBACK_AWAITS_PULL_REASON} source=involve conversion_id=${String(payload.conversion_id)} stored_status=${canonicalConversionStatus(stored.conversion_status) || 'none'} paid_word=${partnerWord === 'paid' ? 'yes' : 'no'}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_AWAITS_PULL_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
+      // #3107 (#4483 follow-up 3): an order we store as approved keeps what it
+      // pays. A postback that keeps it approved writes nothing: it is noted as
+      // dropped and answered 200, and the nightly re-read applies Involve's own
+      // figures. See `postbackKeepsApprovedOrder`.
+      if (postbackKeepsApprovedOrder(stored, guarded.conversion_status)) {
+        this.logger.warn(
+          `${POSTBACK_ON_APPROVED_ORDER_REASON} source=involve conversion_id=${String(payload.conversion_id)}`,
+        );
+        this.noteInvolveNotice({
+          outcome: 'dropped',
+          reason: POSTBACK_ON_APPROVED_ORDER_REASON,
+          conversion_id: payload.conversion_id,
+          offer_id: payload.offer_id,
+        });
+        return 'skipped';
+      }
+
       // An FX outage no longer refuses here: the row is stored as pending in its
       // original currency (#3097). A null is a refusal: nothing was written, so the
       // old `?? guarded` fallback was telling the member "we tracked your
       // purchase" and emitting conversion_recorded about a row that does not
       // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
       phase = 'save';
-      // #3484: the partner's own word from the query. The mapper folds it into
-      // conversion_status, so it is read here, before the write.
-      const partnerWord = partnerStatusWord(
-        firstQueryValue(sanitized, 'status', 'conversion_status'),
-      );
       finalized = await this.upsertConversion(
         guarded,
         { adapter: 'postback', authoritative: false },
         partnerWord === undefined
           ? null
           : { network: 'involve', word: partnerWord },
+        writeReceipt,
       );
     } catch (error) {
       this.noteInvolveNotice({
@@ -1931,25 +2319,38 @@ export class ConversionIngestService {
       return 'skipped';
     }
 
-    const savedStatus = String(finalized.conversion_status ?? '')
-      .trim()
-      .toLowerCase();
-    const held = savedStatus === QUARANTINE_STATUS;
-    this.noteInvolveNotice({
-      outcome: held ? 'held' : 'saved',
-      reason: held
-        ? String(finalized.flag_reason ?? '') || 'quarantined'
-        : savedStatus || 'saved',
-      conversion_id: finalized.conversion_id,
-      offer_id: finalized.offer_id,
-      conversion_status: savedStatus,
-    });
+    if (writeReceipt.partnerReversalRefused === true) {
+      // #3107 D3-B: the take-back line refused the notice, so nothing of it
+      // was saved.
+      this.noteInvolveNotice({
+        outcome: 'dropped',
+        reason: PARTNER_REVERSAL_REFUSED_REASON,
+        conversion_id: payload.conversion_id,
+        offer_id: payload.offer_id,
+      });
+    } else {
+      const savedStatus = String(finalized.conversion_status ?? '')
+        .trim()
+        .toLowerCase();
+      const held = savedStatus === QUARANTINE_STATUS;
+      this.noteInvolveNotice({
+        outcome: held ? 'held' : 'saved',
+        reason: held
+          ? String(finalized.flag_reason ?? '') || 'quarantined'
+          : savedStatus || 'saved',
+        conversion_id: finalized.conversion_id,
+        offer_id: finalized.offer_id,
+        conversion_status: savedStatus,
+      });
+    }
 
     this.captureConversionRecorded(sanitized, finalized);
     // Use the post-linkage payload. Manual activation identity checks run
     // during upsertConversion and may quarantine a row that passed the issued
     // mint guard above; side effects must reflect that final durable state.
-    await this.notifyCashbackTracked(finalized);
+    // #3107: and the lifecycle's verdict, so a notice the order did not take
+    // (a late pending the forward-only guard refused) sends nothing.
+    await this.notifyCashbackTracked(finalized, writeReceipt.outcome);
 
     return 'upserted';
   }
@@ -2008,11 +2409,30 @@ export class ConversionIngestService {
    * gated on `pending` and must not be reused for approvals. Repeat postbacks for
    * the same pending conversion are harmless: the conversion id is the occurrence
    * identity, so the delivery ledger fences them.
+   *
+   * #3107 paid-only: while `PAID_ONLY_WITHDRAW_FROM` is set, an Involve purchase
+   * becomes withdrawable only once the store has paid GoGoCash
+   * (`waitsForPartnerPayment`), so the vars carry `withdrawableWhen:
+   * 'partner_paid'` and the copy says so. Unset adds nothing: the vars are
+   * exactly what they were.
+   *
+   * #3107 (review L3 of #4479): only for a notice the stored order took.
+   * `writeOutcome` is the lifecycle's verdict on this postback's write. The
+   * forward-only guard refuses a late `pending` for an order already approved,
+   * paid or rejected (`ignored_regression`, logged `status_regression_ignored`),
+   * and a `stale` notice is not written either. The payload still says
+   * `pending` but the order does not, so nothing is sent; nor for
+   * `excluded_synthetic`, a quest prize row rather than a purchase. A
+   * `duplicate` leaves the order as this notice says, so it is sent: an order
+   * the pull stored as pending first still gets its one notice, and the
+   * delivery ledger fences repeats. No verdict recorded sends nothing.
    */
   private async notifyCashbackTracked(
     payload: Record<string, unknown>,
+    writeOutcome: ConversionWriteReceipt['outcome'],
   ): Promise<void> {
     if (!this.notifications) return;
+    if (!PARTNER_WORD_WRITTEN_OUTCOMES.has(writeOutcome)) return;
     if (String(payload.conversion_status ?? '').toLowerCase() !== 'pending') {
       return;
     }
@@ -2023,6 +2443,10 @@ export class ConversionIngestService {
 
     const payout = Number(payload.payout ?? 0);
     try {
+      const waitsForPayment = waitsForPartnerPayment(
+        payload,
+        resolvePaidOnlyWithdrawFrom(),
+      );
       await this.notifications.dispatch({
         userId,
         event: 'cashback.tracked',
@@ -2035,6 +2459,9 @@ export class ConversionIngestService {
           currency: String(payload.currency ?? ''),
           merchant: String(payload.offer_name ?? ''),
           reference: String(payload.conversion_id ?? ''),
+          ...(waitsForPayment
+            ? { withdrawableWhen: 'partner_paid' as const }
+            : {}),
         },
       });
     } catch {
@@ -2230,21 +2657,30 @@ export class ConversionIngestService {
       authoritative: true,
     },
     partner: PartnerStatusReceipt | null = null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
-    return this.storeConversion(conversion, lifecycleOptions, null, partner);
+    return this.storeConversion(
+      conversion,
+      lifecycleOptions,
+      null,
+      partner,
+      writeReceipt,
+    );
   }
 
   /**
    * The write behind {@link upsertConversion}. A release receipt the
    * authoritative pull confirmed is passed beside the payload and never inside
    * it, because the payload is stripped of every internal field first (#3108).
-   * The partner's word (#3484) travels the same way.
+   * The partner's word (#3484) travels the same way, and so does the write
+   * receipt (#3107), which this fills with the lifecycle's verdict.
    */
   private async storeConversion(
     conversion: Record<string, unknown>,
     lifecycleOptions: ConversionLifecycleOptions,
     holdRelease: HoldReleaseReceipt | null,
     partner: PartnerStatusReceipt | null,
+    writeReceipt?: ConversionWriteReceipt,
   ): Promise<Record<string, unknown> | null> {
     const providerConversion = { ...conversion };
     stripInternalAttributionFields(providerConversion);
@@ -2319,11 +2755,37 @@ export class ConversionIngestService {
       }
       return null;
     }
+    // #3114, #3132: one write-time read of the stored row, shared by the
+    // compensation hold and the order-number keys, so a write still reads the
+    // stored row twice: the decision read and this one (#3108).
+    const writeSource = (
+      typeof pricing.priced.source === 'string' && pricing.priced.source
+        ? pricing.priced.source
+        : 'involve'
+    ) as NetworkSource;
+    const storedAtWrite = await this.findPostbackPredecessor(
+      pricing.priced,
+      writeSource,
+    );
     // #3114: a partner row for an order the member was compensated for is held
     // here, before any write, so the lifecycle and the direct write see it.
-    const priced = (await this.holdCompensatedOrder(
+    const compensationChecked = await this.holdCompensatedOrder(
       pricing.priced,
-    )) as typeof pricing.priced;
+      storedAtWrite,
+    );
+    // #3118 item 5: then, only while PROGRAMME_NO_CASHBACK_HOLD_ENABLED is the
+    // literal 1 or true, a new order on a programme marked "Partner allows
+    // cashback: No" is held for review and a row already held stays held.
+    // Off, this write is exactly today's.
+    const priced = (
+      programmeNoCashbackHoldEnabled()
+        ? await this.holdFlaggedProgrammeOrder(
+            compensationChecked,
+            storedAtWrite,
+            writeSource,
+          )
+        : compensationChecked
+    ) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
     // it adds `rejection_reason_type` and never touches the status, amounts
@@ -2337,6 +2799,9 @@ export class ConversionIngestService {
           : 'involve',
       );
     }
+    // #3132: the order-number keys the admin search reads, from the row as it
+    // will be stored: its stored order fields overlaid by this write.
+    this.stampOrderNumberKeys(priced as Record<string, unknown>, storedAtWrite);
     // #3097 — a row stored in its original currency is not ledger money: no
     // quest score and no sponsor observation until a later write prices it.
     // The sponsor GMV is set once on first insert, so observing it now would
@@ -2347,12 +2812,44 @@ export class ConversionIngestService {
       lifecycleOptions.adapter === 'authoritative_pull';
     // #3106 — a row first stored from here on is a new purchase.
     const firstStoredFrom = new Date();
+    // #3106: an order already Confirmed is locked at its stored amount before
+    // this notice can change it.
+    await this.lockCashback(priced, 'before_write');
+    // #3107 D3-B: a partner reversal of a Confirmed order becomes a take-back
+    // line on the member's balance; the order keeps its status and amounts
+    // (statuses only move forward). Off unless PARTNER_REVERSAL_LINE_ENABLED=1.
+    const reversal = await this.applyPartnerReversalLine(
+      priced as Record<string, unknown>,
+      lifecycleOptions,
+      partner,
+    );
+    if (reversal.refuseNotice) {
+      // Refused like a backwards move: no status, amount, partner word or
+      // stamp is written, no notice is sent and no quest score is queued.
+      if (writeReceipt) {
+        writeReceipt.outcome = 'ignored_regression';
+        writeReceipt.partnerReversalRefused = true;
+      }
+      if (
+        reversal.outcome === 'take_back_recorded' &&
+        this.sponsorAttribution
+      ) {
+        // The sponsor ledger still hears the reversal, as it did when the
+        // status moved, so a reversed sale is not billed.
+        await this.sponsorAttribution.observeConversion(
+          priced as Record<string, unknown>,
+        );
+      }
+      return priced;
+    }
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
         priced,
         lifecycleOptions,
       );
+      // #3107: the verdict for the caller (see `ConversionWriteReceipt`).
+      if (writeReceipt) writeReceipt.outcome = outcome.outcome;
       await this.stampUpsizeSnapshot(priced);
       // Only a write can have stored a new purchase; a duplicate, stale,
       // quarantined or refused notice cannot.
@@ -2363,6 +2860,7 @@ export class ConversionIngestService {
         await this.stampPurchaseTerms(priced, firstStoredFrom);
       }
       await this.recordTapOrderState(priced, outcome);
+      await this.stampProviderShopFields(priced);
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
           ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
@@ -2409,8 +2907,25 @@ export class ConversionIngestService {
       // caller, and the provider's re-send comes back `duplicate`, which writes
       // the word.
       if (partner && PARTNER_WORD_WRITTEN_OUTCOMES.has(outcome.outcome)) {
+        // #3107 D3: the approval time goes just before the word. The re-send
+        // that recovers a failed word write comes back `duplicate`, which never
+        // stamps, so a stamp left until after the word would be lost for good.
+        // An `applied` write that names no prior status stamps only a row this
+        // ingest first stored (see `recordApprovedTime`).
+        if (movedIntoApproved(outcome, priced)) {
+          await this.recordApprovedTime(
+            priced,
+            partner,
+            outcome.outcome === 'applied' && outcome.from_status === undefined
+              ? firstStoredFrom
+              : undefined,
+          );
+        }
         await this.recordPartnerStatus(priced, partner);
       }
+      // #3106: last, after the partner word, so an order this write made
+      // Confirmed (approved, or paid under the #3107 cut-over) is locked now.
+      await this.lockCashback(priced, 'after_write');
       return sideEffectPayload;
     }
 
@@ -2425,9 +2940,12 @@ export class ConversionIngestService {
       priced,
       { upsert: true, returnDocument: 'after' },
     );
+    // #3107: this branch always writes the notice (`legacy_applied`, as below).
+    if (writeReceipt) writeReceipt.outcome = 'legacy_applied';
     await this.stampUpsizeSnapshot(priced);
     await this.stampPurchaseTerms(priced, firstStoredFrom);
     await this.recordTapOrderState(priced, { outcome: 'legacy_applied' });
+    await this.stampProviderShopFields(priced);
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
         priced as Record<string, unknown>,
@@ -2447,7 +2965,77 @@ export class ConversionIngestService {
     if (partner) {
       await this.recordPartnerStatus(priced, partner);
     }
+    // #3106: last, as in the lifecycle branch above.
+    await this.lockCashback(priced, 'after_write');
     return priced;
+  }
+
+  /**
+   * #3107 D3-B — `applyPartnerReversal` with this service's stores, and its
+   * log line. A store error is logged and rethrown: nothing of this notice is
+   * written, and its re-send or the next pull tries again (the line and the
+   * marker are written once).
+   */
+  private async applyPartnerReversalLine(
+    priced: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    partner: PartnerStatusReceipt | null,
+  ): Promise<PartnerReversalVerdict> {
+    const tag = `source=${String(priced.source ?? 'involve')} conversion_id=${String(priced.conversion_id)}`;
+    let verdict: PartnerReversalVerdict;
+    try {
+      verdict = await applyPartnerReversal(
+        {
+          conversionModel: this.conversionModel as never,
+          offerModel: this.offerModel as never,
+          feeRateModel: (this.feeRateModel ?? null) as never,
+          walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
+        },
+        priced,
+        {
+          adapter: lifecycleOptions.adapter,
+          authoritative: lifecycleOptions.authoritative === true,
+          partnerWord: partner?.word,
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `partner_reversal_failed ${tag} error=${error instanceof Error ? error.name : 'UnknownError'}`,
+      );
+      throw error;
+    }
+    if (verdict.outcome === 'operator_refused') {
+      // An expected refusal, not a failure: never `partner_reversal_failed`.
+      this.logger.warn(
+        `partner_reversal_operator_refused ${tag} episode=${verdict.episode} status=${String(priced.conversion_status ?? '').slice(0, 32)}`,
+      );
+      throw new ConflictException({
+        code: PARTNER_REVERSAL_OPEN_CODE,
+        message: PARTNER_REVERSAL_OPEN_MESSAGE,
+      });
+    }
+    if (verdict.outcome === 'take_back_recorded') {
+      this.logger.warn(
+        `partner_reversal_take_back ${tag} episode=${verdict.episode} currency=${verdict.currency}`,
+      );
+    } else if (verdict.outcome === 'take_back_repeat') {
+      this.logger.log(
+        `partner_reversal_take_back_repeat ${tag} episode=${verdict.episode}`,
+      );
+    } else if (verdict.outcome === 'take_back_skipped') {
+      this.logger.warn(
+        `partner_reversal_take_back_skipped ${tag} reason=${verdict.reason}`,
+      );
+    } else if (verdict.outcome === 'restored') {
+      this.logger.warn(
+        `partner_reversal_restored ${tag} episode=${verdict.episode} currency=${verdict.currency}`,
+      );
+    } else if (verdict.outcome === 'restore_skipped') {
+      this.logger.warn(
+        `partner_reversal_restore_skipped ${tag} reason=${verdict.reason}`,
+      );
+    }
+    return verdict;
   }
 
   /**
@@ -2478,6 +3066,40 @@ export class ConversionIngestService {
         { $set: { partner_paid_at: new Date() } },
       );
     }
+  }
+
+  /**
+   * #3107 D3: the first time a partner ingest moved this row into approved.
+   * Guarded on the stored status still being approved and on the stamp being
+   * absent or null, so a racing rejection is not stamped and no later write
+   * moves the time. Runs only after `movedIntoApproved`.
+   *
+   * `firstStoredFrom` is passed only for an `applied` write that names no prior
+   * status. A pre-v2 row's first v2 re-read is such a write, so the stamp is
+   * written only for a row created at or after that instant, that is, a row this
+   * ingest first stored (the rule `stampPurchaseTerms` uses).
+   * Known limit: a pre-v2 pending row whose very first v2 write is its approval
+   * gets no stamp and falls back to the purchase-time rule in
+   * `isConfirmedConversion`.
+   */
+  private async recordApprovedTime(
+    stored: Record<string, unknown>,
+    partner: PartnerStatusReceipt,
+    firstStoredFrom?: Date,
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      {
+        conversion_id: stored.conversion_id,
+        source:
+          partner.network === 'involve'
+            ? { $in: ['involve', null] }
+            : partner.network,
+        conversion_status: approvedConversionStatusMongoMatch(),
+        partner_approved_at: null,
+        ...(firstStoredFrom ? { createdAt: { $gte: firstStoredFrom } } : {}),
+      } as never,
+      { $set: { partner_approved_at: new Date() } },
+    );
   }
 
   /**
@@ -2541,6 +3163,8 @@ export class ConversionIngestService {
    * so the saved Max cap includes the saved upsize decision. A failure is
    * logged and swallowed: the purchase then keeps the live terms, as every
    * purchase did before #3106, and is never stamped later by a re-ingest.
+   * With BRAND_TERMS_HISTORY_FROM set, the terms are the ones in force at the
+   * purchase time (#3106).
    */
   private async stampPurchaseTerms(
     conversion: Record<string, unknown>,
@@ -2552,6 +3176,8 @@ export class ConversionIngestService {
           conversionModel: this.conversionModel as never,
           offerModel: this.offerModel as never,
           feeRateModel: (this.feeRateModel ?? null) as never,
+          termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
+          warn: (message: string) => this.logger.warn(message),
         },
         conversion,
         { firstStoredFrom },
@@ -2572,6 +3198,44 @@ export class ConversionIngestService {
         }`,
       );
     }
+  }
+
+  /**
+   * #3106: lock the member cashback of an order this service reads as
+   * Confirmed, once (`lockConfirmedCashback`). The ingest calls it before the
+   * write, so a partner change to an order that is already Confirmed is
+   * recorded in `payout` but no longer re-prices it, and again as the last
+   * write, so an order this write made Confirmed is locked at once. A reviewed
+   * hold release and a claim attach call it right after they approve an order
+   * (`after_release`, `after_claim_attach`). Off while CASHBACK_LOCK_ENABLED is
+   * not `1`.
+   *
+   * Fail-open: a failure is logged and swallowed, and the write goes ahead. If
+   * the before_write lock fails, this ingest still writes the partner's new
+   * amount to the Confirmed order, and its after_write lock then saves that
+   * amount, not the stored one: `cashback_lock_failed ... stage=before_write`
+   * followed by `cashback_locked ... stage=after_write` for the same
+   * conversion_id marks such a lock. After any other failure the order keeps
+   * today's computation and its next ingest tries again.
+   *
+   * A stored payout of 0 (`payout_zero`) is expected, because the mappers store
+   * 0 for a missing commission, and repeats on every re-read of an order that
+   * stays at 0, so it is logged, not warned. `raced`, `payout_unreadable` and
+   * `fee_limit_unreadable` are warnings.
+   */
+  private async lockCashback(
+    conversion: Record<string, unknown>,
+    stage: CashbackLockStage,
+  ): Promise<void> {
+    await lockConfirmedCashbackAndLog(
+      {
+        conversionModel: this.conversionModel as never,
+        feeRateModel: (this.feeRateModel ?? null) as never,
+      },
+      conversion,
+      stage,
+      this.logger,
+    );
   }
 
   /**
@@ -2597,6 +3261,26 @@ export class ConversionIngestService {
     } catch (error) {
       this.logger.warn(
         `upsize_snapshot_failed conversion_id=${String(conversion.conversion_id)} reason=${
+          error instanceof Error ? error.name : 'UnknownError'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * #2835 — keep Shopee's shop on an Involve Shopee TH order, once
+   * (`stampProviderShop`). Bookkeeping only. A failure is logged and
+   * swallowed, so it can never block the stamps or the partner word after it,
+   * and the next ingest of the order tries again.
+   */
+  private async stampProviderShopFields(
+    conversion: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await stampProviderShop(this.conversionModel as never, conversion);
+    } catch (error) {
+      this.logger.warn(
+        `provider_shop_stamp_failed conversion_id=${String(conversion.conversion_id)} reason=${
           error instanceof Error ? error.name : 'UnknownError'
         }`,
       );
@@ -2679,13 +3363,19 @@ export class ConversionIngestService {
               ingest_fx_pending: 1,
               flagged: 1,
               flag_reason: 1,
+              // #3106: the stored USD amounts, so a re-pull at the pinned rate
+              // keeps what an earlier ingest stored (no re-pricing).
+              payout: 1,
+              sale_amount: 1,
+              base_payout: 1,
+              bonus_payout: 1,
             },
           )
           .lean()
           .exec()) as StoredIngestFx | null);
     const normalization = await normalizeConversionCurrency(
       conversion,
-      convertToUSD,
+      convertToUSDWithSource,
       existing,
     );
     if (normalization.outcome === 'deferred') {
@@ -3197,6 +3887,21 @@ export class ConversionIngestService {
       });
       return { released: false, reason: 'integrity_hold' };
     }
+    // #3118: while the flagged-programme hold is on, an order that carries its
+    // hold time waits for that hold's own review. Another hold's reason an off
+    // window left on it (a backdated postback's predates_mint, say) would
+    // otherwise end both holds here: the receipt this writes is never held
+    // again. Checked after every refusal before the write, so the two refusals
+    // recorded on the row (original_status_not_releasable, integrity_hold)
+    // still answer first. The lifecycle's own refusals come after it: a held
+    // order the lifecycle would refuse answers programme_hold here, not
+    // lifecycle_quarantined or lifecycle_rejected. Not recorded on the row, so
+    // it lifts once the switch is off. When this hold becomes releasable
+    // (#3118 slice 2), its own Release must pass here. Off, this is today's
+    // release.
+    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
+      return { released: false, reason: 'programme_hold' };
+    }
 
     const now = release.now ?? new Date();
     const releasedPayload: Record<string, unknown> = {
@@ -3219,6 +3924,8 @@ export class ConversionIngestService {
         released_from_status: QUARANTINE_STATUS,
         ...(release.note ? { release_note: release.note } : {}),
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, originalStatus, now),
     };
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
@@ -3259,6 +3966,11 @@ export class ConversionIngestService {
       });
       return { released: false, reason: 'lifecycle_rejected' };
     }
+
+    // #3106: a release that restores approved can make the order Confirmed.
+    // Lock it now, as the ingest's last write does, instead of at its next
+    // partner read. Off while CASHBACK_LOCK_ENABLED is not `1`; never throws.
+    await this.lockCashback(releasedPayload, 'after_release');
 
     await this.enqueueProvisionalScore(releasedPayload, {
       authoritative: true,
@@ -3515,6 +4227,8 @@ export class ConversionIngestService {
         claim_attach_reason: reason,
         claim_attach_idempotency_key: idempotencyKey,
       },
+      // #3107 D3: dated with the status it restores, in the same write.
+      ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
     const change: ClaimAttachChange = {
       before: evaluation.before,
@@ -3536,6 +4250,10 @@ export class ConversionIngestService {
     if (outcome.outcome !== 'applied' && outcome.outcome !== 'legacy_applied') {
       return { attached: false, reason: 'lifecycle_rejected' };
     }
+
+    // #3106: as for the release, an attach that restores approved is locked
+    // now, not at the order's next partner read.
+    await this.lockCashback(attachedPayload, 'after_claim_attach');
 
     await this.enqueueProvisionalScore(attachedPayload, {
       authoritative: true,
@@ -3662,6 +4380,19 @@ export class ConversionIngestService {
     });
     if (restored.conversion_status === QUARANTINE_STATUS) {
       return refuse('integrity_hold');
+    }
+    // #3118: while the flagged-programme hold is on, an order that carries its
+    // hold time waits for that hold's own review. An untagged reason an off
+    // window left on it would otherwise restore the order with no programme
+    // review: the attach writes no receipt, and an approved order is never
+    // moved back. Checked after every row fence and before the member checks.
+    // The member checks, the compensated-order and stale-preview checks, and
+    // the lifecycle's own refusals all come after it, so a held order answers
+    // programme_hold instead of those codes (in the admin preview too, where a
+    // missing member would otherwise answer 404). Nothing is written, and the
+    // next partner write takes the reason over. Off, this is today's attach.
+    if (programmeNoCashbackHoldEnabled() && programmeHoldOf(stored) !== null) {
+      return refuse('programme_hold');
     }
 
     if (!member) return refuse('user_not_found');

@@ -45,6 +45,8 @@ export type FriendLine = {
   atCap: boolean;
   earn: string;
   earnMuted: boolean;
+  /** Money still waiting for the partner ("12.50"); empty when none (#3484). */
+  pending: string;
 };
 
 export function friendLines(
@@ -61,6 +63,7 @@ export function friendLines(
     atCap: cap > 0 && row.conversions >= cap,
     earn: amount(row.earned),
     earnMuted: row.earned <= 0,
+    pending: row.pending > 0 ? amount(row.pending) : "",
   }));
 }
 

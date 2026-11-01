@@ -105,7 +105,8 @@ describe('ReferralsService.getInsights', () => {
   /*
    * #3484 S2b: bonus money counts as paid only once its bonus row is approved. A
    * waiting or voided bonus adds nothing, and a payout with no bonus row counts as
-   * paid only when it predates the cut-over.
+   * paid only when it predates the cut-over. #4361: such a bonus has no
+   * currency to read, so it is counted apart and never added to THB.
    */
   it('sums only the paid bonuses, reading the window and its bonus rows in one query each', async () => {
     const { service, payoutFind, conversionFind } = makeService(
@@ -121,7 +122,9 @@ describe('ReferralsService.getInsights', () => {
 
     const result = await service.getInsights({ range: '30d' }, TH_ACCESS);
 
-    expect(result.bonus_paid).toBe(110);
+    // k-a in THB; k-d is paid with no bonus row, so its currency is unknown.
+    expect(result.bonus_paid).toBe(100);
+    expect(result.bonus_paid_currency_unknown).toBe(1);
     expect(payoutFind).toHaveBeenCalledTimes(1);
     expect(conversionFind.mock.calls[0]?.[0]).toEqual({
       referral_bonus_payout_key: {

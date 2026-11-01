@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import toast from "react-hot-toast";
 
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   applyAttributionRepair,
   getAttributionRepairs,
@@ -12,6 +13,7 @@ import {
   type AttributionRepairPreview,
 } from "@/lib/api/referralRepairApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -33,8 +35,12 @@ import {
 /** The server refuses a reason under five characters (#2608). */
 const REASON_MIN = 5;
 
+/** Shown to every role the API refuses for apply and undo (#2608 D17). */
+const SUPERADMIN_ONLY = "Only a Super Admin can apply or undo a repair.";
+
 function historyColumns(
   onUndo: (line: RepairLine) => void,
+  canWrite: boolean,
 ): readonly DataTableColumn<RepairLine>[] {
   return [
     {
@@ -83,7 +89,7 @@ function historyColumns(
       header: "Action",
       width: "90px",
       cell: (row) =>
-        row.canUndo ? (
+        canWrite && row.canUndo ? (
           <Button variant="secondary" size="sm" onClick={() => onUndo(row)}>
             Undo
           </Button>
@@ -128,9 +134,16 @@ function PreviewResult({ preview }: { preview: AttributionRepairPreview }) {
  * preview first, then a reason, then Apply; the server decides and refuses in
  * its own words. Undo is not drawn; it stays because today's page has it
  * (owner left the call to us, 25 Oct 2026), with a required reason.
+ * Apply and Undo are offered to a Super Admin only (founder decision D17),
+ * the only role the API accepts for them; every role can preview and read
+ * the history.
  */
 export default function MemberRepairInviter({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
+  // #2608 D17: apply and undo are @Roles('superadmin') on the API, so only a
+  // Super Admin is offered them. Every role can still preview and read history.
+  const { apiRole } = usePermissions();
+  const canWrite = isSuperadminApiRole(apiRole);
   const inviterId = useId();
   const reasonId = useId();
   const undoReasonId = useId();
@@ -236,38 +249,44 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
           </span>
         </form>
         {current ? <PreviewResult preview={current} /> : null}
-        <form
-          className={FORM_BOX}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canApply)
-              apply.mutate({ inviter: typed, reason: reason.trim() });
-          }}
-        >
-          <div className={`${FORM_FIELD} flex-[1_1_420px]`}>
-            <label htmlFor={reasonId} className={FORM_LABEL}>
-              Reason (required)
-            </label>
-            <input
-              id={reasonId}
-              type="text"
-              placeholder="Support ticket and what was checked"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              className={`${FORM_CONTROL} px-3`}
-            />
-          </div>
-          <span className="flex self-end">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={!canApply}
-            >
-              Apply repair
-            </Button>
-          </span>
-        </form>
+        {canWrite ? (
+          <form
+            className={FORM_BOX}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canApply)
+                apply.mutate({ inviter: typed, reason: reason.trim() });
+            }}
+          >
+            <div className={`${FORM_FIELD} flex-[1_1_420px]`}>
+              <label htmlFor={reasonId} className={FORM_LABEL}>
+                Reason (required)
+              </label>
+              <input
+                id={reasonId}
+                type="text"
+                placeholder="Support ticket and what was checked"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                className={`${FORM_CONTROL} px-3`}
+              />
+            </div>
+            <span className="flex self-end">
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                disabled={!canApply}
+              >
+                Apply repair
+              </Button>
+            </span>
+          </form>
+        ) : (
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {SUPERADMIN_ONLY}
+          </p>
+        )}
       </DrillBlock>
       <DrillBlock
         title="Repair history"
@@ -287,7 +306,7 @@ export default function MemberRepairInviter({ userId }: { userId: string }) {
             columns={historyColumns((line) => {
               setUndoing(line);
               setUndoReason("");
-            })}
+            }, canWrite)}
             rows={history}
             rowKey={(row) => row.id}
             minWidth={780}

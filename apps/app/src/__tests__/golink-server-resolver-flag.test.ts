@@ -9,9 +9,16 @@ import {
 } from "@mobile/config/featureFlags";
 
 /*
- * #2587 slice 1 — EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER is fail-CLOSED and
- * pinned off on every build surface, so no build can move GoGoLink's money
- * decision to the server by omission.
+ * #2587: EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER stays fail-CLOSED (only the
+ * literal "1" turns it on). Founder decision D32 (29 Oct 2026) turns it on in
+ * every build surface: every EAS build profile, both web Dockerfiles and every
+ * docker-bake app-web target. "0" is the rollback, and the client resolver
+ * stays the fallback for any server error. An OTA reads the EAS environment,
+ * not eas.json. scripts/validate-production-mobile-ota-env.mjs pins the EAS
+ * production value to "1" (EXPECTED_VALUES), so a production OTA is refused
+ * until it is set. A rollback sets that pin and the EAS production value to
+ * "0" together. This file cannot read the EAS environment, so it does not check
+ * that value.
  */
 
 const FLAG = "EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER";
@@ -28,7 +35,7 @@ function effectiveEnv(profiles: Record<string, EasProfile>, name: string): Recor
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe(`${FLAG} (#2587 slice 1)`, () => {
+describe(`${FLAG} (#2587 D32)`, () => {
   it("is on only for the literal '1'", () => {
     expect(resolveGoLinkServerResolverEnabled("1")).toBe(true);
     for (const value of [undefined, "", "0", "true", " 1 ", "yes"]) {
@@ -36,32 +43,46 @@ describe(`${FLAG} (#2587 slice 1)`, () => {
     }
   });
 
-  it("reads the env at call time", () => {
+  it("reads the env at call time, so '0' rolls it back", () => {
     expect(isGoLinkServerResolverEnabled()).toBe(false);
     vi.stubEnv(FLAG, "1");
     expect(isGoLinkServerResolverEnabled()).toBe(true);
+    vi.stubEnv(FLAG, "0");
+    expect(isGoLinkServerResolverEnabled()).toBe(false);
   });
 
   it.each(["Dockerfile.web.railway", "Dockerfile.web.depot"])(
-    "%s declares ARG=0 and passes it to the export",
+    "%s declares ARG=1 and passes it to the export",
     (file) => {
       const docker = read(file);
-      expect(docker).toMatch(new RegExp(`^ARG ${FLAG}=0$`, "m"));
+      expect(docker).toMatch(new RegExp(`^ARG ${FLAG}=1$`, "m"));
+      expect(docker).not.toMatch(new RegExp(`^ARG ${FLAG}=0$`, "m"));
       expect(docker).toMatch(new RegExp(`^\\s+${FLAG}=\\$${FLAG} \\\\$`, "m"));
     },
   );
 
-  it("is pinned off on every EAS build profile", () => {
+  it("is on in every EAS build profile", () => {
     const profiles = JSON.parse(read("eas.json")).build as Record<string, EasProfile>;
-    for (const name of Object.keys(profiles)) {
-      expect(effectiveEnv(profiles, name)[FLAG], `eas.json profile ${name}`).toBe("0");
-    }
+    expect(Object.keys(profiles)).toEqual(
+      expect.arrayContaining([
+        "development",
+        "preview",
+        "closedtest",
+        "beta",
+        "gototrack",
+        "production",
+      ]),
+    );
+    const notOn = Object.keys(profiles).filter(
+      (name) => effectiveEnv(profiles, name)[FLAG] !== "1",
+    );
+    expect(notOn).toEqual([]);
   });
 
-  it("is pinned off on every docker-bake app-web target", () => {
+  it("is on in every docker-bake app-web target", () => {
     const bake = read("../../docker-bake.hcl");
     const matches = bake.match(new RegExp(`${FLAG}\\s+=\\s+"(\\d)"`, "g")) ?? [];
     expect(matches).toHaveLength(3);
-    for (const line of matches) expect(line).toMatch(/"0"$/);
+    for (const line of matches) expect(line).toMatch(/"1"$/);
   });
 });

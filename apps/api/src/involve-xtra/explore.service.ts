@@ -1,6 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  DEFAULT_SYSTEM_FEE_PERCENT,
+  resolveMemberRateFeePercent,
+  xtraPartnerFractionFloor,
+} from 'src/offer/member-rate-rule';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { countryExactMatchRegex } from 'src/utils/country';
 
 // mongoose 9 does not root-export FilterQuery; the codebase types query filters
@@ -17,6 +23,10 @@ import {
   InvolveShop,
 } from './schemas/involve-shop.schema';
 import { resolveXtraMarketCountry } from './involve-xtra.markets';
+import {
+  orderXtraShopsByMemberRate,
+  presentXtraShopRate,
+} from './involve-xtra.mappers';
 import type {
   ExploreDealsQueryDto,
   ExploreShopsQueryDto,
@@ -114,16 +124,38 @@ export class ExploreService {
     private readonly shopModel: Model<InvolveShop>,
     @InjectModel(InvolveCampaign.name)
     private readonly campaignModel: Model<InvolveCampaign>,
+    // Optional so a module that only renders shops still serves the 30%
+    // fallback. Production modules register FeeRate and read Fee Structure.
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
+
+  /**
+   * Fee Structure's `system` percent, the same fee payouts take. Missing or
+   * unusable counts as 30% (members keep 70%).
+   */
+  async memberRateFeePercent(): Promise<number> {
+    if (!this.feeRateModel) return DEFAULT_SYSTEM_FEE_PERCENT;
+    const fee = (await this.feeRateModel
+      .findOne()
+      .select('system')
+      .lean()
+      .exec()) as { system?: unknown } | null;
+    return resolveMemberRateFeePercent(fee?.system);
+  }
 
   async listShops(
     query: ExploreShopsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
-    const filter = this.shopFilter(query, now);
+    const feePercent = await this.memberRateFeePercent();
+    const filter = this.shopFilter(query, now, feePercent);
 
-    // _id breaks ties (many shops share a rate) so skip/limit pages never
-    // repeat or skip a shop as the shop page reads them one by one.
+    // The stored fraction and the member rate rise together, so this sort
+    // picks the right page. `_id` breaks ties. The page is then ordered by
+    // the member rate itself (`orderXtraShopsByMemberRate`), and each row's
+    // `cashbackRate` is that rate. The stored fraction is not written.
     const sort =
       query.sort === 'latest'
         ? ({ syncedAt: -1, _id: 1 } as const)
@@ -131,7 +163,7 @@ export class ExploreService {
           ? ({ cashbackRate: 1, _id: 1 } as const)
           : ({ cashbackRate: -1, _id: 1 } as const);
 
-    return this.paginate(
+    const page = await this.paginate(
       this.shopModel,
       filter,
       sort,
@@ -139,6 +171,10 @@ export class ExploreService {
       query.page,
       query.limit,
     );
+    return {
+      ...page,
+      data: orderXtraShopsByMemberRate(page.data, query.sort, feePercent),
+    };
   }
 
   /**
@@ -163,7 +199,11 @@ export class ExploreService {
   }
 
   /** The servable-shop filter shared by `listShops` and `listShopsByIds`. */
-  private shopFilter(query: ExploreShopsQueryDto, now: Date): QueryFilter {
+  private shopFilter(
+    query: ExploreShopsQueryDto,
+    now: Date,
+    feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
+  ): QueryFilter {
     const country = query.country?.trim() || DEFAULT_COUNTRY;
     // M2 — match every known spelling of the country, whole-string anchored:
     // the app sends ISO-2 ("VN") while Involve rows store full names
@@ -179,7 +219,12 @@ export class ExploreService {
     };
     if (query.shopType) filter.shopType = query.shopType;
     if (query.cashbackMin != null) {
-      filter.cashbackRate = { $gte: query.cashbackMin };
+      // `cashbackMin` is a member fraction. The stored field is the partner
+      // fraction, so the bound is the lowest partner rate that still shows
+      // at least that member rate.
+      filter.cashbackRate = {
+        $gte: xtraPartnerFractionFloor(query.cashbackMin, feePercent),
+      };
     }
     if (query.search?.trim()) {
       filter.shopName = new RegExp(escapeRegex(query.search.trim()), 'i');
@@ -208,8 +253,9 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<Record<string, unknown>[]> {
     if (shopIds.length === 0) return [];
+    const feePercent = await this.memberRateFeePercent();
     const filter: QueryFilter = {
-      ...this.shopFilter({ country }, now),
+      ...this.shopFilter({ country }, now, feePercent),
       shopId: { $in: [...shopIds] },
     };
     const rows = (await this.shopModel
@@ -223,7 +269,7 @@ export class ExploreService {
     }
     return shopIds.flatMap((shopId) => {
       const row = byShopId.get(shopId);
-      return row ? [row] : [];
+      return row ? [presentXtraShopRate(row, feePercent)] : [];
     });
   }
 

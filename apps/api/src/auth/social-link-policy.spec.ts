@@ -261,8 +261,9 @@ describe('social-link-policy', () => {
     });
 
     // Lockout rule: minipay-registered user with no other sign-in method
-    // MUST NOT be able to unlink their wallet — the wallet IS the credential.
-    it('given minipay is the only sign-in method > then last-method', () => {
+    // MUST NOT be able to unlink their wallet. #4617: refused as the main
+    // login, like every MiniPay-primary account.
+    it('given minipay is the only sign-in method > then primary-method', () => {
       expect(
         evaluateMiniPayUnlink(
           {
@@ -272,10 +273,12 @@ describe('social-link-policy', () => {
           },
           true,
         ),
-      ).toEqual({ allowed: false, reason: 'last-method' });
+      ).toEqual({ allowed: false, reason: 'primary-method' });
     });
 
-    it('given minipay primary with a linked google > then allowed', () => {
+    // #4617: MiniPay sign-in finds the account by id_firebase, which unlink
+    // never changes, so another sign-in method does not make it unlinkable.
+    it('given minipay primary with a linked google > then primary-method', () => {
       expect(
         evaluateMiniPayUnlink(
           {
@@ -286,7 +289,22 @@ describe('social-link-policy', () => {
           },
           true,
         ),
-      ).toEqual({ allowed: true, reason: null });
+      ).toEqual({ allowed: false, reason: 'primary-method' });
+    });
+
+    // #4617: a blank address column (a phone sign-in blanks it, and so did an
+    // older unlink) does not decide how the account signs in.
+    it('given minipay primary with no wallet on the column or the registry > then primary-method, not not-linked', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'minipay',
+            verified_phone_e164: '+66811111111',
+          },
+          false,
+        ),
+      ).toEqual({ allowed: false, reason: 'primary-method' });
     });
 
     it('given a firebase-primary account with a linked wallet > then allowed', () => {
@@ -332,5 +350,54 @@ describe('social-link-policy', () => {
         ),
       ).toEqual({ allowed: true, reason: null });
     });
+
+    // #4617 follow-up: the rule reads id_firebase, never provider. A MiniPay
+    // sign-up whose provider says something else is still refused.
+    it('given minipay primary whose provider says phone > then primary-method', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'phone',
+            verified_phone_e164: '+66811111111',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: false, reason: 'primary-method' });
+    });
+
+    // A canary-on MiniPay sign-in through a Profile wallet sets provider to
+    // minipay on a password sign-up. Its id_firebase is unchanged, so its
+    // Profile wallet still unlinks.
+    it('given a password sign-up whose provider says minipay > then allowed', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'pw-uid',
+            provider: 'minipay',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+
+    // A LINE or Telegram id_firebase is a stand-in too, but MiniPay sign-in
+    // never finds an account by it, so a wallet linked from Profile unlinks.
+    it.each([
+      ['LINE', { id_firebase: 'line_U1', id_line: 'U1', provider: 'line' }],
+      [
+        'Telegram',
+        { id_firebase: 'telegram_42', id_telegram: '42', provider: 'telegram' },
+      ],
+    ] as const)(
+      'given a %s sign-up with a wallet linked from Profile > then allowed',
+      (_name, account) => {
+        expect(
+          evaluateMiniPayUnlink({ ...account, address: '0xabc' }, true),
+        ).toEqual({ allowed: true, reason: null });
+      },
+    );
   });
 });

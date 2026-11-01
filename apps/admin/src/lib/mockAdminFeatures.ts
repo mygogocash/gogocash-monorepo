@@ -94,16 +94,73 @@ let scoringConfig = {
     { name: "platinum", min: 800, max: 1000 },
   ],
 };
-const creditAuditByUser: Record<
-  string,
-  {
-    adminId: string;
-    fromScore: number;
-    toScore: number;
-    reason: string;
-    timestamp: string;
-  }[]
-> = {};
+/**
+ * #4070: a stored `creditscoreaudits` row, as
+ * `GET /admin/credit-scores/:userId/audit` answers it (snake_case, newest
+ * first), so mock mode exercises the admin's translation instead of hiding a
+ * mismatch. Pinned to the API schema by creditScoreReads.contract-parity.test.ts.
+ */
+type MockCreditAuditRow = {
+  _id: string;
+  user_id: string;
+  previous_score: number;
+  new_score: number;
+  previous_tier: string;
+  new_tier: string;
+  change_type: "manual_override" | "calculated";
+  reason: string;
+  admin_id: string | null;
+  admin_label: string | null;
+  admin_role: string | null;
+  score_breakdown: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+};
+const creditAuditByUser: Record<string, MockCreditAuditRow[]> = {};
+
+/** The mock's signed-in admin, as the API reads it from the session. */
+const MOCK_CREDIT_ADMIN = {
+  id: "66f0c0ffee0000000000a001",
+  label: "verified-admin",
+  role: "superadmin",
+} as const;
+
+/** The API stores tier names capitalised ("Gold"). */
+function apiTierName(tier: string): string {
+  return tier.charAt(0).toUpperCase() + tier.slice(1);
+}
+
+/**
+ * #4070: the API's own answer for `GET /admin/credit-scores/:userId`
+ * (credit-scores.service.ts `getUserDetail`). `history` and `factors` are
+ * mock-only, declared in creditScoreReads.contract-parity.test.ts.
+ */
+function creditDetailAsApi(row: CreditScoreRow) {
+  return {
+    user: {
+      _id: row.userId,
+      email: row.email,
+      username: row.userName,
+      credit_score: row.currentScore,
+      credit_tier: apiTierName(row.tier),
+      createdAt: mockUsers.find((u) => u._id === row.userId)?.createdAt ?? "",
+    },
+    breakdown: {
+      conversion_count: 0,
+      total_spend: 0,
+      referral_count: 0,
+      account_age_days: 0,
+      weighted_conversion: 0,
+      weighted_spend: 0,
+      weighted_referral: 0,
+      weighted_age: 0,
+      raw_total: row.currentScore / 1000,
+      final_score: row.currentScore,
+    },
+    history: row.history,
+    factors: row.factors,
+  };
+}
 
 type MembershipTier = {
   id: string;
@@ -402,6 +459,8 @@ type PayoutRow = {
   _id: string;
   /** Where the bonus stands (#3484 S2b): the API's state word. */
   state: "paid" | "pending" | "voided";
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  taken_back?: "open" | "final";
   /** When the bonus was paid, or null unless it is paid. */
   paid_at: string | null;
   /** When the bonus was minted: the day a waiting or voided one is filtered by. */
@@ -410,11 +469,32 @@ type PayoutRow = {
   inviter: { _id: string; username: string };
   friend: { _id: string; username: string };
   bonus: number;
+  /** #4361: the currency its bonus row was credited in; null if unreadable. */
+  bonus_currency: string | null;
 };
 
 /** The day a row is filtered and ordered by: its paid day when it is paid (M1). */
 function payoutDay(row: PayoutRow): string {
   return row.state === "paid" && row.paid_at ? row.paid_at : row.created_at;
+}
+
+/*
+ * 18B (#4812, R119): two paid bonuses the clawback took back, on the friend who
+ * already carries the waiting and voided samples, so the ledger, that
+ * friend's receipt and the insights all show both. The second paid bonus is
+ * still open (it can be given back); the third is final (the friend's order
+ * ended rejected, so its slot is freed). Both stay paid and in every total,
+ * as the API keeps them (founder, R119).
+ */
+function mockTakenBack(
+  friendId: string,
+  index: number,
+): { taken_back?: "open" | "final" } {
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (!sample || sample._id !== friendId) return {};
+  if (index === 1) return { taken_back: "open" };
+  if (index === 2) return { taken_back: "final" };
+  return {};
 }
 
 function payoutLedger(): PayoutRow[] {
@@ -427,6 +507,7 @@ function payoutLedger(): PayoutRow[] {
         // future made the newest-first ordering look broken when it was the
         // data that was wrong.
         state: "paid",
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(
           Date.now() - (out.length + 1) * 86400000,
         ).toISOString(),
@@ -440,6 +521,8 @@ function payoutLedger(): PayoutRow[] {
         },
         friend: { _id: friend._id, username: friend.username },
         bonus: 32,
+        // #4361: every mock bonus is THB, as production's would be.
+        bonus_currency: "THB",
       });
     }
   }
@@ -462,6 +545,7 @@ function payoutLedger(): PayoutRow[] {
         inviter,
         friend,
         bonus: 32,
+        bonus_currency: "THB",
       },
       {
         _id: "pay_voided_1",
@@ -472,6 +556,7 @@ function payoutLedger(): PayoutRow[] {
         inviter,
         friend,
         bonus: 32,
+        bonus_currency: "THB",
       },
     );
   }
@@ -1007,6 +1092,24 @@ export function tryMockAdminFeaturesRequest(
     return ok(mockMemberActivity(searchParams));
   }
 
+  /* ---------- Member GoGoPass billing (#4069) ---------- */
+  // Mock mode has no ledger. The empty page is what the API returns while
+  // recording is off: no rows, trial unknown, never an invented payment.
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "billing" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok({
+      data: [],
+      meta: { total: 0, page: 1, limit: 100, totalPages: 0 },
+      trial: { status: "unknown", first_event_at: null },
+      recording: false,
+    });
+  }
+
   /* ---------- Tracking liveness ---------- */
   if (path[1] === "tracking-liveness") {
     return mockTrackingLiveness(m, path, searchParams, body, page, limit);
@@ -1044,36 +1147,53 @@ export function tryMockAdminFeaturesRequest(
     }
     if (m === "GET" && path[2] && path[3] === "audit") {
       const uid = path[2];
-      return ok({ data: creditAuditByUser[uid] ?? [] });
+      // The API answers the stored rows as a bare array, newest first.
+      return ok(creditAuditByUser[uid] ?? []);
     }
     if (m === "GET" && path[2] && path[2] !== "config") {
       const uid = path[2];
       const row = creditScoreRows.find((x) => x.userId === uid);
-      return row ? ok(row) : ok(null);
+      return row ? ok(creditDetailAsApi(row)) : ok(null);
     }
     if (m === "PUT" && path[3] === "override" && path[2]) {
       const uid = path[2];
-      const b = body as {
-        newScore?: number;
-        reason?: string;
-        adminId?: string;
-      };
+      const b = (body || {}) as { newScore?: number; reason?: unknown };
       const row = creditScoreRows.find((x) => x.userId === uid);
       if (!row) return jsonErr(404, { message: "Not found" });
+      // #4070: the API refuses a blank reason with 400 before any write.
+      const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+      if (!reason) {
+        return jsonErr(400, {
+          statusCode: 400,
+          message: "reason should not be empty",
+        });
+      }
       const from = row.currentScore;
+      const fromTier = row.tier;
       const to = Math.max(0, Math.min(1000, Number(b.newScore ?? from)));
       row.currentScore = to;
       row.tier = tierFromScore(to);
       row.lastUpdated = new Date().toISOString();
-      const entry = {
-        adminId: String(b.adminId || "admin"),
-        fromScore: from,
-        toScore: to,
-        reason: String(b.reason || "override"),
-        timestamp: new Date().toISOString(),
+      const now = new Date().toISOString();
+      const entry: MockCreditAuditRow = {
+        _id: `audit_${uid}_${(creditAuditByUser[uid]?.length ?? 0) + 1}`,
+        user_id: uid,
+        previous_score: from,
+        new_score: to,
+        previous_tier: apiTierName(fromTier),
+        new_tier: apiTierName(row.tier),
+        change_type: "manual_override",
+        reason,
+        admin_id: MOCK_CREDIT_ADMIN.id,
+        admin_label: MOCK_CREDIT_ADMIN.label,
+        admin_role: MOCK_CREDIT_ADMIN.role,
+        score_breakdown: {},
+        createdAt: now,
+        updatedAt: now,
       };
-      creditAuditByUser[uid] = [...(creditAuditByUser[uid] ?? []), entry];
-      return ok({ success: true, row });
+      creditAuditByUser[uid] = [entry, ...(creditAuditByUser[uid] ?? [])];
+      // The API answers the stored row.
+      return ok(entry);
     }
     return null;
   }
@@ -1448,6 +1568,8 @@ export function tryMockAdminFeaturesRequest(
       const lines = Array.from({ length: friend.conversions }, (_, i) => ({
         conversion_id: String(4419023 - i * 1731),
         state: "paid" as const,
+        // 18B (#4812, R119): the same two taken-back bonuses the ledger shows.
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
         friend_received: 214,
         percent: 15,
@@ -1466,7 +1588,10 @@ export function tryMockAdminFeaturesRequest(
         max_conversions: MOCK_MAX_CONVERSIONS,
         lines,
         totals: {
-          slots: lines.length,
+          // As the API counts slots: every bonus but a voided one, and but a
+          // final take-back, whose slot the clawback freed (18B, R119). Every
+          // line here is paid, so the paid totals stay gross.
+          slots: lines.filter((line) => line.taken_back !== "final").length,
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
@@ -1541,6 +1666,16 @@ export function tryMockAdminFeaturesRequest(
           payoutDay(p) <= window.to,
       )
       .reduce((sum, p) => sum + p.bonus, 0);
+    // 18B (#4812, R119): how many of those THB bonuses the clawback took
+    // back. They stay in bonus_paid, which is gross; sent only when there is
+    // one.
+    const takenBack = payoutLedger().filter(
+      (p) =>
+        p.state === "paid" &&
+        p.taken_back !== undefined &&
+        payoutDay(p) >= window.from &&
+        payoutDay(p) <= window.to,
+    ).length;
 
     return ok({
       range: window.range,
@@ -1552,6 +1687,17 @@ export function tryMockAdminFeaturesRequest(
         ? Math.round((shopped / joined.length) * 1000) / 10
         : null,
       bonus_paid: Math.round(bonusPaid * 100) / 100,
+      /*
+       * 18B (#4812, R119): one other currency, with one of its bonuses taken
+       * back, so the tile's other-currency line and its count can be
+       * reviewed. Illustrative, like the summary frames' USD item
+       * (mockAdminV2Shared): the ledger's own bonuses stay THB, as
+       * production's would be.
+       */
+      bonus_paid_other_currencies: [
+        { currency: "USD", count: 2, amount: 3.5, taken_back_count: 1 },
+      ],
+      ...(takenBack > 0 ? { bonus_paid_taken_back: takenBack } : {}),
     });
   }
 

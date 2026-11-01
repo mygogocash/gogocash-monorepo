@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import RangeToggle from "../ui/RangeToggle";
 import { DashboardIcon } from "./dashboardIcons";
-import CountryPicker from "./CountryPicker";
+import CountryPicker from "../ui/CountryPicker";
 import {
   DASHBOARD_RANGES,
   NOT_AVAILABLE,

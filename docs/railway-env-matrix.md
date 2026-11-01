@@ -64,6 +64,15 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # wallet differently):
 # railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: release time, e.g. 2026-10-01T03:00:00Z>' --service gogocash-api
 # railway variables --set 'UPSIZE_MAX_CAP_ENFORCE_FROM=<SET_ME: same value>' --service gogocash-worker
+# railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: paid-only cut-over, e.g. 2026-11-10T00:00:00+07:00>' --service gogocash-api
+# railway variables --set 'PAID_ONLY_WITHDRAW_FROM=<SET_ME: same value>' --service gogocash-worker
+# railway variables --set 'PARTNER_REVERSAL_LINE_ENABLED=1' --service gogocash-api      # #3107 D3-B, only after the member display ships
+# railway variables --set 'PARTNER_REVERSAL_LINE_ENABLED=1' --service gogocash-worker
+# Lock each order's cashback at Confirmed (#3106). Fail-closed: only the literal
+# 1 turns it on. The SAME value on gogocash-api and gogocash-worker (the worker
+# runs the partner pulls and the nightly referral bonus):
+# railway variables --set 'CASHBACK_LOCK_ENABLED=1' --service gogocash-api
+# railway variables --set 'CASHBACK_LOCK_ENABLED=1' --service gogocash-worker
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api
@@ -82,6 +91,15 @@ railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gog
 # gogocash-worker (stuck-mint sweep owner; CRON_ENABLED=true). #2160.
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-worker
+# Bank of Thailand daily average FX rate (#3097, founder decision D7). Fail-closed
+# (only the literal `1` turns it on); unset keeps exchangerate-api.com only. Set on
+# BOTH gogocash-api (order notices, wallet, withdrawals) and gogocash-worker
+# (re-reads, scheduled pulls), never through railway-apply-secrets. Put
+# BOT_FX_API_KEY (the raw Authorization token) in the Railway dashboard, never on a
+# command line. Off until the owner has a BOT API key; then:
+# railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-api
+# railway variables --set 'BOT_FX_ENABLED=1' --service gogocash-worker
+# After deploy, check the scheduler-ownership line shows bot_fx=on bot_fx_key=set on both.
 # 06:00 Bangkok daily ops report (#2878). Opt-in, fail-closed (only the literal `1`
 # sends); worker only, because it is the CRON_ENABLED owner. Report only: switching
 # it off loses the email. Off until the owner approves the email; then run:
@@ -133,6 +151,9 @@ railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-wo
 # IMPACT_AUTH_TOKEN and IMPACT_ACTIVE_CONTRACT_GATE=1 set on the worker:
 # railway variables --set 'ENABLE_IMPACT_CONVERSION_INGESTION=true' --service gogocash-worker
 # railway variables --set 'PARTNER_REREAD_OTHER_NETWORKS_ENABLED=1' --service gogocash-worker
+# #3110 monthly orders archive upload. Set the four PARTNER_ARCHIVE_R2_* values in the Railway dashboard (never on a command line), then:
+# railway variables --set 'PARTNER_ARCHIVE_UPLOAD_ENABLED=1' --service gogocash-worker
+# The job refuses an archive bucket named like the value of R2_BUCKET or MONGO_BACKUP_R2_BUCKET, or like gogocash-catalog-production, gogocash-catalog-staging or gogocash-mongo-backups (ignoring case and surrounding spaces), so use a new private bucket.
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
@@ -332,8 +353,8 @@ configPath `apps/api/railway.worker.json`), `scripts/railway-lane-check.mjs`
 Verify on both services after deploy: `railway logs --service <svc> | grep scheduler-ownership`
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
 `quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
-`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
-(see Referral switches below).
+`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=`, `purchase_payout_repair=`,
+`bot_fx=` and `bot_fx_key=` (see Referral switches below, and the BOT block above).
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
@@ -367,8 +388,9 @@ Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
 
 - `REFERRAL_VIEW_TRACKING_ENABLED` — **retired (#3101), read nowhere.** Invitation
   tracking is always on: the landing beacon on `gogocash-api` always writes the invite
-  funnel, and the nightly referral reconcile on the cron owner always runs. Safe to
-  delete from every service.
+  funnel, and the nightly referral reconcile on the cron owner always runs. Delete it
+  from every service only once no rollback to a release before #3786 (`e18b3730e`) is
+  planned: those releases read a missing value as tracking off.
 - `REFERRAL_RECONCILE_APPLY` — worker. Off: the job reports what it would credit
   (`dry`). `true`: for each credited friend it writes `referred_by`, queues the
   inviter's join-points `quest_outbox` row, and records an audit claim. It pays no
@@ -380,8 +402,9 @@ Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
   (`referral_bonus_paused`, same page) holds every payout without settling it, and the
   held backlog is paid through the nightly sweep (at most 200 per pass) once it is
   released. The start line (`inviter_bonus_started_at`) is drawn the first time the
-  admin switch is seen on and never moves. Safe to delete from every service; the
-  preview isolation attestation still echoes it as information only.
+  admin switch is seen on and never moves. Nothing reads it, the preview isolation
+  attestation included, so it is safe to delete from every service: a release before
+  #3786 reads a missing value as off, the same as `false`.
 - `REFERRAL_V2_ENABLED` — the referral quest-point rules approved on 2026-09-29 (#2586).
   Only the literal `true` enables them. The first boot or nightly pass that sees it on
   draws `referral_v2_started_at`; friends who joined before it stay on the old rules.
@@ -551,8 +574,11 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
 # railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
-# GoGoLink server resolver (#2587 slice 1, build-time, fail-closed: only "1").
-# Unset/0 keeps the client resolver; on, a server error still falls back to it.
+# GoGoLink server resolver (#2587, build-time, fail-closed: only "1").
+# Dockerfile.web.railway defaults it to 1 (founder decision D32, 29 Oct 2026),
+# so leave it unset. Rollback: set it to 0 and rebuild app-web (a Depot-built
+# image takes docker-bake.hcl instead); the client resolver takes over, and it
+# stays the fallback for any server error.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0' --service app-web
 
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.

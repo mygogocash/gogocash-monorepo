@@ -28,7 +28,7 @@ describe('UserContactOtpService (#424)', () => {
   };
   let userModel: {
     findById: jest.Mock;
-    findByIdAndUpdate: jest.Mock;
+    findOneAndUpdate: jest.Mock;
     findOne: jest.Mock;
   };
   let emailService: { sendOtp: jest.Mock };
@@ -55,7 +55,7 @@ describe('UserContactOtpService (#424)', () => {
           id_firebase: 'uid-old',
         }),
       }),
-      findByIdAndUpdate: jest.fn().mockReturnValue({
+      findOneAndUpdate: jest.fn().mockReturnValue({
         exec: jest.fn().mockResolvedValue({ _id: userId }),
       }),
       findOne: jest.fn().mockReturnValue({
@@ -221,6 +221,198 @@ describe('UserContactOtpService (#424)', () => {
     ).rejects.toThrow(/No active OTP/);
   });
 
+  // #4422: once the nightly purge has erased a member (`anonymized_at`), no
+  // contact code, code check or save runs for them, so no name, gender, birth
+  // date or email is written back. The 30-day grace window is not refused.
+  describe('an erased member (#4422)', () => {
+    const ERASED_MESSAGE =
+      "This member's personal data was removed, so their profile and contacts can't be changed.";
+    /** The row as the purge leaves it (UserService.purgeDueAccountDeletions). */
+    const erased = (fields: Record<string, unknown> = {}) => ({
+      _id: userId,
+      market: 'TH',
+      deletion_requested_at: new Date('2026-09-01T05:00:00.000Z'),
+      deletion_scheduled_for: new Date('2026-10-01T05:00:00.000Z'),
+      anonymized_at: new Date('2026-10-02T03:00:00.000Z'),
+      disabled: true,
+      id_firebase: `deleted:${userId}`,
+      username: '',
+      gender: '',
+      birthdate: '',
+      ...fields,
+    });
+    const storedMember = (member: unknown) =>
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(member),
+      });
+
+    it('updateWithdrawUser > given the member was erased > then 409 and no name, gender or birth date is written', async () => {
+      storedMember(erased());
+
+      await expect(
+        service.updateWithdrawUser({
+          userId,
+          fullName: 'Ada Lovelace',
+          gender: 'female',
+          birthdate: '1990-01-01',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateWithdrawUser > given the member was erased and an OTP-verified new email > then 409, no email is written, no proof is spent and no notice is sent', async () => {
+      storedMember(erased());
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      // The refusal comes before the save's email and proof reads.
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(otpModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('updateWithdrawUser > given the member was erased and no field changes > then 409', async () => {
+      storedMember(erased());
+
+      await expect(
+        service.updateWithdrawUser({ userId }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // The live reads return hydrated documents, and spreading one copies
+    // none of its schema paths, so each route must read anonymized_at from
+    // the document itself.
+    it.each([
+      {
+        route: 'sendOtp',
+        call: () =>
+          service.sendOtp({
+            userId,
+            channel: 'email',
+            target: 'new@example.com',
+          }),
+      },
+      {
+        route: 'verifyOtp',
+        call: () =>
+          service.verifyOtp({
+            userId,
+            channel: 'email',
+            target: 'new@example.com',
+            otp: '123456',
+          }),
+      },
+      {
+        route: 'updateWithdrawUser',
+        call: () =>
+          service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+      },
+    ])(
+      '$route > given the erased member is a hydrated Mongoose document > then anonymized_at is read by name and the call is refused',
+      async ({ call }) => {
+        const UserDocumentModel = createConnection().model(
+          User.name,
+          UserSchema,
+        );
+        storedMember(UserDocumentModel.hydrate(erased()));
+        // A live code, so a verify past the refusal would store a proof.
+        const code = {
+          _id: new Types.ObjectId(),
+          otpHash: await hashOtp('123456'),
+          expiresAt: new Date(Date.now() + 60_000),
+          attempts: 0,
+          verified: false,
+          save: jest.fn().mockResolvedValue(undefined),
+        };
+        otpModel.findOne.mockReturnValue({
+          exec: jest.fn().mockResolvedValue(code),
+        });
+
+        await expect(call()).rejects.toMatchObject({
+          status: 409,
+          message: ERASED_MESSAGE,
+        });
+        expect(otpModel.findOne).not.toHaveBeenCalled();
+        expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(code.save).not.toHaveBeenCalled();
+        expect(emailService.sendOtp).not.toHaveBeenCalled();
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sendOtp > given the member was erased > then 409, no code is stored and no email is sent', async () => {
+      storedMember(erased());
+
+      await expect(
+        service.sendOtp({
+          userId,
+          channel: 'email',
+          target: 'new@example.com',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(emailService.sendOtp).not.toHaveBeenCalled();
+    });
+
+    it('verifyOtp > given the member was erased > then 409 and no proof is stored', async () => {
+      storedMember(erased());
+      const doc = {
+        _id: new Types.ObjectId(),
+        otpHash: await hashOtp('123456'),
+        expiresAt: new Date(Date.now() + 60_000),
+        attempts: 0,
+        verified: false,
+        save: jest.fn().mockResolvedValue(undefined),
+      };
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(doc),
+      });
+
+      await expect(
+        service.verifyOtp({
+          userId,
+          channel: 'email',
+          target: 'new@example.com',
+          otp: '123456',
+        }),
+      ).rejects.toMatchObject({ status: 409, message: ERASED_MESSAGE });
+      expect(otpModel.findOne).not.toHaveBeenCalled();
+      expect(doc.save).not.toHaveBeenCalled();
+      expect(doc.verified).toBe(false);
+    });
+
+    it('PIN: updateWithdrawUser > given the deletion is only scheduled (the 30-day grace window) > then the save goes ahead', async () => {
+      storedMember({
+        _id: userId,
+        email: 'old@example.com',
+        mobile: '0811111111',
+        id_firebase: 'uid-old',
+        deletion_requested_at: new Date('2026-10-28T05:00:00.000Z'),
+        deletion_scheduled_for: new Date('2026-11-27T05:00:00.000Z'),
+        anonymized_at: null,
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' }),
+      ).resolves.toMatchObject({ success: true });
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        { $set: { username: 'Ada Lovelace' } },
+        { returnDocument: 'after' },
+      );
+    });
+  });
+
   // #3113 two-person rule: clearing or replacing the email of one's own member
   // account would switch the rule off, so an admin may not edit it here.
   it('updateWithdrawUser > given the admin edits their own member account > then 403 and nothing is written', async () => {
@@ -234,7 +426,7 @@ describe('UserContactOtpService (#424)', () => {
       status: 403,
       message: OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE,
     });
-    expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('updateWithdrawUser > given another admin > then the edit goes ahead', async () => {
@@ -258,7 +450,7 @@ describe('UserContactOtpService (#424)', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.anything(),
       {
         $set: expect.objectContaining({
@@ -269,7 +461,7 @@ describe('UserContactOtpService (#424)', () => {
       },
       { returnDocument: 'after' },
     );
-    const setArg = userModel.findByIdAndUpdate.mock.calls[0][1].$set;
+    const setArg = userModel.findOneAndUpdate.mock.calls[0][1].$set;
     expect(setArg.email).toBeUndefined();
     expect(setArg.email_verified).toBeUndefined();
   });
@@ -300,7 +492,7 @@ describe('UserContactOtpService (#424)', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.anything(),
       {
         $set: expect.objectContaining({
@@ -334,7 +526,7 @@ describe('UserContactOtpService (#424)', () => {
   // every later clear an E11000, so a clear must $unset.
   describe('clearing a contact (#2812)', () => {
     const lastUpdate = () =>
-      userModel.findByIdAndUpdate.mock.lastCall?.[1] as {
+      userModel.findOneAndUpdate.mock.lastCall?.[1] as {
         $set?: Record<string, unknown>;
         $unset?: Record<string, unknown>;
       };
@@ -423,11 +615,11 @@ describe('UserContactOtpService (#424)', () => {
 
       await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
 
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given the write still hits E11000 > then 409, not a raw 500', async () => {
-      userModel.findByIdAndUpdate.mockReturnValue({
+      userModel.findOneAndUpdate.mockReturnValue({
         exec: jest
           .fn()
           .mockRejectedValue(
@@ -473,7 +665,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, emails: [] }),
       ).rejects.toMatchObject(refusal);
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given the mobile of an account with only a stand-in id_firebase > then 422 and nothing is written', async () => {
@@ -482,7 +674,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, mobiles: [] }),
       ).rejects.toMatchObject(refusal);
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given the last email of an account with id_google > then the email is unset', async () => {
@@ -495,7 +687,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, emails: [] }),
       ).resolves.toMatchObject({ success: true });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ $unset: { email: '' } }),
         expect.anything(),
@@ -513,7 +705,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, mobiles: [] }),
       ).resolves.toMatchObject({ success: true });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ $unset: { mobile: '' } }),
         expect.anything(),
@@ -534,7 +726,7 @@ describe('UserContactOtpService (#424)', () => {
         user_id: new Types.ObjectId(userId),
         released: false,
       });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).toHaveBeenCalled();
     });
 
     it('given USER_IDENTITIES_READ_PRIMARY is unset and a MiniPay row exists > then the last email is still refused and no identity is read', async () => {
@@ -547,7 +739,7 @@ describe('UserContactOtpService (#424)', () => {
         service.updateWithdrawUser({ userId, emails: [] }),
       ).rejects.toMatchObject(refusal);
       expect(identityModel.find).not.toHaveBeenCalled();
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given a save that clears nothing > then no identity is loaded', async () => {
@@ -577,7 +769,7 @@ describe('UserContactOtpService (#424)', () => {
           mobiles: [],
         }),
       ).resolves.toMatchObject({ success: true });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         { $unset: { mobile: '' } },
         { returnDocument: 'after' },
@@ -604,7 +796,7 @@ describe('UserContactOtpService (#424)', () => {
           mobiles: [],
         }),
       ).resolves.toMatchObject({ success: true });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         {
           $set: { email: 'new@example.com', email_verified: true },
@@ -624,7 +816,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, emails: [], mobiles: [] }),
       ).rejects.toMatchObject(refusal);
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given the stored member is a hydrated Mongoose document > then its sign-in fields are read by name', async () => {
@@ -643,7 +835,7 @@ describe('UserContactOtpService (#424)', () => {
       await expect(
         service.updateWithdrawUser({ userId, emails: [] }),
       ).resolves.toMatchObject({ success: true });
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ $unset: { email: '' } }),
         expect.anything(),
@@ -764,8 +956,8 @@ describe('UserContactOtpService (#424)', () => {
 
     /** The one write the save made. */
     const theWrite = (): Update => {
-      expect(userModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
-      return userModel.findByIdAndUpdate.mock.calls[0][1] as Update;
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      return userModel.findOneAndUpdate.mock.calls[0][1] as Update;
     };
 
     /** The member as that write leaves them, applied as MongoDB applies it. */
@@ -872,7 +1064,7 @@ describe('UserContactOtpService (#424)', () => {
         status: 422,
         response: { code: 'LAST_SIGN_IN_METHOD' },
       });
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(otpModel.deleteOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
     });
@@ -935,7 +1127,7 @@ describe('UserContactOtpService (#424)', () => {
         status: 422,
         response: { code: 'LAST_SIGN_IN_METHOD' },
       });
-      expect(userModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(otpModel.deleteOne).not.toHaveBeenCalled();
       expect(notifications.dispatch).not.toHaveBeenCalled();
     });
@@ -985,6 +1177,177 @@ describe('UserContactOtpService (#424)', () => {
       expect(theWrite()).toEqual({
         $set: { email: 'new@example.com', email_verified: true },
       });
+    });
+  });
+
+  // #4430 slice 2: the save writes only while the member still holds every
+  // sign-in field it read, and answers 409 when the row changed in between.
+  describe('compare-and-set on the save (#4430 slice 2)', () => {
+    const NOT_SET = { $exists: false };
+
+    const storedAs = (stored: unknown) => {
+      userModel.findById.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(stored),
+      });
+    };
+
+    const withProof = () => {
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+    };
+
+    it('given an email change > then the write is filtered on _id and every sign-in field as read, a missing one as not set', async () => {
+      storedAs({
+        _id: userId,
+        email: 'old@example.com',
+        id_firebase: 'line_U1',
+        id_password: 'pw-old',
+      });
+      withProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: new Types.ObjectId(userId),
+          email: 'old@example.com',
+          mobile: NOT_SET,
+          provider: NOT_SET,
+          id_firebase: 'line_U1',
+          id_google: NOT_SET,
+          id_facebook: NOT_SET,
+          id_password: 'pw-old',
+          verified_phone_e164: NOT_SET,
+          id_line: NOT_SET,
+          id_telegram: NOT_SET,
+        },
+        {
+          $set: { email: 'new@example.com', email_verified: true },
+          $unset: { id_password: '' },
+          $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given the member changed between the read and the write > then 409, and nothing is spent or sent', async () => {
+      storedAs({
+        _id: userId,
+        email: 'old@example.com',
+        id_firebase: 'line_U1',
+        id_password: 'pw-old',
+      });
+      withProof();
+      userModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(null),
+      });
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'MEMBER_CHANGED_DURING_SAVE',
+          message:
+            "This member's sign-in details changed while you were saving. Reload the member and try again.",
+        },
+      });
+      expect(otpModel.deleteOne).not.toHaveBeenCalled();
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a stored null > then the filter matches null', async () => {
+      storedAs({
+        _id: userId,
+        email: null,
+        mobile: null,
+        id_firebase: 'uid-old',
+      });
+
+      await service.updateWithdrawUser({ userId, emails: [], mobiles: [] });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: new Types.ObjectId(userId),
+          email: null,
+          mobile: null,
+          id_firebase: 'uid-old',
+          provider: NOT_SET,
+        }),
+        { $set: { email_verified: false }, $unset: { email: '', mobile: '' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a padded mixed-case email and an empty mobile > then the filter carries both exactly as stored', async () => {
+      storedAs({
+        _id: userId,
+        email: '  Old@Example.COM ',
+        mobile: '',
+        id_firebase: 'line_U1',
+      });
+      withProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: new Types.ObjectId(userId),
+          email: '  Old@Example.COM ',
+          mobile: '',
+        }),
+        expect.anything(),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a profile-only save > then it is filtered the same way', async () => {
+      await service.updateWithdrawUser({ userId, fullName: 'Ada Lovelace' });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: new Types.ObjectId(userId),
+          email: 'old@example.com',
+          mobile: '0811111111',
+          id_firebase: 'uid-old',
+          id_password: NOT_SET,
+        }),
+        { $set: { username: 'Ada Lovelace' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given the stored member is a hydrated Mongoose document > then the filter reads its fields by name', async () => {
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      storedAs(
+        UserDocumentModel.hydrate({
+          _id: userId,
+          email: 'old@example.com',
+          id_firebase: 'line_U1',
+          id_password: 'pw-old',
+          provider: 'line',
+        }),
+      );
+      withProof();
+
+      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+
+      expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'old@example.com',
+          id_firebase: 'line_U1',
+          id_password: 'pw-old',
+          provider: 'line',
+          mobile: NOT_SET,
+          id_google: NOT_SET,
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
     });
   });
 });

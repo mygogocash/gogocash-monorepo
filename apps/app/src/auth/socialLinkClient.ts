@@ -1,4 +1,5 @@
 import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
+import { readAddRouteStepUp } from "@mobile/auth/addSignInProof";
 
 /**
  * Client for the authenticated social-link endpoints (`/auth/link/*`).
@@ -30,7 +31,11 @@ export type SocialLinkErrorCode =
   | "PRIMARY_METHOD"
   | "PROVIDER_MISMATCH"
   | "PROVIDER_UNAVAILABLE"
-  | "SESSION_REAUTH_REQUIRED";
+  | "SESSION_REAUTH_REQUIRED"
+  /** #4417: the server asks "confirm it's you" before this link. */
+  | "STEP_UP_REQUIRED"
+  /** #4417: no proof counts for this member; support confirms it is them. */
+  | "SUPPORT_REQUIRED";
 
 export class SocialLinkError extends Error {
   constructor(
@@ -80,9 +85,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * refusal precisely so the client never has to match on prose that gets
  * reworded or translated.
  */
-function toSocialLinkError(status: number, payload: unknown): SocialLinkError {
+function toSocialLinkError(
+  status: number,
+  payload: unknown,
+  stepUpRoute: boolean,
+): SocialLinkError {
   const code =
     isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
+
+  // #4417: the Google and Facebook link, (s3d) the Telegram link and (s3d-2)
+  // the LINE link ask for step 1 or for support, only while a server switch
+  // is on.
+  const stepUp = stepUpRoute ? readAddRouteStepUp(status, payload) : null;
+  if (stepUp) return new SocialLinkError(stepUp, status);
 
   switch (code) {
     case "SOCIAL_LINK_IDENTITY_TAKEN":
@@ -121,11 +136,14 @@ async function requestSocialLink({
   fetchImpl = fetch,
   method,
   path,
+  stepUpRoute = false,
 }: BaseArgs & {
   body?: unknown;
   extraHeaders?: Record<string, string>;
   method: "DELETE" | "GET" | "POST";
   path: string;
+  /** #4417: whether this route's refusal may ask for step 1 or for support. */
+  stepUpRoute?: boolean;
 }): Promise<unknown> {
   const baseUrl = requireBaseUrl(apiUrl);
   const token = requireToken(backendAccessToken);
@@ -149,7 +167,7 @@ async function requestSocialLink({
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw toSocialLinkError(response.status, payload);
+    throw toSocialLinkError(response.status, payload, stepUpRoute);
   }
   return payload;
 }
@@ -205,14 +223,20 @@ export async function fetchSocialLinkState(
 /** Google / Facebook — the credential is a Firebase ID token from the popup. */
 export async function linkFirebaseSocialAccount({
   idToken,
+  reauthProof,
   ...args
-}: BaseArgs & { idToken: string }): Promise<SocialLinkState> {
+}: BaseArgs & {
+  idToken: string;
+  /** #4417: the `social_link` proof, sent only after the server asked for it. */
+  reauthProof?: string;
+}): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: { idToken },
+      body: reauthProof ? { idToken, reauth_proof: reauthProof } : { idToken },
       method: "POST",
       path: "/auth/link/social",
+      stepUpRoute: true,
     }),
   );
 }
@@ -224,33 +248,48 @@ export async function linkFirebaseSocialAccount({
 export async function linkLineAccount({
   idLine,
   lineAccessToken,
+  reauthProof,
   ...args
 }: BaseArgs & {
   idLine: string;
   lineAccessToken: string;
+  /** #4417 s3d-2: the `line_link` proof, only after the server asked. */
+  reauthProof?: string;
 }): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: { id_line: idLine },
+      body: reauthProof
+        ? { id_line: idLine, reauth_proof: reauthProof }
+        : { id_line: idLine },
       extraHeaders: { "x-line-access-token": lineAccessToken },
       method: "POST",
       path: "/auth/link/line",
+      stepUpRoute: true,
     }),
   );
 }
 
-/** Telegram — the signed Login Widget callback is forwarded unchanged. */
+/**
+ * Telegram: the signed Login Widget callback is forwarded unchanged.
+ * #4417 s3d: the `telegram_link` proof goes beside it as `reauth_proof`, only
+ * after the server asked; the server strips it before Telegram's HMAC.
+ */
 export async function linkTelegramAccount({
   payload,
+  reauthProof,
   ...args
-}: BaseArgs & { payload: TelegramAuthPayload }): Promise<SocialLinkState> {
+}: BaseArgs & {
+  payload: TelegramAuthPayload;
+  reauthProof?: string;
+}): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
-      body: payload,
+      body: reauthProof ? { ...payload, reauth_proof: reauthProof } : payload,
       method: "POST",
       path: "/auth/link/telegram",
+      stepUpRoute: true,
     }),
   );
 }

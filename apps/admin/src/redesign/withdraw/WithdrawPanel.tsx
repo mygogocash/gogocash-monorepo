@@ -10,7 +10,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { DataWithdrawsList } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 
-import { EMPTY_VALUE } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import StatusPill from "../ui/StatusPill";
@@ -24,7 +24,6 @@ import {
 } from "./withdrawActions";
 import {
   amountLines,
-  canonicalStatus,
   correctionFieldsText,
   isBankTransfer,
   isManualPayoutDue,
@@ -34,6 +33,7 @@ import {
   payoutExpiry,
   payToLines,
   withdrawBoardPill,
+  withdrawDisplayStatus,
 } from "./withdrawModel";
 import {
   AmountBox,
@@ -85,6 +85,26 @@ function sameReasons(a: readonly FixReasonKey[], b: readonly FixReasonKey[]) {
 }
 
 /**
+ * The day the member was told the payout-details deadline falls on, read from
+ * the API's stored `payout_correction_expires_at` (#3473). The API stores
+ * midnight starting the next Bangkok day, and its notice names the instant
+ * before that (`expiresAt - 1 ms`), so the note prints the day of that instant.
+ * The row type does not declare the field, so it is read through a local cast,
+ * as `rejectionCodeOf` reads its code. `null` when nothing is stored (the
+ * deadline is cleared while the member is held), and the note then carries no
+ * date.
+ */
+function storedDeadlineDay(row: object): string | null {
+  const stored = (
+    row as { payout_correction_expires_at?: string | Date | null }
+  ).payout_correction_expires_at;
+  if (!stored) return null;
+  const deadline = new Date(stored);
+  if (Number.isNaN(deadline.getTime())) return null;
+  return formatDateTimeParts(new Date(deadline.getTime() - 1)).date;
+}
+
+/**
  * The side panel for one withdrawal (board `Panel.dc.html` and its stage
  * boards). Bank requests waiting on the admin get the decision: Approve with
  * the slip and a footer confirm, Reject with a reason, or Ask the member to
@@ -99,7 +119,7 @@ export default function WithdrawPanel({
   onClose,
   onDone,
 }: Props) {
-  const status = canonicalStatus(row.status);
+  const status = withdrawDisplayStatus(row);
   const awaiting = status === "awaiting_payout_details";
   const bank = isBankTransfer(row);
   const deciding = canDecide && bank && isOpenRequest(status);
@@ -109,6 +129,8 @@ export default function WithdrawPanel({
   const storedReasons = reasonsFromFields(row.payout_correction_fields);
   const expiry = awaiting ? payoutExpiry(row) : null;
   const expired = status === "expired" ? payoutExpiry(row) : null;
+  const expiredOn = status === "expired" ? storedDeadlineDay(row) : null;
+  const expiredLead = expiredOn ? `Expired on ${expiredOn}.` : "Expired.";
   const settled =
     status === "approved" || status === "paid" || status === "completed";
 
@@ -394,7 +416,7 @@ export default function WithdrawPanel({
       open
       density="roomy"
       title={title}
-      status={<StatusPill dot {...withdrawBoardPill(row.status)} />}
+      status={<StatusPill dot {...withdrawBoardPill(status)} />}
       meta={
         <>
           <span className="text-ggc-body text-ggc-ink-muted [overflow-wrap:anywhere]">
@@ -612,7 +634,7 @@ export default function WithdrawPanel({
           {status === "expired" ? (
             <>
               <RecordNote>
-                {`Expired on ${expired?.expiresAt ?? EMPTY_VALUE}. The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.`}
+                {`${expiredLead} The member didn't update their bank details within 15 days, so the full amount, fee included, went back to their balance.`}
               </RecordNote>
               <RecordLabel>What the member was asked to fix</RecordLabel>
               <span className="text-ggc-ink-muted">

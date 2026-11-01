@@ -12,6 +12,7 @@ import { Model, Types } from 'mongoose';
 import { mongoEq } from 'src/common/mongo-query';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
+import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 
 import {
   CreateQuestRevisionDto,
@@ -83,7 +84,7 @@ function workflowEnabled() {
 }
 
 function taskV2Enabled() {
-  return process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
+  return isQuestTaskV2Enabled();
 }
 
 function taskOfferId(task: Record<string, any>): Types.ObjectId | null {

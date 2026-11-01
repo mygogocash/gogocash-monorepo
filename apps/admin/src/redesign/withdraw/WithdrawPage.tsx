@@ -38,6 +38,7 @@ import {
   orderLine,
   payToSummary,
   withdrawBoardPill,
+  withdrawDisplayStatus,
   type PayoutKind,
 } from "./withdrawModel";
 import {
@@ -298,7 +299,9 @@ export default function WithdrawPage() {
       key: "status",
       header: "Status",
       width: "140px",
-      cell: (row) => <StatusPill dot {...withdrawBoardPill(row.status)} />,
+      cell: (row) => (
+        <StatusPill dot {...withdrawBoardPill(withdrawDisplayStatus(row))} />
+      ),
     },
     {
       key: "action",

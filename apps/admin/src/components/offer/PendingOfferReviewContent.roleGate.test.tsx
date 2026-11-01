@@ -11,7 +11,7 @@ vi.mock("@/components/common/RemoteOrBlobImage", () => ({
 }));
 
 const NOTICE_DECIDE =
-  "Only an Approver or Super Admin can approve or reject new brands.";
+  "Only an Admin or Super Admin can approve or reject new brands.";
 
 const offer = {
   _id: "o1",

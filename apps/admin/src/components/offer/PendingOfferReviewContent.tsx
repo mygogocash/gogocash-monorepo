@@ -17,6 +17,7 @@ import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 import {
   CASHBACK_ALLOWED_APPROVE_REASON,
   CASHBACK_ALLOWED_CHANGE_ON_BRAND_PAGE,
@@ -329,7 +330,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
             {offer.active_policy ?? offer.categories ?? "—"}
           </DetailRow>
           <DetailRow label="Max cap (admin)">
-            {offer.max_cap != null ? offer.max_cap.toLocaleString() : "—"}
+            {formatMaxCap(offer.max_cap, maxCapCurrency(offer.currency))}
           </DetailRow>
           <DetailRow label="Max commission (store)">
             {offer.commission_store != null
@@ -489,8 +490,7 @@ export function PendingOfferReviewPage({
               </>
             ) : (
               <p className="text-head-sm text-gray-600 dark:text-gray-400">
-                Only an Approver or Super Admin can approve or reject new
-                brands.
+                Only an Admin or Super Admin can approve or reject new brands.
               </p>
             )}
           </div>

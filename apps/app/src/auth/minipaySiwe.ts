@@ -283,6 +283,42 @@ export async function signInWithMiniPaySiwe(options?: {
 }
 
 /**
+ * #3670 s3a: the statement a "confirm it's you" signature shows in MiniPay. A
+ * SIWE statement is one line of ASCII (EIP-4361), so it is English only.
+ */
+const MINIPAY_REAUTH_STATEMENT = "Confirm it's you on GoGoCash.";
+
+/**
+ * #3670 s3a: "Confirm it's you" with the MiniPay wallet. Signs an EIP-4361
+ * message over the server's proof nonce (POST /auth/reauth/minipay-nonce) in
+ * the shape sign-in uses: this page's host and origin, Celo's chain id and the
+ * wallet MiniPay names. The message and the signature go once to POST
+ * /auth/reauth/add-sign-in and are never stored or logged. A member who
+ * declines in MiniPay gets the wallet's own refusal (EIP-1193 code 4001).
+ */
+export async function signMiniPayReauthMessage(
+  nonce: string,
+  provider: MiniPayEthereumProvider | null = readMiniPayEthereumProvider(),
+): Promise<{ message: string; signature: string }> {
+  if (Platform.OS !== "web" || !provider) {
+    throw new Error("Open GoGoCash inside MiniPay to connect your wallet.");
+  }
+  const address = await requestMiniPayAccounts(provider);
+  const { domain, uri } = readSiweDomainAndUri();
+  const message = buildMiniPaySiweMessage({
+    address,
+    chainId: CELO_MAINNET_CHAIN_ID,
+    domain,
+    issuedAt: new Date().toISOString(),
+    nonce,
+    statement: MINIPAY_REAUTH_STATEMENT,
+    uri,
+  });
+  const signature = await personalSign(provider, address, message);
+  return { message, signature };
+}
+
+/**
  * Fire-and-forget MiniPay auto-login from `app/_layout.tsx`.
  * No-op outside MiniPay. Never clobbers an existing session. Never rejects.
  */

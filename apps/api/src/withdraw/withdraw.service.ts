@@ -59,6 +59,10 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
+import {
+  memberPartnerReversalLines,
+  partnerReversalStillOwedThb,
+} from './partner-reversal-wallet';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -68,15 +72,34 @@ import {
   assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
+import { provenPayoutWallet, signsInWithMiniPayWallet } from './payout-wallet';
+import {
+  PAYOUT_WALLET_COOLDOWN_MS,
+  assertPayoutWalletCooldownOver,
+  payoutWalletNotSignInWallet,
+  payoutWalletProofRequired,
+} from './manual-payout-wallet';
+import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import type { ReauthProofMethod } from 'src/auth/schemas/reauth-proof.schema';
+import { isAddSignInStepUpEnabled } from 'src/auth/add-sign-in-step-up-switch';
 import {
   findManualStablecoinChain,
   resolveManualPayoutChain,
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
+import {
+  adminPaidOnlyFactsProjection,
+  labelAwaitingPartnerPayment,
+} from 'src/common/awaiting-partner-payment';
+import {
+  adminPartnerReversalProjection,
+  labelOpenPartnerReversal,
+} from 'src/common/partner-reversal';
 import {
   AWAITING_PAYOUT_DETAILS,
   WITHDRAW_RELEASED_STATUSES,
@@ -105,10 +128,12 @@ import {
   writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
+import { assertMemberIdempotencyKeyAllowed } from './account-closure-payout';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
   applyWithdrawFeeCouponDiscount,
+  formatWithdrawableBalance,
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawAmount,
@@ -147,7 +172,10 @@ import {
   bankTransferPayoutAmount,
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
+  isSelfVoidedWithdraw,
   liveCompanionMongoFilter,
+  notSelfVoidedMongoFilter,
+  selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
   WITHDRAW_MCB_HALF_INCOMPLETE,
 } from './withdraw-dual-payout';
@@ -171,10 +199,17 @@ import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
+  partnerReversalRowFromAdjustment,
   requireRewardAmount,
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
+import {
+  recordPayoutAfterWrite,
+  recordPayoutSource,
+  resolvePayoutRecordDualWrite,
+  type PayoutDualWriteDb,
+} from './payout-record-dual-write';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -189,8 +224,8 @@ import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-re
 import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
 import {
   affSub1ForUserId,
-  buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
+  buildWithdrawableUserConversionsFilter,
 } from './conversion-user-id.util';
 import {
   buildConversionMaxCapExpression,
@@ -198,6 +233,7 @@ import {
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
 import { buildConversionPayoutStages } from './conversion-payout-stages';
+import { lockedCashbackOf } from './cashback-lock';
 import {
   cappedConversionNet,
   effectiveMaxCap,
@@ -239,7 +275,11 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
-import { isHoldStillUnderReview } from './member-held-status';
+import {
+  memberConversionStatusWord,
+  memberHoldFactsProjection,
+  memberPaidOnlyFactsProjection,
+} from './member-conversion-status';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -534,6 +574,10 @@ export class WithdrawService {
     private readonly marketAvailability: MarketAvailabilityService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly countries?: CountriesService,
+    // #4661: spends the `payout_wallet` proof on the manual MiniPay route.
+    // Optional and last, so every existing construction still compiles; when
+    // it is missing, a payout to another wallet is refused (fail closed).
+    @Optional() private readonly reauthProofs?: ReauthProofService,
   ) {}
 
   /**
@@ -1150,11 +1194,14 @@ export class WithdrawService {
         message: 'Your wallet is frozen. Contact support before withdrawing.',
       });
     }
+    // #4655: sign only for the wallet this account signs in with (see
+    // payout-wallet.ts). An address typed into the profile, sent with a
+    // sign-in, or linked from Profile never receives a payout authorization.
+    const payoutWallet = provenPayoutWallet(user);
     if (
-      !user.address ||
-      !ethers.isAddress(user.address) ||
+      !payoutWallet ||
       !ethers.isAddress(msg.userAddress) ||
-      ethers.getAddress(user.address) !== ethers.getAddress(msg.userAddress)
+      ethers.getAddress(payoutWallet) !== ethers.getAddress(msg.userAddress)
     ) {
       throw new ForbiddenException(
         'The payout address does not match the wallet linked to this account.',
@@ -1192,7 +1239,7 @@ export class WithdrawService {
     // Validate signing configuration before committing a reservation. A crash
     // after commit is still safe: an exact retry reuses the durable command.
     const wallet = new ethers.Wallet(process.env.PRIVATE_KEY_WITHDRAW);
-    const normalizedAddress = ethers.getAddress(user.address);
+    const normalizedAddress = ethers.getAddress(payoutWallet);
     const authorizationEffectHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -1691,7 +1738,12 @@ export class WithdrawService {
     //   conversions.data.nextPage = nextConversions.data.nextPage;
     // }
     const allConversions = await this.conversionModel
-      .find(buildApprovedUserConversionsFilter(user._id))
+      .find(
+        buildWithdrawableUserConversionsFilter(
+          user._id,
+          resolvePaidOnlyWithdrawFrom(),
+        ),
+      )
       .lean();
     const withdrawList = await this.withdrawModel
       .find({
@@ -1849,6 +1901,9 @@ export class WithdrawService {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: from the cut-over, an Involve order approved at or after it
+    // counts only once the partner has paid GGC. Unset is today's rule.
+    const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
 
     const [allConversions, withdrawList, walletAdjustments] = await Promise.all(
       [
@@ -1871,7 +1926,12 @@ export class WithdrawService {
           terms_max_cap?: unknown;
           [key: string]: unknown;
         }>([
-          { $match: buildApprovedUserConversionsFilter(user._id) },
+          {
+            $match: buildWithdrawableUserConversionsFilter(
+              user._id,
+              paidOnlyFrom,
+            ),
+          },
           {
             $lookup: {
               from: 'offers',
@@ -1945,12 +2005,17 @@ export class WithdrawService {
         }
 
         const terms = storedPurchaseTerms(item, fee.max_cap);
+        const locked = lockedCashbackOf(item);
         if (isFeeExemptConversion(item)) {
           // Payouts GoGoCash minted — quest prizes and referral bonuses — are
           // uncapped and fee-exempt. The fee was already taken out of the
           // brand cashback that funded them, so charging it here takes it
           // twice and the member receives less than they were promised.
           acc[currency] += item.payout;
+        } else if (locked !== null) {
+          // #3106: an order locked at Confirmed pays the locked cashback; a
+          // later partner change to `payout` does not re-price it.
+          acc[currency] += locked;
         } else if (terms) {
           // #3106: a purchase stored with its brand terms pays on those terms,
           // cut to 2 decimals per line — the terms branch of payoutNew.
@@ -2205,6 +2270,14 @@ export class WithdrawService {
       : netTotalThb > 0
         ? netTotalThb
         : 0;
+    // #3107 D3-B follow-up 1: when a partner take-back is bigger than the
+    // balance, how much of it is still owed, so the wallet can say so
+    // instead of a bare 0. Read only; the key is absent unless above 0.
+    const amountStillOwedTHB = partnerReversalStillOwedThb(
+      netTotalThb,
+      walletAdjustments,
+      adjustmentInTHB,
+    );
 
     return {
       MCBCashback,
@@ -2216,6 +2289,7 @@ export class WithdrawService {
       totalPayoutUSD,
       walletAdjustmentTHB,
       walletAdjustmentUSD,
+      ...(amountStillOwedTHB > 0 ? { amountStillOwedTHB } : {}),
       netAmountTHB,
       netAmount,
       feeAmountTHB: fee.fee_withdraw_thb,
@@ -2326,9 +2400,10 @@ export class WithdrawService {
     fx: FxReadOptions = {},
     // #3483 — admin route only: label reward rows in allConversions. The
     // customer `list-check` never sets it, so its response is unchanged.
-    // #3095: member route only. A hold the team can still release is sent
-    // as `pending` in the rows, the buckets and the totals (owner rule D1).
-    // The admin route never sets it, so admins keep the stored status.
+    // #3095, #3107: member route only. Every row is sent as pending,
+    // approved or rejected (`memberConversionStatusWord`) in the rows, the
+    // buckets and the totals. The admin route never sets it, so admins
+    // keep the stored status.
     options: { adminRewardRows?: boolean; memberStatusWords?: boolean } = {},
   ) {
     if (!isValidObjectId(id)) {
@@ -2383,6 +2458,20 @@ export class WithdrawService {
     const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
       process.env.MAX_CAP_ENFORCE_FROM,
     );
+    // #3107 D3: member route only. An order that waits for the partner's
+    // payment is sent as `pending` in the rows, buckets and totals, so every
+    // app build shows it as Pending and its Available matches checkWithdraw.
+    // The admin route keeps the stored status.
+    const paidOnlyFrom = options.memberStatusWords
+      ? resolvePaidOnlyWithdrawFrom()
+      : null;
+    // #3107 follow-up 6: admin route only (`adminRewardRows` is set by
+    // `list-check-admin/:userId` alone). While the cut-over is set, an
+    // approved order that waits for the partner's payment is marked for the
+    // admin label; its stored status, buckets and totals are unchanged.
+    const adminPaidOnlyFrom = options.adminRewardRows
+      ? resolvePaidOnlyWithdrawFrom()
+      : null;
 
     // Wallet adjustments ride along: the balance gate applies every one, so the
     // summary reports their net (walletAdjustmentSumThb below).
@@ -2507,17 +2596,25 @@ export class WithdrawService {
             payoutNew: 1,
             catalog_policy_resolved: 1,
             _id: 1,
+            // #3107 follow-up 6: the facts the admin label reads, on the admin
+            // route and only while the cut-over is set. Deleted from every row
+            // below.
+            ...(adminPaidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
+            // #3107 D3-B follow-up 2: the take-back marker, on the admin
+            // route only, whatever the cut-over says. Deleted below.
+            ...(options.adminRewardRows
+              ? adminPartnerReversalProjection()
+              : {}),
             // #3095: the facts `isHoldStillUnderReview` reads, on the member
             // route only. Deleted from every row below, so no hold fact
             // reaches a response.
             ...(options.memberStatusWords
-              ? {
-                  member_hold: {
-                    flag_reason: '$flag_reason',
-                    release_refused_reason: '$raw.release_refused_reason',
-                    hold_release: '$hold_release',
-                  },
-                }
+              ? { member_hold: memberHoldFactsProjection() }
+              : {}),
+            // #3107 D3: the facts `isConfirmedConversion` reads, on the member
+            // route and only while the cut-over is set. Deleted from every row below.
+            ...(paidOnlyFrom
+              ? { member_paid_only: memberPaidOnlyFactsProjection() }
               : {}),
           },
         },
@@ -2536,23 +2633,30 @@ export class WithdrawService {
         },
       ])
       .exec();
-    // #3095: on the member route, a hold the team can still release reads
-    // as `pending` (owner rule D1), before the rejection fields, buckets and
-    // totals below. #3131: the server decides why a store turned an order
-    // down: a reason type and the shop name, on ended purchases only (null
-    // otherwise). The partner's note is never copied into them. Amounts are
-    // not read or changed here.
+    // #3131: the server decides why a store turned an order down: a reason
+    // type and the shop name, on ended purchases only (null otherwise),
+    // from the STORED status, because a cancelled or reversed order with
+    // no note is typed by its own word. The partner's note is never copied
+    // into them. #3095, #3107: then, on the member route, each row is sent
+    // as pending, approved or rejected (`memberConversionStatusWord`),
+    // before the buckets and totals below. Amounts are not read or changed
+    // here.
     for (const item of allConversions) {
-      // The hold facts never leave this loop, on any route.
+      // The hold and paid-only facts never leave this loop, on any route.
       const holdFacts = item.member_hold;
+      const paidOnlyFacts = item.member_paid_only;
       delete item.member_hold;
-      if (
-        options.memberStatusWords &&
-        isHoldStillUnderReview(item, holdFacts ?? {})
-      ) {
-        item.conversion_status = 'pending';
-      }
+      delete item.member_paid_only;
       Object.assign(item, resolveMemberRejectionFields(item));
+      if (options.memberStatusWords) {
+        const word = memberConversionStatusWord(
+          item,
+          holdFacts,
+          paidOnlyFacts,
+          paidOnlyFrom,
+        );
+        if (word !== item.conversion_status) item.conversion_status = word;
+      }
       // The brand's card logo, by the same rule as brand cards: null for a
       // minted payout (no offer joins) or a shop whose only "logo" is its cover.
       const media = item.offer_media;
@@ -2561,6 +2665,18 @@ export class WithdrawService {
         null;
       delete item.offer_media;
     }
+    // #3107 follow-up 6: on the admin route, while the cut-over is set, an
+    // approved order that waits for the partner's payment is marked
+    // `awaiting_partner_payment: true` for the admin label, before the
+    // buckets below (they hold the same row objects). Its stored status,
+    // buckets and totals stay as they are. The facts never leave this call.
+    if (adminPaidOnlyFrom) {
+      labelAwaitingPartnerPayment(allConversions, adminPaidOnlyFrom);
+    }
+    // #3107 D3-B follow-up 2: on the admin route, an order whose take-back
+    // line is open is marked `partner_reversal_open: true` for the "Taken
+    // back" label; its stored status, buckets and totals stay as they are.
+    if (options.adminRewardRows) labelOpenPartnerReversal(allConversions);
     const groupedByStatus: Record<
       string,
       { count: number; totalPayout: number; items: any[] }
@@ -2875,6 +2991,14 @@ export class WithdrawService {
         }),
       ),
     ]);
+    // #3107 D3-B follow-up 1: member route only (`memberStatusWords` is set
+    // by `list-check` alone). Each partner take-back and restore line as its
+    // own wallet row. The key is absent when there is none, so the answer is
+    // unchanged for every other member and on the admin route. Display only:
+    // the lines are already in walletAdjustmentSumThb.
+    const partnerReversalLines = options.memberStatusWords
+      ? memberPartnerReversalLines(walletAdjustments)
+      : [];
     return {
       totalsByStatusAndCurrency,
       data: groupedByStatus,
@@ -2917,6 +3041,7 @@ export class WithdrawService {
         netAmount: adjustmentInTHB.reduce((sum, amount) => sum + amount, 0),
         count: adjustmentAmounts.filter(({ amount }) => amount !== 0).length,
       },
+      ...(partnerReversalLines.length > 0 ? { partnerReversalLines } : {}),
     };
   }
 
@@ -2931,6 +3056,9 @@ export class WithdrawService {
    *   the balance through `walletAdjustmentSumThb`, so they are deliberately
    *   NOT added to `data` / `totalsByStatusAndCurrency`: nothing is counted
    *   twice. Debits are not rewards and stay out.
+   * - #3107 review r2 LOW 5: a partner take-back or restore line is appended as
+   *   its own display row (`partnerReversalRowFromAdjustment`), never as a
+   *   reward, and is likewise left out of `data` / `totalsByStatusAndCurrency`.
    *
    * Runs after every total is computed and only for the admin route.
    */
@@ -2964,29 +3092,35 @@ export class WithdrawService {
         given_at: reward.given_at,
       };
     });
-    const adjustmentRows = adjustments.flatMap((adjustment) => {
-      const reward = rewardRowFromAdjustment(adjustment);
-      if (!reward) return [];
-      return [
-        {
-          _id: reward.source_id,
-          row_kind: reward.row_kind,
-          reward_kind: reward.reward_kind,
-          reason: reward.reason,
-          reference: reward.reference,
-          given_by: reward.given_by,
-          given_at: reward.given_at,
-          source: reward.source,
-          offer_name: 'Wallet credit',
-          conversion_status: 'approved',
-          currency: reward.currency,
-          payout: reward.amount,
-          payoutNew: reward.amount,
-          sale_amount: 0,
-          datetime_conversion: reward.given_at,
-        },
-      ];
-    });
+    const adjustmentRows = adjustments.flatMap(
+      (adjustment): Array<Record<string, unknown>> => {
+        // #3107 review r2 LOW 5: a take-back or restore line is shown as what
+        // it is, never as a reward.
+        const line = partnerReversalRowFromAdjustment(adjustment);
+        if (line) return [line];
+        const reward = rewardRowFromAdjustment(adjustment);
+        if (!reward) return [];
+        return [
+          {
+            _id: reward.source_id,
+            row_kind: reward.row_kind,
+            reward_kind: reward.reward_kind,
+            reason: reward.reason,
+            reference: reward.reference,
+            given_by: reward.given_by,
+            given_at: reward.given_at,
+            source: reward.source,
+            offer_name: 'Wallet credit',
+            conversion_status: 'approved',
+            currency: reward.currency,
+            payout: reward.amount,
+            payoutNew: reward.amount,
+            sale_amount: 0,
+            datetime_conversion: reward.given_at,
+          },
+        ];
+      },
+    );
     const time = (row: Record<string, unknown>) => {
       const value = new Date(
         row.datetime_conversion as string | Date,
@@ -3745,8 +3879,8 @@ export class WithdrawService {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-        `Requested amount exceeds available balance (${cutMoney2(available).toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
+        // #3106: the text prints the most the gate allows, at the lane's precision.
+        `Requested amount exceeds available balance (${formatWithdrawableBalance(available, normalizedCurrency ?? 'USD')} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
@@ -3817,6 +3951,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     const normalizedConversionIds = [
       ...new Set(createWithdrawDto.conversion_ids ?? []),
     ].sort((left, right) => left - right);
@@ -4031,6 +4167,16 @@ export class WithdrawService {
             autoRecordId,
             replayed: false,
           };
+        }
+        // #4661: without an active authorization this lane stores the body's
+        // address for an admin to approve. It may name only the account's
+        // MiniPay sign-in wallet (provenPayoutWallet, #4655); no address stays
+        // allowed, as before.
+        const bodyAddress = String(createWithdrawDto.address ?? '')
+          .trim()
+          .toLowerCase();
+        if (bodyAddress && bodyAddress !== provenPayoutWallet(user)) {
+          throw payoutWalletNotSignInWallet();
         }
         const balance = await this.assertWithinBalance(
           id,
@@ -4571,6 +4717,85 @@ export class WithdrawService {
   }
 
   /**
+   * #4661: whether a manual MiniPay request may name `address`, and what its
+   * row records about that.
+   *
+   * - The account's MiniPay sign-in wallet (provenPayoutWallet, #4655): as
+   *   before, with no proof.
+   * - An account that does not sign in with a MiniPay wallet: as before (a
+   *   founder call), and its row is flagged for the paying admin.
+   * - Any other wallet of a MiniPay sign-up: refused while
+   *   ADD_SIGN_IN_STEP_UP_ENABLED is off. While it is on, only with a
+   *   `payout_wallet` proof from POST /auth/reauth/add-sign-in (#4417),
+   *   spent here once; the payout then waits PAYOUT_WALLET_COOLDOWN_MS
+   *   before it can be marked paid.
+   *
+   * Runs before the per-member lock, so the proof is spent exactly once even
+   * when the transaction retries. A later refusal (email, balance, one
+   * pending request) leaves it spent, and the member confirms again. The
+   * proof is never logged.
+   */
+  private async checkManualPayoutWallet(
+    user: {
+      _id: unknown;
+      id_firebase?: unknown;
+      address?: unknown;
+      sessions_revoked_at?: unknown;
+    },
+    address: string,
+    reauthProof: unknown,
+  ): Promise<{
+    differs: boolean;
+    stepUpMethod?: ReauthProofMethod;
+    cooldownEndsAt?: Date;
+  }> {
+    const signInWallet = provenPayoutWallet(user);
+    if (signInWallet !== null && address === signInWallet) {
+      return { differs: false };
+    }
+    // Founder call (#4661): an account that does not sign in with a MiniPay
+    // wallet keeps today's rule; only the admin flag is new for it.
+    if (!signsInWithMiniPayWallet(user)) {
+      return { differs: true };
+    }
+    // Fail closed until the #4417 step-up regime is live.
+    if (!isAddSignInStepUpEnabled()) {
+      throw payoutWalletNotSignInWallet();
+    }
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing a manual payout to another wallet',
+      );
+      throw payoutWalletProofRequired();
+    }
+    const userId = String(user._id);
+    const now = new Date();
+    const spent = await this.reauthProofs.consume({
+      proof: typeof reauthProof === 'string' ? reauthProof : '',
+      userId,
+      purpose: 'payout_wallet',
+      subject: userId,
+      issuedAfter:
+        user.sessions_revoked_at instanceof Date
+          ? user.sessions_revoked_at
+          : undefined,
+      now,
+    });
+    // `=== false`, as in AuthService.spendAddSignInProof.
+    if (spent.ok === false) {
+      this.logger.warn(
+        `Manual payout to another wallet refused for user=${userId}: ${spent.reason}`,
+      );
+      throw payoutWalletProofRequired();
+    }
+    return {
+      differs: true,
+      stepUpMethod: spent.method,
+      cooldownEndsAt: new Date(now.getTime() + PAYOUT_WALLET_COOLDOWN_MS),
+    };
+  }
+
+  /**
    * MiniPay manual withdraw request.
    *
    * No on-chain call — the user's wallet is custodial (MiniPay) and they can
@@ -4610,6 +4835,8 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's.
+    assertMemberIdempotencyKeyAllowed(idempotencyKey);
     // M1 — the payout chain must be allowlisted and carry the requested
     // asset. Absent means CELO, the lane's historical default. Non-default
     // chains must additionally be env-configured BEFORE a balance is
@@ -4656,6 +4883,14 @@ export class WithdrawService {
       await this.marketAvailability.getAvailability(),
     );
     await this.reconcileExpiredSignatureReservations(userId);
+    // #4661: a MiniPay sign-up is paid only to its MiniPay sign-in wallet,
+    // unless the member just proved it is them. The proof is spent here,
+    // once, before the per-member lock.
+    const payoutWallet = await this.checkManualPayoutWallet(
+      user,
+      canonicalAddress,
+      dto.reauth_proof,
+    );
 
     try {
       const command = await this.runSerializedWithdraw(
@@ -4699,8 +4934,8 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              // #3106: the gate cuts the balance; the text prints it cut to 2dp.
-              `Requested amount exceeds available balance (${cutMoney2(availableUsd).toFixed(2)} USD)`,
+              // #3106: the text prints the most the gate allows, at six decimals.
+              `Requested amount exceeds available balance (${formatWithdrawableBalance(availableUsd, currency)} USD)`,
             );
           }
 
@@ -4793,6 +5028,15 @@ export class WithdrawService {
                 withdraw_mode: 'manual',
                 idempotency_key: idempotencyKey,
                 idempotency_effect_hash: idempotencyEffectHash,
+                // #4661: what the payout wallet check found, for the paying admin.
+                payout_address_differs_from_signin_wallet: payoutWallet.differs,
+                ...(payoutWallet.stepUpMethod
+                  ? {
+                      payout_wallet_step_up_method: payoutWallet.stepUpMethod,
+                      payout_wallet_cooldown_ends_at:
+                        payoutWallet.cooldownEndsAt,
+                    }
+                  : {}),
                 withdraw_fee_base: preview.base_fee,
                 withdraw_fee_discount: preview.discount,
                 withdraw_fee_final: preview.final_fee,
@@ -5060,6 +5304,14 @@ export class WithdrawService {
         409,
       );
     }
+    // #4809: a row whose own MyCashback void stamp is set (#810) is never
+    // marked paid. Refused before the receipt check and any write.
+    if (isSelfVoidedWithdraw(before)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
+    // #4661: a payout to a wallet that is not the member's sign-in wallet
+    // waits out its cool-down. Refused before the receipt check and any write.
+    assertPayoutWalletCooldownOver(before, new Date());
     const acknowledgedCurrency = dto.acknowledged_currency.toUpperCase();
     const acknowledgedRecipient = dto.acknowledged_recipient.toLowerCase();
     const expectedCurrency = String(before.currency ?? '').toUpperCase();
@@ -5112,6 +5364,8 @@ export class WithdrawService {
               currency: before.currency,
               amount_net: before.amount_net,
               address: before.address,
+              // #4809: still unvoided, as the receipt check can take a while.
+              ...notSelfVoidedMongoFilter(),
             },
             {
               $set: {
@@ -5209,6 +5463,10 @@ export class WithdrawService {
     ) {
       return { success: true, data: existing };
     }
+    // #4809: voided while the receipt was being verified.
+    if (isSelfVoidedWithdraw(existing)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     if (
       existing.status === 'pending' &&
       (existing.chain !== before.chain ||
@@ -5294,6 +5552,11 @@ export class WithdrawService {
         409,
       );
     }
+    // #4809: a row whose own MyCashback void stamp is set (#810) is never
+    // approved. Refused before the evidence check and any write.
+    if (isSelfVoidedWithdraw(before)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     await this.assertAutoPayoutEvidence(before);
     const payoutTxHash = requireCanonicalEvmTransactionHash(before.tx_hash);
     const approval = await this.runSerializedWithdraw(
@@ -5313,6 +5576,8 @@ export class WithdrawService {
             status: 'pending',
             withdraw_mode: { $ne: 'manual' },
             tx_hash: payoutTxHash,
+            // #4809: still unvoided, as the evidence check can take a while.
+            ...notSelfVoidedMongoFilter(),
           },
           {
             $set: {
@@ -5398,6 +5663,10 @@ export class WithdrawService {
     if (existing.status === 'approved') {
       return { success: true, data: existing };
     }
+    // #4809: voided while the evidence was being verified.
+    if (isSelfVoidedWithdraw(existing)) {
+      throw selfVoidedWithdrawConflict('admin');
+    }
     throw new HttpException(
       {
         message: `Only pending withdrawals can be approved (current: ${existing.status})`,
@@ -5457,6 +5726,9 @@ export class WithdrawService {
     createWithdrawDto: CreateWithdrawDto,
     id: string,
     idempotencyKeyRaw?: string,
+    // #3113 decision 17: set only by AccountClosurePayoutService, never by a
+    // route (the controller passes three arguments).
+    options: { accountClosure?: boolean } = {},
   ) {
     assertWithdrawalRequestsEnabled();
     // console.log(createWithdrawDto);
@@ -5493,6 +5765,12 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // #3113 slice 2: the account-closure: key space is the server's. Only the
+    // closure payout itself (options.accountClosure, never set by a route)
+    // files under it.
+    if (!options.accountClosure) {
+      assertMemberIdempotencyKeyAllowed(idempotencyKey);
+    }
     const currency = requireOneOf(
       String(createWithdrawDto.currency || 'THB')
         .trim()
@@ -5524,7 +5802,10 @@ export class WithdrawService {
       160,
       'bank name',
     );
-    const couponCodeRaw = createWithdrawDto.coupon_code?.trim();
+    // An account-closure payout carries no coupon: its fee is already waived.
+    const couponCodeRaw = options.accountClosure
+      ? undefined
+      : createWithdrawDto.coupon_code?.trim();
     const couponCode = couponCodeRaw
       ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
       : null;
@@ -5713,15 +5994,17 @@ export class WithdrawService {
           );
         }
 
-        const gogopassBenefit = couponDoc
-          ? null
-          : await this.resolveGoGoPassWithdrawalBenefit({
-              userId: new Types.ObjectId(user._id),
-              baseFee: preview.base_fee,
-              currency,
-              now: new Date(),
-              session,
-            });
+        // A closure payout never spends one of the member's GoGoPass waivers.
+        const gogopassBenefit =
+          couponDoc || options.accountClosure
+            ? null
+            : await this.resolveGoGoPassWithdrawalBenefit({
+                userId: new Types.ObjectId(user._id),
+                baseFee: preview.base_fee,
+                currency,
+                now: new Date(),
+                session,
+              });
         if (gogopassBenefit) {
           preview = {
             ...preview,
@@ -5731,6 +6014,19 @@ export class WithdrawService {
               amountNet - gogopassBenefit.finalFee,
               currency,
             ),
+          };
+        }
+
+        // #3113 decision 17 (founder, 30 Oct 2026): no fee on an
+        // account-closure payout. The base fee is kept and fully discounted,
+        // so the row still says what the fee would have been, and
+        // `account_closure_payout` says why it was not charged.
+        if (options.accountClosure) {
+          preview = {
+            ...preview,
+            discount: preview.base_fee,
+            final_fee: 0,
+            you_will_receive: amountNet,
           };
         }
 
@@ -5799,6 +6095,9 @@ export class WithdrawService {
               withdraw_fee_base: preview.base_fee,
               withdraw_fee_discount: preview.discount,
               withdraw_fee_final: preview.final_fee,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
               ...(gogopassBenefit
                 ? {
                     gogopass_fee_waiver: gogopassBenefit.discount,
@@ -5875,7 +6174,11 @@ export class WithdrawService {
           companionAmount = companion.amount;
         }
 
-        const actorLabel = user.username || user.email || String(user._id);
+        // The closure payout's audit row names the member by id only: the
+        // account is about to be erased, and paying does not need the label.
+        const actorLabel = options.accountClosure
+          ? String(user._id)
+          : user.username || user.email || String(user._id);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'customer',
@@ -5884,7 +6187,9 @@ export class WithdrawService {
             action: 'withdraw.created',
             entity_type: 'withdraw',
             entity_id: String(record._id),
-            summary: `Bank transfer withdraw ${amountNet} ${currency}`,
+            summary: options.accountClosure
+              ? `Account closure payout ${amountNet} ${currency}, no fee`
+              : `Bank transfer withdraw ${amountNet} ${currency}`,
             metadata: {
               amount_net: amountNet,
               currency,
@@ -5893,6 +6198,9 @@ export class WithdrawService {
                 ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
+              ...(options.accountClosure
+                ? { account_closure_payout: true }
+                : {}),
             },
           },
           session,
@@ -6362,7 +6670,7 @@ export class WithdrawService {
         methodUpdated: false,
       };
       await session.withTransaction(async () => {
-        const rows = await this.withdrawModel
+        const held = await this.withdrawModel
           .find({
             user_id: ownerId,
             method: 'bank_transfer',
@@ -6370,6 +6678,12 @@ export class WithdrawService {
           })
           .session(session)
           .exec();
+        // #4809: a row whose own MyCashback void stamp is set (#810) never
+        // goes back to pending here, and it names no account for the rest of
+        // this correction. Its amount no longer settles against a MyCashback
+        // balance, so paying it could pay the same money twice.
+        const rows = held.filter((row) => !isSelfVoidedWithdraw(row));
+        const voidedHeld = held.length - rows.length;
         // #3113: the account this correction is for. A returned transfer is
         // fixed only when it went to that account (`isSamePayoutAccount`);
         // a return to any other account keeps its block, and its saved method
@@ -6453,6 +6767,10 @@ export class WithdrawService {
           });
         }
         if (!rows.length && !returnedRows.length) {
+          // #4809: the only requests waiting were voided by an operator.
+          if (voidedHeld > 0) {
+            throw selfVoidedWithdrawConflict('member');
+          }
           throw new NotFoundException(
             'No withdrawal is waiting for updated bank details.',
           );
@@ -6909,6 +7227,11 @@ export class WithdrawService {
           currency: String(user.currency || 'THB'),
         });
       }
+      // #3114 S2b: the prize's payout record, after its write; never throws.
+      await recordPayoutAfterWrite(
+        this.connection.db as unknown as PayoutDualWriteDb,
+        { origin: 'conversions', match: { quest_payout_key: payoutKey } },
+      );
       list.push(data);
     }
     const manifestCompletion = await manifestCollection.updateOne(
@@ -7045,10 +7368,17 @@ export class WithdrawService {
         expected,
       );
     }
+    // #3114 S2b: the payout record joins the grant's transaction. The mode is
+    // decided before it starts, so reading the index can never abort a grant.
+    const payoutRecordsDb = this.connection.db as unknown as PayoutDualWriteDb;
+    const payoutRecordMode =
+      await resolvePayoutRecordDualWrite(payoutRecordsDb);
+    let createdConversionId: Types.ObjectId | undefined;
     const session = await this.connection.startSession();
     let conversion: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
+        createdConversionId = undefined;
         const existing = (await this.conversionModel
           .findOne({ reward_idempotency_key: idempotencyKey })
           .session(session)
@@ -7108,8 +7438,17 @@ export class WithdrawService {
           },
           session,
         );
+        createdConversionId = conversion._id as Types.ObjectId;
+        if (payoutRecordMode === 'apply') {
+          await recordPayoutSource(
+            payoutRecordsDb,
+            { origin: 'conversions', match: { _id: createdConversionId } },
+            { mode: 'apply', now: new Date(), session },
+          );
+        }
       });
     } catch (error) {
+      createdConversionId = undefined;
       if (!isMongoDuplicateKeyError(error)) throw error;
       const winner = (await this.conversionModel
         .findOne(
@@ -7153,6 +7492,14 @@ export class WithdrawService {
 
     if (!conversion) {
       throw new ConflictException('Reward grant was not committed');
+    }
+    // #3114 S2b: the dry run logs after the commit, outside the session.
+    if (createdConversionId && payoutRecordMode === 'dry-run') {
+      await recordPayoutAfterWrite(
+        payoutRecordsDb,
+        { origin: 'conversions', match: { _id: createdConversionId } },
+        'dry-run',
+      );
     }
     return conversion;
   }
