@@ -123,8 +123,9 @@ The building blocks the owner approved with the design guide on 8 Oct 2026. Ever
 ### 6.1 Touch and spoken-name rules
 
 - **44pt for anything a finger touches** ([UI_DESIGN_SYSTEM.md](../../../docs/UI_DESIGN_SYSTEM.md), section 1). A control drawn smaller reaches 44pt with `hitSlop` on phones. react-native-web ignores `hitSlop` on `Pressable`, so on the web the drawn box is the target; keep it at least 24pt (`MINIMUM_TAP_TARGET`, WCAG 2.2 SC 2.5.8).
-- **A spoken name and a role on every control.** The name is an `accessibilityLabel`, or the words drawn inside the control. An icon-only control always takes an `accessibilityLabel`, and never from an optional prop.
-- **The check.** [guide-kit-touch-targets.test.ts](../src/__tests__/guide-kit-touch-targets.test.ts) finds every file in the kit folder by pattern, reads each control's size, slop, words and role with the TypeScript compiler, and fails a control under 44pt or one without a spoken name or role. Three controls are listed with a reason: the sheet's dim backdrop, the share tile (sized by the tile its caller passes) and the search field (open point in 6.5). The check also fails when a component or hook in 6.2 or 6.3 is missing here.
+- **A spoken name and a role on every control.** The name is an `accessibilityLabel` that is never empty, or the words drawn inside the control. An icon-only control always takes an `accessibilityLabel`, and never from an optional prop. A control hidden from screen readers (`accessible={false}`, `aria-hidden`, `accessibilityElementsHidden` or `importantForAccessibility`) needs a stated reason.
+- **Only margins and alignment go into a kit part's `style`.** A style that sets a part's size (height, width, a minimum, a maximum or a transform) can undo its 44pt floor.
+- **The check.** [guide-kit-touch-targets.test.ts](../src/__tests__/guide-kit-touch-targets.test.ts) finds every file in the kit folder by pattern (`.ts`, `.tsx`, `.js` and `.jsx`) and reads each control's size, slop, words, role and hiding props with the TypeScript compiler. A control is any Pressable, Touchable, TextInput, Switch or Link, and anything with a press, click, touch, href or value-change handler or an interactive role. It fails a control under 44pt, one without a spoken name or role, one hidden from screen readers without a reason, and a kit file that passes a kit part a style setting its size. Three controls are listed with a reason, each pinned to the exact problems that reason covers: the sheet's dim backdrop, the share tile (sized by the tile its caller passes) and the search field (open point in 6.5). The check also fails when a component or hook in 6.2 or 6.3 has no row of its own here.
 
 ### 6.2 Components
 
@@ -241,6 +242,7 @@ Sizes are in points. "Slop" is the `hitSlop` added on each side on phones. Props
 
 - **No missing part blocks a screen today.** A loading skeleton or a plain text field joins the kit only when a screen needs one, drawn from the guide (#3352, item 3).
 - **The search field is one 20pt line inside the 44pt pill** (`GuideSearch`). A tap on the pill above or below the words does not focus it. Stretching the field to the pill is a size change, so it waits for the owner and a device check.
+- **`GuideHeart` sits inside `GuideLogoTile`'s pressable.** VoiceOver may not reach a control nested in another, so on iOS the heart may be out of a screen reader's reach. It needs a device check; then either move the heart out of the tile's pressable or give the tile an accessibility action for it.
 - **On the web, `hitSlop` does nothing.** `GuideTextLink` (20 tall) and the search clear button (20 by 20) are drawn under 24pt there. WCAG 2.2 SC 2.5.8 then relies on its spacing exception (a 24pt circle centred on each of them must not reach another target), so check that at each use, or raise the drawn box to 24pt after a screenshot check.
 
 ---

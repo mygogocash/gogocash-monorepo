@@ -25,36 +25,58 @@ import type * as TS from "@typescript/old";
  * loaded from the root on purpose, and typed from `@typescript/old`, the
  * package that alias re-exports.
  *
- * WHAT COUNTS AS A TOUCHABLE. A Pressable of any kind (MotionPressable,
- * SpringPressable, Pressable), a Touchable*, a TextInput, or any element with
- * an onPress that the kit did not define itself. A kit part used inside
- * another (GuideButton in GuideMoneyCard) is checked once, where it is drawn.
+ * WHAT COUNTS AS A TOUCHABLE.
+ *   - A Pressable of any kind, a Touchable*, a TextInput, a Switch, a Link or
+ *     a core Button, read through aliases (`const Tap = Pressable`,
+ *     `import { Pressable as Tap }`, `createAnimatedComponent(Pressable)`).
+ *   - Any element with a press, click, touch, responder, href or value-change
+ *     handler, or with a role a screen reader announces as something to
+ *     activate (button, link, tab, switch and the like).
+ *   - A kit part is skipped only when its own drawing holds a touchable the
+ *     scan checks there (GuideButton inside GuideMoneyCard). GText draws no
+ *     touchable, so `<GText onPress>` is checked where it is drawn.
+ *   - React.createElement of a touchable fails: the scan reads JSX only.
  *
  * HOW A SIZE IS READ.
- *   - A stated height or width wins; a minHeight or minWidth is a floor.
+ *   - A stated height or width wins; minHeight and minWidth are floors and
+ *     maxHeight and maxWidth are caps. A scale transform scales the result.
  *   - With no height stated, the box is at least as tall as its tallest child
- *     in the flow plus its padding: an icon is as big as its `size`, GText is
- *     as tall as its line height (GUIDE_LINE), a box as its own style says.
- *     Content the kit cannot see (a `{children}` or a prop holding a node)
- *     counts as nothing.
- *   - A text field is at least one line of its own words tall.
+ *     in the flow, with that child's margins, plus its own padding: an icon is
+ *     as big as its `size`, text as tall as its line height (GText's comes from
+ *     GUIDE_LINE), a box as its own style says. Content the kit cannot see (a
+ *     `{children}` or a prop holding a node) counts as nothing.
+ *   - A text field is at least one line of its own words tall. A Switch draws
+ *     51 by 31.
  *   - A width is checked when the control states one in points, or when icons
  *     are all it shows on every branch (it is then as wide as its icons).
  *     Words, a text field or content the scan cannot see take the width their
- *     layout gives them, which the source cannot measure.
+ *     layout gives them, which the source cannot measure: a one-letter word
+ *     button is not caught.
  *   - A height set by layout (a percentage) or a style the scan cannot read
- *     proves nothing, so it fails rather than passes.
- *   - The caller's own `style` prop is not the kit's drawing: it is checked
- *     where the caller draws it.
- *   - The slop is added on each side, as React Native does on phones. The web
- *     ignores hitSlop on Pressable; there the drawn box is the target.
+ *     proves nothing, so it fails rather than passes. A spread or style entry
+ *     the scan cannot read may replace every key before it; a conditional one
+ *     is read branch by branch.
+ *   - The slop is added on each side, as React Native does on phones. Text
+ *     takes no hitSlop. The web ignores hitSlop on Pressable; there the drawn
+ *     box is the target.
+ *   - The control's own `style` prop is the caller's. Inside the kit, a call
+ *     that passes a kit part a style setting a size (height, width, a minimum,
+ *     a maximum or a transform) fails, because the part's 44pt floor is then
+ *     not proven. App code outside the kit is not scanned.
  *
- * WHAT COUNTS AS A SPOKEN NAME. An accessibilityLabel (or aria-label), or
- * words drawn inside the control on every branch. A label taken from an
- * optional prop with no default may be missing, so an icon-only control
- * cannot rely on one. Every touchable except a TextInput also needs an
- * accessibilityRole (or role), and accessible={false} hides it from screen
- * readers, which needs a stated reason.
+ * WHAT COUNTS AS A SPOKEN NAME. An accessibilityLabel (or aria-label) that is
+ * never empty on any branch, or words drawn inside the control on every
+ * branch. A label read from an optional prop with no default (`?`,
+ * `| undefined`, Partial<...>) may be missing, through `??`, `||`, a constant
+ * or a template too. Every touchable except a TextInput, a Switch or a core
+ * Button also needs an accessibilityRole (or role) other than none. A control
+ * hidden from screen readers (accessible={false}, aria-hidden,
+ * accessibilityElementsHidden or importantForAccessibility, on itself or by a
+ * parent) needs a stated reason.
+ *
+ * NOT MODELLED. A touchable nested inside another passes both checks, though
+ * VoiceOver may not reach the inner one; GuideHeart inside GuideLogoTile is an
+ * open point for a device check.
  */
 
 const repoRoot = path.resolve(
@@ -64,14 +86,63 @@ const repoRoot = path.resolve(
 const ts = createRequire(path.join(repoRoot, "package.json"))(
   "typescript",
 ) as typeof TS;
+if (typeof ts.createSourceFile !== "function") {
+  throw new Error(
+    "guideTouchTargets needs the TypeScript 6 JS API at the repo root: the `typescript` alias that scripts/dependency-hygiene.test.mjs pins",
+  );
+}
 
 /** The floor for anything a finger touches (docs/UI_DESIGN_SYSTEM.md, section 1). */
 const FLOOR = 44;
-/** A Pressable of any kind, a legacy Touchable or a text field. */
+/** Controls by kind: a Pressable of any kind, a legacy Touchable or a text field, from wherever they come. */
 const TOUCHABLE_TAG = /^(?:\w*Pressable|Touchable\w*|TextInput)$/;
+/** Controls whose name is common, by the package that makes them a control (an icon called Link is not one). */
+const TOUCHABLE_FROM: Readonly<Record<string, RegExp>> = {
+  Button: /^react-native(?:-web)?$/,
+  Link: /^expo-router(?:\/|$)/,
+  Switch: /^react-native(?:-web)?$/,
+};
 /** GText, AnimatedGText, Text: words, as tall as their line height. */
 const TEXT_TAG = /Text$/;
-const PRESS_HANDLERS = ["onPress", "onLongPress", "onPressIn", "onPressOut"];
+/** Props that make an element answer a finger. */
+const HANDLER =
+  /^(?:onPress|onLongPress|onPressIn|onPressOut|onClick|onValueChange|onTouch\w+|on\w*ShouldSetResponder\w*|onResponder\w+|href)$/;
+/** Roles a screen reader announces as something to activate. */
+const INTERACTIVE_ROLES = new Set([
+  "adjustable",
+  "button",
+  "checkbox",
+  "combobox",
+  "imagebutton",
+  "keyboardkey",
+  "link",
+  "menuitem",
+  "option",
+  "radio",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "switch",
+  "tab",
+  "textbox",
+  "togglebutton",
+]);
+/** Kinds whose role comes with the kind. */
+const IMPLICIT_ROLE = new Set(["TextInput", "Switch", "Button"]);
+/** The size a kind draws with no style of its own. */
+const INTRINSIC: Readonly<Record<string, { h: number; w: number }>> = {
+  Switch: { h: 31, w: 51 },
+};
+/** A style passed to a kit part that sets one of these can shrink the part's touchable. */
+const SIZE_KEYS = [
+  "height",
+  "maxHeight",
+  "maxWidth",
+  "minHeight",
+  "minWidth",
+  "transform",
+  "width",
+];
 /** More branches than this in one value is treated as unreadable. */
 const MAX_BRANCHES = 64;
 
@@ -138,12 +209,14 @@ function alt(options: readonly Val[]): Val {
   return { t: "alt", v: unique };
 }
 
+function branches(v: Val): readonly Val[] {
+  return v.t === "alt" ? v.v : [v];
+}
+
 /** Every number this value can be, or undefined when any branch is not a number. */
 function numbers(v: Val): number[] | undefined {
-  if (v.t === "num") return [v.v];
-  if (v.t !== "alt") return undefined;
   const out: number[] = [];
-  for (const o of v.v) {
+  for (const o of branches(v)) {
     if (o.t !== "num") return undefined;
     out.push(o.v);
   }
@@ -172,20 +245,41 @@ function truthy(v: Val): boolean | undefined {
   }
 }
 
+/** Whether a value can be nothing a screen reader could say on some branch. */
+function maybeEmpty(v: Val): boolean {
+  return branches(v).some(
+    (o) =>
+      o.t === "nil" || o.t === "bool" || (o.t === "str" && o.v.trim() === ""),
+  );
+}
+
+/** Only the branches that can be truthy (or falsy); the value itself when none can. */
+function narrowTo(v: Val, want: boolean): Val {
+  const kept = branches(v).filter((o) => truthy(o) !== !want);
+  return kept.length === 0 ? v : alt(kept);
+}
+
+type FunctionNode =
+  TS.FunctionDeclaration | TS.ArrowFunction | TS.FunctionExpression;
+
 type Kit = {
   readonly files: ReadonlyMap<string, TS.SourceFile>;
-  /** Every PascalCase function or constant a kit file declares: kit parts, not touchables. */
-  readonly parts: ReadonlySet<string>;
+  /** Kit components (a PascalCase function, arrow, memo or forwardRef), by their declaration. */
+  readonly components: ReadonlyMap<TS.Node, FunctionNode>;
+  /** The components whose own drawing holds a touchable the scan checks. */
+  readonly drawing: ReadonlySet<TS.Node>;
   readonly lineHeights: Readonly<Record<number, number>>;
 };
 
 type Env = {
-  /** Values pinned for this evaluation: a call's parameters and this world's branch choices. */
+  /** Values pinned for this evaluation: a call's parameters, this world's branch choices, a narrowed condition. */
   readonly bound: ReadonlyMap<TS.Node, Val>;
   /** Initializers being evaluated, so a cycle reads as unknown instead of looping. */
   readonly active: ReadonlySet<TS.Node>;
   readonly depth: number;
 };
+
+const BASE_ENV: Env = { active: new Set(), bound: new Map(), depth: 0 };
 
 type Decl =
   | {
@@ -301,11 +395,15 @@ function kitFileFor(
   else if (specifier.startsWith("@mobile/design/guide/"))
     base = specifier.slice("@mobile/design/guide/".length);
   else return undefined;
-  return kit.files.get(`${base}.ts`) ?? kit.files.get(`${base}.tsx`);
+  for (const ext of [".ts", ".tsx", ".jsx", ".js"]) {
+    const file = kit.files.get(`${base}${ext}`);
+    if (file) return file;
+  }
+  return undefined;
 }
 
-/** The exported top-level declaration called `name` in a kit file. */
-function exportedDeclaration(
+/** The top-level declaration called `name` in a kit file. */
+function topLevelDeclaration(
   file: TS.SourceFile,
   name: string,
 ): TS.VariableDeclaration | TS.FunctionDeclaration | undefined {
@@ -322,12 +420,29 @@ function exportedDeclaration(
   return undefined;
 }
 
+/** What an import binds in the kit, if the kit declares it. */
+function importedDeclaration(
+  kit: Kit,
+  decl: Decl & { kind: "import" },
+  importer: string,
+): TS.VariableDeclaration | TS.FunctionDeclaration | undefined {
+  const file = kitFileFor(kit, importer, decl.from);
+  return (
+    file &&
+    topLevelDeclaration(file, (decl.node.propertyName ?? decl.node.name).text)
+  );
+}
+
 function deeper(env: Env, extra?: TS.Node): Env {
   return {
     active: extra ? new Set([...env.active, extra]) : env.active,
     bound: env.bound,
     depth: env.depth + 1,
   };
+}
+
+function pinned(env: Env, node: TS.Node, value: Val): Env {
+  return { ...env, bound: new Map(env.bound).set(node, value) };
 }
 
 function skipOuter(expression: TS.Expression): TS.Expression {
@@ -344,12 +459,107 @@ function skipOuter(expression: TS.Expression): TS.Expression {
   return e;
 }
 
+/** `memo(...)`, `forwardRef(...)`, `React.memo(...)`: wrappers around a component. */
+function isWrapperCall(e: TS.Expression): e is TS.CallExpression {
+  return (
+    ts.isCallExpression(e) &&
+    /(?:^|\.)(?:memo|forwardRef)$/.test(e.expression.getText())
+  );
+}
+
+/** The function a component's initializer draws with, through memo and forwardRef. */
+function componentFunction(init: TS.Expression): FunctionNode | undefined {
+  const e = skipOuter(init);
+  if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return e;
+  if (isWrapperCall(e) && e.arguments[0])
+    return componentFunction(e.arguments[0]);
+  return undefined;
+}
+
+// ---------------------------------------------------------------- optional props
+
+function allowsUndefined(type: TS.TypeNode): boolean {
+  if (type.kind === ts.SyntaxKind.UndefinedKeyword) return true;
+  if (ts.isLiteralTypeNode(type))
+    return type.literal.kind === ts.SyntaxKind.NullKeyword;
+  if (ts.isParenthesizedTypeNode(type)) return allowsUndefined(type.type);
+  if (ts.isUnionTypeNode(type)) return type.types.some(allowsUndefined);
+  return false;
+}
+
+function signatureOptional(member: TS.TypeElement): boolean {
+  return (
+    ts.isPropertySignature(member) &&
+    (member.questionToken !== undefined ||
+      (member.type !== undefined && allowsUndefined(member.type)))
+  );
+}
+
+/** Whether a prop is optional in a parameter's type: true, false, or undefined when the type does not say. */
+function memberOptional(
+  type: TS.TypeNode,
+  key: string,
+  file: TS.SourceFile,
+  depth: number,
+): boolean | undefined {
+  if (depth > 8) return undefined;
+  const members = (list: readonly TS.TypeElement[]) => {
+    const member = list.find(
+      (m) => ts.isPropertySignature(m) && m.name.getText() === key,
+    );
+    return member ? signatureOptional(member) : undefined;
+  };
+  if (ts.isTypeLiteralNode(type)) return members(type.members);
+  if (ts.isParenthesizedTypeNode(type))
+    return memberOptional(type.type, key, file, depth + 1);
+  if (ts.isIntersectionTypeNode(type)) {
+    const found = type.types.map((t) =>
+      memberOptional(t, key, file, depth + 1),
+    );
+    return found.includes(false)
+      ? false
+      : found.includes(true)
+        ? true
+        : undefined;
+  }
+  if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+    const name = type.typeName.text;
+    const inner = type.typeArguments?.[0];
+    if (inner && (name === "Partial" || name === "Required")) {
+      const found = memberOptional(inner, key, file, depth + 1);
+      return found === undefined ? undefined : name === "Partial";
+    }
+    if (inner && (name === "Readonly" || name === "Pick" || name === "Omit"))
+      return memberOptional(inner, key, file, depth + 1);
+    for (const statement of file.statements) {
+      if (ts.isTypeAliasDeclaration(statement) && statement.name.text === name)
+        return memberOptional(statement.type, key, file, depth + 1);
+      if (ts.isInterfaceDeclaration(statement) && statement.name.text === name)
+        return members(statement.members);
+    }
+  }
+  return undefined;
+}
+
+/** A destructured prop the caller may leave out, with no default to fall back on. */
+function propOptional(binding: TS.BindingElement): boolean {
+  if (binding.initializer) return false;
+  const parameter = binding.parent.parent;
+  if (!ts.isParameter(parameter) || !parameter.type) return false;
+  const key = (binding.propertyName ?? binding.name).getText();
+  return (
+    memberOptional(parameter.type, key, binding.getSourceFile(), 0) === true
+  );
+}
+
+// ---------------------------------------------------------------- values
+
 function identifierValue(id: TS.Identifier, kit: Kit, env: Env): Val {
   if (id.text === "undefined") return NIL;
   const decl = declarationOf(id);
   if (!decl) return unknown(`${id.text} is not declared in the kit`);
-  const pinned = env.bound.get(decl.node);
-  if (pinned) return pinned;
+  const pin = env.bound.get(decl.node);
+  if (pin) return pin;
   switch (decl.kind) {
     case "var":
       if (!decl.isConst || !decl.node.initializer)
@@ -357,11 +567,14 @@ function identifierValue(id: TS.Identifier, kit: Kit, env: Env): Val {
       if (env.active.has(decl.node))
         return unknown(`${id.text} refers to itself`);
       return evaluate(decl.node.initializer, kit, deeper(env, decl.node));
-    case "prop":
-      // The caller's own style is the caller's drawing, checked where the caller draws it.
-      return decl.name === "style" || decl.name === "contentStyle"
-        ? CALLER
-        : unknown(`the ${decl.name} prop`);
+    case "prop": {
+      // The control's own style prop is the caller's drawing (see the header).
+      if (decl.name === "style" || decl.name === "contentStyle") return CALLER;
+      const given = unknown(`the ${decl.name} prop`);
+      if (decl.node.initializer)
+        return alt([given, evaluate(decl.node.initializer, kit, deeper(env))]);
+      return propOptional(decl.node) ? alt([given, NIL]) : given;
+    }
     case "param":
       return unknown(`the ${id.text} parameter`);
     case "destructured":
@@ -369,13 +582,7 @@ function identifierValue(id: TS.Identifier, kit: Kit, env: Env): Val {
     case "function":
       return unknown(`${id.text} is a function`);
     case "import": {
-      const file = kitFileFor(kit, fileOf(id), decl.from);
-      const target =
-        file &&
-        exportedDeclaration(
-          file,
-          (decl.node.propertyName ?? decl.node.name).text,
-        );
+      const target = importedDeclaration(kit, decl, fileOf(id));
       if (!target || !ts.isVariableDeclaration(target) || !target.initializer)
         return unknown(`${id.text} from ${decl.from}`);
       if (env.active.has(target)) return unknown(`${id.text} refers to itself`);
@@ -384,33 +591,83 @@ function identifierValue(id: TS.Identifier, kit: Kit, env: Env): Val {
   }
 }
 
+/** The environment in which `expression` is known to be truthy (or falsy), when it names a value. */
+function narrowed(
+  expression: TS.Expression,
+  want: boolean,
+  kit: Kit,
+  env: Env,
+): Env {
+  let e = skipOuter(expression);
+  let wanted = want;
+  if (
+    ts.isPrefixUnaryExpression(e) &&
+    e.operator === ts.SyntaxKind.ExclamationToken
+  ) {
+    e = skipOuter(e.operand);
+    wanted = !want;
+  }
+  if (!ts.isIdentifier(e)) return env;
+  const decl = declarationOf(e);
+  if (!decl || decl.kind === "function" || decl.kind === "import") return env;
+  return pinned(env, decl.node, narrowTo(identifierValue(e, kit, env), wanted));
+}
+
 function propertyName(name: TS.PropertyName): string | undefined {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
   if (ts.isNumericLiteral(name)) return String(Number(name.text));
   return undefined;
 }
 
-function objectValue(e: TS.ObjectLiteralExpression, kit: Kit, env: Env): Val {
+type Draft = { readonly props: Map<string, Val>; open: boolean };
+
+/** Every key set so far may be replaced by something the scan cannot read. */
+function clobber(draft: Draft, why: string): Draft {
   const props = new Map<string, Val>();
-  let open = false;
+  for (const key of draft.props.keys())
+    props.set(key, unknown(`${key} may be replaced by ${why}`));
+  return { open: true, props };
+}
+
+/** One spread branch applied to an object being built. */
+function spreadInto(draft: Draft, spread: Val): Draft {
+  if (spread.t === "nil" || (spread.t === "bool" && !spread.v))
+    return { open: draft.open, props: new Map(draft.props) };
+  if (spread.t === "obj") {
+    const base = spread.open
+      ? clobber(draft, "a spread the scan cannot read")
+      : { open: draft.open, props: new Map(draft.props) };
+    for (const [k, v] of spread.v) base.props.set(k, v);
+    return base;
+  }
+  return clobber(draft, "a spread the scan cannot read");
+}
+
+function objectValue(e: TS.ObjectLiteralExpression, kit: Kit, env: Env): Val {
+  let drafts: Draft[] = [{ open: false, props: new Map() }];
   for (const property of e.properties) {
     if (ts.isPropertyAssignment(property)) {
       const key = propertyName(property.name);
-      if (key === undefined) open = true;
-      else props.set(key, evaluate(property.initializer, kit, env));
-    } else if (ts.isShorthandPropertyAssignment(property)) {
-      props.set(property.name.text, identifierValue(property.name, kit, env));
-    } else if (ts.isSpreadAssignment(property)) {
-      const spread = evaluate(property.expression, kit, env);
-      if (spread.t === "obj") {
-        for (const [k, v] of spread.v) props.set(k, v);
-        open ||= spread.open;
-      } else if (spread.t !== "nil") {
-        open = true;
+      if (key === undefined) {
+        drafts = drafts.map((d) => clobber(d, "a computed key"));
+      } else {
+        const value = evaluate(property.initializer, kit, env);
+        for (const draft of drafts) draft.props.set(key, value);
       }
+    } else if (ts.isShorthandPropertyAssignment(property)) {
+      const value = identifierValue(property.name, kit, env);
+      for (const draft of drafts) draft.props.set(property.name.text, value);
+    } else if (ts.isSpreadAssignment(property)) {
+      // A conditional spread is read branch by branch; anything else may replace every key before it.
+      const spread = evaluate(property.expression, kit, env);
+      drafts = drafts.flatMap((d) =>
+        branches(spread).map((b) => spreadInto(d, b)),
+      );
+      if (drafts.length > MAX_BRANCHES)
+        return unknown("too many branches in an object");
     }
   }
-  return { open, t: "obj", v: props };
+  return alt(drafts.map((d) => ({ open: d.open, t: "obj", v: d.props })));
 }
 
 function getProperty(base: Val, key: string): Val {
@@ -429,28 +686,39 @@ function numericOp(a: Val, b: Val, op: (x: number, y: number) => number): Val {
 
 function binaryValue(e: TS.BinaryExpression, kit: Kit, env: Env): Val {
   const op = e.operatorToken.kind;
-  const left = evaluate(e.left, kit, env);
-  const right = () => evaluate(e.right, kit, env);
   const S = ts.SyntaxKind;
+  const left = evaluate(e.left, kit, env);
   if (op === S.AmpersandAmpersandToken) {
-    const c = truthy(left);
-    return c === true ? right() : c === false ? NIL : alt([NIL, right()]);
+    const right = () =>
+      evaluate(e.right, kit, narrowed(e.left, true, kit, env));
+    return alt(
+      branches(left).map((b) => {
+        const c = truthy(b);
+        return c === true ? right() : c === false ? b : alt([NIL, right()]);
+      }),
+    );
   }
   if (op === S.BarBarToken) {
-    const c = truthy(left);
-    return c === true ? left : c === false ? right() : alt([left, right()]);
+    const right = () =>
+      evaluate(e.right, kit, narrowed(e.left, false, kit, env));
+    return alt(
+      branches(left).map((b) => {
+        const c = truthy(b);
+        return c === true ? b : c === false ? right() : alt([b, right()]);
+      }),
+    );
   }
   if (op === S.QuestionQuestionToken) {
-    if (left.t === "nil") return right();
-    if (
-      left.t === "num" ||
-      left.t === "str" ||
-      left.t === "bool" ||
-      left.t === "obj" ||
-      left.t === "arr"
-    )
-      return left;
-    return alt([left, right()]);
+    const right = () => evaluate(e.right, kit, env);
+    return alt(
+      branches(left).map((b) =>
+        b.t === "nil"
+          ? right()
+          : b.t === "unknown" || b.t === "caller"
+            ? alt([b, right()])
+            : b,
+      ),
+    );
   }
   const arithmetic: Partial<
     Record<TS.SyntaxKind, (x: number, y: number) => number>
@@ -461,12 +729,9 @@ function binaryValue(e: TS.BinaryExpression, kit: Kit, env: Env): Val {
     [S.SlashToken]: (x, y) => x / y,
   };
   const f = arithmetic[op];
-  if (f) return numericOp(left, right(), f);
+  if (f) return numericOp(left, evaluate(e.right, kit, env), f);
   return unknown(`the operator ${e.operatorToken.getText()}`);
 }
-
-type FunctionNode =
-  TS.FunctionDeclaration | TS.ArrowFunction | TS.FunctionExpression;
 
 /** The function an identifier calls, when the kit declares it. */
 function calledFunction(
@@ -481,13 +746,7 @@ function calledFunction(
     if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) return init;
   }
   if (decl.kind === "import") {
-    const file = kitFileFor(kit, fileOf(callee), decl.from);
-    const target =
-      file &&
-      exportedDeclaration(
-        file,
-        (decl.node.propertyName ?? decl.node.name).text,
-      );
+    const target = importedDeclaration(kit, decl, fileOf(callee));
     if (target && ts.isFunctionDeclaration(target)) return target;
   }
   return undefined;
@@ -564,6 +823,21 @@ function callValue(e: TS.CallExpression, kit: Kit, env: Env): Val {
   return unknown(`what ${name}() returns`);
 }
 
+/** A template prints every value it holds; one that may be undefined (or false) prints that word. */
+function templateValue(e: TS.TemplateExpression, kit: Kit, env: Env): Val {
+  let text = e.head.text;
+  let known = true;
+  for (const span of e.templateSpans) {
+    const value = evaluate(span.expression, kit, env);
+    if (branches(value).some((b) => b.t === "nil" || b.t === "bool"))
+      return alt([unknown("a template"), NIL]);
+    if (value.t === "str" || value.t === "num") text += String(value.v);
+    else known = false;
+    text += span.literal.text;
+  }
+  return known ? { t: "str", v: text } : unknown("a template");
+}
+
 function evaluate(expression: TS.Expression, kit: Kit, env: Env): Val {
   if (env.depth > 48) return unknown("nested too deep");
   const e = skipOuter(expression);
@@ -571,6 +845,7 @@ function evaluate(expression: TS.Expression, kit: Kit, env: Env): Val {
   if (ts.isNumericLiteral(e)) return num(Number(e.text));
   if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e))
     return { t: "str", v: e.text };
+  if (ts.isTemplateExpression(e)) return templateValue(e, kit, env);
   if (e.kind === S.TrueKeyword || e.kind === S.FalseKeyword)
     return { t: "bool", v: e.kind === S.TrueKeyword };
   if (e.kind === S.NullKeyword) return NIL;
@@ -596,12 +871,13 @@ function evaluate(expression: TS.Expression, kit: Kit, env: Env): Val {
   }
   if (ts.isConditionalExpression(e)) {
     const c = truthy(evaluate(e.condition, kit, env));
-    if (c === true) return evaluate(e.whenTrue, kit, env);
-    if (c === false) return evaluate(e.whenFalse, kit, env);
-    return alt([
-      evaluate(e.whenTrue, kit, env),
-      evaluate(e.whenFalse, kit, env),
-    ]);
+    const yes = () =>
+      evaluate(e.whenTrue, kit, narrowed(e.condition, true, kit, env));
+    const no = () =>
+      evaluate(e.whenFalse, kit, narrowed(e.condition, false, kit, env));
+    if (c === true) return yes();
+    if (c === false) return no();
+    return alt([yes(), no()]);
   }
   if (ts.isBinaryExpression(e)) return binaryValue(e, kit, env);
   if (ts.isCallExpression(e)) return callValue(e, kit, env);
@@ -663,9 +939,13 @@ function mergeStyles(a: Style, b: Style): Style {
 function flattenStyle(v: Val): Style[] {
   switch (v.t) {
     case "nil":
-    case "bool":
     case "caller":
       return [EMPTY_STYLE];
+    case "bool":
+    case "num":
+    case "str":
+      // React Native drops a falsy entry; a truthy number or word is no style.
+      return [truthy(v) ? OPEN_STYLE : EMPTY_STYLE];
     case "obj":
       return [{ open: v.open, props: v.v }];
     case "alt":
@@ -698,38 +978,94 @@ function sizeIn(style: Style, key: string): Size {
   return v.t === "str" ? "layout" : "unreadable";
 }
 
-function paddingIn(
+/** The first of these a style states, as React Native reads them; "unreadable" when it cannot tell. */
+function firstStated(
   style: Style,
-  side: "Top" | "Bottom" | "Left" | "Right",
-): number {
-  const axis =
-    side === "Top" || side === "Bottom"
-      ? "paddingVertical"
-      : "paddingHorizontal";
-  for (const key of [`padding${side}`, axis, "padding"]) {
+  keys: readonly string[],
+): number | "unreadable" {
+  for (const key of keys) {
     const v = sizeIn(style, key);
     if (typeof v === "number") return v;
-    if (v !== "absent") return 0;
+    if (v === "unreadable") return "unreadable";
+    if (v === "layout") return 0; // "auto" and percentages never shrink a box below its content
   }
   return 0;
 }
 
 type Dim = "height" | "width";
 
-function padding(style: Style, dim: Dim): number {
+function sides(
+  dim: Dim,
+): readonly ["Top", "Bottom"] | readonly ["Left", "Right"] {
   return dim === "height"
-    ? paddingIn(style, "Top") + paddingIn(style, "Bottom")
-    : paddingIn(style, "Left") + paddingIn(style, "Right");
+    ? (["Top", "Bottom"] as const)
+    : (["Left", "Right"] as const);
+}
+
+function padding(style: Style, dim: Dim): number {
+  const axis = dim === "height" ? "paddingVertical" : "paddingHorizontal";
+  return sides(dim).reduce((sum, side) => {
+    const v = firstStated(style, [`padding${side}`, axis, "padding"]);
+    return sum + (typeof v === "number" ? v : 0);
+  }, 0);
+}
+
+/** A child's margins along one side, which may be negative; undefined when the scan cannot read them. */
+function margins(style: Style, dim: Dim): number | undefined {
+  const axis = dim === "height" ? "marginVertical" : "marginHorizontal";
+  let sum = 0;
+  for (const side of sides(dim)) {
+    const v = firstStated(style, [`margin${side}`, axis, "margin"]);
+    if (v === "unreadable") return undefined;
+    sum += v;
+  }
+  return sum;
+}
+
+function maxKey(dim: Dim): string {
+  return dim === "height" ? "maxHeight" : "maxWidth";
+}
+
+function minKey(dim: Dim): string {
+  return dim === "height" ? "minHeight" : "minWidth";
 }
 
 /** The smallest a box can draw along one side, given what is inside it. */
 function lowerBound(style: Style, dim: Dim, content: number): number {
   const exact = sizeIn(style, dim);
-  const min = sizeIn(style, dim === "height" ? "minHeight" : "minWidth");
+  const min = sizeIn(style, minKey(dim));
+  const max = sizeIn(style, maxKey(dim));
   const floor = typeof min === "number" ? min : 0;
-  if (typeof exact === "number") return Math.max(exact, floor);
-  if (exact !== "absent") return floor;
-  return Math.max(floor, content + padding(style, dim));
+  let size: number;
+  if (typeof exact === "number") size = exact;
+  else if (exact !== "absent") return floor;
+  else size = content + padding(style, dim);
+  if (typeof max === "number") size = Math.min(size, max);
+  else if (max !== "absent") size = floor;
+  return Math.max(size, floor);
+}
+
+/** A scale transform's factors, or undefined when the transform cannot be read. */
+function scaleOf(
+  style: Style,
+): { readonly x: number; readonly y: number } | undefined {
+  const transform = style.props.get("transform");
+  if (transform === undefined || transform.t === "nil") return { x: 1, y: 1 };
+  if (transform.t !== "arr") return undefined;
+  let x = 1;
+  let y = 1;
+  for (const step of transform.v) {
+    if (step.t !== "obj" || step.open) return undefined;
+    for (const [key, value] of step.v) {
+      if (key !== "scale" && key !== "scaleX" && key !== "scaleY") continue;
+      const ns = numbers(value);
+      if (!ns) return undefined;
+      const s = Math.min(...ns);
+      if (key !== "scaleY") x *= s;
+      if (key !== "scaleX") y *= s;
+    }
+  }
+  return { x, y };
 }
 
 // ---------------------------------------------------------------- JSX
@@ -739,14 +1075,6 @@ type Element = TS.JsxElement | TS.JsxSelfClosingElement;
 
 function openingOf(element: Element): Opening {
   return ts.isJsxElement(element) ? element.openingElement : element;
-}
-
-function tagOf(opening: Opening): {
-  readonly full: string;
-  readonly simple: string;
-} {
-  const full = opening.tagName.getText();
-  return { full, simple: full.slice(full.lastIndexOf(".") + 1) };
 }
 
 function attributesOf(opening: Opening): {
@@ -774,6 +1102,96 @@ function attributeValue(
   if (ts.isJsxExpression(init))
     return init.expression ? evaluate(init.expression, kit, env) : NIL;
   return unknown("an element given as a prop");
+}
+
+/** A tag's kind: the name it was declared or imported under, and the package it came from. */
+type Origin = { readonly name: string; readonly from?: string };
+
+/** The kind behind a name: through `const Tap = Pressable`, `import { Pressable as Tap }` and createAnimatedComponent. */
+function originOf(name: TS.Expression, depth = 0): Origin {
+  const e = skipOuter(name);
+  if (ts.isPropertyAccessExpression(e)) {
+    // `Animated.View`, `RN.Pressable`: the package is the one the namespace came from.
+    const base = depth > 8 ? undefined : originOf(e.expression, depth + 1);
+    return { from: base?.from, name: e.name.text };
+  }
+  if (!ts.isIdentifier(e) || depth > 8) return { name: e.getText() };
+  const decl = declarationOf(e);
+  if (decl?.kind === "import")
+    return {
+      from: decl.from,
+      name: (decl.node.propertyName ?? decl.node.name).text,
+    };
+  if (decl?.kind === "var" && decl.node.initializer) {
+    const init = skipOuter(decl.node.initializer);
+    if (ts.isIdentifier(init) || ts.isPropertyAccessExpression(init))
+      return originOf(init, depth + 1);
+    if (
+      ts.isCallExpression(init) &&
+      /(?:^|\.)createAnimatedComponent$/.test(init.expression.getText()) &&
+      init.arguments[0]
+    )
+      return originOf(init.arguments[0], depth + 1);
+  }
+  return { name: e.text };
+}
+
+/** Whether a kind is a control by itself. */
+function touchableKind(origin: Origin): boolean {
+  if (TOUCHABLE_TAG.test(origin.name)) return true;
+  const from = TOUCHABLE_FROM[origin.name];
+  return (
+    from !== undefined && origin.from !== undefined && from.test(origin.from)
+  );
+}
+
+/** The kit component a tag draws, if it is one: declared in this file or imported from another kit file. */
+function partOf(name: TS.Expression, kit: Kit): TS.Node | undefined {
+  const e = skipOuter(name);
+  if (!ts.isIdentifier(e)) return undefined;
+  const decl = declarationOf(e);
+  if (!decl) return undefined;
+  const node =
+    decl.kind === "import"
+      ? importedDeclaration(kit, decl, fileOf(e))
+      : decl.kind === "function" || decl.kind === "var"
+        ? decl.node
+        : undefined;
+  return node && kit.components.has(node) ? node : undefined;
+}
+
+type Tag = {
+  readonly full: string;
+  readonly origin: Origin;
+  readonly part: TS.Node | undefined;
+};
+
+function tagOf(opening: Opening, kit: Kit): Tag {
+  const name = opening.tagName as TS.Expression;
+  return {
+    full: name.getText(),
+    origin: originOf(name),
+    part: partOf(name, kit),
+  };
+}
+
+/** Whether an element answers a finger: its kind, a handler, or an interactive role. */
+function interactive(
+  origin: Origin,
+  attrs: ReadonlyMap<string, TS.JsxAttribute>,
+  kit: Kit,
+): boolean {
+  if (touchableKind(origin)) return true;
+  if ([...attrs.keys()].some((name) => HANDLER.test(name))) return true;
+  const role = attributeValue(
+    attrs.get("accessibilityRole") ?? attrs.get("role"),
+    kit,
+    BASE_ENV,
+  );
+  return (
+    role !== undefined &&
+    branches(role).some((b) => b.t === "str" && INTERACTIVE_ROLES.has(b.v))
+  );
 }
 
 /**
@@ -873,6 +1291,35 @@ function expressionBox(expression: TS.Expression, kit: Kit, env: Env): Box {
   return NOTHING;
 }
 
+function holdsJsx(node: TS.Node): boolean {
+  if (
+    ts.isJsxElement(node) ||
+    ts.isJsxSelfClosingElement(node) ||
+    ts.isJsxFragment(node)
+  )
+    return true;
+  return (
+    ts.forEachChild(node, (child) => (holdsJsx(child) ? true : undefined)) ===
+    true
+  );
+}
+
+/** Whether a text's own words show on every branch: some child is words that cannot be empty. */
+function textWords(
+  children: readonly TS.JsxChild[],
+  kit: Kit,
+  env: Env,
+): boolean {
+  return children.some((child) => {
+    if (ts.isJsxText(child)) return child.text.trim() !== "";
+    if (!ts.isJsxExpression(child)) return childBox(child, kit, env).words;
+    if (!child.expression) return false;
+    if (holdsJsx(child.expression))
+      return expressionBox(child.expression, kit, env).words;
+    return !maybeEmpty(evaluate(child.expression, kit, env));
+  });
+}
+
 function hasWords(children: readonly TS.JsxChild[]): boolean {
   return children.some((child) =>
     ts.isJsxText(child)
@@ -881,37 +1328,46 @@ function hasWords(children: readonly TS.JsxChild[]): boolean {
   );
 }
 
+/** One line of a text's own words: GText's size gives it, else the style's line height or font size. */
+function lineOf(
+  style: Style,
+  sizes: readonly number[] | undefined,
+  kit: Kit,
+): number {
+  if (sizes) return Math.min(...sizes.map((s) => kit.lineHeights[s] ?? s));
+  const lineHeight = sizeIn(style, "lineHeight");
+  const fontSize = sizeIn(style, "fontSize");
+  return typeof lineHeight === "number"
+    ? lineHeight
+    : typeof fontSize === "number"
+      ? fontSize
+      : 0;
+}
+
+function isText(origin: string): boolean {
+  return TEXT_TAG.test(origin) && origin !== "TextInput";
+}
+
 function elementBox(element: Element, kit: Kit, env: Env): Box {
   const opening = openingOf(element);
-  const { simple } = tagOf(opening);
+  const name = opening.tagName as TS.Expression;
+  const origin = originOf(name).name;
   const { attrs } = attributesOf(opening);
   const children = ts.isJsxElement(element) ? element.children : [];
   const styles = flattenStyle(
     attributeValue(attrs.get("style"), kit, env) ?? NIL,
   );
-  if (TEXT_TAG.test(simple)) {
-    const sizes = numbers(attributeValue(attrs.get("size"), kit, env) ?? NIL);
-    const h = sizes
-      ? Math.min(...sizes.map((s) => kit.lineHeights[s] ?? s))
-      : Math.min(
-          ...styles.map((s) => {
-            const lineHeight = sizeIn(s, "lineHeight");
-            const fontSize = sizeIn(s, "fontSize");
-            return typeof lineHeight === "number"
-              ? lineHeight
-              : typeof fontSize === "number"
-                ? fontSize
-                : 0;
-          }),
-        );
-    return hasWords(children) ? { ...WORDS, h } : { ...NOTHING, h };
-  }
-  const iconSizes = numbers(attributeValue(attrs.get("size"), kit, env) ?? NIL);
-  if (iconSizes) {
-    const side = Math.min(...iconSizes);
+  const sizes = numbers(attributeValue(attrs.get("size"), kit, env) ?? NIL);
+  let inner: Box;
+  if (isText(origin)) {
+    const words = textWords(children, kit, env);
+    inner = { ...NOTHING, someWords: hasWords(children), words };
+  } else if (sizes) {
+    const side = Math.min(...sizes);
     return { ...NOTHING, h: side, icons: true, w: side };
+  } else {
+    inner = childrenBox(children, kit, env);
   }
-  const inner = childrenBox(children, kit, env);
   let h = Number.POSITIVE_INFINITY;
   let w = Number.POSITIVE_INFINITY;
   for (const style of styles) {
@@ -921,8 +1377,21 @@ function elementBox(element: Element, kit: Kit, env: Env): Box {
       position === undefined
         ? style.open
         : position.t !== "str" || position.v === "absolute";
-    h = Math.min(h, outOfFlow ? 0 : lowerBound(style, "height", inner.h));
-    w = Math.min(w, outOfFlow ? 0 : lowerBound(style, "width", inner.w));
+    const contentH = isText(origin) ? lineOf(style, sizes, kit) : inner.h;
+    const marginH = margins(style, "height");
+    const marginW = margins(style, "width");
+    h = Math.min(
+      h,
+      outOfFlow || marginH === undefined
+        ? 0
+        : Math.max(0, lowerBound(style, "height", contentH) + marginH),
+    );
+    w = Math.min(
+      w,
+      outOfFlow || marginW === undefined
+        ? 0
+        : Math.max(0, lowerBound(style, "width", inner.w) + marginW),
+    );
   }
   return { ...inner, h, w };
 }
@@ -952,7 +1421,11 @@ function slopsOf(v: Val | undefined): {
     let readable = true;
     const side = (key: string) => {
       const x = v.v.get(key);
-      if (x === undefined) return 0;
+      if (x === undefined) {
+        // A side a spread the scan cannot read may set counts as none.
+        if (v.open) readable = false;
+        return 0;
+      }
       const ns = numbers(x);
       if (!ns) readable = false;
       return ns ? Math.min(...ns) : 0;
@@ -963,7 +1436,7 @@ function slopsOf(v: Val | undefined): {
       right: side("right"),
       top: side("top"),
     };
-    return { readable: readable && !v.open, slops: [slop] };
+    return { readable, slops: [slop] };
   }
   if (v.t === "alt") {
     const parts = v.v.map((o) => slopsOf(o));
@@ -977,7 +1450,6 @@ function slopsOf(v: Val | undefined): {
 
 /** Numeric constants with a few branches that the style or slop reads: each branch is checked on its own. */
 function worlds(expressions: readonly TS.Expression[], kit: Kit): Env[] {
-  const base: Env = { active: new Set(), bound: new Map(), depth: 0 };
   const choices: {
     readonly decl: TS.VariableDeclaration;
     readonly options: readonly Val[];
@@ -998,7 +1470,7 @@ function worlds(expressions: readonly TS.Expression[], kit: Kit): Env[] {
         !seen.has(decl.node)
       ) {
         seen.add(decl.node);
-        const value = evaluate(decl.node.initializer, kit, base);
+        const value = evaluate(decl.node.initializer, kit, BASE_ENV);
         if (
           value.t === "alt" &&
           value.v.length <= 4 &&
@@ -1016,147 +1488,220 @@ function worlds(expressions: readonly TS.Expression[], kit: Kit): Env[] {
     bound = bound.flatMap((b) =>
       choice.options.map((o) => new Map(b).set(choice.decl, o)),
     );
-    if (bound.length > MAX_BRANCHES) return [base];
+    if (bound.length > MAX_BRANCHES) return [BASE_ENV];
   }
   return bound.map((b) => ({ active: new Set(), bound: b, depth: 0 }));
 }
 
-/** One line of a text's own words: its line height, else its font size. */
-function lineOf(style: Style): number {
-  const lineHeight = sizeIn(style, "lineHeight");
-  const fontSize = sizeIn(style, "fontSize");
-  return typeof lineHeight === "number"
-    ? lineHeight
-    : typeof fontSize === "number"
-      ? fontSize
-      : 0;
+type Touch = {
+  readonly opening: Opening;
+  readonly children: readonly TS.JsxChild[];
+  readonly attrs: ReadonlyMap<string, TS.JsxAttribute>;
+  readonly spread: boolean;
+  readonly tag: Tag;
+};
+
+function round(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
-function floorProblems(
-  opening: Opening,
-  children: readonly TS.JsxChild[],
-  attrs: ReadonlyMap<string, TS.JsxAttribute>,
-  kit: Kit,
-): string[] {
+function floorProblems(touch: Touch, kit: Kit): string[] {
   const problems = new Set<string>();
-  const { simple } = tagOf(opening);
-  const field = simple === "TextInput";
-  const exprs = ["style", "hitSlop"].flatMap((name) => {
+  const { attrs, children, tag } = touch;
+  const kind = touchableKind(tag.origin) ? tag.origin.name : undefined;
+  const field = kind === "TextInput";
+  const text = isText(tag.origin.name);
+  const intrinsic = kind === undefined ? undefined : INTRINSIC[kind];
+  const exprs = ["style", "hitSlop", "size"].flatMap((name) => {
     const init = attrs.get(name)?.initializer;
     return init && ts.isJsxExpression(init) && init.expression
       ? [init.expression]
       : [];
   });
   for (const env of worlds(exprs, kit)) {
-    const inside = childrenBox(children, kit, env);
+    const ownSizes = numbers(
+      attributeValue(attrs.get("size"), kit, env) ?? NIL,
+    );
+    // An icon given an onPress draws its own size; anything else draws its children.
+    const inside: Box =
+      !text && ownSizes
+        ? {
+            ...NOTHING,
+            h: Math.min(...ownSizes),
+            icons: true,
+            w: Math.min(...ownSizes),
+          }
+        : text
+          ? {
+              ...NOTHING,
+              someWords: hasWords(children),
+              words: textWords(children, kit, env),
+            }
+          : childrenBox(children, kit, env);
     // As wide as its icons when icons are all it shows; words, a text field or
     // content the scan cannot see take the width their layout gives them.
     const iconOnly = inside.icons && !inside.someWords && !field;
     const styles = flattenStyle(
       attributeValue(attrs.get("style"), kit, env) ?? NIL,
     );
-    const { readable, slops } = slopsOf(
-      attributeValue(attrs.get("hitSlop"), kit, env),
-    );
-    const note = readable
-      ? ""
-      : " (a hitSlop the scan cannot read counts as 0)";
+    const slopValue = attributeValue(attrs.get("hitSlop"), kit, env);
+    const { readable, slops } = text
+      ? { readable: true, slops: [NO_SLOP] }
+      : slopsOf(slopValue);
+    const note =
+      text && slopValue
+        ? " (Text takes no hitSlop)"
+        : readable
+          ? ""
+          : " (a hitSlop the scan cannot read counts as 0)";
     for (const style of styles) {
-      // A text field draws one line of its own words.
-      const content = field ? Math.max(inside.h, lineOf(style)) : inside.h;
+      const scale = scaleOf(style);
+      if (!scale) {
+        problems.add("its transform cannot be read");
+        continue;
+      }
+      const line =
+        text || field ? lineOf(style, text ? ownSizes : undefined, kit) : 0;
+      const contentH = Math.max(inside.h, line, intrinsic?.h ?? 0);
+      const contentW = Math.max(inside.w, intrinsic?.w ?? 0);
       for (const slop of slops) {
         const exactH = sizeIn(style, "height");
         const minH = sizeIn(style, "minHeight");
-        if (
-          (exactH === "layout" || exactH === "unreadable") &&
-          !(typeof minH === "number" && minH > 0)
-        ) {
+        const maxH = sizeIn(style, "maxHeight");
+        const minStated = typeof minH === "number" && minH > 0;
+        if ((exactH === "layout" || exactH === "unreadable") && !minStated) {
           problems.add(
             `its height cannot be read (${exactH === "layout" ? "set by layout" : "a style the scan cannot read"})`,
           );
+        } else if ((maxH === "layout" || maxH === "unreadable") && !minStated) {
+          problems.add("its maxHeight cannot be read");
         } else {
-          const h = lowerBound(style, "height", content);
-          const reach = h + slop.top + slop.bottom;
+          const h = lowerBound(style, "height", contentH);
+          const reach = round((h + slop.top + slop.bottom) * scale.y);
+          const scaled = scale.y === 1 ? "" : `, scaled by ${scale.y}`;
           if (reach < FLOOR)
             problems.add(
-              `${h} tall + ${slop.top} above + ${slop.bottom} below = ${reach}, under ${FLOOR}${note}`,
+              `${h} tall + ${slop.top} above + ${slop.bottom} below${scaled} = ${reach}, under ${FLOOR}${note}`,
             );
         }
         const exactW = sizeIn(style, "width");
         const minW = sizeIn(style, "minWidth");
+        const maxW = sizeIn(style, "maxWidth");
         const statesWidth =
-          typeof exactW === "number" || (typeof minW === "number" && minW > 0);
+          typeof exactW === "number" ||
+          typeof maxW === "number" ||
+          (typeof minW === "number" && minW > 0) ||
+          intrinsic !== undefined;
         if (exactW === "layout" || (!statesWidth && !iconOnly)) continue;
-        if (exactW === "unreadable" && !statesWidth) {
+        if (
+          exactW === "unreadable" &&
+          !(typeof minW === "number" && minW > 0)
+        ) {
           problems.add(
             "its width cannot be read (a style the scan cannot read)",
           );
           continue;
         }
-        const w = lowerBound(style, "width", inside.w);
-        const reach = w + slop.left + slop.right;
+        const w = lowerBound(style, "width", contentW);
+        const reach = round((w + slop.left + slop.right) * scale.x);
+        const scaled = scale.x === 1 ? "" : `, scaled by ${scale.x}`;
         if (reach < FLOOR)
           problems.add(
-            `${w} wide + ${slop.left} left + ${slop.right} right = ${reach}, under ${FLOOR}${note}`,
+            `${w} wide + ${slop.left} left + ${slop.right} right${scaled} = ${reach}, under ${FLOOR}${note}`,
           );
       }
     }
   }
-  if (attributesOf(opening).spread)
-    problems.add("spreads props the scan cannot read");
+  if (touch.spread) problems.add("spreads props the scan cannot read");
   return [...problems];
 }
 
-/** Whether a destructured prop is optional with no default, so a label read from it may be missing. */
-function optionalProp(binding: TS.BindingElement): boolean {
-  if (binding.initializer) return false;
-  const parameter = binding.parent.parent;
-  if (!ts.isParameter(parameter) || !parameter.type) return false;
-  const key = (binding.propertyName ?? binding.name).getText();
-  const membersOf = (type: TS.TypeNode): readonly TS.TypeElement[] => {
-    if (ts.isTypeLiteralNode(type)) return type.members;
-    if (ts.isIntersectionTypeNode(type)) return type.types.flatMap(membersOf);
-    if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-      const name = type.typeName.text;
-      for (const statement of binding.getSourceFile().statements) {
-        if (
-          ts.isTypeAliasDeclaration(statement) &&
-          statement.name.text === name
-        )
-          return membersOf(statement.type);
-        if (
-          ts.isInterfaceDeclaration(statement) &&
-          statement.name.text === name
-        )
-          return statement.members;
-      }
-    }
-    return [];
-  };
-  return membersOf(parameter.type).some(
-    (m) =>
-      ts.isPropertySignature(m) &&
-      m.name.getText() === key &&
-      m.questionToken !== undefined,
-  );
+/** Why a value hides an element from screen readers, if it can. */
+function hiddenBy(name: string, value: Val | undefined): string | undefined {
+  if (!value) return undefined;
+  const list = branches(value);
+  if (name === "accessible")
+    return list.some((b) => (b.t === "bool" && !b.v) || b.t === "unknown")
+      ? "accessible={false}"
+      : undefined;
+  if (name === "importantForAccessibility")
+    return list.some(
+      (b) =>
+        (b.t === "str" && (b.v === "no" || b.v === "no-hide-descendants")) ||
+        b.t === "unknown",
+    )
+      ? name
+      : undefined;
+  return list.some(
+    (b) =>
+      (b.t === "bool" && b.v) ||
+      (b.t === "str" && b.v === "true") ||
+      b.t === "unknown",
+  )
+    ? name
+    : undefined;
 }
 
-function spokenProblems(
-  simple: string,
-  attrs: ReadonlyMap<string, TS.JsxAttribute>,
-  words: boolean,
-  kit: Kit,
-): string[] {
+/** Hiding props a parent passes down to its children. */
+function hidesChildren(
+  name: string,
+  value: Val | undefined,
+): string | undefined {
+  if (name === "importantForAccessibility")
+    return value &&
+      branches(value).some(
+        (b) =>
+          (b.t === "str" && b.v === "no-hide-descendants") || b.t === "unknown",
+      )
+      ? name
+      : undefined;
+  return name === "aria-hidden" || name === "accessibilityElementsHidden"
+    ? hiddenBy(name, value)
+    : undefined;
+}
+
+const HIDE_PROPS = [
+  "accessible",
+  "aria-hidden",
+  "accessibilityElementsHidden",
+  "importantForAccessibility",
+];
+
+function spokenProblems(touch: Touch, kit: Kit): string[] {
   const problems: string[] = [];
-  const env: Env = { active: new Set(), bound: new Map(), depth: 0 };
-  const accessible = attributeValue(attrs.get("accessible"), kit, env);
-  if (accessible?.t === "bool" && !accessible.v)
-    problems.push("hidden from screen readers (accessible={false})");
+  const { attrs, children, tag } = touch;
+  const env = BASE_ENV;
+  for (const name of HIDE_PROPS) {
+    const why = hiddenBy(name, attributeValue(attrs.get(name), kit, env));
+    if (why) problems.push(`hidden from screen readers (${why})`);
+  }
+  for (
+    let n: TS.Node | undefined = touch.opening.parent;
+    n && !isFunctionLike(n);
+    n = n.parent
+  ) {
+    if (!ts.isJsxElement(n) || n.openingElement === touch.opening) continue;
+    const parent = attributesOf(n.openingElement).attrs;
+    for (const name of HIDE_PROPS) {
+      const why = hidesChildren(
+        name,
+        attributeValue(parent.get(name), kit, env),
+      );
+      if (why) problems.push(`hidden from screen readers by a parent (${why})`);
+    }
+  }
+  const kind = touchableKind(tag.origin) ? tag.origin.name : undefined;
+  const words =
+    kind === "Button"
+      ? !maybeEmpty(attributeValue(attrs.get("title"), kit, env) ?? NIL)
+      : isText(tag.origin.name)
+        ? textWords(children, kit, env)
+        : childrenBox(children, kit, env).words;
   const label = attrs.get("accessibilityLabel") ?? attrs.get("aria-label");
   if (!label) {
     if (!words) problems.push("no words inside and no accessibilityLabel");
   } else if (!words) {
-    const value = attributeValue(label, kit, env);
+    const value = attributeValue(label, kit, env) ?? NIL;
     const init = label.initializer;
     const expression =
       init && ts.isJsxExpression(init) && init.expression
@@ -1166,19 +1711,27 @@ function spokenProblems(
       expression && ts.isIdentifier(expression)
         ? declarationOf(expression)
         : undefined;
-    if (value?.t === "str" && value.v.trim() === "")
-      problems.push("an empty accessibilityLabel");
-    else if (decl?.kind === "prop" && optionalProp(decl.node))
+    if (value.t === "nil" || (value.t === "str" && value.v.trim() === ""))
+      problems.push("its accessibilityLabel is empty");
+    else if (maybeEmpty(value))
       problems.push(
-        `its accessibilityLabel comes from the optional ${decl.name} prop and may be missing`,
+        decl?.kind === "prop"
+          ? `its accessibilityLabel comes from the optional ${decl.name} prop and may be missing`
+          : "its accessibilityLabel may be empty or missing",
       );
   }
-  if (
-    simple !== "TextInput" &&
-    !attrs.has("accessibilityRole") &&
-    !attrs.has("role")
-  )
-    problems.push("no accessibilityRole");
+  if (kind === undefined || !IMPLICIT_ROLE.has(kind)) {
+    const role = attrs.get("accessibilityRole") ?? attrs.get("role");
+    const value = role ? (attributeValue(role, kit, env) ?? NIL) : NIL;
+    const none = branches(value).find(
+      (b) => b.t === "str" && (b.v === "none" || b.v === "presentation"),
+    );
+    if (!role || value.t === "nil") problems.push("no accessibilityRole");
+    else if (none && none.t === "str")
+      problems.push(`its accessibilityRole is ${none.v}`);
+    else if (maybeEmpty(value))
+      problems.push("its accessibilityRole may be missing");
+  }
   return problems;
 }
 
@@ -1186,18 +1739,26 @@ function spokenProblems(
 function componentOf(node: TS.Node): string {
   for (let n: TS.Node | undefined = node.parent; n; n = n.parent) {
     if (ts.isFunctionDeclaration(n) && n.name) return n.name.text;
-    if (
-      (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) &&
-      ts.isVariableDeclaration(n.parent) &&
-      ts.isIdentifier(n.parent.name)
-    )
-      return n.parent.name.text;
+    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) {
+      let up: TS.Node = n.parent;
+      while (ts.isCallExpression(up) && isWrapperCall(up)) up = up.parent;
+      if (ts.isVariableDeclaration(up) && ts.isIdentifier(up.name))
+        return up.name.text;
+      if (up !== n.parent && ts.isFunctionExpression(n) && n.name)
+        return n.name.text;
+    }
   }
   return "(file)";
 }
 
 function isPart(name: string): boolean {
   return /^[A-Z]/.test(name) && !/^[A-Z0-9_]+$/.test(name);
+}
+
+function scriptKind(file: string): TS.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".ts")) return ts.ScriptKind.TS;
+  return ts.ScriptKind.JSX;
 }
 
 function parse(sources: readonly KitSource[]): Map<string, TS.SourceFile> {
@@ -1209,10 +1770,70 @@ function parse(sources: readonly KitSource[]): Map<string, TS.SourceFile> {
         text,
         ts.ScriptTarget.Latest,
         true,
-        file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+        scriptKind(file),
       ),
     ]),
   );
+}
+
+function elementsIn(node: TS.Node): Element[] {
+  const out: Element[] = [];
+  const visit = (n: TS.Node): void => {
+    if (ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return out;
+}
+
+/** The kit, with its components and the ones whose drawing holds a checked touchable. */
+function buildKit(
+  sources: readonly KitSource[],
+  lineHeights: Readonly<Record<number, number>>,
+): Kit {
+  const files = parse(sources);
+  const components = new Map<TS.Node, FunctionNode>();
+  for (const file of files.values()) {
+    const visit = (node: TS.Node): void => {
+      if (ts.isFunctionDeclaration(node) && node.name && isPart(node.name.text))
+        components.set(node, node);
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        isPart(node.name.text) &&
+        node.initializer
+      ) {
+        const fn = componentFunction(node.initializer);
+        if (fn) components.set(node, fn);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  const drawing = new Set<TS.Node>();
+  const kit: Kit = { components, drawing, files, lineHeights };
+  const drawn = new Map(
+    [...components].map(([decl, fn]) => [decl, elementsIn(fn)]),
+  );
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [decl, elements] of drawn) {
+      if (drawing.has(decl)) continue;
+      const draws = elements.some((el) => {
+        const opening = openingOf(el);
+        const tag = tagOf(opening, kit);
+        return (
+          (tag.part !== undefined && drawing.has(tag.part)) ||
+          interactive(tag.origin, attributesOf(opening).attrs, kit)
+        );
+      });
+      if (draws) {
+        drawing.add(decl);
+        grew = true;
+      }
+    }
+  }
+  return kit;
 }
 
 /** Every touchable the kit draws, with what keeps it from the 44pt floor or from a spoken name. */
@@ -1220,54 +1841,89 @@ export function scanKitTouchables(
   sources: readonly KitSource[],
   options: { readonly lineHeights: Readonly<Record<number, number>> },
 ): KitTouchable[] {
-  const files = parse(sources);
-  const parts = new Set<string>();
-  for (const file of files.values()) {
-    const visit = (node: TS.Node): void => {
-      if (ts.isFunctionDeclaration(node) && node.name && isPart(node.name.text))
-        parts.add(node.name.text);
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        isPart(node.name.text)
-      )
-        parts.add(node.name.text);
-      ts.forEachChild(node, visit);
-    };
-    visit(file);
-  }
-  const kit: Kit = { files, lineHeights: options.lineHeights, parts };
+  const kit = buildKit(sources, options.lineHeights);
   const found: KitTouchable[] = [];
   const seenKeys = new Map<string, number>();
-  for (const [name, file] of files) {
+  const push = (
+    node: TS.Node,
+    file: TS.SourceFile,
+    name: string,
+    label: string,
+    floor: readonly string[],
+    spoken: readonly string[],
+  ) => {
+    const base = `${name} > ${componentOf(node)} > ${label}`;
+    const count = (seenKeys.get(base) ?? 0) + 1;
+    seenKeys.set(base, count);
+    found.push({
+      floor,
+      key: count === 1 ? base : `${base} #${count}`,
+      line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
+      spoken,
+    });
+  };
+  for (const [name, file] of kit.files) {
     const visit = (node: TS.Node): void => {
       if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
         const opening = openingOf(node);
-        const { full, simple } = tagOf(opening);
-        const { attrs } = attributesOf(opening);
-        const pressable =
-          TOUCHABLE_TAG.test(simple) ||
-          PRESS_HANDLERS.some((handler) => attrs.has(handler));
-        if (pressable && !kit.parts.has(full)) {
-          const children = ts.isJsxElement(node) ? node.children : [];
-          const base = `${name} > ${componentOf(node)} > ${full}`;
-          const count = (seenKeys.get(base) ?? 0) + 1;
-          seenKeys.set(base, count);
-          const env: Env = { active: new Set(), bound: new Map(), depth: 0 };
-          found.push({
-            floor: floorProblems(opening, children, attrs, kit),
-            key: count === 1 ? base : `${base} #${count}`,
-            line:
-              file.getLineAndCharacterOfPosition(opening.getStart(file)).line +
-              1,
-            spoken: spokenProblems(
-              simple,
-              attrs,
-              childrenBox(children, kit, env).words,
-              kit,
-            ),
-          });
+        const tag = tagOf(opening, kit);
+        const { attrs, spread } = attributesOf(opening);
+        const composite = tag.part !== undefined && kit.drawing.has(tag.part);
+        if (!composite && interactive(tag.origin, attrs, kit)) {
+          const touch: Touch = {
+            attrs,
+            children: ts.isJsxElement(node) ? node.children : [],
+            opening,
+            spread,
+            tag,
+          };
+          push(
+            opening,
+            file,
+            name,
+            tag.full,
+            floorProblems(touch, kit),
+            spokenProblems(touch, kit),
+          );
+        } else if (composite && attrs.has("style")) {
+          // A kit part's 44pt floor is checked where it is drawn, with its own style only.
+          const styles = flattenStyle(
+            attributeValue(attrs.get("style"), kit, BASE_ENV) ?? NIL,
+          );
+          const keys = SIZE_KEYS.filter((key) =>
+            styles.some((s) => sizeIn(s, key) !== "absent"),
+          );
+          if (keys.length > 0)
+            push(
+              opening,
+              file,
+              name,
+              `${tag.full} (style)`,
+              [
+                `passes a style that sets ${keys.join(", ")}, so the 44pt floor of ${tag.full} is not proven`,
+              ],
+              [],
+            );
         }
+      } else if (
+        ts.isCallExpression(node) &&
+        /(?:^|\.)createElement$/.test(node.expression.getText()) &&
+        node.arguments[0]
+      ) {
+        const origin = ts.isStringLiteral(node.arguments[0])
+          ? { name: node.arguments[0].text }
+          : originOf(node.arguments[0]);
+        if (touchableKind(origin))
+          push(
+            node,
+            file,
+            name,
+            `createElement(${origin.name})`,
+            [
+              "drawn with createElement, which the scan cannot read: draw it as JSX",
+            ],
+            [],
+          );
       }
       ts.forEachChild(node, visit);
     };
@@ -1278,30 +1934,46 @@ export function scanKitTouchables(
 
 /** The kit's exported parts that the props table must list: components (PascalCase) and hooks (use*). */
 export function exportedKitParts(sources: readonly KitSource[]): string[] {
-  const names: string[] = [];
+  const names = new Set<string>();
   for (const file of parse(sources).values()) {
+    const declared = new Set<string>();
     for (const statement of file.statements) {
       const exported =
         ts.canHaveModifiers(statement) &&
         ts
           .getModifiers(statement)
           ?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-      if (!exported) continue;
-      const declared = ts.isFunctionDeclaration(statement)
-        ? [statement.name?.text]
-        : ts.isVariableStatement(statement)
-          ? statement.declarationList.declarations.map((d) =>
-              ts.isIdentifier(d.name) &&
-              d.initializer &&
-              (ts.isArrowFunction(skipOuter(d.initializer)) ||
-                ts.isFunctionExpression(skipOuter(d.initializer)))
-                ? d.name.text
-                : undefined,
-            )
-          : [];
-      for (const name of declared)
-        if (name && (isPart(name) || /^use[A-Z]/.test(name))) names.push(name);
+      const here: (string | undefined)[] =
+        ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)
+          ? [statement.name?.text]
+          : ts.isVariableStatement(statement)
+            ? statement.declarationList.declarations.map((d) =>
+                ts.isIdentifier(d.name) &&
+                d.initializer &&
+                componentFunction(d.initializer)
+                  ? d.name.text
+                  : undefined,
+              )
+            : [];
+      for (const name of here) {
+        if (!name) continue;
+        declared.add(name);
+        if (exported) names.add(name);
+      }
+    }
+    // `export { GuideLocal }`: a part declared above and exported by name.
+    for (const statement of file.statements) {
+      if (
+        ts.isExportDeclaration(statement) &&
+        !statement.moduleSpecifier &&
+        statement.exportClause &&
+        ts.isNamedExports(statement.exportClause)
+      ) {
+        for (const element of statement.exportClause.elements)
+          if (declared.has((element.propertyName ?? element.name).text))
+            names.add(element.name.text);
+      }
     }
   }
-  return names.sort();
+  return [...names].filter((n) => isPart(n) || /^use[A-Z]/.test(n)).sort();
 }
