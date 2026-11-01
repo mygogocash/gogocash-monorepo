@@ -140,7 +140,7 @@ export default function CategoryEditor({
                     role="radio"
                     aria-checked={selected}
                     disabled
-                    className={`rounded-ggc-md border px-2 py-2 text-center text-ggc-caption ${
+                    className={`rounded-ggc-md text-ggc-caption border px-2 py-2 text-center ${
                       selected
                         ? "border-ggc-accent bg-ggc-accent-tint"
                         : "border-ggc-line bg-ggc-surface"
