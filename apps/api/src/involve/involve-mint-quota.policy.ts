@@ -98,6 +98,37 @@ export function classifyInvolveMintTier(
   return 'top';
 }
 
+/** Start of the rolling window `InvolveMintQuotaService` counts mints in. */
+export function involveMintQuotaWindowStart(
+  policy: InvolveMintQuotaPolicy,
+  now: Date = new Date(),
+): Date {
+  return new Date(now.getTime() - policy.windowDays * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * Links still available in the window. A cap of 0 is the service's uncapped
+ * setting (`assertAllows` returns without refusing), so headroom is unlimited.
+ */
+export function involveMintQuotaHeadroom(
+  policy: InvolveMintQuotaPolicy,
+  used: number,
+): { capped: boolean; left: number } {
+  if (policy.cap <= 0) {
+    return { capped: false, left: Number.POSITIVE_INFINITY };
+  }
+  return { capped: true, left: Math.max(0, policy.cap - used) };
+}
+
+/** Whether `left` can pay for `members` new page mints. Uncapped always can. */
+export function involveMintQuotaCovers(
+  headroom: { capped: boolean; left: number },
+  members: number,
+): boolean {
+  if (!headroom.capped) return true;
+  return headroom.left >= members;
+}
+
 export function involveMintQuotaWarns(args: {
   policy: InvolveMintQuotaPolicy;
   usedTotal: number;
