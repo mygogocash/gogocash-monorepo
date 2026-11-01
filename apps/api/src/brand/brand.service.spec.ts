@@ -1957,6 +1957,135 @@ describe('BrandService', () => {
       expect(termsVersion.create).not.toHaveBeenCalled();
     });
 
+    // #4785: an older link can store the rate or Max cap as text. The write
+    // returns the row with the schema's numbers, so comparing the raw before
+    // with that converted record would invent a change on every unrelated
+    // save. The after is the raw row plus the fields the save writes.
+    it('given a rate stored as text "5" and a save that only switches Enabled > then no version is recorded', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          status: 'approved',
+          disabled: false,
+          cashback_allowed: true,
+          max_cap: 10,
+          commission_store: '5',
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          status: 'approved',
+          disabled: true,
+          cashback_allowed: true,
+          max_cap: 10,
+          commission_store: 5,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { enabled: false } as never,
+        admin,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given a Max cap stored as text "12" and a save that only changes the tracking link > then no version is recorded', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: '12',
+          commission_store: 2.94,
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 12,
+          commission_store: 2.94,
+          tracking_link: 'https://affiliate.example/track-2',
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://affiliate.example/track-2' } as never,
+        admin,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create).not.toHaveBeenCalled();
+    });
+
+    it('given a rate stored as text and a save that sets a new rate > then exactly one version records the saved rate', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: '5',
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 10,
+          commission_store: 7,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 7 } as never,
+        admin,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: 10, member_rate: null },
+        after: { max_cap: 10, member_rate: 7 },
+      });
+    });
+
+    it('given a Max cap stored as text and a save that sets a new Max cap > then exactly one version records the saved cap', async () => {
+      const termsVersion = { create: jest.fn().mockResolvedValue([]) };
+      arrangeSave(
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: '12',
+          commission_store: 2.94,
+        },
+        {
+          source: 'involve',
+          offer_id: 42,
+          max_cap: 20,
+          commission_store: 2.94,
+        },
+      );
+
+      await serviceWithHistory(termsVersion).updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { max_cap: 20 } as never,
+        admin,
+      );
+
+      expect(termsVersion.create).toHaveBeenCalledTimes(1);
+      expect(termsVersion.create.mock.calls[0][0][0]).toMatchObject({
+        before: { max_cap: null, member_rate: 2.94 },
+        after: { max_cap: 20, member_rate: 2.94 },
+      });
+    });
+
     it('given the version cannot be written > then the save stands and the failure is logged', async () => {
       const termsVersion = {
         create: jest.fn().mockRejectedValue(new Error('version write failed')),
