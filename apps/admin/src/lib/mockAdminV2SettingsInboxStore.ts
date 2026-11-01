@@ -8,7 +8,9 @@
  *   GET    /admin/commerce/orders              key store-orders
  *   PUT    /admin/commerce/orders/:id/status   key store-order-status
  *   GET    /admin/catalog/products             key store-products
+ *   POST   /admin/catalog/products             key store-product-create
  *   PUT    /admin/catalog/products/:id         key store-product-save
+ *   DELETE /admin/catalog/products/:id         key store-product-archive
  *   GET    /admin/catalog/shops/slug-check     key shop-slug-check
  *   GET    /admin/legal-documents              key legal-documents
  *   GET    /admin/roles                        key roles
@@ -990,6 +992,47 @@ function saveProductStock(
   if (payload.inventory_quantity !== undefined) {
     row.inventory_quantity = Number(payload.inventory_quantity);
   }
+  // #4259: full product edit also sends title / shop / status / dates.
+  if (typeof payload.title === "string" && payload.title.trim()) {
+    row.title = payload.title.trim();
+  }
+  if (typeof payload.slug === "string" && payload.slug.trim()) {
+    row.slug = payload.slug.trim();
+  }
+  if (typeof payload.description === "string") {
+    row.description = payload.description;
+  }
+  if (typeof payload.shop_slug === "string") {
+    row.shop_slug = payload.shop_slug;
+  }
+  if (typeof payload.brand_id === "string" && payload.brand_id.trim()) {
+    row.brand_id = payload.brand_id.trim();
+  }
+  if (typeof payload.default_sku === "string" && payload.default_sku.trim()) {
+    row.default_sku = payload.default_sku.trim();
+  }
+  if (typeof payload.price_amount === "number") {
+    row.price_amount = payload.price_amount;
+  }
+  if (Array.isArray(payload.images)) {
+    row.images = payload.images.map((item) => String(item));
+  }
+  if (
+    payload.status === "draft" ||
+    payload.status === "published" ||
+    payload.status === "archived"
+  ) {
+    row.status = payload.status;
+    if (payload.status === "published" && !row.published_at) {
+      row.published_at = new Date().toISOString();
+    }
+  }
+  if (typeof payload.scheduled_start_at === "string") {
+    row.scheduled_start_at = payload.scheduled_start_at;
+  }
+  if (typeof payload.scheduled_end_at === "string") {
+    row.scheduled_end_at = payload.scheduled_end_at;
+  }
   if (Array.isArray(payload.variants)) {
     // #4369 D1: keep each stored SKU's reserved_quantity and unsent fields.
     row.variants = payload.variants.map((variant: unknown) => {
@@ -1027,6 +1070,110 @@ function saveProductStock(
       };
     });
   }
+  row.updatedAt = new Date(
+    Math.max(Date.now(), Date.parse(row.updatedAt) + 1),
+  ).toISOString();
+  row.updated_by = MOCK_ADMIN_LABEL;
+  const answer: AdminV2CatalogProduct = copy(row);
+  return ok(answer);
+}
+
+/** #4259: create a draft product (append-only on the closed #4380 mock). */
+function createProduct(body: unknown, path: string): MockApiResult {
+  const payload = bodyObject(body);
+  const title = typeof payload.title === "string" ? payload.title.trim() : "";
+  if (!title) return apiError(400, "title must be a string", path);
+  const brandId =
+    typeof payload.brand_id === "string" ? payload.brand_id.trim() : "";
+  if (!brandId) return apiError(400, "brand_id must be a string", path);
+  const now = new Date().toISOString();
+  const id =
+    `665f0c0ffee0000000${String(products.length + 1).padStart(6, "0")}`.slice(
+      0,
+      24,
+    );
+  const variants = Array.isArray(payload.variants)
+    ? payload.variants.map((variant: unknown) => {
+        const sent = bodyObject(variant);
+        return {
+          sku: String(sent.sku ?? "default"),
+          title: typeof sent.title === "string" ? sent.title : undefined,
+          attributes: {},
+          price_amount:
+            typeof sent.price_amount === "number" ? sent.price_amount : 10000,
+          currency: "THB",
+          inventory_quantity:
+            typeof sent.inventory_quantity === "number"
+              ? sent.inventory_quantity
+              : 0,
+          reserved_quantity: 0,
+          active: true,
+        };
+      })
+    : [];
+  const row: AdminV2CatalogProduct = {
+    _id: OBJECT_ID_HEX.test(id)
+      ? id
+      : `665f0c0ffee0000000000${String(100 + products.length)}`,
+    title,
+    slug:
+      typeof payload.slug === "string" && payload.slug.trim()
+        ? payload.slug.trim()
+        : title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    description:
+      typeof payload.description === "string" ? payload.description : undefined,
+    brand_id: brandId,
+    shop_slug:
+      typeof payload.shop_slug === "string" ? payload.shop_slug : undefined,
+    default_sku:
+      typeof payload.default_sku === "string" && payload.default_sku.trim()
+        ? payload.default_sku.trim()
+        : variants[0]?.sku || "default",
+    price_amount:
+      typeof payload.price_amount === "number" ? payload.price_amount : 10000,
+    currency: "THB",
+    inventory_quantity:
+      typeof payload.inventory_quantity === "number"
+        ? payload.inventory_quantity
+        : variants.reduce((sum, row) => sum + row.inventory_quantity, 0),
+    reserved_quantity: 0,
+    images: Array.isArray(payload.images)
+      ? payload.images.map((item) => String(item))
+      : [],
+    variants,
+    tags: [],
+    status:
+      payload.status === "published" || payload.status === "archived"
+        ? payload.status
+        : "draft",
+    published_at: payload.status === "published" ? now : undefined,
+    scheduled_start_at:
+      typeof payload.scheduled_start_at === "string"
+        ? payload.scheduled_start_at
+        : undefined,
+    scheduled_end_at:
+      typeof payload.scheduled_end_at === "string"
+        ? payload.scheduled_end_at
+        : undefined,
+    created_by: MOCK_ADMIN_LABEL,
+    updated_by: MOCK_ADMIN_LABEL,
+    createdAt: now,
+    updatedAt: now,
+    __v: 0,
+  };
+  products = [row, ...products];
+  const answer: AdminV2CatalogProduct = copy(row);
+  return ok(answer, 201);
+}
+
+/** #4259: archive via DELETE (status archived). */
+function archiveProduct(id: string, path: string): MockApiResult {
+  if (!OBJECT_ID_HEX.test(id)) {
+    return apiError(400, "The id you provided is not valid.", path);
+  }
+  const row = products.find((item) => item._id === id);
+  if (!row) return apiError(404, "Product not found", path);
+  row.status = "archived";
   row.updatedAt = new Date(
     Math.max(Date.now(), Date.parse(row.updatedAt) + 1),
   ).toISOString();
@@ -2102,7 +2249,10 @@ function routeKey(
   }
   if (area === "catalog" && second === "products") {
     if (path.length === 3 && method === "GET") return "store-products";
+    if (path.length === 3 && method === "POST") return "store-product-create";
     if (path.length === 4 && method === "PUT") return "store-product-save";
+    if (path.length === 4 && method === "DELETE")
+      return "store-product-archive";
     return null;
   }
   if (area === "catalog" && second === "shops" && third === "slug-check") {
@@ -2138,6 +2288,8 @@ function allowed(key: string, role: string): boolean {
         roleCan(role, "orders:manage"),
       );
     case "store-product-save":
+    case "store-product-create":
+    case "store-product-archive":
       return meetsApiRoleFloor(role, "approver", () =>
         roleCan(role, "catalog:manage"),
       );
@@ -2213,8 +2365,12 @@ export function tryMockAdminV2SettingsInboxStoreRequest(
       return setOrderStatus(decodeId(input.path[3] ?? ""), body, path);
     case "store-products":
       return listProducts(searchParams, empty, path);
+    case "store-product-create":
+      return createProduct(body, path);
     case "store-product-save":
       return saveProductStock(decodeId(input.path[3] ?? ""), body, path);
+    case "store-product-archive":
+      return archiveProduct(decodeId(input.path[3] ?? ""), path);
     case "shop-slug-check":
       return checkShopSlug(searchParams, empty, path);
     case "legal-documents":
