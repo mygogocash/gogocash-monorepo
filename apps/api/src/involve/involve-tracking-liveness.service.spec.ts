@@ -6,6 +6,7 @@ import {
 import { Types } from 'mongoose';
 
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import * as accesstradeHop from '../accesstrade/accesstrade-tracking-hop';
 import * as hop from './involve-tracking-hop';
 
 jest.mock('./involve-tracking-hop', () => {
@@ -16,7 +17,17 @@ jest.mock('./involve-tracking-hop', () => {
   };
 });
 
+jest.mock('../accesstrade/accesstrade-tracking-hop', () => {
+  const actual = jest.requireActual('../accesstrade/accesstrade-tracking-hop');
+  return {
+    ...actual,
+    probeAccesstradeTrackingHop: jest.fn(),
+  };
+});
+
 const probeInvolveTrackingHop = hop.probeInvolveTrackingHop as jest.Mock;
+const probeAccesstradeTrackingHop =
+  accesstradeHop.probeAccesstradeTrackingHop as jest.Mock;
 
 function offerDoc(over: Record<string, unknown> = {}) {
   return {
@@ -213,6 +224,76 @@ describe('InvolveTrackingLivenessService', () => {
       }
     ).toRow(offer, [], false);
     expect(cold.can_relink).toBe(false);
+  });
+
+  it('shows AccessTrade source and never offers Involve relink (#4956)', () => {
+    const { service } = makeService();
+    const row = (
+      service as unknown as {
+        toRow: (
+          offer: Record<string, unknown>,
+          feed: unknown[],
+          warm: boolean,
+        ) => { source: string; can_relink: boolean };
+      }
+    ).toRow(
+      offerDoc({
+        source: 'accesstrade',
+        tracking_link: 'https://atth.me/go/1',
+        partner_availability: 'available',
+      }),
+      [
+        {
+          offer_id: 5103,
+          merchant_id: 103949,
+          offer_name: 'Trip.com',
+          preview_url: 'https://www.trip.com/',
+          tracking_link: 'https://invl.app/new',
+        },
+      ],
+      true,
+    );
+    expect(row.source).toBe('accesstrade');
+    expect(row.can_relink).toBe(false);
+  });
+
+  it('probes an AccessTrade soft-200 as paused and hides (#4956)', async () => {
+    const offer = offerDoc({
+      source: 'accesstrade',
+      tracking_link: 'https://atth.me/go/1',
+      partner_availability: 'available',
+    });
+    const { service, offerModel, adminActivity } = makeService();
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue(offer),
+    });
+    probeAccesstradeTrackingHop.mockResolvedValue({
+      class: 'unknown',
+      status: 200,
+      host: null,
+      error: null,
+      remap_previous_offer_id: null,
+      remap_next_offer_id: null,
+    });
+    await service.probeOne(String(offer._id), hq, adminReq);
+    expect(probeAccesstradeTrackingHop).toHaveBeenCalledWith(
+      'https://atth.me/go/1',
+    );
+    expect(probeInvolveTrackingHop).not.toHaveBeenCalled();
+    expect(offerModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tracking_liveness_skip_auto_hide: { $ne: true },
+      }),
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          tracking_hop_class: 'paused_interstitial',
+          partner_availability: 'unavailable',
+        }),
+      }),
+    );
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'tracking_liveness.hide' }),
+    );
   });
 
   // #3112 S1: the admin reads why, when and by whom the hide in force was made.
