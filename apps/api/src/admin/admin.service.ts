@@ -281,6 +281,11 @@ import {
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
 import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+} from 'src/offer/member-rate-refusal';
+import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
@@ -2892,10 +2897,25 @@ export class AdminService {
     // activity log with who saved it. The admin editor's save always passes
     // its admin when it sends rates (AdminController.updateOffer); the fee is
     // read before anything is written.
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a save that raises one
+    // is refused here, before any upload, Top Brands sync or write, whether or
+    // not the session names an admin (an upsize-only save may not). Off, the
+    // fee is read only with an admin, as before.
+    const memberRateRefuse = memberRateRefuseMode();
     const memberRateFee =
-      actor && adminSaveSendsMemberRates(updateData)
+      (actor || memberRateRefuse !== 'off') &&
+      adminSaveSendsMemberRates(updateData)
         ? await this.memberRateFeePercent()
         : undefined;
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeilingForSave(
+            id,
+            updateData,
+            memberRateFee,
+            memberRateRefuse,
+          )
+        : false;
     if (updateData.merchant_domains !== undefined) {
       updateData = {
         ...updateData,
@@ -2935,6 +2955,7 @@ export class AdminService {
         memberRateFee,
         actor,
         access,
+        memberRateWouldRefuse,
       );
     }
     if (cashbackChange && actor) {
@@ -5903,11 +5924,12 @@ export class AdminService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log with who saved it,
-   * the fee, the ceiling and each value above it. It reads the row as saved,
-   * and is appended after the write, as offer.approved is; a failed append is
-   * not swallowed.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log with who saved it, the fee, the
+   * ceiling and each value above it. It reads the row as saved, and is
+   * appended after the write, as offer.approved is; a failed append is not
+   * swallowed. It never blocks: a raise is refused earlier, and only while
+   * the #4939 switch is `1` (`checkMemberRateCeilingForSave`).
    */
   private async flagMemberRateAbovePartner(
     id: string,
@@ -5915,6 +5937,8 @@ export class AdminService {
     feePercent: number,
     actor: AdminActor,
     access: AdminGeoAccess,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
@@ -5948,7 +5972,61 @@ export class AdminService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: compares the stored rates with the rates this save leaves, by the
+   * shared rule (`enforceMemberRateCeiling`), before anything is written.
+   * Throws 409 `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run`
+   * when the save would be refused. The after-row is built as the write
+   * builds it (updateOfferLegacy / updateOfferWithIntegrity). A missing row
+   * is left to the write's not-found answer.
+   */
+  private async checkMemberRateCeilingForSave(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    feePercent: number,
+    mode: MemberRateRefuseMode,
+  ): Promise<boolean> {
+    const stored = await this.offerModel
+      .findById(requireObjectId(id))
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean()
+      .exec();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode,
+      before: stored,
+      after: {
+        ...stored,
+        commission_store:
+          updateData.commission_store ?? stored.commission_store,
+        ...(updateData.product_type !== undefined
+          ? {
+              product_type: coerceProductTypeForPersist(
+                updateData.product_type,
+              ),
+            }
+          : {}),
+        ...(updateData.upsize_special_commission !== undefined
+          ? { upsize_special_commission: updateData.upsize_special_commission }
+          : {}),
+        ...(updateData.upsize_product_types !== undefined
+          ? {
+              upsize_product_types: coerceProductTypeForPersist(
+                updateData.upsize_product_types,
+              ),
+            }
+          : {}),
+      },
+      feePercent,
+      offerId: id,
+      path: 'update-offer',
     });
   }
 
@@ -5960,7 +6038,7 @@ export class AdminService {
   async getOfferMemberRateCheck(
     offerId: string,
     access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<MemberRateCheck> {
+  ): Promise<MemberRateCheck & { refuses_above: boolean }> {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
@@ -5970,13 +6048,17 @@ export class AdminService {
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    return memberRateCheck(
-      {
-        ...offer,
-        xtra_shops: await this.xtraShopsForOffer(offer._id),
-      },
-      await this.memberRateFeePercent(),
-    );
+    return {
+      ...memberRateCheck(
+        {
+          ...offer,
+          xtra_shops: await this.xtraShopsForOffer(offer._id),
+        },
+        await this.memberRateFeePercent(),
+      ),
+      // #4939: the brand page says new saves above the limit are refused.
+      refuses_above: memberRateRefuseMode() === 'refuse',
+    };
   }
 
   /**

@@ -39,4 +39,8 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
+  // Admin save that raises a member rate above the partner limit (#4939,
+  // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
+  // message, which carries the numbers.
+  'MEMBER_RATE_ABOVE_PARTNER',
 ] as const;
