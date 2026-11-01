@@ -41,6 +41,8 @@ export function mapCatalogBrandsToDirectoryStores(
     position: index + 1,
     showGrabCoupon: brand.showGrabCoupon,
     expireInDays: brand.expireInDays,
+    isPlatform: brand.isPlatform,
+    isTopBrand: brand.isTopBrand,
     shopType: "normal" as const,
     tint: brand.tint,
   }));
@@ -356,6 +358,8 @@ export type CategoryExploreStore = {
   category?: string;
   showGrabCoupon?: boolean;
   expireInDays?: number | null;
+  isPlatform?: boolean;
+  isTopBrand?: boolean;
 };
 
 export function mapDirectoryStoresToCategoryExplore(
@@ -372,6 +376,8 @@ export function mapDirectoryStoresToCategoryExplore(
     category: store.category,
     showGrabCoupon: store.showGrabCoupon,
     expireInDays: store.expireInDays ?? null,
+    isPlatform: store.isPlatform === true,
+    isTopBrand: store.isTopBrand === true,
   }));
 }
 

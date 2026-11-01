@@ -60,4 +60,23 @@ describe("compact BrandCard (#496)", () => {
     const nested = container.querySelector("button button");
     expect(nested).toBeNull();
   });
+
+  // #3885 — Platform / Top brand tags under the name; nothing when flags are off.
+  it("given isPlatform and isTopBrand on > then renders both Brand info tags", () => {
+    renderCompact({ isPlatform: true, isTopBrand: true });
+
+    expect(screen.getByTestId("brand-card-platform-brand-tag").textContent).toBe(
+      "Platform brand",
+    );
+    expect(screen.getByTestId("brand-card-top-brand-tag").textContent).toBe(
+      "Top brand",
+    );
+  });
+
+  it("given Brand info flags off > then invents no Platform or Top brand tag", () => {
+    renderCompact();
+
+    expect(screen.queryByTestId("brand-card-platform-brand-tag")).toBeNull();
+    expect(screen.queryByTestId("brand-card-top-brand-tag")).toBeNull();
+  });
 });

@@ -111,4 +111,23 @@ describe("ShopV2IdentityCard (GoFood sheet)", () => {
       view.unmount();
     }
   });
+
+  // #3885 — Brand info tags on the shop sheet.
+  it("given isPlatform and isTopBrand on > then shows Platform brand and Top brand chips", () => {
+    renderCard({
+      shop: { ...shop, isPlatform: true, isTopBrand: true },
+    });
+    expect(screen.getByTestId("shop-detail-platform-brand-tag").textContent).toBe(
+      "Platform brand",
+    );
+    expect(screen.getByTestId("shop-detail-top-brand-tag").textContent).toBe(
+      "Top brand",
+    );
+  });
+
+  it("given Brand info flags off > then invents neither Platform nor Top brand chip", () => {
+    renderCard({ shop: { ...shop, isPlatform: false, isTopBrand: false } });
+    expect(screen.queryByTestId("shop-detail-platform-brand-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-top-brand-tag")).toBeNull();
+  });
 });

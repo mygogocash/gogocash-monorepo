@@ -2235,7 +2235,6 @@
   "notificationPromosConfirmationOff": "ปิดรับโปรโมชันแล้ว",
   "guideSettingsAllow": "อนุญาต",
   "homeV2DailyRewardsUnavailable": "ตอนนี้ยังเช็กอินไม่ได้",
-  "guideSettingsAllow": "อนุญาต",
   "guideBrandRatesTerms": "อัตราเงินคืนและเงื่อนไข",
   "guideBrandBarStarts": "เริ่มนับเมื่อช้อปผ่านหน้านี้",
   "guideBrandBarNoRate": "รับเงินคืนเมื่อช้อปร้านนี้",
@@ -2307,5 +2306,7 @@
   "gototrackOpeningFailedTitle": "เปิดลิงก์ร้านที่ร่วมโปรโมตนี้ไม่ได้",
   "gototrackOpeningBackToQuest": "กลับไปที่เควสต์",
   "shopLinksSectionTitle": "ร้านค้าใน {brand}",
-  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}"
+  "shopLinksOpenShop": "ช้อปที่ร้าน {shop}",
+  "platformBrandTag": "แบรนด์แพลตฟอร์ม",
+  "topBrandTag": "แบรนด์ยอดนิยม"
 }

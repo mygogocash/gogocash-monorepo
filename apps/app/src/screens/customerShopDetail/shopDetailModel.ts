@@ -32,6 +32,8 @@ export type ShopDetail = Omit<
   id: string;
   /** #503 — platform/marketplace brand; drives the suggestion rails below. */
   isPlatform?: boolean;
+  /** #3885 — Top brand tag from admin Top Brands flag (`extra_store`). */
+  isTopBrand?: boolean;
   logoUri?: string;
   /** #955 — structured Max cap from live offer; null/absent when unset. */
   maxCap?: number | null;

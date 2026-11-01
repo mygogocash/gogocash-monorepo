@@ -395,6 +395,22 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.showExtraCashbackTag).toBe(false);
   });
 
+  // #3885 — Brand info tags on the shop page.
+  it("given is_platform and extra_store on > then maps Platform and Top brand flags", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, is_platform: true, extra_store: true },
+      fixtureShop,
+    );
+    expect(shop.isPlatform).toBe(true);
+    expect(shop.isTopBrand).toBe(true);
+  });
+
+  it("given is_platform and extra_store missing > then both Brand info flags are false", () => {
+    const shop = mapMerchantOfferToShopDetail(liveOffer, fixtureShop);
+    expect(shop.isPlatform).toBe(false);
+    expect(shop.isTopBrand).toBe(false);
+  });
+
   it("given the expire tag > then maps expireInDays (null when off)", () => {
     const on = mapMerchantOfferToShopDetail(
       {

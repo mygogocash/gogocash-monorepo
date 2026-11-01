@@ -62,6 +62,45 @@ describe("catalog mapper > mapOffersToCatalogBrands", () => {
     expect(brand.showGrabCoupon).toBe(false);
   });
 
+  // #3885 — Brand info tags: Platform brand from is_platform, Top brand from
+  // extra_store. Missing flags stay false so cards never invent a badge.
+  it("given is_platform and extra_store on > then maps Platform and Top brand tags", () => {
+    const [brand] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          is_platform: true,
+          extra_store: true,
+        },
+      ],
+    });
+    expect(brand.isPlatform).toBe(true);
+    expect(brand.isTopBrand).toBe(true);
+  });
+
+  it("given is_platform and extra_store off or missing > then both brand tags are false", () => {
+    const [off] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          is_platform: false,
+          extra_store: false,
+        },
+      ],
+    });
+    expect(off.isPlatform).toBe(false);
+    expect(off.isTopBrand).toBe(false);
+
+    const [missing] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [{ ...sampleResponse.data[1] }],
+    });
+    expect(missing.isPlatform).toBe(false);
+    expect(missing.isTopBrand).toBe(false);
+  });
+
   it("given grab_coupon_tag on with extra_store off > then shows the coupon pill", () => {
     const [brand] = mapOffersToCatalogBrands({
       ...sampleResponse,

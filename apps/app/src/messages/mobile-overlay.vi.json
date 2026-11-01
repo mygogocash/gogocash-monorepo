@@ -2162,7 +2162,6 @@
   "notificationPromosConfirmationOff": "Đã tắt nhận khuyến mãi.",
   "guideSettingsAllow": "Cho phép",
   "homeV2DailyRewardsUnavailable": "Hiện chưa thể điểm danh",
-  "guideSettingsAllow": "Cho phép",
   "guideBrandRatesTerms": "Tỷ lệ và điều khoản",
   "guideBrandBarStarts": "Bắt đầu khi bạn mua sắm từ đây",
   "guideBrandBarNoRate": "Nhận hoàn tiền khi mua ở cửa hàng này",
@@ -2234,5 +2233,7 @@
   "gototrackOpeningFailedTitle": "Không mở được liên kết cửa hàng được tài trợ này",
   "gototrackOpeningBackToQuest": "Quay lại Quest",
   "shopLinksSectionTitle": "Cửa hàng trong {brand}",
-  "shopLinksOpenShop": "Mua sắm tại {shop}"
+  "shopLinksOpenShop": "Mua sắm tại {shop}",
+  "platformBrandTag": "Thương hiệu nền tảng",
+  "topBrandTag": "Thương hiệu nổi bật"
 }

@@ -38,6 +38,11 @@ export type MerchantOfferResponse = {
   all_product_types?: boolean;
   /** #503 — platform/marketplace brand (Shopee/Lazada/TikTok Shop). Drives the brand-detail suggestion rails. */
   is_platform?: boolean;
+  /**
+   * Top Brands rail flag (#3885). Detail payload includes it so the shop page
+   * can show the "Top brand" tag without a second round-trip.
+   */
+  extra_store?: boolean;
   /** Upsize event fields from public GET /offer/:id (#471). */
   upsize_start_date?: string | null;
   upsize_end_date?: string | null;

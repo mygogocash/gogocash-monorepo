@@ -2235,7 +2235,6 @@
   "notificationPromosConfirmationOff": "Promotions are off.",
   "guideSettingsAllow": "Allow",
   "homeV2DailyRewardsUnavailable": "Check-in isn't available right now",
-  "guideSettingsAllow": "Allow",
   "guideBrandRatesTerms": "Rates and terms",
   "guideBrandBarStarts": "Starts when you shop from here",
   "guideBrandBarNoRate": "Earn cashback on this shop",
@@ -2307,5 +2306,7 @@
   "gototrackOpeningFailedTitle": "Could not open this sponsored shop link.",
   "gototrackOpeningBackToQuest": "Back to Quest",
   "shopLinksSectionTitle": "Shops inside {brand}",
-  "shopLinksOpenShop": "Shop at {shop}"
+  "shopLinksOpenShop": "Shop at {shop}",
+  "platformBrandTag": "Platform brand",
+  "topBrandTag": "Top brand"
 }

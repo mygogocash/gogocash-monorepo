@@ -74,6 +74,10 @@ export type BrandCardProps =
       readonly logoUri?: string;
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
+      /** #3885 — Platform brand tag from admin Brand info. */
+      readonly isPlatform?: boolean;
+      /** #3885 — Top brand tag from admin Top Brands flag. */
+      readonly isTopBrand?: boolean;
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
@@ -110,6 +114,10 @@ export type BrandCardProps =
       readonly label?: string;
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
+      /** #3885 — Platform brand tag from admin Brand info. */
+      readonly isPlatform?: boolean;
+      /** #3885 — Top brand tag from admin Top Brands flag. */
+      readonly isTopBrand?: boolean;
       readonly testID?: string;
       /** Emits brand_detail_opened when this card crosses into /shop/:offerId. */
       readonly brandDetailSourceSection?: BrandDetailSourceSection;
@@ -231,6 +239,28 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
       </View>
     ) : null;
 
+  // #3885 — Brand info tags sit under the name so they never fight the image
+  // coupon/expiry chip. Nothing when both flags are off.
+  const brandInfoTags =
+    props.isPlatform === true || props.isTopBrand === true ? (
+      <View style={styles.brandInfoTagRow} testID="brand-card-info-tags">
+        {props.isPlatform === true ? (
+          <View style={styles.brandInfoTag} testID="brand-card-platform-brand-tag">
+            <Text numberOfLines={1} style={styles.brandInfoTagText}>
+              {tc("Platform brand")}
+            </Text>
+          </View>
+        ) : null}
+        {props.isTopBrand === true ? (
+          <View style={styles.brandInfoTag} testID="brand-card-top-brand-tag">
+            <Text numberOfLines={1} style={styles.brandInfoTagText}>
+              {tc("Top brand")}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    ) : null;
+
   const heartMetrics = wantsFavoriteHeart
     ? props.size === "L"
       ? largeMetrics
@@ -299,6 +329,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
         >
           {brand}
         </Text>
+        {brandInfoTags}
         {cashback === null ? null : (
           <View
             style={
@@ -491,6 +522,27 @@ function createBrandCardStyles(colors: ThemeColors) {
       fontWeight: typography.labelWeight,
       lineHeight: 20,
       marginTop: spacing.xs,
+    },
+    brandInfoTagRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 4,
+      marginTop: 4,
+    },
+    brandInfoTag: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    },
+    brandInfoTagText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.bodyWeight,
+      lineHeight: 14,
     },
     brandCashbackRow: {
       alignItems: "baseline",
