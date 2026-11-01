@@ -90,7 +90,10 @@ collection and SDK auto-init are off; the SDK starts only after consent.
 
 The IPA includes `react-native-google-mobile-ads` and `expo-tracking-transparency`.
 `NSUserTrackingUsageDescription` and `SKAdNetworkItems` are in Info.plist.
-ATT is requested when the member taps Watch on Daily Bonus, not on first launch.
+From 1.0.12 (50), ATT is requested once on first launch, after the first
+screen is up (founder's call after the 1 Nov 2026 rejection, #5116). If it is
+still undetermined when a member taps Watch, it is asked again then, before
+the ads SDK starts.
 Denied ATT still loads non-personalised ads. Rewarded ads were turned on on
 24 Oct 2026: the JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the
 store profiles (closed test, beta, production and the profiles extending

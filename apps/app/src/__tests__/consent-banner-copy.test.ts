@@ -59,15 +59,20 @@ describe("consent banner copy", () => {
     expect(nativeConsentBanner.bodyPart1).toContain("data brokers");
   });
 
-  it("ios does not claim no-tracking and does not preview ATT on first launch", () => {
-    expect(iosConsentBanner.bodyPart1).not.toMatch(/does not track/i);
-    expect(iosConsentBanner.bodyPart1).not.toMatch(/AdMob|advertising identifier|system prompt/i);
-    expect(iosConsentBanner.bodyPart1).toContain("data brokers");
-    expect(translateCopy(iosConsentBanner.bodyPart1, "th")).not.toBe(
-      iosConsentBanner.bodyPart1,
+  it("ios scopes the no-tracking line to the in-app analytics", () => {
+    expect(iosConsentBanner.bodyPart1).toContain(
+      "These analytics do not track you across other companies' apps or websites",
     );
-    expect(translateCopy(iosConsentBanner.bodyPart1, "vi")).not.toBe(
-      iosConsentBanner.bodyPart1,
+    expect(iosConsentBanner.bodyPart1).not.toMatch(/GoGoCash does not track/i);
+    expect(iosConsentBanner.bodyPart1).not.toMatch(
+      /AdMob|advertising identifier|system prompt/i,
+    );
+    expect(iosConsentBanner.bodyPart1).toContain("data brokers");
+    expect(translateCopy(iosConsentBanner.bodyPart1, "th")).toBe(
+      "GoGoCash ใช้การวิเคราะห์ในแอปเพื่อพัฒนาแอป การวิเคราะห์นี้ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และเราไม่ขายข้อมูลของคุณให้นายหน้าข้อมูล หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน ",
+    );
+    expect(translateCopy(iosConsentBanner.bodyPart1, "vi")).toBe(
+      "GoGoCash dùng phân tích trong ứng dụng để cải thiện ứng dụng. Phân tích này không theo dõi bạn trên ứng dụng hay trang web của các công ty khác, và chúng tôi không bán dữ liệu cho bên môi giới dữ liệu. Để xem chúng tôi thu thập gì và thay đổi lựa chọn của bạn, vui lòng đọc ",
     );
   });
 

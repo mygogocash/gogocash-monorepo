@@ -67,16 +67,17 @@ export const nativeConsentBanner: ConsentBannerCopy = {
 };
 
 /**
- * iOS ships AdMob + ATT. The Android denial ("does not track") is no longer
- * true on this platform. Keep cookie language out (App Review 5.1.2(i)). Do
- * not name IDFA / ATT here — that prompt only runs if the member taps Watch.
- * AdMob is disclosed in App Privacy, the ATT usage string, and the Privacy
- * Notice.
+ * iOS ships AdMob + ATT, so the app-wide denial ("GoGoCash does not track")
+ * stays Android-only. The iOS denial is scoped to the in-app analytics, which
+ * App Review asked for on 1 Nov 2026 (#5116). Keep cookie language out
+ * (App Review 5.1.2(i)). The notice still names no IDFA, ATT or AdMob, because
+ * the ATT prompt explains itself. AdMob is disclosed in App Privacy, the ATT
+ * usage string, and the Privacy Notice.
  */
 export const iosConsentBanner: ConsentBannerCopy = {
   ...nativeConsentBanner,
   bodyPart1:
-    "GoGoCash uses in-app analytics to improve the app. We never sell your data to data brokers. To see what we collect and change your choices, read our ",
+    "GoGoCash uses in-app analytics to improve the app. These analytics do not track you across other companies' apps or websites, and we never sell your data to data brokers. To see what we collect and change your choices, read our ",
 };
 
 export function resolveConsentBannerCopy(platformOS: string): ConsentBannerCopy {
