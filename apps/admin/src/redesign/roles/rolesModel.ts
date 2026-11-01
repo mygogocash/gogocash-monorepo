@@ -1,0 +1,254 @@
+/**
+ * Roles (tab 77, #4269): the page's pure rules.
+ *
+ * A custom role holds only `ADMIN_V2_CUSTOM_ROLE_PERMISSIONS` (D6, #4348:
+ * what an Admin can see and change, less the Super Admin routes). The server
+ * refuses anything else; the page never offers it, so a ready set or a copy of
+ * a built-in role is cut down to that list before it reaches a tick.
+ */
+import {
+  ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
+  ADMIN_V2_ROLE_DESCRIPTION_MAX_LENGTH,
+  ADMIN_V2_ROLE_DESCRIPTION_MESSAGE,
+  ADMIN_V2_ROLE_LABEL_MAX_LENGTH,
+  ADMIN_V2_ROLE_LABEL_MESSAGE,
+  ADMIN_V2_ROLE_PERMISSIONS_MESSAGE,
+  type AdminV2Role,
+  type AdminV2RoleCreateRequest,
+  type AdminV2RoleUpdateRequest,
+} from "@gogocash/contracts";
+
+import {
+  PERMISSION_CATALOG,
+  PERMISSION_CATEGORIES,
+  PERMISSION_CATEGORY_LABELS,
+  ROLE_TEMPLATES,
+  applyPermissionToggle,
+  permissionsGroupedByCategory,
+  type Permission,
+} from "@/lib/rbac";
+
+/** One action as the page names it: the catalog's label, or the raw id when the catalog does not know it. */
+export type RoleAction = {
+  id: string;
+  label: string;
+  description: string;
+};
+
+export type RoleArea = {
+  title: string;
+  can: RoleAction[];
+  cannot: RoleAction[];
+};
+
+export type CustomRoleArea = {
+  title: string;
+  choices: RoleAction[];
+};
+
+export type StartingSet = {
+  id: string;
+  label: string;
+  description: string;
+  /** Already cut down to what a custom role may hold. */
+  permissions: string[];
+  /** The labels of the actions the set holds that a custom role cannot. */
+  leftOut: string[];
+};
+
+/** The words a role editor holds. `permissions` stays in the allowed list's order. */
+export type RoleDraft = {
+  label: string;
+  description: string;
+  permissions: readonly string[];
+};
+
+export type RoleDraftProblems = {
+  label?: string;
+  description?: string;
+  permissions?: string;
+};
+
+const ALLOWED: ReadonlySet<string> = new Set(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS);
+const ALLOWED_ORDER = new Map(
+  ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.map((permission, index) => [
+    permission,
+    index,
+  ]),
+);
+
+function isKnownPermission(id: string): id is Permission {
+  return Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG, id);
+}
+
+function actionOf(id: string): RoleAction {
+  if (!isKnownPermission(id)) return { id, label: id, description: "" };
+  const meta = PERMISSION_CATALOG[id];
+  return { id, label: meta.label, description: meta.description };
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** "1 action", "44 actions". */
+export function actionCountLine(count: number): string {
+  return plural(count, "action", "actions");
+}
+
+/** "No admins", "1 admin", "3 admins". */
+export function adminCountLine(count: number): string {
+  return count === 0 ? "No admins" : plural(count, "admin", "admins");
+}
+
+/**
+ * What a role can and cannot do, by area, in the catalog's order (riskiest
+ * first). An action the catalog does not know goes to "Other" by its id, so a
+ * role never looks smaller than it is.
+ */
+export function roleAreas(permissions: readonly string[]): RoleArea[] {
+  const held = new Set(permissions);
+  const groups = permissionsGroupedByCategory();
+  const areas: RoleArea[] = PERMISSION_CATEGORIES.map((category) => {
+    const metas = groups[category];
+    return {
+      title: PERMISSION_CATEGORY_LABELS[category],
+      can: metas.filter((meta) => held.has(meta.id)).map((m) => actionOf(m.id)),
+      cannot: metas
+        .filter((meta) => !held.has(meta.id))
+        .map((m) => actionOf(m.id)),
+    };
+  }).filter((area) => area.can.length + area.cannot.length > 0);
+  const unknown = [...held].filter((id) => !isKnownPermission(id)).sort();
+  if (unknown.length > 0) {
+    areas.push({ title: "Other", can: unknown.map(actionOf), cannot: [] });
+  }
+  return areas;
+}
+
+/** The ticks of the role editor: only what a custom role may hold, by area. */
+export const CUSTOM_ROLE_AREAS: readonly CustomRoleArea[] = (() => {
+  const groups = permissionsGroupedByCategory();
+  return PERMISSION_CATEGORIES.map((category) => ({
+    title: PERMISSION_CATEGORY_LABELS[category],
+    choices: groups[category]
+      .filter((meta) => ALLOWED.has(meta.id))
+      .map((meta) => actionOf(meta.id)),
+  })).filter((area) => area.choices.length > 0);
+})();
+
+function inAllowedOrder(permissions: Iterable<string>): string[] {
+  return [...new Set(permissions)]
+    .filter((permission) => ALLOWED.has(permission))
+    .sort((a, b) => (ALLOWED_ORDER.get(a) ?? 0) - (ALLOWED_ORDER.get(b) ?? 0));
+}
+
+/** Cuts a set of actions down to what a custom role may hold, and names the rest. */
+export function limitToCustomRole(permissions: Iterable<string>): {
+  kept: string[];
+  leftOut: string[];
+} {
+  const all = [...new Set(permissions)];
+  return {
+    kept: inAllowedOrder(all),
+    leftOut: all
+      .filter((permission) => !ALLOWED.has(permission))
+      .map((permission) => actionOf(permission).label),
+  };
+}
+
+const SET_LABELS: Record<string, string> = {
+  viewer_clone: "Viewer",
+  content_editor: "Content editor",
+  support: "Support",
+  finance_ops: "Finance ops",
+  ops_admin: "Ops admin",
+};
+
+/** The five ready sets a role can start from, already cut down. */
+export const STARTING_SETS: readonly StartingSet[] = ROLE_TEMPLATES.map(
+  (template) => {
+    const { kept, leftOut } = limitToCustomRole(template.permissions);
+    return {
+      id: template.id,
+      label: SET_LABELS[template.id] ?? template.label,
+      description: template.description,
+      permissions: kept,
+      leftOut,
+    };
+  },
+);
+
+/**
+ * Ticks or unticks one action. Ticking also ticks the view it needs; unticking
+ * a view unticks what needs it. An action a custom role cannot hold is never
+ * added, whatever asks for it.
+ */
+export function toggleCustomRolePermission(
+  current: readonly string[],
+  permission: string,
+  ticked: boolean,
+): string[] {
+  if (!ALLOWED.has(permission) || !isKnownPermission(permission)) {
+    return inAllowedOrder(current);
+  }
+  const next = applyPermissionToggle(
+    new Set(current.filter(isKnownPermission)),
+    permission,
+    ticked,
+  );
+  return inAllowedOrder(next);
+}
+
+/** The first problem of each field, in the server's words, or none. */
+export function roleDraftProblems(draft: RoleDraft): RoleDraftProblems {
+  const problems: RoleDraftProblems = {};
+  const label = draft.label.trim();
+  if (label === "" || label.length > ADMIN_V2_ROLE_LABEL_MAX_LENGTH) {
+    problems.label = ADMIN_V2_ROLE_LABEL_MESSAGE;
+  }
+  if (draft.description.trim().length > ADMIN_V2_ROLE_DESCRIPTION_MAX_LENGTH) {
+    problems.description = ADMIN_V2_ROLE_DESCRIPTION_MESSAGE;
+  }
+  if (
+    draft.permissions.length === 0 ||
+    !draft.permissions.every((permission) => ALLOWED.has(permission))
+  ) {
+    problems.permissions = ADMIN_V2_ROLE_PERMISSIONS_MESSAGE;
+  }
+  return problems;
+}
+
+/** `POST /admin/roles`: trimmed words; an empty description is left out. */
+export function roleCreateBody(draft: RoleDraft): AdminV2RoleCreateRequest {
+  const description = draft.description.trim();
+  return {
+    label: draft.label.trim(),
+    ...(description ? { description } : {}),
+    permissions: inAllowedOrder(draft.permissions),
+  };
+}
+
+function sameActions(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((id) => right.has(id));
+}
+
+/** `PUT /admin/roles/:id`: only the keys that changed, so nothing else is rewritten. */
+export function roleUpdateBody(
+  original: AdminV2Role,
+  draft: RoleDraft,
+): AdminV2RoleUpdateRequest {
+  const body: AdminV2RoleUpdateRequest = {};
+  const label = draft.label.trim();
+  const description = draft.description.trim();
+  if (label !== original.label) body.label = label;
+  if (description !== (original.description ?? "").trim()) {
+    body.description = description;
+  }
+  if (!sameActions(draft.permissions, original.permissions)) {
+    body.permissions = inAllowedOrder(draft.permissions);
+  }
+  return body;
+}

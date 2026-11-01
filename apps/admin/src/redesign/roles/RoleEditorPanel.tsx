@@ -1,0 +1,249 @@
+"use client";
+
+import { useId, useState, type ChangeEvent } from "react";
+import type { AdminV2Role } from "@gogocash/contracts";
+
+import Button from "../ui/Button";
+import DetailPanel from "../ui/DetailPanel";
+import FormField, { type FormFieldOption } from "../ui/FormField";
+import Notice from "../ui/Notice";
+import {
+  CUSTOM_ROLE_AREAS,
+  STARTING_SETS,
+  limitToCustomRole,
+  roleDraftProblems,
+  toggleCustomRolePermission,
+  type RoleDraft,
+} from "./rolesModel";
+
+/** What the editor opens on: a new role, a new role copied from a built-in one, or a custom role to edit. */
+export type RoleEditorTarget =
+  { mode: "make"; from?: AdminV2Role } | { mode: "edit"; role: AdminV2Role };
+
+type Props = {
+  target: RoleEditorTarget;
+  busy: boolean;
+  /** The server's refusal, as it came. */
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (draft: RoleDraft) => void;
+};
+
+const NOTHING = "";
+const FROM_ROLE = "role:";
+
+type Start = { value: string; permissions: string[]; leftOut: string[] };
+
+function initialStart(target: RoleEditorTarget): Start {
+  if (target.mode === "edit") {
+    const { kept, leftOut } = limitToCustomRole(target.role.permissions);
+    return { value: NOTHING, permissions: kept, leftOut };
+  }
+  if (target.from) {
+    const { kept, leftOut } = limitToCustomRole(target.from.permissions);
+    return {
+      value: `${FROM_ROLE}${target.from.id}`,
+      permissions: kept,
+      leftOut,
+    };
+  }
+  return { value: NOTHING, permissions: [], leftOut: [] };
+}
+
+/**
+ * Board 1C, Make a role (and Edit, the same panel for a custom role): the
+ * name, what it is for, where it starts from, and the ticks. The ticks offer
+ * only what a custom role may hold (D6, #4348); a ready set or a built-in role
+ * is cut down to that, and the panel names what it left out.
+ */
+export default function RoleEditorPanel({
+  target,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: Props) {
+  const editing = target.mode === "edit" ? target.role : null;
+  const from = target.mode === "make" ? target.from : undefined;
+  const start = initialStart(target);
+  const idPrefix = useId();
+
+  const [label, setLabel] = useState(editing?.label ?? "");
+  const [description, setDescription] = useState(editing?.description ?? "");
+  const [startFrom, setStartFrom] = useState(start.value);
+  const [permissions, setPermissions] = useState<string[]>(start.permissions);
+  const [leftOut, setLeftOut] = useState<string[]>(start.leftOut);
+  const [tried, setTried] = useState(false);
+
+  const draft: RoleDraft = { label, description, permissions };
+  const problems = tried ? roleDraftProblems(draft) : {};
+  const ticked = new Set(permissions);
+
+  const startOptions: FormFieldOption[] = [
+    { value: NOTHING, label: "Nothing ticked" },
+    ...(from
+      ? [{ value: `${FROM_ROLE}${from.id}`, label: `${from.label} (built in)` }]
+      : []),
+    ...STARTING_SETS.map((set) => ({ value: set.id, label: set.label })),
+  ];
+
+  function pickStart(value: string) {
+    setStartFrom(value);
+    if (from && value === `${FROM_ROLE}${from.id}`) {
+      const limited = limitToCustomRole(from.permissions);
+      setPermissions(limited.kept);
+      setLeftOut(limited.leftOut);
+      return;
+    }
+    const set = STARTING_SETS.find((candidate) => candidate.id === value);
+    setPermissions(set ? [...set.permissions] : []);
+    setLeftOut(set ? [...set.leftOut] : []);
+  }
+
+  function submit() {
+    setTried(true);
+    if (Object.keys(roleDraftProblems(draft)).length > 0) return;
+    onSubmit(draft);
+  }
+
+  const title = editing ? `Edit ${editing.label}` : "Make a role";
+  const actionsProblemId = `${idPrefix}-actions-problem`;
+
+  return (
+    <DetailPanel
+      open
+      title={title}
+      density="roomy"
+      closeLabel="Close without saving"
+      recordId={editing?.id ?? `make-${from?.id ?? "new"}`}
+      onClose={onClose}
+      footer={
+        <>
+          {error ? (
+            <p
+              role="alert"
+              className="text-ggc-body text-ggc-danger-strong m-0"
+            >
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={busy} onClick={submit}>
+              {editing ? "Save role" : "Make role"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <FormField
+        label="Role name"
+        value={label}
+        disabled={busy}
+        state={problems.label ? "invalid" : "default"}
+        help={
+          problems.label ?? "Up to 60 characters. Admins see it on Admin users."
+        }
+        onChange={(event: ChangeEvent<HTMLInputElement>) =>
+          setLabel(event.target.value)
+        }
+      />
+      <FormField
+        as="textarea"
+        label="What it is for"
+        optional
+        rows={2}
+        value={description}
+        disabled={busy}
+        state={problems.description ? "invalid" : "default"}
+        help={problems.description ?? "Up to 200 characters."}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+          setDescription(event.target.value)
+        }
+      />
+      {editing ? null : (
+        <FormField
+          as="select"
+          label="Start from"
+          options={startOptions}
+          value={startFrom}
+          disabled={busy}
+          help="Picking a set replaces the ticks below."
+          onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+            pickStart(event.target.value)
+          }
+        />
+      )}
+      {leftOut.length > 0 ? (
+        <div role="note">
+          <Notice tone="rule">
+            {`Left out, because a custom role cannot hold them: ${leftOut.join(", ")}.`}
+          </Notice>
+        </div>
+      ) : null}
+      <fieldset
+        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+        aria-describedby={problems.permissions ? actionsProblemId : undefined}
+      >
+        <legend className="text-ggc-card-title text-ggc-ink m-0 mb-1 p-0 font-bold">
+          What it can do
+        </legend>
+        {problems.permissions ? (
+          <p
+            id={actionsProblemId}
+            className="text-ggc-body text-ggc-danger-strong m-0"
+          >
+            {problems.permissions}
+          </p>
+        ) : null}
+        {CUSTOM_ROLE_AREAS.map((area) => (
+          <fieldset
+            key={area.title}
+            className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+          >
+            <legend className="text-ggc-body text-ggc-ink m-0 mb-1 p-0 font-bold">
+              {area.title}
+            </legend>
+            {area.choices.map((choice) => {
+              const describedBy = `${idPrefix}-${choice.id}`;
+              return (
+                <label key={choice.id} className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="accent-ggc-accent mt-0.5 size-4.5 shrink-0"
+                    aria-label={choice.label}
+                    aria-describedby={describedBy}
+                    checked={ticked.has(choice.id)}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setPermissions((current) =>
+                        toggleCustomRolePermission(
+                          current,
+                          choice.id,
+                          event.target.checked,
+                        ),
+                      )
+                    }
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-ggc-body text-ggc-ink">
+                      {choice.label}
+                    </span>
+                    <span
+                      id={describedBy}
+                      className="text-ggc-caption text-ggc-ink-muted"
+                    >
+                      {choice.description}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ))}
+      </fieldset>
+    </DetailPanel>
+  );
+}
