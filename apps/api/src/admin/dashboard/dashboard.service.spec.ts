@@ -1704,14 +1704,12 @@ describe('DashboardService response contract', () => {
       );
       const group = awaitingPipeline[1].$group;
       expect(JSON.stringify(group._id)).toContain('$currency');
-      expect(sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }])).toBeCloseTo(
-        10.55,
-        9,
-      );
-      expect(sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }])).not.toBeCloseTo(
-        10.56,
-        9,
-      );
+      expect(
+        sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }]),
+      ).toBeCloseTo(10.55, 9);
+      expect(
+        sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }]),
+      ).not.toBeCloseTo(10.56, 9);
     });
 
     it('insights > given no waiting bank-details rows > then awaitingPayoutDetailsByCurrency is empty', async () => {
