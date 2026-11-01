@@ -351,22 +351,27 @@ async function takeBackAmountOf(
   return { amount, currency, userId };
 }
 
-/** Write one line once: an existing key, or a racing writer's, counts as written. */
+/**
+ * Write one line once: an existing key, or a racing writer's, counts as written.
+ * Only this call's own create says `created`, so a caller can act once per line
+ * (18B slice 2: the inviter's notice).
+ */
 export async function writeLineOnce(
   store: ReversalLineStore,
   userId: Types.ObjectId,
   key: string,
   doc: Doc,
-): Promise<void> {
+): Promise<'created' | 'existed'> {
   const existing = await store
     .findOne({ user_id: userId, idempotency_key: key })
     .lean();
-  if (existing) return;
+  if (existing) return 'existed';
   try {
     await store.create(doc);
+    return 'created';
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === DUPLICATE_KEY_ERROR) {
-      return;
+      return 'existed';
     }
     throw error;
   }

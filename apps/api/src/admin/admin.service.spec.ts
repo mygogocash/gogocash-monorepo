@@ -63,6 +63,7 @@ import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout'
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import {
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
@@ -158,6 +159,7 @@ describe('AdminService', () => {
   let goGoPassBenefitRedemptionModel: any;
   let userModel: any;
   let feeRateModel: any;
+  let involveShopModel: { find: jest.Mock };
   let offerModel: any;
   let brandModel: any;
   let categoryModel: any;
@@ -325,6 +327,7 @@ describe('AdminService', () => {
     feeRateModel.find = jest.fn();
     feeRateModel.findOne = jest.fn();
     feeRateModel.findOneAndUpdate = jest.fn();
+    involveShopModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     offerModel = {
       find: jest.fn(),
       findById: jest.fn(),
@@ -493,6 +496,10 @@ describe('AdminService', () => {
         },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
+        {
+          provide: getModelToken(InvolveShop.name),
+          useValue: involveShopModel,
+        },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -1318,6 +1325,33 @@ describe('AdminService', () => {
       const result = await service.getWithdrawAll();
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    it('PIN (#4661): getWithdrawAll > given a manual row with the payout-wallet fields > then the admin row carries them as stored', async () => {
+      const id = new Types.ObjectId();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const stored = {
+        _id: id,
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
     });
 
     // #4809: a voided MyCashback half no longer settles (#810), so the amount
@@ -3936,6 +3970,19 @@ describe('AdminService', () => {
           actor,
         ),
       );
+    });
+
+    it('given a pending row > then a pending save is not refused (#4809 LOW 2)', async () => {
+      const { id, stored } = arrange({ mycashback_voided_at: VOIDED_AT });
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'pending' },
+          undefined as never,
+          actor,
+        ),
+      ).resolves.toEqual(stored);
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it.each(unvoided)(
@@ -9164,6 +9211,114 @@ describe('AdminService', () => {
         });
       });
 
+      it('given an upsize above partner x 70% > then it is saved as typed and flagged, and the shop rate is not rewritten', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 4883,
+          offer_name: 'Agoda',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, upsize_special_commission: 4.9 }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { upsize_special_commission: 4.9 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.upsize_special_commission).toBe(4.9);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              status: 'over_ceiling',
+              percent_ceiling: 2.94,
+              findings: [
+                {
+                  field: 'upsize_special_commission',
+                  member: '4.9%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
+      it('given an Xtra shop stored above its partner rate > then the save is flagged and the shop row is not written', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 5031,
+          offer_name: 'Shopee',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, commission_store: 2.94 }),
+        );
+        involveShopModel.find.mockReturnValue(
+          makeQuery([
+            {
+              shopId: 1001,
+              shopName: 'Boosted',
+              cashbackRate: 0.05,
+              commissionRateRaw: '0.042',
+            },
+          ]),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 2.94 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.commission_store).toBe(2.94);
+        expect(persisted).not.toHaveProperty('cashbackRate');
+        expect(involveShopModel.find).toHaveBeenCalledTimes(1);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              findings: [
+                {
+                  field: 'xtra:Boosted',
+                  member: '3.5%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
       it('given a saved member rate at partner x 70%, cut > then nothing is flagged', async () => {
         categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
           legacy(),
@@ -12764,6 +12919,57 @@ describe('AdminService', () => {
       });
       expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
         parent_withdraw_id: { $in: [pendingId, paidId] },
+        mycashback_voided_at: null,
+      });
+    });
+
+    // #4809 LOW 3: the voided-halves case above gives the transferred parent
+    // only a voided half, so skipping companions on settled rows still totals
+    // 490. A live half on a settled parent pins transferred at 530 (the live
+    // 40). Dropping the void clause lets the later voided 25 win, 515.
+    it('getWithdrawSummary > given a settled parent with a live half > then transferred includes that half (#4809)', async () => {
+      const settledId = new Types.ObjectId();
+      const voidedAt = new Date('2026-10-30T00:00:00.000Z');
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            {
+              _id: settledId,
+              status: 'approved',
+              method: 'bank_transfer',
+              amount_total: 500,
+              withdraw_fee_final: 10,
+              currency: 'THB',
+              bank_name: 'KBANK',
+            },
+          ]),
+        )
+        .mockImplementationOnce(
+          companionRead([
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 40,
+              mycashback_voided_at: null,
+            },
+            {
+              parent_withdraw_id: settledId,
+              amount_total: 25,
+              mycashback_voided_at: voidedAt,
+            },
+          ]),
+        );
+
+      const summary = await service.getWithdrawSummary();
+
+      expect(summary.pending).toMatchObject({ count: 0, totalThb: 0 });
+      expect(summary.transferred).toMatchObject({ count: 1, totalThb: 530 });
+      expect(summary.byMethod[0]).toMatchObject({
+        key: 'bank',
+        count: 1,
+        totalThb: 530,
+      });
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [settledId] },
         mycashback_voided_at: null,
       });
     });

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE } from "@gogocash/contracts";
 import {
+  findCampaign,
   getBrandList,
   getBrandListSummary,
   saveCategoryOrder,
@@ -10,11 +11,12 @@ import client from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 vi.mock("@/lib/axios/client", () => ({
-  default: { get: vi.fn(), put: vi.fn() },
+  default: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
 }));
 
 const get = vi.mocked(client.get);
 const put = vi.mocked(client.put);
+const post = vi.mocked(client.post);
 
 type Reply = Awaited<ReturnType<typeof client.get>>;
 /** An axios reply: only `data` matters to the client. */
@@ -63,6 +65,28 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
     expect(put).toHaveBeenCalledWith("/admin/category-order", {
       order: ["cat2", "cat1"],
     });
+  });
+
+  it("posts Find campaign with the partner and pasted link", async () => {
+    const response = {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "4242",
+      rate: "5%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      partner: "involve",
+      link: "https://invl.me/aff_c?offer_id=4242&aff_sub=user_id:1",
+    } as const;
+    await expect(findCampaign(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/find-campaign", body);
   });
 
   it("a refused save rejects with the response the client's interceptor makes, so the page shows the API's words", async () => {

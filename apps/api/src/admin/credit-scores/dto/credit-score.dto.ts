@@ -10,6 +10,51 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import type { AdminV2ScoreHistoryQuery } from '@gogocash/contracts';
+
+/** A real month written YYYY-MM: the admin mock's MONTH rule. */
+const SCORE_HISTORY_MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+/**
+ * #3480 (BE-25): the query of `GET /admin/credit-scores/:userId/history`,
+ * Asia/Bangkok months written YYYY-MM, both optional.
+ *
+ * The global pipe only admits these two keys and refuses any other. It does
+ * not judge the values: the contract (`AdminV2ScoreHistoryQuery`) checks the
+ * user id, the member lookup and the market scope first, then answers a bad
+ * value with the MONTH message once. A class-validator rule here would run in
+ * the pipe before the lookup and repeat its message per field, so the service
+ * applies `scoreHistoryMonthIndex` after the lookup instead.
+ */
+export class CreditScoreHistoryQueryDto implements AdminV2ScoreHistoryQuery {
+  @ApiPropertyOptional({
+    description:
+      'First Bangkok month (YYYY-MM). Defaults to, and is moved up to, the month the account opened.',
+    example: '2026-04',
+    pattern: SCORE_HISTORY_MONTH.source,
+  })
+  @IsOptional()
+  from?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Last Bangkok month (YYYY-MM). Defaults to, and is moved back to, the current month.',
+    example: '2026-09',
+    pattern: SCORE_HISTORY_MONTH.source,
+  })
+  @IsOptional()
+  to?: string;
+}
+
+/**
+ * Months since year 0 for a real YYYY-MM month, or null for anything else. A
+ * repeated key reaches the service as an array, so it is null here too.
+ */
+export function scoreHistoryMonthIndex(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const match = SCORE_HISTORY_MONTH.exec(value);
+  return match ? Number(match[1]) * 12 + Number(match[2]) - 1 : null;
+}
 
 export class CreditScoreQueryDto {
   @ApiPropertyOptional({ description: 'Page number', default: '1' })

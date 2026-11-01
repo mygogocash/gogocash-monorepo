@@ -19,7 +19,10 @@ import type { FrameIconName } from "./frameIcons";
  * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
  * open the classic quest list (`/quest?panel=…`; the classic editor has them
  * per quest) until pages 60 to 62 ship, and each of those tickets changes only
- * its own line (#4354).
+ * its own line (#4354). Test orders and Shop orders watch sit under Conversions
+ * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
+ * Management tabs. Unclaimed sits under Conversions To check after Held
+ * conversions (#3108), matching the classic Conversion Management tab.
  *
  * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
  * own entry for each path, and the route guard for the pages the sidebar hides.
@@ -124,6 +127,11 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             icon: "clock",
           },
           {
+            label: "Unclaimed",
+            path: "/conversion/unclaimed",
+            icon: "users",
+          },
+          {
             label: "Missing conversions",
             path: "/missing-orders",
             icon: "warning",
@@ -137,6 +145,16 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             label: "Rejection notes",
             path: "/conversion/rejection-notes",
             icon: "doc",
+          },
+          {
+            label: "Test orders",
+            path: "/conversion/test-orders",
+            icon: "check",
+          },
+          {
+            label: "Shop orders watch",
+            path: "/conversion/shop-orders-watch",
+            icon: "chart",
           },
         ],
       },

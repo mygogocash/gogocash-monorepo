@@ -719,6 +719,12 @@ describe('API route inventory', () => {
     //   `essential`, and like the member's other withdraw reads not rate
     //   limited. Read only: the member's own closure payout plan for the
     //   app's "withdraw first" step (balance, minimum, reason, bank last 4).
+    // 2026-10-31 (#3981): PATCH /brand/{id}/switch on BrandController (+1
+    //   path, +1 total, +1 role_gated). `support` with brands:manage and the
+    //   admin's markets, like DELETE /brand/{id}. Switches a brand off with a
+    //   required reason (its programs that were on are hidden and recorded)
+    //   or back on (exactly those programs are shown again); each switch is
+    //   one admin activity event. Not MCP-allowlisted.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -872,12 +878,24 @@ describe('API route inventory', () => {
       //   only, no read row, not MCP-allowlisted.
       // +1 controller / +1 path / +1 total / +1 authenticated 2026-10-30
       //   (#3113 slice 2): AccountClosurePayoutController, described above.
-      total: 667,
-      controllers: 113,
-      paths: 578,
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3480): GET
+      //   /admin/credit-scores/{userId}/history, `viewer` with the audit
+      //   route's lookup and market scope. One member's credit score by
+      //   Bangkok month, from creditscoreaudits. Read only, no read row, not
+      //   MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3981): PATCH
+      //   /brand/{id}/switch, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#3890):
+      //   FindCampaignController with POST /admin/find-campaign. `support` +
+      //   brands:manage like POST /brand. Reads synced partner campaigns by
+      //   pasted tracking link; Optimise cashback from one live lookup. No
+      //   write, not MCP-allowlisted.
+      total: 670,
+      controllers: 114,
+      paths: 581,
       public: 97,
       authenticated: 149,
-      role_gated: 408,
+      role_gated: 411,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1637,6 +1655,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
+    });
+    // #3981: switching a brand off and on has the delete's bar.
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}/switch')).toMatchObject({
+      classification: 'role-gated',
+      roles: findRoute(inventory, 'DELETE', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'DELETE', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
     });
     expect(
       findRoute(
@@ -2509,6 +2539,32 @@ describe('API route inventory', () => {
         ]),
       );
     }
+  });
+
+  // #3480 (BE-25): the score history carries the audit route's guards and
+  // role; the service applies the same lookup and market scope.
+  it('classifies the score history read exactly like the audit read (#3480)', () => {
+    const audit = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/audit',
+    );
+    const history = findRoute(
+      inventory,
+      'GET',
+      '/admin/credit-scores/{userId}/history',
+    );
+    expect(history).toEqual({
+      ...audit,
+      path: '/admin/credit-scores/{userId}/history',
+      handler: 'getScoreHistory',
+    });
+    expect(history).toMatchObject({
+      classification: 'role-gated',
+      controller: 'CreditScoresController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
   });
 
   // #4361 (BE-02 slice 4): the referral payout frames carry the ledger's

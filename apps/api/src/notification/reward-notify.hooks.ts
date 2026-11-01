@@ -1,3 +1,6 @@
+import { cutMoney2 } from '@gogocash/contracts';
+
+import type { ReferralBonusClawbackNotifyHook } from 'src/point/referral-bonus-clawback';
 import type { ReferralBonusNotifyHook } from 'src/point/referral-bonus-hook';
 import type { ReferralFriendJoinedNotifyHook } from 'src/quest-task-engine/account-registration.service';
 import type {
@@ -27,6 +30,32 @@ export function buildReferralBonusNotifyHook(
       // Cash, with its currency. Sent as `points` until #2588, which is what
       // made every locale describe a wallet credit as a points balance.
       vars: { amount: String(input.amount), currency: input.currency },
+    });
+}
+
+/**
+ * 18B (#4812) slice 2: the inviter's notice when the nightly clawback writes a
+ * take-back or give-back line. The line's key is the occurrence, so a run that
+ * finds the line written cannot notify twice. The amount is cut to 2 decimals,
+ * never rounded, like every money notice (#3106); the reference is the friend's
+ * conversion id, never the friend's shop.
+ */
+export function buildReferralBonusClawbackNotifyHook(
+  notifications: NotificationDispatcher,
+): ReferralBonusClawbackNotifyHook {
+  return (input) =>
+    notifications.dispatch({
+      userId: input.userId,
+      event:
+        input.kind === 'take_back'
+          ? 'referral.bonus_taken_back'
+          : 'referral.bonus_restored',
+      occurrenceId: input.idempotencyKey,
+      vars: {
+        amount: cutMoney2(input.amount).toFixed(2),
+        currency: input.currency,
+        reference: input.reference,
+      },
     });
 }
 

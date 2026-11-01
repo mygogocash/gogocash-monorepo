@@ -1,8 +1,12 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
+
+import type {
+  AdminV2BrandSwitchResponse,
+  AdminV2BrandSwitchState,
+} from "@gogocash/contracts";
 
 import {
   ALL_TAB,
@@ -11,8 +15,11 @@ import {
 } from "@/components/brand/brandPageDisplay";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
+import {
+  getBrandSwitchState,
+  switchBrand,
+} from "@/lib/api/adminV2BrandsMarketingApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type {
   BrandPageInfoInput,
   BrandPageView,
@@ -38,6 +45,7 @@ import SwitchOffSection from "./SwitchOffSection";
 
 const pageKey = (brandId: string, country: string) =>
   ["brand-pages", "page", brandId, country] as const;
+const switchKey = (brandId: string) => ["brand-switch", brandId] as const;
 
 function brandHref(brandId: string, code: string) {
   return `/brands/brand/${encodeURIComponent(brandId)}/${encodeURIComponent(code)}`;
@@ -46,8 +54,10 @@ function brandHref(brandId: string, code: string) {
 /**
  * The brand page (redesign Page 6, #3513): one brand, one country tab at a
  * time, with what its customers see, its programs and main link, brand info,
- * logo and cover, switching it off, and its change history. Same data and
- * saves as today's brand page (`/admin/brand-pages/:brand/:country`).
+ * logo and cover, switching it off and on again (#3981), and its change
+ * history. Same data and saves as today's brand page
+ * (`/admin/brand-pages/:brand/:country`); the switch is
+ * `PATCH /brand/:id/switch`, read back from `GET /brand/:id`.
  * Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=brands.
  */
 export default function BrandPage({
@@ -57,9 +67,9 @@ export default function BrandPage({
   brandId: string;
   country: string;
 }) {
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const { apiRole, can } = usePermissions();
+  const { can } = usePermissions();
+  const canManage = can("brands:manage");
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const key = pageKey(brandId, country);
@@ -67,6 +77,12 @@ export default function BrandPage({
     queryKey: key,
     queryFn: () => apiClient.getBrandPage(brandId, country),
     enabled: Boolean(brandId && country),
+  });
+  // Whether the brand is switched off: only the admins who may switch it.
+  const switchState = useQuery({
+    queryKey: switchKey(brandId),
+    queryFn: () => getBrandSwitchState(brandId),
+    enabled: Boolean(brandId) && canManage,
   });
 
   // A save changes every program of the brand: every tab of this page (but
@@ -204,7 +220,28 @@ export default function BrandPage({
     });
   };
 
-  const canManage = can("brands:manage");
+  const switched = (result: AdminV2BrandSwitchResponse) => {
+    const next: AdminV2BrandSwitchState = {
+      disabled: !result.on,
+      switched_off: result.switched_off,
+    };
+    queryClient.setQueryData(switchKey(brandId), next);
+    // Programs change state with the brand: reload every view of them.
+    reloadBrand();
+    const count = `${result.programs} ${result.programs === 1 ? "program" : "programs"}`;
+    setToast(
+      result.on
+        ? {
+            title: `${name} is on again`,
+            text: `Members see it again, with ${count}.`,
+          }
+        : {
+            title: `Switched off ${name}`,
+            text: `Members no longer see it. Its ${count} are kept and come back when you switch it on again.`,
+          },
+    );
+  };
+
   const tabs = page.tabs.map((tab) => ({
     code: tab.code,
     name: countryLabel(tab.code),
@@ -249,18 +286,30 @@ export default function BrandPage({
         canEditCover={canManage && page.media_edit?.cover !== false}
         onSave={saveMedia}
       />
-      {/* DELETE /brand/:id is `brands:manage`; forcing it is superadmin. */}
+      {/* PATCH /brand/:id/switch is `brands:manage`, like the delete. */}
       {canManage ? (
         <SwitchOffSection
           brandName={name}
           programCount={page.link_total}
-          canForce={isSuperadminApiRole(apiRole)}
-          onSwitchOff={(options) => apiClient.deleteBrand(brandId, options)}
-          loadWarnings={() => apiClient.getBrandDeleteWarnings(brandId)}
-          onDone={() => {
-            reloadBrand();
-            router.push("/brands");
-          }}
+          switchedOff={
+            switchState.data ? switchState.data.switched_off : undefined
+          }
+          deleted={
+            switchState.data?.disabled === true &&
+            !switchState.data.switched_off
+          }
+          stateError={
+            switchState.isError
+              ? `Could not check whether ${name} is switched off. ${getApiErrorMessage(switchState.error, "")}`.trim()
+              : null
+          }
+          onSwitch={(input) => switchBrand(brandId, input)}
+          onDone={switched}
+          onRefused={() =>
+            void queryClient.invalidateQueries({
+              queryKey: switchKey(brandId),
+            })
+          }
         />
       ) : null}
       <ChangeHistory

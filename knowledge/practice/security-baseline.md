@@ -287,6 +287,18 @@ do not waive a CVE that already has a published apk. Keep `apps/api/Dockerfile`
 (node alpine) on the same packages. Contract tests in
 `scripts/ci-workflows.test.mjs`; ops skill `.claude/skills/gogocash-app-web-images`.
 
+## Images can go red while DevSecOps stays green
+
+`Images (Depot → GHCR) / Candidate · scan · promote digest` warms a **fresh**
+Trivy DB on every run. `DevSecOps / trivy · filesystem` restores a **day-keyed**
+Depot Cache of the DB (`trivy-db-0.72.0-<UTC-day>`) and can stay green on a
+stale hit after an advisory lands. Measured 2026-10-31: Images failed on nearly
+every preview push after ~02:51 UTC while DevSecOps stayed success; the
+blocking finding was `follow-redirects` 1.16.1 (`CVE-2026-116689`) inside the
+scanned `gogocash-api` image (axios). Do not mark Images advisory for that
+asymmetry — pin or time-box an exact `.trivyignore.yaml` purl, then replace the
+waiver with an override once `min-release-age=7` clears.
+
 ## Related
 
 [guard-ordering](../identity/guard-ordering.md) — auth before rate limiting, so

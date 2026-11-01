@@ -90,3 +90,13 @@ persists to Mongo.
 The **customer app's login is Firebase phone OTP** and will not complete locally
 without `EXPO_PUBLIC_FIREBASE_*` config — prefer admin for auth'd flows unless
 Firebase creds are provided.
+
+## Agent verification skill (proof on every PR)
+
+Use **`.cursor/skills/verify-gogocash/`** (Claude mirror:
+`.claude/skills/gogocash-verify/`) before asking for founder review. It
+launches via this runbook + Cloud terminals, runs a doctor preflight, drives
+admin with Playwright (throwaway `admin@gogocash.co` / `1234`), and writes
+proof under **gitignored** `.verify-evidence/<branch>/`. Attach screenshots /
+`verdict.md` / test output to the PR — never commit evidence. Feature map
+stubs start with admin sign-in; expand via `/maintain-verification-skill`.

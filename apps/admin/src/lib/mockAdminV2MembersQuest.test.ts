@@ -172,6 +172,39 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
       ]);
     });
 
+    it("a range before the first change reads that change's previous score", () => {
+      NOW();
+      const result = answer(
+        call("GET", "admin/credit-scores/u1/history", {
+          from: "2026-02",
+          to: "2026-03",
+        }),
+      );
+      expect(tuples(result.body)).toEqual([
+        ["2026-02", 120, "Bronze", false],
+        ["2026-03", 120, "Bronze", false],
+      ]);
+      expect(
+        (result.body as AdminV2ScoreHistoryResponse).points.map((p) => p.tier),
+      ).toEqual(["Bronze", "Bronze"]);
+    });
+
+    it("an account opened this month answers one point by default", () => {
+      // u3's mock account is made when the fixture loads.
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(mockUsers[2].createdAt));
+      const result = answer(call("GET", "admin/credit-scores/u3/history"));
+      expect(result.status).toBe(200);
+      const body = result.body as AdminV2ScoreHistoryResponse;
+      expect(body.from).toBe(body.to);
+      expect(body.points).toHaveLength(1);
+      expect(body.points[0]).toMatchObject({
+        score: 226,
+        tier: "Silver",
+        recorded: false,
+      });
+    });
+
     it("defaults run from the opening month to the current month", () => {
       NOW();
       const u1 = answer(call("GET", "admin/credit-scores/u1/history"));
@@ -431,6 +464,11 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         "page must not be greater than 1000, page must not be less than 1, page must be an integer number",
       );
       expectRefusal(
+        call("GET", "admin/members/u1/sign-ins", { page: "0" }),
+        400,
+        "page must not be less than 1",
+      );
+      expectRefusal(
         call("GET", "admin/members/u1/sign-ins", { from: "2026-10" }),
         400,
         DAY_PIPE,
@@ -443,6 +481,59 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         400,
         `${DAY_PIPE}, limit must not be greater than 100`,
       );
+    });
+
+    it("the ip filter refuses wildcard characters", () => {
+      for (const ip of ["203.0.113.*", "%"]) {
+        expectRefusal(
+          call("GET", "admin/members/u1/sign-ins", { ip }),
+          400,
+          ADMIN_V2_SIGN_INS_IP_MESSAGE,
+        );
+      }
+    });
+
+    it("the ip filter allows 45 of the allowed characters and refuses 46", () => {
+      const allowed = "a".repeat(45);
+      const over = "a".repeat(46);
+      expect(
+        answer(call("GET", "admin/members/u1/sign-ins", { ip: allowed }))
+          .status,
+      ).toBe(200);
+      expectRefusal(
+        call("GET", "admin/members/u1/sign-ins", { ip: over }),
+        400,
+        ADMIN_V2_SIGN_INS_IP_MESSAGE,
+      );
+    });
+
+    it("page 1 and limit 1 are inside the bounds", () => {
+      const firstPage = answer(
+        call("GET", "admin/members/u1/sign-ins", { page: "1" }),
+      );
+      expect(firstPage.status).toBe(200);
+      expect((firstPage.body as AdminV2MemberSignInsResponse).meta.page).toBe(
+        1,
+      );
+      const one = answer(
+        call("GET", "admin/members/u1/sign-ins", { limit: "1" }),
+      );
+      expect(one.status).toBe(200);
+      expect((one.body as AdminV2MemberSignInsResponse).meta.limit).toBe(1);
+      expect(signIns(one.body)).toHaveLength(1);
+    });
+
+    it("limit 100 and page 1000 are inside the bounds", () => {
+      const top = answer(
+        call("GET", "admin/members/u1/sign-ins", { limit: "100" }),
+      );
+      expect(top.status).toBe(200);
+      expect((top.body as AdminV2MemberSignInsResponse).meta.limit).toBe(100);
+      const last = answer(
+        call("GET", "admin/members/u1/sign-ins", { page: "1000" }),
+      );
+      expect(last.status).toBe(200);
+      expect(signIns(last.body)).toEqual([]);
     });
 
     it("gives the service's words for a day that does not exist or a reversed range", () => {
@@ -483,6 +574,17 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         call("GET", "admin/members/abc/sign-ins"),
         400,
         "User not found",
+      );
+    });
+
+    it("an exact key wins over *", () => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error,member-sign-ins:empty");
+      expect(answer(call("GET", "admin/members/u1/sign-ins")).body).toEqual({
+        data: [],
+        meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+      });
+      expect(answer(call("GET", "admin/credit-scores/u1/history")).status).toBe(
+        500,
       );
     });
 
@@ -720,6 +822,16 @@ describe("Admin v2 Phase 5 mock (#4379)", () => {
         400,
         ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
       );
+    });
+
+    it("refuses DEL and the C1 controls in the name, as the API's scan", () => {
+      for (const name of ["Ang\u0085Pao", "\u007f", "Ang\u009fPao"]) {
+        expectRefusal(
+          grant({ point_name: name }),
+          400,
+          ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
+        );
+      }
     });
 
     it("a superadmin or the Accountant may grant, and the role check comes before the drawn state", () => {

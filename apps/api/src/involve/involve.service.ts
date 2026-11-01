@@ -18,6 +18,7 @@ import {
   CreateAffiliateDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
+import { INVOLVE_GENERAL_DESTINATION_SENTINEL } from './involve-general-destination';
 import { assertLegacyMintDestination } from './legacy-mint-destination';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
 import axios from 'axios';
@@ -206,8 +207,6 @@ const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 const AFFILIATE_SOURCE = 'involve';
 const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
-const GENERAL_DESTINATION_SENTINEL =
-  'gogocash:affiliate:general-destination:v1';
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
@@ -396,7 +395,7 @@ function destinationHash(destination: string): string {
 
 function destinationIdentityHash(destination: string): string {
   return destinationHash(
-    destination ? destination : GENERAL_DESTINATION_SENTINEL,
+    destination ? destination : INVOLVE_GENERAL_DESTINATION_SENTINEL,
   );
 }
 

@@ -14,7 +14,45 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { evaluateLanes, evaluatePush } from "./check-commit-provenance.mjs";
+import { evaluateLanes, evaluatePush, githubApi } from "./check-commit-provenance.mjs";
+
+/** Tiny Response-like stand-in for githubApi's fetchImpl. */
+function fakeResponse(status, body, headers = {}) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        const key = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
+        return key === undefined ? null : String(headers[key]);
+      },
+    },
+    async json() {
+      return typeof body === "function" ? body() : body;
+    },
+    async text() {
+      return typeof body === "string" ? body : JSON.stringify(body ?? {});
+    },
+  };
+}
+
+const verifiedCommitPayload = (sha = "abc123def0") => ({
+  sha,
+  commit: {
+    verification: { verified: true, reason: "valid" },
+    committer: { name: "GitHub", email: "noreply@github.com" },
+  },
+  parents: [],
+});
+
+const unverifiedCommitPayload = (sha = "deadbeef01") => ({
+  sha,
+  commit: {
+    verification: { verified: false, reason: "unsigned" },
+    committer: { name: "forger", email: "forger@example.invalid" },
+  },
+  parents: [],
+});
 
 const script = fileURLToPath(new URL("./check-commit-provenance.mjs", import.meta.url));
 
@@ -351,4 +389,93 @@ test("check-commit-provenance > CLI > given a lane push with no token > then it 
 
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /refusing to report a pass/);
+});
+
+// --- Transient GitHub API retries (G2 / GOG-30) --------------------------------
+// githubApi used to throw on the first non-2xx. A 5xx/429 flake then made the
+// whole provenance check exit 2 and block preview promotion. Retries cover
+// transient transport failures only; verification results are never retried.
+
+test("githubApi > retry-then-success > given 503 then 200 > then it returns the commit", async () => {
+  const sleeps = [];
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return fakeResponse(503, { message: "unavailable" });
+    return fakeResponse(200, verifiedCommitPayload("oksha00001"));
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+
+  const commit = await api.commit("oksha00001");
+
+  assert.equal(calls, 2);
+  assert.equal(sleeps.length, 1);
+  assert.ok(sleeps[0] >= 0);
+  assert.equal(commit.sha, "oksha00001");
+  assert.equal(commit.verified, true);
+});
+
+test("githubApi > retry-exhausted-fails > given persistent 503 > then it fails closed after retries", async () => {
+  const sleeps = [];
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return fakeResponse(503, { message: "unavailable" });
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+
+  await assert.rejects(() => api.commit("tip"), /GET commits\/tip → HTTP 503/);
+  assert.equal(calls, 4, "bounded retry: 4 attempts");
+  assert.equal(sleeps.length, 3, "sleep between attempts only");
+});
+
+test("githubApi > genuine mismatch-fails > given a verified API body with unsigned commit > then evaluatePush still reports the mismatch", async () => {
+  // A successful HTTP response that says the commit is unsigned is a real
+  // provenance finding, not a transport flake — never retry the verification.
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls += 1;
+    if (String(url).includes("/compare/")) {
+      return fakeResponse(200, {
+        status: "ahead",
+        total_commits: 1,
+        commits: [unverifiedCommitPayload("deadbeef01")],
+      });
+    }
+    return fakeResponse(200, unverifiedCommitPayload("deadbeef01"));
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async () => {
+      assert.fail("genuine verification mismatch must not sleep/retry");
+    },
+  });
+
+  const result = await evaluatePush(
+    { ref: "refs/heads/main", before: "base000001", after: "deadbeef01", forced: false },
+    api,
+  );
+
+  assert.equal(calls, 2, "compare + tip commit only; no retries");
+  assert.equal(result.violations.length, 1);
+  assert.match(result.violations[0], /unverified commit deadbeef01/);
 });

@@ -433,6 +433,8 @@ describe('notification copy catalog > what happened, what it means, what to do',
     'withdrawal.rejected': ['1,250.75 THB', 'account name mismatch', 'ref-42'],
     'withdrawal.returned': ['1,250.75 THB', 'ref-42'],
     'quest.points_earned': ['120', 'Weekly streak', 'ref-42'],
+    'referral.bonus_taken_back': ['1,250.75 THB', 'ref-42'],
+    'referral.bonus_restored': ['1,250.75 THB', 'ref-42'],
   };
 
   /** The next-step phrase each locale uses, by key. */
@@ -476,6 +478,16 @@ describe('notification copy catalog > what happened, what it means, what to do',
       en: 'Open Quest in the GoGoCash app',
       th: 'เปิดเมนู Quest ในแอป GoGoCash',
       vi: 'Mở mục Quest trong ứng dụng GoGoCash',
+    },
+    'referral.bonus_taken_back': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
+    },
+    'referral.bonus_restored': {
+      en: 'You do not need to do anything',
+      th: 'คุณไม่ต้องทำอะไรเพิ่ม',
+      vi: 'Bạn không cần làm gì thêm',
     },
   };
 
@@ -765,4 +777,78 @@ describe('notification copy catalog > payout-details reminder (#3473)', () => {
       }
     }
   });
+});
+
+/**
+ * 18B (#4812) slice 2: the inviter is told when a paid Referral bonus is taken
+ * back and when it is given back. The notice says what happened, gives the
+ * amount and the reference, and closes with the house next step. It names the
+ * Referral bonus, never the friend's shop, never points, and never asks for
+ * money back.
+ */
+describe('notification copy catalog > a Referral bonus taken back or given back (#4812)', () => {
+  const KEYS = [
+    'referral.bonus_taken_back',
+    'referral.bonus_restored',
+  ] as const;
+  const BONUS = {
+    en: 'Referral bonus',
+    th: 'โบนัสแนะนำเพื่อน',
+    vi: 'Thưởng giới thiệu',
+  } as const;
+  const CLOSING = {
+    en: ['You do not need to do anything.', 'Reference: ref-42'],
+    th: ['คุณไม่ต้องทำอะไรเพิ่ม', 'เลขอ้างอิง: ref-42'],
+    vi: ['Bạn không cần làm gì thêm.', 'Mã tham chiếu: ref-42'],
+  } as const;
+  const cases = USER_LOCALES.flatMap((locale) =>
+    KEYS.map((key) => [key, locale] as const),
+  );
+
+  it.each(cases)(
+    '%s in %s > names the Referral bonus and closes with the next step, never the shop, points or paying back',
+    (key, locale) => {
+      const rendered = renderNotificationCopy(key, FULL_VARS, locale);
+      const copy = [rendered.subject, ...rendered.lines].join('\n');
+
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.subject).toContain(BONUS[locale]);
+      expect(rendered.lines.slice(-2)).toEqual(CLOSING[locale]);
+      expect(copy).not.toContain('Shopee');
+      expect(copy).not.toMatch(/pay back|repay|points/i);
+      expect(copy).not.toContain('คะแนน');
+      expect(copy).not.toContain('điểm');
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      'If your balance was less than this amount, the rest comes off your next cashback; you never pay anything back.',
+    ],
+    [
+      'th',
+      'หากยอดเงินของคุณน้อยกว่านี้ ส่วนที่เหลือจะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องจ่ายเงินใดๆ ทั้งสิ้น',
+    ],
+    [
+      'vi',
+      'Nếu số dư của bạn thấp hơn số tiền này, phần còn lại sẽ được trừ vào tiền hoàn tiếp theo của bạn; bạn không bao giờ phải trả bất kỳ khoản tiền nào.',
+    ],
+  ] as const)(
+    'referral.bonus_taken_back in %s > says a lower balance is covered by the next cashback and nothing is ever paid back',
+    (locale, line) => {
+      const taken = renderNotificationCopy(
+        'referral.bonus_taken_back',
+        FULL_VARS,
+        locale,
+      );
+      const given = renderNotificationCopy(
+        'referral.bonus_restored',
+        FULL_VARS,
+        locale,
+      );
+      expect(taken.lines[1]).toBe(line);
+      expect(given.lines).not.toContain(line);
+    },
+  );
 });

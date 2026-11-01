@@ -1044,15 +1044,15 @@ describe("Admin v2 Phase 6 mock: behaviour (#4380)", () => {
     }
   });
 
-  it("email catalog: 15 messages, 5 always sent, English and Thai words", () => {
+  it("email catalog: 17 messages, 5 always sent, English and Thai words", () => {
     const events = (
       answer(call("GET", "admin/emails/catalog")).body as {
         events: Body[];
       }
     ).events;
-    expect(events).toHaveLength(15);
+    expect(events).toHaveLength(17);
     expect(events[0]!.key).toBe("cashback.tracked");
-    expect(events[14]).toMatchObject({
+    expect(events[16]).toMatchObject({
       key: "security.new_sign_in",
       always_send: true,
     });

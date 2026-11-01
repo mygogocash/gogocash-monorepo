@@ -262,6 +262,10 @@ import {
   resolveMemberRateFeePercent,
   type MemberRateCheck,
 } from 'src/offer/member-rate-rule';
+import {
+  INVOLVE_SHOP_SOURCE,
+  InvolveShop,
+} from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
@@ -633,7 +637,9 @@ type MemberRateFlagRow = Parameters<typeof memberRateCheck>[0] & {
 function adminSaveSendsMemberRates(updateData: AdminOfferUpdateData): boolean {
   return (
     updateData.commission_store !== undefined ||
-    updateData.product_type !== undefined
+    updateData.product_type !== undefined ||
+    updateData.upsize_special_commission !== undefined ||
+    updateData.upsize_product_types !== undefined
   );
 }
 
@@ -759,6 +765,12 @@ export class AdminService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #3129 item 4: the save warning reads linked Xtra shops. Optional so a
+    // spec that does not register the model still flags catalogue rates.
+    // Registered in AdminModule. Read only: a flag never writes a shop.
+    @Optional()
+    @InjectModel(InvolveShop.name)
+    private readonly involveShopModel?: Model<InvolveShop>,
   ) {}
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -5642,8 +5654,16 @@ export class AdminService {
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
         ? (saved as { toObject: () => unknown }).toObject()
         : saved
-    ) as MemberRateFlagRow;
-    const check = memberRateCheck(row, feePercent);
+    ) as MemberRateFlagRow & { _id?: unknown };
+    // Copy: the saved document is what updateOffer returns. Attaching shops
+    // must not add them to that response or rewrite a stored rate.
+    const check = memberRateCheck(
+      {
+        ...row,
+        xtra_shops: await this.xtraShopsForOffer(row._id),
+      },
+      feePercent,
+    );
     if (!check.above_partner) return;
     await this.adminActivity.append({
       actor_type: 'admin',
@@ -5678,13 +5698,36 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
-        'source offer_id offer_name offer_name_display commission_store commissions product_type countries countries_iso',
+        'source offer_id offer_name offer_name_display commission_store commissions product_type upsize_special_commission upsize_product_types countries countries_iso',
       )
       .lean()
       .exec();
     if (!offer) throw new NotFoundException('Offer not found');
     assertOfferReadable(tokensFromOffer(offer), access.countrySet);
-    return memberRateCheck(offer, await this.memberRateFeePercent());
+    return memberRateCheck(
+      {
+        ...offer,
+        xtra_shops: await this.xtraShopsForOffer(offer._id),
+      },
+      await this.memberRateFeePercent(),
+    );
+  }
+
+  /**
+   * #3129 item 4. Active Xtra shops linked to this offer. Read only. No model
+   * (a spec, or a module that did not register it) means no shops to flag.
+   */
+  private async xtraShopsForOffer(offerId: unknown): Promise<unknown[]> {
+    if (!this.involveShopModel || offerId == null || offerId === '') return [];
+    return this.involveShopModel
+      .find({
+        offerId,
+        active: true,
+        source: INVOLVE_SHOP_SOURCE,
+      })
+      .select('shopId shopName cashbackRate commissionRateRaw')
+      .lean()
+      .exec();
   }
 
   /**

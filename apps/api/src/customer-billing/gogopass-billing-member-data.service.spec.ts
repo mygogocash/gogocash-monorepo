@@ -1,5 +1,11 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { Types } from 'mongoose';
-import { GoGoPassBillingMemberDataService } from './gogopass-billing-member-data.service';
+import { MemberBillingQueryDto } from 'src/admin/member-activity/dto/member-billing-query.dto';
+import {
+  GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
+  GoGoPassBillingMemberDataService,
+} from './gogopass-billing-member-data.service';
 
 type Doc = Record<string, unknown>;
 
@@ -337,13 +343,35 @@ describe('GoGoPassBillingMemberDataService (#4069)', () => {
     ).toEqual({ total: 3, page: 1, limit: 20, totalPages: 1 });
   });
 
-  it('caps the page at 1000 when the reader is called directly', async () => {
+  it('caps the page at GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE when the reader is called directly', async () => {
     const { service } = setup();
 
-    // The admin query DTO refuses a page past 1000, so the reader caps it too.
-    const page = await service.pageForMember(X, 5000, 20, ON);
+    // The admin query DTO refuses a page past the shared cap, so the reader caps it too.
+    const page = await service.pageForMember(
+      X,
+      GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE + 4000,
+      20,
+      ON,
+    );
 
-    expect(page.meta.page).toBe(1000);
+    expect(page.meta.page).toBe(GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE);
+  });
+
+  it('keeps the admin billing query page Max on the same page-cap as the reader', async () => {
+    // Drift guard: DTO @Max(page) must track GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE.
+    const atCap = await validate(
+      plainToInstance(MemberBillingQueryDto, {
+        page: GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
+      }),
+    );
+    const overCap = await validate(
+      plainToInstance(MemberBillingQueryDto, {
+        page: GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE + 1,
+      }),
+    );
+
+    expect(atCap).toHaveLength(0);
+    expect(overCap.some((error) => error.property === 'page')).toBe(true);
   });
 
   it('reads trial use from the earliest production trial event, never from a sandbox one', async () => {

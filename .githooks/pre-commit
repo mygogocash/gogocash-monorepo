@@ -8,10 +8,10 @@
 #
 # This used to warn-and-allow, on the stated grounds that "CI
 # (.github/workflows/secret-scan.yml) is the hard gate, so we don't block
-# contributors who lack the binary". GitHub Actions is being retired for cost, so
-# that hard gate is gone: warn-and-allow would mean a credential can reach the
-# repo with NOTHING checking it anywhere. A one-time `brew install gitleaks` is a
-# far smaller cost than a leaked production secret.
+# contributors who lack the binary". GitHub Actions was retired for cost; Depot
+# CI (.depot/workflows/ci.yml + DevSecOps gitleaks) is the server-side scan.
+# The local hook still blocks early so a secret never reaches a push. A one-time
+# `brew install gitleaks` is a far smaller cost than a leaked production secret.
 #
 # Bypass once (only for a verified false positive):  git commit --no-verify
 # Disable entirely:                                  git config --unset core.hooksPath
@@ -28,7 +28,8 @@ sh "$ROOT/scripts/check-legal-placeholders.sh"
 
 if ! command -v gitleaks >/dev/null 2>&1; then
   printf '\033[31m[pre-commit] gitleaks not found — commit blocked.\033[0m\n' >&2
-  printf '[pre-commit] This is the ONLY secret scan left; there is no CI behind it.\n' >&2
+  printf '[pre-commit] Local gitleaks is required so secrets never leave your machine.\n' >&2
+  printf '[pre-commit] Depot CI also runs gitleaks/DevSecOps — this hook is the early gate, not the only one.\n' >&2
   printf '[pre-commit] Install it: brew install gitleaks  (or https://github.com/gitleaks/gitleaks#installing)\n' >&2
   exit 1
 fi

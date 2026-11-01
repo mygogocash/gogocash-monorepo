@@ -48,6 +48,7 @@ import {
 import { mockUsers } from "@/app/api/mock/data";
 import {
   __resetQuestRankPayoutsForTest,
+  __resetWithdrawDetailUserEditsForTest,
   handleMockApiRequest,
 } from "@/lib/mockApiCore";
 import { __resetMockAdminV2MembersQuestForTest } from "@/lib/mockAdminV2MembersQuest";
@@ -1068,6 +1069,23 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         timestamp: expect.any(String),
         path: "/withdraw/delete-user-data",
       });
+    }
+  });
+
+  it("an anonymized member's summary shows no stored edit, as the API refuses edits to an erased member", async () => {
+    try {
+      // The classic contact mock still takes the edit (#4700's 409 is not
+      // modelled there); the summary must not show it.
+      const edited = await call("POST", "withdraw/update-withdraw-user", {
+        userId: "u82",
+        email: "new@example.com",
+      });
+      expect(edited.status).toBe(200);
+      const user = await summaryOf("u82");
+      expect(user).not.toHaveProperty("email");
+      expect(user).not.toHaveProperty("emails");
+    } finally {
+      __resetWithdrawDetailUserEditsForTest();
     }
   });
 

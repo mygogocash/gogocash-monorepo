@@ -360,6 +360,22 @@ describe("Invite friends · your draft · friends tab", () => {
     fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
     expect(screen.getByText("It's been a while since your last invite.")).toBeTruthy();
   });
+
+  it("friends > given a friend whose paid bonus was taken back > only that row says Taken back, under its earned amount (18B, #4812)", () => {
+    renderInvite({ friends: [...friends, { ...friend("Dee", "shop", 1, 50), bonusTakenBackCount: 1 }] });
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    expect(screen.getAllByTestId("invite-friend-taken-back")).toHaveLength(1);
+    expect(screen.getAllByText("Taken back")).toHaveLength(1);
+    // Earned stays gross (R119): the amount still shows.
+    expect(screen.getByText("50.00")).toBeTruthy();
+  });
+
+  it("friends > given no bonus taken back > no row says Taken back (18B, #4812)", () => {
+    renderInvite({ friends });
+    fireEvent.click(screen.getByRole("tab", { name: "My friends" }));
+    expect(screen.queryByTestId("invite-friend-taken-back")).toBeNull();
+    expect(screen.queryByText("Taken back")).toBeNull();
+  });
 });
 
 describe("Invite friends · your draft · status bar", () => {

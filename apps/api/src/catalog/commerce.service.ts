@@ -1,3 +1,4 @@
+import { adminV2MemberName } from '@gogocash/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -360,12 +361,13 @@ export class CommerceService {
         $in: matchingUsers.map((user) => String(user._id)),
       };
     }
-    return this.orderModel
+    const orders = await this.orderModel
       .find(mongoFilter(filter))
       .sort({ createdAt: -1 })
       .limit(Math.min(query.limit || 50, 100))
       .lean()
       .exec();
+    return this.withMemberNames(orders ?? []);
   }
 
   async updateOrderStatus(
@@ -413,7 +415,53 @@ export class CommerceService {
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Order not found');
-    return updated;
+    const [row] = await this.withMemberNames([updated]);
+    return row;
+  }
+
+  /**
+   * #3667 (BE-01): every admin commerce order row carries `memberName` from
+   * the buyer's username. No first_name / last_name — that waits on Fronk.
+   */
+  private async withMemberNames<T extends { user_id?: string }>(
+    orders: T[],
+  ): Promise<Array<T & { memberName: ReturnType<typeof adminV2MemberName> }>> {
+    if (orders.length === 0) return [];
+    const usernames = await this.usernamesByUserId(
+      orders.map((order) => order.user_id),
+    );
+    return orders.map((order) => ({
+      ...order,
+      memberName: adminV2MemberName(
+        order.user_id ? usernames.get(order.user_id) : undefined,
+      ),
+    }));
+  }
+
+  private async usernamesByUserId(
+    userIds: Array<string | undefined>,
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        userIds.filter(
+          (id): id is string => typeof id === 'string' && id.length > 0,
+        ),
+      ),
+    ];
+    const map = new Map<string, string>();
+    if (!this.userModel || ids.length === 0) return map;
+    const users = await this.userModel
+      .find({ _id: { $in: ids } })
+      .select('username')
+      .lean()
+      .exec();
+    for (const user of users ?? []) {
+      map.set(
+        String(user._id),
+        typeof user.username === 'string' ? user.username : '',
+      );
+    }
+    return map;
   }
 
   async handleWebhook(payload: unknown, signature?: string) {

@@ -219,6 +219,8 @@
   --color-ggc-surface-raised: #ffffff;
   --color-ggc-field: #ffffff;
   --color-ggc-subtle: #f4f6f5;
+  /* Inbox chat list ground (#4350); light only — dark mode is a separate ticket. */
+  --color-ggc-chat-list: #f9faf9;
   --color-ggc-line: #e6eae8;
   --color-ggc-line-strong: #c9d1cd;
   --color-ggc-ink: #1f2421;
@@ -256,6 +258,11 @@
   --color-ggc-chart-violet: #7c5cc4;
   /* tokens.json gives focus as `{accent}`, an alias rather than a value. */
   --color-ggc-focus: var(--color-ggc-accent);
+
+  /* D1 (#4348 / #4350): every box and button is 36px; icon tiles keep size. */
+  --spacing-ggc-control-height: 36px;
+  --spacing-ggc-control-height-sm: 36px;
+  --spacing-ggc-panel-width: 440px;
 
   --radius-ggc-sm: 6px;
   --radius-ggc-md: 8px;

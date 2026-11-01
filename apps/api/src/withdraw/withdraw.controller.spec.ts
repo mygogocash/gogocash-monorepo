@@ -1121,6 +1121,40 @@ describe('WithdrawController', () => {
       });
     });
 
+    it('PIN (#4661): list-check-admin > given a row with the payout-wallet fields > then the admin gets them and the member list-check does not', async () => {
+      const full = storedListCheck();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const flagged = {
+        ...full.withdrawList[0],
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+      service.listCheckWithdrawNew.mockResolvedValue({
+        ...full,
+        withdrawList: [flagged],
+      } as never);
+
+      const admin = await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+      expect(admin.withdrawList[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
+
+      const member = await controller.listCheckWithdraw(
+        reqWithUser('user-self'),
+      );
+      const json = JSON.stringify(member);
+      expect(json).not.toContain('payout_address_differs_from_signin_wallet');
+      expect(json).not.toContain('payout_wallet_step_up_method');
+      expect(json).not.toContain('payout_wallet_cooldown_ends_at');
+    });
+
     it('findAll > given stored rows with staff-only fields > then rows are projected and counters unchanged', async () => {
       const page = {
         data: [storedWithdraw()],
