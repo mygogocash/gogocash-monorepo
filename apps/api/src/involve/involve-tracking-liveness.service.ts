@@ -684,9 +684,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       }
     });
     if (hidden > 0) {
-      this.logger.warn(
-        `Tracking hop paused; hid ${hidden} catalog brand(s)`,
-      );
+      this.logger.warn(`Tracking hop paused; hid ${hidden} catalog brand(s)`);
       const utcDate = new Date().toISOString().slice(0, 10);
       await dispatchTrackingHopHiddenAlert(this.opsAlerts, {
         count: hidden,

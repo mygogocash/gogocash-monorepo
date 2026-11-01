@@ -21,9 +21,9 @@ describe('AccessTrade tracking hop (#4956)', () => {
     it('accepts documented AccessTrade hosts and configured extras', () => {
       process.env.ACCESSTRADE_TRACKING_HOSTS = 'click.at.partner.example';
       expect(isAccesstradeTrackingUrl('https://atth.me/go/1')).toBe(true);
-      expect(isAccesstradeTrackingUrl('https://click.at.partner.example/go/1')).toBe(
-        true,
-      );
+      expect(
+        isAccesstradeTrackingUrl('https://click.at.partner.example/go/1'),
+      ).toBe(true);
       expect(isAccesstradeTrackingUrl('https://shop.example/go/1')).toBe(false);
     });
   });
