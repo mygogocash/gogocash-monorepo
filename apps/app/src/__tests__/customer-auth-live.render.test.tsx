@@ -838,12 +838,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(readStoredSession()).toBeNull();
     expect(routerPush).not.toHaveBeenCalled();
 
-    // The retry click needs authOperationBusy to have cleared. The error copy appearing
-    // and the button re-enabling are SEPARATE state updates: on an idle machine they land
-    // in the same tick, but under load they can separate, and a click on the still-disabled
-    // button is a no-op — the retry never fires and the waitFor below times out. Wait for
-    // the precondition instead of assuming it, matching how the rest of this file guards
-    // clicks (expectButtonDisabled at :257, :319, :421).
+    // React Native Web copies `disabled` into its press responder in a passive effect a
+    // scheduler task after the commit, so Next can look enabled while a click is still
+    // ignored (#2219). The waitFor below gives that effect a loop turn before the click.
     const retryButton = screen.getByRole("button", { name: "Next" });
     await waitFor(() => {
       expectButtonDisabled(retryButton, false);
@@ -1053,12 +1050,14 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       expect.objectContaining({ feature: "phone-otp-login", step: "persist" }),
     );
 
-    // The retry click needs the button re-enabled first, like the other retries in
-    // this file; a click on the still-disabled button is a no-op.
+    // React Native Web copies `disabled` into its press responder in a passive
+    // effect a scheduler task after the commit, so Next can look enabled while a
+    // click is still ignored (#2219). Settle before the retry click.
     const retryButton = screen.getByRole("button", { name: "Next" });
     await waitFor(() => {
       expectButtonDisabled(retryButton, false);
     });
+    await act(async () => {});
     fireEvent.click(retryButton);
 
     await waitFor(() => {
