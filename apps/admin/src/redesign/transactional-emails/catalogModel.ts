@@ -1,6 +1,5 @@
 import type {
   AdminV2EmailCatalogEvent,
-  AdminV2EmailCategory,
   AdminV2EmailChannel,
   AdminV2EmailWords,
   AdminV2EmailWordLocale,
@@ -44,13 +43,6 @@ export function channelLine(
 /** Members can turn it off, unless the Safety rows force Always sent. */
 export function sendRule(alwaysSend: boolean): string {
   return alwaysSend ? "Always sent" : "Members can turn it off";
-}
-
-export function groupTitle(category: AdminV2EmailCategory | string): string {
-  if (category === "money") return "Money";
-  if (category === "rewards") return "Rewards";
-  if (category === "security") return "Safety";
-  return category;
 }
 
 /** Events in the board's Money → Rewards → Safety order, server order inside. */
