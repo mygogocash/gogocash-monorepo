@@ -17,7 +17,6 @@ import {
   brandTaskCount,
   capsWords,
   memberFacingTitle,
-  MIN_BRAND_TASKS,
   NO_TAPS_AFTER_DAYS,
   taskKindLabel,
   taskTapSummary,

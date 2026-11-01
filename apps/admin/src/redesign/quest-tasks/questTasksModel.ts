@@ -18,7 +18,7 @@ const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** Advisory floor for brand-purchase tasks on a draft or pre-start quest. */
-export const MIN_BRAND_TASKS = 5;
+const MIN_BRAND_TASKS = 5;
 
 /** Amber "No taps yet" after this many Bangkok days without a tap (D1). */
 export const NO_TAPS_AFTER_DAYS = 3;
