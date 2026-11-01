@@ -1053,7 +1053,13 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       expect.objectContaining({ feature: "phone-otp-login", step: "persist" }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // The retry click needs the button re-enabled first, like the other retries in
+    // this file; a click on the still-disabled button is a no-op.
+    const retryButton = screen.getByRole("button", { name: "Next" });
+    await waitFor(() => {
+      expectButtonDisabled(retryButton, false);
+    });
+    fireEvent.click(retryButton);
 
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
