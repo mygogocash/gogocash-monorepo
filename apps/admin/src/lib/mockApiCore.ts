@@ -6515,6 +6515,15 @@ function requiredWritePermission(
     return "quest:manage";
   }
 
+  // #4377 BE-18: Send back uses the same bar as Approve (before the compose
+  // gate below, which would otherwise demand notification:manage).
+  if (
+    p0 === "admin" &&
+    p1 === "notification-campaigns" &&
+    path[3] === "send-back"
+  ) {
+    return "notification:approve";
+  }
   // Push notification campaigns: compose, send, cancel.
   if (p0 === "admin" && p1 === "notification-campaigns") {
     return "notification:manage";
@@ -6606,6 +6615,16 @@ function requiredWritePermission(
   // like Create brand. Without this the fail-closed admin rule would demand
   // adminUsers:manage.
   if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
+  // #4377: search clash dry-run and brand country list write.
+  if (
+    p0 === "admin" &&
+    p1 === "search" &&
+    path[2] === "rules" &&
+    path[3] === "clash-check"
+  ) {
+    return "brands:manage";
+  }
+  if (p0 === "brand" && path[2] === "countries") return "brands:manage";
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
