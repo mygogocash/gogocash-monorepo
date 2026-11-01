@@ -37,6 +37,8 @@ import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-r
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
+import { memberCashbackRate } from './member-cashback-rate';
+import { memberRateCheck } from './member-rate-rule';
 import { PUBLIC_OFFER_LIST_SELECT } from './public-offer-fields';
 import {
   internalMediaFieldsIn,
@@ -3202,6 +3204,69 @@ describe('OfferService', () => {
         );
         expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
         expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    // #5125: Create Brand used to copy the typed member rate into `commissions`,
+    // the partner rate the member-rate rule reads. A 5% member rate then read
+    // as a 5% partner rate, a limit of 3.5% after the 30% fee, and every new
+    // brand was flagged above it. Create Brand knows no partner rate, so it
+    // stores none, as the paste attaches already do. Members still see 5%.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given a 5 percent member rate on the %s path > then stores no partner rate and is not flagged above the limit (#5125)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Manual Five',
+          affiliate_tracking_link: 'https://track.example/manual-five',
+          commission_store: '5',
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+
+        const check = memberRateCheck(doc, 30);
+        expect(check.above_partner).toBe(false);
+        expect(check.status).not.toBe('over_ceiling');
+        expect(
+          check.findings.filter((finding) => finding.ceiling !== null),
+        ).toEqual([]);
+        // What members see is unchanged: the member rate, never a partner rate.
+        expect(memberCashbackRate(doc)).toBe('5%');
+        expect(doc).toEqual(
+          expect.objectContaining({
+            source: 'manual',
+            commission_store: 5,
+            commissions: [],
+          }),
+        );
+      },
+    );
+
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given no member rate on the %s path > then stores no partner rate either (#5125)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Manual Unset',
+          affiliate_tracking_link: 'https://track.example/manual-unset',
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(expect.objectContaining({ commissions: [] }));
       },
     );
 

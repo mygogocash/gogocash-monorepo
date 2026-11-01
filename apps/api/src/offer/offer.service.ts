@@ -1870,14 +1870,8 @@ export class OfferService implements OnApplicationBootstrap {
             String(body.categories ?? 'Shopping').trim() || 'Shopping',
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: no partner rate is known at create (see the enforced path).
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
@@ -1970,14 +1964,12 @@ export class OfferService implements OnApplicationBootstrap {
           categories,
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: `commissions` is the partner rate; the member-rate rule
+          // reads it as the ceiling. Create Brand asks only for the member
+          // rate (`commission_store`), so it stores no partner rate, as the
+          // paste attaches do (`brand.service.ts`). Copying the member rate
+          // here made every new brand look above its own limit.
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
