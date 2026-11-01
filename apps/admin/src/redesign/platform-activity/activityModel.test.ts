@@ -26,6 +26,12 @@ describe("activityModel", () => {
     expect(actionLabel("withdraw.status_changed")).toBe(
       "Withdrawal status changed",
     );
+    expect(actionLabel("market_availability.launch_changed")).toBe(
+      "Market launch changed",
+    );
+    expect(actionLabel("search_featured_term.created")).toBe(
+      "Featured search term added",
+    );
   });
 
   it("formats a before → after line", () => {

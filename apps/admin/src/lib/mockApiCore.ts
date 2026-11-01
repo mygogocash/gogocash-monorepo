@@ -4736,6 +4736,7 @@ const mockMarketAvailabilityRows: {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: string;
   updated_by?: string;
 }[] = [
@@ -5279,9 +5280,16 @@ async function handleMockPATCH(
       typeof b.withdrawalsEnabled === "boolean"
         ? b.withdrawalsEnabled
         : undefined;
-    if (launched === undefined && withdrawalsEnabled === undefined) {
+    const holdReason =
+      typeof b.holdReason === "string" ? b.holdReason : undefined;
+    if (
+      launched === undefined &&
+      withdrawalsEnabled === undefined &&
+      holdReason === undefined
+    ) {
       return jsonErr(400, {
-        message: "Name at least one of launched or withdrawalsEnabled.",
+        message:
+          "Name at least one of launched, withdrawalsEnabled, or holdReason. An empty edit would record an audit row for a change that did not happen.",
       });
     }
     // The API's 409, using the contract's own message rather than a paraphrase —
@@ -5312,6 +5320,8 @@ async function handleMockPATCH(
       market,
       launched: launched ?? existing?.launched,
       withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      hold_reason:
+        holdReason !== undefined ? holdReason.trim() : existing?.hold_reason,
       updated_at: new Date().toISOString(),
       updated_by: "mock-operator",
     };

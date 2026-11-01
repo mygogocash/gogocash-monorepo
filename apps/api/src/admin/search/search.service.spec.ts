@@ -4,9 +4,23 @@ const OFFER_ID = '507f1f77bcf86cd799439011';
 const RULE_ID = '507f1f77bcf86cd799439012';
 const BLOCKED_RULE_ID = '507f1f77bcf86cd799439013';
 
+const FEATURED_ID = '507f1f77bcf86cd799439014';
+const BLACKLIST_ID = '507f1f77bcf86cd799439015';
+
 describe('SearchService persistent rules', () => {
-  const featuredModel = {};
-  const blacklistModel = {};
+  const featuredModel = {
+    create: jest.fn(),
+    findById: jest.fn(),
+    findByIdAndUpdate: jest.fn(),
+    findByIdAndDelete: jest.fn(),
+    bulkWrite: jest.fn(),
+  };
+  const blacklistModel = {
+    create: jest.fn(),
+    findById: jest.fn(),
+    findByIdAndDelete: jest.fn(),
+    bulkWrite: jest.fn(),
+  };
   const boostModel = {
     create: jest.fn(),
     find: jest.fn(),
@@ -252,5 +266,52 @@ describe('SearchService persistent rules', () => {
       ),
     ).rejects.toThrow('This record is outside your assigned markets.');
     expect(boostModel.create).not.toHaveBeenCalled();
+  });
+
+  it('createFeaturedTerm > with actor > appends search_featured_term.created (#3960)', async () => {
+    featuredModel.create.mockResolvedValue({
+      _id: FEATURED_ID,
+      term: 'shopee',
+      sort_order: 0,
+      is_active: true,
+      toObject: () => ({
+        term: 'shopee',
+        sort_order: 0,
+        is_active: true,
+      }),
+    });
+    await service.createFeaturedTerm(
+      { term: 'shopee', sort_order: 0, is_active: true },
+      undefined,
+      { id: 'admin-1', label: 'Ops' },
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'search_featured_term.created',
+        entity_type: 'search_featured_term',
+        metadata: expect.objectContaining({ changes: expect.any(Array) }),
+      }),
+    );
+  });
+
+  it('createBlacklistEntry > with actor > appends search_blacklist.created (#3960)', async () => {
+    blacklistModel.create.mockResolvedValue({
+      _id: BLACKLIST_ID,
+      term: 'fraud',
+      reason: 'abuse',
+      toObject: () => ({ term: 'fraud', reason: 'abuse' }),
+    });
+    await service.createBlacklistEntry(
+      { term: 'fraud', reason: 'abuse' },
+      undefined,
+      { id: 'admin-1', label: 'Ops' },
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'search_blacklist.created',
+        entity_type: 'search_blacklist',
+        metadata: expect.objectContaining({ changes: expect.any(Array) }),
+      }),
+    );
   });
 });

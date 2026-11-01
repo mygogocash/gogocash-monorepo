@@ -119,7 +119,11 @@ export default function MarketAvailabilityPanel({
   const save = useCallback(
     async (
       market: string,
-      patch: { launched?: boolean; withdrawalsEnabled?: boolean },
+      patch: {
+        launched?: boolean;
+        withdrawalsEnabled?: boolean;
+        holdReason?: string;
+      },
     ) => {
       setSavingMarket(market);
       try {
@@ -139,6 +143,19 @@ export default function MarketAvailabilityPanel({
     [load],
   );
 
+  const askHoldReason = useCallback((label: string): string | null => {
+    const reason = window.prompt(
+      `${label}\n\nReason (saved to Platform activity):`,
+    );
+    if (reason === null) return null;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      toast.error("Enter a reason before confirming.");
+      return null;
+    }
+    return trimmed;
+  }, []);
+
   const onLaunchToggle = useCallback(
     (market: WithdrawMarket, next: boolean) => {
       if (!next) {
@@ -148,10 +165,16 @@ export default function MarketAvailabilityPanel({
             `Existing accounts keep their placement — closing a market does not move anyone.`,
         );
         if (!ok) return;
+        const holdReason = askHoldReason(
+          `Why is ${marketDisplayName(market)} closing to new accounts?`,
+        );
+        if (!holdReason) return;
+        void save(market, { launched: next, holdReason });
+        return;
       }
       void save(market, { launched: next });
     },
-    [save],
+    [askHoldReason, save],
   );
 
   const onWithdrawalToggle = useCallback(
@@ -164,10 +187,21 @@ export default function MarketAvailabilityPanel({
             `and that its end-to-end withdrawal has been proven first.`,
         );
         if (!ok) return;
+        void save(market, { withdrawalsEnabled: next });
+        return;
       }
-      void save(market, { withdrawalsEnabled: next });
+      const ok = window.confirm(
+        `Pause withdrawals for ${marketDisplayName(market)}?\n\n` +
+          `Payout intake for that market stops until you resume it.`,
+      );
+      if (!ok) return;
+      const holdReason = askHoldReason(
+        `Why are ${marketDisplayName(market)} withdrawals on hold?`,
+      );
+      if (!holdReason) return;
+      void save(market, { withdrawalsEnabled: next, holdReason });
     },
-    [save],
+    [askHoldReason, save],
   );
 
   if (loading && !view) {

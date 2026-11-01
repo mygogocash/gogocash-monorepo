@@ -1628,6 +1628,8 @@ class ApiClient {
       market: string;
       launched?: boolean;
       withdrawalsEnabled?: boolean;
+      /** Close / pause reason — stored and shown on the Platform activity row (#3960). */
+      holdReason?: string;
     },
     token?: string,
   ): Promise<MarketAvailabilityView> {

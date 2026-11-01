@@ -36,9 +36,25 @@ const SEARCH_RULE_AUDIT_FIELDS = [
   'is_active',
 ] as const;
 
+const FEATURED_TERM_AUDIT_FIELDS = ['term', 'sort_order', 'is_active'] as const;
+
+const BLACKLIST_AUDIT_FIELDS = ['term', 'reason'] as const;
+
 function searchRuleAuditRow(row: Record<string, unknown>) {
   return Object.fromEntries(
     SEARCH_RULE_AUDIT_FIELDS.map((field) => [field, row[field]]),
+  );
+}
+
+function featuredTermAuditRow(row: Record<string, unknown>) {
+  return Object.fromEntries(
+    FEATURED_TERM_AUDIT_FIELDS.map((field) => [field, row[field]]),
+  );
+}
+
+function blacklistAuditRow(row: Record<string, unknown>) {
+  return Object.fromEntries(
+    BLACKLIST_AUDIT_FIELDS.map((field) => [field, row[field]]),
   );
 }
 
@@ -282,39 +298,112 @@ export class SearchService {
   async createFeaturedTerm(
     data: Partial<FeaturedSearchTerm>,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    return this.featuredModel.create(data);
+    const created = await this.featuredModel.create(data);
+    if (actor?.id) {
+      const after = featuredTermAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          FEATURED_TERM_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        after,
+        FEATURED_TERM_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_featured_term.created',
+        entity_type: 'search_featured_term',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
   async updateFeaturedTerm(
     id: string,
     data: Partial<FeaturedSearchTerm>,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
+    const termId = requireObjectId(id, 'featured term id');
+    const before = await this.featuredModel.findById(termId).lean().exec();
     const patch: Partial<FeaturedSearchTerm> = {};
     if (data.term !== undefined) patch.term = data.term;
     if (data.sort_order !== undefined) patch.sort_order = data.sort_order;
     if (data.is_active !== undefined) patch.is_active = data.is_active;
-    return this.featuredModel.findByIdAndUpdate(
-      requireObjectId(id, 'featured term id'),
+    const updated = await this.featuredModel.findByIdAndUpdate(
+      termId,
       { $set: patch },
       { returnDocument: 'after' },
     );
+    if (actor?.id && before && updated) {
+      const changes = diffActivityFields(
+        featuredTermAuditRow(before as unknown as Record<string, unknown>),
+        featuredTermAuditRow(
+          updated.toObject() as unknown as Record<string, unknown>,
+        ),
+        Object.keys(patch),
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'search_featured_term.updated',
+          entity_type: 'search_featured_term',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        });
+      }
+    }
+    return updated;
   }
 
-  async deleteFeaturedTerm(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async deleteFeaturedTerm(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
+  ) {
     assertCanMutateGlobal(access);
-    await this.featuredModel.findByIdAndDelete(
-      requireObjectId(id, 'featured term id'),
-    );
+    const termId = requireObjectId(id, 'featured term id');
+    const before = await this.featuredModel.findById(termId).lean().exec();
+    await this.featuredModel.findByIdAndDelete(termId);
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        featuredTermAuditRow(before as unknown as Record<string, unknown>),
+        Object.fromEntries(
+          FEATURED_TERM_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        FEATURED_TERM_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_featured_term.deleted',
+        entity_type: 'search_featured_term',
+        entity_id: id,
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
     return { success: true };
   }
 
   async reorderFeaturedTerms(
     order: string[],
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const ops = order.map((id, i) => ({
@@ -324,6 +413,18 @@ export class SearchService {
       },
     }));
     await this.featuredModel.bulkWrite(ops);
+    if (actor?.id) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_featured_term.reordered',
+        entity_type: 'search_featured_term',
+        entity_id: 'featured-terms',
+        summary: `Reordered ${order.length} featured search terms`,
+        metadata: { changes: [{ field: 'order', from: null, to: order }] },
+      });
+    }
     return { success: true };
   }
 
@@ -415,22 +516,70 @@ export class SearchService {
   async createBlacklistEntry(
     data: { term: string; reason?: string },
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    return this.blacklistModel.create(data);
+    const created = await this.blacklistModel.create(data);
+    if (actor?.id) {
+      const after = blacklistAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          BLACKLIST_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        after,
+        BLACKLIST_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_blacklist.created',
+        entity_type: 'search_blacklist',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
-  async deleteBlacklistEntry(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+  async deleteBlacklistEntry(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
+  ) {
     assertCanMutateGlobal(access);
-    await this.blacklistModel.findByIdAndDelete(
-      requireObjectId(id, 'blacklist id'),
-    );
+    const entryId = requireObjectId(id, 'blacklist id');
+    const before = await this.blacklistModel.findById(entryId).lean().exec();
+    await this.blacklistModel.findByIdAndDelete(entryId);
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        blacklistAuditRow(before as unknown as Record<string, unknown>),
+        Object.fromEntries(
+          BLACKLIST_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        BLACKLIST_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_blacklist.deleted',
+        entity_type: 'search_blacklist',
+        entity_id: id,
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
     return { success: true };
   }
 
   async bulkImportBlacklist(
     keywords: string[],
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
     const ops = keywords.map((term) => ({
@@ -441,6 +590,26 @@ export class SearchService {
       },
     }));
     const result = await this.blacklistModel.bulkWrite(ops);
+    if (actor?.id && result.upsertedCount > 0) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'search_blacklist.imported',
+        entity_type: 'search_blacklist',
+        entity_id: 'blacklist',
+        summary: `Imported ${result.upsertedCount} blacklist terms`,
+        metadata: {
+          changes: [
+            {
+              field: 'imported_count',
+              from: null,
+              to: result.upsertedCount,
+            },
+          ],
+        },
+      });
+    }
     return { imported: result.upsertedCount, existing: result.modifiedCount };
   }
 }
