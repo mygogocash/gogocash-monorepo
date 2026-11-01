@@ -98,7 +98,7 @@ export class UntaggedOrderAlertSettingsService {
           },
           $setOnInsert: { _id: UNTAGGED_ORDER_ALERT_SETTINGS_ID },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       )
       .lean()
       .exec();
