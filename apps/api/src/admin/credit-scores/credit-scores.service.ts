@@ -38,6 +38,7 @@ import {
 } from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
+import { assertMemberNotErased } from '../erased-member';
 import { Membership } from '../membership/schemas/membership.schema';
 import { applyGoGoPassRatingBoost } from 'src/customer-billing/gogopass-benefits';
 import {
@@ -845,6 +846,8 @@ export class CreditScoresService {
       throw new NotFoundException(`User ${userId} not found`);
     }
     assertInScope(marketCodesOf(user), access.countrySet);
+    // #4786: after the scope check, before the score, tier or either log row.
+    assertMemberNotErased(user);
 
     const config = await this.getConfig();
     const previousScore = user.credit_score ?? 0;

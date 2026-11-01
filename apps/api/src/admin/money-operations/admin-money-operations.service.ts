@@ -72,6 +72,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { AdminService } from '../admin.service';
+import { assertMemberNotErased } from '../erased-member';
 import { isHqCountrySet, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
   decimalText,
@@ -811,6 +812,8 @@ export class AdminMoneyOperationsService {
           input.user_id,
         );
         if (!subject) throw new NotFoundException('That user does not exist.');
+        // #4786: before anything is linked; the operation ends as failed.
+        assertMemberNotErased(subject as { anonymized_at?: Date | null });
         this.assertPreviewCurrent(
           preview.state_hash,
           this.contestState(input.user_id, subject, observation),
@@ -1662,6 +1665,7 @@ export class AdminMoneyOperationsService {
         createdAt: 1,
         disabled: 1,
         mycashback_linked_ids: 1,
+        anonymized_at: 1,
       })
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
