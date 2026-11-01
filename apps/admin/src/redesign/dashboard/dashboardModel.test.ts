@@ -10,15 +10,21 @@ import {
   buildShareRows,
   buildTasks,
   countryOptions,
+  currencyUnit,
+  dashboardMoney,
   deltaLabel,
-  moneyCoverage,
   pageSubtitle,
   rangeSentence,
   taskCountLabel,
   toInsightRange,
+  type DashboardMoney,
 } from "./dashboardModel";
 
-const COUNTED = { kind: "counted" } as const;
+/** The money of a view whose every conversion is THB. */
+const THB_ONLY: DashboardMoney = {
+  lines: [{ currency: "THB", gmv: 100, payout: 5 }],
+  prior: null,
+};
 
 describe("deltaLabel", () => {
   it("says up, down or no change to one decimal", () => {
@@ -43,108 +49,210 @@ describe("deltaLabel", () => {
   });
 });
 
-describe("moneyCoverage (#3679)", () => {
-  const base = { market: "", conversions: 10, sale: 100, payout: 5 };
+const KPIS: DashboardKpiBlock = {
+  current: {
+    gogocashUsers: 0,
+    mycashbackUsers: 0,
+    conversionCount: 1284,
+    conversionTotalPayout: 96412.5,
+    conversionTotalSaleAmount: 2480320,
+  },
+  prior: {
+    gogocashUsers: 0,
+    mycashbackUsers: 0,
+    conversionCount: 1102,
+    conversionTotalPayout: 86858.1,
+    conversionTotalSaleAmount: 2292348,
+  },
+  newUsersInPeriod: 1,
+  priorNewUsersInPeriod: 2,
+};
 
-  it("counts the money when every conversion is THB, or there are none", () => {
+const THB_LINE = {
+  currency: "THB",
+  conversions: 1200,
+  gmv: 2480320,
+  payout: 96412.5,
+};
+const USD_LINE = {
+  currency: "USD",
+  conversions: 84,
+  gmv: 1520.4,
+  payout: 61.25,
+};
+const PRIOR_THB = {
+  currency: "THB",
+  conversions: 1062,
+  gmv: 2292348,
+  payout: 86858.1,
+};
+const PRIOR_USD = { currency: "USD", conversions: 40, gmv: 1400, payout: 70 };
+
+describe("dashboardMoney (D22: each currency in its own money)", () => {
+  const base = { range: "30D" as const, market: "", kpis: KPIS };
+
+  it("takes the server's line per currency, and the period before as it sent it", () => {
     expect(
-      moneyCoverage({
+      dashboardMoney({
         ...base,
-        currencyBreakdown: [
-          { currency: "THB", conversions: 10, gmv: 100, payout: 5 },
-        ],
+        currencyBreakdown: [THB_LINE, USD_LINE],
+        priorCurrencyBreakdown: [PRIOR_USD, PRIOR_THB],
       }),
-    ).toEqual(COUNTED);
-    expect(moneyCoverage({ ...base, currencyBreakdown: [] })).toEqual(COUNTED);
-  });
-
-  it("keeps the THB totals and counts what they leave out when currencies mix", () => {
-    const coverage = moneyCoverage({
-      ...base,
-      currencyBreakdown: [
-        { currency: "thb ", conversions: 7, gmv: 100, payout: 5 },
-        { currency: "VND", conversions: 3, gmv: 0, payout: 0 },
-      ],
+    ).toEqual({
+      lines: [THB_LINE, USD_LINE],
+      prior: [PRIOR_USD, PRIOR_THB],
     });
-    expect(coverage).toEqual({ kind: "thbOnly", otherConversions: 3 });
   });
 
-  it("marks the money not available when no conversion in view is THB", () => {
+  it("has no period before for All", () => {
     expect(
-      moneyCoverage({
+      dashboardMoney({
         ...base,
-        market: "VN",
-        sale: 0,
-        payout: 0,
-        currencyBreakdown: [
-          { currency: "VND", conversions: 10, gmv: 0, payout: 0 },
-        ],
+        range: "All",
+        kpis: { ...KPIS, prior: null },
+        currencyBreakdown: [THB_LINE],
+        priorCurrencyBreakdown: null,
       }),
-    ).toEqual({ kind: "notCounted" });
+    ).toEqual({ lines: [THB_LINE], prior: null });
   });
 
-  it("without the breakdown, reads a non-Thai country with no money as not counted", () => {
-    const zero = { ...base, sale: 0, payout: 0 };
-    expect(moneyCoverage({ ...zero, market: "VN" })).toEqual({
-      kind: "notCounted",
+  it("before the promote (#4416), compares THB with the KPI totals before and no other currency", () => {
+    expect(
+      dashboardMoney({ ...base, currencyBreakdown: [THB_LINE, USD_LINE] }),
+    ).toEqual({
+      lines: [THB_LINE, USD_LINE],
+      prior: [{ currency: "THB", gmv: 2292348, payout: 86858.1 }],
     });
-    expect(moneyCoverage({ ...zero, market: "TH" })).toEqual(COUNTED);
-    expect(moneyCoverage({ ...zero, market: "" })).toEqual(COUNTED);
-    expect(moneyCoverage({ ...zero, market: "VN", conversions: 0 })).toEqual(
-      COUNTED,
-    );
+  });
+
+  it("without the breakdown, shows the THB totals, or nothing for a non-Thai country whose money is elsewhere", () => {
+    expect(dashboardMoney(base)).toEqual({
+      lines: [{ currency: "THB", gmv: 2480320, payout: 96412.5 }],
+      prior: [{ currency: "THB", gmv: 2292348, payout: 86858.1 }],
+    });
+    const noThb: DashboardKpiBlock = {
+      ...KPIS,
+      current: {
+        ...KPIS.current,
+        conversionTotalPayout: 0,
+        conversionTotalSaleAmount: 0,
+      },
+    };
+    expect(dashboardMoney({ ...base, market: "VN", kpis: noThb })).toBeNull();
+    expect(
+      dashboardMoney({ ...base, market: "TH", kpis: noThb }),
+    ).not.toBeNull();
+    expect(dashboardMoney({ ...base, kpis: noThb })).not.toBeNull();
+  });
+});
+
+describe("currencyUnit", () => {
+  it("prints the server's code, and words for a conversion stored without one", () => {
+    expect(currencyUnit("THB")).toBe("THB");
+    expect(currencyUnit("US D")).toBe("US D");
+    expect(currencyUnit("UNKNOWN")).toBe("currency unknown");
   });
 });
 
 describe("buildKpiFrames", () => {
-  const kpis: DashboardKpiBlock = {
-    current: {
-      gogocashUsers: 0,
-      mycashbackUsers: 0,
-      conversionCount: 1284,
-      conversionTotalPayout: 96412.5,
-      conversionTotalSaleAmount: 2480320,
-    },
-    prior: {
-      gogocashUsers: 0,
-      mycashbackUsers: 0,
-      conversionCount: 1102,
-      conversionTotalPayout: 86858.1,
-      conversionTotalSaleAmount: 2292348,
-    },
-    newUsersInPeriod: 1,
-    priorNewUsersInPeriod: 2,
-  };
-
-  it("prints money as two decimals beside THB", () => {
-    const frames = buildKpiFrames(kpis, "30D", COUNTED);
-    expect(frames.map((f) => [f.label, f.value, f.unit])).toEqual([
-      ["Conversions", "1,284", "conversions"],
-      ["Sales through GoGoCash", "2,480,320.00", "THB"],
-      ["Total payout", "96,412.50", "THB"],
-      ["New members", "1", "member"],
+  /** [value, unit, change] of each line of a frame. */
+  const linesOf = (frame: {
+    lines: readonly {
+      value: string;
+      unit: string;
+      delta: { text: string } | null;
+    }[];
+  }) =>
+    frame.lines.map((line) => [
+      line.value,
+      line.unit,
+      line.delta?.text ?? null,
     ]);
-    expect(frames[3].delta?.text).toBe("Down 50.0%");
+
+  it("prints money as two decimals beside its currency", () => {
+    const frames = buildKpiFrames(KPIS, "30D", {
+      lines: [THB_LINE],
+      prior: [PRIOR_THB],
+    });
+    expect(frames.map((f) => [f.label, ...linesOf(f)])).toEqual([
+      ["Conversions", ["1,284", "conversions", "Up 16.5%"]],
+      ["Sales through GoGoCash", ["2,480,320.00", "THB", "Up 8.2%"]],
+      ["Total payout", ["96,412.50", "THB", "Up 11.0%"]],
+      ["New members", ["1", "member", "Down 50.0%"]],
+    ]);
     expect(
       buildKpiFrames(
-        {
-          ...kpis,
-          current: { ...kpis.current, conversionCount: 1 },
-        },
+        { ...KPIS, current: { ...KPIS.current, conversionCount: 1 } },
         "30D",
-        COUNTED,
-      )[0].unit,
+        THB_ONLY,
+      )[0].lines[0].unit,
     ).toBe("conversion");
   });
 
-  it("drops money and its change when it is not counted, and every change for All", () => {
-    const notCounted = buildKpiFrames(kpis, "30D", { kind: "notCounted" });
-    expect(notCounted[1]).toMatchObject({ value: null, delta: null });
-    expect(notCounted[2]).toMatchObject({ value: null, delta: null });
-    expect(notCounted[0].delta).not.toBeNull();
+  it("gives one line per currency, compared with the same currency before, never added together", () => {
+    const [, sales, payout] = buildKpiFrames(KPIS, "30D", {
+      lines: [THB_LINE, USD_LINE],
+      // The period before in another order: paired by currency, not position.
+      prior: [PRIOR_USD, PRIOR_THB],
+    });
+    expect(linesOf(sales)).toEqual([
+      ["2,480,320.00", "THB", "Up 8.2%"],
+      ["1,520.40", "USD", "Up 8.6%"],
+    ]);
+    expect(linesOf(payout)).toEqual([
+      ["96,412.50", "THB", "Up 11.0%"],
+      ["61.25", "USD", "Down 12.5%"],
+    ]);
+  });
+
+  it("shows a country's own currency only, with no 0.00 THB", () => {
+    const [, sales, payout] = buildKpiFrames(
+      {
+        ...KPIS,
+        current: {
+          ...KPIS.current,
+          conversionTotalPayout: 0,
+          conversionTotalSaleAmount: 0,
+        },
+      },
+      "30D",
+      { lines: [USD_LINE], prior: [PRIOR_USD] },
+    );
+    expect(linesOf(sales)).toEqual([["1,520.40", "USD", "Up 8.6%"]]);
+    expect(linesOf(payout)).toEqual([["61.25", "USD", "Down 12.5%"]]);
+  });
+
+  it("leaves out the change of a currency the period before did not have", () => {
+    const [, sales] = buildKpiFrames(KPIS, "30D", {
+      lines: [THB_LINE, USD_LINE],
+      prior: [{ currency: "THB", gmv: 2292348, payout: 86858.1 }],
+    });
+    expect(linesOf(sales)).toEqual([
+      ["2,480,320.00", "THB", "Up 8.2%"],
+      ["1,520.40", "USD", null],
+    ]);
+  });
+
+  it("shows 0.00 THB when nothing converted", () => {
+    const [, sales, payout] = buildKpiFrames(KPIS, "30D", {
+      lines: [],
+      prior: [PRIOR_THB],
+    });
+    expect(linesOf(sales)).toEqual([["0.00", "THB", "Down 100.0%"]]);
+    expect(linesOf(payout)).toEqual([["0.00", "THB", "Down 100.0%"]]);
+  });
+
+  it("drops money when it is not available, and every change for All", () => {
+    const notAvailable = buildKpiFrames(KPIS, "30D", null);
+    expect(notAvailable[1].lines).toEqual([]);
+    expect(notAvailable[2].lines).toEqual([]);
+    expect(notAvailable[0].lines[0].delta).not.toBeNull();
 
     expect(
-      buildKpiFrames(kpis, "All", COUNTED).every((f) => f.delta === null),
+      buildKpiFrames(KPIS, "All", {
+        lines: [THB_LINE, USD_LINE],
+        prior: [PRIOR_THB, PRIOR_USD],
+      }).every((f) => f.lines.every((line) => line.delta === null)),
     ).toBe(true);
   });
 });
@@ -286,11 +394,11 @@ describe("buildShareRows", () => {
       ],
       1284,
       "brand",
-      COUNTED,
+      THB_ONLY,
     );
     expect(shopee).toMatchObject({
       share: "32%",
-      payout: "30,580.00 THB",
+      payout: ["30,580.00 THB"],
       logo: {
         initials: "S",
         tone: "warm",
@@ -303,13 +411,77 @@ describe("buildShareRows", () => {
       [{ key: "a", name: "AccessTrade", conversions: 5, payout: 1 }],
       0,
       "partner",
-      { kind: "notCounted" },
+      null,
     );
     expect(partner).toMatchObject({
       share: "0%",
-      payout: null,
+      payout: [],
       logo: { initials: "AT", tone: "plain", url: null },
     });
+  });
+
+  it("gives a row's payout in each of its currencies, never added together", () => {
+    const mixed: DashboardMoney = {
+      lines: [THB_LINE, USD_LINE],
+      prior: null,
+    };
+    const [agoda, both, unknown] = buildShareRows(
+      [
+        {
+          key: "agoda",
+          name: "Agoda",
+          conversions: 3,
+          payout: 0,
+          moneyByCurrency: [{ currency: "USD", gmv: 60.5, payout: 2.04 }],
+        },
+        {
+          key: "klook",
+          name: "Klook",
+          conversions: 4,
+          payout: 100,
+          moneyByCurrency: [
+            { currency: "THB", gmv: 1000, payout: 100 },
+            { currency: "USD", gmv: 40, payout: 1.5 },
+          ],
+        },
+        {
+          key: "odd",
+          name: "Odd",
+          conversions: 1,
+          payout: 0,
+          moneyByCurrency: [{ currency: "UNKNOWN", gmv: 10, payout: 0.5 }],
+        },
+      ],
+      8,
+      "brand",
+      mixed,
+    );
+    // A USD-only brand never reads 0.00 THB.
+    expect(agoda.payout).toEqual(["2.04 USD"]);
+    expect(both.payout).toEqual(["100.00 THB", "1.50 USD"]);
+    expect(unknown.payout).toEqual(["0.50 currency unknown"]);
+  });
+
+  it("before the promote (#4416), shows a row's THB payout only when the view's money is all THB", () => {
+    const row = { key: "s", name: "Shopee", conversions: 4, payout: 0 };
+    expect(buildShareRows([row], 4, "brand", THB_ONLY)[0].payout).toEqual([
+      "0.00 THB",
+    ]);
+    expect(
+      buildShareRows([row], 4, "brand", { lines: [], prior: null })[0].payout,
+    ).toEqual(["0.00 THB"]);
+    expect(
+      buildShareRows([row], 4, "brand", {
+        lines: [THB_LINE, USD_LINE],
+        prior: null,
+      })[0].payout,
+    ).toEqual([]);
+    expect(
+      buildShareRows([{ ...row, moneyByCurrency: [] }], 4, "brand", {
+        lines: [USD_LINE],
+        prior: null,
+      })[0].payout,
+    ).toEqual([]);
   });
 });
 
