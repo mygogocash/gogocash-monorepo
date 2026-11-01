@@ -30,7 +30,9 @@ Promotion to preview or production is a separate instruction.
   findings). At ≥ ~400 counted lines (excl. lockfiles/generated), **split into
   stacked, verifiable units** instead of one giant PR — see
   `knowledge/delivery/stacked-prs.md`. Put a `## Stack` block in every PR body
-  (order, base branch, depends-on / unlocks). Stage explicit paths only.
+  (order, base branch, depends-on / unlocks). Do not open a new PR stacked on
+  another open PR for the same card (`Part of #N`); wait until that PR merges,
+  then branch from `main`. Stage explicit paths only.
 - **CI note:** Depot `ci.yml` / `devsecops.yml` only run for PRs into `main`.
   Upper stack layers (base = another branch) get no CI until they retarget
   `main` or the founder opts into CI-on-all-bases (Depot cost). Do **not**
