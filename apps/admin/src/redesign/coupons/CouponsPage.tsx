@@ -25,7 +25,9 @@ import CouponEditor from "./CouponEditor";
 import CouponNumbersPanel from "./CouponNumbersPanel";
 import {
   buildCouponListRow,
+  canDeleteCoupon,
   countCouponFrames,
+  couponBrandFilterOptions,
   filterCouponsByFrame,
   type CouponFrameKey,
   type CouponListRow,
@@ -53,10 +55,12 @@ type PanelMode =
  */
 export default function CouponsPage() {
   const queryClient = useQueryClient();
-  const { can, canMutateGlobal } = usePermissions();
+  const { can, canMutateGlobal, role, apiRole } = usePermissions();
   const mayWrite = can("coupon:manage") && (canMutateGlobal ?? true);
+  const mayDelete = mayWrite && canDeleteCoupon({ role, apiRole });
 
   const [search, setSearch] = useState("");
+  const [brand, setBrand] = useState("");
   const [frame, setFrame] = useState<CouponFrameKey | null>(null);
   const [page, setPage] = useState(1);
   const [panel, setPanel] = useState<PanelMode | null>(null);
@@ -74,10 +78,15 @@ export default function CouponsPage() {
 
   const coupons = listQ.data?.data ?? [];
   const frameCounts = useMemo(() => countCouponFrames(coupons), [coupons]);
-  const filtered = useMemo(
-    () => filterCouponsByFrame(coupons, frame),
-    [coupons, frame],
+  const brandOptions = useMemo(
+    () => couponBrandFilterOptions(coupons),
+    [coupons],
   );
+  const filtered = useMemo(() => {
+    const byFrame = filterCouponsByFrame(coupons, frame);
+    if (!brand) return byFrame;
+    return byFrame.filter((row) => buildCouponListRow(row).brand === brand);
+  }, [brand, coupons, frame]);
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageSafe = Math.min(page, totalPages);
@@ -248,7 +257,7 @@ export default function CouponsPage() {
         key: "actions",
         header: "Actions",
         hideHeader: true,
-        width: mayWrite ? "168px" : "88px",
+        width: mayDelete ? "168px" : mayWrite ? "140px" : "88px",
         align: "end",
         cell: (row) => {
           const coupon = couponById(row.id);
@@ -265,36 +274,36 @@ export default function CouponsPage() {
                 View
               </Button>
               {mayWrite ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="text"
-                    size="sm"
-                    aria-label={`Edit ${row.name}`}
-                    onClick={() => openEdit(coupon)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="textDanger"
-                    size="sm"
-                    aria-label={`Delete ${row.name}`}
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleteId(row.id);
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  variant="text"
+                  size="sm"
+                  aria-label={`Edit ${row.name}`}
+                  onClick={() => openEdit(coupon)}
+                >
+                  Edit
+                </Button>
+              ) : null}
+              {mayDelete ? (
+                <Button
+                  type="button"
+                  variant="textDanger"
+                  size="sm"
+                  aria-label={`Delete ${row.name}`}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteId(row.id);
+                  }}
+                >
+                  Delete
+                </Button>
               ) : null}
             </div>
           );
         },
       },
     ],
-    [couponById, mayWrite, openEdit, openView],
+    [couponById, mayDelete, mayWrite, openEdit, openView],
   );
 
   return (
@@ -351,6 +360,24 @@ export default function CouponsPage() {
           setSearch(value);
           setPage(1);
         }}
+        filters={
+          brandOptions.length > 0
+            ? [
+                {
+                  label: "Brand",
+                  value: brand,
+                  options: [
+                    { value: "", label: "All brands" },
+                    ...brandOptions,
+                  ],
+                  onChange: (value) => {
+                    setBrand(value);
+                    setPage(1);
+                  },
+                },
+              ]
+            : []
+        }
         height={36}
       />
 
@@ -392,6 +419,7 @@ export default function CouponsPage() {
           text="Clear the frame or search to see more coupons."
           onClearFilters={() => {
             setFrame(null);
+            setBrand("");
             setSearch("");
             setPage(1);
           }}

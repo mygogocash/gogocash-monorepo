@@ -63,7 +63,14 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) => !perms.denied.has(permission),
     canMutateGlobal: perms.canMutateGlobal,
-    apiRole: perms.role === "viewer" ? "viewer" : "approver",
+    apiRole:
+      perms.role === "viewer"
+        ? "viewer"
+        : perms.role === "editor"
+          ? "support"
+          : perms.role === "super_admin"
+            ? "superadmin"
+            : "approver",
     role: perms.role,
     ready: true,
   }),
@@ -85,6 +92,7 @@ import {
   FIXTURE_LIVE,
   FIXTURE_NOW,
   FIXTURE_NUMBERS,
+  FIXTURE_STARTS_LATER,
 } from "./couponFixtures";
 
 function renderPage() {
@@ -260,6 +268,19 @@ describe("CouponsPage: drawn states", () => {
     expect(screen.getByRole("button", { name: "View Save ten" })).toBeTruthy();
   });
 
+  it("editor may Add / Edit but not Delete", async () => {
+    perms.role = "editor";
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Save ten")).toBeTruthy();
+    });
+    expect(screen.getByRole("button", { name: "Add a coupon" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit Save ten" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Delete Save ten" }),
+    ).toBeNull();
+  });
+
   it("filters the list from the Live frame", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();
@@ -271,10 +292,35 @@ describe("CouponsPage: drawn states", () => {
     expect(screen.queryByText("August twenty")).toBeNull();
     expect(screen.queryByText("June five")).toBeNull();
   });
+
+  it("Brand filter narrows the list", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    api.listCoupons.mockResolvedValue(
+      couponListResponse([
+        FIXTURE_LIVE,
+        {
+          ...FIXTURE_STARTS_LATER,
+          offer_id: {
+            _id: "o-lazada",
+            offer_name: "Lazada TH",
+            offer_name_display: "Lazada TH",
+          },
+        },
+      ]),
+    );
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Save ten")).toBeTruthy();
+      expect(screen.getByText("August twenty")).toBeTruthy();
+    });
+    await user.selectOptions(screen.getByLabelText("Brand"), "Lazada TH");
+    expect(screen.getByText("August twenty")).toBeTruthy();
+    expect(screen.queryByText("Save ten")).toBeNull();
+  });
 });
 
 describe("CouponNumbersPanel record gate", () => {
-  it("does not offer Record a use without a real API", async () => {
+  it("offers Record a use when the admin may manage coupons", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPage();
     await waitFor(() => {
@@ -286,7 +332,10 @@ describe("CouponNumbersPanel record gate", () => {
     await waitFor(() => {
       expect(api.loadCouponNumbers).toHaveBeenCalled();
     });
-    expect(screen.queryByRole("button", { name: "Record a use" })).toBeNull();
+    const panel = await screen.findByRole("dialog", { name: "Save ten" });
+    expect(
+      within(panel).getByRole("button", { name: "Record a use" }),
+    ).toBeTruthy();
     expect(FIXTURE_LIVE.name).toBe("Save ten");
   });
 });

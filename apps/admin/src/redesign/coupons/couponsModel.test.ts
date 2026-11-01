@@ -8,7 +8,9 @@ import {
 } from "./couponFixtures";
 import {
   buildCouponListRow,
+  canDeleteCoupon,
   countCouponFrames,
+  couponBrandFilterOptions,
   couponStatusWords,
   filterCouponsByFrame,
 } from "./couponsModel";
@@ -48,6 +50,21 @@ describe("couponsModel", () => {
     ]);
     expect(filterCouponsByFrame(list, "ended", FIXTURE_NOW)).toEqual([
       FIXTURE_ENDED,
+    ]);
+  });
+
+  it("Delete is Admin / Super Admin only", () => {
+    expect(canDeleteCoupon({ role: "admin", apiRole: "approver" })).toBe(true);
+    expect(
+      canDeleteCoupon({ role: "super_admin", apiRole: "superadmin" }),
+    ).toBe(true);
+    expect(canDeleteCoupon({ role: "editor", apiRole: "support" })).toBe(false);
+    expect(canDeleteCoupon({ role: "viewer", apiRole: "viewer" })).toBe(false);
+  });
+
+  it("lists unique brands for the Brand filter", () => {
+    expect(couponBrandFilterOptions([FIXTURE_LIVE])).toEqual([
+      { value: "Shopee TH", label: "Shopee TH" },
     ]);
   });
 });

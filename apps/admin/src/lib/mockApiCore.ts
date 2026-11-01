@@ -96,6 +96,10 @@ import {
 import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
+import {
+  listMockCouponRedemptions,
+  tryMockCouponRedemptionsRequest,
+} from "@/lib/mockCouponRedemptions";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
@@ -2285,6 +2289,13 @@ function handleMockGET(
   if (path[0] === "offer" && path[1] === "coupons" && path[3] === "insights") {
     const coupon = mockCoupons.find((item) => item._id === path[2]);
     if (!coupon) return jsonErr(404, { message: "Coupon not found." });
+    // #4237: uses recorded through the Record-a-use mock module.
+    const recorded = listMockCouponRedemptions(path[2] ?? "");
+    const usageAmount = Math.max(coupon.quantity_used ?? 0, recorded.length);
+    const totalPages =
+      recorded.length === 0
+        ? 0
+        : Math.max(1, Math.ceil(recorded.length / limit));
     return ok({
       coupon: {
         code: coupon.code,
@@ -2298,15 +2309,15 @@ function handleMockGET(
         codeCopies: 0,
         copyRate: 0,
         detailViews: 0,
-        usageAmount: coupon.quantity_used ?? 0,
+        usageAmount,
         usageUnit: "redemptions",
       },
       redemptions: {
-        data: [],
+        data: recorded.slice((page - 1) * limit, page * limit),
         limit,
         page,
-        total: 0,
-        totalPages: 0,
+        total: recorded.length,
+        totalPages,
       },
     });
   }
@@ -7148,6 +7159,10 @@ export async function handleMockApiRequest(
   // #3133 F2: the saved shop orders watch runs (Conversion Management, Shop orders watch tab).
   const shopOrdersWatchHit = tryMockShopOrdersWatchRequest(input);
   if (shopOrdersWatchHit) return shopOrdersWatchHit;
+
+  // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
+  const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
+  if (couponRedemptionsHit) return couponRedemptionsHit;
 
   switch (m) {
     case "GET":

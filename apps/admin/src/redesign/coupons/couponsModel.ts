@@ -207,6 +207,39 @@ export function buildCouponListRow(
   };
 }
 
+/**
+ * Delete is Admin / Super Admin only (API `@Roles('approver')`, mock gate).
+ * Editors with `coupon:manage` may still Add / Edit and Record a use.
+ */
+export function canDeleteCoupon(role: {
+  role?: string | null;
+  apiRole?: string | null;
+}): boolean {
+  const ui = (role.role ?? "").toLowerCase();
+  const api = (role.apiRole ?? "").toLowerCase();
+  return (
+    ui === "admin" ||
+    ui === "super_admin" ||
+    api === "approver" ||
+    api === "superadmin" ||
+    api === "super_admin"
+  );
+}
+
+/** Unique brand labels for the Brand filter, sorted. */
+export function couponBrandFilterOptions(
+  coupons: readonly CouponData[],
+): { value: string; label: string }[] {
+  const names = new Set<string>();
+  for (const coupon of coupons) {
+    const label = couponBrandLabel(coupon).trim();
+    if (label) names.add(label);
+  }
+  return [...names]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ value: name, label: name }));
+}
+
 export function countCouponFrames(
   coupons: readonly CouponData[],
   now: Date = new Date(),

@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { CouponData } from "@/types/coupon";
 
@@ -91,8 +90,9 @@ export default function CouponNumbersPanel({
 
   const status = couponStatusWords(coupon, now);
   const { discount, limits } = couponDiscountLimitsLine(coupon);
-  const canRecord =
-    canManage && isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL);
+  // Support+ with coupon:manage (API `@Roles('support')`). Mock answers
+  // Record a use via mockCouponRedemptions (#4237) — never hide it in mock.
+  const canRecord = canManage;
 
   return (
     <DetailPanel
