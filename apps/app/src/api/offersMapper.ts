@@ -8,6 +8,8 @@ export type MyOfferRow = {
   id: string;
   offer_id: string;
   offer_name: string;
+  /** #4938 (D12): a Shopee TH row; the screen shows no Copy Link on it. */
+  shareRestricted: boolean;
 };
 
 const MONTH_LABELS = [
@@ -31,6 +33,7 @@ export function mapMyOffersToRows(records: MyOfferRecord[]): MyOfferRow[] {
     id: record._id || `my-offer-${index}`,
     offer_id: record.offer_id === undefined ? "" : String(record.offer_id),
     offer_name: record.offer_name?.trim() ?? "",
+    shareRestricted: record.share_restricted === true,
   }));
 }
 

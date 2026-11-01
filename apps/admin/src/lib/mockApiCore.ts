@@ -1796,6 +1796,7 @@ function handleMockGET(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 
@@ -3920,11 +3921,6 @@ async function handleMockPOST(
           commissionStore = Number.isNaN(n) ? null : n;
         }
       }
-      const rateLine =
-        commissionStore != null && !Number.isNaN(commissionStore)
-          ? [`${commissionStore}%`]
-          : ["0%"];
-
       const parseBool = (v: unknown, fallback: boolean): boolean => {
         if (typeof v === "boolean") return v;
         if (typeof v === "string") {
@@ -3996,7 +3992,9 @@ async function handleMockPOST(
         __v: 0,
         categories: "Shopping",
         commission_tracking: "CPS",
-        commissions: rateLine,
+        // #5125: as the API, Create Brand stores no partner rate; the typed
+        // member rate goes only to `commission_store`.
+        commissions: [],
         countries,
         currency,
         datetime_created: ts,
@@ -4249,20 +4247,19 @@ async function handleMockPOST(
       });
     }
     const affiliateNetworkId = requestedNw || expectedNw;
+    // #5125: as the API, the partner rate only, 0 when none is on file. Never
+    // `commission_store` (the member rate): Auto takes the fee off this number.
     const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-    let base =
-      fromPartner > 0
-        ? fromPartner
-        : offer.commission_store != null
-          ? offer.commission_store
-          : 0;
     /** Mock: slight variance by network feed (replace with real API merge). */
     const networkBonus: Record<string, number> = {
       involve_asia: 0.05,
       optimise: 0.02,
       accesstrade: 0.03,
     };
-    base += networkBonus[affiliateNetworkId] ?? 0;
+    const base =
+      fromPartner > 0
+        ? fromPartner + (networkBonus[affiliateNetworkId] ?? 0)
+        : 0;
     const bestRatePercent = Math.round(base * 100) / 100;
     const suggestedDeeplink = buildSuggestedAppDeeplink(
       offer,
@@ -6096,6 +6093,7 @@ async function handleMockPATCH(
       updatedAt: user.updatedAt,
       scope: user.scope,
       countrySet: user.countrySet,
+      permissions: getRoleDef(user.role)?.permissions ?? [],
     });
   }
 

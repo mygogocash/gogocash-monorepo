@@ -81,7 +81,8 @@ export default function CreateQuestPage() {
     mutationFn: () => launchCreateQuest(draft),
     onSuccess: ({ questId }) => {
       setLaunchError(null);
-      router.push(`/quest/${encodeURIComponent(questId)}`);
+      // /quest/<id> has no page; the quest's edit page is the one that opens.
+      router.push(`/quest/${encodeURIComponent(questId)}/edit`);
     },
     onError: (error) => {
       setLaunchError(

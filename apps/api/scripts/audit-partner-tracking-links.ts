@@ -3,14 +3,24 @@
  * fields already hold a partner tracking link (Involve, AccessTrade, Optimise
  * or Impact). The save paths now refuse new ones. A row found here keeps
  * serving its link to members until an admin replaces it, and a save that
- * sends that field is refused until then.
+ * sends that field is refused until then. A value longer than 4096 characters
+ * is listed too: the save paths refuse it unread.
  *
- * WHAT IT REPORTS: per collection, how many rows hold one, and per row only
- * its `_id` and the field path (for example `popups[1].link`). Never the link,
- * its host, or any member data.
+ * WHAT IT REPORTS: first the hosts the rule checked, per network (hosts only);
+ * then, per collection, how many rows hold one, and per row only its `_id` and
+ * the field path (for example `popups[1].link`). Never a stored link or any
+ * member data.
  *
  * It writes nothing: the audit receives a read-only facade and has no apply
  * mode.
+ *
+ * BEFORE RUNNING IT FOR PRODUCTION: the rule reads the ops settings
+ * INVOLVE_TRACKING_HOSTS, ACCESSTRADE_TRACKING_HOSTS, IMPACT_TRACKING_HOSTS and
+ * OPTIMISE_TRACKING_HOSTS on the machine that runs it (this shell, then
+ * apps/api/.env), not production's. Export production's four values first
+ * (hosts, not secrets), and an empty value for any that production does not
+ * set; otherwise a row holding a host only production trusts is not counted.
+ * Compare the printed hosts with production's before using the counts.
  *
  * Usage (production: a READ-ONLY user):
  *   MONGO_URI='<read-only uri>' npm run audit:partner-tracking-links
@@ -19,7 +29,10 @@
 
 import 'dotenv/config';
 
+import { PARTNER_TRACKING_HOSTS } from '@gogocash/contracts';
+
 import { isPartnerTrackingUrl } from '../src/affiliate/partner-tracking-url';
+import { configuredTrackingHosts } from '../src/affiliate/tracking-link-authority';
 import {
   runReadOnlyAuditCli,
   type ReadOnlyAuditDb,
@@ -156,11 +169,81 @@ export function formatPartnerTrackingLinksReport(
   return lines.join('\n');
 }
 
+/** The ops setting that adds hosts to each network's list (keys of PARTNER_TRACKING_HOSTS). */
+const OPS_HOST_SETTINGS = [
+  ['involve_asia', 'INVOLVE_TRACKING_HOSTS'],
+  ['accesstrade', 'ACCESSTRADE_TRACKING_HOSTS'],
+  ['optimise', 'OPTIMISE_TRACKING_HOSTS'],
+  ['impact', 'IMPACT_TRACKING_HOSTS'],
+] as const;
+
+export type PartnerTrackingHostsInEffect = ReadonlyArray<{
+  network: string;
+  setting: string;
+  builtIn: readonly string[];
+  fromSetting: readonly string[];
+}>;
+
+/**
+ * #4938: the hosts the rule checks on THIS machine, per network: the built-in
+ * list and the hosts its ops setting adds, as hosts only (never the setting's
+ * raw text). The settings come from `env` (this shell, then apps/api/.env),
+ * not from production.
+ */
+export function partnerTrackingHostsInEffect(
+  env: NodeJS.ProcessEnv = process.env,
+): PartnerTrackingHostsInEffect {
+  return OPS_HOST_SETTINGS.map(([network, setting]) => ({
+    network,
+    setting,
+    builtIn: PARTNER_TRACKING_HOSTS[network],
+    fromSetting: configuredTrackingHosts(env[setting]),
+  }));
+}
+
+function formatPartnerTrackingHosts(
+  hosts: PartnerTrackingHostsInEffect,
+): string {
+  const lines = [
+    "Hosts checked, from this machine's *_TRACKING_HOSTS settings (export production's values first):",
+  ];
+  for (const entry of hosts) {
+    const added =
+      entry.fromSetting.length > 0 ? entry.fromSetting.join(', ') : '(none)';
+    lines.push(
+      `  ${entry.network}: ${entry.builtIn.join(', ')}`,
+      `    + ${entry.setting}: ${added}`,
+    );
+  }
+  lines.push("  Also refused on any host: our Impact account's click path.");
+  return lines.join('\n');
+}
+
+/** What the command prints: the hosts checked, then the report; or both as JSON. */
+export function partnerTrackingLinksAuditOutput(
+  summary: PartnerLinkAuditSummary,
+  hosts: PartnerTrackingHostsInEffect,
+  json: boolean,
+): string {
+  return json
+    ? JSON.stringify(
+        { audit: 'partner-tracking-links', hosts, ...summary },
+        null,
+        2,
+      )
+    : `${formatPartnerTrackingHosts(hosts)}\n\n${formatPartnerTrackingLinksReport(summary)}`;
+}
+
 const USAGE = `Usage: npm run audit:partner-tracking-links -- [--json]
 
-Read-only audit for #4938. Lists the stored admin link fields that already hold
-a partner tracking link: per collection the count, per row only its _id and
-the field path. Writes nothing.
+Read-only audit for #4938. Prints the hosts the rule checked, then lists the
+stored admin link fields that already hold a partner tracking link: per
+collection the count, per row only its _id and the field path. Writes nothing.
+
+The rule reads INVOLVE_TRACKING_HOSTS, ACCESSTRADE_TRACKING_HOSTS,
+IMPACT_TRACKING_HOSTS and OPTIMISE_TRACKING_HOSTS on this machine (this shell,
+then apps/api/.env), not production's: export production's four values first,
+and an empty value for any that production does not set.
 
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;
@@ -170,15 +253,11 @@ if (require.main === module) {
     name: 'audit-partner-tracking-links',
     argv: process.argv.slice(2),
     usage: USAGE,
-    run: async (db, parsed) => {
-      const summary = await runPartnerTrackingLinksAudit(db);
-      return parsed.json
-        ? JSON.stringify(
-            { audit: 'partner-tracking-links', ...summary },
-            null,
-            2,
-          )
-        : formatPartnerTrackingLinksReport(summary);
-    },
+    run: async (db, parsed) =>
+      partnerTrackingLinksAuditOutput(
+        await runPartnerTrackingLinksAudit(db),
+        partnerTrackingHostsInEffect(),
+        parsed.json,
+      ),
   });
 }

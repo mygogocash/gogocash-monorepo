@@ -245,4 +245,28 @@ describe('SponsorService (admin CRUD gates)', () => {
       }),
     );
   });
+
+  it('createMission refuses a destination too long to check (#4938 review L3)', async () => {
+    const { service, campaign, missionModel } = build();
+    const base = 'https://app.example-saas.com/signup?q=';
+    const error = await service
+      .createMission({
+        campaign_id: String(campaign._id),
+        title_th: 'Sponsored mission',
+        cta_label_th: 'Go',
+        creative_url: 'https://media.gogocash.co/sponsor/creative.webp',
+        destination_url: `${base}${'a'.repeat(4097 - base.length)}`,
+        multiplier: 1,
+      })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({
+      message:
+        'destination_url is longer than 4096 characters, too long to check for a partner tracking link.',
+    });
+    expect(missionModel.create).not.toHaveBeenCalled();
+  });
 });

@@ -1,3 +1,4 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { DiscoverService } from './discover.service';
@@ -43,16 +44,16 @@ describe('DiscoverService', () => {
 
   it('adds an item to a section via findOneAndUpdate upsert', async () => {
     model.findOneAndUpdate.mockResolvedValue({
-      type: 'trending',
+      type: 'trending_offer',
       items: [{ offer_id: '10' }],
     });
-    const res = await service.addItem('trending', {
+    const res = await service.addItem('trending_offer', {
       offer_id: '10',
       custom_title: 'Deal',
     });
     expect(res).toBeDefined();
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
-      { type: 'trending' },
+      { type: 'trending_offer' },
       expect.objectContaining({
         $push: expect.any(Object),
       }),
@@ -74,7 +75,7 @@ describe('DiscoverService', () => {
     model.findOneAndUpdate.mockClear();
     await expect(
       service.addItem(
-        'trending',
+        'trending_offer',
         { offer_id: '10' },
         {
           scope: { kind: 'country', countryCodes: ['TH'] },
@@ -89,11 +90,11 @@ describe('DiscoverService', () => {
 
   it('addItem > with actor > appends discover_item.added', async () => {
     model.findOneAndUpdate.mockResolvedValue({
-      type: 'trending',
+      type: 'trending_offer',
       items: [{ _id: 'abc', offer_id: '10', custom_title: 'Deal' }],
     });
     await service.addItem(
-      'trending',
+      'trending_offer',
       { offer_id: '10', custom_title: 'Deal' },
       undefined,
       { id: 'admin-1', label: 'Ops' },
@@ -104,5 +105,102 @@ describe('DiscoverService', () => {
         entity_type: 'discover_item',
       }),
     );
+  });
+
+  describe('add guards (#5127)', () => {
+    it.each([
+      'hero_banner',
+      'featured_merchant',
+      'featured_category',
+      'trending_offer',
+    ])('still creates the %s section on its first add', async (type) => {
+      model.findOneAndUpdate.mockResolvedValue({
+        type,
+        items: [{ offer_id: '10' }],
+      });
+      await service.addItem(type, { offer_id: '10' });
+      expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+        { type },
+        expect.any(Object),
+        { upsert: true, returnDocument: 'after' },
+      );
+    });
+
+    it('refuses an unknown section type with a 400 and creates nothing', async () => {
+      model.findOneAndUpdate.mockClear();
+      await expect(
+        service.addItem('made_up', { offer_id: '10' }, undefined, {
+          id: 'admin-1',
+          label: 'Ops',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reorderItems guards (#5127)', () => {
+    const actor = { id: 'admin-1', label: 'Ops' };
+    const makeSection = () => {
+      const section: any = {
+        type: 'trending_offer',
+        items: [
+          { offer_id: 'a', sort_order: 0 },
+          { offer_id: 'b', sort_order: 1 },
+          { offer_id: 'c', sort_order: 2 },
+        ],
+        save: jest.fn().mockResolvedValue(undefined),
+      };
+      model.findOne.mockResolvedValue(section);
+      return section;
+    };
+
+    it('answers 404 for a missing section', async () => {
+      model.findOne.mockResolvedValue(null);
+      await expect(
+        service.reorderItems('trending_offer', ['a'], undefined, actor),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a list that leaves an item out', ['a', 'b']],
+      ['a repeated id', ['a', 'a', 'b', 'c']],
+      ['a repeated id that keeps the length', ['a', 'a', 'c']],
+      ['an id that is not in the section', ['a', 'b', 'z']],
+      ['an extra id', ['a', 'b', 'c', 'd']],
+    ])('answers 400 for %s and saves nothing', async (_name, order) => {
+      const section = makeSection();
+      await expect(
+        service.reorderItems('trending_offer', order, undefined, actor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(section.save).not.toHaveBeenCalled();
+      expect(section.items).toHaveLength(3);
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('saves a full permutation and logs exactly one event', async () => {
+      const section = makeSection();
+      await expect(
+        service.reorderItems(
+          'trending_offer',
+          ['c', 'a', 'b'],
+          undefined,
+          actor,
+        ),
+      ).resolves.toEqual({ success: true });
+      expect(section.save).toHaveBeenCalledTimes(1);
+      expect(section.items.map((i: any) => [i.offer_id, i.sort_order])).toEqual(
+        [
+          ['c', 0],
+          ['a', 1],
+          ['b', 2],
+        ],
+      );
+      expect(adminActivity.append).toHaveBeenCalledTimes(1);
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'discover_item.reordered' }),
+      );
+    });
   });
 });

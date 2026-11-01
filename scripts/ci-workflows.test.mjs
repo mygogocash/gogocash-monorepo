@@ -2593,6 +2593,22 @@ test('release automation never forces, never skips evidence, and keeps productio
     /was not merged/,
     'a refusal must fail the job visibly — run #1 refused and reported green',
   );
+  const lockAt = automerge.indexOf('node scripts/risk-tier.mjs --founder-locked');
+  const mergeAt = automerge.indexOf('gh pr merge');
+  assert.ok(
+    lockAt !== -1 && mergeAt !== -1 && lockAt < mergeAt,
+    'automerge must run the founder-lock check before gh pr merge',
+  );
+  assert.match(
+    automerge,
+    /founder-locked path; founder merges/,
+    'a founder-locked refusal must be visible in the log and the PR comment',
+  );
+  assert.match(
+    automerge,
+    /ref: main/,
+    'automerge must run the policy script from main, not the PR head',
+  );
   assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
   assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');
 

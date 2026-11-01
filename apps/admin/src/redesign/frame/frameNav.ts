@@ -1,3 +1,4 @@
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import {
   isNavSubItemVisible,
@@ -18,7 +19,8 @@ import type { FrameIconName } from "./frameIcons";
  * built: they open blank pages until their server is ready (owner, 25 Oct
  * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
  * open the classic quest list (`/quest?panel=…`; the classic editor has them
- * per quest) until pages 61–62 ship; Quest tasks (#4250) opens `/quest/tasks`.
+ * per quest) until pages 61–62 ship; Quest tasks (#4250) opens `/quest/tasks`
+ * while its piece is on and `/quest?panel=tasks` while it is off (#5128).
  * Each of those tickets changes only its own line (#4354). Test orders and
  * Shop orders watch sit under Conversions
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
@@ -490,6 +492,23 @@ function frameGate(path: string): NavSubItem {
   return { name: path, path, ...(permission ? { permission } : {}) };
 }
 
+/**
+ * A line whose page is built behind its own piece. While the piece is off the
+ * route renders nothing, so the line opens the classic page that has the same
+ * job (#5128). Keyed by the line's path in FRAME_SECTIONS.
+ */
+const PIECE_FALLBACK_PATHS: Readonly<
+  Record<string, { piece: "quest-tasks"; fallback: string }>
+> = {
+  "/quest/tasks": { piece: "quest-tasks", fallback: "/quest?panel=tasks" },
+};
+
+function pathForPieces(item: FrameNavItem): FrameNavItem {
+  const rule = PIECE_FALLBACK_PATHS[item.path];
+  if (!rule || isAdminDesignMixOn(rule.piece)) return item;
+  return { ...item, path: rule.fallback };
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
  *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
  *  sections are dropped. */
@@ -506,7 +525,7 @@ export function visibleFrameSections(
           group.items.filter((item) =>
             isNavSubItemVisible(frameGate(item.path), can, apiRole),
           ),
-        ),
+        ).map(pathForPieces),
       }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0);

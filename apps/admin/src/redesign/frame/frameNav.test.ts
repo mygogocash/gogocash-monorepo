@@ -386,6 +386,35 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
   });
 });
 
+describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
+  const questTasksPath = () =>
+    visibleFrameSections(allowAll, "superadmin")
+      .flatMap((s) => s.groups.flatMap((g) => g.items))
+      .find((i) => i.label === "Quest tasks")?.path;
+
+  it("given quest-tasks off > then the line opens the classic list's tasks shortcut, not a blank page", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    expect(questTasksPath()).toBe("/quest?panel=tasks");
+  });
+
+  it("given quest-tasks unset > then the same fallback (fails closed)", () => {
+    expect(questTasksPath()).toBe("/quest?panel=tasks");
+  });
+
+  it("given quest-tasks on > then /quest/tasks", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(questTasksPath()).toBe("/quest/tasks");
+  });
+
+  it("given quest-tasks off > then the fallback is a page the app has and no two lines share it", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+    const paths = framePaths(visibleFrameSections(allowAll, "superadmin"));
+    const routes = new Set(appRoutes());
+    for (const path of paths) expect(routes.has(path.split("?")[0])).toBe(true);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+});
+
 describe("FRAME_SECTIONS > Unclaimed (#3108)", () => {
   it("lists it under Conversions To check after Held conversions", () => {
     const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
@@ -575,7 +604,8 @@ describe("frameBreadcrumbTrail", () => {
 });
 
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
-  it("given every permission > then the whole menu shows", () => {
+  it("given every permission and every piece on > then the whole menu shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
       framePaths(FRAME_SECTIONS),
     );

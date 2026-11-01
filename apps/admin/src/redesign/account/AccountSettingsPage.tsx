@@ -15,11 +15,34 @@ import Notice from "../ui/Notice";
 import AppearanceToggle from "./AppearanceToggle";
 import { PASSWORD_CHANGED_HREF } from "./PasswordChangedNotice";
 
+/** The API's words for an accepted change (user-admin-service.ts). */
+const PASSWORD_UPDATED = "Password updated. Please sign in again.";
+
+/** For a sign-out failure that brings no words of the admin client's own. */
+const SIGN_OUT_UNFINISHED =
+  "Couldn't finish signing out. Check your connection and try again.";
+
+/**
+ * The sign-out's own words when the admin client wrote them: its errors carry
+ * a status (`apiClient.logoutBffAdminSession`). NextAuth's raw failures, such
+ * as "Failed to fetch", get SIGN_OUT_UNFINISHED instead.
+ */
+function signOutWords(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number"
+    ? getApiErrorMessage(error, SIGN_OUT_UNFINISHED)
+    : SIGN_OUT_UNFINISHED;
+}
+
 /**
  * Page 83, boards 2A–2C · Account settings (#4335). Three parts that each
  * save on their own; each Save stays off until its part changes. A password
  * change signs out of both sessions and opens sign-in with
- * `/signin?passwordChanged=1` so page 81 can show the green line.
+ * `/signin?passwordChanged=1` so page 81 can show the green line. A refused
+ * change shows the server's words and signs nobody out. If the change is
+ * accepted but this browser's sign-out cannot be confirmed, the page says the
+ * password was updated, then the sign-out's words, and offers Finish signing
+ * out (#5110).
  */
 export default function AccountSettingsPage() {
   const { data: session, update } = useSession();
@@ -34,6 +57,10 @@ export default function AccountSettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  // Set when the change was accepted but this browser's sign-out was not
+  // confirmed (#5110): the words shown above Finish signing out.
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +121,35 @@ export default function AccountSettingsPage() {
     }
   }
 
+  /**
+   * Ends this browser's session after an accepted change and opens sign-in
+   * with the marker. Safe to repeat: the API ended every older session when it
+   * accepted the change (`session_version` + 1), so a retry can only finish the
+   * job. A failure keeps the session and says so, beside Finish signing out.
+   */
+  async function finishSignOut() {
+    setSigningOut(true);
+    try {
+      await performAdminSignOut({
+        directApi: isAdminDirectApiEnabled(),
+        revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
+        revokeBffSession: () => apiClient.logoutBffAdminSession(),
+        nextAuthSignOut: async () => {
+          await signOut({ callbackUrl: PASSWORD_CHANGED_HREF });
+        },
+        clearMockSession: () =>
+          window.localStorage.removeItem("mock_authenticated"),
+        redirectToSignIn: () => {
+          window.location.href = PASSWORD_CHANGED_HREF;
+        },
+      });
+    } catch (error) {
+      setSignOutError(`${PASSWORD_UPDATED} ${signOutWords(error)}`);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   async function handlePasswordSave(event: FormEvent) {
     event.preventDefault();
     if (newPassword.length < 8) {
@@ -111,32 +167,23 @@ export default function AccountSettingsPage() {
         currentPassword,
         password: newPassword,
       });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      await performAdminSignOut({
-        directApi: isAdminDirectApiEnabled(),
-        revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
-        revokeBffSession: () => apiClient.logoutBffAdminSession(),
-        nextAuthSignOut: async () => {
-          await signOut({ callbackUrl: PASSWORD_CHANGED_HREF });
-        },
-        clearMockSession: () =>
-          window.localStorage.removeItem("mock_authenticated"),
-        redirectToSignIn: () => {
-          window.location.href = PASSWORD_CHANGED_HREF;
-        },
-      });
     } catch (error) {
+      // 2C: the server's words, and nobody is signed out.
       setPasswordError(
         getApiErrorMessage(
           error,
           "Couldn't update your password. Please try again, or contact an administrator if it continues.",
         ),
       );
-    } finally {
       setPasswordSaving(false);
+      return;
     }
+    // The old password no longer works: clear the boxes so nothing resends it.
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    await finishSignOut();
+    setPasswordSaving(false);
   }
 
   return (
@@ -265,6 +312,22 @@ export default function AccountSettingsPage() {
             </Button>
           </div>
         </form>
+        {signOutError ? (
+          <div className="flex max-w-md flex-col gap-4">
+            <p role="alert" className="text-ggc-body text-ggc-ink m-0">
+              {signOutError}
+            </p>
+            <div>
+              <Button
+                disabled={signingOut}
+                aria-label="Finish signing out"
+                onClick={() => void finishSignOut()}
+              >
+                {signingOut ? "Signing out…" : "Finish signing out"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <section

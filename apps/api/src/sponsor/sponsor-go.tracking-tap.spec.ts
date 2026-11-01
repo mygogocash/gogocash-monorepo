@@ -18,6 +18,9 @@ describe('SponsorGoService tracking taps (#2873)', () => {
     taps?: Record<string, jest.Mock> | TrackingTapService;
     destinationKind?: string;
     network?: 'accesstrade' | 'involve';
+    /** #4938: the campaign deeplink and the mission destination, when a test needs them apart. */
+    campaignDeeplink?: string;
+    missionDestination?: string;
   }) {
     const network = opts.network ?? 'accesstrade';
     const link = {
@@ -44,7 +47,8 @@ describe('SponsorGoService tracking taps (#2873)', () => {
       _id: new Types.ObjectId(),
       campaign_id: new Types.ObjectId(),
       status: 'live',
-      destination_url: 'https://merchant.example/landing',
+      destination_url:
+        opts.missionDestination ?? 'https://merchant.example/landing',
     };
     const campaign = {
       _id: new Types.ObjectId(),
@@ -52,7 +56,7 @@ describe('SponsorGoService tracking taps (#2873)', () => {
       source: 'accesstrade',
       offer_id: 520,
       merchant_id: 42,
-      deeplink: 'https://merchant.example/landing',
+      deeplink: opts.campaignDeeplink ?? 'https://merchant.example/landing',
     };
     const exec = (value: unknown) => ({ exec: () => Promise.resolve(value) });
     const eventModel = { create: jest.fn().mockResolvedValue({}) };
@@ -133,6 +137,28 @@ describe('SponsorGoService tracking taps (#2873)', () => {
     await service.redirectAuthenticated('code-1', USER);
     expect(taps.recordSuccess).not.toHaveBeenCalled();
     expect(taps.recordFailure).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #4938 (founder decision D12): a sponsor mission's destination_url refuses a
+   * partner tracking link, so an affiliate mission that needs the offer's own
+   * tracking link carries it in the campaign's deeplink, which the mint reads
+   * first. This pins that order.
+   */
+  it('mints from the campaign deeplink before the mission destination (#4938)', async () => {
+    const mint = jest
+      .fn()
+      .mockResolvedValue({ deeplink: 'https://atrk.example/c?sub1=u' });
+    const { service } = build({
+      mint,
+      campaignDeeplink: 'https://atth.me/offer-520',
+      missionDestination: 'https://merchant.example/landing',
+    });
+    await service.redirectAuthenticated('code-1', USER);
+    expect(mint).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: 'https://atth.me/offer-520' }),
+      USER,
+    );
   });
 
   describe('tap ID slot (#3109)', () => {

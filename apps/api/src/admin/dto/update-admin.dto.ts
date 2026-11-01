@@ -794,30 +794,35 @@ export class UpdateBannerHomeBodyDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link_1?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link_2?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link_3?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link_4?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link_5?: string;
 
@@ -1062,6 +1067,7 @@ export class LandingRailDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   @IsNotPartnerTrackingUrl()
   link?: string;
 

@@ -164,11 +164,14 @@ export function buildBulkCommissionPatch(
       ? { max_rate: cutMoney2(intent.maxRate) }
       : {};
   if (intent.type === 'percent') {
+    // #5126: the member rate comes from the partner rate as stored (cut), so
+    // it is never above the member-rate rule's limit for that stored rate.
+    const partner = cutMoney2(intent.defaultRate);
     return {
       ok: true,
       type: 'percent',
-      commissions: [{ Commission: `${cutMoney2(intent.defaultRate)}%` }],
-      commission_store: applyBulkPlatformFee(intent.defaultRate, fee),
+      commissions: [{ Commission: `${partner}%` }],
+      commission_store: applyBulkPlatformFee(partner, fee),
       fee_percent: fee,
       ...maxMeta,
     };

@@ -380,7 +380,8 @@ export type AffiliateIntegrationCandidate = {
  * #3112 S4: the member-rate rule for one programme, read only
  * (`GET /admin/offer/:id/member-rate-check`). The ceiling is partner x
  * (1 - Fee Structure fee), cut to 2 decimals (70% of the partner rate by
- * default). A rate above it is saved as typed and flagged, never blocked.
+ * default). A rate above it is flagged, and refused on save while
+ * `refuses_above` is true (#4939).
  */
 export type MemberRateCheck = {
   fee_percent: number;
@@ -397,6 +398,11 @@ export type MemberRateCheck = {
     ceiling: string | null;
     fix: string;
   }>;
+  /**
+   * #4939: true while the API refuses a save that raises a member rate above
+   * the ceiling (409 MEMBER_RATE_ABOVE_PARTNER). Absent on an older API.
+   */
+  refuses_above?: boolean;
 };
 
 export type AffiliateIntegrationSyncResult = {

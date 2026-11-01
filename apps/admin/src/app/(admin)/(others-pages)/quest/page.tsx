@@ -6,7 +6,7 @@ import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
-import QuestListPage from "@/redesign/quest-list/QuestListPage";
+import QuestListSwitch from "@/redesign/quest-list/QuestListSwitch";
 import QuestPageClient from "./QuestPageClient";
 
 export const metadata: Metadata = {
@@ -20,8 +20,7 @@ export const metadata: Metadata = {
  */
 export default async function QuestPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
-  if (isAdminDesignMixOn("quest-list")) return <QuestListPage />;
-  return (
+  const classic = (
     <div className="min-w-0">
       <PageBreadcrumb
         pageTitle="Quest"
@@ -37,4 +36,9 @@ export default async function QuestPage(props: DefaultAppPageProps) {
       </div>
     </div>
   );
+  // `?panel=…` shortcuts stay on the classic page (#5128).
+  if (isAdminDesignMixOn("quest-list")) {
+    return <QuestListSwitch classic={classic} />;
+  }
+  return classic;
 }

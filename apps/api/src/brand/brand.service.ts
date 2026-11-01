@@ -42,6 +42,12 @@ import {
   memberRateCheck,
   resolveMemberRateFeePercent,
 } from '../offer/member-rate-rule';
+import {
+  enforceMemberRateCeiling,
+  memberRateRefuseMode,
+  type MemberRateRefuseMode,
+  type MemberRateSavePath,
+} from '../offer/member-rate-refusal';
 import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
@@ -1675,15 +1681,18 @@ export class BrandService {
   }
 
   /**
-   * #3112 S4: flags (never blocks) a saved member rate above partner x
-   * (1 - fee), cut to 2 decimals, in the admin activity log, with the same
-   * action as the brand page editor's save. Reads the link as saved.
+   * #3112 S4: flags a saved member rate above partner x (1 - fee), cut to 2
+   * decimals, in the admin activity log, with the same action as the brand
+   * page editor's save. Reads the link as saved. It never blocks: a raise is
+   * refused earlier, and only while the #4939 switch is `1`.
    */
   private async flagMemberRateAbovePartner(
     actor: BrandMutationActor,
     saved: unknown,
     brandId: Types.ObjectId,
     feePercent: number,
+    /** #4939: the save went through only because the refusal is at `dry-run`. */
+    wouldRefuse = false,
   ): Promise<void> {
     const row = (
       saved && typeof (saved as { toObject?: unknown }).toObject === 'function'
@@ -1709,7 +1718,40 @@ export class BrandService {
         findings: check.findings
           .filter((finding) => finding.ceiling !== null)
           .map(({ field, member, ceiling }) => ({ field, member, ceiling })),
+        ...(wouldRefuse ? { would_refuse: true } : {}),
       },
+    });
+  }
+
+  /**
+   * #4939: the stored rates against the rates a write leaves (the stored row
+   * with `patch` applied), by the shared rule, before the write. Throws 409
+   * `MEMBER_RATE_ABOVE_PARTNER` at `1`; returns true at `dry-run` when the
+   * write would be refused. A missing row is left to the caller's not-found
+   * answer.
+   */
+  private async checkMemberRateCeiling(input: {
+    filter: Record<string, unknown>;
+    patch: Record<string, unknown>;
+    feePercent: number;
+    mode: MemberRateRefuseMode;
+    offerId: string;
+    path: MemberRateSavePath;
+  }): Promise<boolean> {
+    const stored = await this.offerModel
+      .findOne(input.filter)
+      .select(
+        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
+      )
+      .lean();
+    if (!stored) return false;
+    return enforceMemberRateCeiling({
+      mode: input.mode,
+      before: stored,
+      after: { ...stored, ...input.patch },
+      feePercent: input.feePercent,
+      offerId: input.offerId,
+      path: input.path,
     });
   }
 
@@ -1852,6 +1894,14 @@ export class BrandService {
     const countriesFallback = (dto.countries ?? [])
       .map((c) => c.trim())
       .filter(Boolean);
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a row that would raise
+    // a member rate above the limit goes to `errors` with its rate unwritten;
+    // the other rows go on. The rule's fee is read once, after the preview.
+    const memberRateRefuse = memberRateRefuseMode();
+    const memberRateFee =
+      memberRateRefuse !== 'off'
+        ? await this.loadMemberRateFeePercent()
+        : undefined;
 
     // Matched (new attach / slug) + commission-update (already-attached) rows.
     // Re-running commission-only never calls attachIntegration again.
@@ -1911,6 +1961,20 @@ export class BrandService {
             row.proposed_commission_store !== undefined
           ) {
             patch.commission_store = row.proposed_commission_store;
+          }
+          if (memberRateFee !== undefined && 'commission_store' in patch) {
+            await this.checkMemberRateCeiling({
+              filter: {
+                _id: requireObjectId(integrationId, 'integration id'),
+                brand_id: requireObjectId(row.brand_id, 'brand id'),
+                source: 'impact',
+              },
+              patch,
+              feePercent: memberRateFee,
+              mode: memberRateRefuse,
+              offerId: integrationId,
+              path: 'bulk-commit',
+            });
           }
           // #4554: the write returns the link as it found it, so the terms
           // version below names the values this row replaced, even when
@@ -2489,6 +2553,20 @@ export class BrandService {
       dto.commission_store !== undefined
         ? await this.loadMemberRateFeePercent()
         : undefined;
+    // #4939: behind MEMBER_RATE_CEILING_REFUSE_ENABLED, raising it above the
+    // limit is refused here, before anything is written.
+    const memberRateRefuse = memberRateRefuseMode();
+    const memberRateWouldRefuse =
+      memberRateFee !== undefined && memberRateRefuse !== 'off'
+        ? await this.checkMemberRateCeiling({
+            filter: { _id: integrationId, brand_id: brandId },
+            patch: { commission_store: dto.commission_store },
+            feePercent: memberRateFee,
+            mode: memberRateRefuse,
+            offerId: String(integrationId),
+            path: 'integration-patch',
+          })
+        : false;
     // #3106: the stored Max cap and member rate before the write, read with the
     // same filter, so a change to either appends a brand-terms version.
     const termsBefore = this.brandTermsVersionModel
@@ -2521,6 +2599,7 @@ export class BrandService {
         updated,
         brandId,
         memberRateFee,
+        memberRateWouldRefuse,
       );
     }
     return projectIntegrationMutationResponse(brand as BrandLean, updated);

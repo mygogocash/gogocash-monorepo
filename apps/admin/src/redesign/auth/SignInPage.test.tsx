@@ -139,3 +139,126 @@ describe("SignInPage board states", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 });
+
+/**
+ * Sign-in safety rules (#5109): after sign-in the browser goes to a same-site
+ * path only, Keep me signed in decides rememberMe, and nothing from the
+ * address becomes markup. Control and blank characters are built from their
+ * code points, never written literally.
+ */
+const ch = (code: number) => String.fromCharCode(code);
+const MARKUP = '<img src=x onerror="alert(1)">';
+const SAME_SITE = "/quest?status=pending_review";
+type CallbackRow = [label: string, expected: string, raw: string];
+const CALLBACKS: CallbackRow[] = [
+  ["//evil.com", "/dashboard", "//evil.com"],
+  ["with a backslash", "/dashboard", "/\\evil.com"],
+  ["https://evil.com", "/dashboard", "https://evil.com"],
+  ["with a TAB between the slashes", "/dashboard", `/${ch(9)}/evil.com`],
+  ["with a U+3000 space before //", "/dashboard", `${ch(0x3000)}//evil.com`],
+  ["javascript:alert(1)", "/dashboard", "javascript:alert(1)"],
+  ["holding markup", "/dashboard", MARKUP],
+  ["a same-site path with a query", SAME_SITE, SAME_SITE],
+];
+
+describe("SignInPage safety rules (#5109)", () => {
+  let restoreLocation: (() => void) | undefined;
+
+  afterEach(() => {
+    restoreLocation?.();
+    restoreLocation = undefined;
+    cleanup();
+    authMock.signIn.mockReset();
+    authMock.search = new URLSearchParams();
+  });
+
+  /**
+   * Swaps window.location so the redirect is recorded, not followed (the
+   * pattern in AccountSettingsPage.test.tsx).
+   */
+  function recordRedirect() {
+    const original = window.location;
+    const hrefSet = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, href: "" },
+    });
+    Object.defineProperty(window.location, "href", {
+      configurable: true,
+      set: hrefSet,
+      get: () => "",
+    });
+    restoreLocation = () => {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: original,
+      });
+    };
+    return hrefSet;
+  }
+
+  it.each(CALLBACKS)(
+    "callbackUrl %s > after sign-in the browser goes to %s",
+    async (_label, expected, raw) => {
+      const user = userEvent.setup();
+      authMock.signIn.mockResolvedValue({ ok: true });
+      authMock.search = new URLSearchParams([["callbackUrl", raw]]);
+      await act(async () => {
+        render(<SignInPage />);
+      });
+      await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+      await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+      const hrefSet = recordRedirect();
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(hrefSet).toHaveBeenCalledWith(expected));
+      expect(hrefSet).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('Keep me signed in unticked > signIn gets rememberMe "false"', async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockResolvedValue({ ok: false });
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+    await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(authMock.signIn).toHaveBeenCalledWith(
+        "credentials",
+        expect.objectContaining({ rememberMe: "false" }),
+      ),
+    );
+  });
+
+  it('Keep me signed in ticked > signIn gets rememberMe "true"', async () => {
+    const user = userEvent.setup();
+    authMock.signIn.mockResolvedValue({ ok: false });
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    await user.type(screen.getByLabelText(/^email$/i), "admin@gogocash.co");
+    await user.type(screen.getByLabelText(/^password$/i), "secret-pass");
+    await user.click(
+      screen.getByRole("checkbox", { name: /keep me signed in/i }),
+    );
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(authMock.signIn).toHaveBeenCalledWith(
+        "credentials",
+        expect.objectContaining({ rememberMe: "true" }),
+      ),
+    );
+  });
+
+  it("Password changed > markup in the marker shows no line and makes no element", async () => {
+    authMock.search = new URLSearchParams([[PASSWORD_CHANGED_PARAM, MARKUP]]);
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    expect(screen.queryByText("Password changed")).toBeNull();
+    expect(document.querySelector("img[src='x']")).toBeNull();
+    expect(document.body.textContent).not.toContain("onerror");
+  });
+});

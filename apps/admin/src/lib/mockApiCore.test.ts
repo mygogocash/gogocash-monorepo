@@ -6,6 +6,7 @@ import {
   handleMockApiRequest,
   type MockApiResult,
 } from "@/lib/mockApiCore";
+import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import { __resetRolesForTest } from "@/lib/rbac/roleStore";
 
 beforeEach(() => {
@@ -41,6 +42,42 @@ describe("admin self-profile", () => {
     expect(body.email).toBe("admin@gogocash.co");
     expect(body.username).toBeTruthy();
     expect(body.password).toBeUndefined();
+  });
+
+  // #5112: GET and PATCH /admin/profile answer every AdminProfileResponse
+  // field at the top level, as the API does, including the role's
+  // permissions. The API also sends session_version and __v, which the admin
+  // never reads.
+  const PROFILE_KEYS = [
+    "_id",
+    "countrySet",
+    "createdAt",
+    "email",
+    "permissions",
+    "role",
+    "scope",
+    "updatedAt",
+    "username",
+  ];
+
+  it("GET /admin/profile > then it answers the API's top-level shape with the role's permissions (#5112)", async () => {
+    const res = await call("GET", ["admin", "profile"], { role: "viewer" });
+    expect(res.status).toBe(200);
+    const body = res.body as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(PROFILE_KEYS);
+    expect(body.role).toBe("super_admin");
+    expect(body.permissions).toEqual(ROLE_PERMISSIONS.super_admin);
+  });
+
+  it("PATCH /admin/profile > then it answers the same shape as GET (#5112)", async () => {
+    const res = await call("PATCH", ["admin", "profile"], {
+      role: "viewer",
+      body: { username: "admin" },
+    });
+    expect(res.status).toBe(200);
+    const body = res.body as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(PROFILE_KEYS);
+    expect(body.permissions).toEqual(ROLE_PERMISSIONS.super_admin);
   });
 
   it("POST /admin/mycashback-claim/request > given an unknown email > then it 200s without a code", async () => {
