@@ -165,7 +165,27 @@ describe('programmeView', () => {
       is_worldwide: false,
       countries: [],
       main_in: [],
+      // #4537: no "Partner allows cashback" answer yet, taps working.
+      cashback_answered: false,
+      taps_failing: false,
     });
+  });
+
+  it('given an answer to "Partner allows cashback" and failing taps > then the programme says both (#4537)', () => {
+    expect(
+      programmeView({
+        _id: 'x2',
+        cashback_allowed: true,
+        consecutive_mint_failures: 10,
+      }),
+    ).toMatchObject({ cashback_answered: true, taps_failing: true });
+    expect(
+      programmeView({
+        _id: 'x3',
+        cashback_allowed: false,
+        consecutive_mint_failures: 9,
+      }),
+    ).toMatchObject({ cashback_answered: true, taps_failing: false });
   });
 
   it('given a max cap and currency > then both sit on the programme (#3980)', () => {

@@ -197,7 +197,8 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
         pills={
           <>
             <StatusPill status={headerStatus(offer)} />
-            {main ? <StatusPill status="Main link" /> : null}
+            {/* #4537: "Main link" is now the Primary. */}
+            {main ? <StatusPill label="Primary" tone="dark" /> : null}
           </>
         }
         subtitle={
@@ -245,7 +246,7 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
               </button>
               <span className="text-ggc-caption text-ggc-ink-muted">
                 {offer.disabled
-                  ? "Off · never the main link"
+                  ? "Off · skipped in the order"
                   : "On · members see it"}
               </span>
             </span>

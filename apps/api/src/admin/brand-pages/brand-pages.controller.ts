@@ -24,6 +24,7 @@ import {
   BrandListSummaryQueryDto,
   ListBrandPagesQueryDto,
   SetBrandMainLinkDto,
+  SetBrandProgramOrderDto,
   UpdateBrandPageInfoDto,
 } from './dto/brand-pages.dto';
 
@@ -109,6 +110,28 @@ export class BrandPagesController {
       brandId,
       country,
       dto.offer_id,
+      await this.resolveAccess(req),
+      requireAdminActor(req),
+    );
+  }
+
+  /**
+   * #4537: move one program to a place in a country's order (0 = Primary).
+   * The same roles as the main-link save.
+   */
+  @Roles('superadmin')
+  @Put(':brandId/:country/order')
+  async setOrder(
+    @Param('brandId') brandId: string,
+    @Param('country') country: string,
+    @Body() dto: SetBrandProgramOrderDto,
+    @Req() req: Request,
+  ) {
+    return this.brandPages.setOrder(
+      brandId,
+      country,
+      dto.offer_id,
+      dto.place,
       await this.resolveAccess(req),
       requireAdminActor(req),
     );

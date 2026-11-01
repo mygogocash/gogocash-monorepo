@@ -16,9 +16,11 @@ import {
 import {
   ADMIN_V2_BRAND_LIST_SORTS,
   ADMIN_V2_BRAND_PARTNERS,
+  ADMIN_V2_BRAND_PROGRAM_ORDER_MAX_PLACE,
   ADMIN_V2_PROGRAM_STATES,
   type AdminV2BrandListSort,
   type AdminV2BrandPartner,
+  type AdminV2BrandProgramOrderRequest,
   type AdminV2ProgramState,
 } from '@gogocash/contracts';
 
@@ -134,4 +136,21 @@ export class SetBrandMainLinkDto {
   @ApiProperty({ description: 'The programme (offer) the app should open' })
   @IsMongoId()
   offer_id!: string;
+}
+
+/** #4537: move one program to a place in a country's order. */
+export class SetBrandProgramOrderDto implements AdminV2BrandProgramOrderRequest {
+  @ApiProperty({ description: 'The programme (offer) to move' })
+  @IsMongoId()
+  offer_id!: string;
+
+  @ApiProperty({
+    description: 'Its place: 0 = Primary, 1 = 2nd, and so on',
+    minimum: 0,
+    maximum: ADMIN_V2_BRAND_PROGRAM_ORDER_MAX_PLACE,
+  })
+  @IsInt()
+  @Min(0)
+  @Max(ADMIN_V2_BRAND_PROGRAM_ORDER_MAX_PLACE)
+  place!: number;
 }

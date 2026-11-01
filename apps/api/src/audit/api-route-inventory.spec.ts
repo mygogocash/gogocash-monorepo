@@ -977,12 +977,17 @@ describe('API route inventory', () => {
       //   charged this month (null while the GoGoPass billing record is not
       //   recording), in the list's query and country scope. Read only, no
       //   read row, not MCP-readable.
-      total: 693,
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4537): PUT
+      //   /admin/brand-pages/{brandId}/{country}/order on
+      //   BrandPagesController. `superadmin` like PUT .../main-link and
+      //   market-scoped; moves one program to a place in a country's order
+      //   (Primary, 2nd, 3rd …). Not MCP-allowlisted.
+      total: 694,
       controllers: 117,
-      paths: 601,
+      paths: 602,
       public: 97,
       authenticated: 149,
-      role_gated: 434,
+      role_gated: 435,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1860,6 +1865,25 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4537: the program order save has the main-link save's roles.
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/order',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/main-link',
+      ).roles,
+    ).toEqual(['superadmin']);
     expect(
       findRoute(
         inventory,

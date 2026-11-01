@@ -1,4 +1,6 @@
+import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from '../involve/brand-mint-circuit';
 import { toIso2Server } from '../utils/country';
+import { isCashbackAllowedAnswered } from './cashback-allowed';
 import {
   parsePartnerProgrammeName,
   resolveCustomerOfferName,
@@ -20,6 +22,13 @@ import {
  * This is the same order as the brand page (`effectiveMainLinkId`). A main link
  * that cannot mint (a manual link) is not tracked, so it gets no protection.
  * Two protected rows with the same name are both kept.
+ *
+ * #4537: once an admin saved the market's program order (Primary, 2nd, 3rd
+ * …), the order decides instead: the first program in it that is in this list
+ * (so live and serving the market), its taps working and "Partner allows
+ * cashback" answered Yes. When the Primary stops working the next one takes
+ * over, as on the brand page (`program-order.util.ts`). A program that joined
+ * the brand since the save comes after the saved ones, best rate first.
  *
  * Every other row loses to the best row of its group, picked by these rules in
  * order, so the result does not depend on query order:
@@ -50,17 +59,26 @@ export type MarketDedupeCandidate = {
   offer_name?: unknown;
   offer_name_display?: unknown;
   commission_store?: unknown;
+  /** #4537: a takeover needs "Partner allows cashback" answered Yes. */
+  cashback_allowed?: unknown;
+  /** #4537: a program whose taps fail hands over to the next in the order. */
+  consecutive_mint_failures?: unknown;
 };
 
-/** An enabled Brand: its name and its stored main-link picks. */
-export type MarketDedupeBrand = { brand_name?: unknown; main_links?: unknown };
+/** An enabled Brand: its name, its main-link picks and program orders. */
+export type MarketDedupeBrand = {
+  brand_name?: unknown;
+  main_links?: unknown;
+  program_orders?: unknown;
+};
 
 /** Fields `selectMarketDuplicateLosers` reads, for a Mongo projection. */
 export const MARKET_DEDUPE_SELECT =
-  '_id offer_id merchant_id source brand_id offer_name offer_name_display commission_store';
+  '_id offer_id merchant_id source brand_id offer_name offer_name_display commission_store cashback_allowed consecutive_mint_failures';
 
 /** Brand fields `selectMarketDuplicateLosers` reads. */
-export const MARKET_DEDUPE_BRAND_SELECT = 'brand_name main_links';
+export const MARKET_DEDUPE_BRAND_SELECT =
+  'brand_name main_links program_orders';
 
 /** The brand page's All tab: a pick that applies to every market. */
 const ALL_MARKETS_PICK = 'ALL';
@@ -105,24 +123,88 @@ function latestPick(mainLinks: unknown, market: string): string | null {
   return picked?.offerId ?? null;
 }
 
+/**
+ * #4537: the ids of the latest program order saved for one market, as the
+ * brand page reads it (`savedOrderFor`). Null when none was saved.
+ */
+function latestOrder(programOrders: unknown, market: string): string[] | null {
+  if (!Array.isArray(programOrders)) return null;
+  let found: { ids: string[]; at: number } | null = null;
+  for (const entry of programOrders as Array<Record<string, unknown> | null>) {
+    if (!entry || entry.country !== market) continue;
+    const at = savedAt(entry.set_at);
+    if (!found || at >= found.at) {
+      const ids = Array.isArray(entry.offer_ids) ? entry.offer_ids : [];
+      found = { ids: ids.map((id) => String(id)), at };
+    }
+  }
+  return found?.ids ?? null;
+}
+
+/** Live in this list, taps working, "Partner allows cashback" answered Yes. */
+function canServe(row: MarketDedupeCandidate): boolean {
+  const failures = Number(row.consecutive_mint_failures);
+  const tapsFailing =
+    Number.isFinite(failures) &&
+    failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD;
+  return !tapsFailing && isCashbackAllowedAnswered(row.cashback_allowed);
+}
+
+function nameOf(row: MarketDedupeCandidate): string {
+  return text(row.offer_name).trim() || text(row.offer_name_display).trim();
+}
+
+/**
+ * The program members get from a saved order: the saved programs first, then
+ * the brand's other programs in this list (joined since), best rate first.
+ */
+function orderInUse(
+  order: readonly string[],
+  brandRows: readonly MarketDedupeCandidate[],
+): string | null {
+  const byId = new Map(brandRows.map((row) => [String(row._id), row]));
+  const saved = new Set(order);
+  const joined = brandRows
+    .filter((row) => !saved.has(String(row._id)))
+    .sort(
+      (a, b) =>
+        positiveNumber(b.commission_store) -
+          positiveNumber(a.commission_store) ||
+        nameOf(a).localeCompare(nameOf(b)) ||
+        String(a._id).localeCompare(String(b._id)),
+    )
+    .map((row) => String(row._id));
+  for (const id of [...order, ...joined]) {
+    const row = byId.get(id);
+    if (row && canServe(row)) return id;
+  }
+  return null;
+}
+
 /** `_id`s of the rows that are their Brand's main link in this market. */
 function mainLinkIds(
   rows: readonly MarketDedupeCandidate[],
   market: string,
   brands: ReadonlyMap<string, MarketDedupeBrand>,
 ): Set<string> {
-  const rowsByBrand = new Map<string, Set<string>>();
+  const rowsByBrand = new Map<string, MarketDedupeCandidate[]>();
   for (const row of rows) {
     if (row.brand_id == null) continue;
     const brandId = String(row.brand_id);
     if (!brands.has(brandId)) continue;
-    const ids = rowsByBrand.get(brandId) ?? new Set<string>();
-    ids.add(String(row._id));
-    rowsByBrand.set(brandId, ids);
+    rowsByBrand.set(brandId, [...(rowsByBrand.get(brandId) ?? []), row]);
   }
   const out = new Set<string>();
-  for (const [brandId, ids] of rowsByBrand) {
-    const links = brands.get(brandId)?.main_links;
+  for (const [brandId, brandRows] of rowsByBrand) {
+    const brand = brands.get(brandId);
+    const order = latestOrder(brand?.program_orders, market);
+    if (order) {
+      const inUse = orderInUse(order, brandRows);
+      if (inUse) out.add(inUse);
+      continue;
+    }
+    const ids = new Set(brandRows.map((row) => String(row._id)));
+    const links = brand?.main_links;
     const main = [
       latestPick(links, market),
       latestPick(links, ALL_MARKETS_PICK),

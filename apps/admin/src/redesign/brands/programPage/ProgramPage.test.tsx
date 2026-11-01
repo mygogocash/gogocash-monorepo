@@ -170,7 +170,7 @@ describe("ProgramPage", () => {
       await screen.findByRole("heading", { name: "Shopee TH - CPS" }),
     ).toBeTruthy();
     expect(screen.getByText("https://invl.me/cl000001")).toBeTruthy();
-    expect(await screen.findByText("Main link")).toBeTruthy();
+    expect(await screen.findByText("Primary")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Shopee TH" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /edit /i })).toBeNull();
   });

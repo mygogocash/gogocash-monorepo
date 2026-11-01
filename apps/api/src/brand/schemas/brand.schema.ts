@@ -15,6 +15,17 @@ export type BrandMainLink = {
 };
 
 /**
+ * #4537: one country's program order, set on the brand page. The first is the
+ * Primary, then 2nd, 3rd and so on. Admin-only, like `main_links`.
+ */
+export type BrandProgramOrder = {
+  country: string;
+  offer_ids: Types.ObjectId[];
+  set_by?: string;
+  set_at?: Date;
+};
+
+/**
  * #3981: why, who and when a brand was switched off, and exactly which of its
  * programs the switch-off hid (they were on, it switched them off).
  * Switching the brand on shows those programs again and removes this record.
@@ -161,6 +172,30 @@ export class Brand {
     default: undefined,
   })
   main_links?: BrandMainLink[];
+
+  /**
+   * #4537: the admin's program order per country (ISO-2): the Primary first,
+   * then 2nd, 3rd and so on. Customers get the first program in the order
+   * that can serve them. Absent until an admin saves an order for a country;
+   * until then the country keeps today's main-link rule. The Primary is also
+   * kept in `main_links` so every reader of the main link agrees.
+   */
+  @Prop({
+    type: [
+      {
+        _id: false,
+        country: { type: String, required: true },
+        offer_ids: {
+          type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Offer' }],
+          default: undefined,
+        },
+        set_by: { type: String },
+        set_at: { type: Date },
+      },
+    ],
+    default: undefined,
+  })
+  program_orders?: BrandProgramOrder[];
 
   /**
    * #3981: set only while the brand is switched off with

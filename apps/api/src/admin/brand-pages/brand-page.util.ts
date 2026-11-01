@@ -7,7 +7,11 @@
  * main link: the one the app opens for the brand. These helpers are pure so the
  * list, the page and the writes agree on the same rules.
  */
-import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
+import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from 'src/involve/brand-mint-circuit';
+import {
+  isCashbackAllowedAnswered,
+  isCashbackAllowedOffer,
+} from 'src/offer/cashback-allowed';
 import {
   resolveTrackingPeriod,
   type TrackingPeriodFields,
@@ -61,6 +65,16 @@ export type ProgrammeView = {
   countries: string[];
   /** Countries where this link is the main link (filled on the brand page). */
   main_in: string[];
+  /**
+   * #4537: "Partner allows cashback" answered (Yes or No). A program takes
+   * over from the Primary only when answered Yes (live), as Make main link.
+   */
+  cashback_answered?: boolean;
+  /**
+   * #4537: its Involve taps fail in a row at the mint circuit's threshold, so
+   * the next program in the order is used instead.
+   */
+  taps_failing?: boolean;
 };
 
 export type ProgrammeOffer = TrackingPeriodFields & {
@@ -79,6 +93,7 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   max_cap?: unknown;
   currency?: unknown;
   partner_hidden_at?: unknown;
+  consecutive_mint_failures?: unknown;
   createdAt?: unknown;
   created_at?: unknown;
   /** #3984 — Brand info Upsize rollup. */
@@ -347,7 +362,18 @@ export function programmeView(offer: ProgrammeOffer): ProgrammeView {
     is_worldwide: isWorldwideLink(offer),
     countries: linkCountries(offer),
     main_in: [],
+    cashback_answered: isCashbackAllowedAnswered(offer.cashback_allowed),
+    taps_failing: tapsFailing(offer),
   };
+}
+
+/** Failed taps in a row at the mint circuit's threshold (#2162). */
+function tapsFailing(offer: { consecutive_mint_failures?: unknown }): boolean {
+  const failures = Number(offer.consecutive_mint_failures);
+  return (
+    Number.isFinite(failures) &&
+    failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD
+  );
 }
 
 /** Same order as the admin's country tabs; other countries follow A–Z. */
@@ -442,6 +468,8 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'max_cap',
   'currency',
   'partner_hidden_at',
+  // #4537: a Primary whose taps fail hands over to the next in the order.
+  'consecutive_mint_failures',
   'createdAt',
   'countries',
   'countries_iso',
@@ -488,7 +516,7 @@ export type OfferMediaFields = {
 
 /** Brand fields the list and page read; media names stay in this read-only module. */
 export const BRAND_PAGE_BRAND_FIELDS =
-  '_id brand_name brand_slug former_slugs is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
+  '_id brand_name brand_slug former_slugs is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links program_orders';
 
 export type BrandPageMedia = Partial<
   Pick<
