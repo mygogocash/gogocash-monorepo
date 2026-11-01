@@ -36,6 +36,16 @@ export type ReferralInviteProgress = {
  */
 export const REFERRAL_INVITE_DOTS_MAX = 20;
 
+/**
+ * 18B (#4812): whether the friend row says "Taken back" beside what was
+ * earned. The amount stays as earned; a member is never told "final".
+ */
+export function referralInviteTakenBack(row: {
+  bonusTakenBackCount?: number;
+}): boolean {
+  return (row.bonusTakenBackCount ?? 0) > 0;
+}
+
 export function referralInviteProgress(
   row: {
     category: "account" | "shop";

@@ -1822,9 +1822,13 @@ export class UserService {
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
-        throw new ConflictException(
-          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
-        );
+        // Same coded conflict as the pre-check. A message-only ConflictException
+        // reaches the client without a code the app can branch on (#4542).
+        throw new ConflictException({
+          code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+          message:
+            'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        });
       }
       throw error;
     }

@@ -1412,6 +1412,9 @@
   "walletTxPartnerNoticeLine": "แจ้งจาก {brand}: {reason}",
   "walletTxPartnerNoticeConfirmedAgain": "ยืนยันอีกครั้งแล้ว",
   "walletTxKindBalanceAdjustment": "ปรับยอด",
+  "walletTxReferralBonusTakenBack": "โบนัสแนะนำเพื่อนถูกเรียกคืน",
+  "walletTxReferralBonusGivenBack": "โบนัสแนะนำเพื่อนได้รับคืนแล้ว",
+  "referralInviteTakenBack": "ถูกเรียกคืน",
   "walletAmountStillOwedNotice": "ยอดที่ยังค้างอยู่: {amount} จะหักจากเงินคืนครั้งถัดไปของคุณ คุณไม่ต้องทำอะไรเพิ่มเติม",
   "activityEmptyTitle": "ยังไม่มีรายการ",
   "activityEmptyBody": "ช้อปโดยเปิดแคชแบ็กไว้ แล้วรายการจะแสดงที่นี่",
@@ -2299,6 +2302,10 @@
   "gototrackMerchantStartInGoLink": "เริ่มรับเงินคืนใน GoGoLink ก่อนเปิดร้านนี้",
   "gototrackMerchantNotFound": "ยังไม่พบร้านนี้ใน GoGoTrack",
   "gototrackGuideLoadFailed": "ยังโหลด GoGoTrack ไม่ได้ในขณะนี้",
+  "gototrackOpeningTitle": "กำลังเปิดร้าน",
+  "gototrackOpeningBody": "เปิดรับเงินคืนแล้ว ช้อปและจ่ายตามปกติ",
+  "gototrackOpeningFailedTitle": "เปิดลิงก์ร้านที่ร่วมโปรโมตนี้ไม่ได้",
+  "gototrackOpeningBackToQuest": "กลับไปที่เควสต์",
   "shopLinksSectionTitle": "ร้านค้าใน {brand}",
   "shopLinksOpenShop": "ช้อปที่ร้าน {shop}"
 }

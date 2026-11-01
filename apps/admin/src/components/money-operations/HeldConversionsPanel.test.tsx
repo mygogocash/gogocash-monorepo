@@ -29,6 +29,8 @@ vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
 
+import toast from "react-hot-toast";
+
 import HeldConversionsPanel from "./HeldConversionsPanel";
 
 const row = {
@@ -178,6 +180,93 @@ describe("HeldConversionsPanel", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/integrity_hold/)).toBeNull();
     expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("never offers Release, and never shows the raw code, when the programme does not allow cashback (#3118)", async () => {
+    const held = {
+      ...row,
+      release: {
+        possible: false,
+        restores_to: null,
+        refusal: "programme_hold",
+      },
+    };
+    api.listHeldConversions.mockResolvedValue({
+      rows: [held],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    api.previewHeldConversion.mockResolvedValue({
+      preview_token: "preview-token-000000000001",
+      summary: {
+        ...held,
+        keep: { possible: true, effect: "Stays held and unpaid." },
+      },
+    });
+    renderPanel();
+
+    expect(
+      await screen.findByText(
+        "Cannot release: Partner does not allow cashback",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/programme_hold/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    const release = await screen.findByLabelText("Release");
+    expect(release).toBeDisabled();
+    expect(
+      screen.getByText("Not possible: Partner does not allow cashback"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/programme_hold/)).toBeNull();
+    expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("says a refused programme-hold apply was not applied, never the raw code (#3118)", async () => {
+    api.listHeldConversions.mockResolvedValue({
+      rows: [row],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    api.previewHeldConversion.mockResolvedValue({
+      preview_token: "preview-token-000000000001",
+      summary: {
+        ...row,
+        keep: { possible: true, effect: "Stays held and unpaid." },
+      },
+    });
+    api.decideHeldConversion.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      released: false,
+      reason: "programme_hold",
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    fireEvent.click(await screen.findByLabelText("Release"));
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Matched the order in the partner export" },
+    });
+    fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Release → Approved/ }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not applied: Partner does not allow cashback",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalledWith(
+      expect.stringMatching(/programme_hold/),
+    );
   });
 
   it("releases only after a preview, a reason and the review tick", async () => {

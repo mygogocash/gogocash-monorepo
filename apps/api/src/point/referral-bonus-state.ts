@@ -20,7 +20,13 @@ export type ReferralBonusState = 'pending' | 'paid' | 'voided';
 export interface ReferralBonusStateInput {
   /** The bonus conversion row that shares the payout's key, or null when none exists. */
   bonus:
-    | { conversion_status?: unknown; referral_bonus_settled_at?: unknown }
+    | {
+        conversion_status?: unknown;
+        referral_bonus_settled_at?: unknown;
+        /** 18B (#4812): the clawback's markers, read for display only. */
+        referral_bonus_reversal_open_at?: unknown;
+        referral_bonus_reversal_final_at?: unknown;
+      }
     | null
     | undefined;
   /** The payout row. Only its void stamp and its mint time are read here. */
@@ -63,6 +69,23 @@ export function referralBonusStateOf(
   }
   // Anything else is not yet settled, so it is never read as paid.
   return 'pending';
+}
+
+/**
+ * 18B (#4812) slice 3b: a paid bonus the clawback took back, for display beside
+ * its amount. `final` once its friend's order ended rejected (it is never given
+ * back and its slot is freed), `open` while it can still be given back;
+ * undefined for a bonus that is not paid or not taken back. Display only: the
+ * state stays `paid` and every total stays gross (founder, R119).
+ */
+export type ReferralBonusTakenBack = 'open' | 'final';
+export function referralBonusTakenBackOf(
+  input: ReferralBonusStateInput,
+): ReferralBonusTakenBack | undefined {
+  if (referralBonusStateOf(input) !== 'paid') return undefined;
+  if (validDate(input.bonus?.referral_bonus_reversal_final_at)) return 'final';
+  if (validDate(input.bonus?.referral_bonus_reversal_open_at)) return 'open';
+  return undefined;
 }
 
 /**

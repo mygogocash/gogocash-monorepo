@@ -23,6 +23,7 @@ import { BrandService, type BrandMutationActor } from './brand.service';
 import { CreateBrandDto } from './dto/create-brand.dto';
 import { UpdateBrandDto } from './dto/update-brand.dto';
 import { ListBrandsDto } from './dto/list-brands.dto';
+import { SwitchBrandDto } from './dto/switch-brand.dto';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
@@ -359,6 +360,31 @@ export class BrandController {
     return this.adminScope
       .resolveFromRequest(req)
       .then((access) => this.brandService.deleteWarnings(id, access));
+  }
+
+  /**
+   * #3981 — switch a brand off with a recorded reason (its programs are kept
+   * and the ones that were on are hidden), or back on (exactly those are
+   * shown again). Same access and scope as the delete below, which is
+   * unchanged; each switch is one admin activity event.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: SwitchBrandDto })
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Patch(':id/switch')
+  switchBrand(
+    @Param('id') id: string,
+    @Body() dto: SwitchBrandDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.switchBrand(id, dto, access, mutationActor(req)),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

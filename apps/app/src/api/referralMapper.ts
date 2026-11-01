@@ -15,6 +15,8 @@ export type ReferralInviteRow = {
   bonusConversionCount: number;
   /** What those purchases paid the inviter, added up. */
   bonusEarned: number;
+  /** 18B (#4812): paid bonuses taken back; the row says "Taken back". */
+  bonusTakenBackCount?: number;
   /** Currency of `bonusEarned`; empty until the first bonus is paid. */
   bonusCurrency: string;
 };
@@ -100,6 +102,7 @@ export function mapReferralPointsToInviteRows(
     category: record.has_shopped === true ? ("shop" as const) : ("account" as const),
     bonusConversionCount: nonNegative(record.bonus_conversion_count),
     bonusEarned: nonNegative(record.bonus_earned),
+    bonusTakenBackCount: nonNegative(record.bonus_taken_back_count),
     bonusCurrency: str(record.bonus_currency),
     date: formatRowDate(record.createdAt),
     /*

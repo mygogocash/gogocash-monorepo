@@ -1076,10 +1076,11 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     try {
       // The classic contact mock still takes the edit (#4700's 409 is not
       // modelled there); the summary must not show it.
-      await call("POST", "withdraw/update-withdraw-user", {
+      const edited = await call("POST", "withdraw/update-withdraw-user", {
         userId: "u82",
         email: "new@example.com",
       });
+      expect(edited.status).toBe(200);
       const user = await summaryOf("u82");
       expect(user).not.toHaveProperty("email");
       expect(user).not.toHaveProperty("emails");

@@ -1,4 +1,7 @@
-import { buildReferralBonusNotifyHook } from './reward-notify.hooks';
+import {
+  buildReferralBonusClawbackNotifyHook,
+  buildReferralBonusNotifyHook,
+} from './reward-notify.hooks';
 
 describe('buildReferralBonusNotifyHook', () => {
   /**
@@ -40,5 +43,55 @@ describe('buildReferralBonusNotifyHook', () => {
     });
 
     expect(dispatch.mock.calls[0][0].vars).not.toHaveProperty('points');
+  });
+});
+
+describe('buildReferralBonusClawbackNotifyHook (18B slice 2, #4812)', () => {
+  it('given a take-back line > then it sends referral.bonus_taken_back keyed by the line, the amount cut to 2 decimals', async () => {
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+
+    await buildReferralBonusClawbackNotifyHook({ dispatch })({
+      kind: 'take_back',
+      userId: 'inviter-1',
+      amount: 10.559,
+      currency: 'THB',
+      reference: '701',
+      idempotencyKey: 'referral-bonus-reversal:bonus-1:1:take_back',
+    });
+
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          userId: 'inviter-1',
+          event: 'referral.bonus_taken_back',
+          occurrenceId: 'referral-bonus-reversal:bonus-1:1:take_back',
+          vars: { amount: '10.55', currency: 'THB', reference: '701' },
+        },
+      ],
+    ]);
+  });
+
+  it('given a give-back line > then it sends referral.bonus_restored keyed by that line', async () => {
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+
+    await buildReferralBonusClawbackNotifyHook({ dispatch })({
+      kind: 'restore',
+      userId: 'inviter-1',
+      amount: 15,
+      currency: 'USD',
+      reference: '702',
+      idempotencyKey: 'referral-bonus-reversal:bonus-2:2:restore',
+    });
+
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          userId: 'inviter-1',
+          event: 'referral.bonus_restored',
+          occurrenceId: 'referral-bonus-reversal:bonus-2:2:restore',
+          vars: { amount: '15.00', currency: 'USD', reference: '702' },
+        },
+      ],
+    ]);
   });
 });

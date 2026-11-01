@@ -15,6 +15,35 @@ export type BrandMainLink = {
 };
 
 /**
+ * #3981: why, who and when a brand was switched off, and exactly which of its
+ * programs the switch-off hid (they were on, it switched them off).
+ * Switching the brand on shows those programs again and removes this record.
+ */
+export type BrandSwitchedOff = {
+  reason: string;
+  /** The admin's id. */
+  by_id: string;
+  /** The admin's name as recorded: email, else username. */
+  by: string;
+  at: Date;
+  offer_ids: Types.ObjectId[];
+};
+
+const BrandSwitchedOffSchema = new MongooseSchema<BrandSwitchedOff>(
+  {
+    reason: { type: String, required: true },
+    by_id: { type: String, required: true },
+    by: { type: String, required: true },
+    at: { type: Date, required: true },
+    offer_ids: {
+      type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Offer' }],
+      default: [],
+    },
+  },
+  { _id: false },
+);
+
+/**
  * Brand parent entity that groups country-specific Offer variants.
  *
  * Commerce catalog uses the same Brand as the shop source of truth. Shop fields
@@ -124,6 +153,14 @@ export class Brand {
     default: undefined,
   })
   main_links?: BrandMainLink[];
+
+  /**
+   * #3981: set only while the brand is switched off with
+   * `PATCH /brand/:id/switch`; absent otherwise (no default, so existing
+   * brands need no backfill). Admin-only: `toPublicBrand` never sends it.
+   */
+  @Prop({ type: BrandSwitchedOffSchema, required: false })
+  switched_off?: BrandSwitchedOff;
 }
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);

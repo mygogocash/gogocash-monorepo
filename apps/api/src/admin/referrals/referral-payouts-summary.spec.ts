@@ -364,7 +364,7 @@ const frames = async (
 // #4361: the one bonus-row read the ledger, the insights and the frames share,
 // for the state and the currency of each bonus row.
 const STATE_AND_CURRENCY =
-  'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency';
+  'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at';
 
 // #4361: the insights over the same stored rows. Their people figures come
 // from a member aggregate that is not under test here, so it answers none.
@@ -1036,6 +1036,101 @@ describe('ReferralsService.referralPayoutsSummary (#4361)', () => {
         skip: 0,
         lean: true,
       },
+    ]);
+  });
+});
+
+/**
+ * 18B (#4812) slice 3b (founder, R119): a paid bonus taken back stays paid, in
+ * the ledger, the summary frames and the insights, and its row says so. The
+ * bonus-row read projects the clawback's markers; the fake reads only the
+ * projected fields, so a dropped projection reads as plain paid.
+ */
+describe('ReferralsService > a taken-back bonus stays paid and gross (18B slice 3b, #4812)', () => {
+  const TAKEN_BACK_ROWS: Doc[] = BONUS_ROWS.map((row) =>
+    row.referral_bonus_payout_key === keyOf(1)
+      ? {
+          ...row,
+          referral_bonus_reversal_open_at: at('2026-11-20T00:00:00.000Z'),
+        }
+      : row.referral_bonus_payout_key === keyOf(2)
+        ? {
+            ...row,
+            referral_bonus_reversal_open_at: at('2026-11-20T00:00:00.000Z'),
+            referral_bonus_reversal_final_at: at('2026-11-20T00:00:00.000Z'),
+          }
+        : row,
+  );
+
+  it('ledger > each taken-back row stays paid and carries open or final', async () => {
+    const { service } = makeService(LEDGER, TAKEN_BACK_ROWS);
+    const listed = await service.listPayouts({ limit: '1000' }, HQ_ACCESS);
+    const marked = (listed.data as Doc[]).filter((row) => row.taken_back);
+    expect(marked.map((row) => [row.state, row.taken_back]).sort()).toEqual([
+      ['paid', 'final'],
+      ['paid', 'open'],
+    ]);
+  });
+
+  it('summary frames > the paid count and the paid amount are the same as without a take-back', async () => {
+    const plain = await frames(makeService().service, {}, HQ_ACCESS);
+    const taken = await frames(
+      makeService(LEDGER, TAKEN_BACK_ROWS).service,
+      {},
+      HQ_ACCESS,
+    );
+    expect(taken.counts).toEqual(plain.counts);
+    expect(taken.totals).toEqual(plain.totals);
+  });
+
+  it('insights > Bonus paid stays gross, and says how many of them were taken back', async () => {
+    const insights = await insightsService(TAKEN_BACK_ROWS).service.getInsights(
+      { range: 'all' },
+      HQ_ACCESS,
+    );
+    expect(insights).toMatchObject({
+      bonus_paid: 56.89,
+      bonus_paid_taken_back: 2,
+    });
+  });
+
+  // #4361 (R107): Bonus paid is THB only, and each other currency is listed
+  // apart. The taken-back count follows the same split.
+  it('insights > a bonus taken back in another currency is counted under that currency, never under the THB Bonus paid', async () => {
+    const insights = (await insightsService(
+      creditedIn(2, 'USD', TAKEN_BACK_ROWS),
+    ).service.getInsights({ range: 'all' }, HQ_ACCESS)) as unknown as Doc;
+    expect(insights.bonus_paid_taken_back).toBe(1);
+    expect(insights.bonus_paid_other_currencies).toEqual([
+      expect.objectContaining({
+        currency: 'USD',
+        count: 1,
+        taken_back_count: 1,
+      }),
+    ]);
+  });
+
+  it('insights > with no THB bonus taken back the THB count is not sent, and one whose currency cannot be read joins no count', async () => {
+    const insights = (await insightsService(
+      creditedIn(1, 'BAHT', creditedIn(2, 'USD', TAKEN_BACK_ROWS)),
+    ).service.getInsights({ range: 'all' }, HQ_ACCESS)) as unknown as Doc;
+    expect(insights).not.toHaveProperty('bonus_paid_taken_back');
+    expect(insights.bonus_paid_other_currencies).toEqual([
+      expect.objectContaining({
+        currency: 'USD',
+        count: 1,
+        taken_back_count: 1,
+      }),
+    ]);
+  });
+
+  it('insights > an other-currency line with nothing taken back is as before', async () => {
+    const insights = (await insightsService(
+      creditedIn(9, 'USD', TAKEN_BACK_ROWS),
+    ).service.getInsights({ range: 'all' }, HQ_ACCESS)) as unknown as Doc;
+    expect(insights.bonus_paid_taken_back).toBe(2);
+    expect(insights.bonus_paid_other_currencies).toEqual([
+      { currency: 'USD', count: 1, amount: expect.any(Number) },
     ]);
   });
 });

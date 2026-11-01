@@ -167,11 +167,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "setPendingSponsorGoIntent",
       "resolveSponsorGoRedirect",
-      "Opening sponsored shop",
+      // Drawing A (#3671): shared GoGoTrack opening frame (was "Opening sponsored shop").
+      "GoGoTrackOpeningGuide",
+      "Opening the shop",
     ],
     routeId: "sponsorGo",
     routeMarkers: ["CustomerSponsorGoScreen"],
-    screenFiles: ["src/screens/CustomerSponsorGoScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerSponsorGoScreen.tsx",
+      "src/screens/guide/gototrack/GoGoTrackOpeningGuide.tsx",
+      "src/screens/guide/gototrack/gototrackOpeningCopy.ts",
+    ],
     userFlow:
       "Customer opens a sponsored short link, signs in if needed, then resumes the tracked merchant hop.",
   },

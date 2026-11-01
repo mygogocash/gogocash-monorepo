@@ -1,3 +1,7 @@
+## Summary
+
+<!-- What changed and why (1–5 bullets). -->
+
 ## Risk tier
 
 <!--
@@ -15,7 +19,12 @@ Paste the script output below. Labels are SUGGESTIONS only — do not auto-apply
 
 ## Blast radius
 
-<!-- Surfaces touched (API / App / Admin / CI). What stays unchanged. -->
+<!-- Surfaces touched (API / App / Admin / CI). What stays unchanged. Rollback and founder gates. -->
+
+## Test plan
+
+- [ ] Targeted tests / checks for this change
+- [ ] `npm run knowledge:check` (if knowledge/ or generators changed)
 
 ## Test-first evidence (RED → GREEN)
 
@@ -36,6 +45,16 @@ name and PASS/FAIL counts.
 
 -
 
+## Lessons learned
+
+<!-- One line pointing at a new docs/agents/LESSONS.md entry, or `none`. -->
+
+- none
+
 ## Follow-ups
 
 -
+
+## Risk
+
+<!-- Blast radius, rollback, founder gates. -->

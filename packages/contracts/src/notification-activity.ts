@@ -36,6 +36,8 @@ export const NOTIFICATION_ACTIVITY_EVENT_KEYS = [
   "quest.points_earned",
   "referral.friend_joined",
   "referral.bonus_credited",
+  "referral.bonus_taken_back",
+  "referral.bonus_restored",
   "security.email_changed",
   "security.new_sign_in",
 ] as const;
@@ -115,6 +117,10 @@ const ACTIVITY_PATH_BY_EVENT: Record<
   // The invite list carries both the join and what it paid.
   "referral.friend_joined": "/referral",
   "referral.bonus_credited": "/referral",
+  // 18B (#4812): a Referral bonus taken back or given back moved the inviter's
+  // balance, so the row and the push open the wallet.
+  "referral.bonus_taken_back": "/wallet",
+  "referral.bonus_restored": "/wallet",
   // Account Settings: where a member acts on "that was not me".
   "security.email_changed": "/language",
   "security.new_sign_in": "/language",

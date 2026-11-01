@@ -255,3 +255,104 @@ export interface AdminV2CategoryOrderRequest {
 export interface AdminV2CategoryOrderResponse {
   order: string[];
 }
+
+/* ---------- #3981: switch a brand off and on again (page 6) ---------- */
+
+/**
+ * NEW route, `PATCH`: `support` + brands:manage and the admin's markets, as
+ * `DELETE /brand/:id` (a country team outside the brand gets 403 "This record
+ * is outside your assigned markets."). `DELETE /brand/:id` is unchanged.
+ *
+ * Off (`on: false`, a reason required): members stop seeing the brand. Member
+ * reads hide a program by its own `disabled` flag, so every program of the
+ * brand that is on is switched off, and the brand records exactly which,
+ * with the reason and the admin. Links, main links, review status,
+ * conversions and missing-conversion claims are not touched.
+ *
+ * On (`on: true`, a reason optional): members see the brand again, with the
+ * programs the switch-off hid that are still linked to it and still off. A
+ * program that was off before the switch-off stays off.
+ *
+ * Each switch writes one Platform activity event (`brand.switched_off` or
+ * `brand.switched_on`) with the reason, under the admin's name.
+ *
+ * Refusals: 400 `ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE`, 400 "reason
+ * must be shorter than or equal to 500 characters", 400 "on must be a
+ * boolean value"; 404 "Brand not found."; 409 "<brand> is already switched
+ * off." (also for a deleted brand); 409 "<brand> is already on.",
+ * "<brand> was deleted, not switched off, so there is no record of which
+ * programs to switch back on." (`code` BRAND_NOT_SWITCHED_OFF); 409 "<brand>
+ * was deleted after it was switched off, so it cannot be switched on again
+ * here." (`code` BRAND_DELETED_AFTER_SWITCH_OFF): `DELETE /brand/:id` keeps
+ * the switch-off record, so a delete since the switch-off is read from the
+ * delete's activity events, inside the switch-on's write. With integrity v2
+ * active, a forced delete and a switch-on cannot overlap (both take the
+ * integrity fence). Not covered until DELETE clears the record itself: a
+ * plain (not forced) delete, whose event is written just after its write, so
+ * a switch-on in between or a failed append misses it (it needs a brand with
+ * no programs and no grouping); and, before integrity v2, a forced delete
+ * landing during a switch-on.
+ *
+ * The activity event is written before the data; once integrity v2 is active
+ * the event and the writes are one transaction.
+ */
+export function adminV2BrandSwitchPath(brandId: string): string {
+  return `/brand/${encodeURIComponent(brandId)}/switch`;
+}
+
+/**
+ * Today's route, `GET`, `viewer`, the admin's markets: the admin brand
+ * record. It carries `disabled` and, while the brand is switched off,
+ * `switched_off` (`AdminV2BrandSwitchedOff`). The brand page reads the two as
+ * `AdminV2BrandSwitchState`.
+ */
+export function adminV2BrandPath(brandId: string): string {
+  return `/brand/${encodeURIComponent(brandId)}`;
+}
+
+/** The 400 when a brand is switched off without a reason (after trimming). */
+export const ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE =
+  "Say why the brand is switched off.";
+/** The most characters a reason may have. */
+export const ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH = 500;
+
+/** `PATCH /brand/:id/switch` body. Any other key is 400. */
+export interface AdminV2BrandSwitchRequest {
+  /** `false` switches the brand off; `true` switches it on again. */
+  on: boolean;
+  /** Trimmed. Required to switch off; optional to switch on. */
+  reason?: string;
+}
+
+/** Why, who and when, while a brand is switched off. */
+export interface AdminV2BrandSwitchedOff {
+  reason: string;
+  /** The admin's name as recorded: their email, else their username. */
+  by: string;
+  /** ISO 8601. */
+  at: string;
+  /** The programs the switch-off hid; switching on shows these again. */
+  program_count: number;
+}
+
+/** `PATCH /brand/:id/switch` answer. */
+export interface AdminV2BrandSwitchResponse {
+  id: string;
+  /** The brand's state after the request. */
+  on: boolean;
+  /** Programs this request switched off (`on: false`) or back on (`on: true`). */
+  programs: number;
+  /** The record while the brand is switched off; null once it is on. */
+  switched_off: AdminV2BrandSwitchedOff | null;
+}
+
+/**
+ * What the brand page reads from `GET /brand/:id` to draw the switch:
+ * `disabled` with no `switched_off` is a deleted brand, which has no switch.
+ */
+export interface AdminV2BrandSwitchState {
+  /** True for a switched-off brand, and for a brand deleted with `DELETE /brand/:id`. */
+  disabled: boolean;
+  /** Null when the brand is on, or deleted (before or after a switch-off). */
+  switched_off: AdminV2BrandSwitchedOff | null;
+}

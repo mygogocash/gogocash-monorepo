@@ -238,6 +238,21 @@ export class CreateManualWithdrawRequestDto {
   @Min(0.01)
   @Max(1_000_000)
   amount: number;
+
+  /**
+   * #4661: the `payout_wallet` proof from POST /auth/reauth/add-sign-in.
+   * Read only to be paid to a wallet other than the account's MiniPay sign-in
+   * wallet, and only while ADD_SIGN_IN_STEP_UP_ENABLED=1. Spent once.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Proof from POST /auth/reauth/add-sign-in (purpose payout_wallet), only for a wallet other than the MiniPay sign-in wallet',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(128)
+  reauth_proof?: string;
 }
 
 export class MarkWithdrawPaidDto {

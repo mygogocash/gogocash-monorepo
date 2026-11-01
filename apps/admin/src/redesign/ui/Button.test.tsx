@@ -62,15 +62,20 @@ describe("redesign Button", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("maps our guide's sizes: form 36px, header 36px, small 32px", () => {
+  it("maps D1 sizes: every boxed size is 36px (md, header and sm)", () => {
     expect(buttonClasses("primary", "md")).toContain("h-9 px-4");
     expect(buttonClasses("secondary", "header")).toContain("h-9 px-3.5");
-    expect(buttonClasses("primary", "sm")).toContain("h-8 px-3");
+    expect(buttonClasses("primary", "sm")).toContain("h-9 px-3");
+    for (const size of ["md", "header", "sm"] as const) {
+      expect(buttonClasses("primary", size)).toContain("h-9");
+      expect(buttonClasses("primary", size)).not.toContain("h-8");
+      expect(buttonClasses("primary", size)).not.toContain("h-10");
+    }
   });
 
-  it("given the small size > then its text is 13/18, the other sizes keep body", () => {
-    expect(buttonClasses("primary", "sm")).toContain("text-ggc-control-sm");
-    expect(buttonClasses("primary", "sm")).not.toContain("text-ggc-body");
+  it("given every boxed size > then body text (13/18 was the old 32px small)", () => {
+    expect(buttonClasses("primary", "sm")).toContain("text-ggc-body");
+    expect(buttonClasses("primary", "sm")).not.toContain("text-ggc-control-sm");
     expect(buttonClasses("secondary", "md")).toContain("text-ggc-body");
     expect(buttonClasses("secondary", "header")).toContain("text-ggc-body");
   });
@@ -84,7 +89,7 @@ describe("redesign Button", () => {
     expect(buttonClasses("dangerOutline")).toContain("text-ggc-danger");
     expect(buttonClasses("textStrong")).toContain("font-bold");
     // Text looks have no height or border.
-    expect(buttonClasses("text", "md")).not.toContain("h-10");
+    expect(buttonClasses("text", "md")).not.toContain("h-9");
     expect(buttonClasses("textDanger")).toContain("text-ggc-danger");
   });
 
@@ -146,6 +151,7 @@ describe("redesign IconButton", () => {
         <IconButton label="More actions" icon="menu" bordered />
       </>,
     );
+    // Icon tiles keep their size (D1: boxes and buttons 36px; tiles stay).
     expect(
       screen.getByRole("button", { name: "Copy user ID" }).className,
     ).toContain("h-7 w-7 rounded-ggc-sm");
