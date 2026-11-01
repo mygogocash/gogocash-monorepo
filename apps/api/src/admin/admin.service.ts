@@ -5678,7 +5678,7 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(offerId))
       .select(
-        'source offer_id offer_name offer_name_display commission_store commissions product_type countries countries_iso',
+        'source offer_id offer_name offer_name_display commission_store commissions product_type upsize_product_types upsize_special_commission countries countries_iso',
       )
       .lean()
       .exec();

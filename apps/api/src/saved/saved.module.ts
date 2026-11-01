@@ -14,6 +14,7 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { SavedController } from './saved.controller';
 import { SavedItemsService } from './saved-items.service';
@@ -30,6 +31,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
  * provided here directly (as GolinkModule does) rather than importing
  * InvolveXtraModule and, with it, the whole Involve sync graph. The saved list
  * joins through it so a saved shop renders exactly like an `/explore/shops` row.
+ * #3129 item 4 also needs FeeRate for the after-fee Xtra display cut.
  */
 @Module({
   imports: [
@@ -38,6 +40,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
       { name: SavedItem.name, schema: SavedItemSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
+      { name: FeeRate.name, schema: FeeRateSchema },
       { name: User.name, schema: UserSchema },
     ]),
   ],

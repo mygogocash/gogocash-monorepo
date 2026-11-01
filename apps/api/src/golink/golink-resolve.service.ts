@@ -23,6 +23,10 @@ import {
   PUBLIC_PRODUCT_TYPE_ROW_FIELDS,
   toPublicProductTypeRow,
 } from 'src/offer/public-offer-fields';
+import {
+  DEFAULT_SYSTEM_FEE_PERCENT,
+  xtraMemberCashbackRate,
+} from 'src/offer/member-rate-rule';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 
@@ -185,13 +189,15 @@ function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
 
 /**
  * Xtra row → offer, mirroring the client's `mapXtraShopToGoLinkOffer`.
- * `cashbackRate` is a fraction (0.7147 → 71.47); a row without a tracking
+ * `cashbackRate` is the partner fraction (0.7147); #3129 item 4 / OPEN-4
+ * shows partner × (1 - fee) as the member rate. A row without a tracking
  * link, a shop name or a positive rate is not coverage. The link is only
  * checked for presence and never copied into the (public) decision (#3130).
  */
 function toXtraDecisionOffer(
   row: XtraShopCoverageRow,
   parent: GoLinkDecisionOffer | null,
+  feePercent: number = DEFAULT_SYSTEM_FEE_PERCENT,
 ): GoLinkDecisionOffer | null {
   const trackingLink = optionalString(row.trackingLink)?.trim();
   const shopName = optionalString(row.shopName)?.trim();
@@ -203,6 +209,8 @@ function toXtraDecisionOffer(
     row.offerId != null && String(row.offerId).trim()
       ? String(row.offerId).trim()
       : undefined;
+  // #3129 item 4: after-fee fraction → percent, already cut on the percent scale.
+  const memberFraction = xtraMemberCashbackRate(rate, feePercent);
   return {
     _id: rowOfferId ?? parent?._id,
     offer_id: parent?.offer_id,
@@ -212,7 +220,7 @@ function toXtraDecisionOffer(
     offer_name_display: shopName,
     lookup_value: parent?.lookup_value,
     // #3106: shown cut to 2 decimals, never rounded (mirrors the app).
-    commission_store: cutMoney2(rate * 100),
+    commission_store: cutMoney2(memberFraction * 100),
     logo: parent?.logo,
     logo_circle: parent?.logo_circle,
     logo_mobile: parent?.logo_mobile,

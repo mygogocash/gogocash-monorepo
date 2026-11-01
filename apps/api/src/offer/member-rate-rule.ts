@@ -57,6 +57,22 @@ export type MemberRateOfferRow = {
   commission_store?: unknown;
   commissions?: unknown;
   product_type?: unknown;
+  /** #3129 item 4: upsize rows are member rates too; the save warning flags them. */
+  upsize_product_types?: unknown;
+  upsize_special_commission?: unknown;
+};
+
+/** One Involve Commission Xtra shop row as the rate audit reads it. */
+export type MemberRateXtraShopRow = {
+  shopId?: unknown;
+  shopName?: unknown;
+  /** Partner boosted rate as a fraction (0.05 = 5%). */
+  cashbackRate?: unknown;
+  /**
+   * Optional already-cut member-facing fraction. When omitted, the classifier
+   * treats the stored partner rate as shown (the pre-OPEN-4 bug).
+   */
+  shownCashbackRate?: unknown;
 };
 
 export type MemberRateStatus =
@@ -118,6 +134,39 @@ export function parsePartnerRate(value: unknown): PartnerRate | null {
 export function memberCeiling(partner: number, feePercent: number): number {
   const fee = resolveMemberRateFeePercent(feePercent);
   return cutMoney2(partner * (1 - fee / 100));
+}
+
+/**
+ * #3129 item 4 / OPEN-4: Xtra `cashbackRate` is a fraction (0.015 = 1.5%).
+ * Members see partner × (1 - fee), cut on the percent scale, as a fraction.
+ */
+export function xtraMemberCashbackRate(
+  partnerFraction: number,
+  feePercent: number,
+): number {
+  if (!Number.isFinite(partnerFraction) || partnerFraction <= 0) return 0;
+  // Percent is cut to 2 decimals; divide by 100 with a fixed width so
+  // 1.4 / 100 is 0.014, not 0.013999999999999999.
+  const percent = memberCeiling(partnerFraction * 100, feePercent);
+  return Number((percent / 100).toFixed(4));
+}
+
+/**
+ * Minimum stored partner fraction whose after-fee rate is still ≥ the member
+ * min the client asked for. Used so `/explore/shops?cashbackMin=` filters on
+ * the rate members see while Mongo still stores the partner rate.
+ */
+export function xtraPartnerCashbackFloor(
+  memberMinFraction: number,
+  feePercent: number,
+): number {
+  const fee = resolveMemberRateFeePercent(feePercent);
+  const share = 1 - fee / 100;
+  if (!Number.isFinite(memberMinFraction) || memberMinFraction <= 0) {
+    return 0;
+  }
+  if (share <= 0) return memberMinFraction;
+  return memberMinFraction / share;
 }
 
 function partnerRates(commissions: unknown): PartnerRate[] {
@@ -203,44 +252,55 @@ export function classifyMemberRates(
   const store = memberPercent(row.commission_store);
   if (store !== null) checkPercent('commission_store', store);
 
-  const productRows = Array.isArray(row.product_type) ? row.product_type : [];
-  for (const raw of productRows) {
-    if (!raw || typeof raw !== 'object') continue;
-    const product = raw as Record<string, unknown>;
-    // A tagline is a heading with no rate; the app never shows it as one.
-    if (product.is_tagline === true) continue;
-    const name = String(product.name ?? '').trim() || '(unnamed)';
-    const field = `product_type:${name}`;
-    if (product.pay_in === 'cash') {
-      const amount = Number(product.amount);
-      const currency = String(product.currency ?? '')
-        .trim()
-        .toUpperCase();
-      if (!Number.isFinite(amount) || amount <= 0 || !currency) continue;
-      const ceiling = amount_ceilings[currency];
-      if (ceiling === undefined) {
-        unchecked = true;
-        findings.push({
-          field,
-          member: amountText(currency, amount),
-          ceiling: null,
-          fix: `The partner pays no ${currency} amount: check the partner terms by hand.`,
-        });
-      } else if (amount > ceiling) {
-        findings.push({
-          field,
-          member: amountText(currency, amount),
-          ceiling: amountText(currency, ceiling),
-          fix: `Enter the member amount: at most ${amountText(currency, ceiling)}.`,
-        });
+  const checkProductRows = (rows: unknown, fieldPrefix: string) => {
+    const productRows = Array.isArray(rows) ? rows : [];
+    for (const raw of productRows) {
+      if (!raw || typeof raw !== 'object') continue;
+      const product = raw as Record<string, unknown>;
+      // A tagline is a heading with no rate; the app never shows it as one.
+      if (product.is_tagline === true) continue;
+      const name = String(product.name ?? '').trim() || '(unnamed)';
+      const field = `${fieldPrefix}:${name}`;
+      if (product.pay_in === 'cash') {
+        const amount = Number(product.amount);
+        const currency = String(product.currency ?? '')
+          .trim()
+          .toUpperCase();
+        if (!Number.isFinite(amount) || amount <= 0 || !currency) continue;
+        const ceiling = amount_ceilings[currency];
+        if (ceiling === undefined) {
+          unchecked = true;
+          findings.push({
+            field,
+            member: amountText(currency, amount),
+            ceiling: null,
+            fix: `The partner pays no ${currency} amount: check the partner terms by hand.`,
+          });
+        } else if (amount > ceiling) {
+          findings.push({
+            field,
+            member: amountText(currency, amount),
+            ceiling: amountText(currency, ceiling),
+            fix: `Enter the member amount: at most ${amountText(currency, ceiling)}.`,
+          });
+        }
+        continue;
       }
-      continue;
+      // The app reads `commission_info`, then the feed key `minimum` (#516).
+      const percent =
+        memberPercent(product.commission_info) ??
+        memberPercent(product.minimum);
+      if (percent !== null) checkPercent(field, percent);
     }
-    // The app reads `commission_info`, then the feed key `minimum` (#516).
-    const percent =
-      memberPercent(product.commission_info) ?? memberPercent(product.minimum);
-    if (percent !== null) checkPercent(field, percent);
+  };
+
+  checkProductRows(row.product_type, 'product_type');
+  // #3129 item 4: upsize rows use the same partner ceiling as Cashback.
+  const upsizeSpecial = memberPercent(row.upsize_special_commission);
+  if (upsizeSpecial !== null) {
+    checkPercent('upsize_special_commission', upsizeSpecial);
   }
+  checkProductRows(row.upsize_product_types, 'upsize_product_types');
 
   const over = findings.some((finding) => finding.ceiling !== null);
   const status: MemberRateStatus = headlineLooksLikeAmount
@@ -354,5 +414,71 @@ export function memberRateCheck(
     percent_ceiling: result.percent_ceiling,
     amount_ceilings: result.amount_ceilings,
     findings: result.findings,
+  };
+}
+
+/**
+ * #3129 item 4 / OPEN-4: classify one Involve Xtra shop. The partner rate is
+ * the stored `cashbackRate` fraction. Showing that raw exceeds partner ×
+ * (1 - fee); the explore API must serve the after-fee cut instead.
+ */
+export function classifyXtraShopRates(
+  row: MemberRateXtraShopRow,
+  feePercent: number,
+): MemberRateResult {
+  const fee = resolveMemberRateFeePercent(feePercent);
+  const partnerFraction = Number(row.cashbackRate);
+  const partnerPercent =
+    Number.isFinite(partnerFraction) && partnerFraction > 0
+      ? partnerFraction * 100
+      : null;
+  const percent_ceiling =
+    partnerPercent === null ? null : memberCeiling(partnerPercent, fee);
+
+  const shownFraction =
+    row.shownCashbackRate !== undefined
+      ? Number(row.shownCashbackRate)
+      : partnerFraction;
+  // Cut the shown percent the same way member rates are stored, so 0.035 × 100
+  // does not float above a 3.5 ceiling.
+  const shownPercent =
+    Number.isFinite(shownFraction) && shownFraction > 0
+      ? cutMoney2(shownFraction * 100)
+      : null;
+
+  const findings: MemberRateFinding[] = [];
+  if (shownPercent !== null && percent_ceiling !== null) {
+    if (shownPercent > percent_ceiling) {
+      findings.push({
+        field: 'cashbackRate',
+        member: percentText(shownPercent),
+        ceiling: percentText(percent_ceiling),
+        fix: `Show at most ${percentText(percent_ceiling)} after the fee (do not show the raw Involve rate).`,
+      });
+    }
+  } else if (shownPercent !== null && percent_ceiling === null) {
+    findings.push({
+      field: 'cashbackRate',
+      member: percentText(shownPercent),
+      ceiling: null,
+      fix: 'No partner percent to compare with: check the Involve Xtra row by hand.',
+    });
+  }
+
+  const over = findings.some((finding) => finding.ceiling !== null);
+  const status: MemberRateStatus = over
+    ? 'over_ceiling'
+    : findings.length > 0
+      ? 'not_checkable'
+      : 'ok';
+
+  return {
+    source: 'involve_shopeextra',
+    offer_id: Number(row.shopId) || 0,
+    name: String(row.shopName ?? ''),
+    status,
+    percent_ceiling,
+    amount_ceilings: {},
+    findings,
   };
 }

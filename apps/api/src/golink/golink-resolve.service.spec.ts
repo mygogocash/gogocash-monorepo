@@ -300,7 +300,7 @@ describe('GolinkResolveService.resolve', () => {
           merchant_id: 103877,
           offer_name: 'Shopee',
           offer_name_display: 'OPA Official',
-          commission_store: 71.47,
+          commission_store: 50.02,
           isXtra: true,
           xtraShopId: 12700335,
         },
@@ -328,7 +328,8 @@ describe('GolinkResolveService.resolve', () => {
         country: 'TH',
         preview: preview(PRODUCT),
       });
-      expect(decision?.offer).toMatchObject({ commission_store: 1.24 });
+      // #3129 item 4: 1.2489% partner → 0.87% after 30% fee (cut, never rounded).
+      expect(decision?.offer).toMatchObject({ commission_store: 0.87 });
     });
 
     it('does not call a shop row without a tracking link coverage', async () => {
@@ -582,7 +583,7 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
 
     expect(decision?.offer).toMatchObject({
       isXtra: true,
-      commission_store: 71.47,
+      commission_store: 50.02,
     });
     expect(decision?.offer).not.toHaveProperty('product_type');
   });

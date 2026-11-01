@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { countryExactMatchRegex } from 'src/utils/country';
+import {
+  resolveMemberRateFeePercent,
+  xtraMemberCashbackRate,
+  xtraPartnerCashbackFloor,
+} from 'src/offer/member-rate-rule';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 // mongoose 9 does not root-export FilterQuery; the codebase types query filters
 // as plain objects. Keep that idiom + cast at the model call sites.
@@ -114,16 +120,51 @@ export class ExploreService {
     private readonly shopModel: Model<InvolveShop>,
     @InjectModel(InvolveCampaign.name)
     private readonly campaignModel: Model<InvolveCampaign>,
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel: Model<FeeRate>,
   ) {}
+
+  /** Fee Structure `system` percent (30% fallback), for the OPEN-4 after-fee cut. */
+  private async systemFeePercent(): Promise<number> {
+    const fee = (await this.feeRateModel
+      .findOne()
+      .select('system')
+      .lean()
+      .exec()) as { system?: unknown } | null;
+    return resolveMemberRateFeePercent(fee?.system);
+  }
+
+  /**
+   * #3129 item 4 / OPEN-4: public Xtra rows carry the after-fee rate members
+   * see. Stored Mongo `cashbackRate` stays the partner fraction (payouts
+   * unchanged); only the response is cut.
+   */
+  private withMemberCashbackRates(
+    rows: Record<string, unknown>[],
+    feePercent: number,
+  ): Record<string, unknown>[] {
+    return rows.map((row) => {
+      const rate = row.cashbackRate;
+      if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+        return row;
+      }
+      return {
+        ...row,
+        cashbackRate: xtraMemberCashbackRate(rate, feePercent),
+      };
+    });
+  }
 
   async listShops(
     query: ExploreShopsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
-    const filter = this.shopFilter(query, now);
+    const feePercent = await this.systemFeePercent();
+    const filter = this.shopFilter(query, now, feePercent);
 
     // _id breaks ties (many shops share a rate) so skip/limit pages never
     // repeat or skip a shop as the shop page reads them one by one.
+    // Sort order of after-fee rates matches stored partner rates (monotonic).
     const sort =
       query.sort === 'latest'
         ? ({ syncedAt: -1, _id: 1 } as const)
@@ -131,7 +172,7 @@ export class ExploreService {
           ? ({ cashbackRate: 1, _id: 1 } as const)
           : ({ cashbackRate: -1, _id: 1 } as const);
 
-    return this.paginate(
+    const page = await this.paginate(
       this.shopModel,
       filter,
       sort,
@@ -139,6 +180,10 @@ export class ExploreService {
       query.page,
       query.limit,
     );
+    return {
+      ...page,
+      data: this.withMemberCashbackRates(page.data, feePercent),
+    };
   }
 
   /**
@@ -152,8 +197,17 @@ export class ExploreService {
     shopId: number,
     now: Date = new Date(),
   ): Promise<XtraShopCoverageRow | null> {
+    // Coverage is internal: return the stored partner rate. GoLink applies the
+    // OPEN-4 after-fee cut when it builds the member-facing commission_store.
+    const feePercent = await this.systemFeePercent();
     const rows = (await this.shopModel
-      .find(this.shopFilter({ shopId, country: DEFAULT_COUNTRY }, now) as never)
+      .find(
+        this.shopFilter(
+          { shopId, country: DEFAULT_COUNTRY },
+          now,
+          feePercent,
+        ) as never,
+      )
       .select(XTRA_SHOP_COVERAGE_FIELDS)
       .sort({ cashbackRate: -1, _id: 1 })
       .limit(1)
@@ -163,7 +217,11 @@ export class ExploreService {
   }
 
   /** The servable-shop filter shared by `listShops` and `listShopsByIds`. */
-  private shopFilter(query: ExploreShopsQueryDto, now: Date): QueryFilter {
+  private shopFilter(
+    query: ExploreShopsQueryDto,
+    now: Date,
+    feePercent: number,
+  ): QueryFilter {
     const country = query.country?.trim() || DEFAULT_COUNTRY;
     // M2 — match every known spelling of the country, whole-string anchored:
     // the app sends ISO-2 ("VN") while Involve rows store full names
@@ -179,7 +237,11 @@ export class ExploreService {
     };
     if (query.shopType) filter.shopType = query.shopType;
     if (query.cashbackMin != null) {
-      filter.cashbackRate = { $gte: query.cashbackMin };
+      // #3129 item 4: cashbackMin is the after-fee rate; raise the stored
+      // partner floor so the filter matches what members see.
+      filter.cashbackRate = {
+        $gte: xtraPartnerCashbackFloor(query.cashbackMin, feePercent),
+      };
     }
     if (query.search?.trim()) {
       filter.shopName = new RegExp(escapeRegex(query.search.trim()), 'i');
@@ -208,8 +270,9 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<Record<string, unknown>[]> {
     if (shopIds.length === 0) return [];
+    const feePercent = await this.systemFeePercent();
     const filter: QueryFilter = {
-      ...this.shopFilter({ country }, now),
+      ...this.shopFilter({ country }, now, feePercent),
       shopId: { $in: [...shopIds] },
     };
     const rows = (await this.shopModel
@@ -218,7 +281,7 @@ export class ExploreService {
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
     const byShopId = new Map<unknown, Record<string, unknown>>();
-    for (const row of rows) {
+    for (const row of this.withMemberCashbackRates(rows, feePercent)) {
       if (!byShopId.has(row.shopId)) byShopId.set(row.shopId, row);
     }
     return shopIds.flatMap((shopId) => {

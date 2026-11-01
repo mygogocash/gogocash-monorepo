@@ -1,5 +1,6 @@
 import {
   classifyMemberRates,
+  classifyXtraShopRates,
   formatMemberRateReport,
   memberCeiling,
   parsePartnerRate,
@@ -283,22 +284,31 @@ describe('formatMemberRateReport (#3129)', () => {
 });
 
 describe('runMemberRateAudit (#3129)', () => {
-  it('reads only live offers and the system fee, and classifies them', async () => {
-    const calls: { name: string; filter: unknown }[] = [];
+  it('reads live offers (with upsize) and Xtra shops, and the system fee', async () => {
+    const calls: { name: string; filter: unknown; projection?: unknown }[] = [];
     const db: ReadOnlyAuditDb = {
       collection: (name) => ({
-        find: (filter) => {
-          calls.push({ name, filter });
+        find: (filter, projection?) => {
+          calls.push({ name, filter, projection });
           const rows =
             name === 'feerates'
               ? [{ system: 25 }]
-              : [
-                  offer({
-                    offer_id: 7,
-                    commission_store: 3.2,
-                    commissions: [{ Commission: '4.2%' }],
-                  }),
-                ];
+              : name === 'involve_shops'
+                ? [
+                    {
+                      shopId: 99,
+                      shopName: 'Xtra Mall',
+                      cashbackRate: 0.05,
+                    },
+                  ]
+                : [
+                    offer({
+                      offer_id: 7,
+                      commission_store: 3.2,
+                      commissions: [{ Commission: '4.2%' }],
+                      upsize_special_commission: 3.5,
+                    }),
+                  ];
           return Object.assign(
             (async function* () {
               yield* rows;
@@ -313,10 +323,26 @@ describe('runMemberRateAudit (#3129)', () => {
     const summary = await runMemberRateAudit(db);
 
     expect(summary.feePercent).toBe(25);
-    // 4.2 × 0.75 = 3.15, so 3.2 is over.
-    expect(summary.results[0].status).toBe('over_ceiling');
+    // 4.2 × 0.75 = 3.15, so store 3.2 and upsize 3.5 are over.
+    const offerResult = summary.results.find((r) => r.source === 'involve');
+    expect(offerResult?.status).toBe('over_ceiling');
+    expect(offerResult?.findings.map((f) => f.field)).toEqual(
+      expect.arrayContaining(['commission_store', 'upsize_special_commission']),
+    );
+    const xtra = summary.results.find((r) => r.source === 'involve_shopeextra');
+    expect(xtra).toEqual(
+      classifyXtraShopRates(
+        { shopId: 99, shopName: 'Xtra Mall', cashbackRate: 0.05 },
+        25,
+      ),
+    );
+    expect(xtra?.status).toBe('over_ceiling');
     const offersCall = calls.find((call) => call.name === 'offers');
     expect(JSON.stringify(offersCall?.filter)).toContain('pending_review');
+    expect(JSON.stringify(offersCall?.projection)).toContain(
+      'upsize_product_types',
+    );
+    expect(calls.some((call) => call.name === 'involve_shops')).toBe(true);
   });
 
   it('falls back to a 30% fee when no fee row exists', async () => {

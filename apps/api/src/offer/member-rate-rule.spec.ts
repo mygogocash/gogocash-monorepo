@@ -4,6 +4,7 @@ import * as auditScript from '../../scripts/audit-member-rate-over-partner';
 import {
   assertMemberRateForGoLive,
   classifyMemberRates,
+  classifyXtraShopRates,
   DEFAULT_SYSTEM_FEE_PERCENT,
   hasMemberRate,
   isMemberRateAbovePartner,
@@ -11,6 +12,8 @@ import {
   memberCeiling,
   memberRateCheck,
   resolveMemberRateFeePercent,
+  xtraMemberCashbackRate,
+  xtraPartnerCashbackFloor,
 } from './member-rate-rule';
 
 /*
@@ -196,5 +199,127 @@ describe('the read-only audit uses this rule (#3129)', () => {
     expect(auditScript.DEFAULT_SYSTEM_FEE_PERCENT).toBe(
       DEFAULT_SYSTEM_FEE_PERCENT,
     );
+  });
+});
+
+describe('Xtra shop rates after the fee (#3129 item 4 / OPEN-4)', () => {
+  it('xtraMemberCashbackRate is partner fraction x (1 - fee), cut on the percent then back to a fraction', () => {
+    // 5% partner (0.05) at 30% fee → 3.5% → 0.035
+    expect(xtraMemberCashbackRate(0.05, 30)).toBe(0.035);
+    // 1.5% → 1.05% → 0.0105
+    expect(xtraMemberCashbackRate(0.015, 30)).toBe(0.0105);
+    // 71.47% × 0.7 = 50.029 → cut 50.02 → 0.5002
+    expect(xtraMemberCashbackRate(0.7147, 30)).toBe(0.5002);
+    // 1.05% × 0.7 = 0.735 → cut 0.73 → 0.0073 (never 0.0074)
+    expect(xtraMemberCashbackRate(0.0105, 30)).toBe(0.0073);
+  });
+
+  it('xtraPartnerCashbackFloor raises a member min so Mongo can filter on the stored partner rate', () => {
+    // Want after-fee ≥ 2% (0.02) at 30% fee → stored partner ≥ 0.02 / 0.7
+    expect(xtraPartnerCashbackFloor(0.02, 30)).toBeCloseTo(0.02 / 0.7, 10);
+    expect(xtraPartnerCashbackFloor(0.035, 30)).toBeCloseTo(0.05, 10);
+  });
+
+  it('classifyXtraShopRates flags a raw boosted rate above partner x (1 - fee)', () => {
+    // Stored Involve rate is the partner rate; showing it raw exceeds the ceiling.
+    const result = classifyXtraShopRates(
+      { shopId: 2422275, shopName: 'OPA Official', cashbackRate: 0.05 },
+      30,
+    );
+    expect(result).toMatchObject({
+      source: 'involve_shopeextra',
+      offer_id: 2422275,
+      name: 'OPA Official',
+      status: 'over_ceiling',
+      percent_ceiling: 3.5,
+    });
+    expect(result.findings).toEqual([
+      {
+        field: 'cashbackRate',
+        member: '5%',
+        ceiling: '3.5%',
+        fix: 'Show at most 3.5% after the fee (do not show the raw Involve rate).',
+      },
+    ]);
+    expect(isMemberRateAbovePartner(result)).toBe(true);
+  });
+
+  it('classifyXtraShopRates is ok when the shown rate is already the after-fee cut', () => {
+    const result = classifyXtraShopRates(
+      {
+        shopId: 101,
+        shopName: 'Cut shop',
+        cashbackRate: 0.05,
+        shownCashbackRate: 0.035,
+      },
+      30,
+    );
+    expect(result.status).toBe('ok');
+    expect(result.findings).toEqual([]);
+    expect(isMemberRateAbovePartner(result)).toBe(false);
+  });
+});
+
+describe('upsize rates in the member-rate rule (#3129 item 4)', () => {
+  it('flags an upsize percent above the partner ceiling', () => {
+    const result = classifyMemberRates(
+      {
+        commission_store: 2.8,
+        commissions: [{ Commission: '4%' }],
+        upsize_special_commission: 3.5,
+        upsize_product_types: [
+          { name: 'Sneakers', commission_info: '3.2' },
+          { name: 'Socks', commission_info: '2.5' },
+        ],
+      },
+      30,
+    );
+    expect(result.status).toBe('over_ceiling');
+    expect(result.percent_ceiling).toBe(2.8);
+    expect(result.findings.map((f) => f.field)).toEqual([
+      'upsize_special_commission',
+      'upsize_product_types:Sneakers',
+    ]);
+  });
+
+  it('flags an upsize cash row above the amount ceiling', () => {
+    const result = classifyMemberRates(
+      {
+        commission_store: 0,
+        commissions: [{ Plan: 'USD 9.10' }],
+        upsize_product_types: [
+          {
+            name: 'Annual',
+            pay_in: 'cash',
+            amount: 9.1,
+            currency: 'USD',
+          },
+        ],
+      },
+      30,
+    );
+    expect(result.status).toBe('over_ceiling');
+    expect(result.findings).toEqual([
+      expect.objectContaining({
+        field: 'upsize_product_types:Annual',
+        member: 'USD 9.10',
+        ceiling: 'USD 6.37',
+      }),
+    ]);
+  });
+
+  it('memberRateCheck reports upsize findings for the save warning', () => {
+    const check = memberRateCheck(
+      {
+        commission_store: 2.8,
+        commissions: [{ Commission: '4%' }],
+        upsize_product_types: [{ name: 'Boost', commission_info: '3' }],
+      },
+      30,
+    );
+    expect(check.above_partner).toBe(true);
+    expect(check.findings.map((f) => f.field)).toEqual([
+      'upsize_product_types:Boost',
+    ]);
   });
 });

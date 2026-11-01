@@ -46,16 +46,40 @@ function chainModel(rows: unknown[], total: number) {
   };
 }
 
+/** Fee Structure row used by ExploreService for the OPEN-4 after-fee cut. */
+function feeRateModel(system: unknown = 30) {
+  return {
+    findOne: jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest
+            .fn()
+            .mockResolvedValue(system === null ? null : { system }),
+        }),
+      }),
+    }),
+  };
+}
+
+function exploreService(
+  shopModel: ReturnType<typeof chainModel>,
+  campaignModel: ReturnType<typeof chainModel> = chainModel([], 0),
+  feeSystem: unknown = 30,
+) {
+  return new ExploreService(
+    shopModel as never,
+    campaignModel as never,
+    feeRateModel(feeSystem) as never,
+  );
+}
+
 const NOW = new Date('2026-07-24T00:00:00Z');
 
 describe('ExploreService.listShops', () => {
   it('applies the active-window + country + default paging and cashback sort', async () => {
     const shopModel = chainModel([{ shopId: 1 }, { shopId: 2 }], 42);
     const campaignModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      campaignModel as never,
-    );
+    const service = exploreService(shopModel, campaignModel);
 
     const res = await service.listShops({}, NOW);
 
@@ -86,10 +110,7 @@ describe('ExploreService.listShops', () => {
 
   it('adds shopType / cashbackMin / search filters and honors sort=latest + paging', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops(
       {
@@ -105,7 +126,9 @@ describe('ExploreService.listShops', () => {
 
     const filter = shopModel.find.mock.calls[0][0];
     expect(filter.shopType).toBe('mall');
-    expect(filter.cashbackRate).toEqual({ $gte: 0.02 });
+    // #3129 item 4: cashbackMin is the after-fee rate members see; Mongo still
+    // stores the partner rate, so the floor is raised by 1 / (1 - fee).
+    expect(filter.cashbackRate).toEqual({ $gte: 0.02 / 0.7 });
     expect(String(filter.shopName)).toContain('alpha');
     expect(shopModel.__chain.sort).toHaveBeenCalledWith({
       syncedAt: -1,
@@ -117,10 +140,7 @@ describe('ExploreService.listShops', () => {
 
   it('escapes regex metacharacters in search', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops({ search: 'a.*b' }, NOW);
 
@@ -132,10 +152,7 @@ describe('ExploreService.listShops', () => {
   // #503 — scope the rail to a single platform brand's shops.
   it('filters by platformOfferId (offerId) when given', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
     const platformId = '6a49f3e6ce2e0da81d6dc375';
 
     await service.listShops({ platformOfferId: platformId }, NOW);
@@ -146,10 +163,7 @@ describe('ExploreService.listShops', () => {
 
   it('omits the offerId filter when no platformOfferId is given', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops({}, NOW);
 
@@ -159,10 +173,7 @@ describe('ExploreService.listShops', () => {
   // GoGoLink Option A — exact shopId lookup for Shopee product URLs.
   it('filters by exact numeric shopId when given', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops({ shopId: 2422275 }, NOW);
 
@@ -171,10 +182,7 @@ describe('ExploreService.listShops', () => {
 
   it('omits the shopId filter when shopId is absent', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops({}, NOW);
 
@@ -185,10 +193,7 @@ describe('ExploreService.listShops', () => {
 describe('ExploreService.listDeals', () => {
   it('filters active campaigns by category with the date window', async () => {
     const campaignModel = chainModel([{ campaignBannerId: 5 }], 1);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     const res = await service.listDeals({ category: 'fashion' }, NOW);
 
@@ -204,10 +209,7 @@ describe('ExploreService.listDeals', () => {
   // #503 — scope the rail to a single platform brand's deals.
   it('filters by platformOfferId (offerId) when given', async () => {
     const campaignModel = chainModel([], 0);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
     const platformId = '6a49f3e6ce2e0da81d6dc375';
 
     await service.listDeals({ platformOfferId: platformId }, NOW);
@@ -218,10 +220,7 @@ describe('ExploreService.listDeals', () => {
 
   it('omits the offerId filter when no platformOfferId is given', async () => {
     const campaignModel = chainModel([], 0);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     await service.listDeals({}, NOW);
 
@@ -241,10 +240,7 @@ describe('ExploreService.listDeals', () => {
   // PROVIDER row, so its stored spelling is not ours to canonicalise.
   it('scopes to Thailand by default with an index-usable exact match', async () => {
     const campaignModel = chainModel([], 0);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     await service.listDeals({}, NOW);
 
@@ -260,10 +256,7 @@ describe('ExploreService.listDeals', () => {
   it('resolves every spelling of a supported market to its stored label', async () => {
     for (const spelling of ['VN', 'vn', 'Vietnam', 'vietnam', ' VN ']) {
       const campaignModel = chainModel([], 0);
-      const service = new ExploreService(
-        chainModel([], 0) as never,
-        campaignModel as never,
-      );
+      const service = exploreService(chainModel([], 0), campaignModel);
 
       await service.listDeals({ country: spelling }, NOW);
 
@@ -278,10 +271,7 @@ describe('ExploreService.listDeals', () => {
   // of the bug #1912 item 2 set out to fix.
   it('returns an empty envelope for a market Xtra does not serve, never Thai deals', async () => {
     const campaignModel = chainModel([{ campaignBannerId: 5 }], 1);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     const res = await service.listDeals(
       { country: 'SG', page: 3, limit: 5 },
@@ -305,10 +295,7 @@ describe('ExploreService.listDeals', () => {
   // rows.
   it('returns an empty envelope for a supported market with no rows yet', async () => {
     const campaignModel = chainModel([], 0);
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     const res = await service.listDeals({ country: 'PH' }, NOW);
 
@@ -326,10 +313,7 @@ describe('ExploreService.listDeals', () => {
 describe('ExploreService.listShops lowest_cashback (design mix shop page)', () => {
   it("honors sort=lowest_cashback (the shop page's lowest-to-highest sort), ties broken by _id", async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShops({ sort: 'lowest_cashback' }, NOW);
 
@@ -367,30 +351,26 @@ describe('ExploreService.listShopsByIds', () => {
   it('listShopsByIds > given saved ids > then returns the live public rows in the given order', async () => {
     // Mongo returns rows in its own order; the saved order must win.
     const shopModel = chainModel([LIVE_A, LIVE_B], 2);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     const rows = await service.listShopsByIds([202, 999, 101], undefined, NOW);
 
     expect(rows.map((row) => row.shopId)).toEqual([202, 101]);
+    // #3129 item 4 / OPEN-4: public rows carry the after-fee rate (2% → 1.4%).
     expect(rows[0]).toEqual({
       _id: 'row-b',
       shopId: 202,
       shopName: 'Bravo',
-      cashbackRate: 0.02,
+      cashbackRate: 0.014,
       offerId: 'offer-1',
     });
+    expect(rows[1].cashbackRate).toBe(0.035); // 5% → 3.5%
     expect(JSON.stringify(rows)).not.toContain('trackingLink');
   });
 
   it('listShopsByIds > given a country > then applies the same servable filter as listShops, scoped to the ids', async () => {
     const shopModel = chainModel([], 0);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await service.listShopsByIds([101, 202], 'VN', NOW);
 
@@ -411,10 +391,7 @@ describe('ExploreService.listShopsByIds', () => {
 
   it('listShopsByIds > given no ids > then answers empty without a query', async () => {
     const shopModel = chainModel([LIVE_A], 1);
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     await expect(service.listShopsByIds([], undefined, NOW)).resolves.toEqual(
       [],
@@ -450,24 +427,41 @@ describe('ExploreService raw partner link (#3130)', () => {
       ],
       1,
     );
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     const res = await service.listShops({}, NOW);
 
+    // #3129 item 4 / OPEN-4: 71.47% partner → 50.02% after 30% fee.
     expect(res.data).toEqual([
       {
         shopId: 2422275,
         shopName: 'OPA Official',
-        cashbackRate: 0.7147,
+        cashbackRate: 0.5002,
         offerId: 'offer-shopee',
       },
     ]);
     expect(projectionOf(shopModel)).not.toContain('trackingLink');
     expect(JSON.stringify(res)).not.toContain('trackingLink');
     expect(JSON.stringify(res)).not.toContain('invol.co');
+  });
+
+  it('listShops > given a partner rate > then cashbackRate is after the fee, cut to 2 decimals', async () => {
+    const shopModel = chainModel(
+      [
+        {
+          shopId: 1,
+          shopName: 'Five percent',
+          cashbackRate: 0.05,
+          offerId: 'o1',
+        },
+      ],
+      1,
+    );
+    const service = exploreService(shopModel);
+
+    const res = await service.listShops({}, NOW);
+
+    expect(res.data[0].cashbackRate).toBe(0.035);
   });
 
   it('listDeals > given a stored campaign with a trackingLink > then the page never carries it', async () => {
@@ -482,10 +476,7 @@ describe('ExploreService raw partner link (#3130)', () => {
       ],
       1,
     );
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      campaignModel as never,
-    );
+    const service = exploreService(chainModel([], 0), campaignModel);
 
     const res = await service.listDeals({}, NOW);
 
@@ -516,13 +507,11 @@ describe('ExploreService raw partner link (#3130)', () => {
       ],
       1,
     );
-    const service = new ExploreService(
-      shopModel as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(shopModel, chainModel([], 0));
 
     const row = await service.findShopCoverage(2422275, NOW);
 
+    // Internal coverage keeps the stored partner rate; GoLink cuts for display.
     expect(row).toEqual({
       shopId: 2422275,
       shopName: 'OPA Official',
@@ -544,10 +533,7 @@ describe('ExploreService raw partner link (#3130)', () => {
   });
 
   it('findShopCoverage resolves null when no active row matches', async () => {
-    const service = new ExploreService(
-      chainModel([], 0) as never,
-      chainModel([], 0) as never,
-    );
+    const service = exploreService(chainModel([], 0), chainModel([], 0));
 
     await expect(service.findShopCoverage(1, NOW)).resolves.toBeNull();
   });

@@ -17,6 +17,11 @@
  *   - each fixed-amount row (`pay_in: "cash"`, shown to members exactly as
  *     saved, with no fee cut) against the partner's highest amount in that
  *     currency, after the fee.
+ *   - #3129 item 4: upsize rows (`upsize_special_commission` and
+ *     `upsize_product_types`) against the same ceilings.
+ * And per live Involve Xtra shop (`involve_shops`):
+ *   - stored `cashbackRate` (partner fraction) treated as the shown rate:
+ *     raw exceeds partner × (1 − fee); the explore API must serve the cut.
  * The partner's rates are read from every value in `commissions` (a percent,
  * a "0.49% - 2.45%" range (its top), or "USD 9.10").
  *
@@ -42,10 +47,12 @@ import 'dotenv/config';
 import { ACTIVE_OFFER_FILTER } from '../src/offer/active-offer-filter';
 import {
   classifyMemberRates,
+  classifyXtraShopRates,
   resolveMemberRateFeePercent,
   type MemberRateOfferRow,
   type MemberRateResult,
   type MemberRateStatus,
+  type MemberRateXtraShopRow,
 } from '../src/offer/member-rate-rule';
 import {
   runReadOnlyAuditCli,
@@ -58,12 +65,14 @@ import {
 export {
   DEFAULT_SYSTEM_FEE_PERCENT,
   classifyMemberRates,
+  classifyXtraShopRates,
   memberCeiling,
   parsePartnerRate,
   type MemberRateFinding,
   type MemberRateOfferRow,
   type MemberRateResult,
   type MemberRateStatus,
+  type MemberRateXtraShopRow,
   type PartnerRate,
 } from '../src/offer/member-rate-rule';
 
@@ -137,11 +146,34 @@ export async function runMemberRateAudit(
       commission_store: 1,
       commissions: 1,
       product_type: 1,
+      // #3129 item 4: upsize rows are member rates too.
+      upsize_product_types: 1,
+      upsize_special_commission: 1,
     })
     .toArray()) as MemberRateOfferRow[];
+  // #3129 item 4 / OPEN-4: live Involve Xtra shops. Stored cashbackRate is the
+  // partner boosted fraction; showing it raw is above the after-fee ceiling.
+  const xtraShops = (await db
+    .collection('involve_shops')
+    .find(
+      {
+        source: 'involve_shopeextra',
+        marketplace: 'shopee',
+        active: true,
+      },
+      {
+        shopId: 1,
+        shopName: 1,
+        cashbackRate: 1,
+      },
+    )
+    .toArray()) as MemberRateXtraShopRow[];
   return {
     feePercent,
-    results: offers.map((row) => classifyMemberRates(row, feePercent)),
+    results: [
+      ...offers.map((row) => classifyMemberRates(row, feePercent)),
+      ...xtraShops.map((row) => classifyXtraShopRates(row, feePercent)),
+    ],
   };
 }
 

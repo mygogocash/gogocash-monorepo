@@ -18,6 +18,7 @@ import { LegalDocumentService } from 'src/legal-documents/legal-document.service
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { GolinkModule } from './golink.module';
 import { GolinkPreviewService } from './golink-preview.service';
@@ -93,6 +94,8 @@ describe('POST /golink/preview sign-in gate (HTTP, GOLINK_PREVIEW_REQUIRE_SIGNIN
       .overrideProvider(getModelToken(InvolveShop.name))
       .useValue({})
       .overrideProvider(getModelToken(InvolveCampaign.name))
+      .useValue({})
+      .overrideProvider(getModelToken(FeeRate.name))
       .useValue({})
       .overrideProvider(getModelToken(User.name))
       .useValue({ findOne: userFindOne })

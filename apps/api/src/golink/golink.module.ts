@@ -14,6 +14,7 @@ import {
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { GolinkController } from './golink.controller';
 import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
 import { GolinkPreviewService } from './golink-preview.service';
@@ -31,11 +32,13 @@ import { GolinkResolveService } from './golink-resolve.service';
     // #2587 slice 1 — the resolver reads the catalog and the Xtra shop rows.
     // ExploreService is a stateless read over these two models, so it is
     // provided here directly rather than importing InvolveXtraModule and, with
-    // it, the whole Involve sync/mint graph.
+    // it, the whole Involve sync/mint graph. #3129 item 4 also needs FeeRate
+    // for the after-fee Xtra display cut.
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
+      { name: FeeRate.name, schema: FeeRateSchema },
       { name: User.name, schema: UserSchema },
     ]),
   ],

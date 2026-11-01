@@ -6,6 +6,7 @@ import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { InvolveModule } from '../involve/involve.module';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
+import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { CommissionsXtraScheduler } from './commissions-xtra.scheduler';
 import { CommissionsXtraSyncController } from './commissions-xtra-sync.controller';
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
@@ -33,6 +34,8 @@ import { InvolveShop, InvolveShopSchema } from './schemas/involve-shop.schema';
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
       // Read-only, for REQ-DM-3 offerId resolution.
       { name: Offer.name, schema: OfferSchema },
+      // #3129 item 4 / OPEN-4: Fee Structure system % for after-fee Xtra rates.
+      { name: FeeRate.name, schema: FeeRateSchema },
     ]),
   ],
   controllers: [CommissionsXtraSyncController, ExploreController],

@@ -34,6 +34,10 @@ export function memberRateAboveLines(check: MemberRateCheck): string[] {
 /** `commission_store` → "Cashback"; `product_type:Hotels` → "Hotels". */
 export function memberRateFieldLabel(field: string): string {
   if (field === "commission_store") return "Cashback";
+  if (field === "upsize_special_commission") return "Upsize cashback";
+  if (field.startsWith("upsize_product_types:")) {
+    return `Upsize ${field.slice("upsize_product_types:".length)}`;
+  }
   return field.startsWith("product_type:")
     ? field.slice("product_type:".length)
     : field;
