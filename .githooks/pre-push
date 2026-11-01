@@ -1,11 +1,10 @@
 #!/usr/bin/env sh
 # GoGoCash pre-push gate.
 #
-# WHY THIS EXISTS: GitHub Actions is being retired for cost, so nothing
-# server-side runs the gates any more. Branch protection was never enforcing them
-# either — the repo is private on the Free plan, where the branch-protection API
-# answers "Upgrade to GitHub Pro". So this hook is now the ONLY automated check
-# between a change and `main`.
+# WHY THIS EXISTS: local early gate before push. Depot CI (.depot/workflows/ci.yml)
+# still runs the server-side `ci-gate` (and DevSecOps) on every PR and main push.
+# Branch protection is unavailable on the Free plan, so this hook catches broken
+# typecheck/lint/knip *before* a push, while Depot remains the merge gate.
 #
 # It exists because of a real, recent incident: commit cfe33e63 merged with a
 # dead import (`CouponInsightsSummary`, a symbol that exists nowhere in the repo)

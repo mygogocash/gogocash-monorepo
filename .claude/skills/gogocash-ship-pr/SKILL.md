@@ -93,11 +93,14 @@ SHA you checked:
 
 ### Several PRs in one go
 
-`main`'s `ci.yml` cancels a running build when the next push lands
-(`cancel-in-progress`) and path-filters each push against its parent only. Merge
-four PRs within a minute and the tip's green gate tests only the last PR's
-paths. After the tip's gate finishes, re-run the cancelled build whose filter
-covers the rest (a root `package.json` change schedules every area):
+`ci.yml` concurrency is `ci-${{ github.head_ref || github.sha }}` with
+`cancel-in-progress: true`. PR pushes key on the branch (`head_ref`), so a newer
+push cancels that PR's older run. Main pushes key on the commit SHA (`head_ref`
+is empty), so one main commit never cancels another. Path filters still compare
+each push against its parent only. Merge four PRs within a minute and the tip's
+green gate tests only the last PR's paths. After the tip's gate finishes, re-run
+the cancelled PR build whose filter covers the rest (a root `package.json`
+change schedules every area):
 
 ```bash
 depot ci workflow list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --sha <prefix> -o json

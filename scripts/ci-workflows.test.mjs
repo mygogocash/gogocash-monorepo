@@ -3071,3 +3071,55 @@ test('shared Claude settings enable only the official plugin marketplace', () =>
     );
   }
 });
+
+// G10 / D9: hook headers and ship-pr notes predate Depot CI. Agents that read
+// "ONLY secret scan / ONLY automated check" skip mental models of gitleaks and
+// DevSecOps on Depot. Wording-only guard — hooks' commands stay unchanged.
+test('hook docs and ship-pr notes admit Depot CI (not the only check)', () => {
+  const preCommit = read('.githooks/pre-commit');
+  assert.doesNotMatch(
+    preCommit,
+    /ONLY secret scan left|there is no CI behind it/i,
+    'pre-commit must not claim gitleaks is the only secret scan (Depot CI runs it too)',
+  );
+  assert.match(
+    preCommit,
+    /Depot CI|devsecops|gitleaks/i,
+    'pre-commit wording should point agents at Depot secret scanning',
+  );
+
+  const prePush = read(PRE_PUSH);
+  assert.doesNotMatch(
+    prePush,
+    /ONLY automated check/i,
+    'pre-push must not claim to be the only automated check (Depot ci.yml exists)',
+  );
+  assert.match(
+    prePush,
+    /Depot CI|\.depot\/workflows\/ci\.yml|ci-gate/i,
+    'pre-push wording should name Depot CI as the server-side gate',
+  );
+
+  const shipPr = read('.claude/skills/gogocash-ship-pr/SKILL.md');
+  assert.match(
+    shipPr,
+    /ci-\$\{\{\s*github\.head_ref\s*\|\|\s*github\.sha\s*\}\}/,
+    'ship-pr merge-on-green notes must quote ci.yml concurrency ci-${{ github.head_ref || github.sha }}',
+  );
+  assert.match(
+    shipPr,
+    /head_ref.*sha|main pushes key on|does not cancel.*main/i,
+    'ship-pr must explain that main pushes key on SHA and do not cancel each other',
+  );
+
+  const bugbot = read('.cursor/BUGBOT.md');
+  for (const needle of [
+    /satang|minor.?units/i,
+    /mixed.?currency|currency.*sum/i,
+    /founder.?locked|no-touch|withdraw/i,
+    /test-first|RED.?GREEN|RED → GREEN/i,
+    /--no-verify/,
+  ]) {
+    assert.match(bugbot, needle, `.cursor/BUGBOT.md must cover ${needle}`);
+  }
+});
