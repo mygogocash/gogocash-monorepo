@@ -304,4 +304,116 @@ describe('merchant order claim migration', () => {
       migrateMerchantOrderClaims(fixture.db, { apply: false }),
     ).resolves.toMatchObject({ ready: true, canonicalClaims: 0 });
   });
+
+  /**
+   * #4952 — scoped dry-run / apply for the three line-item programmes before
+   * task-v2 or a named Involve account goes live for them. Sibling lines with
+   * different products each need their own missing v2 claim; a non-line
+   * merchant stays out of the pass.
+   */
+  it('scoped line-item dry-run reports missing line claims, then apply fills only those programmes', async () => {
+    const lotus = {
+      ...base,
+      merchant_id: 103606,
+      offer_name: "Lotus's TH - CPS",
+      adv_sub2: '123a45b67c890d123456ef7g8901h2',
+    };
+    const fixture = database([
+      {
+        ...lotus,
+        _id: 'lotus-1',
+        conversion_id: 880000001,
+        provider_conversion_id: '880000001',
+        adv_sub3: '12345678',
+      },
+      {
+        ...lotus,
+        _id: 'lotus-2',
+        conversion_id: 880000002,
+        provider_conversion_id: '880000002',
+        adv_sub3: '23456789',
+      },
+      {
+        // Whole-order merchant: must stay out of the scoped pass.
+        ...base,
+        _id: 'other',
+        conversion_id: 99,
+        provider_conversion_id: 'provider-99',
+        merchant_id: 77,
+        adv_sub2: 'ORDER-OTHER-99',
+      },
+    ]);
+
+    const dry = await migrateMerchantOrderClaims(fixture.db, {
+      apply: false,
+      lineItemProgrammesOnly: true,
+    });
+    expect(dry).toMatchObject({
+      ready: false,
+      scope: 'line_item_programmes',
+      applicableConversions: 2,
+      canonicalClaims: 2,
+      missingClaims: 2,
+      conflicts: [],
+    });
+    const [filter] = fixture.conversionFind.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+    ];
+    expect(filter.merchant_id).toEqual({
+      $in: expect.arrayContaining([103606, 103889, 103962]),
+    });
+
+    await expect(
+      migrateMerchantOrderClaims(fixture.db, {
+        apply: true,
+        lineItemProgrammesOnly: true,
+      }),
+    ).resolves.toMatchObject({
+      ready: true,
+      scope: 'line_item_programmes',
+      canonicalClaims: 2,
+      missingClaims: 0,
+    });
+    expect(fixture.updateOne).toHaveBeenCalledTimes(2);
+    expect(fixture.claims.size).toBe(2);
+
+    await expect(
+      migrateMerchantOrderClaims(fixture.db, {
+        apply: false,
+        lineItemProgrammesOnly: true,
+      }),
+    ).resolves.toMatchObject({
+      ready: true,
+      missingClaims: 0,
+      canonicalClaims: 2,
+    });
+  });
+
+  it('scoped line-item dry-run skips a line-item merchant row that falls back to a whole-order claim', async () => {
+    const fixture = database([
+      {
+        ...base,
+        _id: 'lotus-product-name',
+        merchant_id: 103606,
+        offer_name: "Lotus's TH - CPS",
+        conversion_id: 880000010,
+        provider_conversion_id: '880000010',
+        // Not order-shaped → fence skipped entirely by merchantOrderClaim.
+        adv_sub2: 'Fresh milk 2L',
+        adv_sub3: '12345678',
+      },
+    ]);
+
+    await expect(
+      migrateMerchantOrderClaims(fixture.db, {
+        apply: false,
+        lineItemProgrammesOnly: true,
+      }),
+    ).resolves.toMatchObject({
+      ready: true,
+      scope: 'line_item_programmes',
+      canonicalClaims: 0,
+      missingClaims: 0,
+    });
+  });
 });
