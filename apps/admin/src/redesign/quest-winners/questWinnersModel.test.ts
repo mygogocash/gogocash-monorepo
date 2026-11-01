@@ -126,9 +126,34 @@ describe("quest picker", () => {
 
   it("names a quest without a name by its dates", () => {
     expect(questOptionLabel(FIXTURE_FINAL_QUEST)).toBe("GGQ September 2026");
-    expect(questOptionLabel({ ...FIXTURE_FINAL_QUEST, name: " " })).toBe(
-      "Quest 01/09/2026 to 30/09/2026",
-    );
+    // The label reads the viewer's local day (`format.ts`), so the dates are
+    // local noons: the same day on a Bangkok laptop and on the UTC CI runner.
+    expect(
+      questOptionLabel({
+        ...FIXTURE_FINAL_QUEST,
+        name: " ",
+        start_date: new Date(2026, 8, 1, 12).toISOString(),
+        end_date: new Date(2026, 8, 30, 12).toISOString(),
+      }),
+    ).toBe("Quest 01/09/2026 to 30/09/2026");
+  });
+
+  it("leaves draft revisions out, as Quest home does, so no draft is ever paid", () => {
+    const draft = {
+      ...FIXTURE_FINAL_QUEST,
+      _id: "q_sep_2026_draft",
+      publication_status: "draft" as const,
+    };
+    const published = {
+      ...FIXTURE_SETTLING_QUEST,
+      publication_status: "published" as const,
+    };
+    expect(
+      orderedQuests([FIXTURE_FINAL_QUEST, draft, published]).map(
+        (quest) => quest._id,
+      ),
+    ).toEqual(["q_oct_2026", "q_sep_2026"]);
+    expect(defaultQuestId([draft], FIXTURE_NOW_MS)).toBe("");
   });
 });
 

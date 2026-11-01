@@ -11,9 +11,11 @@ import {
   type ReactNode,
 } from "react";
 
+import { useNowMs } from "@/components/flash-sale/useNowMs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { creditQuestPrize } from "@/lib/api/adminV2MembersQuestApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isValidRewardMemberId } from "@/lib/rewardGrantCommand";
 import {
   fetchAdminQuests,
   fetchQuestLeaderboard,
@@ -97,7 +99,11 @@ function Shell({ children }: { children: ReactNode }) {
  * 1D Nobody has points yet, 1E Could not load.
  */
 export default function QuestWinnersPage() {
-  const [nowMs] = useState(() => Date.now());
+  // Re-read every 30 s, so a settling round turns final without a reload.
+  const nowMs = useNowMs(30_000);
+  // The round the page opens on is chosen once: a new round starting while
+  // the page is open does not swap the list under the admin.
+  const [openedAtMs] = useState(nowMs);
   const queryClient = useQueryClient();
   const { role, apiRole, isHq } = usePermissions();
   const { data: session, status: sessionStatus } = useSession();
@@ -115,7 +121,7 @@ export default function QuestWinnersPage() {
   const [picked, setPicked] = useState("");
   const questId = quests.some((quest) => quest._id === picked)
     ? picked
-    : defaultQuestId(quests, nowMs);
+    : defaultQuestId(quests, openedAtMs);
   const quest = quests.find((row) => row._id === questId) ?? null;
 
   const boardQ = useQuery({
@@ -252,19 +258,26 @@ export default function QuestWinnersPage() {
   /**
    * What the Paid cell offers a payer under the pill: the button for a THB or
    * USD prize, one muted line for any other currency (the credit takes THB
-   * and USD only), nothing otherwise.
+   * and USD only), nothing otherwise. A row without a valid member id gets
+   * nothing, as in the classic payout cell: the credit refuses it.
    */
   function payOffer(row: QuestLeaderboardRow): "pay" | "elsewhere" | null {
     if (!mayPay || !emailsOpen || paidWords(row) !== "Unpaid") return null;
+    if (!isValidRewardMemberId(row.user_id)) return null;
     return isQuestPrizeCurrency(prizeCurrency(row)) ? "pay" : "elsewhere";
   }
 
+  // The panel's prize must still be the row's prize: after "The prize on that
+  // rank no longer matches" the reload shows the new amount, and the panel
+  // must not offer the old one again.
   const stillPayable = payTarget
     ? payTarget.questId === questId &&
       rows.some(
         (row) =>
           row.rank === payTarget.row.rank &&
           row.user_id === payTarget.row.user_id &&
+          row.reward === payTarget.row.reward &&
+          prizeCurrency(row) === prizeCurrency(payTarget.row) &&
           paidWords(row) === "Unpaid",
       )
     : false;
@@ -368,6 +381,9 @@ export default function QuestWinnersPage() {
                 variant="secondary"
                 size="sm"
                 aria-label={`Pay into wallet for rank ${row.rank}, ${memberName(row)}`}
+                // One credit at a time: the panel, its "Paying…" and the
+                // server's answer stay on the member being paid.
+                disabled={payM.isPending}
                 onClick={() => {
                   setPayError(null);
                   setPayTarget({ questId, questLabel, row });

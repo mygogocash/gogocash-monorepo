@@ -187,13 +187,17 @@ export function questOptionLabel(quest: ResponseQuestDate): string {
 /**
  * The picker's order: the latest end first. Opens on the newest round that
  * has started, since a round that has not started has nobody on its board.
+ *
+ * Draft revisions stay out, as on Quest home: a draft carries the published
+ * round's name, and a prize paid from it would be keyed to the draft's id,
+ * which the server's duplicate check does not link to the published round.
  */
 export function orderedQuests(
   quests: readonly ResponseQuestDate[],
 ): ResponseQuestDate[] {
-  return [...quests].sort(
-    (a, b) => (instant(b.end_date) ?? 0) - (instant(a.end_date) ?? 0),
-  );
+  return quests
+    .filter((quest) => quest.publication_status !== "draft")
+    .sort((a, b) => (instant(b.end_date) ?? 0) - (instant(a.end_date) ?? 0));
 }
 
 export function defaultQuestId(

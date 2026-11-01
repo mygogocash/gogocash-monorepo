@@ -21,7 +21,10 @@ type Props = {
   /** The row as the admin saw it when they pressed Pay into wallet. */
   row: QuestLeaderboardRow;
   questLabel: string;
-  /** The row still holds this rank, unpaid, on the list as last loaded. */
+  /**
+   * The member still holds this rank, unpaid, with the same prize, on the
+   * list as last loaded.
+   */
   stillPayable: boolean;
   busy: boolean;
   /** The server's refusal, as it came. */
