@@ -6,9 +6,9 @@ import {
   type AdminV2MemberMergeAccount,
   type AdminV2MemberMergePreviewResponse,
 } from "@gogocash/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { previewMemberMerge } from "@/lib/api/adminV2MemberMergeApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -43,6 +43,8 @@ const LINK =
   "text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus inline-flex items-center gap-1.5 self-start font-bold focus-visible:outline-2 focus-visible:outline-offset-2";
 const COMPARE_LABEL = "Compare the two accounts";
 const SHEET_TITLE = "Pick the account to keep";
+/** Every preview this page reads lives under this key, one entry per pair. */
+const PREVIEW_KEY = ["admin", "member-merge", "preview"] as const;
 
 type Props = {
   /** The profile the admin started from. Kept by default. */
@@ -70,6 +72,15 @@ export default function MemberMergePage({
 }: Props) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<AdminV2MemberLookupHit | null>(null);
+  const queryClient = useQueryClient();
+  // A preview is good for this visit only. The app's client keeps a read for
+  // 30 minutes and never refetches on mount, so without this a return to the
+  // page would show an unfreeze, a new freeze or new cashback late. Leaving
+  // drops every preview; the next visit reads each pair again.
+  useEffect(
+    () => () => queryClient.removeQueries({ queryKey: PREVIEW_KEY }),
+    [queryClient],
+  );
   const same = found !== null && isSameMember(found.userId, userId);
   const other = same ? null : found;
   return (
@@ -120,10 +131,19 @@ function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
+/** A timeout or a rate limit clears on its own, so it offers Try again. */
+function retryable(status: number | undefined): boolean {
+  return (
+    status === undefined || status >= 500 || status === 408 || status === 429
+  );
+}
+
 /**
  * The compare sheet for one pair. Each preview is a logged personal-data read
- * (`member.merge_preview_viewed`), so it is fetched once per pair: the key
- * holds both ids, and focus or reconnect never reads it again.
+ * (`member.merge_preview_viewed`), so it is read once per pair per visit: the
+ * key holds both ids; a swap, a radio, focus, reconnect or finding the same
+ * pair again reads nothing new; leaving the page drops it (MemberMergePage).
+ * These options are set here, not left to the app's defaults.
  */
 function PreviewSheet({
   userId,
@@ -136,11 +156,13 @@ function PreviewSheet({
 }) {
   const [keep, setKeep] = useState<MergeSide>("member");
   const query = useQuery({
-    queryKey: ["admin", "member-merge", "preview", userId, otherUserId],
+    queryKey: [...PREVIEW_KEY, userId, otherUserId],
     queryFn: () => previewMemberMerge(userId, otherUserId),
-    retry: false,
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    // One read per press: Try again is the admin's call, never a silent retry.
+    retry: false,
   });
   if (query.isPending || (query.isError && query.isFetching)) {
     return (
@@ -159,18 +181,18 @@ function PreviewSheet({
     const reason = getApiErrorMessage(query.error);
     return (
       <DrillBlock title={SHEET_TITLE}>
-        {status !== undefined && status < 500 ? (
-          // A refusal (403, 404, 400) is the server's sentence as sent.
-          <p role="alert" className={RED_BOX}>
-            {reason}
-          </p>
-        ) : (
+        {retryable(status) ? (
           <StateBlock
             variant="error"
             what="the two accounts"
             reason={reason}
             onRetry={() => void query.refetch()}
           />
+        ) : (
+          // A refusal (403, 404, 400) is the server's sentence as sent.
+          <p role="alert" className={RED_BOX}>
+            {reason}
+          </p>
         )}
       </DrillBlock>
     );

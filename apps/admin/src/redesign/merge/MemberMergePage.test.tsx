@@ -28,6 +28,7 @@ import {
   previewMemberMerge,
 } from "@/lib/api/adminV2MemberMergeApi";
 import { lookupMember } from "@/lib/api/adminV2SharedApi";
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
@@ -177,13 +178,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function renderPage(userId = "u1") {
+/**
+ * The app's own query client by default (`refetchOnMount: false`, a 2 minute
+ * `staleTime` and a 30 minute cache), so a revisit or a refetch behaves here
+ * as it does in the browser.
+ */
+function renderPage(userId = "u1", client: QueryClient = makeQueryClient()) {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MemberMergePage
         userId={userId}
         from={null}
@@ -454,6 +456,149 @@ describe("MemberMergePage > a preview the server refuses or fails", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       ADMIN_V2_MEMBER_MERGE_FORBIDDEN_MESSAGE,
     );
+  });
+
+  it.each([
+    [408, "Request timed out"],
+    [429, "Too many requests. Wait a moment and try again."],
+  ])(
+    "%i > it clears on its own, so Could not load with Try again",
+    async (status, message) => {
+      lookup.mockResolvedValue(found(HIT));
+      previewCall.mockRejectedValueOnce(refusal(status, message));
+      previewCall.mockResolvedValueOnce(sheet(BEN));
+      renderPage();
+      await find("ben.merge@example.com");
+      const box = screen.getByRole("alert");
+      expect(
+        within(box).getByText("Could not load the two accounts"),
+      ).toBeTruthy();
+      expect(within(box).getByText(message)).toBeTruthy();
+      fireEvent.click(within(box).getByRole("button", { name: "Try again" }));
+      await flush();
+      expect(previewCall).toHaveBeenCalledTimes(2);
+      expect(compare()).toBeTruthy();
+    },
+  );
+});
+
+describe("MemberMergePage > one read per pair per visit (a logged personal-data read)", () => {
+  const UNFROZEN = account({
+    ...NOK,
+    walletFrozen: false,
+    walletFrozenBy: null,
+    walletFrozenAt: null,
+  });
+  const FROZEN_BLOCK = {
+    code: "wallet_frozen" as const,
+    message: adminV2MemberMergeFrozenMessage("Nok P."),
+    userId: OTHER_ID,
+  };
+
+  it("a second visit reads the preview again, so an unfreeze since the first shows", async () => {
+    const client = makeQueryClient();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValueOnce(sheet(NOK, { blocked: FROZEN_BLOCK }));
+    const first = renderPage("u1", client);
+    await find("nok@example.com");
+    expect(
+      screen.getByText("Can't merge: Nok P.'s wallet is frozen."),
+    ).toBeTruthy();
+    first.unmount();
+
+    previewCall.mockResolvedValueOnce(sheet(UNFROZEN));
+    renderPage("u1", client);
+    await find("nok@example.com");
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByText("Can't merge: Nok P.'s wallet is frozen."),
+    ).toBeNull();
+    expect(
+      within(afterBox()).getByText(
+        /^Everything from Nok P\. moves into Alice Smith\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a second visit after a new freeze > the 10C block shows", async () => {
+    const client = makeQueryClient();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValueOnce(sheet(UNFROZEN));
+    const first = renderPage("u1", client);
+    await find("nok@example.com");
+    expect(afterBox()).toBeTruthy();
+    first.unmount();
+
+    previewCall.mockResolvedValueOnce(sheet(NOK, { blocked: FROZEN_BLOCK }));
+    renderPage("u1", client);
+    await find("nok@example.com");
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByText("Can't merge: Nok P.'s wallet is frozen."),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["the app's query client", makeQueryClient],
+    ["the library's defaults", () => new QueryClient()],
+  ])(
+    "within one visit, %s > swap, a radio, focus, reconnect and finding the pair again send no second read",
+    async (_name, makeClient) => {
+      lookup.mockResolvedValue(found(HIT));
+      previewCall.mockResolvedValue(sheet(BEN));
+      renderPage("u1", makeClient());
+      await find("ben.merge@example.com");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Swap which account to keep" }),
+      );
+      fireEvent.click(keep("Alice Smith"));
+      await act(async () => {
+        window.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+      await flush(5 * 60 * 1000);
+      await find("ben");
+      expect(screen.queryByRole("table")).toBeNull();
+      await find("ben.merge@example.com");
+      expect(compare()).toBeTruthy();
+      expect(previewCall).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe("MemberMergePage > a new account found", () => {
+  it("keep starts again on the profile member for the new pair", async () => {
+    const CAROL_ID = "665f0c0ffee00000000000c3";
+    const carol = account({ userId: CAROL_ID, name: "Carol Tan" });
+    lookup.mockImplementation(async (q: string) =>
+      q.startsWith("carol")
+        ? found({
+            ...HIT,
+            userId: CAROL_ID,
+            name: { displayName: "carol.t", source: "username" },
+          })
+        : found(HIT),
+    );
+    previewCall.mockImplementation(
+      async (_userId: string, otherUserId: string) =>
+        otherUserId === CAROL_ID ? sheet(carol) : sheet(BEN),
+    );
+    renderPage();
+    await find("ben.merge@example.com");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Swap which account to keep" }),
+    );
+    expect((keep("Ben Lee") as HTMLInputElement).checked).toBe(true);
+    await find("carol@example.com");
+    expect((keep("Alice Smith") as HTMLInputElement).checked).toBe(true);
+    expect((keep("Carol Tan") as HTMLInputElement).checked).toBe(false);
+    expect(
+      within(afterBox()).getByText(
+        /^Everything from Carol Tan moves into Alice Smith\./,
+      ),
+    ).toBeTruthy();
   });
 });
 

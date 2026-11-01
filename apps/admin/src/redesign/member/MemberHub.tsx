@@ -455,7 +455,17 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
     );
   }
   return (
-    <div ref={wrapRef} className="relative">
+    <div
+      ref={wrapRef}
+      className="relative"
+      // Tab or Shift+Tab out of the menu closes it (the menu-button pattern).
+      // A blur with no new target (a click on nothing, the window losing
+      // focus) is left to the click-outside and Esc handlers above.
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next && !wrapRef.current?.contains(next)) setOpen(false);
+      }}
+    >
       <IconButton
         ref={buttonRef}
         label="More actions"
@@ -477,7 +487,9 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
             ref={firstItemRef}
             href={mergeHref}
             role="menuitem"
-            className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle px-3 py-2 text-left"
+            // The list-row focus ring (TransactionalEmailsPage), inset so the
+            // menu's edge does not cut it.
+            className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle focus-visible:outline-ggc-focus px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
           >
             Merge with another account
           </Link>

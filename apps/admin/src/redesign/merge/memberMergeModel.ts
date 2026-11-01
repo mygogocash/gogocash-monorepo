@@ -145,8 +145,12 @@ function factText(
     case "payoutMethods":
     case "creditScore":
       return count(account[fact]);
-    case "membership":
-      return account.membership || EMPTY_VALUE;
+    case "membership": {
+      // The contract sends "none" for no tier; the page says "None", as the
+      // GoGoPass row does.
+      const tier = account.membership.trim();
+      return tier === "" || tier.toLowerCase() === "none" ? "None" : tier;
+    }
     case "walletFrozen":
       return account.walletFrozen ? "Frozen" : "No";
     case "gogopass": {

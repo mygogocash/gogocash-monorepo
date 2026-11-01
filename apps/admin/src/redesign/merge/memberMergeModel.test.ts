@@ -274,6 +274,21 @@ describe("mergeCompareRows > every fact, with Same on both from the server", () 
     expect(row("gogopass")?.right).toBe("None");
     expect(row("creditScore")).toMatchObject({ left: "200", right: "480" });
   });
+
+  it("no membership > None in sentence case, as the GoGoPass row says it", () => {
+    const rows = mergeCompareRows(
+      preview(account({ membership: "none" }), account({ membership: "NONE" })),
+    );
+    expect(rows.find((item) => item.fact === "membership")).toMatchObject({
+      left: "None",
+      right: "None",
+    });
+    expect(
+      mergeCompareRows(preview(account({ membership: "" }), ALICE)).find(
+        (item) => item.fact === "membership",
+      ),
+    ).toMatchObject({ left: "None", right: "Basic" });
+  });
 });
 
 describe("mergePair > the radio decides which account is kept", () => {

@@ -562,6 +562,39 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     expect(document.activeElement).toBe(more());
   });
 
+  it("given the menu open > then a click outside closes it, and a press inside does not", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    fireEvent.mouseDown(screen.getByRole("menuitem"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.mouseDown(
+      screen.getByRole("heading", { level: 1, name: "Somchai Jaidee" }),
+    );
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("given the menu open > then Tab out of it closes it, and the item shows a focus ring", () => {
+    h.apiRole = "superadmin";
+    h.record = { phase: "ready", source: ready };
+    renderRoute({ merge: true });
+    fireEvent.click(more());
+    const item = screen.getByRole("menuitem", {
+      name: "Merge with another account",
+    });
+    expect(document.activeElement).toBe(item);
+    expect(item.className).toContain("focus-visible:outline-ggc-focus");
+    // Focus moving between the button and the item keeps it open.
+    fireEvent.focusOut(item, { relatedTarget: more() });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // Tab on to the next control on the page closes it.
+    fireEvent.focusOut(screen.getByRole("menuitem"), {
+      relatedTarget: screen.getByRole("link", { name: "Edit member" }),
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it.each(["approver", "admin", "support", "viewer", "accountant"])(
     "given the %s role with the piece on > then no Merge item: More actions stays disabled and the hub loads",
     (role) => {
@@ -578,7 +611,7 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     },
   );
 
-  it.each(["approver", "support", "viewer", "accountant"])(
+  it.each(["approver", "admin", "support", "viewer", "accountant"])(
     "given the %s role on section=merge > then Access denied names the member page (/403?from=)",
     (role) => {
       h.apiRole = role;
