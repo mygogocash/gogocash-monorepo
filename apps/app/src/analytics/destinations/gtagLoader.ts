@@ -168,8 +168,10 @@ export function configureGtagMeasurement(measurementId: string): boolean {
   // the GA adapter is still unregistered. Emit exactly one vendor page view
   // here; later route changes continue through the typed analytics bus.
   const page = gtagPageFields();
-  // gtag.js reads the page for its own hits (enhanced measurement) from what
-  // `set` holds, so the scrubbed page is set before the first hit (#5031).
+  // gtag.js reads the page for its own scroll and engagement hits from what
+  // `set` holds, so the scrubbed page is set before the first hit. History-change
+  // page views read the address bar themselves; the GA4 property must turn that
+  // setting off and redact URL query parameters (#5031).
   if (Object.keys(page).length > 0) {
     window.gtag("set", page);
     window.gtag("event", "page_view", page);

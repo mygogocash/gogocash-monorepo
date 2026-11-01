@@ -35,8 +35,10 @@ export function createGA4Adapter(
       // Name the page ourselves (chat-link params removed) instead of letting
       // gtag.js read the address; the same scrub covers any URL-shaped value.
       const page = gtagPageFields();
-      // `set` covers gtag.js's own hits too (scroll, engagement, history
-      // changes), which otherwise read the address bar (#5031).
+      // `set` also covers gtag.js's own hits that read it (scroll, engagement).
+      // Enhanced measurement's history-change page views read the address bar
+      // themselves, so the GA4 property must turn off "Page changes based on
+      // browser history events" and redact URL query parameters (#5031).
       if (Object.keys(page).length > 0) window.gtag!("set", page);
       const params = redactChatLinkParams({ properties: { ...properties, ...page } });
       window.gtag!("event", event, params?.properties ?? {});
