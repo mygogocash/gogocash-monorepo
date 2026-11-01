@@ -435,9 +435,11 @@ export interface AdminV2DashboardCurrencyMoney {
  * together (D22 / #4416).
  * - `currency`: the stored code, trimmed and upper case;
  *   `ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY` when the request has none.
- * - `count`: how many `awaiting_payout_details` requests are in that currency
- *   in the admin's country scope (and optional `market` filter).
- * - `total`: major units of `amount_total`, cut per request then summed.
+ * - `count`: parent requests only in that currency (a MyCashback companion
+ *   with `parent_withdraw_id` is not a second request) in the admin's country
+ *   scope (and optional `market` filter). Self-voided rows are excluded.
+ * - `total`: major units of `amount_total` for every matched row (parent and
+ *   live companion), each cut to 2 decimals then summed.
  */
 export interface AdminV2AwaitingPayoutDetailsMoney {
   currency: string;

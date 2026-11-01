@@ -647,6 +647,11 @@ function normalizeBreakdownLabel(value: unknown, fallback: string): string {
  * Country scope matches the rest of insights; every currency is included
  * (the THB-only status buckets stay on `aggregateWithdraws`). Each
  * `amount_total` is cut to 2 decimals before the sum (#3106).
+ *
+ * Count is parents only: a MyCashback companion (`parent_withdraw_id` set)
+ * shares the parent's request and must not double the task/alert count. Money
+ * still sums every matched row (parent + live companion). Self-voided rows
+ * are left out (`mycashback_voided_at: null`, same as `notSelfVoidedMongoFilter`).
  */
 function awaitingPayoutDetailsByCurrencyPipeline(
   countrySet: AdminCountrySet = 'all',
@@ -654,14 +659,27 @@ function awaitingPayoutDetailsByCurrencyPipeline(
   return [
     {
       $match: mergeMarketScope(
-        { status: 'awaiting_payout_details' },
+        {
+          status: 'awaiting_payout_details',
+          mycashback_voided_at: null,
+        },
         countrySet,
       ),
     },
     {
       $group: {
         _id: conversionCurrencyKey(),
-        count: { $sum: 1 },
+        count: {
+          $sum: {
+            $cond: [
+              {
+                $eq: [{ $ifNull: ['$parent_withdraw_id', null] }, null],
+              },
+              1,
+              0,
+            ],
+          },
+        },
         totalAmount: { $sum: moneyLine('$amount_total') },
       },
     },

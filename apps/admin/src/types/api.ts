@@ -380,7 +380,8 @@ export interface DashboardCurrencyRow {
 
 /**
  * Waiting bank-details money for one currency on insights (#4965). Optional
- * during rolling deploys: the Platform dashboard shows no amount when absent.
+ * during rolling deploys: when the field is absent the Platform dashboard
+ * omits the bank-details task (there is no honest count without it).
  */
 export interface DashboardAwaitingPayoutDetailsMoney {
   currency: string;
@@ -592,7 +593,8 @@ export interface DashboardInsightsResponse {
   currencyBreakdown?: DashboardCurrencyRow[];
   /**
    * #4965: waiting bank-details money per currency. Optional during rolling
-   * deploys — the page shows the figure when present, else no amount.
+   * deploys — when absent the page omits the bank-details task (no count
+   * without this field). When present, each line's `total` is the amount.
    */
   awaitingPayoutDetailsByCurrency?: DashboardAwaitingPayoutDetailsMoney[];
   intent?: DashboardIntent;

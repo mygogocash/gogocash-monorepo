@@ -1697,6 +1697,7 @@ describe('DashboardService response contract', () => {
       expect(awaitingPipeline[0]).toEqual({
         $match: {
           status: 'awaiting_payout_details',
+          mycashback_voided_at: null,
         },
       });
       expect(awaitingPipeline[0].$match).not.toEqual(
@@ -1710,6 +1711,54 @@ describe('DashboardService response contract', () => {
       expect(
         sumAccumulator(group.totalAmount, [{ amount_total: 10.559 }]),
       ).not.toBeCloseTo(10.56, 9);
+    });
+
+    it('insights > parent plus MyCashback companion > then count is one request and money sums both rows', async () => {
+      emptyConversionFacet();
+      withdrawModel.aggregate.mockResolvedValue([]);
+
+      await service.getInsights('30d');
+
+      const group = withdrawModel.aggregate.mock.calls[1][0][1].$group;
+      // Reviewer example: 1,000.559 THB parent + 200 THB companion → one request,
+      // money 1,200.55 (each row cut before the sum).
+      const rows = [
+        {
+          amount_total: 1000.559,
+          parent_withdraw_id: null,
+          currency: 'THB',
+        },
+        {
+          amount_total: 200,
+          parent_withdraw_id: 'companion-of-parent',
+          currency: 'THB',
+        },
+      ];
+      expect(sumAccumulator(group.count, rows)).toBe(1);
+      expect(sumAccumulator(group.totalAmount, rows)).toBeCloseTo(1200.55, 9);
+
+      // Missing parent_withdraw_id still counts as a parent (legacy rows).
+      expect(
+        sumAccumulator(group.count, [
+          { amount_total: 10, currency: 'THB' },
+          { amount_total: 5, parent_withdraw_id: 'x', currency: 'THB' },
+        ]),
+      ).toBe(1);
+    });
+
+    it('insights > given a mapped parent+companion aggregate > then the answer is one THB line', async () => {
+      emptyConversionFacet();
+      withdrawModel.aggregate
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { _id: 'THB', count: 1, totalAmount: 1200.55 },
+        ]);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.awaitingPayoutDetailsByCurrency).toEqual([
+        { currency: 'THB', count: 1, total: 1200.55 },
+      ]);
     });
 
     it('insights > given no waiting bank-details rows > then awaitingPayoutDetailsByCurrency is empty', async () => {
@@ -2045,6 +2094,7 @@ describe('DashboardService response contract', () => {
       expect(matches.withdrawScope).toEqual({ currency: 'THB', market });
       expect(matches.awaitingScope).toEqual({
         status: 'awaiting_payout_details',
+        mycashback_voided_at: null,
         market,
       });
     }

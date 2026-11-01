@@ -481,8 +481,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(names).toContain("return networkId || 'Unknown';");
     // #4965: waiting bank-details money is its own aggregate (every currency
     // in country scope), cut per request, never folded into the THB buckets.
+    // Count is parents only; voided rows are out of the match.
     expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
       "status: 'awaiting_payout_details'",
+    );
+    expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
+      "mycashback_voided_at: null,",
+    );
+    expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
+      "$ifNull: ['$parent_withdraw_id', null]",
     );
     expect(functionText("awaitingPayoutDetailsByCurrencyPipeline")).toContain(
       "totalAmount: { $sum: moneyLine('$amount_total') }",

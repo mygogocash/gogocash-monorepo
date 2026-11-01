@@ -1453,8 +1453,8 @@ type DashboardWindow = {
 };
 
 /**
- * #4965: waiting bank-details money per currency, same cut-before-sum rule
- * as the API. Empty when the fixture switch is `empty`.
+ * #4965: waiting bank-details money per currency, same cut-before-sum and
+ * parent-only count rules as the API. Empty when the fixture switch is `empty`.
  */
 function buildAwaitingPayoutDetailsByCurrency(
   state: MockState | null,
@@ -1469,12 +1469,21 @@ function buildAwaitingPayoutDetailsByCurrency(
     ) {
       continue;
     }
+    // Self-voided rows are out (same as `mycashback_voided_at: null` match).
+    if (
+      (row as { mycashback_voided_at?: unknown }).mycashback_voided_at != null
+    ) {
+      continue;
+    }
     const currency =
       String(row.currency ?? "")
         .trim()
         .toUpperCase() || ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY;
     const bucket = byCurrency.get(currency) ?? { count: 0, minor: 0 };
-    bucket.count += 1;
+    // Companions (`parent_withdraw_id` set) add money, not a second request.
+    const parentId = (row as { parent_withdraw_id?: unknown })
+      .parent_withdraw_id;
+    if (parentId == null) bucket.count += 1;
     bucket.minor += cutMoneyToMinor(Number(row.amount_total));
     byCurrency.set(currency, bucket);
   }

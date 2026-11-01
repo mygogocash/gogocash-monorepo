@@ -248,6 +248,10 @@ export function buildTasks(sources: TaskSources): DashboardTask[] {
     });
   }
 
+  // #4965: without this field (API rolled back / admin ahead) there is no
+  // honest request count, so the task is omitted — not shown with a blank
+  // amount. When the field is present, amount may still be empty if a line
+  // has no usable total.
   const awaitingLines = insights?.awaitingPayoutDetailsByCurrency;
   if (awaitingLines && awaitingLines.length > 0) {
     const count = awaitingLines.reduce(
@@ -260,7 +264,6 @@ export function buildTasks(sources: TaskSources): DashboardTask[] {
         tone: "info",
         title: "Waiting on member bank details",
         detail: plural(count, "request", "requests"),
-        // Empty when the read failed to include honest money lines.
         amount: awaitingAmountFromInsights(awaitingLines),
         action: {
           label: "View",
