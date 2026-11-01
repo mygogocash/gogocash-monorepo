@@ -1,7 +1,11 @@
-import type { MissingOrderClaim } from "@gogocash/contracts";
+import type {
+  MissingOrderClaim,
+  MissingOrderPartnerSettlement,
+} from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
+  STAGE_FILTER_OPTIONS,
   canFileWithPartner,
   claimProgress,
   claimStage,
@@ -10,6 +14,7 @@ import {
   partnerAnswer,
   proofUrl,
   purchaseDay,
+  stageCounts,
   statusSub,
   submittedLine,
   trackingNote,
@@ -64,12 +69,99 @@ function claim(over: Partial<MissingOrderClaim> = {}): MissingOrderClaim {
 
 const states = (c: MissingOrderClaim) => claimProgress(c).map((s) => s.state);
 
+function settlement(
+  over: Partial<MissingOrderPartnerSettlement> = {},
+): MissingOrderPartnerSettlement {
+  return {
+    payment: "approved",
+    paymentKnown: true,
+    partnerPaid: false,
+    conversionIds: ["990000041"],
+    updatedAt: at(10, 14, 3, 20),
+    cashback: 39,
+    currency: "THB",
+    withdrawable: false,
+    ...over,
+  };
+}
+
+/** Board 2F: the partner paid GoGoCash, and the wallet would pay the member. */
+const PAID = claim({
+  status: "approved",
+  resolvedAt: at(10, 12, 2, 5),
+  partnerRecord: {
+    status: "approved",
+    conversionIds: ["990000041"],
+    linkedAt: at(10, 12, 2, 5),
+  },
+  partnerSettlement: settlement({
+    payment: "paid",
+    partnerPaid: true,
+    withdrawable: true,
+  }),
+});
+
+/** Board 2E: the partner approved the order and has not paid GoGoCash. */
+const APPROVED = claim({
+  status: "approved",
+  resolvedAt: at(10, 13, 2, 10),
+  partnerRecord: {
+    status: "approved",
+    conversionIds: ["990000021"],
+    linkedAt: at(10, 13, 2, 10),
+  },
+  partnerSettlement: settlement({
+    conversionIds: ["990000021"],
+    updatedAt: at(10, 13, 2, 10),
+    cashback: 51.61,
+  }),
+});
+
 describe("claimStage", () => {
   it("given each stored status > then the stage the guide names", () => {
     expect(claimStage(claim())).toBe("new");
     expect(claimStage(claim({ status: "under_review" }))).toBe("submitted");
     expect(claimStage(claim({ status: "approved" }))).toBe("approved");
     expect(claimStage(claim({ status: "rejected" }))).toBe("rejected");
+  });
+
+  it("given an approved claim the partner paid > then Paid; approved and not paid stays Approved", () => {
+    expect(claimStage(PAID)).toBe("paid");
+    expect(claimStage(APPROVED)).toBe("approved");
+  });
+
+  it("given the partner's paid word is lost, or the settlement says paid without partnerPaid > then never Paid", () => {
+    // A folded `approved` row with no word left: the API never claims Paid.
+    expect(
+      claimStage(
+        claim({
+          status: "approved",
+          partnerSettlement: settlement({ paymentKnown: false }),
+        }),
+      ),
+    ).toBe("approved");
+    expect(
+      claimStage(
+        claim({
+          status: "approved",
+          partnerSettlement: settlement({
+            payment: "paid",
+            partnerPaid: false,
+          }),
+        }),
+      ),
+    ).toBe("approved");
+  });
+
+  it("given a claim not approved by us but carrying a paid settlement > then its stored stage wins", () => {
+    // Paid is a kind of approved claim; a pending or submitted claim stays where it is.
+    const paid = settlement({ payment: "paid", partnerPaid: true });
+    expect(
+      claimStage(claim({ status: "under_review", partnerSettlement: paid })),
+    ).toBe("submitted");
+    expect(
+      claimStage(claim({ status: "rejected", partnerSettlement: paid })),
+    ).toBe("rejected");
   });
 
   it("given a New claim whose order the partner already tracked > then Tracking", () => {
@@ -163,8 +255,10 @@ describe("the lines under pills and steps", () => {
     ).toBe("Not match with advertiser report");
   });
 
-  it("given an approved claim > then no line: the API cannot tell paid from not paid yet", () => {
-    expect(statusSub(claim({ status: "approved" }))).toBeUndefined();
+  it("given an approved claim > then 'Not paid yet' under the pill; a paid claim has no line", () => {
+    expect(statusSub(APPROVED)).toBe("Not paid yet");
+    expect(statusSub(claim({ status: "approved" }))).toBe("Not paid yet");
+    expect(statusSub(PAID)).toBeUndefined();
   });
 
   it("given a purchase date stored as UTC midnight > then that calendar day", () => {
@@ -254,6 +348,80 @@ describe("claimProgress: the money rule's order", () => {
     );
   });
 
+  it("given a paid claim the wallet would pay > then every step done, the partner's payment time and the member's cashback", () => {
+    expect(states(PAID)).toEqual(["done", "done", "done", "done", "done"]);
+    const steps = claimProgress(PAID);
+    expect(steps[2].sub).toBe("Conversion 990000041 · 12/10/2026 · 02:05");
+    expect(steps[3].sub).toBe("14/10/2026 · 03:20");
+    expect(steps[4].sub).toBe("39.00 THB cashback is withdrawable");
+  });
+
+  it("given a paid claim the wallet holds back > then the withdraw step is next and says so", () => {
+    const held = claim({
+      ...PAID,
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: true,
+        withdrawable: false,
+      }),
+    });
+    expect(states(held)).toEqual(["done", "done", "done", "done", "current"]);
+    expect(claimProgress(held)[4].sub).toBe("Not withdrawable yet");
+  });
+
+  it("given a paid claim with no price or time > then the steps say no number they do not have", () => {
+    const bare = claim({
+      ...PAID,
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: true,
+        withdrawable: true,
+        cashback: null,
+        updatedAt: null,
+      }),
+    });
+    const steps = claimProgress(bare);
+    expect(steps[3].sub).toBeUndefined();
+    expect(steps[4].sub).toBe("Cashback is withdrawable");
+  });
+
+  it("given an approved claim the partner has not paid > then the partner's payment is next", () => {
+    expect(states(APPROVED)).toEqual([
+      "done",
+      "done",
+      "done",
+      "current",
+      "todo",
+    ]);
+    expect(claimProgress(APPROVED)[3].sub).toBe(
+      "Only after this is the member paid",
+    );
+  });
+
+  it("given a Tracking claim whose conversion the partner paid > then it follows that payment", () => {
+    const tracked = claim({
+      trackedConversions: [
+        {
+          conversionId: "990000004",
+          status: "approved",
+          offerName: "Shopee",
+          convertedAt: at(10, 12, 9, 12),
+        },
+      ],
+      partnerSettlement: settlement({
+        payment: "paid",
+        partnerPaid: true,
+        withdrawable: true,
+        conversionIds: ["990000004"],
+      }),
+    });
+    expect(claimStage(tracked)).toBe("tracking");
+    expect(states(tracked)).toEqual(["done", "done", "done", "done", "done"]);
+    expect(claimProgress(tracked)[4].sub).toBe(
+      "39.00 THB cashback is withdrawable",
+    );
+  });
+
   it("given a rejected claim > then step 3 failed with the reason and nothing after it", () => {
     const rejected = claim({
       status: "rejected",
@@ -333,8 +501,101 @@ describe("partnerAnswer", () => {
       status: "Rejected",
       dateLabel: "Linked",
       date: at(10, 11, 2, 0),
+      cashback: null,
       reason: "Not match with advertiser report",
     });
+  });
+
+  it("given a paid claim > then the partner's conversion, Paid, when it changed and the withdrawable cashback", () => {
+    expect(partnerAnswer(PAID)).toEqual({
+      conversionIds: ["990000041"],
+      status: "Paid",
+      dateLabel: "Updated",
+      date: at(10, 14, 3, 20),
+      cashback: { text: "39.00 THB · withdrawable", tone: "accent" },
+      reason: null,
+    });
+  });
+
+  it("given an approved claim > then Approved, and cashback the wallet does not pay until the partner pays", () => {
+    expect(partnerAnswer(APPROVED)).toMatchObject({
+      conversionIds: ["990000021"],
+      status: "Approved",
+      dateLabel: "Updated",
+      cashback: {
+        text: "51.61 THB · not withdrawable until the partner pays",
+      },
+    });
+    expect(partnerAnswer(APPROVED)?.cashback?.tone).toBeUndefined();
+  });
+
+  it("given an approved claim the wallet already pays > then it says withdrawable, as the wallet does", () => {
+    // A folded `approved` row can pass the withdraw gate with partnerPaid false.
+    const folded = claim({
+      ...APPROVED,
+      partnerSettlement: settlement({
+        paymentKnown: false,
+        withdrawable: true,
+        cashback: 51.61,
+      }),
+    });
+    expect(claimStage(folded)).toBe("approved");
+    expect(partnerAnswer(folded)?.cashback).toEqual({
+      text: "51.61 THB · withdrawable",
+      tone: "accent",
+    });
+  });
+
+  it("given cashback the API could not price > then 'Not known yet', never a zero", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          ...APPROVED,
+          partnerSettlement: settlement({ cashback: null }),
+        }),
+      )?.cashback,
+    ).toEqual({ text: "Not known yet", tone: "muted" });
+  });
+
+  it("given a rejected settlement > then no cashback line, and the partner's reason", () => {
+    const answer = partnerAnswer(
+      claim({
+        status: "rejected",
+        rejectionReason: "Order cancelled",
+        partnerSettlement: settlement({
+          payment: "rejected",
+          cashback: null,
+          conversionIds: ["990000051"],
+        }),
+      }),
+    );
+    expect(answer).toMatchObject({
+      status: "Rejected",
+      cashback: null,
+      reason: "Order cancelled",
+    });
+  });
+
+  it("given a submitted claim whose conversion the partner reported pending > then the answer shows Pending", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          status: "under_review",
+          partnerSettlement: settlement({ payment: "pending" }),
+        }),
+      ),
+    ).toMatchObject({ status: "Pending", conversionIds: ["990000041"] });
+  });
+
+  it("given a settlement with no conversion ID > then the linked record's IDs", () => {
+    expect(
+      partnerAnswer(
+        claim({
+          ...APPROVED,
+          partnerSettlement: settlement({ conversionIds: [] }),
+        }),
+      )?.conversionIds,
+    ).toEqual(["990000021"]);
   });
 
   it("given a Tracking claim > then the conversion the partner tracked before the claim", () => {
@@ -356,6 +617,86 @@ describe("partnerAnswer", () => {
       status: "Approved",
       dateLabel: "Converted",
     });
+  });
+});
+
+describe("stageCounts: the frames", () => {
+  const BY_STATUS = { pending: 7, under_review: 12, approved: 22, rejected: 9 };
+
+  it("given the API's stage counts > then the frames read them, paid apart from approved", () => {
+    expect(
+      stageCounts({
+        byStatus: BY_STATUS,
+        byStage: {
+          toSend: 7,
+          submitted: 12,
+          approved: 13,
+          paid: 9,
+          rejected: 9,
+          noAnswer: 3,
+        },
+        stageCountCapped: false,
+      }),
+    ).toEqual({
+      toSend: 7,
+      submitted: 12,
+      approved: 13,
+      paid: 9,
+      rejected: 9,
+      noAnswer: 3,
+      capped: false,
+    });
+  });
+
+  it("given an older API with no stage counts > then approved and paid are not known, never guessed", () => {
+    expect(stageCounts({ byStatus: BY_STATUS })).toEqual({
+      toSend: 7,
+      submitted: 12,
+      approved: null,
+      paid: null,
+      rejected: 9,
+      noAnswer: null,
+      capped: false,
+    });
+  });
+
+  it("given the paid split read only the newest approved claims > then capped", () => {
+    expect(
+      stageCounts({
+        byStatus: {},
+        byStage: {
+          toSend: 0,
+          submitted: 0,
+          approved: 150,
+          paid: 50,
+          rejected: 0,
+        },
+        stageCountCapped: true,
+      }),
+    ).toMatchObject({ capped: true, noAnswer: null });
+  });
+});
+
+describe("the Status filter", () => {
+  it("given the choices > then every frame, then the classic page's no-answer view", () => {
+    expect(STAGE_FILTER_OPTIONS.map((option) => option.label)).toEqual([
+      "All",
+      "To send",
+      "Submitted",
+      "Approved",
+      "Paid",
+      "Rejected",
+      "No partner answer (30+ days)",
+    ]);
+    expect(STAGE_FILTER_OPTIONS.map((option) => option.value)).toEqual([
+      "",
+      "to_send",
+      "submitted",
+      "approved",
+      "paid",
+      "rejected",
+      "no_answer",
+    ]);
   });
 });
 
