@@ -7099,9 +7099,10 @@ export async function handleMockApiRequest(
   }
 
   // Admin redesign v2 Phase 4 BE-12 (#4378): the list give, the cancel of a
-  // later payout, and `GET admin/rewards` only when it carries the NEW
-  // `status`. Before Phase 1, which answers `GET admin/rewards` without
-  // `status` (today's answer); it returns null for everything else.
+  // later payout, and the Given rewards list `GET admin/rewards` (with or
+  // without the NEW `status`; without it, `given`, as the API). Before Phase
+  // 1 and mockAdminFeatures, which used to answer that list; it returns null
+  // for everything else, the givers and the summary included.
   const adminV2RewardsHit = tryMockAdminV2RewardsRequest(input);
   if (adminV2RewardsHit) return adminV2RewardsHit;
 

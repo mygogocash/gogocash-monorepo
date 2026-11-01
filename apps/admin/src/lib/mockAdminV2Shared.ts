@@ -934,8 +934,11 @@ const ROUTE_KEYS = new Map<string, string>([
   ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
   ["admin/market-availability/summary", "markets-summary"],
   ["admin/rewards/summary", "rewards-summary"],
-  /** #4178: Given rewards list + Given by dropdown (empty fixtures). */
-  ["admin/rewards", "rewards-history"],
+  /**
+   * #4178: the Given by dropdown (empty fixture). The Given rewards list
+   * itself (`admin/rewards`, key rewards-history) moved to
+   * mockAdminV2Rewards.ts with BE-12 (#4378).
+   */
   ["admin/rewards/givers", "rewards-givers"],
   ["admin/activity", "activity"],
   ["admin/feature-status", "feature-status"],
@@ -1006,13 +1009,6 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(marketsReply(empty)));
     case "rewards-summary":
       return respond(key, (empty) => ok(rewardsReply(empty)));
-    case "rewards-history":
-      return respond(key, () =>
-        ok({
-          data: [],
-          meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
-        }),
-      );
     case "rewards-givers":
       return respond(key, () => ok({ data: [] }));
     case "activity":

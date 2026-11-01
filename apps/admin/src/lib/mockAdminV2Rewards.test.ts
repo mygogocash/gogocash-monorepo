@@ -15,6 +15,7 @@ import {
   ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
   ADMIN_V2_REWARD_LIST_OFF_MESSAGE,
   ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
+  ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
   ADMIN_V2_REWARD_NOT_SCHEDULED_MESSAGE,
   ADMIN_V2_REWARD_SCHEDULE_OFF_MESSAGE,
   ADMIN_V2_REWARD_SCHEDULED_NOT_FOUND_MESSAGE,
@@ -148,6 +149,9 @@ describe("a list of rewards pays each reward on its own (decision A)", () => {
   });
 
   it("refuses a frozen wallet and an unknown member per row, and pays the rest", () => {
+    const nokRows = () =>
+      rowsOf("all").filter((entry) => entry.user_id === NOK_FROZEN).length;
+    const nokBefore = nokRows();
     const answer = results([
       row({ user: NOK_FROZEN }),
       row({ user: UNKNOWN }),
@@ -162,9 +166,7 @@ describe("a list of rewards pays each reward on its own (decision A)", () => {
     ]);
     expect(answer.counts).toEqual({ paid: 1, scheduled: 0, not_given: 2 });
     // Nothing is kept for a row that was not given: no record, no key.
-    expect(
-      rowsOf("all").filter((entry) => entry.user_id === NOK_FROZEN),
-    ).toHaveLength(1); // only the seeded payout refused at pay time
+    expect(nokRows()).toBe(nokBefore);
   });
 
   it("a row whose write fails is not_given/failed, and the same list again retries it", () => {
@@ -580,7 +582,7 @@ describe("roles, states and the history list", () => {
       ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
     );
     expect(refusal(history({ status: "all" })).statusCode).toBe(403);
-    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "reward-history:empty");
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "rewards-history:empty");
     expect(history({ status: "all" }).body).toEqual({
       data: [],
       meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
@@ -623,7 +625,7 @@ describe("roles, states and the history list", () => {
     expect(history({ status: "all" }, "custom_role_x").status).toBe(403);
   });
 
-  it("leaves today's routes alone: no status, the givers and the summary are not this mock's", () => {
+  it("owns the list with or without status, but not the givers, the summary or the single give", () => {
     const route = (path: string, query: Record<string, string> = {}) =>
       tryMockAdminV2RewardsRequest({
         method: "GET",
@@ -632,7 +634,10 @@ describe("roles, states and the history list", () => {
         body: undefined,
         role: "super_admin",
       });
-    expect(route("admin/rewards")).toBeNull();
+    // Without status the API answers `given`, its default; so does the mock.
+    expect(route("admin/rewards")?.body).toEqual(
+      route("admin/rewards", { status: "given" })?.body,
+    );
     expect(route("admin/rewards/givers")).toBeNull();
     expect(route("admin/rewards/summary")).toBeNull();
     expect(
@@ -672,5 +677,260 @@ describe("roles, states and the history list", () => {
     expect(ADMIN_V2_REWARD_ACTOR_MESSAGE).toBe(
       "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
     );
+  });
+});
+
+/** Seeded: somchai.k's payout that came due 30 minutes before the mock loaded. */
+const SEED_DUE = "665f0c0ffee0e00000000008";
+/** Seeded: nok.p's payout, scheduled before the wallet was frozen, due in a day. */
+const SEED_FROZEN_LATER = "665f0c0ffee0e00000000009";
+
+const findIn = (status: string, scheduledId: string | undefined) =>
+  rowsOf(status).find((entry) => entry.scheduled_id === scheduledId);
+
+describe("the schedule switch off: a due payout waits and stays cancellable", () => {
+  it("a payout that comes due while the switch is off stays scheduled, and its cancel answers 200", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const [due] = results([row({ pay_at: offset(now + 10 * MINUTE) })]).results;
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "reward-give:schedule-off");
+    vi.setSystemTime(now + 60 * MINUTE);
+    const waiting = findIn("scheduled", due.scheduled_id);
+    expect(waiting).toMatchObject({ status: "scheduled", given_at: null });
+    expect(Date.parse(waiting?.pay_at ?? "")).toBeLessThan(Date.now());
+    expect(findIn("given", due.scheduled_id)).toBeUndefined();
+    const cancelled = cancel(due.scheduled_id ?? "");
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body).toMatchObject({ status: "cancelled" });
+  });
+
+  it("once the switch is back on, the waiting payout pays at the next request, marked late", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const [due] = results([row({ pay_at: offset(now + 10 * MINUTE) })]).results;
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:schedule-off");
+    vi.setSystemTime(now + 60 * MINUTE);
+    expect(findIn("scheduled", due.scheduled_id)).toBeDefined();
+    vi.unstubAllEnvs();
+    vi.setSystemTime(now + 61 * MINUTE);
+    expect(findIn("given", due.scheduled_id)).toMatchObject({
+      status: "given",
+      late: true,
+      given_at: new Date(now + 61 * MINUTE).toISOString(),
+    });
+    expect(findIn("scheduled", due.scheduled_id)).toBeUndefined();
+  });
+
+  it("the seeded payout that came due before the mock loaded waits while the switch is off", () => {
+    // One server switch: set on any of the module's keys, it stops the worker.
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "rewards-history:schedule-off");
+    const seed = findIn("scheduled", SEED_DUE);
+    expect(seed).toMatchObject({ status: "scheduled", user_id: SOMCHAI });
+    expect(Date.parse(seed?.pay_at ?? "")).toBeLessThan(Date.now());
+    expect(cancel(SEED_DUE).status).toBe(200);
+  });
+
+  it("with the switch on, that seeded payout pays late at the first request", () => {
+    expect(findIn("given", SEED_DUE)).toMatchObject({ late: true });
+  });
+});
+
+describe("decision A and the time rules, pinned", () => {
+  it("a payout to a wallet frozen after it was scheduled is never paid at its time", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    expect(findIn("scheduled", SEED_FROZEN_LATER)).toMatchObject({
+      user_id: NOK_FROZEN,
+    });
+    vi.setSystemTime(now + 2 * DAY);
+    expect(findIn("not_given", SEED_FROZEN_LATER)).toMatchObject({
+      not_given_code: "wallet_frozen",
+      given_at: null,
+    });
+    expect(findIn("given", SEED_FROZEN_LATER)).toBeUndefined();
+  });
+
+  it("a key names the whole reward: any changed field is key_conflict, so THB then USD never replays", () => {
+    const paidThb = row({ key: "thb-then-usd" });
+    expect(results([paidThb]).results[0].outcome).toBe("paid");
+    const [usd] = results([{ ...paidThb, currency: "USD" }]).results;
+    expect([usd.outcome, usd.code]).toEqual(["not_given", "key_conflict"]);
+
+    const base = row({
+      key: "per-field",
+      reference: "REF-1",
+      pay_at: offset(Date.now() + DAY),
+    });
+    expect(results([base]).results[0].outcome).toBe("scheduled");
+    const changes: Record<string, Record<string, unknown>> = {
+      amount: { amount: "100.01" },
+      currency: { currency: "USD" },
+      reward_kind: { reward_kind: "prize" },
+      reason: { reason: "Another campaign" },
+      reference: { reference: "REF-2" },
+      "no reference": { reference: undefined },
+      pay_at: { pay_at: offset(Date.now() + 2 * DAY) },
+      "no pay_at": { pay_at: undefined },
+    };
+    for (const [label, change] of Object.entries(changes)) {
+      const [result] = results([{ ...base, ...change }]).results;
+      expect([result.outcome, result.code], label).toEqual([
+        "not_given",
+        "key_conflict",
+      ]);
+    }
+    // The same reward written another way: whole satang, a trimmed reason.
+    const [same] = results([
+      { ...base, amount: "100", reason: "  November campaign  " },
+    ]).results;
+    expect(same).toMatchObject({ outcome: "scheduled", replayed: true });
+  });
+
+  it("late means paid more than 5 minutes after pay_at: exactly 5 minutes is on time", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const settleAt = now + 10 * MINUTE;
+    const [edge, over] = results([
+      row({ pay_at: new Date(settleAt - 5 * MINUTE).toISOString() }),
+      row({ pay_at: new Date(settleAt - 5 * MINUTE - 1).toISOString() }),
+    ]).results;
+    vi.setSystemTime(settleAt);
+    expect(findIn("given", edge.scheduled_id)).toMatchObject({ late: false });
+    expect(findIn("given", over.scheduled_id)).toMatchObject({ late: true });
+  });
+
+  it("pays now a pay_at of exactly now or 1 second past; only a later one is scheduled", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 10, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const answer = results([
+      row({ pay_at: new Date(now).toISOString() }),
+      row({ pay_at: new Date(now - 1000).toISOString() }),
+      row({ pay_at: new Date(now + 1000).toISOString() }),
+    ]);
+    expect(answer.results.map((result) => result.outcome)).toEqual([
+      "paid",
+      "paid",
+      "scheduled",
+    ]);
+  });
+
+  it("a cancel settles a due payout first: once its time has come it is paid, so the cancel is 409", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const [due] = results([row({ pay_at: offset(now + 2 * MINUTE) })]).results;
+    vi.setSystemTime(now + 3 * MINUTE);
+    expect(refusal(cancel(due.scheduled_id ?? ""))).toMatchObject({
+      statusCode: 409,
+      code: "REWARD_ALREADY_PAID",
+    });
+  });
+
+  it("an upper-case member ID is the same member", () => {
+    const [result] = results([row({ user: SOMCHAI.toUpperCase() })]).results;
+    expect(result).toMatchObject({ user: SOMCHAI, outcome: "paid" });
+  });
+
+  it("ties: newest first breaks by id descending, the waiting list by id ascending", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const paid = results([row(), row()]).results;
+    const paidIds = paid.map((result) => result.record_id);
+    expect(
+      rowsOf("given")
+        .map((entry) => entry.source_id)
+        .filter((id) => paidIds.includes(id)),
+    ).toEqual([paidIds[1], paidIds[0]]);
+    const at = offset(now + DAY);
+    const waiting = results([row({ pay_at: at }), row({ pay_at: at })]).results;
+    const waitingIds = waiting.map((result) => result.scheduled_id);
+    expect(
+      rowsOf("scheduled")
+        .map((entry) => entry.source_id)
+        .filter((id) => waitingIds.includes(id)),
+    ).toEqual(waitingIds);
+    expect(
+      rowsOf("all")
+        .map((entry) => entry.source_id)
+        .filter((id) => waitingIds.includes(id)),
+    ).toEqual([waitingIds[1], waitingIds[0]]);
+  });
+});
+
+describe("what a list sent again answers", () => {
+  it("a later payout sent again answers its first answer, scheduled, even after it was cancelled", () => {
+    const list = [row({ pay_at: offset(Date.now() + DAY) })];
+    const [first] = results(list).results;
+    expect(cancel(first.scheduled_id ?? "").status).toBe(200);
+    const again = results(list);
+    expect(again.results[0]).toMatchObject({
+      outcome: "scheduled",
+      scheduled_id: first.scheduled_id,
+      replayed: true,
+    });
+    expect(again.counts.scheduled).toBe(1);
+    // Its state now is on the list.
+    expect(findIn("cancelled", first.scheduled_id)).toBeDefined();
+  });
+
+  it("a row that was not given is checked again in full, its pay_at window included", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    const list = [
+      row(),
+      row({ user: NOK_FROZEN, pay_at: offset(now + MINUTE) }),
+    ];
+    expect(results(list).results.map((result) => result.outcome)).toEqual([
+      "paid",
+      "not_given",
+    ]);
+    vi.setSystemTime(now + 10 * MINUTE);
+    expect(refusal(give(list)).message).toBe(
+      adminV2RewardRowMessage(1, "pay_at must be now or later."),
+    );
+  });
+});
+
+describe("money approval set to Accountant only (WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1)", () => {
+  it("admits only a holder of withdraw:approve; a Super Admin gets the money-approval words", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_V2_MOCK",
+      "reward-give:accountant-only,reward-cancel:accountant-only",
+    );
+    for (const role of ["super_admin", "admin", "editor"]) {
+      expect(refusal(give([row()], role)), role).toMatchObject({
+        statusCode: 403,
+        message: ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
+      });
+    }
+    expect(give([row()], "accountant").status).toBe(200);
+    expect(refusal(cancel(SEED_SCHEDULED)).message).toBe(
+      ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
+    );
+    const byAccountant = request(
+      "POST",
+      `admin/rewards/scheduled/${SEED_SCHEDULED}/cancel`,
+      { reason: "Duplicate." },
+      {},
+      "accountant",
+    );
+    expect(byAccountant.status).toBe(200);
+    // The list is a read, not a money approval.
+    expect(history({ status: "all" }, "viewer").status).toBe(200);
   });
 });

@@ -6,22 +6,33 @@
  *
  *   POST /admin/rewards/give                      key reward-give
  *   POST /admin/rewards/scheduled/:id/cancel      key reward-cancel
- *   GET  /admin/rewards?status=                   key reward-history
- * Without `status`, `GET /admin/rewards` is today's answer and stays with
- * mockAdminV2Shared.ts (an empty given list), as the API keeps today's answer.
+ *   GET  /admin/rewards[?status=]                 key rewards-history
+ * It owns `GET /admin/rewards` with or without `status`: without it the
+ * answer is `status=given`, as the API's default. The list key keeps the name
+ * mockAdminV2Shared.ts used for this route (`rewards-history`) before this
+ * module took it over, so a fixture string written for it still works; the
+ * writes' keys are singular (`reward-give`, `reward-cancel`). The givers
+ * (`GET /admin/rewards/givers`) and the summary stay with that module.
  *
  * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
  * list of <key>:<state>, where state is
- *   empty         the list with no rows (the writes ignore it);
- *   error         500 "Internal server error" (the drawn "Could not load");
- *   refused       403 with the API's words: "Minting stays HQ-only." on the
- *                 writes (a country admin), no permission on the list;
- *   off           the list switch REWARD_BATCH_ENABLED left unset: the give
- *                 is 503 REWARD_BATCH_DISABLED and writes nothing;
- *   schedule-off  the schedule switch REWARD_SCHEDULE_ENABLED left unset: a
- *                 give with a later row is 503 REWARD_SCHEDULE_DISABLED and
- *                 writes nothing; a list paying now still pays; a cancel
- *                 still works.
+ *   empty            the list with no rows (the writes ignore it);
+ *   error            500 "Internal server error" (the drawn "Could not load");
+ *   refused          403 with the API's words: "Minting stays HQ-only." on
+ *                    the writes (a country admin), no permission on the list;
+ *   off              the list switch REWARD_BATCH_ENABLED left unset: the
+ *                    give is 503 REWARD_BATCH_DISABLED and writes nothing;
+ *   schedule-off     the schedule switch REWARD_SCHEDULE_ENABLED left unset,
+ *                    for the whole module whichever key carries it: a give
+ *                    with a later row is 503 REWARD_SCHEDULE_DISABLED and
+ *                    writes nothing, a list paying now still pays, the worker
+ *                    stops, so a due payout stays `scheduled` (its `pay_at`
+ *                    in the past) and can still be cancelled; once the state
+ *                    is cleared it pays at the next request, marked `late`;
+ *   accountant-only  WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 on that write: only a
+ *                    role holding withdraw:approve (the Accountant) passes;
+ *                    everyone else, a Super Admin included, gets 403 with the
+ *                    money-approval words.
  * The API defaults both switches to off; this mock defaults them to on, so
  * the page can draw every outcome without a variable. "*" applies to every
  * key; an exact key wins. Unknown keys and states are ignored. Example:
@@ -45,24 +56,34 @@
  *   not given at its time, the wallet being frozen; ...0005 (pim.r) failed
  *   after 5 tries; ...0006 paid on time and ...0007 paid late. A cancel of
  *   ...0006 is 409 REWARD_ALREADY_PAID; of ...0003 to ...0005, 409
- *   REWARD_NOT_SCHEDULED.
- * - The worker: on every request here, a waiting payout whose time has come
- *   is settled as the API's worker would (paid, `late` when more than 5
- *   minutes after its time; or not given; or failed).
+ *   REWARD_NOT_SCHEDULED. ...0008 (somchai.k) came due 30 minutes before the
+ *   mock loaded: with `schedule-off` it is the "will pay late" state and can
+ *   be cancelled; with the switch on the first request pays it, `late`.
+ *   ...0009 (nok.p, due in a day) was scheduled before the wallet was frozen:
+ *   at its time it is not given, `wallet_frozen`.
+ * - The worker: on every request here, unless `schedule-off`, a waiting
+ *   payout whose time has come is settled as the API's worker would (paid,
+ *   `late` when more than 5 minutes after its time; or not given, the wallet
+ *   frozen or the member gone; or failed).
  *
- * Roles, as the API: the writes are superadmin with `@MoneyApproval()`, so a
- * Super Admin and the built-in Accountant pass and an admin, an editor, a
- * viewer and a custom role are refused here (mockApiCore skips its classic
- * write check for these POSTs, so they get this envelope). The list is a
- * viewer read that refuses a custom role.
+ * Roles, as the API: the writes are superadmin with `@MoneyApproval()`. With
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY unset, a Super Admin and the built-in
+ * Accountant pass, and an admin, an editor, a viewer and a custom role are
+ * refused here; `accountant-only` models the flag at `1` (mockApiCore skips
+ * its classic write check for these POSTs, so every refusal is this
+ * envelope). The list is a viewer read that refuses a custom role.
  *
  * Money: amounts are whole minor units in here, read from the request's
  * decimal text by the contract's `adminV2RewardAmountMinor`; a list row's
- * `amount` is those minor units divided by 100 once. No sum touches money.
+ * `amount` is those minor units through the money layer's `fromMinorUnits`.
+ * No sum touches money.
  *
  * Not modelled: the X-Expected-Admin-Id check (the mock sees no headers),
- * the idempotency-index 503, today's `given_by`, `q`, `from` and `to`
- * filters, and the refusals of a bad `page`, `limit`, `user` or `kind`.
+ * the idempotency-index 503 and the reward record switch (`schedule-off`
+ * stands for any of the worker's three not being ready), a key held by an
+ * old reward conversion, a commit whose result is unknown, today's
+ * `given_by`, `q`, `from` and `to` filters, and the refusals of a bad
+ * `page`, `limit`, `user` or `kind`.
  * Given rows come only from this module: the classic Create Reward mock does
  * not add to them. State lives in this module until the process restarts.
  */
@@ -75,6 +96,7 @@ import {
   ADMIN_V2_REWARD_HISTORY_STATUSES,
   ADMIN_V2_REWARD_HQ_ONLY_MESSAGE,
   ADMIN_V2_REWARD_LIST_OFF_MESSAGE,
+  ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
   ADMIN_V2_REWARD_NOT_SCHEDULED_MESSAGE,
   ADMIN_V2_REWARD_PAY_WITHIN_MS,
   ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS,
@@ -86,6 +108,7 @@ import {
   adminV2RewardPayAtMs,
   adminV2RewardPayAtWindowProblem,
   adminV2RewardRowMessage,
+  fromMinorUnits,
   type AdminV2RewardCurrency,
   type AdminV2RewardErrorBody,
   type AdminV2RewardErrorCode,
@@ -100,6 +123,7 @@ import {
   type AdminV2RewardScheduleNotGivenCode,
   type AdminV2RewardScheduleStatus,
 } from "@gogocash/contracts";
+import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
@@ -114,8 +138,9 @@ type MockApiInput = {
 };
 type MockApiResult = { status: number; body: unknown };
 
-type MockState = "empty" | "error" | "refused" | "off" | "schedule-off";
-type RouteKey = "reward-give" | "reward-cancel" | "reward-history";
+type MockState =
+  "empty" | "error" | "refused" | "off" | "schedule-off" | "accountant-only";
+type RouteKey = "reward-give" | "reward-cancel" | "rewards-history";
 
 const MOCK_STATES: readonly MockState[] = [
   "empty",
@@ -123,6 +148,12 @@ const MOCK_STATES: readonly MockState[] = [
   "refused",
   "off",
   "schedule-off",
+  "accountant-only",
+];
+const ROUTE_KEYS: readonly RouteKey[] = [
+  "reward-give",
+  "reward-cancel",
+  "rewards-history",
 ];
 const INTERNAL_MESSAGE = "Internal server error";
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
@@ -315,6 +346,21 @@ function seed(now: number): void {
       status: "paid",
       record_id: mockId("f", 3),
     }),
+    // Came due before the mock loaded: waits while the schedule switch is
+    // off (the "will pay late" state), pays late once it is on.
+    waiting(8, {
+      user_id: SOMCHAI,
+      amount_minor: 3_000,
+      currency: "THB",
+      pay_at: now - 30 * MINUTE_MS,
+    }),
+    // Scheduled before nok.p's wallet was frozen: never paid at its time.
+    waiting(9, {
+      user_id: NOK,
+      amount_minor: 6_000,
+      currency: "THB",
+      pay_at: now + DAY_MS,
+    }),
   ];
   const paidFrom = (payout: Payout, givenAt: number): RewardRecord => ({
     record_id: payout.record_id ?? "",
@@ -411,6 +457,14 @@ function stateFor(key: RouteKey): MockState | null {
   return states.get(key) ?? states.get("*") ?? null;
 }
 
+/**
+ * The schedule switch is one server setting, so `schedule-off` on any of this
+ * module's keys (or "*") turns it off for the give and the worker alike.
+ */
+function scheduleSwitchOff(): boolean {
+  return ROUTE_KEYS.some((key) => stateFor(key) === "schedule-off");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -421,8 +475,13 @@ function iso(ms: number): string {
 
 /* ---------- The worker ---------- */
 
-/** Settles every waiting payout whose time has come, as the API's worker would. */
+/**
+ * Settles every waiting payout whose time has come, as the API's worker
+ * would. With the schedule switch off the worker does not run: a due payout
+ * stays `scheduled`, can be cancelled, and pays late once the switch is on.
+ */
 function settleDuePayouts(now: number): void {
+  if (scheduleSwitchOff()) return;
   for (const payout of payouts) {
     if (payout.status !== "scheduled" || payout.pay_at > now) continue;
     const member = MEMBERS.get(payout.user_id);
@@ -621,7 +680,7 @@ function giveList(
     plans.push(plan);
   }
   if (
-    state === "schedule-off" &&
+    scheduleSwitchOff() &&
     plans.some((plan) => plan.kind === "new" && plan.later)
   ) {
     return apiError(
@@ -662,7 +721,7 @@ function recordRow(record: RewardRecord): AdminV2RewardHistoryRow {
     user_id: record.user_id,
     username: MEMBERS.get(record.user_id)?.username ?? null,
     reward_kind: record.reward_kind,
-    amount: record.amount_minor / 100,
+    amount: fromMinorUnits(record.amount_minor),
     currency: record.currency,
     reason: record.reason,
     reference: record.reference,
@@ -689,7 +748,7 @@ function payoutRow(
     user_id: payout.user_id,
     username: MEMBERS.get(payout.user_id)?.username ?? null,
     reward_kind: payout.reward_kind,
-    amount: payout.amount_minor / 100,
+    amount: fromMinorUnits(payout.amount_minor),
     currency: payout.currency,
     reason: payout.reason,
     reference: payout.reference,
@@ -730,13 +789,13 @@ function rowTime(row: AdminV2RewardHistoryRow): number {
   return Date.parse(row.given_at ?? row.pay_at ?? "") || 0;
 }
 
-/** GET /admin/rewards?status=. */
+/** GET /admin/rewards, `status` defaulting to `given` as on the API. */
 function listHistory(
   searchParams: URLSearchParams,
   state: MockState | null,
   path: string,
 ): MockApiResult {
-  const status = searchParams.get("status");
+  const status = searchParams.get("status") ?? "given";
   if (!isHistoryStatus(status)) {
     return apiError(400, ADMIN_V2_REWARD_STATUS_MESSAGE, path);
   }
@@ -760,10 +819,12 @@ function listHistory(
   );
   const byId = (a: AdminV2RewardHistoryRow, b: AdminV2RewardHistoryRow) =>
     a.source_id < b.source_id ? -1 : a.source_id > b.source_id ? 1 : 0;
+  // The next payout first, ties by id ascending; else newest first, ties by
+  // id descending, as today's list (`_id: -1`).
   rows.sort((a, b) =>
     status === "scheduled"
       ? rowTime(a) - rowTime(b) || byId(a, b)
-      : rowTime(b) - rowTime(a) || byId(a, b),
+      : rowTime(b) - rowTime(a) || byId(b, a),
   );
   const answer: AdminV2RewardHistoryResponse = {
     data: rows.slice((page - 1) * limit, page * limit),
@@ -856,22 +917,36 @@ function routeKey(input: MockApiInput): RouteKey | null {
   ) {
     return "reward-cancel";
   }
-  if (
-    method === "GET" &&
-    input.path.length === 2 &&
-    input.searchParams.has("status")
-  ) {
-    return "reward-history";
-  }
+  if (method === "GET" && input.path.length === 2) return "rewards-history";
   return null;
 }
 
-/** The API's guards: the writes as the single give, the list a viewer read. */
-function allowed(key: RouteKey, role: string): boolean {
-  if (key === "reward-history") return meetsApiRoleFloor(role, "viewer");
-  // `@MoneyApproval()` with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY unset also
-  // admits the built-in Accountant (`roles.guard.ts`).
-  return meetsApiRoleFloor(role, "superadmin") || role === "accountant";
+/**
+ * The API's guards, or the words of the 403 they answer. The list is a viewer
+ * read. The writes are the single give's `@Roles('superadmin')` with
+ * `@MoneyApproval()` (`roles.guard.ts`): with WITHDRAW_APPROVAL_ACCOUNTANT_ONLY
+ * unset a Super Admin or the built-in Accountant; with it at `1`
+ * (`accountant-only`) only a holder of withdraw:approve, everyone else
+ * refused with the money-approval words.
+ */
+function refusal(
+  key: RouteKey,
+  role: string,
+  state: MockState | null,
+): string | null {
+  if (key === "rewards-history") {
+    return meetsApiRoleFloor(role, "viewer")
+      ? null
+      : ADMIN_V2_REWARD_FORBIDDEN_MESSAGE;
+  }
+  if (state === "accountant-only") {
+    return roleCan(role, "withdraw:approve")
+      ? null
+      : ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE;
+  }
+  return meetsApiRoleFloor(role, "superadmin") || role === "accountant"
+    ? null
+    : ADMIN_V2_REWARD_FORBIDDEN_MESSAGE;
 }
 
 /**
@@ -885,10 +960,9 @@ export function tryMockAdminV2RewardsRequest(
   const key = routeKey(input);
   if (!key) return null;
   const path = apiPath(input);
-  if (!allowed(key, input.role ?? "viewer")) {
-    return apiError(403, ADMIN_V2_REWARD_FORBIDDEN_MESSAGE, path);
-  }
   const state = stateFor(key);
+  const refused = refusal(key, input.role ?? "viewer", state);
+  if (refused !== null) return apiError(403, refused, path);
   if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
   if (key === "reward-give") return giveList(input.body, state, path);
   if (key === "reward-cancel") {

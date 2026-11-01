@@ -27,16 +27,21 @@
  * - `POST /admin/rewards/scheduled/:id/cancel` (`adminV2RewardCancelPath`):
  *   cancel a later payout (S2).
  * - `GET /admin/rewards` (`ADMIN_V2_REWARD_HISTORY_PATH`) gains `status`;
- *   without it the answer is today's.
+ *   without it the answer is `given`, which is today's answer.
  *
  * Who, on both writes: the single give's guard (`withdraw.controller.ts`,
- * `create-conversion-reward`). `@Roles('superadmin')` with `@MoneyApproval()`:
- * a Super Admin or the built-in Accountant; an admin, an editor and a viewer
- * get 403 `ADMIN_V2_REWARD_FORBIDDEN_MESSAGE`. Head office only: a
- * country-scoped admin gets 403 `ADMIN_V2_REWARD_HQ_ONLY_MESSAGE`. Header
- * `ADMIN_V2_REWARD_ACTOR_HEADER` must be the signed-in admin's id, else 409
- * `ADMIN_ACTOR_PRECONDITION_FAILED` with `ADMIN_V2_REWARD_ACTOR_MESSAGE`. The
- * list read stays `viewer` with today's country scope.
+ * `create-conversion-reward`), `@Roles('superadmin')` with `@MoneyApproval()`.
+ * - `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY` unset (today): a Super Admin or the
+ *   built-in Accountant; an admin, an editor and a viewer get 403
+ *   `ADMIN_V2_REWARD_FORBIDDEN_MESSAGE`.
+ * - `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`: only a role holding
+ *   `withdraw:approve` (the Accountant); everyone else, a Super Admin
+ *   included, gets 403 `ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE`.
+ * Head office only: a country-scoped admin gets 403
+ * `ADMIN_V2_REWARD_HQ_ONLY_MESSAGE`. Header `ADMIN_V2_REWARD_ACTOR_HEADER`
+ * must be the signed-in admin's id, else 409 `ADMIN_ACTOR_PRECONDITION_FAILED`
+ * with `ADMIN_V2_REWARD_ACTOR_MESSAGE`. The list read stays `viewer` with
+ * today's country scope. A page shows any 403's `message` as sent.
  *
  * Switches (default off, only the literal `1` turns one on; the founder flips
  * each, preview first):
@@ -45,6 +50,12 @@
  *   `REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED` is not `1`.
  * - `ADMIN_V2_REWARD_SCHEDULE_SWITCH` (`REWARD_SCHEDULE_ENABLED`): a later
  *   payout, on the API and on the stack that runs the crons.
+ * The worker pays a due payout only while all three are ready: the schedule
+ * switch, the reward record switch (`REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED=1`)
+ * and the idempotency index (`REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY=true`).
+ * While any one is not, a due payout stays `scheduled` (and can be
+ * cancelled); once all are ready it pays at the next tick, marked `late`. It
+ * never pays through the old conversion write.
  * Their feature-status keys are `ADMIN_V2_REWARD_FEATURE_KEYS`. They join
  * `ADMIN_V2_FEATURE_KEYS` (`admin-v2-shared.ts`) in the #3504 change that adds
  * the API's `FEATURES` entries, not before: the API spec
@@ -77,6 +88,8 @@
  * the API loads this file at Node runtime.
  */
 
+import type { MinorUnits } from "./money.ts";
+
 /* ---------- Routes, headers and switches ---------- */
 
 export const ADMIN_V2_REWARD_GIVE_PATH = "/admin/rewards/give";
@@ -95,10 +108,13 @@ export const ADMIN_V2_REWARD_LIST_SWITCH = "REWARD_BATCH_ENABLED";
 export const ADMIN_V2_REWARD_SCHEDULE_SWITCH = "REWARD_SCHEDULE_ENABLED";
 
 /**
- * `GET /admin/feature-status` keys for the two switches, in this order:
- * `reward_list` reports `ADMIN_V2_REWARD_LIST_SWITCH` (and the reward record
- * switch it needs), `reward_schedule` reports `ADMIN_V2_REWARD_SCHEDULE_SWITCH`.
- * See the header for when they join `ADMIN_V2_FEATURE_KEYS`.
+ * `GET /admin/feature-status` keys for the two switches, in this order.
+ * `reward_list` is on when `ADMIN_V2_REWARD_LIST_SWITCH` and the reward
+ * record switch are both on; `reward_schedule` is on when
+ * `ADMIN_V2_REWARD_SCHEDULE_SWITCH` and the reward record switch are both on.
+ * The idempotency index is not a switch: while it is not ready, a write
+ * answers its 503 and a due payout waits. See the header for when the keys
+ * join `ADMIN_V2_FEATURE_KEYS`.
  */
 export const ADMIN_V2_REWARD_FEATURE_KEYS = [
   "reward_list",
@@ -143,10 +159,17 @@ export type AdminV2RewardListKind = (typeof ADMIN_V2_REWARD_LIST_KINDS)[number];
 export const ADMIN_V2_REWARD_CURRENCIES = ["THB", "USD"] as const;
 export type AdminV2RewardCurrency = (typeof ADMIN_V2_REWARD_CURRENCIES)[number];
 
-/** Decision A: the most one reward pays, in whole minor units (satang, cents). */
-export const ADMIN_V2_REWARD_CAP_MINOR: Readonly<
-  Record<AdminV2RewardCurrency, number>
-> = { THB: 1_000_000, USD: 30_000 };
+/**
+ * Decision A: the most one reward pays, in whole minor units (satang, cents),
+ * as the money layer's branded `MinorUnits` (`money.ts`).
+ */
+export const ADMIN_V2_REWARD_CAP_MINOR: {
+  readonly THB: MinorUnits<"THB">;
+  readonly USD: MinorUnits<"USD">;
+} = {
+  THB: 1_000_000 as MinorUnits<"THB">,
+  USD: 30_000 as MinorUnits<"USD">,
+};
 /** The same caps as a page writes them. */
 export const ADMIN_V2_REWARD_CAP_TEXT: Readonly<
   Record<AdminV2RewardCurrency, string>
@@ -211,6 +234,13 @@ export interface AdminV2RewardErrorBody {
 
 export const ADMIN_V2_REWARD_FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
+/**
+ * `MONEY_APPROVAL_FORBIDDEN_MESSAGE` (`apps/api/src/admin/money-approval.ts`):
+ * the 403 for anyone without `withdraw:approve` while
+ * `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1`, a Super Admin included.
+ */
+export const ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE =
+  "Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access.";
 /** `assertMintingIsHq`, as the single give. */
 export const ADMIN_V2_REWARD_HQ_ONLY_MESSAGE = "Minting stays HQ-only.";
 export const ADMIN_V2_REWARD_ACTOR_MESSAGE =
@@ -260,20 +290,28 @@ const DAY_MS = 86_400_000;
 /**
  * An amount's whole minor units (satang, cents), or null when the text is
  * not a positive amount with at most 2 decimals. "0.29" is 29, never
- * 28.999…; "1.005", "1e3", " 5", ".5" and "007" are null.
+ * 28.999…; "1.005", "1e3", " 5", ".5" and "007" are null. Built from the
+ * digits with integer arithmetic only; at most 9 digits before the point.
  */
-export function adminV2RewardAmountMinor(amount: string): number | null {
+export function adminV2RewardAmountMinor(amount: string): MinorUnits | null {
   const match = AMOUNT_TEXT.exec(amount);
   if (!match) return null;
   const minor =
     Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
-  return minor > 0 ? minor : null;
+  return minor > 0 ? (minor as MinorUnits) : null;
 }
 
 /**
- * A `pay_at` in ms since 1970 (UTC), or null without an offset or for a time
- * that is not on the calendar (30 Feb, 24:00). Seconds and milliseconds are
- * optional: "2026-11-01T10:00+07:00" is 2026-11-01T03:00:00.000Z.
+ * A `pay_at` in ms since 1970 (UTC), or null. The accepted form, exactly:
+ * `YYYY-MM-DDTHH:MM`, then optionally `:SS`, then optionally `.` and 1 to 3
+ * digits (a fraction of a second: ".5" is 500 ms), then `Z` or an offset
+ * `+HH:MM` / `-HH:MM` (hours 00 to 14, minutes 00 to 59). `T` and `Z` are
+ * upper case. Anything else is null, so the API answers 400: no offset, a
+ * space for `T`, a lower-case `t` or `z`, `+0700` or `+07`, more than 3
+ * fraction digits, or a time that is not on the calendar (30 Feb, 29 Feb in
+ * a common year, 24:00, :60). `Date.toISOString()` and the page's
+ * `2026-11-01T10:00:00+07:00` both fit. "2026-11-01T10:00+07:00" is
+ * 2026-11-01T03:00:00.000Z.
  */
 export function adminV2RewardPayAtMs(payAt: string): number | null {
   const match = PAY_AT_TEXT.exec(payAt);
@@ -313,8 +351,11 @@ export function adminV2RewardPayAtMs(payAt: string): number | null {
  * Whether a `pay_at` may be sent at `now`, or the problem's words. Up to 5
  * minutes past pays now; later than `now` schedules; earlier than 5 minutes
  * past, or more than 90 days ahead, is refused. The API checks this only for
- * a row whose key is new, so the same list sent again is answered as before
- * however much time has passed.
+ * a row whose key is new. So a list sent again answers as before, however
+ * much time has passed, for every row that was paid or scheduled. A row that
+ * was not given kept nothing, so it is checked again in full, this window
+ * included: sent again after its time, that row turns the whole list into a
+ * 400. A page fixes or drops such a row before sending the list again.
  */
 export function adminV2RewardPayAtWindowProblem(
   payAtMs: number,
@@ -484,14 +525,18 @@ export function adminV2RewardListProblem(
  * - `key`: names this reward for good (see `ADMIN_V2_REWARD_KEY_MAX_LENGTH`).
  *   Kept per member, as the reward record's index `{ user_id,
  *   idempotency_key }`. Use a fresh random key per row (a UUID), and the
- *   same key when sending the same row again.
+ *   same key when sending the same row again, a `failed` row included. A key
+ *   an earlier reward conversion already holds (the single give's or a
+ *   quest prize's `reward_idempotency_key`, for any member or by another
+ *   admin) is that row's `key_conflict`, never a 409 for the whole list.
  * - `user`: the member ID, 24 hex characters, case ignored.
  * - `reason`: trimmed, 1 to 500 characters. `reference`: trimmed, at most
  *   200; empty is the same as absent.
  * - `amount`: decimal text in major units of `currency`, above 0, at most 2
  *   decimals, at most the cap.
- * - `pay_at`: absent pays now. Else an ISO 8601 date and time with its
- *   offset; without one it is 400. Up to 5 minutes past pays now; later is a
+ * - `pay_at`: absent pays now. Else a date and time with its offset, in the
+ *   exact form `adminV2RewardPayAtMs` reads; anything else is 400. Up to 5
+ *   minutes past pays now; later is a
  *   later payout (needs the schedule switch); earlier, or more than 90 days
  *   ahead, is 400. Stored in UTC: "2026-11-01T10:00:00+07:00" is
  *   "2026-11-01T03:00:00.000Z".
@@ -531,15 +576,25 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
 
 /**
  * Why a row was not given. Nothing is kept for such a row, so the same list
- * sent again checks it again.
+ * sent again checks it again in full, its `pay_at` window included.
  * - `wallet_frozen`: the member's wallet is frozen, now or for a later
  *   payout (decision A). The check runs inside the credit's transaction
  *   against the member row it locks, so a freeze that races it wins.
  * - `member_not_found`: no member has that ID.
- * - `key_conflict`: this member's key already names a different reward
- *   (another kind, reason, reference, amount, currency or `pay_at`).
- * - `failed`: the row's own write did not commit (for example a lock that
- *   timed out); nothing was paid.
+ * - `key_conflict`: the key already names a different reward. Either this
+ *   member's key holds another kind, reason, reference, amount, currency or
+ *   `pay_at` (reason and reference compared trimmed, amount in minor units,
+ *   `pay_at` in UTC), or an earlier reward conversion holds the key (the
+ *   single give's or a quest prize's `reward_idempotency_key`, for any
+ *   member or by another admin). Always this row only: the server maps the
+ *   writers' 409 to `key_conflict` and never answers the whole list 409,
+ *   since rows before it may already be paid.
+ * - `failed`: the row's own write definitely did not commit (its transaction
+ *   aborted, for example on a lock that timed out); nothing was paid and
+ *   nothing kept. Answered only for a definite abort: when a commit's result
+ *   is unknown, the server reads the key again before it answers. Send the
+ *   row again under the same `key`, never a new one, so it can never pay
+ *   twice.
  */
 export const ADMIN_V2_REWARD_NOT_GIVEN_CODES = [
   "wallet_frozen",
@@ -558,10 +613,14 @@ export type AdminV2RewardNotGivenCode =
  * - `scheduled`: `scheduled_id` and `pay_at` (UTC, with milliseconds). No
  *   record, no balance change; one `scheduled` event.
  * - `not_given`: `code` says why.
- * `replayed` is true when this member's key already held this same reward:
- * the row is answered as it was the first time and nothing is written. A
- * later payout replayed answers `scheduled` with its first `scheduled_id`;
- * what it became since is on the list (`status`).
+ * `replayed` is true when this member's key already held this same reward
+ * (a row that was paid or scheduled before): the row gets its first answer
+ * again, and nothing is written. A later payout always replays as
+ * `scheduled` with its first `scheduled_id` and counts in
+ * `counts.scheduled`, even when it has since paid, been cancelled, been not
+ * given or failed. Its state now is on the list (`status`), so a page draws
+ * a replayed row from there, not from `outcome` or the counts. A row that
+ * was not given is never `replayed`: nothing was kept for it.
  */
 export interface AdminV2RewardRowResult {
   key: string;
@@ -575,7 +634,7 @@ export interface AdminV2RewardRowResult {
   replayed: boolean;
 }
 
-/** Rows per outcome; they add up to the rows sent. */
+/** Rows per `outcome` (a replayed row by its first answer); they add up to the rows sent. */
 export interface AdminV2RewardGiveCounts {
   paid: number;
   scheduled: number;
@@ -601,9 +660,11 @@ export interface AdminV2RewardGiveResponse {
  * time: one `notGiven` event, no money, no retry) or, after
  * `ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS` failed tries, `failed` (one `failed`
  * event; it never pays by itself). `cancelled` from `scheduled` only. A
- * payout that came due while a switch or the worker was off stays
- * `scheduled` and pays at the next tick, marked `late`. A cancel racing the
- * payout ends as exactly one of the two.
+ * payout that came due while the worker could not pay (the schedule switch,
+ * the reward record switch or the index not ready; or the worker down)
+ * stays `scheduled`, can still be cancelled, and pays at the next tick once
+ * it can, marked `late`. A cancel racing the payout ends as exactly one of
+ * the two.
  */
 export const ADMIN_V2_REWARD_SCHEDULE_STATUSES = [
   "scheduled",
@@ -632,7 +693,8 @@ export type AdminV2RewardScheduleNotGivenCode =
  * `ADMIN_V2_REWARD_SCHEDULED_NOT_FOUND_MESSAGE`), then the state: `paid` is
  * 409 `REWARD_ALREADY_PAID`; `cancelled`, `not_given` and `failed` are 409
  * `REWARD_NOT_SCHEDULED`. No switch: a cancel only stops a payout, so it
- * works while the schedule switch is off. A cancel writes one `cancelled`
+ * works while the schedule switch is off, also for a payout whose time has
+ * passed and that waits to pay late. A cancel writes one `cancelled`
  * event in the same transaction and answers 200 with the payout's list row
  * (`AdminV2RewardHistoryRow`, `status: "cancelled"`).
  */
@@ -643,8 +705,9 @@ export interface AdminV2RewardCancelRequest {
 /* ---------- GET /admin/rewards with status ---------- */
 
 /**
- * NEW `status` on today's list. `given` (the default) is today's answer: the
- * reward records, including a later payout once it paid. The others are
+ * NEW `status` on today's list. `given` is the default: without `status` the
+ * answer is the same as `status=given`, today's answer, the reward records
+ * including a later payout once it paid. The others are
  * later payouts in that state (a payout that paid shows only as its given
  * row). `all` is every row. Another value is 400
  * `ADMIN_V2_REWARD_STATUS_MESSAGE`. A row refused when the list was given is
@@ -709,9 +772,10 @@ export interface AdminV2RewardHistoryQuery {
  *   `source_id` and `scheduled_id` its id, `given_at` null, `given_by` the
  *   admin who scheduled it; `not_given_code` on a `not_given` row; the
  *   `cancelled_*` fields and `cancel_reason` on a `cancelled` row.
- * Order: `status=scheduled` is the next payout first (`pay_at`, then
- * `source_id`); every other status is newest first by the row's time
- * (`given_at`, else `pay_at`), then `source_id`.
+ * Order: `status=scheduled` is the next payout first (`pay_at` ascending,
+ * then `source_id` ascending); every other status, and no status, is newest
+ * first (the row's time, `given_at` else `pay_at`, descending, then
+ * `source_id` descending, as today's `_id: -1`).
  */
 export interface AdminV2RewardHistoryRow {
   given_at: string | null;

@@ -27,6 +27,7 @@ import {
   ADMIN_V2_REWARD_LIST_KINDS,
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
   ADMIN_V2_REWARD_LIST_SWITCH,
+  ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
   ADMIN_V2_REWARD_NOT_GIVEN_CODES,
   ADMIN_V2_REWARD_OUTCOMES,
   ADMIN_V2_REWARD_PAY_AT_GRACE_MS,
@@ -40,6 +41,7 @@ import {
   adminV2RewardListProblem,
   adminV2RewardPayAtMs,
   adminV2RewardPayAtWindowProblem,
+  type MinorUnits,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { __resetMockAdminV2RewardsForTest } from "@/lib/mockAdminV2Rewards";
@@ -272,6 +274,25 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect(at("9000.00", "USD")?.code).toBe("REWARD_OVER_CAP");
     // Three decimals is a shape problem, not a cap problem.
     expect(at("100.001", "THB")?.code).toBeNull();
+    // The caps are the money layer's branded minor units (money.ts).
+    const thbCap: MinorUnits<"THB"> = ADMIN_V2_REWARD_CAP_MINOR.THB;
+    const usdCap: MinorUnits<"USD"> = ADMIN_V2_REWARD_CAP_MINOR.USD;
+    expect([thbCap, usdCap]).toEqual([1_000_000, 30_000]);
+  });
+
+  it("reads a member ID with its case ignored", () => {
+    expect(
+      adminV2RewardListProblem([row({ user: SOMCHAI.toUpperCase() })]),
+    ).toBeNull();
+    expect(adminV2RewardListProblem([row({ user: "u1" })])?.message).toMatch(
+      /^Row 1: user must be a 24-character member ID\./,
+    );
+  });
+
+  it("names the API's words for a strict money approval (WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1)", () => {
+    expect(ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE).toBe(
+      "Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access.",
+    );
   });
 
   it("reads money as decimal text into whole minor units, never through a float", () => {
@@ -307,12 +328,42 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect(adminV2RewardPayAtMs("2026-11-01T10:00+07:00")).toBe(
       Date.UTC(2026, 10, 1, 3, 0, 0),
     );
+    // The offset's sign and minutes count: -05:00 is 10 hours after +05:00.
+    expect(adminV2RewardPayAtMs("2026-11-01T10:00:00-05:00")).toBe(
+      Date.UTC(2026, 10, 1, 15, 0, 0),
+    );
+    expect(adminV2RewardPayAtMs("2026-11-01T10:00:00+05:30")).toBe(
+      Date.UTC(2026, 10, 1, 4, 30, 0),
+    );
+    expect(adminV2RewardPayAtMs("2026-11-01T10:00:00+14:00")).toBe(
+      Date.UTC(2026, 9, 31, 20, 0, 0),
+    );
+    expect(adminV2RewardPayAtMs("2026-11-01T23:59:59.5+07:00")).toBe(
+      Date.UTC(2026, 10, 1, 16, 59, 59, 500),
+    );
+    expect(adminV2RewardPayAtMs("2026-11-01T10:00:00.123Z")).toBe(
+      Date.UTC(2026, 10, 1, 10, 0, 0, 123),
+    );
+    expect(adminV2RewardPayAtMs("2028-02-29T10:00:00+07:00")).toBe(
+      Date.UTC(2028, 1, 29, 3, 0, 0),
+    );
     for (const bad of [
       "2026-11-01T10:00:00",
       "2026-02-30T10:00:00+07:00",
+      "2026-02-29T10:00:00+07:00",
       "2026-11-01T24:00:00+07:00",
+      "2026-11-01T10:60+07:00",
+      "2026-11-01T10:00:60+07:00",
+      "2026-11-01T10:00:00+15:00",
+      "2026-11-01T10:00:00+07:60",
       "2026-13-01T10:00:00+07:00",
       "2026-11-01 10:00:00+07:00",
+      // The exact form only: 1 to 3 decimals, upper-case T and Z, +hh:mm.
+      "2026-11-01T10:00:00.1234Z",
+      "2026-11-01t10:00:00Z",
+      "2026-11-01T10:00:00z",
+      "2026-11-01T10:00:00+0700",
+      "2026-11-01T10:00:00+07",
       "tomorrow",
     ]) {
       expect(adminV2RewardPayAtMs(bad), bad).toBeNull();
@@ -389,7 +440,12 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       expectShape(entry, "AdminV2RewardHistoryRow", "history row");
       expect(ADMIN_V2_REWARD_ROW_STATUSES).toContain(entry.status);
       expect(ADMIN_V2_REWARD_HISTORY_SOURCES).toContain(entry.source);
-      expect(Number.isInteger((entry.amount as number) * 100)).toBe(true);
+      // Above 0 with at most 2 decimals, read by the contract's own parser,
+      // never by multiplying a float.
+      const minor: MinorUnits | null = adminV2RewardAmountMinor(
+        String(entry.amount),
+      );
+      expect(minor, String(entry.amount)).not.toBeNull();
     }
     expect(new Set(data.map((entry) => entry.status))).toEqual(
       new Set(ADMIN_V2_REWARD_ROW_STATUSES),
@@ -402,13 +458,18 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expectShape(cancelled.body, "AdminV2RewardHistoryRow", "cancel answer");
   });
 
-  it("without a status, GET /admin/rewards keeps today's answer (this mock does not own it)", async () => {
-    const { status, body } = await get(HISTORY);
-    expect(status).toBe(200);
-    expect(body).toEqual({
-      data: [],
-      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
-    });
+  it("without a status, GET /admin/rewards answers given, the API's default", async () => {
+    await post(GIVE, { rows: [row()] });
+    const unfiltered = await get(HISTORY);
+    const given = await get(HISTORY, { status: "given" });
+    expect(unfiltered.status).toBe(200);
+    expect(unfiltered.body).toEqual(given.body);
+    const { data, meta } = unfiltered.body as {
+      data: Record<string, unknown>[];
+      meta: { total: number };
+    };
+    expect(meta.total).toBeGreaterThan(0);
+    expect(data.every((entry) => entry.status === "given")).toBe(true);
   });
 
   it("a refusal with a code is the envelope plus that code; one without is the bare envelope", async () => {
@@ -460,5 +521,9 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect(MOCK).toContain("adminV2RewardAmountMinor(");
     expect(MOCK).not.toMatch(/1_?000_?000|30_?000/);
     expect(MOCK).not.toContain("apps/api/src/withdraw");
+    // Minor units back to a list row's major-unit number through the money
+    // layer's helper only.
+    expect(MOCK).toContain("fromMinorUnits(");
+    expect(MOCK).not.toMatch(/amount_minor\s*\/\s*100/);
   });
 });
