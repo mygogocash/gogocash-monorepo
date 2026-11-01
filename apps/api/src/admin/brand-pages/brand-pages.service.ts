@@ -15,9 +15,14 @@ import {
   isCashbackAllowedAnswered,
 } from 'src/offer/cashback-allowed';
 import {
+  rollupBrandCoupons,
+  rollupBrandUpsize,
+} from 'src/offer/auto-brand-card-tags';
+import {
   normalizeOfferDisplayTags,
   parseOfferDisplayTagsField,
 } from 'src/offer/offer-display-tags.util';
+import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { toIso2Server } from 'src/utils/country';
@@ -246,6 +251,7 @@ export class BrandPagesService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @InjectModel(Coupon.name) private readonly couponModel: Model<Coupon>,
     private readonly adminService: AdminService,
     private readonly activity: AdminActivityService,
     private readonly categoryIntegrity: CategoryIntegrityService,
@@ -747,7 +753,7 @@ export class BrandPagesService {
     };
   }
 
-  private present(ctx: PageContext) {
+  private async present(ctx: PageContext) {
     const { brand, country, allOffers, views, countries, mainId } = ctx;
     const byId = new Map(allOffers.map((o) => [idOf(o), o]));
     const allPick = storedMain(brand, ALL_VIEW);
@@ -772,6 +778,23 @@ export class BrandPagesService {
             v.is_worldwide || v.countries.some((c) => ctx.visible.includes(c)),
         ).length;
 
+    const now = new Date();
+    const upsize = rollupBrandUpsize(allOffers, now.getTime());
+    const offerIds = allOffers.map((o) => o._id).filter(Boolean);
+    const coupons =
+      offerIds.length === 0
+        ? []
+        : ((await this.couponModel
+            .find({
+              archived_at: { $exists: false },
+              offer_id: { $in: offerIds },
+            })
+            .lean()) as unknown as Record<string, unknown>[]);
+    const offersById = new Map(
+      views.map((v) => [v.offer_id, { name: v.name }] as const),
+    );
+    const coupon = rollupBrandCoupons({ coupons, offersById, now });
+
     return {
       brand: { _id: String(brand._id), name: text(brand.brand_name) },
       view: country,
@@ -788,6 +811,9 @@ export class BrandPagesService {
         ),
         top_brands: allOffers.some((o) => o.extra_store === true),
         platform: source?.is_platform === true,
+        // #3984 — read-only Brand info rows; ended upsizes / dead coupons drop off.
+        upsize,
+        coupon,
       },
       programmes: ctx.programmes.map((p) => ({
         ...p,

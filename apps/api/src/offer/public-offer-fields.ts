@@ -234,9 +234,20 @@ export const PUBLIC_OFFER_LIST_FIELDS = [
 /**
  * Read from the stored offer only as inputs to the list projection, never
  * returned: `brand_id` links the Brand whose presentation replaces the
- * offer's media (`projectLinkedBrandPresentation`).
+ * offer's media (`projectLinkedBrandPresentation`). Upsize window fields
+ * feed #3984 automatic Extra cashback when `AUTO_BRAND_CARD_TAGS_ENABLED=1`.
  */
-const PUBLIC_OFFER_LIST_INPUT_FIELDS = ['brand_id'] as const;
+const PUBLIC_OFFER_LIST_INPUT_FIELDS = [
+  'brand_id',
+  'upsize_start_date',
+  'upsize_end_date',
+  'upsize_start_time',
+  'upsize_end_time',
+  'upsize_special_commission',
+  'upsize_max_cap',
+  'upsize_all_product_types',
+  'upsize_product_types',
+] as const;
 
 /** Named-field Mongo projection for the public list queries. */
 export const PUBLIC_OFFER_LIST_SELECT = [

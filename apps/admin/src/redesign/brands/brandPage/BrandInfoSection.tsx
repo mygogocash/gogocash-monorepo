@@ -20,6 +20,20 @@ import KeyValueList from "../../ui/KeyValueList";
 import { ErrorLine, SectionHead, Switch } from "../parts";
 import { countryNames, joinNames } from "./programDisplay";
 
+function formatUpsizeRange(startDate: string, endDate: string): string {
+  const fmt = (raw: string): string => {
+    const match = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return raw.trim();
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  };
+  const start = startDate ? fmt(startDate) : "";
+  const end = endDate ? fmt(endDate) : "";
+  if (start && end) return `${start} to ${end}`;
+  if (start) return `from ${start}`;
+  if (end) return `until ${end}`;
+  return "";
+}
+
 function YesNo({ on, note }: { on: boolean; note: string }) {
   return (
     <span className="flex flex-col gap-0.5">
@@ -35,6 +49,38 @@ function YesNo({ on, note }: { on: boolean; note: string }) {
         {on ? "Yes" : "No"}
       </span>
       <span className="text-ggc-caption text-ggc-ink-faint">{note}</span>
+    </span>
+  );
+}
+
+/** #3984 — Upsize / Coupon rollups: check + status, programme · dates under. */
+function AutoTagRow({
+  on,
+  value,
+  note,
+}: {
+  on: boolean;
+  value: string;
+  note: string;
+}) {
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className="inline-flex items-center gap-1.5">
+        {on ? (
+          <FrameIcon
+            name="check"
+            size={16}
+            strokeWidth={2}
+            className="text-ggc-accent"
+          />
+        ) : null}
+        <span className={on ? "text-ggc-ink" : "text-ggc-ink-muted"}>
+          {value}
+        </span>
+      </span>
+      {note ? (
+        <span className="text-ggc-caption text-ggc-ink-faint">{note}</span>
+      ) : null}
     </span>
   );
 }
@@ -112,6 +158,22 @@ export default function BrandInfoSection({
 
   const countries = joinNames(countryNames(page.countries)) || "—";
   const brandId = page.brand._id;
+  const upsize = page.info.upsize ?? null;
+  const coupon = page.info.coupon ?? null;
+  const upsizeValue = upsize
+    ? upsize.status === "live"
+      ? "Live"
+      : "Scheduled"
+    : "None";
+  const upsizeNote = upsize
+    ? [upsize.program, formatUpsizeRange(upsize.start_date, upsize.end_date)]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const couponValue = coupon
+    ? `${coupon.live_count} live`
+    : "None";
+  const couponNote = coupon?.program ?? "";
 
   return (
     <section aria-labelledby="brand-info-title" className="flex flex-col gap-3">
@@ -237,6 +299,24 @@ export default function BrandInfoSection({
                 </span>
               </span>
             </EditRow>
+            <EditRow label="Upsize">
+              <span className="pt-2">
+                <AutoTagRow
+                  on={Boolean(upsize)}
+                  value={upsizeValue}
+                  note={upsizeNote || "Change on the program"}
+                />
+              </span>
+            </EditRow>
+            <EditRow label="Coupon">
+              <span className="pt-2">
+                <AutoTagRow
+                  on={Boolean(coupon)}
+                  value={couponValue}
+                  note={couponNote || "Change on the Coupons page"}
+                />
+              </span>
+            </EditRow>
           </div>
         </div>
       ) : (
@@ -273,6 +353,26 @@ export default function BrandInfoSection({
                   {
                     label: "Top brand",
                     value: <YesNo on={page.info.top_brands} note={TOP_NOTE} />,
+                  },
+                  {
+                    label: "Upsize",
+                    value: (
+                      <AutoTagRow
+                        on={Boolean(upsize)}
+                        value={upsizeValue}
+                        note={upsizeNote}
+                      />
+                    ),
+                  },
+                  {
+                    label: "Coupon",
+                    value: (
+                      <AutoTagRow
+                        on={Boolean(coupon)}
+                        value={couponValue}
+                        note={couponNote}
+                      />
+                    ),
                   },
                 ],
               },

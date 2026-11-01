@@ -61,6 +61,15 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   partner_availability?: unknown;
   cashback_allowed?: unknown;
   commission_store?: unknown;
+  /** #3984 — Brand info Upsize rollup. */
+  upsize_start_date?: unknown;
+  upsize_end_date?: unknown;
+  upsize_start_time?: unknown;
+  upsize_end_time?: unknown;
+  upsize_special_commission?: unknown;
+  upsize_max_cap?: unknown;
+  upsize_all_product_types?: unknown;
+  upsize_product_types?: unknown;
 };
 
 const PARTNER_LABELS: Record<string, string> = {
@@ -274,6 +283,15 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'offer_display_tags',
   'extra_store',
   'is_platform',
+  // #3984 — Brand info Upsize row (Bangkok window on each programme).
+  'upsize_start_date',
+  'upsize_end_date',
+  'upsize_start_time',
+  'upsize_end_time',
+  'upsize_special_commission',
+  'upsize_max_cap',
+  'upsize_all_product_types',
+  'upsize_product_types',
   'logo',
   'logo_desktop',
   'logo_mobile',

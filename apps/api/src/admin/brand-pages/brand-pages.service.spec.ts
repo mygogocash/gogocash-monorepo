@@ -169,6 +169,7 @@ describe('BrandPagesService', () => {
     findById: jest.Mock;
     updateOne: jest.Mock;
   };
+  let couponModel: { find: jest.Mock };
   let adminService: { updateOffer: jest.Mock };
   let activity: { append: jest.Mock };
   let categoryIntegrity: {
@@ -199,6 +200,9 @@ describe('BrandPagesService', () => {
       ),
       updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
+    couponModel = {
+      find: jest.fn(() => lean([])),
+    };
     adminService = { updateOffer: jest.fn().mockResolvedValue({}) };
     activity = { append: jest.fn().mockResolvedValue(undefined) };
     categoryIntegrity = {
@@ -208,6 +212,7 @@ describe('BrandPagesService', () => {
     service = new BrandPagesService(
       offerModel as never,
       brandModel as never,
+      couponModel as never,
       adminService as never,
       activity as never,
       categoryIntegrity as never,
@@ -434,8 +439,68 @@ describe('BrandPagesService', () => {
         category: 'Marketplace',
         top_brands: true,
         platform: true,
+        upsize: null,
+        coupon: null,
       });
       expect(page.countries_without_main).toEqual([]);
+    });
+
+    it('given a live upsize and live coded coupons > then Brand info rolls them up (#3984)', async () => {
+      const now = Date.now();
+      const start = new Date(now - 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const end = new Date(now + 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      useOffers((o) =>
+        String(o._id) === String(CPS)
+          ? {
+              upsize_start_date: start,
+              upsize_end_date: end,
+              upsize_special_commission: 8,
+            }
+          : {},
+      );
+      couponModel.find.mockImplementation(() =>
+        lean([
+          {
+            offer_id: CPS,
+            disabled: false,
+            start_date: start,
+            end_date: end,
+            quantity: 10,
+            quantity_used: 0,
+            code: 'SAVE10',
+            code_enabled: true,
+          },
+          {
+            offer_id: CPS,
+            disabled: false,
+            start_date: start,
+            end_date: end,
+            quantity: 5,
+            quantity_used: 0,
+            code: 'SAVE20',
+            code_enabled: true,
+          },
+        ]),
+      );
+
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+
+      expect(page.info.upsize).toMatchObject({
+        status: 'live',
+        program: 'Shopee TH - CPS',
+        start_date: start,
+        end_date: end,
+        offer_id: String(CPS),
+      });
+      expect(page.info.coupon).toEqual({
+        live_count: 2,
+        program: 'Shopee TH - CPS',
+        offer_id: String(CPS),
+      });
     });
 
     it('given a country with one live link and no pick > then that link is its main link automatically', async () => {

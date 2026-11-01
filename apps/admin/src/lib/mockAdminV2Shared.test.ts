@@ -617,6 +617,7 @@ describe("GET admin/feature-status", () => {
     expect(byKey.support_chat).toBe(true);
     expect(byKey.gogopass).toBe(false);
     expect(byKey.mycashback_adjudication).toBe(false);
+    expect(byKey.auto_brand_card_tags).toBe(false);
   });
 
   it("answers every role", () => {
@@ -630,7 +631,7 @@ describe("GET admin/feature-status", () => {
       expect(call("admin/feature-status", {}, role)?.status, role).toBe(200);
   });
 
-  it("draws empty: the same ten, every one off", () => {
+  it("draws empty: the same keys, every one off", () => {
     draw("feature-status:empty");
     const list = features(call("admin/feature-status")) ?? [];
     expect(list.map((f) => f.key)).toEqual([...ADMIN_V2_FEATURE_KEYS]);

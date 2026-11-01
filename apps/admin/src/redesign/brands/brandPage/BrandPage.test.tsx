@@ -139,6 +139,18 @@ function view(over: Partial<BrandPageView> = {}): BrandPageView {
       } as BrandPageView["info"]["offer_display_tags"],
       top_brands: true,
       platform: true,
+      upsize: {
+        status: "scheduled",
+        program: "Shopee TH - App",
+        start_date: "2026-11-11",
+        end_date: "2026-11-12",
+        offer_id: APP.offer_id,
+      },
+      coupon: {
+        live_count: 2,
+        program: "Shopee TH - CPS",
+        offer_id: CPS.offer_id,
+      },
     },
     programmes: [MALL, KOL, APP, CPS, NEW, COUPONS],
     main_link: {
@@ -278,6 +290,20 @@ describe("redesign brand page", () => {
     expect(screen.getByText("Programs in Thailand")).toBeInTheDocument();
     expect(
       screen.getByText("2 live · 1 waiting · 1 paused · 2 inactive"),
+    ).toBeInTheDocument();
+
+    // #3984 — Brand info Upsize / Coupon rows roll up from the programmes.
+    expect(
+      screen.getByText("Shopee TH - App · 11/11/2026 to 12/11/2026"),
+    ).toBeInTheDocument();
+    const brandInfo = screen
+      .getByRole("heading", { name: "Brand info" })
+      .closest("section");
+    expect(brandInfo).not.toBeNull();
+    expect(within(brandInfo as HTMLElement).getByText("Scheduled")).toBeInTheDocument();
+    expect(within(brandInfo as HTMLElement).getByText("2 live")).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByText("Shopee TH - CPS"),
     ).toBeInTheDocument();
   });
 

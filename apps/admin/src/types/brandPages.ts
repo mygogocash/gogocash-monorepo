@@ -93,6 +93,22 @@ export type BrandPageView = {
     offer_display_tags: OfferDisplayTags;
     top_brands: boolean;
     platform: boolean;
+    /**
+     * #3984 — automatic Upsize / Coupon rollups for Brand info. Absent on an
+     * older API; the redesign hides those rows when missing or null.
+     */
+    upsize?: {
+      status: "live" | "scheduled";
+      program: string;
+      start_date: string;
+      end_date: string;
+      offer_id: string;
+    } | null;
+    coupon?: {
+      live_count: number;
+      program: string;
+      offer_id: string;
+    } | null;
   };
   programmes: BrandProgramme[];
   main_link: {
