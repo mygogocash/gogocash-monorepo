@@ -107,6 +107,7 @@ import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2Settin
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7171,6 +7172,11 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #4208: Find linked records sample searches (1A whole chain, 1E part not
+  // read). Before the GET switch, which answers every other linked search.
+  const linkedRecordsHit = tryMockLinkedRecordsRequest(input);
+  if (linkedRecordsHit) return linkedRecordsHit;
 
   switch (m) {
     case "GET":
