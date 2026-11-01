@@ -13,6 +13,10 @@ import { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  isPartnerTrackingUrl,
+  PARTNER_TRACKING_URL_REFUSAL,
+} from 'src/affiliate/partner-tracking-url';
 
 import {
   assertMissionLiveGate,
@@ -359,6 +363,13 @@ export class SponsorService {
   async createMission(
     input: CreateSponsoredMissionInput,
   ): Promise<SponsoredMissionDocument> {
+    // #4938 (founder decision D12): members open this link through GET /go/:code,
+    // so a partner tracking link here would bypass our own minting.
+    if (isPartnerTrackingUrl(input.destination_url)) {
+      throw new BadRequestException(
+        `destination_url ${PARTNER_TRACKING_URL_REFUSAL}`,
+      );
+    }
     const campaign = await this.requireCampaign(input.campaign_id);
     if (input.multiplier > campaign.multiplier_cap) {
       throw new BadRequestException(

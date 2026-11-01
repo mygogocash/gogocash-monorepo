@@ -35,6 +35,7 @@ import {
 } from 'src/offer/banner-destination.contract';
 import { MAX_TOP_BRANDS } from 'src/offer/top-brand.contract';
 import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
 import {
   MAX_CUSTOM_TERMS_LENGTH,
@@ -784,26 +785,31 @@ export class UpdateBannerHomeBodyDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link_1?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link_2?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link_3?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link_4?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link_5?: string;
 
   @ApiProperty({ required: false })
@@ -1047,6 +1053,7 @@ export class LandingRailDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsNotPartnerTrackingUrl()
   link?: string;
 
   @ApiProperty({ required: false })

@@ -21,6 +21,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 
 import type {
   CatalogBannerCtaType,
@@ -100,6 +101,7 @@ export class CreateCatalogBannerDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @IsNotPartnerTrackingUrl()
   cta_value?: string;
 
   @IsOptional()
@@ -321,6 +323,7 @@ export class UpdateShopDto {
 
   @IsOptional()
   @IsUrl({ require_tld: false })
+  @IsNotPartnerTrackingUrl()
   support_url?: string;
 
   @IsOptional()

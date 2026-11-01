@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { SponsorService } from './sponsor.service';
@@ -81,7 +81,14 @@ describe('SponsorService (admin CRUD gates)', () => {
       adminActivity as never,
     );
 
-    return { service, campaign, mission, adminActivity, invoiceModel };
+    return {
+      service,
+      campaign,
+      mission,
+      adminActivity,
+      invoiceModel,
+      missionModel,
+    };
   }
 
   it('live unpaid without exception → 409 MISSION_SLOT_UNPAID', async () => {
@@ -190,5 +197,52 @@ describe('SponsorService (admin CRUD gates)', () => {
     const result = await service.markInvoicePaid(String(invoice._id));
     expect(result.status).toBe('paid');
     expect(invoice.save).toHaveBeenCalled();
+  });
+
+  /*
+   * #4938 (founder decision D12): a sponsor mission's destination is opened by
+   * GET /go/:code for SaaS links, so it is a link an admin types that members
+   * open. A partner tracking link there is refused before anything is read.
+   */
+  const PARTNER_LINK_REFUSAL =
+    "destination_url is a partner tracking link. Partner links reach members only through GoGoCash's own tracked links, so use the merchant's own page or an in-app destination instead.";
+
+  it('createMission refuses a partner tracking link as the destination (#4938)', async () => {
+    const { service, campaign, missionModel } = build();
+    const error = await service
+      .createMission({
+        campaign_id: String(campaign._id),
+        title_th: 'Sponsored mission',
+        cta_label_th: 'Go',
+        creative_url: 'https://media.gogocash.co/sponsor/creative.webp',
+        destination_url: 'https://invl.me/abc123',
+        multiplier: 1,
+      })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({
+      message: PARTNER_LINK_REFUSAL,
+    });
+    expect(missionModel.create).not.toHaveBeenCalled();
+  });
+
+  it('createMission still creates a mission whose destination is a normal https page (#4938)', async () => {
+    const { service, campaign, missionModel } = build();
+    await service.createMission({
+      campaign_id: String(campaign._id),
+      title_th: 'Sponsored mission',
+      cta_label_th: 'Go',
+      creative_url: 'https://media.gogocash.co/sponsor/creative.webp',
+      destination_url: 'https://app.example-saas.com/signup',
+      multiplier: 1,
+    });
+    expect(missionModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        destination_url: 'https://app.example-saas.com/signup',
+      }),
+    );
   });
 });

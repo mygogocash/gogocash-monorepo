@@ -412,6 +412,7 @@ export type {
   ValueKind,
   VerificationMode,
 } from "./partner-program.ts";
+export { PARTNER_TRACKING_HOSTS } from "./partner-tracking-hosts.ts";
 export {
   ADMIN_NOTIFICATION_KEY_PATTERN,
   ADMIN_NOTIFICATION_KINDS,
