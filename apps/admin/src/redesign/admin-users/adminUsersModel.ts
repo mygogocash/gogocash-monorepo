@@ -17,7 +17,7 @@ import type { StatusTone } from "../ui/statusTones";
 /** Role id the invite API still refuses (#4262 / #3113). */
 export const ACCOUNTANT_ROLE_ID = "accountant";
 
-export const SUPER_ADMIN_ROLE_IDS = new Set(["super_admin", "superadmin"]);
+const SUPER_ADMIN_ROLE_IDS = new Set(["super_admin", "superadmin"]);
 
 export type AdminUserStatusLabel = "Active" | "Invited";
 
@@ -129,10 +129,4 @@ export function inviteRoleOptions(roles: readonly RoleDef[]): {
     roles.find((role) => role.id === ACCOUNTANT_ROLE_ID) ?? null;
   const selectable = roles.filter((role) => role.id !== ACCOUNTANT_ROLE_ID);
   return { selectable, accountant };
-}
-
-export function scopeKindLabel(kind: AdminGeoScope["kind"]): string {
-  if (kind === "hq") return "Everywhere";
-  if (kind === "region") return "A region";
-  return "Some countries";
 }
