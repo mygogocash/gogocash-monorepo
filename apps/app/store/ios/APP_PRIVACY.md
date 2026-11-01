@@ -19,6 +19,7 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 | Data type | Purposes | Linked | Tracking |
 | --- | --- | --- | --- |
 | Name, Email Address, Phone Number, Other Financial Info | App Functionality | Yes | No |
+| Physical Address | App Functionality | Yes | No |
 | User ID | App Functionality, Analytics | Yes | No |
 | Coarse Location | App Functionality, Third-Party Advertising, Analytics | Yes | No |
 | Device ID | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
@@ -32,6 +33,10 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 | Performance Data, Other Diagnostic Data | Third-Party Advertising, Analytics, App Functionality | Yes | No |
 
 - Other Financial Info is the PromptPay or bank payout method for withdrawals.
+- Physical Address is the legal address in Profile, Personal Information
+  (street, city, state, zip and country, kept for verification), saved with
+  `PUT /user/profile`. Birthdate and gender from the same form are covered by
+  Other Data.
 - Device ID: IDFA is read only if the member allows tracking under ATT.
 - Diagnostic and identifier sources: EAS Observe, Google Mobile Ads,
   reCAPTCHA Enterprise (phone sign-in), Google Sign-In, the LINE SDK (User
@@ -63,9 +68,9 @@ These rows are the label published in App Store Connect on 1 Nov 2026.
 - Contacts, Photos, Camera, Microphone
 - Browsing History
 - GoGoSpend's spending data: GoGoSpend ships in the binary, but production
-  product access is Allowlist with no grants (1 Nov 2026). Purchase History is
-  declared above for missing-order claims; check that row still covers
-  GoGoSpend before anyone is granted it.
+  product access is Allowlist with no grants (1 Nov 2026). Before anyone is
+  granted it, check that Purchase History, Other Financial Info (income rows)
+  and Photos or Videos (uploaded slips held until they are parsed) cover it.
 - Usage of other installed apps: **GoGoTrack is off**, and there is no Usage
   Access on the iOS store path. Other Usage Data above covers Google Sign-In
   only.
