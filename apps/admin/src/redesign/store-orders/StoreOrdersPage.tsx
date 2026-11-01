@@ -1,0 +1,397 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
+
+import {
+  getStoreOrders,
+  setStoreOrderStatus,
+} from "@/lib/api/adminV2SettingsInboxStoreApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { usePermissions } from "@/hooks/usePermissions";
+import type { AdminV2CommerceOrder } from "@gogocash/contracts";
+
+import { formatDateTimeLine } from "../format";
+import PageHeader from "../PageHeader";
+import Button from "../ui/Button";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import FilterBar from "../ui/FilterBar";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
+import StoreOrdersPanel from "./StoreOrdersPanel";
+import {
+  filterStoreOrders,
+  formatOrderMoney,
+  itemCountLabel,
+  listNextAction,
+  memberDisplayName,
+  ORDER_STATUS_FILTERS,
+  orderListStatusTone,
+  orderListStatusWord,
+  pageCount,
+  pageSlice,
+  paymentFailedLine,
+  type OrderNextAction,
+  type OrderStatusFilter,
+} from "./orderModel";
+
+const ORDERS_QUERY_KEY = ["catalog", "store-orders"] as const;
+
+type PendingAction = {
+  orderId: string;
+  action: OrderNextAction;
+};
+
+/**
+ * Store orders redesign (tab 70, #4261). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=store-orders.
+ *
+ * Boards: 1A list, 1B order opened, 1C mark as refunded, 1D empty, 1E fail.
+ * Mark as refunded records status + restocks; Stripe money return stays manual
+ * with the confirm tick. History greys until #4255 on live API.
+ */
+export default function StoreOrdersPage() {
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canManage = can("orders:manage");
+  const canRefund = can("payments:refund");
+
+  const listQ = useQuery({
+    queryKey: ORDERS_QUERY_KEY,
+    queryFn: () => getStoreOrders({ limit: 100 }),
+    retry: false,
+  });
+
+  const orders = listQ.data ?? [];
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("all");
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const filtered = useMemo(
+    () => filterStoreOrders(orders, { status: statusFilter, search }),
+    [orders, search, statusFilter],
+  );
+
+  const pages = pageCount(filtered.length);
+  const safePage = Math.min(page, pages);
+  const pageRows = useMemo(
+    () => pageSlice(filtered, safePage),
+    [filtered, safePage],
+  );
+
+  const selected = orders.find((row) => row._id === selectedId) ?? null;
+
+  const statusMutation = useMutation({
+    mutationFn: async ({
+      orderId,
+      action,
+    }: PendingAction): Promise<AdminV2CommerceOrder> =>
+      setStoreOrderStatus(orderId, { status: action.status }),
+    onSuccess: async (updated) => {
+      setStatusError(null);
+      setConfirmError(null);
+      setPending(null);
+      setSelectedId(updated._id);
+      await queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+    },
+    onError: (error) => {
+      const message = getApiErrorMessage(error, "Could not change status");
+      if (
+        pending?.action.status === "refunded" ||
+        pending?.action.status === "cancelled"
+      ) {
+        setConfirmError(message);
+      } else {
+        setStatusError(message);
+        setPending(null);
+      }
+    },
+  });
+
+  const runAction = useCallback(
+    (orderId: string, action: OrderNextAction) => {
+      setStatusError(null);
+      setConfirmError(null);
+      if (action.status === "refunded" || action.status === "cancelled") {
+        setPending({ orderId, action });
+        return;
+      }
+      setSelectedId(orderId);
+      statusMutation.mutate({ orderId, action });
+    },
+    [statusMutation],
+  );
+
+  const columns = useMemo<DataTableColumn<AdminV2CommerceOrder>[]>(
+    () => [
+      {
+        key: "order",
+        header: "Order",
+        width: "minmax(0, 1.4fr)",
+        cell: (row) => (
+          <TextCell strong sub={itemCountLabel(row.items.length)}>
+            {row.order_number}
+          </TextCell>
+        ),
+      },
+      {
+        key: "member",
+        header: "Member",
+        width: "minmax(0, 1.2fr)",
+        cell: (row) => (
+          <TextCell sub={row.user_id}>{memberDisplayName(row)}</TextCell>
+        ),
+      },
+      {
+        key: "total",
+        header: "Total",
+        width: "140px",
+        cell: (row) => formatOrderMoney(row.total_amount, row.currency),
+      },
+      {
+        key: "status",
+        header: "Status",
+        width: "180px",
+        cell: (row) => {
+          const word = orderListStatusWord(row.status);
+          const failed = paymentFailedLine(row);
+          return (
+            <StatusPill
+              label={word}
+              tone={orderListStatusTone(word)}
+              sub={
+                failed ? (
+                  <span className="text-ggc-danger">{failed}</span>
+                ) : undefined
+              }
+            />
+          );
+        },
+      },
+      {
+        key: "made",
+        header: "Made",
+        width: "150px",
+        cell: (row) => formatDateTimeLine(row.createdAt),
+      },
+      {
+        key: "actions",
+        header: "Actions",
+        hideHeader: true,
+        width: "220px",
+        align: "end",
+        cell: (row) => {
+          const next = listNextAction(row);
+          const showNext =
+            next && canManage && !(next.needsRefundPermission && !canRefund);
+          return (
+            <div className="flex flex-wrap justify-end gap-1">
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                aria-label={`Open ${row.order_number}`}
+                onClick={() => {
+                  setStatusError(null);
+                  setSelectedId(row._id);
+                }}
+              >
+                Open
+              </Button>
+              {showNext && next ? (
+                <Button
+                  type="button"
+                  variant={
+                    next.tone === "danger" ? "dangerOutline" : "secondary"
+                  }
+                  size="sm"
+                  aria-label={`${next.label} ${row.order_number}`}
+                  onClick={() => runAction(row._id, next)}
+                >
+                  {next.label}
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    [canManage, canRefund, runAction],
+  );
+
+  const pendingOrder =
+    orders.find((row) => row._id === pending?.orderId) ?? null;
+  const refundConfirm = pending?.action.status === "refunded";
+
+  return (
+    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+      <PageHeader
+        title="Store orders"
+        icon="cart"
+        tile="accent"
+        subtitle="Move each store order from paid to sent, and refund when needed."
+        sample
+      />
+
+      <FilterBar
+        searchLabel="Search orders"
+        searchPlaceholder="Order number or member"
+        searchValue={search}
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+        filters={[
+          {
+            label: "Status",
+            value: statusFilter,
+            options: ORDER_STATUS_FILTERS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            })),
+            onChange: (value) => {
+              setStatusFilter(value as OrderStatusFilter);
+              setPage(1);
+            },
+          },
+        ]}
+      />
+
+      {statusError ? (
+        <Notice tone="rule">Could not change status. {statusError}</Notice>
+      ) : null}
+
+      {listQ.isLoading ? (
+        <StateBlock
+          variant="loading"
+          shape="rows"
+          label="Loading store orders"
+        />
+      ) : null}
+
+      {listQ.isError ? (
+        <StateBlock
+          variant="error"
+          what="store orders"
+          reason={getApiErrorMessage(
+            listQ.error,
+            "The store orders request failed",
+          )}
+          onRetry={() => void listQ.refetch()}
+        />
+      ) : null}
+
+      {!listQ.isLoading && !listQ.isError && orders.length === 0 ? (
+        <StateBlock
+          variant="empty"
+          title="No orders yet"
+          text="Orders show here when a member pays in the GoGoCash store."
+        />
+      ) : null}
+
+      {!listQ.isLoading &&
+      !listQ.isError &&
+      orders.length > 0 &&
+      filtered.length === 0 ? (
+        <StateBlock
+          variant="empty"
+          title="No orders match these filters"
+          text="Try another status, or clear the search."
+          onClearFilters={() => {
+            setSearch("");
+            setStatusFilter("all");
+            setPage(1);
+          }}
+        />
+      ) : null}
+
+      {!listQ.isLoading && !listQ.isError && pageRows.length > 0 ? (
+        <>
+          <DataTable
+            title="Store orders"
+            columns={columns}
+            rows={pageRows}
+            rowKey={(row) => row._id}
+            selectedKey={selectedId}
+            density="list"
+            minWidth={1080}
+            pager={
+              filtered.length > 50
+                ? {
+                    page: safePage,
+                    pageSize: 50,
+                    total: filtered.length,
+                    onPageChange: setPage,
+                  }
+                : undefined
+            }
+          />
+        </>
+      ) : null}
+
+      <DetailPanelDock>
+        <StoreOrdersPanel
+          open={selected !== null}
+          order={selected}
+          onClose={() => {
+            setSelectedId(null);
+            setStatusError(null);
+          }}
+          canManage={canManage}
+          canRefund={canRefund}
+          busy={statusMutation.isPending && !pending}
+          error={statusError}
+          onAction={(action) => {
+            if (!selected) return;
+            runAction(selected._id, action);
+          }}
+        />
+      </DetailPanelDock>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={
+          refundConfirm
+            ? pendingOrder
+              ? `Mark ${pendingOrder.order_number} as refunded?`
+              : "Mark as refunded?"
+            : pendingOrder
+              ? `Cancel ${pendingOrder.order_number}?`
+              : "Cancel order?"
+        }
+        consequence={
+          refundConfirm
+            ? "This records the refund and puts stock back. Return the money in Stripe yourself — GoGoCash does not send it."
+            : "The member cannot pay this order anymore."
+        }
+        confirmLabel={
+          refundConfirm
+            ? pendingOrder
+              ? `Mark ${pendingOrder.order_number} as refunded`
+              : "Mark as refunded"
+            : pendingOrder
+              ? `Cancel ${pendingOrder.order_number}`
+              : "Cancel order"
+        }
+        tone="danger"
+        check={refundConfirm ? "I returned the money in Stripe" : undefined}
+        busy={statusMutation.isPending}
+        error={confirmError}
+        onCancel={() => {
+          setPending(null);
+          setConfirmError(null);
+        }}
+        onConfirm={() => {
+          if (pending) statusMutation.mutate(pending);
+        }}
+      />
+    </div>
+  );
+}
