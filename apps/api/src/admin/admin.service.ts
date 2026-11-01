@@ -3866,7 +3866,11 @@ export class AdminService {
     actor?: AdminActor,
   ) {
     assertCanMutateGlobal(access);
-    const before = await this.categoryModel.findById(id).lean();
+    // Only read the before snapshot when an actor will write an activity row,
+    // so media-integrity recovery paths keep their existing findById order.
+    const before = actor?.id
+      ? await this.categoryModel.findById(id).lean()
+      : null;
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
       enforced: () => this.updateCategoryWithIntegrity(id, updateData),

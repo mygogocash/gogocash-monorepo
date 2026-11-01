@@ -10900,7 +10900,8 @@ describe('AdminService', () => {
         expect(adminActivity.append).toHaveBeenCalledWith(
           expect.objectContaining({
             metadata: expect.objectContaining({
-              market: ['VN'],
+              // activityGeoMetadata stores a single market as a string.
+              market: 'VN',
               brands_desktop: [lazada],
               brands_mobile: [lazada],
               previous_brands_desktop: [shopee],
