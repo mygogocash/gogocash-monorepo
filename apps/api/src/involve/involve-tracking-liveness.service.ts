@@ -55,7 +55,6 @@ import {
 } from './involve-tracking-liveness-persist';
 import {
   mapPool,
-  probeInvolveTrackingHop,
   TRACKING_HOP_PROBE_CONCURRENCY,
   type InvolveTrackingHopClass,
 } from './involve-tracking-hop';
@@ -66,6 +65,12 @@ import {
   type InvolveTrackingFeedRow,
   type InvolveTrackingRelinkPatch,
 } from './involve-tracking-identity-relink';
+import {
+  isTrackingLivenessSource,
+  probeTrackingLivenessHop,
+  trackingLivenessSourceFilter,
+  type TrackingLivenessSource,
+} from './tracking-liveness-partner-hop';
 import {
   relinkMissingInvolveTrackingIdentities,
   type RelinkCatalogRow,
@@ -294,7 +299,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const offer = await this.loadInvolveOffer(id, access, 'write');
     const url = safeTrackingUrlOrNull(offer.tracking_link);
     if (!url) throwTrackingLivenessError('TRACKING_LINK_UNSAFE');
-    const observation = await probeInvolveTrackingHop(url);
+    const observation = await probeTrackingLivenessHop(offer.source, url);
     const result = await persistHopObservationAndMaybeHide({
       offerModel: this.offerModel,
       offerId: offer._id,
@@ -310,7 +315,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         action: 'tracking_liveness.hide',
         entity_type: 'offer',
         entity_id: String(offer._id),
-        summary: `Hid ${this.offerLabel(offer)} after paused Involve hop`,
+        summary: `Hid ${this.offerLabel(offer)} after paused tracking hop`,
         metadata: this.mutationMetadata(offer, {
           hop_class: observation.class,
           hop_status: observation.status,
@@ -337,7 +342,11 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
 
   async relinkOne(id: string, access: AdminGeoAccess, request: unknown) {
     const actor = this.adminActor(request);
-    const offer = await this.loadInvolveOffer(id, access, 'write');
+    // Relink still reads the Involve feed only — AccessTrade / Optimise /
+    // Impact have no unique Involve-style replacement path (#4956).
+    const offer = await this.loadInvolveOffer(id, access, 'write', {
+      involveOnly: true,
+    });
     let feed: InvolveTrackingFeedRow[];
     try {
       const index = await this.involve.loadOfferIndex();
@@ -391,7 +400,10 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       }),
     });
     if (isTrackingLivenessProbesEnabled()) {
-      const observation = await probeInvolveTrackingHop(patch.tracking_link);
+      const observation = await probeTrackingLivenessHop(
+        'involve',
+        patch.tracking_link,
+      );
       const persist = await persistHopObservationAndMaybeHide({
         offerModel: this.offerModel,
         offerId: offer._id,
@@ -532,7 +544,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     ) {
       assertGoLiveLinkCarriesMemberTag(offer);
     }
-    const observation = await probeInvolveTrackingHop(url);
+    const observation = await probeTrackingLivenessHop(offer.source, url);
     const persist = await persistHopObservationAndMaybeHide({
       offerModel: this.offerModel,
       offerId: offer._id,
@@ -543,18 +555,25 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (observation.class !== 'merchant') {
       throwTrackingLivenessError('UNHIDE_HOP_NOT_MERCHANT');
     }
-    let index: Map<number, Record<string, unknown>>;
-    try {
-      index = await this.involve.loadOfferIndex();
-    } catch {
-      throwTrackingLivenessError('UNHIDE_NOT_IN_FEED');
+    // Involve unhide still requires feed membership. Other partners have no
+    // Involve feed to check (#4956).
+    const source = (offer.source ?? 'involve') as string;
+    if (source === 'involve') {
+      let index: Map<number, Record<string, unknown>>;
+      try {
+        index = await this.involve.loadOfferIndex();
+      } catch {
+        throwTrackingLivenessError('UNHIDE_NOT_IN_FEED');
+      }
+      const catalogId = Number(offer.offer_id);
+      const providerId = Number(offer.provider_offer_id);
+      const inFeed =
+        (Number.isFinite(catalogId) && index.has(catalogId)) ||
+        (Number.isFinite(providerId) &&
+          providerId > 0 &&
+          index.has(providerId));
+      if (!inFeed) throwTrackingLivenessError('UNHIDE_NOT_IN_FEED');
     }
-    const catalogId = Number(offer.offer_id);
-    const providerId = Number(offer.provider_offer_id);
-    const inFeed =
-      (Number.isFinite(catalogId) && index.has(catalogId)) ||
-      (Number.isFinite(providerId) && providerId > 0 && index.has(providerId));
-    if (!inFeed) throwTrackingLivenessError('UNHIDE_NOT_IN_FEED');
     await this.assertGoLiveTransition(offer, {
       partner_availability: 'available',
     });
@@ -635,18 +654,21 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (!isTrackingLivenessProbesEnabled()) return 0;
     const rows = await this.offerModel
       .find({
-        source: { $in: ['involve', null] },
+        ...trackingLivenessSourceFilter(),
         tracking_link: { $type: 'string' },
         ...ACTIVE_OFFER_FILTER,
       })
-      .select('_id offer_id offer_name offer_name_display tracking_link')
+      .select('_id source offer_id offer_name offer_name_display tracking_link')
       .lean();
     let hidden = 0;
     const hiddenNames: string[] = [];
     await mapPool(rows, TRACKING_HOP_PROBE_CONCURRENCY, async (row) => {
       const url = safeTrackingUrlOrNull(row.tracking_link);
       if (!url) return;
-      const observation = await probeInvolveTrackingHop(url);
+      const observation = await probeTrackingLivenessHop(
+        (row as { source?: string | null }).source,
+        url,
+      );
       const persist = await persistHopObservationAndMaybeHide({
         offerModel: this.offerModel,
         offerId: row._id,
@@ -662,9 +684,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       }
     });
     if (hidden > 0) {
-      this.logger.warn(
-        `Involve tracking hop paused; hid ${hidden} catalog brand(s)`,
-      );
+      this.logger.warn(`Tracking hop paused; hid ${hidden} catalog brand(s)`);
       const utcDate = new Date().toISOString().slice(0, 10);
       await dispatchTrackingHopHiddenAlert(this.opsAlerts, {
         count: hidden,
@@ -744,12 +764,12 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     };
     const rows = await this.offerModel
       .find({
-        source: { $in: ['involve', null] },
+        ...trackingLivenessSourceFilter(),
         tracking_link: { $type: 'string' },
         ...this.jobGeoClause(run.country_set),
       })
       .select(
-        '_id offer_id offer_name offer_name_display tracking_link merchant_id provider_offer_id provider_merchant_id',
+        '_id source offer_id offer_name offer_name_display tracking_link merchant_id provider_offer_id provider_merchant_id',
       )
       .lean();
     await this.runModel.updateOne(
@@ -767,7 +787,10 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         completed += 1;
         return;
       }
-      const observation = await probeInvolveTrackingHop(url);
+      const observation = await probeTrackingLivenessHop(
+        (row as { source?: string | null }).source,
+        url,
+      );
       const persist = await persistHopObservationAndMaybeHide({
         offerModel: this.offerModel,
         offerId: row._id,
@@ -1000,7 +1023,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     },
   ): Record<string, unknown> {
     const filter: Record<string, unknown> = {
-      source: { $in: ['involve', null] },
+      ...trackingLivenessSourceFilter(),
       disabled: { $ne: true },
       status: { $nin: ['pending_review', 'rejected'] },
     };
@@ -1083,6 +1106,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     id: string,
     access: AdminGeoAccess,
     mode: 'read' | 'write',
+    opts: { involveOnly?: boolean } = {},
   ): Promise<LivenessOfferDoc> {
     if (!isValidObjectId(id)) {
       throwTrackingLivenessError('NOT_INVOLVE_OFFER');
@@ -1090,7 +1114,11 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     const offer = await this.offerModel.findById(id).lean();
     if (!offer) throwTrackingLivenessError('NOT_INVOLVE_OFFER');
     const source = offer.source ?? 'involve';
-    if (source !== 'involve') throwTrackingLivenessError('NOT_INVOLVE_OFFER');
+    if (opts.involveOnly) {
+      if (source !== 'involve') throwTrackingLivenessError('NOT_INVOLVE_OFFER');
+    } else if (!isTrackingLivenessSource(source)) {
+      throwTrackingLivenessError('NOT_INVOLVE_OFFER');
+    }
     const tokens = tokensFromOffer(offer);
     if (mode === 'write') assertOfferWritable(tokens, access);
     else assertOfferReadable(tokens, access.countrySet);
@@ -1157,6 +1185,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
         'available' | 'unavailable' | 'unknown' | undefined) ?? 'unknown';
     const skip = offer.tracking_liveness_skip_auto_hide === true;
     const mintability = this.mintabilityOf(offer);
+    const source = (offer.source ?? 'involve') as TrackingLivenessSource;
+    const isInvolve = source === 'involve';
     return {
       _id: String(offer._id),
       offer_id: Number(offer.offer_id) || 0,
@@ -1165,7 +1195,7 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       offer_name_display: offer.offer_name_display
         ? String(offer.offer_name_display)
         : undefined,
-      source: 'involve' as const,
+      source,
       tracking_link_host: this.hostnameOf(offer.tracking_link),
       preview_host: this.hostnameOf(offer.preview_url),
       provider_offer_id: this.optionalId(offer.provider_offer_id),
@@ -1208,9 +1238,10 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
       // while the row is hidden; a row hidden before #3112 has none.
       ...this.hiddenReasonView(offer, availability),
       skip_auto_hide: skip,
-      can_relink: cacheWarm
-        ? Boolean(findUniqueInvolveTrackingReplacement(offer, feed))
-        : false,
+      can_relink:
+        isInvolve && cacheWarm
+          ? Boolean(findUniqueInvolveTrackingReplacement(offer, feed))
+          : false,
       can_unhide:
         availability === 'unavailable' && (hopClass === 'merchant' || skip),
     };

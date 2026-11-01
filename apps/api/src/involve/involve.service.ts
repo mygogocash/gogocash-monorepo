@@ -114,6 +114,7 @@ import {
 } from 'src/affiliate/programme-intake-rules';
 import {
   auditCatalogueVisibility,
+  auditPartnerSyncCommercialChange,
   catalogueRowName,
   catalogueSyncActor,
   hideProgrammesMissingFromFeed,
@@ -125,6 +126,7 @@ import {
   type CatalogueVisibilityRow,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
+import { PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS } from 'src/admin/activity/offer-programme-activity';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import {
   dispatchCatalogueShortListAlert,
@@ -3879,6 +3881,17 @@ export class InvolveService implements OnModuleInit {
 
     const ids: number[] = [];
     const writeOptions = session ? { session } : {};
+    const syncActor = catalogueSyncActor('involve');
+    const commercialSelect = [
+      '_id',
+      'brand_id',
+      'offer_name',
+      'offer_name_display',
+      'currency',
+      'source',
+      'offer_id',
+      ...PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+    ].join(' ');
     for (const mapped of feedRows) {
       const offerId = Number(mapped.offer_id);
       const built = buildManagedAffiliateSyncUpdate(
@@ -3894,14 +3907,27 @@ export class InvolveService implements OnModuleInit {
       ids.push(offerId);
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
+        const claimedFilter: Record<string, unknown> = {
+          source: { $in: ['involve', null] },
+          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+        };
+        const claimedQuery = this.offerModel
+          .findOne(claimedFilter)
+          .select(commercialSelect);
+        if (session) claimedQuery.session(session);
+        const beforeClaimed = await claimedQuery.lean().exec();
         await this.offerModel.updateOne(
-          {
-            source: { $in: ['involve', null] },
-            $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
-          },
+          claimedFilter,
           { $set: update.$set },
           writeOptions,
         );
+        // #3982: best-effort partner sync rate/cap history; never fails the sync.
+        await auditPartnerSyncCommercialChange(this.adminActivity, {
+          actor: syncActor,
+          before: beforeClaimed as unknown as Record<string, unknown> | null,
+          afterPatch: update.$set,
+          now,
+        });
         continue;
       }
       // #3884: a NEW programme enters by the partner's own terms
@@ -3909,11 +3935,29 @@ export class InvolveService implements OnModuleInit {
       // exactly as before. A skipped insert still refreshes a stored row.
       const intake = involveProgrammeIntake(mapped);
       const intakeUpdate = withIntakeAnswer(update, intake);
+      const refreshFilter: Record<string, unknown> = {
+        source: { $in: ['involve', null] },
+        offer_id: offerId,
+      };
+      const refreshQuery = this.offerModel
+        .findOne(refreshFilter)
+        .select(commercialSelect);
+      if (session) refreshQuery.session(session);
+      const beforeRefresh = await refreshQuery.lean().exec();
       const written = await this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
+        refreshFilter,
         intakeUpdate,
         { upsert: intake.insert, ...writeOptions },
       );
+      // #3982: refresh of a stored programme — record commercial before/after.
+      if (beforeRefresh && written.upsertedId == null) {
+        await auditPartnerSyncCommercialChange(this.adminActivity, {
+          actor: syncActor,
+          before: beforeRefresh as unknown as Record<string, unknown>,
+          afterPatch: intakeUpdate.$set ?? {},
+          now,
+        });
+      }
       // #3884: an answer the sync seeded on a NEW programme gets a system row,
       // so admin can tell it from a person's answer. On the transactional path
       // the row takes the insert's session; the legacy path has none, so there

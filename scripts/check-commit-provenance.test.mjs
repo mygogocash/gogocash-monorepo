@@ -14,7 +14,15 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { evaluateLanes, evaluatePush, githubApi } from "./check-commit-provenance.mjs";
+import {
+  evaluateLanes,
+  evaluatePush,
+  githubApi,
+  GITHUB_API_MAX_RETRY_DELAY_MS,
+  GITHUB_API_RETRY_BUDGET_MS,
+  isRateLimitStatus,
+  parseRetryAfterMs,
+} from "./check-commit-provenance.mjs";
 
 /** Tiny Response-like stand-in for githubApi's fetchImpl. */
 function fakeResponse(status, body, headers = {}) {
@@ -478,4 +486,84 @@ test("githubApi > genuine mismatch-fails > given a verified API body with unsign
   assert.equal(calls, 2, "compare + tip commit only; no retries");
   assert.equal(result.violations.length, 1);
   assert.match(result.violations[0], /unverified commit deadbeef01/);
+});
+
+test("parseRetryAfterMs > given 503 with x-ratelimit-reset an hour away > then it uses short backoff, not the hour window", () => {
+  // Regression for the 2026-11-01 main timeouts: GitHub puts x-ratelimit-reset
+  // on almost every response. Honouring it on 503 slept until the job's
+  // 5-minute timeout cancelled the check.
+  const nowMs = 1_700_000_000_000;
+  const hourFromNowSec = Math.floor(nowMs / 1000) + 3600;
+  const response = fakeResponse(503, { message: "unavailable" }, {
+    "x-ratelimit-reset": String(hourFromNowSec),
+  });
+
+  const delay = parseRetryAfterMs(response, 1, { status: 503, bodyText: "unavailable", nowMs });
+
+  assert.ok(delay < 1_000, `expected short backoff, got ${delay}ms`);
+  assert.ok(delay <= GITHUB_API_MAX_RETRY_DELAY_MS);
+});
+
+test("parseRetryAfterMs > given 429 with huge Retry-After > then the delay is capped", () => {
+  const response = fakeResponse(429, { message: "rate limited" }, { "retry-after": "3600" });
+  const delay = parseRetryAfterMs(response, 1, {
+    status: 429,
+    bodyText: "rate limited",
+    nowMs: Date.now(),
+  });
+  assert.equal(delay, GITHUB_API_MAX_RETRY_DELAY_MS);
+  assert.equal(isRateLimitStatus(429), true);
+});
+
+test("githubApi > non-retryable-404-fails-fast > given HTTP 404 > then it throws without sleeping", async () => {
+  let calls = 0;
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl: async () => {
+      calls += 1;
+      return fakeResponse(404, { message: "Not Found" });
+    },
+    sleepImpl: async () => {
+      assert.fail("404 must not retry");
+    },
+  });
+
+  await assert.rejects(() => api.commit("missing"), /HTTP 404/);
+  assert.equal(calls, 1);
+});
+
+test("githubApi > retry-budget-exhausted > given persistent 503 past budget > then it fails closed without waiting out the job timeout", async () => {
+  const sleeps = [];
+  let calls = 0;
+  let now = 1_000;
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl: async () => {
+      calls += 1;
+      return fakeResponse(503, { message: "unavailable" }, {
+        // Would previously sleep ~1h — must not.
+        "x-ratelimit-reset": String(Math.floor(now / 1000) + 3600),
+      });
+    },
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+      now += ms;
+    },
+    nowImpl: () => now,
+    retryBudgetMs: 8_000,
+    fetchTimeoutMs: 0,
+  });
+
+  await assert.rejects(() => api.commit("tip"), /HTTP 503/);
+  assert.ok(calls >= 2, `expected multiple attempts within budget, got ${calls}`);
+  assert.ok(
+    sleeps.every((ms) => ms <= GITHUB_API_MAX_RETRY_DELAY_MS),
+    `uncapped sleep(s): ${sleeps.join(",")}`,
+  );
+  assert.ok(
+    now - 1_000 <= GITHUB_API_RETRY_BUDGET_MS,
+    `spent ${now - 1_000}ms — must stay under the provenance job timeout`,
+  );
 });

@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  FIXTURE_ENDED,
+  FIXTURE_LIST_1A,
+  FIXTURE_LIVE,
+  FIXTURE_NOW_MS,
+  FIXTURE_OFF,
+  FIXTURE_SCHEDULED,
+} from "./flashSaleFixtures";
+import {
+  appearanceFromLook,
+  couponsInCampaign,
+  filterFlashSalesByFrame,
+  flashSaleFrameCounts,
+  flashSaleMarketClock,
+  flashSaleStatusWord,
+  formatFlashSaleWhen,
+  lookValueFromAppearance,
+} from "./flashSaleModel";
+
+describe("flash sale redesign model", () => {
+  const clock = flashSaleMarketClock("TH");
+
+  it("maps status words Live, Starts later, Ended, Off", () => {
+    expect(flashSaleStatusWord(FIXTURE_LIVE, FIXTURE_NOW_MS)).toBe("Live");
+    expect(flashSaleStatusWord(FIXTURE_SCHEDULED, FIXTURE_NOW_MS)).toBe(
+      "Starts later",
+    );
+    expect(flashSaleStatusWord(FIXTURE_ENDED, FIXTURE_NOW_MS)).toBe("Ended");
+    expect(flashSaleStatusWord(FIXTURE_OFF, FIXTURE_NOW_MS)).toBe("Off");
+  });
+
+  it("prints guide date lines in the market zone", () => {
+    expect(formatFlashSaleWhen(FIXTURE_LIVE.startsAt, clock)).toBe(
+      "28/10/2026 · 10:00",
+    );
+    expect(formatFlashSaleWhen(FIXTURE_LIVE.endsAt, clock)).toBe(
+      "28/10/2026 · 22:00",
+    );
+  });
+
+  it("counts and filters the three frames", () => {
+    expect(flashSaleFrameCounts(FIXTURE_LIST_1A, FIXTURE_NOW_MS)).toEqual({
+      live: 1,
+      "starts-later": 1,
+      ended: 1,
+    });
+    expect(
+      filterFlashSalesByFrame(FIXTURE_LIST_1A, "live", FIXTURE_NOW_MS).map(
+        (row) => row.id,
+      ),
+    ).toEqual(["fs-live"]);
+    expect(
+      filterFlashSalesByFrame(FIXTURE_LIST_1A, null, FIXTURE_NOW_MS),
+    ).toHaveLength(4);
+  });
+
+  it("counts coupons in a campaign and maps look presets", () => {
+    expect(couponsInCampaign(FIXTURE_LIVE)).toBe(3);
+    expect(lookValueFromAppearance({ preset: "green" })).toBe("green");
+    expect(appearanceFromLook("blue")).toEqual({ preset: "blue" });
+    expect(appearanceFromLook("custom").preset).toBe("custom");
+  });
+});

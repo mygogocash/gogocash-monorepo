@@ -192,8 +192,10 @@ export function pickPublicOfferDetail(offer: Record<string, any> | null) {
  * (`GoLinkOfferLike` in apps/app/src/features/golinkResolve.ts).
  * `public-offer.contract.spec.ts` keeps the lists in step.
  *
+ * `is_platform` and `extra_store` are Brand info's Platform brand and Top
+ * brand switches; the app shows them as tags (#5005, #3885).
+ *
  * Kept although no current app reader was found, and listed in the PR:
- * - `extra_store`: typed on `OfferRecord` (no longer drives the Grab Coupon pill).
  * - `logo_asset`, `banner_asset`: already reduced to `toPublicMediaAsset` by
  *   the Brand presentation projection (#3741).
  *
@@ -215,6 +217,7 @@ export const PUBLIC_OFFER_LIST_FIELDS = [
   'categories',
   'countries',
   'is_global',
+  'is_platform',
   'offer_display_tags',
   'commission_store',
   'product_type',
@@ -234,9 +237,20 @@ export const PUBLIC_OFFER_LIST_FIELDS = [
 /**
  * Read from the stored offer only as inputs to the list projection, never
  * returned: `brand_id` links the Brand whose presentation replaces the
- * offer's media (`projectLinkedBrandPresentation`).
+ * offer's media (`projectLinkedBrandPresentation`). Upsize window fields
+ * feed #3984 automatic Extra cashback when `AUTO_BRAND_CARD_TAGS_ENABLED=1`.
  */
-const PUBLIC_OFFER_LIST_INPUT_FIELDS = ['brand_id'] as const;
+const PUBLIC_OFFER_LIST_INPUT_FIELDS = [
+  'brand_id',
+  'upsize_start_date',
+  'upsize_end_date',
+  'upsize_start_time',
+  'upsize_end_time',
+  'upsize_special_commission',
+  'upsize_max_cap',
+  'upsize_all_product_types',
+  'upsize_product_types',
+] as const;
 
 /** Named-field Mongo projection for the public list queries. */
 export const PUBLIC_OFFER_LIST_SELECT = [

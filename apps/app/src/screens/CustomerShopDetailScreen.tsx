@@ -1840,6 +1840,16 @@ function ShopCashbackRail({
             </Text>
           </View>
         ) : null}
+        {shop.isPlatform === true ? (
+          <View style={styles.extraTag} testID="shop-detail-platform-brand-tag">
+            <Text style={styles.tagText}>{tc("Platform brand")}</Text>
+          </View>
+        ) : null}
+        {shop.isTopBrand === true ? (
+          <View style={styles.extraTag} testID="shop-detail-top-brand-tag">
+            <Text style={styles.tagText}>{tc("Top brand")}</Text>
+          </View>
+        ) : null}
         {shop.showExtraCashbackTag === true ? (
           <View style={styles.extraTag} testID="shop-detail-extra-cashback-tag">
             <Text style={styles.fireIcon}>🔥</Text>

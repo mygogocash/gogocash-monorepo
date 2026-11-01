@@ -18,8 +18,9 @@ import type { FrameIconName } from "./frameIcons";
  * built: they open blank pages until their server is ready (owner, 25 Oct
  * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
  * open the classic quest list (`/quest?panel=…`; the classic editor has them
- * per quest) until pages 60 to 62 ship, and each of those tickets changes only
- * its own line (#4354). Test orders and Shop orders watch sit under Conversions
+ * per quest) until pages 61–62 ship; Quest tasks (#4250) opens `/quest/tasks`.
+ * Each of those tickets changes only its own line (#4354). Test orders and
+ * Shop orders watch sit under Conversions
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
  * Management tabs. Unclaimed sits under Conversions To check after Held
  * conversions (#3108), matching the classic Conversion Management tab.
@@ -379,7 +380,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           { label: "Quest home", path: "/quest/home", icon: "trophy" },
           { label: "Quest list", path: "/quest", icon: "grid" },
           { label: "Create quest", path: "/quest/create", icon: "plus" },
-          { label: "Quest tasks", path: "/quest?panel=tasks", icon: "flag" },
+          { label: "Quest tasks", path: "/quest/tasks", icon: "flag" },
         ],
       },
       {

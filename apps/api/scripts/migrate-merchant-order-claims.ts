@@ -2,8 +2,18 @@
  * Audits/backfills normalized merchant-order claims. Dry-run is the default.
  * Apply requires an exact database target and reviewed dry-run receipt.
  *
- * After a verified apply, enable manual conversion intake with:
+ * Scoped line-item backfill (#4952 / #4156 follow-up):
+ *   npm run migrate:merchant-order-claims -- --line-item-programmes
+ * Dry-run only touches Lotus's TH (103606), Shein SEA (103889) and Big C (TH)
+ * (103962) line claims. Apply still needs the confirm flags below.
+ *
+ * After a verified apply of the full (unscoped) audit, enable manual
+ * conversion intake with:
  *   CONVERSION_MERCHANT_ORDER_CLAIMS_READY=true
+ *
+ * The scoped line-item pass does not attest full manual-intake readiness; it
+ * only fills missing `adv_sub2_line` claims before task-v2 or a named Involve
+ * account goes live for those programmes.
  */
 import 'dotenv/config';
 import { MongoClient } from 'mongodb';
@@ -33,7 +43,11 @@ function sanitizedTarget(uri: string): string {
 async function main() {
   const uri = process.env.MONGO_URI;
   if (!uri) throw new Error('MONGO_URI is required.');
-  const apply = process.argv.includes('--apply');
+  const apply =
+    process.argv.includes('--apply') && !process.argv.includes('--dry-run');
+  const lineItemProgrammesOnly = process.argv.includes(
+    '--line-item-programmes',
+  );
   const target = sanitizedTarget(uri);
   if (apply && !process.argv.includes('--confirm-audit-reviewed')) {
     throw new Error('Apply requires --confirm-audit-reviewed.');
@@ -47,13 +61,18 @@ async function main() {
   try {
     const report = await migrateMerchantOrderClaims(
       client.db() as unknown as MerchantOrderClaimMigrationDatabase,
-      { apply },
+      { apply, lineItemProgrammesOnly },
     );
     console.log(JSON.stringify({ target, ...report }, null, 2));
     if (!report.ready) process.exitCode = 1;
-    if (report.ready && apply) {
+    if (report.ready && apply && !lineItemProgrammesOnly) {
       console.log(
         'Claims are ready. Enable manual conversion intake only after this receipt is approved by setting CONVERSION_MERCHANT_ORDER_CLAIMS_READY=true.',
+      );
+    }
+    if (report.ready && apply && lineItemProgrammesOnly) {
+      console.log(
+        'Line-item programme claims are ready for the three programmes. Re-run the dry-run to confirm missingClaims is 0. This scoped pass does not enable CONVERSION_MERCHANT_ORDER_CLAIMS_READY.',
       );
     }
   } finally {

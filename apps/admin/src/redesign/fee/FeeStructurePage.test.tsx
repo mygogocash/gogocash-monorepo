@@ -145,43 +145,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("FeeStructurePage: states", () => {
-  it("loading: says so while the fee record is on its way", () => {
-    api.getFee.mockReturnValue(new Promise(() => {}));
+describe("1A · Fee structure (page 8, #4200)", () => {
+  it("shows the three frames, both sections, the country table and the history", async () => {
     renderPage();
-    expect(screen.getByText("Loading the fee structure…")).toBeTruthy();
+
     expect(
       screen.getByRole("heading", { level: 1, name: "Fee structure" }),
     ).toBeTruthy();
-  });
-
-  it("failed to load: shows the server's reason and Try again reads again", async () => {
-    api.getFee.mockRejectedValueOnce(new Error("Fee service is down"));
-    renderPage();
-
-    expect(
-      await screen.findByText(
-        "The fee structure could not be loaded: Fee service is down",
-      ),
-    ).toBeTruthy();
-    await settle();
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Withdrawal minimum amount")).toBeTruthy();
-    expect(api.getFee).toHaveBeenCalledTimes(2);
-  });
-
-  it("no record: says the server returned none and offers no edit", async () => {
-    api.getFee.mockResolvedValue([]);
-    renderPage();
-    expect(
-      await screen.findByText(/The server returned no fee record/),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
-  });
-
-  it("data (8A): the three frames, both sections, the country table and the history", async () => {
-    renderPage();
-
     expect(
       await screen.findByText(
         "Members get 70% of every partner payout. GoGoCash keeps 30%.",
@@ -228,6 +198,24 @@ describe("FeeStructurePage: states", () => {
     expect(api.getFeeRateHistory).toHaveBeenCalledWith({ page: 1, limit: 10 });
   });
 
+  it("loading: grey frames while the fee record is on its way", () => {
+    api.getFee.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Loading the fee structure")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Fee structure" }),
+    ).toBeTruthy();
+  });
+
+  it("no record: says the server returned none and offers no edit", async () => {
+    api.getFee.mockResolvedValue([]);
+    renderPage();
+    expect(
+      await screen.findByText(/The server returned no fee record/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+  });
+
   it("history empty and history failed are their own states", async () => {
     api.getFeeRateHistory.mockResolvedValueOnce({
       data: [],
@@ -250,12 +238,14 @@ describe("FeeStructurePage: states", () => {
     ).toBeTruthy();
   });
 
-  it("view only: without fee:manage, or on a country account, there is no Edit", async () => {
+  it("view only: without fee:manage, or on a country account, shows the HQ line and no Edit", async () => {
     perms.manage = false;
     renderPage();
     await screen.findByText("Withdrawal minimum amount");
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
-    expect(screen.getByText(/View only\./)).toBeTruthy();
+    expect(
+      screen.getByText("Only HQ admins with fee rights can change fees"),
+    ).toBeTruthy();
     cleanup();
 
     perms.manage = true;
@@ -263,43 +253,52 @@ describe("FeeStructurePage: states", () => {
     renderPage();
     await screen.findByText("Withdrawal minimum amount");
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(
+      screen.getByText("Only HQ admins with fee rights can change fees"),
+    ).toBeTruthy();
   });
 });
 
-describe("FeeStructurePage: cashback fee (8B)", () => {
-  it("saves only the cashback fee after the tick, then shows the confirmation", async () => {
+describe("1F · Could not load (page 8, #4200)", () => {
+  it("shows the StateBlock error with the server's reason and Try again reads again", async () => {
+    api.getFee.mockRejectedValueOnce(new Error("Fee service is down"));
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Fee structure" }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("Could not load fee structure"),
+    ).toBeTruthy();
+    expect(screen.getByText("Fee service is down")).toBeTruthy();
+    await settle();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Withdrawal minimum amount")).toBeTruthy();
+    expect(api.getFee).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("1B · Cashback fee on edit mode (page 8, #4200)", () => {
+  it("opens only the cashback fee with members get and the worked example", async () => {
     renderPage();
     await settle();
     await userEvent.click(
       await screen.findByRole("button", { name: "Edit cashback fee" }),
     );
 
-    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
-    await userEvent.clear(input);
-    await userEvent.type(input, "28");
-    expect(screen.getByText("72%")).toBeTruthy();
     expect(
-      screen.getByText("Partner pays 10.00% → members get 7.20%"),
+      screen.getByRole("textbox", { name: "GoGoCash keeps (%)" }),
     ).toBeTruthy();
-
-    const save = screen.getByRole("button", { name: "Save cashback fee" });
-    expect((save as HTMLButtonElement).disabled).toBe(true);
-    await userEvent.click(screen.getByRole("checkbox"));
-    await settle();
-    await userEvent.click(save);
-
-    expect(api.patchFee).toHaveBeenCalledTimes(1);
-    expect(api.patchFee).toHaveBeenCalledWith("fee-1", { system: 28 });
+    expect(screen.getByText("Members get")).toBeTruthy();
+    expect(screen.getByText("70%")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "You changed the cashback fee from 30% to 28%. Every brand's GoGoCash rate follows it now.",
-      ),
+      screen.getByText("Partner pays 10.00% → members get 7.00%"),
     ).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "GoGoCash keeps (%)" })).toBe(
+    expect(
+      screen.getByRole("button", { name: "Save cashback fee" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Default fee (THB)" })).toBe(
       null,
-    );
-    await waitFor(() =>
-      expect(api.getFeeRateHistory.mock.calls.length).toBeGreaterThan(1),
     );
   });
 
@@ -380,7 +379,72 @@ describe("FeeStructurePage: cashback fee (8B)", () => {
   });
 });
 
-describe("FeeStructurePage: withdrawal fee (8C)", () => {
+describe("1D · Confirm before save (page 8, #4200)", () => {
+  it("holds Save off until the tick is checked, then a press is final", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28");
+
+    const save = screen.getByRole("button", { name: "Save cashback fee" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.getByText(
+        "I checked the new cashback fee: 28%. Every brand's GoGoCash rate changes when I save.",
+      ),
+    ).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    expect(api.patchFee).not.toHaveBeenCalled();
+  });
+});
+
+describe("1E · Saved (page 8, #4200)", () => {
+  it("saves only the cashback fee after the tick, then shows the confirmation", async () => {
+    renderPage();
+    await settle();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit cashback fee" }),
+    );
+
+    const input = screen.getByRole("textbox", { name: "GoGoCash keeps (%)" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "28");
+    expect(screen.getByText("72%")).toBeTruthy();
+    expect(
+      screen.getByText("Partner pays 10.00% → members get 7.20%"),
+    ).toBeTruthy();
+
+    const save = screen.getByRole("button", { name: "Save cashback fee" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox"));
+    await settle();
+    await userEvent.click(save);
+
+    expect(api.patchFee).toHaveBeenCalledTimes(1);
+    expect(api.patchFee).toHaveBeenCalledWith("fee-1", { system: 28 });
+    expect(
+      await screen.findByText(
+        "You changed the cashback fee from 30% to 28%. Every brand's GoGoCash rate follows it now.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "GoGoCash keeps (%)" })).toBe(
+      null,
+    );
+    await waitFor(() =>
+      expect(api.getFeeRateHistory.mock.calls.length).toBeGreaterThan(1),
+    );
+  });
+});
+
+describe("1C · Withdrawal fee on edit mode (page 8, #4200)", () => {
   it("edits a row, adds a highlighted country, removes one from its Action menu, and saves the exact body", async () => {
     renderPage();
     await settle();

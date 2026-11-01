@@ -58,17 +58,31 @@ describe('UntaggedOrdersWeeklyService', () => {
     dispatch: jest.Mock = jest.fn().mockResolvedValue({
       status: dispatchStatus,
     }),
+    offerRows: Array<{
+      offer_id: number;
+      source?: string;
+      brand_id?: string | null;
+    }> = [
+      { offer_id: 5030, source: 'involve', brand_id: 'brand-lazada' },
+      { offer_id: 7, source: 'involve', brand_id: 'brand-shopee' },
+    ],
   ) {
     const exec =
       rows instanceof Error
         ? jest.fn().mockRejectedValue(rows)
         : jest.fn().mockResolvedValue(rows);
     const aggregate = jest.fn().mockReturnValue({ exec });
+    const offerFind = jest.fn().mockReturnValue({
+      lean: () => ({
+        exec: () => Promise.resolve(offerRows),
+      }),
+    });
     const service = new UntaggedOrdersWeeklyService(
       { aggregate } as never,
       { dispatch } as never,
+      { find: offerFind } as never,
     );
-    return { service, aggregate, dispatch };
+    return { service, aggregate, dispatch, offerFind };
   }
 
   /**
@@ -144,6 +158,7 @@ describe('UntaggedOrdersWeeklyService', () => {
           shop: 'Lazada Talent',
           count: 6,
           previous_count: 1,
+          brand_page_id: 'brand-lazada',
         },
         {
           week: '2026-W39',
@@ -152,6 +167,7 @@ describe('UntaggedOrdersWeeklyService', () => {
           shop: 'Shopee TH',
           count: 3,
           previous_count: 0,
+          brand_page_id: 'brand-shopee',
         },
         {
           week: '2026-W39',
@@ -160,8 +176,23 @@ describe('UntaggedOrdersWeeklyService', () => {
           shop: 'Lazada Talent',
           count: 1,
           previous_count: 0,
+          brand_page_id: 'brand-lazada',
         },
       ]);
+    });
+
+    it('leaves brand_page_id null when the offer has no brand (#4201)', async () => {
+      const { service } = build(burst, 'sent', undefined, [
+        { offer_id: 5030, source: 'involve', brand_id: null },
+        { offer_id: 7, source: 'involve', brand_id: 'brand-shopee' },
+      ]);
+      const report = await service.weeklyReport(now, 12);
+      expect(
+        report.rows.find((row) => row.offer_id === 5030)?.brand_page_id,
+      ).toBeNull();
+      expect(report.rows.find((row) => row.offer_id === 7)?.brand_page_id).toBe(
+        'brand-shopee',
+      );
     });
 
     it('lists every week newest first, quiet ones included, with a total', async () => {
@@ -212,6 +243,7 @@ describe('UntaggedOrdersWeeklyService', () => {
 
       for (const row of report.rows) {
         expect(Object.keys(row).sort()).toEqual([
+          'brand_page_id',
           'count',
           'network',
           'offer_id',

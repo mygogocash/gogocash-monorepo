@@ -8,6 +8,7 @@ import {
   getCreditScoreDetail,
   putCreditScoreOverride,
 } from "@/lib/api/adminModulesApi";
+import { getScoreHistory } from "@/lib/api/adminV2MembersQuestApi";
 import { ControlButton } from "@/components/ui/control/Control";
 import Input from "@/components/form/input/InputField";
 import toast from "react-hot-toast";
@@ -24,6 +25,12 @@ import {
   type Role,
 } from "@/lib/rbac/roles";
 import {
+  historyFromScorePoints,
+  SCORE_HISTORY_RANGES,
+  scoreHistoryQuery,
+  type ScoreRange,
+} from "@/lib/scoreHistoryRange";
+import {
   CartesianGrid,
   Line,
   LineChart,
@@ -39,9 +46,13 @@ import {
  * fetches its own detail + audit by `userId` and owns the override mutation
  * (React Query dedupes the shared keys across mount points). Rendered as the
  * "Scoring" section of the withdraw-detail "Benefits & Scoring" tab.
+ *
+ * Score history (#3480) reads `GET /admin/credit-scores/:userId/history` for
+ * the pressed 3M / 6M / 1Y / All window — not `detail.history`.
  */
 export default function UserScoringPanel({ userId }: { userId: string }) {
   const qc = useQueryClient();
+  const [range, setRange] = useState<ScoreRange>("6M");
   const [overrideScore, setOverrideScore] = useState("");
   const [overrideReason, setOverrideReason] = useState("support_adjustment");
   const [customReason, setCustomReason] = useState("");
@@ -50,6 +61,13 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
     queryKey: ["admin", "credit", "detail", userId],
     queryFn: () => getCreditScoreDetail(userId),
     enabled: Boolean(userId),
+  });
+  const historyParams = scoreHistoryQuery(range);
+  const historyQ = useQuery({
+    queryKey: ["admin", "credit", "history", userId, range],
+    queryFn: () => getScoreHistory(userId, historyParams),
+    enabled: Boolean(userId),
+    retry: false,
   });
   const auditQ = useQuery({
     queryKey: ["admin", "credit", "audit", userId],
@@ -100,10 +118,19 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
   }
 
   const detail = detailQ.data;
-  const history = Array.isArray(detail.history) ? detail.history : [];
+  const history = historyFromScorePoints(historyQ.data?.points ?? []);
   const factors = Array.isArray(detail.factors) ? detail.factors : [];
   const maxContribution = Math.max(1, ...factors.map((f) => f.contribution));
   const tierBadge = CREDIT_TIER_BADGE[detail.tier] ?? CREDIT_TIER_BADGE.bronze;
+  const historyError = historyQ.isError
+    ? getApiErrorMessage(
+        historyQ.error,
+        "Could not load score history. Please try again.",
+      )
+    : null;
+  // Thin long ranges so month labels stay readable (All time with 24+ points).
+  const xInterval =
+    history.length > 24 ? Math.ceil(history.length / 12) - 1 : 0;
 
   return (
     <div className="space-y-6">
@@ -130,14 +157,50 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
         </div>
       </div>
       <div>
-        <p className="mb-2 font-medium text-gray-900 dark:text-white">
-          Score history
-        </p>
-        {history.length > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium text-gray-900 dark:text-white">
+            Score history
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="Score history range"
+            className="inline-flex gap-1 rounded-lg border border-gray-200 p-0.5 dark:border-gray-600"
+          >
+            {SCORE_HISTORY_RANGES.map((option) => {
+              const selected = option === range;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setRange(option)}
+                  className={`text-head-sm-desc rounded-md px-2.5 py-1 font-medium ${
+                    selected
+                      ? "bg-brand-500 text-white"
+                      : "text-gray-800 dark:text-gray-300"
+                  }`}
+                >
+                  {option}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {historyQ.isLoading ? (
+          <p className="text-head-sm text-gray-600">Loading score history…</p>
+        ) : historyError ? (
+          <p
+            role="alert"
+            className="text-head-sm text-red-600 dark:text-red-500"
+          >
+            {historyError}
+          </p>
+        ) : history.length > 0 ? (
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={history.slice(-10)}
+                data={history}
                 margin={{ top: 5, right: 24, bottom: 0, left: 0 }}
               >
                 <CartesianGrid
@@ -147,7 +210,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 10 }}
-                  interval={0}
+                  interval={xInterval}
                   tickFormatter={(d) => formatMonthYear(d)}
                 />
                 <YAxis tick={{ fontSize: 10 }} />

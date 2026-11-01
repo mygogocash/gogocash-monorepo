@@ -35,6 +35,7 @@ import { CategoryIntegrityService } from 'src/policy/category-integrity.service'
 import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { buildMissionOrderDedupeKey } from './mission-order.contract';
 import { PUBLIC_OFFER_LIST_SELECT } from './public-offer-fields';
 import {
@@ -125,9 +126,11 @@ describe('OfferService', () => {
     policyCategoryAssignmentInSession: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
+  let adminActivity: { append: jest.Mock };
 
   beforeEach(async () => {
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),
@@ -158,6 +161,12 @@ describe('OfferService', () => {
     couponModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       countDocuments: jest.fn().mockResolvedValue(0),
+      // updateCoupon reads before via .findById().lean().exec() for activity.
+      findById: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({}),
+        }),
+      }),
       findByIdAndUpdate: jest.fn().mockResolvedValue({}),
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
       exists: jest.fn().mockResolvedValue(null),
@@ -367,6 +376,7 @@ describe('OfferService', () => {
         },
         { provide: CACHE_MANAGER, useValue: cacheManager },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: AdminActivityService, useValue: adminActivity },
       ],
     }).compile();
 
@@ -1295,6 +1305,7 @@ describe('OfferService', () => {
       'categories',
       'countries',
       'is_global',
+      'is_platform',
       'offer_display_tags',
       'commission_store',
       'product_type',
@@ -1342,7 +1353,6 @@ describe('OfferService', () => {
       cashback_allowed: true,
       affiliate_network_id: 'network-1',
       deeplink_store_id: 'store-1',
-      is_platform: false,
       default_country: 'TH',
       policy_category_id: 'policy-1',
       custom_terms: 'Terms',
@@ -1370,6 +1380,7 @@ describe('OfferService', () => {
         categories: 'Fashion',
         countries: 'Thailand',
         is_global: false,
+        is_platform: true,
         offer_display_tags: { grab_coupon_tag: true },
         commission_store: 4,
         product_type: [{ name: 'All', commission_info: '4%' }],
@@ -1626,6 +1637,43 @@ describe('OfferService', () => {
         ],
         name: { $regex: 'food\\+', $options: 'i' },
       });
+    });
+
+    it('getCategoryList > given sort_order > then placed first, unplaced oldest first (#4216)', async () => {
+      categoryModel.find.mockReturnValueOnce(
+        makeQuery([
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b35'),
+            name: 'Unplaced New',
+            createdAt: new Date('2026-03-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b36'),
+            name: 'Placed Second',
+            sort_order: 1,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b37'),
+            name: 'Unplaced Old',
+            createdAt: new Date('2026-02-01T00:00:00.000Z'),
+          },
+          {
+            _id: new Types.ObjectId('6946b2abe1e210338c1d2b38'),
+            name: 'Placed First',
+            sort_order: 0,
+            createdAt: new Date('2026-04-01T00:00:00.000Z'),
+          },
+        ]),
+      );
+
+      const result = await service.getCategoryList('');
+      expect(result.map((row) => row.name)).toEqual([
+        'Placed First',
+        'Placed Second',
+        'Unplaced Old',
+        'Unplaced New',
+      ]);
     });
 
     describe('stored category records', () => {
@@ -4306,6 +4354,30 @@ describe('OfferService', () => {
 
       expect(couponModel.create).toHaveBeenCalledTimes(1);
       expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateCoupon > given actor on create > appends brand_coupon.created', async () => {
+      couponModel.create.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        toObject: () => ({
+          offer_id: new Types.ObjectId(baseBody().offer_id),
+          name: 'TENOFF',
+          code: 'TEN',
+          discount: 0,
+          quantity: 0,
+          disabled: false,
+        }),
+      });
+      await service.updateCoupon(baseBody(), undefined, {
+        id: 'admin-1',
+        label: 'Ops',
+      });
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand_coupon.created',
+          entity_type: 'brand_coupon',
+        }),
+      );
     });
 
     it('updateCoupon > given an id > then the existing coupon is updated with returnDocument after', async () => {

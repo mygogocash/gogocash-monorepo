@@ -11,6 +11,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
@@ -77,6 +78,7 @@ describe('GET /admin/credit-scores/summary over HTTP (#4361)', () => {
       providers: [
         Reflector,
         { provide: CreditScoresService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         { provide: AdminScopeService, useValue: scope },
       ],
     })
@@ -186,6 +188,7 @@ describe('CreditScoresController.summary (#4361)', () => {
     };
     const controller = new CreditScoresController(
       service as never,
+      { appendRead: jest.fn() } as never,
       scope as never,
     );
     const query = { search: 'ann', tier: 'Gold' };
@@ -236,6 +239,7 @@ describe('GET /admin/credit-scores/summary with the real AdminScopeService (#436
         Reflector,
         AdminScopeService,
         { provide: CreditScoresService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,

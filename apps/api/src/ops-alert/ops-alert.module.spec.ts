@@ -28,6 +28,8 @@ import { InvolveNoticeSilenceService } from './involve-notice-silence.service';
 import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
+import { UntaggedOrderAlertSettings } from './schemas/untagged-order-alert-settings.schema';
 import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
@@ -78,6 +80,8 @@ describe('OpsAlertModule wiring', () => {
         find: jest.fn(),
         findOne: jest.fn(),
       })
+      .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
+      .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -139,6 +143,7 @@ describe('OpsAlertModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
         unknown[] | undefined) ?? [];
     expect(exports).toContain(UntaggedOrdersWeeklyService);
+    expect(exports).toContain(UntaggedOrderAlertSettingsService);
   });
 
   /**
@@ -187,6 +192,8 @@ describe('OpsAlertModule wiring', () => {
           find: jest.fn(),
           findOne: jest.fn(),
         })
+        .overrideProvider(getModelToken(UntaggedOrderAlertSettings.name))
+        .useValue({ findById: jest.fn(), findByIdAndUpdate: jest.fn() })
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

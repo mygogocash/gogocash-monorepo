@@ -327,6 +327,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
             source: 'involve',
             reason: REASON,
             previous_last_good_count: 141,
+            new_last_good_count: 112,
             accepted_count: 112,
             refused_at: REFUSED_AT.toISOString(),
             previous_minimum_count: 113,

@@ -1628,6 +1628,8 @@ class ApiClient {
       market: string;
       launched?: boolean;
       withdrawalsEnabled?: boolean;
+      /** Close / pause reason — stored and shown on the Platform activity row (#3960). */
+      holdReason?: string;
     },
     token?: string,
   ): Promise<MarketAvailabilityView> {
@@ -2189,6 +2191,10 @@ class ApiClient {
     if (query.search) params.append("search", query.search);
     if (query.multi) params.append("multi", query.multi);
     if (query.status) params.append("status", query.status);
+    // #3971: programme-state frame, partner source key, live-then-rate sort.
+    if (query.state) params.append("state", query.state);
+    if (query.partner) params.append("partner", query.partner);
+    if (query.sort) params.append("sort", query.sort);
     if (query.page) params.append("page", String(query.page));
     if (query.limit) params.append("limit", String(query.limit));
     return this.request<BrandPagesResponse>(

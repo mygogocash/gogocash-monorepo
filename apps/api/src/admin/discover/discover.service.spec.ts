@@ -2,12 +2,15 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { DiscoverService } from './discover.service';
 import { DiscoverSection } from './schemas/discover-section.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
 
 describe('DiscoverService', () => {
   let service: DiscoverService;
   let model: any;
+  let adminActivity: { append: jest.Mock };
 
   beforeEach(async () => {
+    adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
     model = {
       find: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
@@ -25,6 +28,7 @@ describe('DiscoverService', () => {
           provide: getModelToken(DiscoverSection.name),
           useValue: model,
         },
+        { provide: AdminActivityService, useValue: adminActivity },
       ],
     }).compile();
 
@@ -81,5 +85,24 @@ describe('DiscoverService', () => {
       message: 'Country teams cannot change worldwide brand settings.',
     });
     expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('addItem > with actor > appends discover_item.added', async () => {
+    model.findOneAndUpdate.mockResolvedValue({
+      type: 'trending',
+      items: [{ _id: 'abc', offer_id: '10', custom_title: 'Deal' }],
+    });
+    await service.addItem(
+      'trending',
+      { offer_id: '10', custom_title: 'Deal' },
+      undefined,
+      { id: 'admin-1', label: 'Ops' },
+    );
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'discover_item.added',
+        entity_type: 'discover_item',
+      }),
+    );
   });
 });

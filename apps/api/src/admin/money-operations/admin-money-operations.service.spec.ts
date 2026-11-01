@@ -540,7 +540,18 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     expect(list.rows[0]).toMatchObject({
       flag_reason: 'predates_mint',
       release: { possible: true, restores_to: 'approved' },
+      rule: expect.objectContaining({
+        flag_reason: 'predates_mint',
+        auto_enabled: false,
+      }),
     });
+  });
+
+  it('lists SEC-9 hold rules with auto_enabled false (#4955)', () => {
+    const { service } = build();
+    const body = service.listHeldConversionRules(HQ_ACCESS);
+    expect(body.rules).toHaveLength(2);
+    expect(body.rules.every((r) => r.auto_enabled === false)).toBe(true);
   });
 
   it.each(['predates_mint', 'unconfirmed_first_approval'])(
@@ -1801,4 +1812,59 @@ describe('AdminMoneyOperationsService — Involve refresh from partner', () => {
       expect(preview.summary.enabled).toBe(enabled);
     },
   );
+});
+
+describe('AdminMoneyOperationsService — partner refresh (#4955)', () => {
+  const body = {
+    reason: 'Checked the partner feed for this month.',
+    confirm: true as const,
+    preview_token: 'preview_token_abcdefgh',
+    idempotency_key: 'idem_key_abcdefghijkl',
+  };
+
+  it('refuses apply when ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1', async () => {
+    delete process.env.ADMIN_PARTNER_REFRESH_APPLY_ENABLED;
+    const ctx = build();
+    await expect(
+      ctx.service.applyPartnerRefresh(
+        { ...body, partner: 'involve', cohort: '2026-08' },
+        ADMIN,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('previews Involve with an offer_id filter without writing', async () => {
+    const ctx = build({
+      partnerPages: [
+        {
+          rows: [
+            {
+              conversion_id: 1,
+              offer_id: 10,
+              status: 'pending',
+              payout: '1',
+            },
+            {
+              conversion_id: 2,
+              offer_id: 99,
+              status: 'pending',
+              payout: '1',
+            },
+          ],
+        },
+      ],
+    });
+    const preview = await ctx.service.previewPartnerRefresh(
+      { partner: 'involve', cohort: '2026-08', offer_id: 10 },
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(preview.summary).toMatchObject({
+      partner: 'involve',
+      offer_id: 10,
+      apply_enabled: false,
+    });
+    expect(ctx.reconcile).not.toHaveBeenCalled();
+  });
 });

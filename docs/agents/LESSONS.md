@@ -87,6 +87,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## CI
 
+### 2026-11-01 — Claim a card before a second PR
+- Lesson: Before starting a card, stop if an open PR says `Part of #n` or a `claimed:` label exists; do not stack another PR on an open PR for the same card.
+- Why: Parallel sessions opened duplicate PRs for one card (including #5017 after #5005 on #3885, and #5011 after #4993 on #3668).
+- Source: #5017, #5011; see [card-claim-lock](../../knowledge/practice/card-claim-lock.md)
+
 ### 2026-10-31 — Images Depot scan can fail while DevSecOps is green
 - Lesson: Treat a red `Images (Depot → GHCR) / Candidate · scan · promote digest` as possibly Trivy fresh-DB / ignore-expiry noise before rewriting product code; check `.trivyignore.yaml` and the Images workflow note.
 - Why: Images warms a fresh DB every run; DevSecOps can restore a same-day cache and miss a brand-new advisory. Fail-closed on purpose — do not “fix” with `continue-on-error`.

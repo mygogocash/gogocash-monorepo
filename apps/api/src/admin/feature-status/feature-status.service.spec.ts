@@ -15,7 +15,7 @@ const SWITCHES = [
   'MISSING_ORDER_EVIDENCE_ENABLED',
 ] as const;
 
-// The six switches added for the admin redesign (#4362).
+// The six switches added for the admin redesign (#4362), plus #3984.
 const SIX_SWITCHES = [
   'FLOATING_WIDGET_ENABLED',
   'QUEST_TASK_V2_ENABLED',
@@ -23,6 +23,7 @@ const SIX_SWITCHES = [
   'SUPPORT_CHAT_ENABLED',
   'REVENUECAT_ENTITLEMENTS_ENABLED',
   'MYCASHBACK_ADJUDICATION_ENABLED',
+  'AUTO_BRAND_CARD_TAGS_ENABLED',
 ] as const;
 
 // The GoGoPass switch counts as on only with its whole v2 configuration.
@@ -83,6 +84,7 @@ describe('FeatureStatusService (#2886)', () => {
       support_chat: false,
       gogopass: false,
       mycashback_adjudication: false,
+      auto_brand_card_tags: false,
     });
   });
 
@@ -100,6 +102,7 @@ describe('FeatureStatusService (#2886)', () => {
       support_chat: false,
       gogopass: false,
       mycashback_adjudication: false,
+      auto_brand_card_tags: false,
     });
 
     // `1` opens only the two switches that are spelled `1`.
@@ -115,6 +118,7 @@ describe('FeatureStatusService (#2886)', () => {
       support_chat: false,
       gogopass: false,
       mycashback_adjudication: false,
+      auto_brand_card_tags: false,
     });
   });
 
@@ -126,7 +130,7 @@ describe('FeatureStatusService (#2886)', () => {
     }
   });
 
-  it('lists the ten keys in the contract order', () => {
+  it('lists the feature keys in the contract order', () => {
     expect(
       new FeatureStatusService().list().features.map((f) => f.key),
     ).toEqual([...ADMIN_V2_FEATURE_KEYS]);
@@ -163,6 +167,8 @@ describe('FeatureStatusService (#2886)', () => {
       { MYCASHBACK_ADJUDICATION_ENABLED: 'TRUE' },
       false,
     ],
+    ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: '1' }, true],
+    ['auto_brand_card_tags', { AUTO_BRAND_CARD_TAGS_ENABLED: 'true' }, false],
   ])('%s reads %j and is %p', (key, env, expected) => {
     Object.assign(process.env, env);
     expect(featureByKey(key)?.enabled).toBe(expected);

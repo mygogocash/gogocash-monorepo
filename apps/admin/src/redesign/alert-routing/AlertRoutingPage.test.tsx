@@ -1,0 +1,159 @@
+// @vitest-environment happy-dom
+/**
+ * Alert routing (tab 78, #4270): one render check per drawn board. The page
+ * is read only for every role.
+ */
+import React from "react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  fetchAdminOpsRouting: vi.fn(),
+}));
+
+vi.mock("@/lib/adminEmailsApi", () => api);
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import AlertRoutingPage from "./AlertRoutingPage";
+
+const SAMPLE = {
+  shared_mailbox_configured: true,
+  admin_emails: [
+    { email: "admin@gogocash.co", role: "super_admin" },
+    { email: "approver@gogocash.co", role: "approver" },
+  ],
+  events: [
+    {
+      key: "ops.withdrawal.requested",
+      roles: ["superadmin", "approver", "accountant"],
+    },
+    {
+      key: "ops.daily.report",
+      roles: ["superadmin"],
+    },
+    {
+      key: "ops.offers.pending_review_batch",
+      roles: ["superadmin", "approver"],
+    },
+  ],
+};
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <AlertRoutingPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  api.fetchAdminOpsRouting.mockReset().mockResolvedValue(SAMPLE);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("AlertRoutingPage boards", () => {
+  it("1A Alert routing > admins, alert list with roles, mailbox note, no edit controls", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Alert routing" }),
+    ).toBeTruthy();
+    // Wait for the query (PageHeader paints before the body settles).
+    expect(await screen.findByText("Withdrawal requested")).toBeTruthy();
+    expect(
+      screen.getByText(/Shared mailbox stays in environment config/),
+    ).toBeTruthy();
+    expect(screen.getByText("Configured")).toBeTruthy();
+
+    expect(
+      screen.getByRole("heading", { name: "Admins who get copies" }),
+    ).toBeTruthy();
+    expect(screen.getByText("admin@gogocash.co")).toBeTruthy();
+    expect(screen.getAllByText("Super admin").length).toBeGreaterThan(0);
+
+    expect(screen.getByText("Daily ops report")).toBeTruthy();
+    expect(screen.getByText("Offers awaiting review")).toBeTruthy();
+    expect(screen.getByText("Super admin, Approver, Accountant")).toBeTruthy();
+
+    // Read only: no Save / Edit / switch.
+    expect(
+      screen.queryByRole("button", { name: /save|edit|undo/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("1B No admin emails on file > amber line, list still loads", async () => {
+    api.fetchAdminOpsRouting.mockResolvedValue({
+      ...SAMPLE,
+      admin_emails: [],
+    });
+    renderPage();
+
+    expect(await screen.findByText(/No admin emails on file/)).toBeTruthy();
+    expect(await screen.findByText("Withdrawal requested")).toBeTruthy();
+  });
+
+  it("1C Could not load > shows the server's words and Try again", async () => {
+    api.fetchAdminOpsRouting.mockRejectedValue({
+      response: {
+        status: 503,
+        data: { message: "Ops routing store is offline." },
+      },
+    });
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Ops routing store is offline/);
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+
+    api.fetchAdminOpsRouting.mockResolvedValue(SAMPLE);
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    await waitFor(() =>
+      expect(screen.getByText("Withdrawal requested")).toBeTruthy(),
+    );
+  });
+
+  it("viewer (analyst@gogocash.co) still loads with no edit controls", async () => {
+    // Page has no role gate for reading — every role sees the same read-only UI.
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "Alert routing" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: /save|edit/i })).toBeNull();
+  });
+
+  it("never shows the shared mailbox address", async () => {
+    renderPage();
+    await screen.findByText("Configured");
+    expect(screen.queryByText(/@gogocash\.co.*mailbox/i)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/OPS_ALERT_EMAIL/i);
+    // Admin emails on file are staff addresses, not the shared mailbox.
+    const admins = screen.getByRole("heading", {
+      name: "Admins who get copies",
+    }).parentElement!;
+    expect(within(admins).getByText("admin@gogocash.co")).toBeTruthy();
+  });
+});

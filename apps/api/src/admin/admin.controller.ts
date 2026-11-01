@@ -1157,8 +1157,8 @@ export class AdminController {
     // #3112: a "Partner allows cashback" answer is audited with who saved it,
     // and so is a member rate above partner x 70% (S4), so a save that sends
     // either needs the admin's identity. Any other save passes the admin when
-    // the session names one, so a brand-terms version records who saved it
-    // (#3106).
+    // the session names one, so a brand-terms version (#3106) and programme
+    // field history (#3982) still record who saved when the session names one.
     const actor =
       updateData.cashback_allowed !== undefined ||
       updateData.commission_store !== undefined ||
@@ -1379,6 +1379,7 @@ export class AdminController {
         banner: files?.banner ? files?.banner?.[0] : null,
       },
       access,
+      optionalAdminActor(req ?? {}),
     );
   }
 
@@ -1563,6 +1564,7 @@ export class AdminController {
           buildBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1609,6 +1611,7 @@ export class AdminController {
           buildSpecificPageBannerUpdateDto(files, body),
           access,
           market,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }
@@ -1655,6 +1658,7 @@ export class AdminController {
         this.adminService.updateAllBrandBanner(
           buildBannerUpdateDto(files, body),
           access,
+          optionalAdminActor(req ?? {}),
         ),
       );
   }

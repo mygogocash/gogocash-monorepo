@@ -164,6 +164,10 @@ describe('staging-money-contract-qa safety guards', () => {
     const invalidSubToken = `header.${Buffer.from(
       JSON.stringify({ userId: 'invalid-qa-user' }),
     ).toString('base64url')}.signature`;
+    // Agent / Railway shells often export MONGO_URI into process.env; the
+    // helper spreads process.env into the child, so clear it explicitly or
+    // the missing-variable gate never fires (status 1 from a later Mongo
+    // read instead of exit 2).
     const result = run({
       API_URL: 'https://api-staging.gogocash.co',
       MODE: 'apply',
@@ -172,6 +176,7 @@ describe('staging-money-contract-qa safety guards', () => {
       CUSTOMER_JWT: 'customer-secret-token',
       INVALID_SUB_CUSTOMER_JWT: invalidSubToken,
       QA_COUPON_ID: '0123456789abcdef01234567',
+      MONGO_URI: '',
     });
     const output = `${result.stdout}${result.stderr}`;
 

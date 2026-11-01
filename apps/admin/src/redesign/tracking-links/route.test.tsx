@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+/**
+ * Page 40 (#4228) behind NEXT_PUBLIC_ADMIN_DESIGN_MIX piece `tracking-links`.
+ * Only `/brands?tab=deeplink` mounts the redesign; other tabs keep classic.
+ */
 import { cleanup, render, screen } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,12 +12,28 @@ import OffersManagementPageContent from "@/components/offer/OffersManagementPage
 
 import TrackingLinksRoute from "./route";
 
+vi.mock("next/navigation", () => ({
+  useSearchParams: () =>
+    new URLSearchParams(
+      (globalThis as { __tab?: string }).__tab
+        ? `tab=${(globalThis as { __tab?: string }).__tab}`
+        : "",
+    ),
+}));
+
+vi.mock("./TrackingLinksPage", () => ({
+  default: function MockTrackingLinksPage() {
+    return (
+      <div data-testid="tracking-links-redesign">Tracking links redesign</div>
+    );
+  },
+}));
+
 const props = {
   params: Promise.resolve({}),
   searchParams: Promise.resolve({}),
 };
 
-// Walks a server page's element tree through `children` and `legacy`.
 function findElement(node: ReactNode, type: unknown): ReactElement | null {
   if (!isValidElement(node)) return null;
   if (node.type === type) return node;
@@ -24,9 +44,10 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  delete (globalThis as { __tab?: string }).__tab;
 });
 
-describe("/brands?tab=deeplink: the design-mix switch (#4357)", () => {
+describe("/brands?tab=deeplink: the design-mix switch", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=tracking-links > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,tracking-links");
     const route = findElement(await OffersPage(props), TrackingLinksRoute);
@@ -44,8 +65,17 @@ describe("/brands?tab=deeplink: the design-mix switch (#4357)", () => {
     expect(findElement(await OffersPage(props), TrackingLinksRoute)).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given tab=deeplink > then the redesigned page", () => {
+    (globalThis as { __tab?: string }).__tab = "deeplink";
+    render(<TrackingLinksRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("tracking-links-redesign")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given another tab > then today's page, unchanged", () => {
+    (globalThis as { __tab?: string }).__tab = "list";
     render(<TrackingLinksRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("tracking-links-redesign")).toBeNull();
   });
 });

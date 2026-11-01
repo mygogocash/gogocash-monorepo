@@ -65,6 +65,8 @@ import {
   mockCustomerInboxThread,
   mockCustomerInboxWrite,
 } from "@/lib/mockCustomerInbox";
+// #3132 — linked search mock (compensations + order-number keys).
+import { mockUniversalSearch } from "@/lib/mockUniversalSearch";
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -91,13 +93,20 @@ import {
   mockAdminV2MemberDeletion,
   tryMockAdminV2MembersQuestRequest,
 } from "@/lib/mockAdminV2MembersQuest";
+import { tryMockAdminV2MemberMergeRequest } from "@/lib/mockAdminV2MemberMerge";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { tryMockShopOrdersWatchRequest } from "@/lib/mockShopOrdersWatch";
+import {
+  listMockCouponRedemptions,
+  tryMockCouponRedemptionsRequest,
+} from "@/lib/mockCouponRedemptions";
 import { tryMockTrackingTestOrdersRequest } from "@/lib/mockTrackingTestOrders";
 import { tryMockAdminV2ConversionsPartnersRequest } from "@/lib/mockAdminV2ConversionsPartners";
 import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
+import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
+import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -2281,6 +2290,13 @@ function handleMockGET(
   if (path[0] === "offer" && path[1] === "coupons" && path[3] === "insights") {
     const coupon = mockCoupons.find((item) => item._id === path[2]);
     if (!coupon) return jsonErr(404, { message: "Coupon not found." });
+    // #4237: uses recorded through the Record-a-use mock module.
+    const recorded = listMockCouponRedemptions(path[2] ?? "");
+    const usageAmount = Math.max(coupon.quantity_used ?? 0, recorded.length);
+    const totalPages =
+      recorded.length === 0
+        ? 0
+        : Math.max(1, Math.ceil(recorded.length / limit));
     return ok({
       coupon: {
         code: coupon.code,
@@ -2294,15 +2310,15 @@ function handleMockGET(
         codeCopies: 0,
         copyRate: 0,
         detailViews: 0,
-        usageAmount: coupon.quantity_used ?? 0,
+        usageAmount,
         usageUnit: "redemptions",
       },
       redemptions: {
-        data: [],
+        data: recorded.slice((page - 1) * limit, page * limit),
         limit,
         page,
-        total: 0,
-        totalPages: 0,
+        total: recorded.length,
+        totalPages,
       },
     });
   }
@@ -2457,47 +2473,13 @@ function handleMockGET(
     });
   }
 
-  // #3132 — linked search (mock preview). Exact conversion id only, like the
-  // API's partner record lookup; the member is a masked placeholder.
+  // #3132 — linked search (mock preview). Exact conversion id and order-number
+  // key matches; every chain carries compensations (see mockUniversalSearch).
   if (joined === "admin/universal-search") {
-    const query = (searchParams.get("q") || search || "").trim();
-    if (!query || query.length > 120) {
-      return jsonErr(400, { message: "The search you provided is not valid." });
-    }
-    const isId =
-      /^\d{1,16}$/.test(query) && Number.isSafeInteger(Number(query));
-    const chains = (isId ? mockConversions : [])
-      .filter((c) => String(c.conversion_id) === query)
-      .slice(0, 5)
-      .map((c) => ({
-        member:
-          typeof c.aff_sub1 === "string"
-            ? {
-                _id: c.aff_sub1,
-                username: c.aff_sub1,
-                email: "m***@example.com",
-                mobile: "***0000",
-              }
-            : null,
-        member_missing: false,
-        matched_by: ["partner_record"],
-        conversions: [
-          {
-            conversion_id: String(c.conversion_id),
-            offer_name: c.offer_name,
-            status: c.conversion_status,
-          },
-        ],
-        claims: [],
-        taps: [],
-        payouts: [],
-      }));
-    return ok({
-      query,
-      searched_as: isId ? ["partner_record"] : [],
-      chains,
-      truncated: false,
-    });
+    return mockUniversalSearch(
+      searchParams.get("q") || search || "",
+      mockConversions,
+    );
   }
 
   if (joined === "admin/get-fee-rate") {
@@ -4767,6 +4749,7 @@ const mockMarketAvailabilityRows: {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: string;
   updated_by?: string;
 }[] = [
@@ -5310,9 +5293,16 @@ async function handleMockPATCH(
       typeof b.withdrawalsEnabled === "boolean"
         ? b.withdrawalsEnabled
         : undefined;
-    if (launched === undefined && withdrawalsEnabled === undefined) {
+    const holdReason =
+      typeof b.holdReason === "string" ? b.holdReason : undefined;
+    if (
+      launched === undefined &&
+      withdrawalsEnabled === undefined &&
+      holdReason === undefined
+    ) {
       return jsonErr(400, {
-        message: "Name at least one of launched or withdrawalsEnabled.",
+        message:
+          "Name at least one of launched, withdrawalsEnabled, or holdReason. An empty edit would record an audit row for a change that did not happen.",
       });
     }
     // The API's 409, using the contract's own message rather than a paraphrase —
@@ -5343,6 +5333,8 @@ async function handleMockPATCH(
       market,
       launched: launched ?? existing?.launched,
       withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      hold_reason:
+        holdReason !== undefined ? holdReason.trim() : existing?.hold_reason,
       updated_at: new Date().toISOString(),
       updated_by: "mock-operator",
     };
@@ -6547,6 +6539,15 @@ function requiredWritePermission(
     return "quest:manage";
   }
 
+  // #4377 BE-18: Send back uses the same bar as Approve (before the compose
+  // gate below, which would otherwise demand notification:manage).
+  if (
+    p0 === "admin" &&
+    p1 === "notification-campaigns" &&
+    path[3] === "send-back"
+  ) {
+    return "notification:approve";
+  }
   // Push notification campaigns: compose, send, cancel.
   if (p0 === "admin" && p1 === "notification-campaigns") {
     return "notification:manage";
@@ -6638,6 +6639,26 @@ function requiredWritePermission(
   // like Create brand. Without this the fail-closed admin rule would demand
   // adminUsers:manage.
   if (p0 === "admin" && p1 === "find-campaign") return "brands:manage";
+  // #4377: search clash dry-run and brand country list write.
+  if (
+    p0 === "admin" &&
+    p1 === "search" &&
+    path[2] === "rules" &&
+    path[3] === "clash-check"
+  ) {
+    return "brands:manage";
+  }
+  if (p0 === "brand" && path[2] === "countries") return "brands:manage";
+
+  // #4379 slice 4: mockAdminV2MemberMerge checks the merge (Super Admin only).
+  // Skipping the fail-closed adminUsers:manage check keeps every other role
+  // on that module's envelope.
+  if (m === "POST" && joined === "admin/member-merges") return null;
+
+  // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
+  // fail-closed adminUsers:manage check keeps a viewer/editor on that
+  // module's refusal body instead of the wrong permission message.
+  if (p0 === "admin" && p1 === "shop-links") return null;
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
@@ -7079,6 +7100,11 @@ export async function handleMockApiRequest(
   });
   if (adminV2MembersQuestHit) return adminV2MembersQuestHit;
 
+  // #4379 slice 4. Its own module so the GoGoPass reads can keep editing the
+  // members-quest mock. No shared routes, so this order does not matter.
+  const adminV2MemberMergeHit = tryMockAdminV2MemberMergeRequest(input);
+  if (adminV2MemberMergeHit) return adminV2MemberMergeHit;
+
   // Admin redesign v2 Phase 2 contracts (#4376). Before the older modules,
   // because it owns routes they also answer; it returns null for everything
   // else. It shares no routes with Phase 1, so their order does not matter.
@@ -7105,6 +7131,16 @@ export async function handleMockApiRequest(
   // returns null for everything else and shares no route with Phases 1 and 2.
   const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
   if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
+
+  // #4225: Program rules report for the redesign page (empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
+  const programmeRulesHit = tryMockProgrammeRulesRequest(input);
+  if (programmeRulesHit) return programmeRulesHit;
+
+  // #4227: Marketplace shops (`/admin/shop-links*`) — empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
+  const shopLinksHit = tryMockShopLinksRequest(input);
+  if (shopLinksHit) return shopLinksHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
@@ -7134,6 +7170,10 @@ export async function handleMockApiRequest(
   // #3133 F2: the saved shop orders watch runs (Conversion Management, Shop orders watch tab).
   const shopOrdersWatchHit = tryMockShopOrdersWatchRequest(input);
   if (shopOrdersWatchHit) return shopOrdersWatchHit;
+
+  // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
+  const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
+  if (couponRedemptionsHit) return couponRedemptionsHit;
 
   switch (m) {
     case "GET":

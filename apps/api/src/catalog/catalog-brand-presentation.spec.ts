@@ -25,6 +25,7 @@ describe('CatalogService Brand presentation', () => {
           {
             _id: 'brand-1',
             brand_name: 'Acme',
+            shop_slug: 'acme',
             logo: 'https://partner.example/logo.png',
             banner: 'https://partner.example/banner.png',
           },
@@ -63,6 +64,7 @@ describe('CatalogService Brand presentation', () => {
               _id: 'brand-1',
               brand_name: 'Acme',
               brand_slug: 'acme',
+              shop_slug: 'acme',
               logo,
               logo_asset: storedMediaAsset(logo),
               banner: cover,

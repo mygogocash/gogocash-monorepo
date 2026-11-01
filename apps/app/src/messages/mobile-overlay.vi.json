@@ -1738,6 +1738,8 @@
   "mobileSearchNoMatchesTitle": "Không tìm thấy kết quả",
   "mobileShopUpsizeNowTo": "Từ nay đến {date}",
   "mobileShopUpsizedPill": "Tăng hoàn tiền",
+  "mobilePlatformBrandTag": "Thương hiệu nền tảng",
+  "mobileTopBrandTag": "Thương hiệu nổi bật",
   "mobileShopV2MaxCashback": "Hoàn tiền tối đa",
   "shellV2DealsAmountOff": "Giảm {amount}",
   "shellV2DealsCount": "{count} phiếu giảm giá",

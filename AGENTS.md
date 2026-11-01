@@ -108,7 +108,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
 - **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
-- **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
+- **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, lockfile-hash npm ci on drift, agent-doctor, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **Design mix default** — Every build and update ships the new design unless EXPO_PUBLIC_DESIGN_MIX opts out with `none`. `knowledge/delivery/design-mix-default.md`
 - **EAS build profiles** — Which profile targets which API, Android perf knobs, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
@@ -125,7 +125,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
-- **Stacked PRs** — How to split work into stacked, verifiable PRs, put stack order in the body, and why CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
+- **Stacked PRs** — Do not stack a new PR on an open PR for the same card; wait until it merges, then branch from main. Other splits stay stacked and verifiable, with stack order in the body. CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
 
 ## gototrack
 
@@ -169,6 +169,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Agent lessons loop** — Every agent reads docs/agents/LESSONS.md before work and adds a reusable lesson in the same PR. `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
+- **Card claim lock** — Before starting a card, stop if an open PR says Part of #n or a claimed: label exists; otherwise add claimed:<agent/session> and remove it when the PR merges or is abandoned. `knowledge/practice/card-claim-lock.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
 - **Cost budget** — Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls. `knowledge/practice/cost-budget.md`

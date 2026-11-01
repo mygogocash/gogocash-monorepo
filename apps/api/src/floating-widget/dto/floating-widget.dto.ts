@@ -26,6 +26,7 @@ import {
   type FloatingWidgetMotion,
 } from '@gogocash/contracts';
 import { IsEngagementAppearance } from 'src/common/engagement-appearance.validator';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 
 import {
   FLOATING_WIDGET_UPLOAD_KINDS,
@@ -145,6 +146,7 @@ class FloatingWidgetInputDto implements FloatingWidgetInput {
     example: { kind: 'app', destination: 'quest' },
   })
   @IsFloatingWidgetLinkShape()
+  @IsNotPartnerTrackingUrl()
   link!: FloatingWidgetLink;
 
   @ApiProperty({ example: '2026-10-01T00:00:00+07:00' })

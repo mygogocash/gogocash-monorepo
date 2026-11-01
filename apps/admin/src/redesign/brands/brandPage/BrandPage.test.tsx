@@ -38,6 +38,15 @@ vi.mock("@/lib/api", () => ({
     uploadBrandMedia: mocks.uploadBrandMedia,
     deleteBrand: mocks.deleteBrand,
     getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
+    getBrandPages: vi.fn().mockResolvedValue({
+      data: [],
+      page: 1,
+      limit: 50,
+      total: 0,
+      totalPages: 0,
+    }),
+    previewBrandGrouping: vi.fn(),
+    applyBrandGrouping: vi.fn(),
   },
 }));
 vi.mock("@/lib/api/adminV2BrandsMarketingApi", () => ({
@@ -72,8 +81,14 @@ const program = (over: Partial<BrandProgramme>): BrandProgramme => ({
   source: "involve",
   state: "live",
   highest_rate: 15,
+  max_cap: 500,
+  currency: "THB",
   total_approval_days: 75,
   approval_is_default: false,
+  tracking_days: 30,
+  confirm_days: 45,
+  flow_type: "three_step",
+  state_at: null,
   is_main: false,
   is_worldwide: false,
   countries: ["TH"],
@@ -86,6 +101,7 @@ const APP = program({
   offer_id: "66f1c2a9e4b07d3a1c5e8f21",
   name: "Shopee TH - App",
   highest_rate: 3.5,
+  max_cap: null,
 });
 const KOL = program({
   offer_id: "66f1c2a9e4b07d3a1c5e8f22",
@@ -106,6 +122,7 @@ const NEW = program({
   name: "Shopee TH NEW",
   state: "hidden_by_partner",
   highest_rate: 5.49,
+  state_at: "2026-10-08T12:00:00.000Z",
 });
 const MALL = program({
   offer_id: "66f1c2a9e4b07d3a1c5e8f25",
@@ -116,11 +133,12 @@ const MALL = program({
   highest_rate: 5.6,
   approval_is_default: true,
   total_approval_days: 60,
+  state_at: "2026-10-12T08:00:00.000Z",
 });
 
 function view(over: Partial<BrandPageView> = {}): BrandPageView {
   return {
-    brand: { _id: "brand-1", name: "Shopee TH" },
+    brand: { _id: "brand-1", name: "Shopee TH", slug: "shopee-th" },
     view: "TH",
     tabs: [
       { code: "ALL", count: 7 },
@@ -129,7 +147,14 @@ function view(over: Partial<BrandPageView> = {}): BrandPageView {
     ],
     countries: ["TH", "SG"],
     link_total: 7,
-    media: { logo: "", cover: "", logo_is_brand: true, cover_is_brand: false },
+    media: {
+      logo: "",
+      cover: "",
+      logo_is_brand: true,
+      cover_is_brand: false,
+      logo_file: null,
+      cover_file: null,
+    },
     info: {
       name: "Shopee",
       category: "Marketplace",
@@ -139,6 +164,18 @@ function view(over: Partial<BrandPageView> = {}): BrandPageView {
       } as BrandPageView["info"]["offer_display_tags"],
       top_brands: true,
       platform: true,
+      upsize: {
+        status: "scheduled",
+        program: "Shopee TH - App",
+        start_date: "2026-11-11",
+        end_date: "2026-11-12",
+        offer_id: APP.offer_id,
+      },
+      coupon: {
+        live_count: 2,
+        program: "Shopee TH - CPS",
+        offer_id: CPS.offer_id,
+      },
     },
     programmes: [MALL, KOL, APP, CPS, NEW, COUPONS],
     main_link: {
@@ -148,6 +185,10 @@ function view(over: Partial<BrandPageView> = {}): BrandPageView {
       picked_on: "country",
     },
     customer_rate: 15,
+    partner_rate: 21.43,
+    fee_percent: 30,
+    max_cap: 500,
+    max_cap_currency: "THB",
     countries_without_main: [],
     media_edit: { logo: true, cover: true },
     ...over,
@@ -272,12 +313,42 @@ describe("redesign brand page", () => {
     expect(tabs[2]).toHaveAttribute("href", "/brands/brand/brand-1/SG");
 
     expect(screen.getByText("Thailand customers see")).toBeInTheDocument();
+    // #3980 — partner rate, fee and max on the customers-see frame.
     expect(
-      screen.getByText("From the main link, Shopee TH - CPS"),
+      screen.getByText(
+        "partner pays 21.43% · GoGoCash keeps 30% · max 500.00 THB",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Programs in Thailand")).toBeInTheDocument();
     expect(
       screen.getByText("2 live · 1 waiting · 1 paused · 2 inactive"),
+    ).toBeInTheDocument();
+
+    // #3984 — Brand info Upsize / Coupon rows roll up from the programmes.
+    expect(
+      screen.getByText("Shopee TH - App · 11/11/2026 to 12/11/2026"),
+    ).toBeInTheDocument();
+    const brandInfo = screen
+      .getByRole("heading", { name: "Brand info" })
+      .closest("section");
+    expect(brandInfo).not.toBeNull();
+    expect(
+      within(brandInfo as HTMLElement).getByText("Scheduled"),
+    ).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByText("2 live"),
+    ).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByText("Shopee TH - CPS"),
+    ).toBeInTheDocument();
+    // #3980 — slug with Copy on Brand info.
+    expect(
+      within(brandInfo as HTMLElement).getByText("shopee-th"),
+    ).toBeInTheDocument();
+    expect(
+      within(brandInfo as HTMLElement).getByRole("button", {
+        name: "Copy slug shopee-th",
+      }),
     ).toBeInTheDocument();
   });
 
@@ -300,10 +371,17 @@ describe("redesign brand page", () => {
     const cps = await rowOf("Shopee TH - CPS");
     expect(within(cps).getByText("Main link")).toBeInTheDocument();
     expect(within(cps).getByText("15.00%")).toBeInTheDocument();
+    expect(within(cps).getByText("Max 500.00 THB")).toBeInTheDocument();
     expect(within(cps).getByText("75 days")).toBeInTheDocument();
+    expect(
+      within(cps).getByText("30 to confirm · 45 to pay"),
+    ).toBeInTheDocument();
     expect(
       within(cps).getByRole("link", { name: "Open Shopee TH - CPS" }),
     ).toHaveAttribute("href", `/brands/${CPS.offer_id}?country=TH`);
+
+    const app = await rowOf("Shopee TH - App");
+    expect(within(app).getByText("No max cap")).toBeInTheDocument();
 
     const coupons = await rowOf("Shopee TH - Coupons");
     expect(within(coupons).getByText("Inactive")).toBeInTheDocument();
@@ -318,10 +396,11 @@ describe("redesign brand page", () => {
 
     const mall = await rowOf("Shopee TH - Mall");
     expect(within(mall).getByText("Waiting for review")).toBeInTheDocument();
+    expect(within(mall).getByText("Applied 12/10/2026")).toBeInTheDocument();
     expect(within(mall).getByText("Default period")).toBeInTheDocument();
-    expect(
-      within(await rowOf("Shopee TH NEW")).getByText("Paused"),
-    ).toBeInTheDocument();
+    const paused = await rowOf("Shopee TH NEW");
+    expect(within(paused).getByText("Paused")).toBeInTheDocument();
+    expect(within(paused).getByText("Since 08/10/2026")).toBeInTheDocument();
   });
 
   it("makes a live program the main link and says what members now see", async () => {
@@ -430,6 +509,8 @@ describe("redesign brand page", () => {
         countries_without_main: ["TH"],
         main_link: null,
         customer_rate: null,
+        partner_rate: null,
+        max_cap: null,
         programmes: [MALL, KOL, APP, { ...CPS, is_main: false }, NEW, COUPONS],
       }),
     );
@@ -551,6 +632,24 @@ describe("redesign brand page", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Switch off brand" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("superadmin sees Add program next to Programs (#3983)", async () => {
+    renderPage();
+    await programsTable();
+    expect(
+      screen.getByRole("button", { name: "Add program" }),
+    ).toBeInTheDocument();
+  });
+
+  it("viewer does not see Add program (#3983)", async () => {
+    mocks.apiRole = "viewer";
+    mocks.perms = new Set();
+    renderPage();
+    await programsTable();
+    expect(
+      screen.queryByRole("button", { name: "Add program" }),
     ).not.toBeInTheDocument();
   });
 
@@ -734,7 +833,7 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("By nok.s")).toBeInTheDocument();
     expect(mocks.listAdminActivity).toHaveBeenCalledWith(
-      { entity_type: "brand", entity_id: "brand-1", limit: 20 },
+      { brand_id: "brand-1", limit: 20 },
       expect.anything(),
     );
   });

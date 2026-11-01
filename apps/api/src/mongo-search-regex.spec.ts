@@ -24,7 +24,7 @@ const mongoQueryHelperSources = [
   'src/brand/brand.service.ts',
   'src/catalog/catalog.service.ts',
   'src/catalog/commerce.service.ts',
-  'src/catalog/media.service.ts',
+  // media.service no longer builds regex/search queries (#4255 multipart upload).
   'src/gototrack/gototrack.service.ts',
   'src/offer/offer.service.ts',
   'src/point/point.service.ts',

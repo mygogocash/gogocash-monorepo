@@ -6,14 +6,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import OffersPage from "@/app/(admin)/(others-pages)/brands/page";
 import OffersManagementPageContent from "@/components/offer/OffersManagementPageContent";
 
+import LandingRailsPage from "./LandingRailsPage";
 import LandingRailsRoute from "./route";
+
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+}));
+
+vi.mock("./LandingRailsPage", () => ({
+  default: () => <div data-testid="landing-rails-page" />,
+}));
 
 const props = {
   params: Promise.resolve({}),
   searchParams: Promise.resolve({}),
 };
 
-// Walks a server page's element tree through `children` and `legacy`.
 function findElement(node: ReactNode, type: unknown): ReactElement | null {
   if (!isValidElement(node)) return null;
   if (node.type === type) return node;
@@ -24,9 +36,10 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/brands?tab=landing-rails: the design-mix switch (#4357)", () => {
+describe("/brands?tab=landing-rails: the design-mix switch (#4219)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=landing-rails > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,landing-rails");
     const route = findElement(await OffersPage(props), LandingRailsRoute);
@@ -44,8 +57,21 @@ describe("/brands?tab=landing-rails: the design-mix switch (#4357)", () => {
     expect(findElement(await OffersPage(props), LandingRailsRoute)).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given tab=landing-rails > then the redesigned page, not today's tab", () => {
+    search.tab = "landing-rails";
+    render(<LandingRailsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("landing-rails-page")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given another tab > then today's page stays", () => {
+    search.tab = "brands";
     render(<LandingRailsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("landing-rails-page")).toBeNull();
+  });
+
+  it("LandingRailsPage is the redesigned module the landing-rails tab mounts", () => {
+    expect(LandingRailsPage).toBeTypeOf("function");
   });
 });

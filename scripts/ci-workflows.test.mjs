@@ -2363,6 +2363,9 @@ test('hidden-code scan runs before anything executes repository code', () => {
   const firstGate = hook.search(/^\s*run '/m);
   const hookScan = hook.indexOf('node scripts/check-hidden-code.mjs');
   assert.ok(hookScan > 0 && hookScan < firstGate, 'pre-push must scan before its first gate loads any config');
+  const doctor = hook.indexOf('node scripts/agent-doctor.mjs');
+  assert.ok(doctor > hookScan, 'pre-push must run agent-doctor after the hidden-code scan');
+  assert.ok(doctor < firstGate, 'pre-push must run agent-doctor before workspace gates load tooling');
   assert.match(read('.githooks/pre-commit'), /check-hidden-code\.mjs" --staged/, 'pre-commit must scan the index');
 
   for (const [dockerfile, build] of [

@@ -16,6 +16,12 @@ function makeService() {
   const offerModel = {
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
+    find: jest.fn().mockReturnValue({
+      limit: () => ({
+        lean: () => Promise.resolve([]),
+      }),
+      lean: () => Promise.resolve([]),
+    }),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
@@ -165,10 +171,11 @@ describe('AccesstradeService', () => {
     });
 
     // Affiliated + unaffiliated is still a partial catalogue (applied/rejected
-    // live elsewhere). Sweeping "everything absent from this union" would
-    // disable a campaign the moment it left affiliated. No stale-sweep.
-    it('never sweeps: absence from the unaffiliated list means affiliated, not stale', async () => {
+    // live elsewhere). With the ended-programme switch off (default), absence
+    // from the list never hides — that would treat "on another list" as ended.
+    it('never hides from list absence alone while the ended-programme switch is off', async () => {
       const { service, offerModel } = makeService();
+      delete process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED;
       spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
         { id: 42, name: 'Shopee', status: 'RUNNING' },
         { id: 43, name: 'Lazada', status: 'PAUSED' },
@@ -176,7 +183,126 @@ describe('AccesstradeService', () => {
 
       await service.syncOffers();
 
+      expect(offerModel.find).not.toHaveBeenCalled();
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    describe('ended-programme check (#3111)', () => {
+      const liveMissing = {
+        _id: new Types.ObjectId('aaaaaaaaaaaaaaaaaaaaaaaa'),
+        offer_id: 99,
+        source: 'accesstrade',
+        offer_name: 'Gone Shop',
+        status: 'approved',
+        disabled: false,
+        cashback_allowed: true,
+      };
+
+      function mockCandidateFind(
+        offerModel: ReturnType<typeof makeService>['offerModel'],
+        candidates: unknown[],
+        hideRows: unknown[] = candidates,
+      ) {
+        offerModel.find
+          .mockReturnValueOnce({
+            limit: () => ({
+              lean: () => Promise.resolve(candidates),
+            }),
+          })
+          .mockReturnValueOnce({
+            lean: () => Promise.resolve(hideRows),
+          });
+      }
+
+      it('hides a live programme only when the single-programme lookup answers not found', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        const lookup = spyPrivate(
+          service,
+          'findOfferByOfferId',
+        ).mockResolvedValueOnce(null as never);
+
+        await expect(service.syncOffers()).resolves.toEqual({ upserted: 1 });
+
+        expect(lookup).toHaveBeenCalledWith(99, { throwOnRequestError: true });
+        expect(offerModel.updateMany).toHaveBeenCalled();
+        const hideFilter = offerModel.find.mock.calls[1][0];
+        expect(hideFilter).toEqual(
+          expect.objectContaining({
+            source: 'accesstrade',
+            offer_id: { $in: [99] },
+          }),
+        );
+        expect(
+          offerModel.updateMany.mock.calls.some(
+            (call) => call[1]?.$set?.partner_availability === 'unavailable',
+          ),
+        ).toBe(true);
+      });
+
+      it('does not hide when the single-programme lookup still finds the campaign', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        spyPrivate(service, 'findOfferByOfferId').mockResolvedValueOnce({
+          offer_id: 99,
+        } as never);
+
+        await service.syncOffers();
+
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('does not hide when the single-programme lookup fails (outage)', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+        mockCandidateFind(offerModel, [liveMissing]);
+        spyPrivate(service, 'findOfferByOfferId').mockRejectedValueOnce(
+          new BadGatewayException({
+            code: 'ACCESSTRADE_UPSTREAM_ERROR',
+            upstreamStatusCode: 502,
+          }) as never,
+        );
+
+        await service.syncOffers();
+
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('skips the check entirely when this run saw no campaigns', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = '1';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([] as never);
+        const lookup = spyPrivate(service, 'findOfferByOfferId');
+
+        await service.syncOffers();
+
+        expect(offerModel.find).not.toHaveBeenCalled();
+        expect(lookup).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('treats values other than the literal 1 as off', async () => {
+        process.env.ACCESSTRADE_ENDED_PROGRAMME_HIDE_ENABLED = 'true';
+        const { service, offerModel } = makeService();
+        spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
+          { id: 42, name: 'Shopee', status: 'RUNNING' },
+        ] as never);
+
+        await service.syncOffers();
+
+        expect(offerModel.find).not.toHaveBeenCalled();
+      });
     });
 
     it('does NOT sweep on an empty pull', async () => {

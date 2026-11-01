@@ -29,6 +29,8 @@ export type ActivityListParams = {
   action?: string;
   entity_type?: string;
   entity_id?: string;
+  /** #3982: brand row + every programme event for this brand. */
+  brand_id?: string;
   search?: string;
 };
 

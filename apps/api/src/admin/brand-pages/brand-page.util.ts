@@ -37,8 +37,23 @@ export type ProgrammeView = {
   source: string;
   state: ProgrammeState;
   highest_rate: number | null;
+  /** Offer max cap after the fee; null when unset or not positive. */
+  max_cap: number | null;
+  /** Offer currency for the max cap line (defaults to THB when blank). */
+  currency: string;
   total_approval_days: number;
   approval_is_default: boolean;
+  /** Tracking window ("N to confirm"). */
+  tracking_days: number;
+  /** Confirm / pay window ("M to pay"). */
+  confirm_days: number;
+  flow_type: 'three_step' | 'two_step';
+  /**
+   * #3980 — day the Waiting / Paused state started. Waiting uses the day the
+   * programme first appeared; Paused uses `partner_hidden_at`. Null for every
+   * other state, or when the date is unknown.
+   */
+  state_at: string | null;
   is_main: boolean;
   /** Used everywhere, so it shows under every country tab. */
   is_worldwide: boolean;
@@ -61,7 +76,164 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   partner_availability?: unknown;
   cashback_allowed?: unknown;
   commission_store?: unknown;
+  max_cap?: unknown;
+  currency?: unknown;
+  partner_hidden_at?: unknown;
+  createdAt?: unknown;
+  created_at?: unknown;
+  /** #3984 — Brand info Upsize rollup. */
+  upsize_start_date?: unknown;
+  upsize_end_date?: unknown;
+  upsize_start_time?: unknown;
+  upsize_end_time?: unknown;
+  upsize_special_commission?: unknown;
+  upsize_max_cap?: unknown;
+  upsize_all_product_types?: unknown;
+  upsize_product_types?: unknown;
 };
+
+/** Same 30% fallback the admin program form and Fee Structure use. */
+const DEFAULT_BRAND_PAGE_FEE_PERCENT = 30;
+
+/**
+ * Fee Structure % → net factor. Non-finite / out-of-range fees fall back to 30,
+ * matching `useSystemFeePercent` / `reversePlatformFee` on the admin.
+ */
+export function resolveBrandPageFeePercent(systemFee: unknown): number {
+  if (
+    typeof systemFee === 'number' &&
+    Number.isFinite(systemFee) &&
+    systemFee >= 0 &&
+    systemFee < 100
+  ) {
+    return systemFee;
+  }
+  return DEFAULT_BRAND_PAGE_FEE_PERCENT;
+}
+
+/**
+ * Member net % → partner raw %, the inverse of the program page's Auto fee
+ * math (`reversePlatformFee`): ceil to the next hundredth so re-applying the
+ * fee never under-shoots the stored member rate.
+ */
+export function partnerRateFromMember(
+  memberRate: number,
+  feePercent: number,
+): number {
+  const fee = resolveBrandPageFeePercent(feePercent);
+  const raw = memberRate / (1 - fee / 100);
+  if (!Number.isFinite(raw)) return 0;
+  const minor = Math.ceil(Number((raw * 100).toFixed(6)));
+  return minor === 0 ? 0 : minor / 100;
+}
+
+/** Positive finite max cap, else null ("No max cap"). */
+function programmeMaxCap(offer: { max_cap?: unknown }): number | null {
+  const value = offer.max_cap;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+function programmeCurrency(offer: { currency?: unknown }): string {
+  const raw = typeof offer.currency === 'string' ? offer.currency.trim() : '';
+  return raw || 'THB';
+}
+
+function isoDay(value: unknown): string | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+  }
+  return null;
+}
+
+/** Waiting → first appearance; Paused → partner hide instant; else none. */
+function programmeStateAt(
+  offer: ProgrammeOffer,
+  state: ProgrammeState,
+): string | null {
+  if (state === 'pending_review') {
+    return isoDay(offer.createdAt ?? offer.created_at);
+  }
+  if (state === 'hidden_by_partner') {
+    return isoDay(offer.partner_hidden_at);
+  }
+  return null;
+}
+
+/** File facts for the logo / cover row; null fields stay blank on screen. */
+export type BrandMediaFileView = {
+  name: string | null;
+  uploaded_at: string | null;
+  width: number | null;
+  height: number | null;
+  size_bytes: number | null;
+};
+
+export type BrandMediaAssetFields = {
+  url?: unknown;
+  original_name?: unknown;
+  uploaded_at?: unknown;
+  width?: unknown;
+  height?: unknown;
+  size_bytes?: unknown;
+};
+
+function positiveIntOrNull(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    Number.isInteger(value)
+    ? value
+    : null;
+}
+
+/** Basename from a stored original_name or URL path; nothing invented. */
+function mediaFileName(
+  asset: BrandMediaAssetFields | null | undefined,
+): string | null {
+  if (!asset) return null;
+  const original =
+    typeof asset.original_name === 'string' ? asset.original_name.trim() : '';
+  if (original) {
+    const base = original.split(/[/\\]/).pop()?.trim();
+    if (base) return base;
+  }
+  const url = typeof asset.url === 'string' ? asset.url.trim() : '';
+  if (!url) return null;
+  try {
+    const path = url.includes('://') ? new URL(url).pathname : url;
+    const base = path.split('/').pop()?.split('?')[0]?.trim();
+    return base || null;
+  } catch {
+    return null;
+  }
+}
+
+export function mediaFileView(
+  asset: BrandMediaAssetFields | null | undefined,
+): BrandMediaFileView | null {
+  if (!asset || typeof asset !== 'object') return null;
+  const name = mediaFileName(asset);
+  const uploaded_at = isoDay(asset.uploaded_at);
+  const width = positiveIntOrNull(asset.width);
+  const height = positiveIntOrNull(asset.height);
+  const size_bytes = positiveIntOrNull(asset.size_bytes);
+  if (
+    !name &&
+    !uploaded_at &&
+    width == null &&
+    height == null &&
+    size_bytes == null
+  ) {
+    return null;
+  }
+  return { name, uploaded_at, width, height, size_bytes };
+}
 
 const PARTNER_LABELS: Record<string, string> = {
   involve: 'Involve Asia',
@@ -153,16 +325,24 @@ export function linkCountries(offer: ProgrammeOffer): string[] {
 
 export function programmeView(offer: ProgrammeOffer): ProgrammeView {
   const approval = totalApproval(offer);
+  const period = resolveTrackingPeriod(offer);
   const id = String(offer._id ?? '');
+  const state = programmeState(offer);
   return {
     offer_id: id,
     name: text(offer.offer_name) || text(offer.offer_name_display) || id,
     partner: partnerLabel(offer.source),
     source: text(offer.source) || 'manual',
-    state: programmeState(offer),
+    state,
     highest_rate: highestRate(offer),
+    max_cap: programmeMaxCap(offer),
+    currency: programmeCurrency(offer),
     total_approval_days: approval.days,
     approval_is_default: approval.isDefault,
+    tracking_days: period.tracking_days,
+    confirm_days: period.confirm_days,
+    flow_type: period.flow_type,
+    state_at: programmeStateAt(offer, state),
     is_main: false,
     is_worldwide: isWorldwideLink(offer),
     countries: linkCountries(offer),
@@ -259,6 +439,10 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'partner_availability',
   'cashback_allowed',
   'commission_store',
+  'max_cap',
+  'currency',
+  'partner_hidden_at',
+  'createdAt',
   'countries',
   'countries_iso',
   'validation_terms',
@@ -274,6 +458,15 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'offer_display_tags',
   'extra_store',
   'is_platform',
+  // #3984 — Brand info Upsize row (Bangkok window on each programme).
+  'upsize_start_date',
+  'upsize_end_date',
+  'upsize_start_time',
+  'upsize_end_time',
+  'upsize_special_commission',
+  'upsize_max_cap',
+  'upsize_all_product_types',
+  'upsize_product_types',
   'logo',
   'logo_desktop',
   'logo_mobile',
@@ -289,11 +482,13 @@ export type OfferMediaFields = {
   logo_circle?: string;
   banner?: string;
   banner_mobile?: string;
+  logo_asset?: BrandMediaAssetFields | null;
+  banner_asset?: BrandMediaAssetFields | null;
 };
 
 /** Brand fields the list and page read; media names stay in this read-only module. */
 export const BRAND_PAGE_BRAND_FIELDS =
-  '_id brand_name is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
+  '_id brand_name brand_slug former_slugs is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
 
 export type BrandPageMedia = Partial<
   Pick<
@@ -305,11 +500,17 @@ export type BrandPageMedia = Partial<
     | 'logo_circle_asset'
     | 'banner_asset'
   >
->;
+> & {
+  brand_slug?: string;
+  former_slugs?: string[];
+};
 
 /**
  * Logo and cover exactly as the app shows them for this link: the brand's own
- * first, else the link's, and only images the app trusts.
+ * first, else the link's, and only images the app trusts. File details (#3980)
+ * come from the brand's own assets when it has them; otherwise from the link
+ * that supplied the image. Missing pixel / byte fields stay null — never
+ * invented for older uploads.
  */
 export function brandPageMedia(
   brand: BrandPageMedia,
@@ -320,10 +521,22 @@ export function brandPageMedia(
     brand as Brand,
     (link ?? {}) as Offer,
   );
+  const logoIsBrand = Boolean(own.logo || own.logo_circle);
+  const coverIsBrand = Boolean(own.banner);
+  const logoAsset = logoIsBrand
+    ? ((brand.logo_circle_asset as BrandMediaAssetFields | undefined) ??
+      (brand.logo_asset as BrandMediaAssetFields | undefined) ??
+      null)
+    : ((link?.logo_asset as BrandMediaAssetFields | undefined) ?? null);
+  const coverAsset = coverIsBrand
+    ? ((brand.banner_asset as BrandMediaAssetFields | undefined) ?? null)
+    : ((link?.banner_asset as BrandMediaAssetFields | undefined) ?? null);
   return {
     logo: shown.logo ?? '',
     cover: shown.banner ?? '',
-    logo_is_brand: Boolean(own.logo || own.logo_circle),
-    cover_is_brand: Boolean(own.banner),
+    logo_is_brand: logoIsBrand,
+    cover_is_brand: coverIsBrand,
+    logo_file: shown.logo ? mediaFileView(logoAsset) : null,
+    cover_file: shown.banner ? mediaFileView(coverAsset) : null,
   };
 }
