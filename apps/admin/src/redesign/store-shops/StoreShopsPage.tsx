@@ -333,7 +333,7 @@ export default function StoreShopsPage() {
           readOnly={!mayWrite}
           error={saveError}
           linkNameCheckWaiting={false}
-          linkNameCheckMessage={linkCheckMessage}
+          linkNameCheckMessage={linkNameCheckMessage}
         />
       </DetailPanelDock>
 
