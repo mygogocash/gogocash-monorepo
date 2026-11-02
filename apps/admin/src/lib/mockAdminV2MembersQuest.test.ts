@@ -1310,6 +1310,15 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         "reason must be shorter than or equal to 500 characters, reason must be a string",
       );
       expect(answer(credit({ reason: "x".repeat(500) })).status).toBe(201);
+      // UTF-16 code units, as the API counts them: an emoji is 2.
+      expect(answer(credit({ reason: "\u{1F600}".repeat(250) })).status).toBe(
+        201,
+      );
+      expectRefusal(
+        credit({ reason: "\u{1F600}".repeat(251) }),
+        400,
+        "reason must be shorter than or equal to 500 characters",
+      );
     });
 
     it("a superadmin or the Accountant may credit, and the role check comes before the drawn state", () => {

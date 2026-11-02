@@ -490,9 +490,9 @@ export const ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH = 500;
  * - `expected_currency`: "expected_currency must be one of the following
  *   values: THB, USD", "expected_currency should not be empty",
  *   "expected_currency must be a string";
- * - `reason`, trimmed first (so only spaces is empty): "reason must be
- *   shorter than or equal to 500 characters", "reason should not be empty",
- *   "reason must be a string".
+ * - `reason`, trimmed first (so only spaces is empty) and counted in UTF-16
+ *   code units (an emoji is 2): "reason must be shorter than or equal to 500
+ *   characters", "reason should not be empty", "reason must be a string".
  */
 export interface AdminV2QuestPrizeRequest {
   /** The quest's id, 24 hex characters. */
@@ -510,10 +510,13 @@ export interface AdminV2QuestPrizeRequest {
   expected_currency: AdminV2QuestPrizeCurrency;
   /**
    * Why the prize is paid by hand (#4368): 1 to
-   * `ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH` characters after trimming, kept
-   * on the Platform activity event only. Missing, blank or longer is the
-   * pipe's 400 (see above). An API from before #4368 answers 400 "property
-   * reason should not exist", so the API and the admin ship together.
+   * `ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH` characters after trimming,
+   * counted in UTF-16 code units as JavaScript's `length` and a text box's
+   * `maxLength` count them (an emoji is 2), so a box capped at that number
+   * never holds a reason the API refuses. Kept on the Platform activity event
+   * only. Missing, blank or longer is the pipe's 400 (see above). An API from
+   * before #4368 answers 400 "property reason should not exist", so the API
+   * and the admin ship together.
    */
   reason: string;
 }

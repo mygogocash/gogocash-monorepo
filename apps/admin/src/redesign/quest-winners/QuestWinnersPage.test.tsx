@@ -544,6 +544,62 @@ describe("1C Pay a prize into the wallet", () => {
     );
   });
 
+  it("given a reason typed for Krit > then Nok's prize opens with an empty reason and the tick off, so no reason carries over to another winner (#4368)", async () => {
+    const user = userEvent.setup();
+    const krit = await openPanel(user, "Reason typed for Krit, rank 2");
+    await user.click(
+      within(krit).getByRole("checkbox", {
+        name: "I checked that Krit holds rank 2 and the prize is 800.00 THB",
+      }),
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Pay into wallet for rank 3, Nok" }),
+    );
+
+    const nok = screen.getByRole("dialog", PAY_PANEL);
+    const reason = within(nok).getByLabelText(/Reason/, {
+      selector: "textarea",
+    }) as HTMLTextAreaElement;
+    const tick = within(nok).getByRole("checkbox", {
+      name: "I checked that Nok holds rank 3 and the prize is 500.00 THB",
+    }) as HTMLInputElement;
+    expect(reason.value).toBe("");
+    expect(tick.checked).toBe(false);
+    expect(tick.disabled).toBe(true);
+    expect(
+      (
+        within(nok).getByRole("button", {
+          name: "Pay 500.00 THB into the wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("caps the reason at 500 UTF-16 code units, the API's count, and sends an emoji-heavy reason at the limit whole (#4368)", async () => {
+    const user = userEvent.setup();
+    const panel = await openPanel(user, null);
+    const reason = within(panel).getByLabelText(/Reason/, {
+      selector: "textarea",
+    }) as HTMLTextAreaElement;
+    expect(reason.maxLength).toBe(500);
+
+    await user.click(reason);
+    await user.paste("\u{1F600}".repeat(251));
+    expect(reason.value).toBe("\u{1F600}".repeat(250));
+    await user.click(within(panel).getByRole("checkbox"));
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      reason: "\u{1F600}".repeat(250),
+    });
+  });
+
   it("given the rank changed hands > then the server's words and the list reloads", async () => {
     const user = userEvent.setup();
     api.post.mockRejectedValue(

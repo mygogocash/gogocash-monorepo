@@ -716,11 +716,24 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       fields(CONTRACT, "AdminV2QuestPrizeRequest").required,
     );
     expect(dto).toContain(
-      "  @IsString()\n  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))\n  @IsNotEmpty()\n  @MaxLength(REWARD_REASON_MAX)\n  reason: string;",
+      "  @IsString()\n  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))\n  @IsNotEmpty()\n  @MaxCodeUnits(REWARD_REASON_MAX)\n  reason: string;",
     );
     expect(API_PRIZE_DTO).toContain(
       "import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';",
     );
+    // The pipe, the service and this mock all count UTF-16 code units (an
+    // emoji is 2), so the mock's words for a long reason are the API's.
+    expect(API_PRIZE_DTO).toContain(
+      "import { MaxCodeUnits } from 'src/common/max-code-units';",
+    );
+    const codeUnits = readSource("apps/api/src/common/max-code-units.ts");
+    expect(codeUnits).toContain("name: 'maxLength',");
+    expect(codeUnits).toContain(
+      "typeof value === 'string' && value.length <= maximum",
+    );
+    expect(
+      readSource("apps/admin/src/lib/mockAdminV2MembersQuest.ts"),
+    ).toContain('if (!(typeof value === "string" && value.length <= max)) {');
     expect(API_WITHDRAWALS).toContain("reason: questRank.reason,");
     const unreasoned = await call("POST", "withdraw/distribute-quest-rank", {
       ...PRIZE,

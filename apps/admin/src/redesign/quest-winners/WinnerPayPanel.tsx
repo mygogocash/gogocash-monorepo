@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH } from "@gogocash/contracts";
 import { useState, type ChangeEvent } from "react";
 
 import type { QuestLeaderboardRow } from "@/types/quest";
@@ -63,6 +64,7 @@ export default function WinnerPayPanel({
       help={REASON_HELP}
       rows={3}
       value={reason}
+      maxLength={ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH}
       disabled={busy}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
         setReason(event.target.value)

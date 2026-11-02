@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useSession } from "next-auth/react";
+import { ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH } from "@gogocash/contracts";
 import Label from "@/components/form/Label";
 import TextArea from "@/components/form/input/TextArea";
 import { ControlButton, ControlLink } from "@/components/ui/control/Control";
@@ -158,6 +159,7 @@ export default function QuestWinnerPayoutCell({
               disabled={busy}
               placeholder="Why this prize is paid by hand"
               hint="Saved to Platform activity."
+              maxLength={ADMIN_V2_QUEST_PRIZE_REASON_MAX_LENGTH}
             />
           </div>
           {error ? (

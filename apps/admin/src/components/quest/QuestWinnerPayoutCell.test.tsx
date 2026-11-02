@@ -107,6 +107,31 @@ describe("QuestWinnerPayoutCell", () => {
     expect(distributeQuestRank).not.toHaveBeenCalled();
   });
 
+  it("given a pasted reason past 500 UTF-16 code units > then the box keeps the first 500, the API's count, and an emoji-heavy reason at the limit is sent whole (#4368)", async () => {
+    const user = userEvent.setup();
+    render(
+      <QuestWinnerPayoutCell
+        questId="quest-aug"
+        row={unpaid}
+        canPay
+        onPaid={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Distribute" }));
+    const box = screen.getByLabelText(/Reason/) as HTMLTextAreaElement;
+    expect(box.maxLength).toBe(500);
+    await user.click(box);
+    await user.paste("\u{1F600}".repeat(251));
+    expect(box.value).toBe("\u{1F600}".repeat(250));
+    await user.click(screen.getByRole("button", { name: "Credit wallet" }));
+
+    await waitFor(() => expect(distributeQuestRank).toHaveBeenCalledTimes(1));
+    expect(distributeQuestRank.mock.calls[0][0]).toMatchObject({
+      reason: "\u{1F600}".repeat(250),
+    });
+  });
+
   it("given canPay is false > then Distribute stays hidden", () => {
     render(
       <QuestWinnerPayoutCell

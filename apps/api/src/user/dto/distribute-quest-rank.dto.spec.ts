@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';
+import { requireTrimmedString } from 'src/common/mongo-query';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { RequestDistributeQuestRank } from './distribute-quest-rank.dto';
@@ -94,5 +95,59 @@ describe('RequestDistributeQuestRank > reason (#4368)', () => {
     await expect(
       pipe.transform({ ...prize, reason: ` ${reason} ` }, metadata),
     ).resolves.toMatchObject({ reason });
+  });
+
+  // The pipe counts UTF-16 code units, as the service, the admin's text boxes
+  // and its mock do: an emoji is 2. class-validator's @MaxLength counted an
+  // emoji as 1 and skipped variation selectors, so it passed reasons the
+  // service then refused.
+  it.each([
+    ['251 emoji, 502 UTF-16 code units', '\u{1F600}'.repeat(251)],
+    [
+      '400 letters and 101 variation selectors, 501 code units',
+      `${'x'.repeat(400)}${'️'.repeat(101)}`,
+    ],
+  ])(
+    'given %s > then the pipe refuses it in its own words',
+    async (_label, reason) => {
+      expect(await refusedWith({ ...prize, reason })).toEqual([
+        'reason must be shorter than or equal to 500 characters',
+      ]);
+    },
+  );
+
+  it('given 250 emoji, 500 UTF-16 code units > then it is accepted whole', async () => {
+    const reason = '\u{1F600}'.repeat(250);
+    await expect(
+      pipe.transform({ ...prize, reason }, metadata),
+    ).resolves.toMatchObject({ reason });
+  });
+
+  it('never passes a reason the service refuses, nor refuses one it takes', async () => {
+    const samples = [
+      'x'.repeat(500),
+      'x'.repeat(501),
+      '\u{1F600}'.repeat(250),
+      '\u{1F600}'.repeat(251),
+      `${'x'.repeat(499)}\u{1F600}`,
+      `${'x'.repeat(400)}${'️'.repeat(100)}`,
+      `${'x'.repeat(400)}${'️'.repeat(101)}`,
+      'ก่'.repeat(250),
+      `${'ก่'.repeat(250)}ก`,
+      '   ',
+    ];
+    for (const reason of samples) {
+      const piped = await pipe.transform({ ...prize, reason }, metadata).then(
+        () => true,
+        () => false,
+      );
+      let served = true;
+      try {
+        requireTrimmedString(reason, REWARD_REASON_MAX, 'reason');
+      } catch {
+        served = false;
+      }
+      expect([reason.length, piped]).toEqual([reason.length, served]);
+    }
   });
 });

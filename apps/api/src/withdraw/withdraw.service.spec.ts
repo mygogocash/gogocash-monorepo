@@ -2163,6 +2163,7 @@ describe('WithdrawService', () => {
       ['missing', undefined],
       ['only spaces', '   '],
       ['longer than 500 characters', 'x'.repeat(501)],
+      ['251 emoji, 502 UTF-16 code units', '\u{1F600}'.repeat(251)],
     ])(
       'refuses a reason that is %s before it reads the quest (#4368)',
       async (_label, reason) => {
@@ -2224,8 +2225,32 @@ describe('WithdrawService', () => {
       const [[row], options] = mocks.conversionModel.create.mock.calls[0];
       expect(eventSession).toBeDefined();
       expect(eventSession).toBe(options.session);
-      // The reason is kept on the event only, never on the money row.
+      // The reason is kept on the event only, never on the money row, under
+      // any key.
       expect(row).not.toHaveProperty('reason');
+      expect(JSON.stringify(row)).not.toContain(
+        'Paid by hand after the board fix',
+      );
+    });
+
+    it('credits a reason of 250 emoji, 500 UTF-16 code units, and keeps it whole on the event (#4368)', async () => {
+      const reason = '\u{1F600}'.repeat(250);
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          { _id: new Types.ObjectId(), ...value },
+        ],
+      );
+
+      await mocks.service.distributeQuestRank(
+        { ...body, reason },
+        commandKey,
+        actor,
+      );
+
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(
+        mocks.adminActivity.appendRequired.mock.calls[0][0].metadata.reason,
+      ).toBe(reason);
     });
 
     it.each([
