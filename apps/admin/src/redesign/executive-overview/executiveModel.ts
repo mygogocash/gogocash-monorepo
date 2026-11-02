@@ -15,7 +15,6 @@ import type {
 
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { toCsv } from "@/lib/csvExport";
-import { lastMonthRange, thisMonthRange } from "@/lib/insightRange";
 import type { DashboardAlert, DashboardStatisticsBundle } from "@/types/api";
 
 import {
@@ -28,7 +27,7 @@ import {
   type Delta,
   type KpiLine,
 } from "../dashboard/dashboardModel";
-import { EMPTY_VALUE, formatDateTimeParts, formatMoney } from "../format";
+import { EMPTY_VALUE, formatMoney } from "../format";
 import type { StatusTone } from "../ui/statusTones";
 
 type Answer = AdminV2DashboardInsightsAnswer;
@@ -59,19 +58,62 @@ const PRESET_RANGE = {
   All: "all",
 } as const;
 
+/*
+ * Bangkok days. The API cuts every window on Bangkok days (UTC+7, no
+ * daylight saving), so the page names them, asks for them and buckets them
+ * the same way on every viewer's machine: never the viewer's own clock.
+ */
+const BANGKOK = "Asia/Bangkok";
+
+/** The calendar day in Bangkok as "YYYY-MM-DD", the server's bucket key. */
+function bangkokDay(date: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: BANGKOK,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** "2026-10" as a count of months, to step through months. */
+function monthIndex(key: string): number {
+  return Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+}
+
+function monthKey(index: number): string {
+  const year = Math.floor(index / 12);
+  return `${year}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+/** The number of the month's last day: 28 to 31. */
+function lastDateOf(index: number): number {
+  return new Date(
+    Date.UTC(Math.floor(index / 12), (index % 12) + 1, 0),
+  ).getUTCDate();
+}
+
 /**
  * What the API is asked for. This month and Last month are calendar windows
  * (`custom:<from>:<to>`), which the API reads as Bangkok days with both days
- * included, and compares with the same number of days before.
+ * included, and compares with the same number of days before. Today is
+ * Bangkok's today: at 01:00 on 1 November in Bangkok, This month is November
+ * even where the viewer's clock still says 31 October.
  */
 export function periodRange(
   period: ExecPeriod,
   now: Date,
 ): AdminV2DashboardRange {
   if (period === "This month" || period === "Last month") {
-    const { from, to } =
-      period === "This month" ? thisMonthRange(now) : lastMonthRange(now);
-    return `custom:${from}:${to}`;
+    const today = bangkokDay(now);
+    const month = monthIndex(today);
+    if (period === "This month") return `custom:${monthKey(month)}-01:${today}`;
+    const last = month - 1;
+    return `custom:${monthKey(last)}-01:${monthKey(last)}-${lastDateOf(last)}`;
   }
   return PRESET_RANGE[period];
 }
@@ -81,18 +123,15 @@ const MONTHS_SHOWN = 6;
 
 /**
  * The month chart's own read: five whole calendar months and this one so far
- * (board 1A's "Last 6 months", whatever the period). The API's month bundle
- * holds only the months inside the window it was asked for, so the page's
- * own 30D read would give two bars, the first a part month.
+ * (board 1A's "Last 6 months", whatever the period), on Bangkok's calendar.
+ * The API's month bundle holds only the months inside the window it was
+ * asked for, so the page's own 30D read would give two bars, the first a
+ * part month.
  */
 export function monthsRange(now: Date): AdminV2DashboardRange {
-  const first = new Date(
-    now.getFullYear(),
-    now.getMonth() - (MONTHS_SHOWN - 1),
-    1,
-    12,
-  );
-  return `custom:${thisMonthRange(first).from}:${thisMonthRange(now).to}`;
+  const today = bangkokDay(now);
+  const first = monthKey(monthIndex(today) - (MONTHS_SHOWN - 1));
+  return `custom:${first}-01:${today}`;
 }
 
 const PERIOD_WORDS: Record<ExecPeriod, string> = {
@@ -117,8 +156,15 @@ export function periodSentence(period: ExecPeriod): string {
 
 const MS_DAY = 86_400_000;
 
+/**
+ * "15/10/2026": the Bangkok day an instant falls on, the day the API cut,
+ * on every viewer's machine. Unreadable input is the kit's "—".
+ */
 function day(value: string): string {
-  return formatDateTimeParts(value).date;
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) return EMPTY_VALUE;
+  const [year, month, date] = bangkokDay(new Date(at)).split("-");
+  return `${date}/${month}/${year}`;
 }
 
 /** "16/09 to 15/10/2026": the first year is left out when both share it. */
@@ -454,23 +500,6 @@ const EMPTY_TITLE: Record<ChartKey, string> = {
   newMembers: "No new members in this period",
 };
 
-const BANGKOK = "Asia/Bangkok";
-
-/** The calendar day in Bangkok as "YYYY-MM-DD", the server's bucket key. */
-function bangkokDay(date: Date): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: BANGKOK,
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    })
-      .formatToParts(date)
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
 /** Every day of the window, a day the server skipped as 0. */
 function fillDays(
   period: { from: string; to: string },
@@ -489,16 +518,6 @@ function fillDays(
     if (key >= last) break;
   }
   return days;
-}
-
-/** "2026-10" as a count of months, to step through months. */
-function monthIndex(key: string): number {
-  return Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
-}
-
-function monthKey(index: number): string {
-  const year = Math.floor(index / 12);
-  return `${year}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
 
 /**
@@ -542,14 +561,23 @@ function monthDate(key: string): Date {
   return new Date(`${key}-01T00:00:00.000Z`);
 }
 
-/** The window's last month when the window stops before that month ends. */
-function partialMonth(to: string): string | null {
+/**
+ * The window's last month while it is not whole: the window stops before
+ * that month's last day, or the numbers were made before the window ends.
+ * The month read always runs to the end of today, so on a month's last day
+ * that month is still so far until midnight in Bangkok.
+ */
+function partialMonth(
+  to: string,
+  lastUpdated: string | null | undefined,
+): string | null {
   const at = Date.parse(to);
   if (!Number.isFinite(at)) return null;
   const end = bangkokDay(new Date(at));
-  const [year, month, date] = end.split("-").map(Number);
-  const lastDate = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return date < lastDate ? end.slice(0, 7) : null;
+  const made = Date.parse(lastUpdated ?? "");
+  const running = Number.isFinite(made) && made < at;
+  const cut = Number(end.slice(8, 10)) < lastDateOf(monthIndex(end));
+  return running || cut ? end.slice(0, 7) : null;
 }
 
 const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -615,7 +643,9 @@ export function buildChart(
     ? fillDays(answer.period, points)
     : fillMonths(answer.period, points);
 
-  const partial = byDay ? null : partialMonth(answer.period.to);
+  const partial = byDay
+    ? null
+    : partialMonth(answer.period.to, answer.lastUpdated);
   const max = Math.max(0, ...entries.map(([, value]) => value));
   const bars: ChartBar[] = entries.map(([bucket, value]) => {
     const label = byDay

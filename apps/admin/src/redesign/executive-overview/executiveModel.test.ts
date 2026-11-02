@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
-import { formatDateTimeParts } from "../format";
 import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   CARD_LABELS,
@@ -32,7 +31,31 @@ import {
   noSalesAnswer,
 } from "./executiveSample";
 
-const day = (iso: string) => formatDateTimeParts(iso).date;
+/**
+ * Runs `run` on a machine set to `zone`, then puts the zone back. The API
+ * cuts every window on Bangkok days, so what the page says of them must not
+ * move with the viewer's clock: these zones are a day either side of it.
+ */
+const VIEWER_ZONES = [
+  "UTC",
+  "Asia/Shanghai",
+  "America/Los_Angeles",
+  "Pacific/Kiritimati",
+] as const;
+
+function inZone<T>(zone: string, run: () => T): T {
+  const saved = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return run();
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+}
+
+/** The sample's 30 days: 12:00 in Bangkok on 15/09 to 12:00 on 15/10/2026. */
+const SAMPLE_SPAN = "15/09 to 15/10/2026";
 
 /** "2,480,320.00 THB Up 8.2%" for each line of a card. */
 function read(card: ScoreCard | undefined): string[] {
@@ -49,7 +72,8 @@ function card(cards: ScoreCard[], key: ScoreCard["key"]) {
 }
 
 describe("periodRange", () => {
-  const now = new Date(2026, 9, 15, 12, 0, 0);
+  // 12:00 in Bangkok on 15/10/2026.
+  const now = new Date("2026-10-15T05:00:00.000Z");
 
   it("sends the four windows as the API names them", () => {
     expect(periodRange("7D", now)).toBe("7d");
@@ -61,13 +85,51 @@ describe("periodRange", () => {
   it("sends This month and Last month as calendar windows the API reads", () => {
     expect(periodRange("This month", now)).toBe("custom:2026-10-01:2026-10-15");
     expect(periodRange("Last month", now)).toBe("custom:2026-09-01:2026-09-30");
+    // Over a year's end, and a leap February.
+    expect(
+      periodRange("Last month", new Date("2027-01-10T05:00:00.000Z")),
+    ).toBe("custom:2026-12-01:2026-12-31");
+    expect(
+      periodRange("Last month", new Date("2028-03-05T05:00:00.000Z")),
+    ).toBe("custom:2028-02-01:2028-02-29");
   });
 
   it("asks for the month chart's last six months on their own: five whole months and this one so far", () => {
     expect(monthsRange(now)).toBe("custom:2026-05-01:2026-10-15");
-    expect(monthsRange(new Date(2026, 1, 10, 12, 0, 0))).toBe(
+    expect(monthsRange(new Date("2026-02-10T05:00:00.000Z"))).toBe(
       "custom:2025-09-01:2026-02-10",
     );
+  });
+
+  it("asks for Bangkok's month, whatever the viewer's clock says", () => {
+    // 01:00 on 01/11 in Bangkok: still 31/10 in UTC and in Los Angeles.
+    const justAfter = new Date("2026-10-31T18:00:00.000Z");
+    // 23:30 on 31/10 in Bangkok: already 01/11 in Kiritimati (UTC+14).
+    const justBefore = new Date("2026-10-31T16:30:00.000Z");
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, periodRange("This month", justAfter)]).toEqual([
+          zone,
+          "custom:2026-11-01:2026-11-01",
+        ]);
+        expect([zone, periodRange("Last month", justAfter)]).toEqual([
+          zone,
+          "custom:2026-10-01:2026-10-31",
+        ]);
+        expect([zone, monthsRange(justAfter)]).toEqual([
+          zone,
+          "custom:2026-06-01:2026-11-01",
+        ]);
+        expect([zone, periodRange("This month", justBefore)]).toEqual([
+          zone,
+          "custom:2026-10-01:2026-10-31",
+        ]);
+        expect([zone, monthsRange(justBefore)]).toEqual([
+          zone,
+          "custom:2026-05-01:2026-10-31",
+        ]);
+      });
+    }
   });
 
   it("charts 30D, 90D and All by month, and the windows of a month or less by day", () => {
@@ -83,8 +145,36 @@ describe("the scorecard sentence", () => {
   it("names the window and the window before", () => {
     const answer = executiveAnswer();
     expect(scorecardSentence("30D", answer)).toBe(
-      `${day(answer.period.from).slice(0, 5)} to ${day(answer.period.to)}, against the 30 days before. Pick a number to chart it.`,
+      `${SAMPLE_SPAN}, against the 30 days before. Pick a number to chart it.`,
     );
+  });
+
+  it("names the window on Bangkok days, the days the API cut, whatever the viewer's clock says", () => {
+    const october = executiveAnswer({
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    const all = executiveAnswer({
+      range: "all",
+      period: {
+        from: "1970-01-01T00:00:00.000Z",
+        to: "2026-11-01T18:00:00.000Z",
+      },
+    });
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, scorecardSentence("Last month", october)]).toEqual([
+          zone,
+          "01/10 to 31/10/2026, against the 31 days before. Pick a number to chart it.",
+        ]);
+        expect([zone, scorecardSentence("All", all)]).toEqual([
+          zone,
+          "All time, to 02/11/2026. Pick a number to chart it.",
+        ]);
+      });
+    }
   });
 
   it("says a one-day window is against the day before", () => {
@@ -127,15 +217,13 @@ describe("the scorecard sentence", () => {
         ...answer,
         kpis: { ...answer.kpis, prior: null },
       }),
-    ).toBe(
-      `${day(answer.period.from).slice(0, 5)} to ${day(answer.period.to)}. Pick a number to chart it.`,
-    );
+    ).toBe(`${SAMPLE_SPAN}. Pick a number to chart it.`);
   });
 
   it("says All has no period before", () => {
     const answer = executiveAnswer({ range: "all" });
     expect(scorecardSentence("All", answer)).toBe(
-      `All time, to ${day(answer.period.to)}. Pick a number to chart it.`,
+      "All time, to 15/10/2026. Pick a number to chart it.",
     );
   });
 
@@ -174,6 +262,24 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "newMembers"))).toEqual(["312 Down 8.5%"]);
     expect(read(card(cards, "liveBrands"))).toEqual(["204 of 633 Right now"]);
     expect(read(card(cards, "fees"))).toEqual(["6,240.00 THB All time"]);
+  });
+
+  it("1E: Live brands with either count missing is Not available yet, never 'of NaN'", () => {
+    const catalog = executiveAnswer().catalogHealth as NonNullable<
+      ReturnType<typeof executiveAnswer>["catalogHealth"]
+    >;
+    for (const broken of [
+      { ...catalog, totalOffers: undefined },
+      { ...catalog, liveOffers: null },
+    ]) {
+      const cards = buildCards(
+        executiveAnswer({
+          catalogHealth: broken as unknown as typeof catalog,
+        }),
+        "30D",
+      );
+      expect(card(cards, "liveBrands")?.lines).toEqual([]);
+    }
   });
 
   it("labels the partners' payout as commission; member cashback and GoGoCash's share are not sent yet", () => {
@@ -363,6 +469,40 @@ describe("buildChart", () => {
     }
   });
 
+  it("cuts the money over a bar to whole units, never rounds it up", () => {
+    const base = monthsAnswer();
+    const stats = base.statistics as NonNullable<typeof base.statistics>;
+    const chart = buildChart(
+      monthsAnswer({
+        statistics: {
+          ...stats,
+          month: {
+            ...stats.month,
+            series: stats.month.series.map((s) =>
+              s.name === "Sale Amount"
+                ? { ...s, data: [1620400.75, 0, 0, 0, 0, 999.99] }
+                : s,
+            ),
+          },
+        },
+      }),
+      "30D",
+      "sales",
+    );
+    expect([chart.bars[0].text, chart.bars[5].text]).toEqual([
+      "1,620,400",
+      "999",
+    ]);
+    expect(chart.summary).toContain("May 1,620,400,");
+  });
+
+  it("scales each bar by its value against the tallest", () => {
+    const chart = buildChart(monthsAnswer(), "30D", "sales");
+    const heights = chart.bars.map((b) => Math.round(b.heightPct * 10) / 10);
+    // Sep 2,388,900 is the tallest; May 1,620,400 is 67.8% of it.
+    expect(heights).toEqual([67.8, 77.2, 84.2, 90.2, 100, 51.9]);
+  });
+
   it("1B: the chart follows the picked card", () => {
     const chart = buildChart(monthsAnswer(), "30D", "conversions");
     expect(chart.title).toBe("Conversions by month");
@@ -504,6 +644,8 @@ describe("buildChart", () => {
 
   it("says so far only of a month the window stops inside", () => {
     const answer = monthsAnswer({
+      // Made on 02/11: October is over.
+      lastUpdated: "2026-11-02T03:00:00.000Z",
       period: {
         from: "2026-04-30T17:00:00.000Z",
         to: "2026-10-31T16:59:59.999Z",
@@ -519,6 +661,59 @@ describe("buildChart", () => {
       "Oct",
     ]);
     expect(chart.sentence).toBe("Last 6 months. Amounts in THB.");
+  });
+
+  it("on a month's last day, the month is still so far: the read ends at the end of today", () => {
+    const answer = monthsAnswer({
+      // 10:00 on 31/10 in Bangkok; the read runs to 23:59 that day.
+      lastUpdated: "2026-10-31T03:00:00.000Z",
+      period: {
+        from: "2026-04-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    const chart = buildChart(answer, "30D", "sales");
+    expect(chart.bars.map((b) => b.label).slice(-2)).toEqual([
+      "Sep",
+      "Oct so far",
+    ]);
+    expect(chart.sentence).toBe(
+      "Last 6 months. October runs to 31/10/2026. Amounts in THB.",
+    );
+  });
+
+  it("dates the chart on Bangkok days, whatever the viewer's clock says", () => {
+    const october = executiveAnswer({
+      lastUpdated: "2026-11-02T03:00:00.000Z",
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        const byDay = buildChart(october, "Last month", "sales");
+        expect([zone, byDay.sentence]).toEqual([
+          zone,
+          "01/10/2026 to 31/10/2026. Amounts in THB.",
+        ]);
+        expect([zone, byDay.bars[0].label, byDay.bars.at(-1)?.label]).toEqual([
+          zone,
+          "01/10",
+          "31/10",
+        ]);
+        const byMonth = buildChart(monthsAnswer(), "30D", "sales");
+        expect([zone, byMonth.sentence]).toEqual([
+          zone,
+          "Last 6 months. October runs to 15/10/2026. Amounts in THB.",
+        ]);
+        const none = buildChart(noSalesAnswer(), "7D", "sales");
+        expect([zone, none.empty?.text]).toEqual([
+          zone,
+          "No partner sent a sale between 01/10 and 08/10/2026.",
+        ]);
+      });
+    }
   });
 
   it("1F: sales in another currency only: the THB chart says no THB sales, never that no partner sent a sale", () => {
@@ -563,7 +758,7 @@ describe("buildChart", () => {
 
   it("1F: each empty chart names what is missing", () => {
     const answer = noSalesAnswer();
-    const between = `${day(answer.period.from).slice(0, 5)} and ${day(answer.period.to)}`;
+    const between = "01/10 and 08/10/2026";
     expect(buildChart(answer, "7D", "conversions").empty).toEqual({
       title: "No conversions in this period",
       text: `No partner sent a sale between ${between}.`,
@@ -587,7 +782,7 @@ describe("buildChart", () => {
     expect(chart.title).toBe("Sales through GoGoCash by day");
     expect(chart.empty).toEqual({
       title: "No sales in this period",
-      text: `No partner sent a sale between ${day(answer.period.from).slice(0, 5)} and ${day(answer.period.to)}.`,
+      text: "No partner sent a sale between 01/10 and 08/10/2026.",
     });
   });
 
@@ -848,9 +1043,8 @@ describe("buildRisks", () => {
 describe("export", () => {
   it("names the file after the period", () => {
     const answer = executiveAnswer();
-    const dash = (iso: string) => day(iso).replace(/\//g, "-");
     expect(exportFileName("30D", answer.period)).toBe(
-      `executive-overview-${dash(answer.period.from)}-to-${dash(answer.period.to)}.csv`,
+      "executive-overview-15-09-2026-to-15-10-2026.csv",
     );
   });
 
@@ -889,9 +1083,7 @@ describe("export", () => {
     });
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("Section,Item,Value,Unit,Change or note");
-    expect(lines[1]).toBe(
-      `Period,${day(answer.period.from)} to ${day(answer.period.to)},,,`,
-    );
+    expect(lines[1]).toBe("Period,15/09/2026 to 15/10/2026,,,");
     // The report says which brands it lists, as the page does.
     expect(lines).toContain(
       'Top brands by sales,"Ranked by THB sales, among the 6 brands with the most conversions.",,,',
@@ -960,6 +1152,55 @@ describe("export", () => {
     expect(lines[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
     expect(lines).toContain("Scorecard,Members,18240,,Right now");
   });
+
+  it("names the file and the Period line on Bangkok days, whatever the viewer's clock says", () => {
+    const answer = executiveAnswer({
+      lastUpdated: "2026-11-02T03:00:00.000Z",
+      period: {
+        from: "2026-09-30T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, exportFileName("Last month", answer.period)]).toEqual([
+          zone,
+          "executive-overview-01-10-2026-to-31-10-2026.csv",
+        ]);
+        const csv = buildExportCsv({
+          range: "Last month",
+          period: answer.period,
+          cards: buildCards(answer, "Last month"),
+          partners: buildPartners(answer),
+          brands: buildBrands(answer),
+          brandsSentence: brandsSentence(answer.topOffers.length),
+        });
+        expect([zone, csv.split("\r\n")[1]]).toEqual([
+          zone,
+          "Period,01/10/2026 to 31/10/2026,,,",
+        ]);
+      });
+    }
+  });
+
+  it("1F: a period with no sales writes the empty rate as a blank cell, and no brand line", () => {
+    const answer = noSalesAnswer();
+    const lines = buildExportCsv({
+      range: "7D",
+      period: answer.period,
+      cards: buildCards(answer, "7D"),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    }).split("\r\n");
+    expect(lines).toContain(
+      "Scorecard,Approved by partners,,,No conversions to rate",
+    );
+    expect(lines.join("\n")).not.toContain("—");
+    expect(lines.some((line) => line.startsWith("Top brands by sales,"))).toBe(
+      false,
+    );
+  });
 });
 
 describe("readExecutiveAnswer (the page's own shape check)", () => {
@@ -996,6 +1237,8 @@ describe("readExecutiveAnswer (the page's own shape check)", () => {
       { ...answer, alerts: {} },
       { ...answer, alerts: [null] },
       { ...answer, alerts: [{ ...answer.alerts[0], title: { text: "x" } }] },
+      { ...answer, alerts: [{ ...answer.alerts[0], body: { text: "x" } }] },
+      { ...answer, alerts: [{ ...answer.alerts[0], id: 7 }] },
       {},
     ];
     for (const value of broken) {

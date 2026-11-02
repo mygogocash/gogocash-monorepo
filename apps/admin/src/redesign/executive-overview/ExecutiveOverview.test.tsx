@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
 import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
-import { formatDateTimeLine, formatDateTimeParts } from "../format";
+import { formatDateTimeLine } from "../format";
 import {
   THB_NOW,
   USD_BEFORE,
@@ -63,8 +63,6 @@ vi.mock("next/link", () => ({
 }));
 
 import ExecutiveOverview from "./ExecutiveOverview";
-
-const day = (iso: string) => formatDateTimeParts(iso).date;
 
 function newClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -171,6 +169,14 @@ describe("ExecutiveOverview", () => {
     ).toBeTruthy();
     expect(within(chart).getByText("1,620,400")).toBeTruthy();
     expect(within(chart).getByText("Oct so far")).toBeTruthy();
+    // Each bar is drawn as tall as its value against the tallest (Sep).
+    const heights = [
+      ...chart.querySelectorAll<HTMLElement>('[role="img"] [style*="height"]'),
+    ].map((bar) => bar.style.height);
+    expect(heights).toHaveLength(6);
+    expect(heights[4]).toBe("100%");
+    expect(parseFloat(heights[0])).toBeCloseTo(67.83, 1);
+    expect(parseFloat(heights[5])).toBeCloseTo(51.91, 1);
     const months = rangesAsked().filter(isMonthsRead);
     expect(months).toHaveLength(1);
     const [, from, to] = months[0].split(":");
@@ -252,7 +258,11 @@ describe("ExecutiveOverview", () => {
       screen.getByText("Loading the numbers for the last 30 days."),
     ).toBeTruthy();
     expect(screen.getByText("Withdrawal fees kept")).toBeTruthy();
-    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+    // The cards' grey blocks are announced as loading, under their names.
+    const cardsLoading = screen
+      .getAllByRole("status")
+      .find((node) => node.textContent?.includes("Withdrawal fees kept"));
+    expect(cardsLoading?.textContent).toContain("Loading the numbers");
     expect(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     ).toBeDisabled();
@@ -293,6 +303,38 @@ describe("ExecutiveOverview", () => {
       await screen.findByRole("img", { name: /May 1,620,400/ }),
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("1D: a failed month read over a chart already loaded draws none of the old bars", async () => {
+    // Open the page, leave it, and come back while the six months are still
+    // cached: the month read runs again and fails.
+    const client = newClient();
+    const first = renderPage(client);
+    await screen.findByRole("img", { name: /May 1,620,400/ });
+    first.unmount();
+
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (!isMonthsRead(query.range)) return executiveAnswer();
+        throw new Error("Your session has ended. Sign in again.");
+      },
+    );
+    renderPage(client);
+    // The cached bars may show while the read runs again; once it has
+    // failed, the chart says so in their place.
+    await waitFor(() =>
+      expect(
+        within(chartRegion("Sales through GoGoCash by month")).getByRole(
+          "alert",
+        ),
+      ).toHaveTextContent("Could not load the month chart"),
+    );
+    const chart = chartRegion("Sales through GoGoCash by month");
+    expect(within(chart).getByRole("alert")).toHaveTextContent(
+      "Your session has ended. Sign in again.",
+    );
+    expect(within(chart).queryByRole("img")).toBeNull();
+    expect(within(chart).queryByText("1,620,400")).toBeNull();
   });
 
   it("a short window charts by day from the page's own read, with no month read", async () => {
@@ -523,6 +565,59 @@ describe("ExecutiveOverview", () => {
     ]);
   });
 
+  it("D22 with no sale: each currency keeps its line, and the card still says No sales", async () => {
+    const base = noSalesAnswer();
+    api.getDashboardInsights.mockResolvedValue({
+      ...base,
+      currencyBreakdown: [
+        { currency: "THB", conversions: 0, gmv: 0, payout: 0 },
+        { currency: "USD", conversions: 0, gmv: 0, payout: 0 },
+      ],
+    });
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const sales = cardText("Sales through GoGoCash");
+    expect(sales).toContain("0.00THB");
+    expect(sales).toContain("0.00USD");
+    expect(sales).toMatch(/No sales$/);
+  });
+
+  it("a brand whose sales are all still pending in two other currencies draws its row once, with no repeated key", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const answer = executiveAnswer();
+    const [shopee, ...rest] = answer.topOffers;
+    api.getDashboardInsights.mockResolvedValue({
+      ...answer,
+      topOffers: [
+        {
+          ...shopee,
+          offerName: "Pending Only",
+          moneyByCurrency: [
+            // Neither currency has sales on the page, so both shares are
+            // empty and print the same words.
+            { currency: "MYR", conversions: 2, gmv: 0, payout: 0 },
+            { currency: "SGD", conversions: 1, gmv: 0, payout: 0 },
+          ],
+        },
+        // Fewer than five brands, so the one with no sales yet is listed.
+        ...rest.slice(0, 2),
+      ],
+    });
+    try {
+      renderPage();
+      const brands = await screen.findByRole("region", {
+        name: "Top brands by sales",
+      });
+      expect(within(brands).getAllByText("Pending Only")).toHaveLength(1);
+      const keyWarnings = errors.mock.calls.filter((call) =>
+        call.some((part) => String(part).includes("same key")),
+      );
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("the trend line under a card is hidden from screen readers: the figure is the number", async () => {
     renderPage();
     const sales = await screen.findByRole("button", {
@@ -603,20 +698,56 @@ describe("ExecutiveOverview", () => {
     ).toBeTruthy();
     const answer = noSalesAnswer();
     expect(
-      screen.getByText(
-        `No partner sent a sale between ${day(answer.period.from).slice(0, 5)} and ${day(answer.period.to)}.`,
-      ),
+      screen.getByText("No partner sent a sale between 01/10 and 08/10/2026."),
     ).toBeTruthy();
     expect(
       screen.getByText("Pick a longer period to see where sales came from."),
     ).toBeTruthy();
     expect(screen.getByText("No brand had sales in this period")).toBeTruthy();
+    // With no brand listed there is nothing to rank or open.
+    const brands = screen.getByRole("region", { name: "Top brands by sales" });
+    expect(within(brands).queryByText(/^Ranked by/)).toBeNull();
+    expect(within(brands).queryByRole("link")).toBeNull();
     expect(screen.getByText("No risks right now")).toBeTruthy();
     expect(
       screen.getByText(
         `Last checked ${formatDateTimeLine(answer.lastUpdated)}.`,
       ),
     ).toBeTruthy();
+  });
+
+  it("a viewer a zone east of Bangkok reads and exports the window on Bangkok days", async () => {
+    const saved = process.env.TZ;
+    process.env.TZ = "Asia/Shanghai";
+    try {
+      api.getDashboardInsights.mockImplementation(
+        async (query: { range?: string }) =>
+          isMonthsRead(query.range)
+            ? monthsAnswer()
+            : executiveAnswer({
+                lastUpdated: "2026-11-02T03:00:00.000Z",
+                period: {
+                  from: "2026-09-30T17:00:00.000Z",
+                  to: "2026-10-31T16:59:59.999Z",
+                },
+              }),
+      );
+      renderPage();
+      expect(
+        await screen.findByText(
+          "01/10 to 31/10/2026, against the 31 days before. Pick a number to chart it.",
+        ),
+      ).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Export numbers (CSV)" }),
+      );
+      const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
+      expect(name).toBe("executive-overview-01-10-2026-to-31-10-2026.csv");
+      expect(csv.split("\r\n")[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
   });
 
   it("1G: export downloads the numbers and says where the file went", async () => {
@@ -767,6 +898,18 @@ describe("ExecutiveOverview: accessibility", () => {
     ]) {
       expect(control).toHaveAccessibleName();
     }
+  });
+
+  it("a card picked from the keyboard shows the kit's focus ring", async () => {
+    renderPage();
+    const sales = await screen.findByRole("button", {
+      name: /^Sales through GoGoCash/,
+    });
+    expect(sales).toHaveClass(
+      "focus-visible:outline-2",
+      "focus-visible:outline-offset-2",
+      "focus-visible:outline-ggc-focus",
+    );
   });
 
   it("opens no panel or dialog, so Escape leaves focus where it was", async () => {

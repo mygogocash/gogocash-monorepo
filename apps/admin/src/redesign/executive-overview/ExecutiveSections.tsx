@@ -494,12 +494,16 @@ function BrandTile({ row }: { row: BrandRow }) {
   );
 }
 
-/** One line per currency; a long line wraps inside its column. */
+/**
+ * One line per currency, in the row's currency order; a long line wraps
+ * inside its column. Keyed by place, not text: two currencies can print the
+ * same words (two empty shares when a brand's sales are all still pending).
+ */
 function Lines({ lines }: { lines: readonly string[] }) {
   return (
     <span className="text-ggc-body text-ggc-ink flex min-w-0 flex-col tabular-nums">
-      {lines.map((line) => (
-        <span key={line}>{line}</span>
+      {lines.map((line, index) => (
+        <span key={index}>{line}</span>
       ))}
     </span>
   );
