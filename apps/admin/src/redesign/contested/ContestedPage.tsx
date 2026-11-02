@@ -4,14 +4,16 @@ import type {
   AdminV2StrandedAccount,
   AdminV2StrandedAccountsResponse,
 } from "@gogocash/contracts";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { STRANDED_SEARCH_NOT_APPLIED_MESSAGE } from "@/lib/api/adminV2MoneyHomeApi";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import FilterBar from "../ui/FilterBar";
 import IdCopy from "../ui/IdCopy";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
@@ -22,15 +24,22 @@ import {
   contestedFrames,
   countLine,
   isRefusal,
+  isSearchNotApplied,
   largestBalanceFirst,
   listLine,
   maskedEmail,
   maskedPhone,
   mayLinkContested,
+  searchLine,
+  searchProblem,
   serverWords,
   thbText,
 } from "./contestedModel";
-import { useStrandedAccounts } from "./useContestedData";
+import {
+  useStrandedAccounts,
+  useStrandedSearch,
+  type StrandedSearch,
+} from "./useContestedData";
 
 const SUBTITLE =
   "MyCashback accounts with a balance that no member is linked to. Link one only when you have verified who owns it, for example from the MyCashback registration email.";
@@ -38,18 +47,24 @@ const SUBTITLE =
 const NOT_ALLOWED =
   "Seeing who claims an account and linking it need head-office access and withdrawal approval.";
 
+const SEARCH_HINT =
+  "Finds a whole account ID, email, buyer ID or phone number, never part of one. Each search is logged as a personal-data read.";
+
 const MUTED = "text-ggc-body text-ggc-ink-muted m-0";
 
 /**
  * MyCashback contested, redesign page 14 (#4197), behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=contested on /users/mycashback/contested.
  *
- * Boards: 1A the two frames and the accounts, largest balance first, with a
- * pager; 1B to 1D in WhoOwnsItDialog; 1E loading; 1F nothing waiting; 1G
- * could not load. Same API as the classic panel (#2889): the list, then the
- * preview and the adjudication. Every role reads the list, so a refusal
- * shows the server's words; only a head-office admin with withdrawal
- * approval gets "See who claims it" and Link.
+ * Boards: 1A the two frames, the server search and the accounts, largest
+ * balance first, with a pager; 1B to 1D in WhoOwnsItDialog; 1E loading; 1F
+ * nothing waiting; 1G could not load. Same API as the classic panel (#2889):
+ * the list, then the preview and the adjudication. Every role reads the
+ * list, so a refusal shows the server's words; only a head-office admin with
+ * withdrawal approval gets "See who claims it" and Link. The search (#4195
+ * BE-29) is a personal-data read the API logs: it is sent only when Search is
+ * pressed, never through the address bar, and a server that ignores it never
+ * has its whole list shown as results.
  */
 export default function ContestedPage() {
   const { isHq, apiRole, can } = usePermissions();
@@ -57,17 +72,57 @@ export default function ContestedPage() {
   const query = useStrandedAccounts();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [draft, setDraft] = useState("");
+  const [presses, setPresses] = useState(0);
+  const [search, setSearch] = useState<StrandedSearch | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [resultsPage, setResultsPage] = useState(1);
+  const [resultsPageSize, setResultsPageSize] = useState(10);
   const [opened, setOpened] = useState<AdminV2StrandedAccount | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const results = useStrandedSearch(search);
 
   const list = query.data;
   const sorted = useMemo(() => largestBalanceFirst(list?.rows ?? []), [list]);
+  const found = useMemo(
+    () => largestBalanceFirst(results.data?.rows ?? []),
+    [results.data],
+  );
 
   function open(row: AdminV2StrandedAccount) {
     // The pop-up is modal: while it is open no other account can replace it.
     if (opened !== null) return;
     setDone(null);
     setOpened(row);
+  }
+
+  function ask(q: string) {
+    const press = presses + 1;
+    setPresses(press);
+    setSearch({ q, press });
+    setResultsPage(1);
+  }
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const problem = searchProblem(draft);
+    if (problem) {
+      setSearchError(problem);
+      return;
+    }
+    setSearchError(null);
+    const q = draft.trim();
+    if (!q) {
+      setSearch(null);
+      return;
+    }
+    ask(q);
+  }
+
+  function clearSearch() {
+    setDraft("");
+    setSearch(null);
+    setSearchError(null);
   }
 
   let body: ReactNode;
@@ -108,28 +163,120 @@ export default function ContestedPage() {
       />
     );
   } else {
+    const fullList = (
+      <AccountsSection
+        headingId="contested-list-heading"
+        heading="Accounts"
+        title="MyCashback accounts"
+        list={list}
+        rows={sorted}
+        line={listLine(list)}
+        mayLink={mayLink}
+        openedId={opened?.account_id ?? null}
+        onOpen={open}
+        page={page}
+        pageSize={pageSize}
+        onPage={setPage}
+        onPageSize={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
+    );
+    let listArea: ReactNode;
+    if (search === null) {
+      listArea = fullList;
+    } else if (results.isError && isSearchNotApplied(results.error)) {
+      // The server sent its whole list: it is shown as the list, never as results.
+      listArea = (
+        <>
+          <Notice tone="rule">{STRANDED_SEARCH_NOT_APPLIED_MESSAGE}</Notice>
+          {fullList}
+        </>
+      );
+    } else if (results.isError) {
+      listArea = isRefusal(results.error) ? (
+        <p className={MUTED}>{serverWords(results.error)}</p>
+      ) : (
+        <StateBlock
+          variant="error"
+          what="search results"
+          reason={serverWords(results.error)}
+          onRetry={() => ask(search.q)}
+        />
+      );
+    } else if (!results.data) {
+      listArea = (
+        <StateBlock
+          variant="loading"
+          shape="rows"
+          count={3}
+          label="Searching MyCashback accounts"
+        />
+      );
+    } else if (results.data.rows.length === 0) {
+      listArea = (
+        <StateBlock
+          variant="empty"
+          title="No account matches this search"
+          text="Search finds a whole account ID, email, buyer ID or phone number, never part of one."
+          onClearFilters={clearSearch}
+        />
+      );
+    } else {
+      listArea = (
+        <AccountsSection
+          headingId="contested-results-heading"
+          heading="Search results"
+          title="Search results"
+          list={results.data}
+          rows={found}
+          line={searchLine(results.data)}
+          mayLink={mayLink}
+          openedId={opened?.account_id ?? null}
+          onOpen={open}
+          page={resultsPage}
+          pageSize={resultsPageSize}
+          onPage={setResultsPage}
+          onPageSize={(size) => {
+            setResultsPageSize(size);
+            setResultsPage(1);
+          }}
+        />
+      );
+    }
     body = (
       <>
         {mayLink ? null : <p className={MUTED}>{NOT_ALLOWED}</p>}
         <SummaryFrames totals={contestedFrames(list)} />
-        <AccountsSection
-          headingId="contested-list-heading"
-          heading="Accounts"
-          title="MyCashback accounts"
-          list={list}
-          rows={sorted}
-          line={listLine(list)}
-          mayLink={mayLink}
-          openedId={opened?.account_id ?? null}
-          onOpen={open}
-          page={page}
-          pageSize={pageSize}
-          onPage={setPage}
-          onPageSize={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-        />
+        <form
+          onSubmit={submitSearch}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <div className="min-w-0 flex-auto">
+            <FilterBar
+              searchLabel="Search MyCashback accounts"
+              searchPlaceholder="Account ID, email, buyer ID or phone"
+              searchValue={draft}
+              onSearchChange={setDraft}
+            />
+          </div>
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+          {search ? (
+            <Button variant="secondary" onClick={clearSearch}>
+              Clear search
+            </Button>
+          ) : null}
+        </form>
+        <p className={MUTED}>{SEARCH_HINT}</p>
+        {searchError ? (
+          <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+            {searchError}
+          </p>
+        ) : null}
+        {listArea}
       </>
     );
   }
@@ -158,6 +305,8 @@ export default function ContestedPage() {
           onLinked={(message) => {
             setDone(message);
             setOpened(null);
+            // A new logged search only when the admin asks for one.
+            setSearch(null);
             void query.refetch();
           }}
           onAnswered={() => void query.refetch()}
