@@ -38,7 +38,8 @@
     "build:preview": "eas build --profile preview",
     "build:production-closed": "eas build --platform android --profile production-closed",
     "build:production": "eas build --profile production",
-    "eas-build-pre-install": "node ../../scripts/check-expo-sdk-alignment.mjs"
+    "eas-build-pre-install": "node ../../scripts/check-expo-sdk-alignment.mjs",
+    "eas-build-post-install": "node ../../scripts/check-expo-sdk-alignment.mjs --installed"
   },
   "dependencies": {
     "@expo-google-fonts/anuphan": "^0.4.1",

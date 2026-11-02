@@ -176,16 +176,26 @@ The `eas-build-pre-install` script in `apps/app/package.json` runs
 `apps/app/expo-sdk-alignment.json` lists a pending package or an open proof, it
 refuses every release build: store distribution, or the production
 environment, which is every profile except `development`, `preview` and
-`gototrack` (#5161). Before the first 1.0.13 release build:
+`gototrack` on either platform (#5161). After `npm ci`,
+`eas-build-post-install` re-checks the installed tree, so a release build also
+fails when any package outside the reviewed held set is off the matrix. Before
+the first 1.0.13 release build:
 
 - Align the packages under `pendingBeforeProductionBuild` (they clear
   min-release-age on 4 and 7 Nov 2026). `react-native-screens` moves with
   `expo-router`, which depends on `^4.30.1`. Run the app suite, which fails on a
   second copy of any matrix package, and delete the entries in the same change.
 - On a preview build of that aligned tree, run the
-  `android-expo-modules-v2-runtime` smoke, record the EAS build ID and the
-  result on #5161, and delete the entry. The build log's `[expo-sdk-alignment]`
-  line also proves the hook ran.
+  `android-expo-modules-v2-runtime` smoke, and delete the entry. Record these
+  on #5161:
+  - the result;
+  - the commit SHA;
+  - the resolved `expo-modules-core` and `expo-modules-v2-react` versions;
+  - the EAS build ID, or the Depot run URL for a `--local` build.
+
+  The build log's `[expo-sdk-alignment]` lines also prove the hooks ran.
+- Build the first 1.0.13 release binaries from that proven commit, or from a
+  descendant whose lockfile diff touches no native package.
 - On the first 1.0.13 iOS build, check the status-bar style on a device: React
   Native 0.88.1 moved status-bar ownership to the root view controller.
 

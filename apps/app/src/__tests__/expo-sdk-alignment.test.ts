@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -47,13 +47,29 @@ const matrix = readJson<Record<string, string>>(
   path.join(path.dirname(installedExpo), "bundledNativeModules.json"),
 );
 
-/** Every lockfile copy of a package, nested or hoisted. */
+/**
+ * Every lockfile copy of a package that the app can load: hoisted, nested under
+ * a hoisted package, or under apps/app. Copies inside other workspaces
+ * (apps/admin, apps/api, packages/*) never reach the mobile binary.
+ */
 function lockCopies(name: string): string[] {
   const suffix = `node_modules/${name}`;
   return Object.keys(lockPackages).filter(
-    (lockPath) => lockPath === suffix || lockPath.endsWith(`/${suffix}`),
+    (lockPath) =>
+      (lockPath.startsWith("node_modules/") ||
+        lockPath.startsWith("apps/app/node_modules/")) &&
+      (lockPath === suffix || lockPath.endsWith(`/${suffix}`)),
   );
 }
+
+/** Native packages outside the matrix that must also have a single copy. */
+const NATIVE_CORE = [
+  "expo",
+  "expo-modules-autolinking",
+  "expo-modules-core",
+  "expo-modules-jsi",
+  "react-native",
+];
 
 /** The version the app resolves: its own nested copy first, then the hoisted one. */
 function appVersion(name: string): string | null {
@@ -124,11 +140,11 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     ).toEqual([]);
   });
 
-  it("matrix > given every matrix package > then the tree holds one copy of it", () => {
+  it("matrix > given every matrix package and the native core > then the app can load one copy of it", () => {
     // A second copy hides behind the first: the alignment check above reads the
     // copy the app resolves, while a dependent such as expo-router loads its own
     // nested copy, and autolinking links only one of them.
-    const duplicated = Object.keys(matrix)
+    const duplicated = [...new Set([...Object.keys(matrix), ...NATIVE_CORE])]
       .map((name) => ({ name, copies: lockCopies(name) }))
       .filter(({ copies }) => copies.length > 1);
     expect(
@@ -179,38 +195,107 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
 });
 
 describe("Expo SDK alignment > the release build gate", () => {
-  const profileOutput = (profile: string) =>
-    spawnSync(process.execPath, [guardScript], {
-      cwd: appRoot,
-      encoding: "utf8",
-      env: { ...process.env, EAS_BUILD_PROFILE: profile },
-    });
+  const pending = Object.keys(alignment.pendingBeforeProductionBuild).sort();
+  const blocking =
+    pending.length > 0 ||
+    Object.keys(alignment.proofsBeforeProductionBuild).length > 0;
 
-  it("eas.json > given every build profile > then only the internal, non-production ones skip the gate", () => {
-    const eas = readJson<{ build: Record<string, unknown> }>(
-      path.join(appRoot, "eas.json"),
-    );
-    const ungated = Object.keys(eas.build)
-      .filter((profile) => profileOutput(profile).stdout.includes("not gated"))
-      .sort();
-    expect(
-      ungated,
-      "a new profile skips the release gate: give it store distribution or the production environment, or review it in scripts/check-expo-sdk-alignment.test.mjs (#5161)",
-    ).toEqual(["development", "gototrack", "preview"]);
-  });
-
-  it("eas-build-pre-install > given EAS runs the app's own hook > then the gate runs", () => {
-    // EAS Build runs `npm run eas-build-pre-install` in the app directory and
-    // reads hooks only from this package.json, never the repo root's.
-    const env: NodeJS.ProcessEnv = { ...process.env, EAS_BUILD_PROFILE: "preview" };
+  /** The environment of an EAS build, without npm's own variables. */
+  const easEnv = (extra: Record<string, string>): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = { ...process.env, EAS_BUILD: "true", ...extra };
     for (const key of Object.keys(env)) {
       if (key.startsWith("npm_")) delete env[key];
     }
-    const output = execFileSync("npm", ["run", "--silent", "eas-build-pre-install"], {
+    return env;
+  };
+  const runGuard = (extra: Record<string, string>, args: string[] = []) =>
+    spawnSync(process.execPath, [guardScript, ...args], {
       cwd: appRoot,
       encoding: "utf8",
-      env,
+      env: easEnv(extra),
     });
-    expect(output).toContain("[expo-sdk-alignment] preview: not gated");
+
+  // Written by hand, not derived from the gate's resolver: a profile, or a
+  // platform block, that changes whether a build is a release build has to
+  // change this table in review.
+  const RELEASE_BUILDS: Record<string, { android: boolean; ios: boolean }> = {
+    development: { android: false, ios: false },
+    preview: { android: false, ios: false },
+    gototrack: { android: false, ios: false },
+    closedtest: { android: true, ios: true },
+    beta: { android: true, ios: true },
+    "staging-gogopass": { android: true, ios: true },
+    production: { android: true, ios: true },
+    "production-closed": { android: true, ios: true },
+    "production-push-internal": { android: true, ios: true },
+    "production-gototrack": { android: true, ios: true },
+    "production-gogopass": { android: true, ios: true },
+  };
+
+  it("eas.json > given every profile on each platform > then the gate matches the reviewed table", () => {
+    const eas = readJson<{ build: Record<string, unknown> }>(
+      path.join(appRoot, "eas.json"),
+    );
+    expect(Object.keys(eas.build).sort()).toEqual(
+      Object.keys(RELEASE_BUILDS).sort(),
+    );
+    const gated = (profile: string, platform: string) =>
+      !runGuard({ EAS_BUILD_PROFILE: profile, EAS_BUILD_PLATFORM: platform })
+        .stdout.includes("not gated");
+    const actual = Object.fromEntries(
+      Object.keys(RELEASE_BUILDS).map((profile) => [
+        profile,
+        { android: gated(profile, "android"), ios: gated(profile, "ios") },
+      ]),
+    );
+    expect(
+      actual,
+      "a profile changed whether it builds a release binary: review the gate (#5161)",
+    ).toEqual(RELEASE_BUILDS);
+  });
+
+  it("exit status > given the alignment file > then a release build fails while it blocks, and an internal one passes", () => {
+    const release = runGuard({ EAS_BUILD_PROFILE: "production", EAS_BUILD_PLATFORM: "ios" });
+    expect(release.status, release.stderr).toBe(blocking ? 1 : 0);
+    if (blocking) expect(release.stderr).toMatch(/refusing a release build/);
+    const internal = runGuard({ EAS_BUILD_PROFILE: "preview", EAS_BUILD_PLATFORM: "android" });
+    expect(internal.status, internal.stderr).toBe(0);
+  });
+
+  it("--installed > given the installed tree > then it refuses exactly the packages the file lists as pending", () => {
+    const result = runGuard(
+      { EAS_BUILD_PROFILE: "production", EAS_BUILD_PLATFORM: "android" },
+      ["--installed"],
+    );
+    if (pending.length === 0) {
+      expect(result.status, result.stderr).toBe(0);
+      return;
+    }
+    expect(result.status, result.stderr).toBe(1);
+    const refused = /matrix: ([^\n]+)\.\n/.exec(result.stderr)?.[1].split(", ").sort();
+    expect(refused).toEqual(pending);
+  });
+
+  it("eas-build-pre-install and eas-build-post-install > given EAS runs the app's own hooks > then each gate runs and its exit status decides the build", () => {
+    // EAS Build runs `npm run <hook>` in the app directory and reads hooks only
+    // from this package.json, never the repo root's.
+    const npmRun = (hook: string, profile: string) =>
+      spawnSync("npm", ["run", "--silent", hook], {
+        cwd: appRoot,
+        encoding: "utf8",
+        env: easEnv({ EAS_BUILD_PROFILE: profile, EAS_BUILD_PLATFORM: "android" }),
+      });
+    for (const [hook, refuses] of [
+      ["eas-build-pre-install", blocking],
+      ["eas-build-post-install", pending.length > 0],
+    ] as const) {
+      const preview = npmRun(hook, "preview");
+      expect(preview.status, `${hook} preview: ${preview.stderr}`).toBe(0);
+      expect(preview.stdout).toContain("[expo-sdk-alignment] preview: not gated");
+      const production = npmRun(hook, "production");
+      expect(production.status, `${hook} production: ${production.stderr}`).toBe(
+        refuses ? 1 : 0,
+      );
+    }
   });
 });

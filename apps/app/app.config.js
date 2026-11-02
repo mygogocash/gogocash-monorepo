@@ -306,9 +306,9 @@ const mobileExpoConfig = ({ config }) => ({
   // runtimeVersion follows appVersion, so this bump keeps the new JS off 1.0.12
   // binaries. No 1.0.13 release binary may be built before the packages pending
   // in expo-sdk-alignment.json are aligned: a later alignment would change
-  // native code inside 1.0.13. The eas-build-pre-install script in
-  // package.json runs scripts/check-expo-sdk-alignment.mjs, which refuses those
-  // builds.
+  // native code inside 1.0.13. The eas-build-pre-install and
+  // eas-build-post-install scripts in package.json run
+  // scripts/check-expo-sdk-alignment.mjs, which refuses those builds.
   // 1.0.12: production builds turn native Facebook Login on (owner, 2026-10-24):
   // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS gains `facebook`, and with the Meta App
   // ID and client token set, withFacebookIosLogin / withFacebookAndroidLogin
