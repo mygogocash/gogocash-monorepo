@@ -35,6 +35,7 @@ import {
   amountLines,
   isOpenRequest,
   memberName,
+  memberWords,
   orderLine,
   payToSummary,
   withdrawBoardPill,
@@ -314,9 +315,7 @@ export default function WithdrawPage() {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={`${verb} request from ${
-              memberName(row) || row.user_id?._id || "member"
-            }`}
+            aria-label={`${verb} request from ${memberWords(row)}`}
             onClick={() => setSelected({ row, on: viewHref })}
           >
             {verb}

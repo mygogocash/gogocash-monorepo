@@ -131,6 +131,15 @@ export function memberName(row: Pick<DataWithdrawsList, "user_id">): string {
   return row.user_id?.username?.trim() || "";
 }
 
+/**
+ * Who a sentence names: the username, else the user ID, else "the member"
+ * for a row whose account is gone. Never the email (D3 / #3667), and never
+ * empty, so a confirmation cannot read "Approved 1,980.00 THB to ."
+ */
+export function memberWords(row: Pick<DataWithdrawsList, "user_id">): string {
+  return memberName(row) || row.user_id?._id?.trim() || "the member";
+}
+
 /** Pending and Awaiting details are the only states a decision can change. */
 export function isOpenRequest(raw: unknown): boolean {
   const status = canonicalStatus(raw);

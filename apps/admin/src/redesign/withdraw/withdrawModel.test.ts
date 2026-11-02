@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import type { DataWithdrawsList } from "@/types/api";
+
 import {
   amountLines,
   isOpenRequest,
   manualPayoutTuple,
   memberName,
+  memberWords,
   orderLine,
   payToLines,
   payToSummary,
@@ -217,6 +220,21 @@ describe("memberName", () => {
         user_id: { ...pendingBank.user_id, username: "" },
       }),
     ).toBe("");
+  });
+});
+
+describe("memberWords", () => {
+  it("names the member in a sentence: the username, else the user ID, else 'the member'; never the email (#5014 review F1)", () => {
+    expect(memberWords(pendingBank)).toBe("somchai.p");
+    expect(
+      memberWords({ user_id: { ...pendingBank.user_id, username: " " } }),
+    ).toBe("66f1c2a9e4b07d3a1c5e8f20");
+    // A request whose member is gone: the list shows "Deleted member".
+    const gone = { user_id: null } as unknown as Pick<
+      DataWithdrawsList,
+      "user_id"
+    >;
+    expect(memberWords(gone)).toBe("the member");
   });
 });
 
