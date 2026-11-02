@@ -221,7 +221,7 @@ describe("heldModel decision rules (#4202 slice 2)", () => {
     ["a raw AxiosError 400", true, { response: { status: 400, data: {} } }],
     [
       "a 500 in the API's shape",
-      true,
+      false,
       {
         status: 500,
         data: { statusCode: 500, message: "Internal server error" },

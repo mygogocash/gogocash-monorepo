@@ -402,10 +402,11 @@ export function decisionDoneWords(
 }
 
 /**
- * True when the API itself answered (#5218): a 4xx, or a reply in the API's
- * own error shape (`statusCode` and `message`, sanitised-exception.filter.ts).
- * An empty 500 from /api/backend, an edge 502 or 504, or a network failure is
- * no answer, and the decision may have been saved. The admin axios client
+ * True when the API itself answered (#5218): a 4xx only. Any 5xx is no
+ * answer, even one in the API's own error shape: the API can send that 500
+ * after the decision has committed, so the decision may have been saved (the
+ * page checklist's rule 9). An edge 502 or 504, or a network failure, is no
+ * answer either. The admin axios client
  * rejects with the response itself, which carries `status` and `data`
  * (client.ts); a raw AxiosError carries `response`. After an answer the next
  * press is a new attempt with a new idempotency key; after no answer the retry
@@ -421,14 +422,7 @@ export function hasServerAnswer(error: unknown): boolean {
       : (error as { response?: unknown }).response
   ) as { status?: unknown; data?: unknown } | null | undefined;
   if (typeof reply?.status !== "number") return false;
-  if (reply.status >= 400 && reply.status < 500) return true;
-  const body = reply.data as { statusCode?: unknown; message?: unknown } | null;
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    typeof body.statusCode === "number" &&
-    typeof body.message === "string"
-  );
+  return reply.status >= 400 && reply.status < 500;
 }
 
 /** No clear answer to a decide, in the panel: the same request can go again (#5218). */
