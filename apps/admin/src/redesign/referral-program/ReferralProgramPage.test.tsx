@@ -86,6 +86,9 @@ const PAUSED_DONE =
 const NO_ANSWER = "The server did not answer within 30 seconds.";
 const MAY_HAVE_SAVED =
   "It may still have been saved. The cards below show the server's latest answer.";
+const LATE_TAIL =
+  "was not confirmed, and has now answered. The cards show the server's latest answer.";
+const SERVER_ERROR = "Internal server error";
 /** #5255's stored-wording notice (ReferralProgramPage.tsx WORDING_REFUSED). */
 const WORDING_NOTICE =
   "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
@@ -1756,6 +1759,475 @@ describe("Referral program (#4233)", () => {
       ).toBeNull();
     },
   );
+
+  it("R1 (#5244 review): a not-confirmed line takes focus, has its own Dismiss, and goes when the same action answers again", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockResolvedValueOnce(programme({ referral_bonus_paused: true }));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    const line = await screen.findByText(
+      `Pausing payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+    );
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    ).toBeInTheDocument();
+    await pauseFlow(user, rules);
+    expect(await screen.findByText(PAUSED_DONE)).toBeInTheDocument();
+    expect(screen.queryByText(/Pausing payouts is not confirmed/)).toBeNull();
+  });
+
+  it("R1 (#5244 review): a rules line goes when the next rules save is refused, and the refusal shows in the card", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(
+        apiError(400, "The inviter reward was not saved."),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await saveRate(user, rules, "15");
+    expect(
+      await screen.findByText(
+        `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+      ).toBeEnabled(),
+    );
+    await saveRate(user, rules, "15");
+    expect(
+      await within(rules).findByText(
+        "The rules were not saved: The inviter reward was not saved.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Saving the rules is not confirmed/)).toBeNull();
+  });
+
+  it("R1 (#5244 review): a bonus period line goes when the next period answer comes, here a Clear", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockResolvedValueOnce(programme());
+    const user = userEvent.setup();
+    renderPage();
+    const first = await openPlan(user);
+    const cap = within(first).getByRole("textbox", { name: "Max cap (THB)" });
+    await user.clear(cap);
+    await user.type(cap, "300");
+    await savePeriod(user, first);
+    expect(
+      await screen.findByText(
+        `Saving the bonus period is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the bonus period",
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Plan a bonus period" }),
+      ).toBeEnabled(),
+    );
+    const second = await openPlan(user);
+    await user.click(
+      within(second).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Clear the special bonus period?",
+    });
+    await user.click(
+      within(confirm).getByRole("checkbox", { name: CLEAR_TICK }),
+    );
+    await user.click(
+      within(confirm).getByRole("button", { name: "Clear bonus period" }),
+    );
+    expect(
+      await screen.findByText("You cleared the special bonus period."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Saving the bonus period is not confirmed/),
+    ).toBeNull();
+  });
+
+  it("R1 (#5244 review): a resume line goes when the next resume is refused", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    async function resumeOnce() {
+      await user.click(
+        await within(rules).findByRole("button", { name: "Resume payouts" }),
+      );
+      const dialog = screen.getByRole("dialog", {
+        name: "Resume referral payouts?",
+      });
+      await user.click(
+        within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Resume payouts" }),
+      );
+    }
+    await resumeOnce();
+    expect(
+      await screen.findByText(
+        `Resuming payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on resuming payouts",
+      }),
+    ).toBeInTheDocument();
+    await resumeOnce();
+    expect(
+      await screen.findByText(`Payouts were not resumed: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Resuming payouts is not confirmed/)).toBeNull();
+  });
+
+  it("R1 (#5244 review): each line has its own Dismiss, named after its action, and Dismiss removes only that line", async () => {
+    h.save
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR))
+      .mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await pauseFlow(user, rules);
+    expect(
+      await screen.findByText(
+        `Pausing payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+      ).toBeEnabled(),
+    );
+    await saveRate(user, rules, "15");
+    expect(
+      await screen.findByText(
+        `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    );
+    expect(screen.queryByText(/Pausing payouts is not confirmed/)).toBeNull();
+    expect(
+      screen.getByText(
+        `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("R4 (#5244 review): a save that answers while a read is still running makes the page read again instead of applying it", async () => {
+    let landSave: (value: unknown) => void = () => {};
+    let landOldRead: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landSave = resolve;
+      }),
+    );
+    const client = makeQueryClient();
+    const visit = () => (
+      <QueryClientProvider client={client}>
+        <ReferralProgramPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const first = render(visit());
+    await pauseFlow(user, await rulesCard());
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    // The next visit's read is still running when the old save answers.
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landOldRead = resolve;
+      }),
+    );
+    h.get.mockResolvedValue(
+      programme({ referral_bonus_paused: true, inviter_reward_percent: 12 }),
+    );
+    render(visit());
+    const rules = await rulesCard();
+    await waitFor(() => expect(h.get).toHaveBeenCalledTimes(2));
+
+    landSave(programme({ referral_bonus_paused: true }));
+    await waitFor(() => expect(h.get).toHaveBeenCalledTimes(3));
+    expect(await within(rules).findByText("12%")).toBeInTheDocument();
+    landOldRead(
+      programme({ referral_bonus_paused: true, inviter_reward_percent: 11 }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(within(rules).getByText("12%")).toBeInTheDocument();
+    expect(within(rules).queryByText("11%")).toBeNull();
+  });
+
+  it("R4 (#5244 review): a Pause panel left open while the programme is read again keeps Pause payouts off until the read lands", async () => {
+    let landRead: (value: unknown) => void = () => {};
+    h.save.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Pause payouts" }),
+    );
+    const pause = screen.getByRole("dialog", { name: "Pause payouts" });
+    expect(
+      within(pause).getByRole("checkbox", { name: PAUSE_TICK }),
+    ).toBeEnabled();
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRead = resolve;
+      }),
+    );
+    // The editor's save ends with a 500: not confirmed, and the page reads again.
+    await saveRate(user, rules, "15");
+    expect(
+      await screen.findByText(
+        `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(pause).getByRole("checkbox", { name: PAUSE_TICK }),
+    ).toBeDisabled();
+    expect(
+      within(pause).getByRole("button", { name: "Pause payouts" }),
+    ).toBeDisabled();
+    landRead(programme());
+    await waitFor(() =>
+      expect(
+        within(pause).getByRole("checkbox", { name: PAUSE_TICK }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("R4 (#5244 review): a Plan panel left open while the programme is read again keeps Save and Clear off until the read lands", async () => {
+    let landRead: (value: unknown) => void = () => {};
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save.mockRejectedValueOnce(apiError(500, SERVER_ERROR));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    const dialog = await openPlan(user);
+    const cap = within(dialog).getByRole("textbox", { name: "Max cap (THB)" });
+    await user.clear(cap);
+    await user.type(cap, "300");
+    expect(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    ).toBeEnabled();
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRead = resolve;
+      }),
+    );
+    await saveRate(user, rules, "15");
+    expect(
+      await screen.findByText(
+        `Saving the rules is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    ).toBeDisabled();
+    landRead(programme(NOVEMBER));
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("checkbox", { name: PERIOD_TICK }),
+      ).toBeEnabled(),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    ).toBeEnabled();
+  });
+
+  it("R4 (#5244 review): the outcome notice takes focus", async () => {
+    h.save.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    const user = userEvent.setup();
+    renderPage();
+    await pauseFlow(user, await rulesCard());
+    const outcome = await screen.findByText(PAUSED_DONE);
+    await waitFor(() => expect(outcome).toHaveFocus());
+  });
+
+  it("R4 (#5244 review): a refused Resume keeps focus in its dialog while its words also reach the page", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save.mockRejectedValue(apiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: RESUME_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+    const pageWords = await screen.findByText(
+      `Payouts were not resumed: ${FORBIDDEN}`,
+    );
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(pageWords).not.toHaveFocus();
+  });
+
+  it("R4 (#5244 review): a refused Clear keeps focus in its dialog while its words also reach the page", async () => {
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save.mockRejectedValue(apiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Clear the special bonus period?",
+    });
+    await user.click(
+      within(confirm).getByRole("checkbox", { name: CLEAR_TICK }),
+    );
+    await user.click(
+      within(confirm).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const pageWords = await screen.findByText(
+      `The bonus period was not cleared: ${FORBIDDEN}`,
+    );
+    expect(confirm.contains(document.activeElement)).toBe(true);
+    expect(pageWords).not.toHaveFocus();
+  });
+
+  it("R4 (#5244 review): a bonus period save that lands after View replaced the Plan panel closes nothing the admin opened since", async () => {
+    let land: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    setDay(dialog, "Starts", "2026-11-01");
+    setDay(dialog, "Ends", "2026-11-30");
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+
+    land(
+      programme({
+        bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+        bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+      }),
+    );
+    expect(
+      await screen.findByText("You saved the special bonus period."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+  });
+
+  it("R4 (#5244 review): a bonus period save that ends not confirmed after View replaced the Plan panel closes nothing the admin opened since", async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openPlan(user);
+    setDay(dialog, "Starts", "2026-11-01");
+    setDay(dialog, "Ends", "2026-11-30");
+    await savePeriod(user, dialog);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    await user.click(
+      await screen.findByRole("button", { name: "View referral of mali.t" }),
+    );
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+
+    refuse(apiError(500, SERVER_ERROR));
+    expect(
+      await screen.findByText(
+        `Saving the bonus period is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "mali.t" })).toBeInTheDocument();
+  });
+
+  it("R4 (#5244 review): a Pause that ends not confirmed after Plan replaced the Pause panel closes nothing the admin opened since", async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await pauseFlow(user, await rulesCard());
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    await user.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+
+    refuse(apiError(500, SERVER_ERROR));
+    expect(
+      await screen.findByText(
+        `Pausing payouts is not confirmed. ${SERVER_ERROR}. ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Plan a bonus period" }),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("Referral program: stored card wording that fails today's rules (#5241 review M1)", () => {
@@ -1983,5 +2455,230 @@ describe("Item 3 (#5244): a save with no answer in 30 seconds", () => {
       within(rules()).queryByRole("button", { name: "Save rules" }),
     ).toBeNull();
     expect(h.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("R1 (#5244 review): a Pause queued behind a stalled rules save answers, and the rules line stays beside the Pause outcome", async () => {
+    h.save
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(programme({ referral_bonus_paused: true }));
+    renderPage();
+    await flush();
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Pause payouts" }),
+    );
+    const pause = screen.getByRole("dialog", { name: "Pause payouts" });
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    fireEvent.change(
+      within(rules()).getByRole("textbox", {
+        name: "Share of the friend's cashback (%)",
+      }),
+      { target: { value: "15" } },
+    );
+    fireEvent.click(
+      within(rules()).getByRole("checkbox", { name: RULES_TICK }),
+    );
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Save rules" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(pause).getByRole("checkbox", { name: PAUSE_TICK }));
+    fireEvent.click(
+      within(pause).getByRole("button", { name: "Pause payouts" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+
+    await flush(30_000);
+    expect(h.save).toHaveBeenCalledTimes(2);
+    expect(h.save).toHaveBeenLastCalledWith({ referral_bonus_paused: true });
+    expect(screen.getByText(PAUSED_DONE)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Saving the rules is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on saving the rules",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("R1 and R2 (#5244 review): a rules save queued behind a stalled Pause answers, the Pause line stays beside the rules outcome, and Plan stays off during the read with the editor open", async () => {
+    let landRules: (value: unknown) => void = () => {};
+    let landRead: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(new Promise(() => {})).mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRules = resolve;
+      }),
+    );
+    renderPage();
+    await flush();
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Pause payouts" }),
+    );
+    const pause = screen.getByRole("dialog", { name: "Pause payouts" });
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    fireEvent.click(within(pause).getByRole("checkbox", { name: PAUSE_TICK }));
+    fireEvent.click(
+      within(pause).getByRole("button", { name: "Pause payouts" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    fireEvent.change(
+      within(rules()).getByRole("textbox", { name: "Most per friend (THB)" }),
+      { target: { value: "12.5" } },
+    );
+    fireEvent.click(
+      within(rules()).getByRole("checkbox", { name: RULES_TICK }),
+    );
+    fireEvent.click(
+      within(rules()).getByRole("button", { name: "Save rules" }),
+    );
+    await flush();
+    expect(h.save).toHaveBeenCalledTimes(1);
+
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRead = resolve;
+      }),
+    );
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(h.save).toHaveBeenCalledTimes(2);
+    expect(h.save).toHaveBeenLastCalledWith({ inviter_max_cap: 12.5 });
+    // R2: the read after the Pause runs while the editor is still open (its save is running).
+    expect(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    ).toBeDisabled();
+
+    landRules(programme({ inviter_max_cap: 12.5 }));
+    await flush();
+    expect(
+      screen.getByText("You saved how inviters earn."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    landRead(programme());
+    await flush();
+  });
+
+  it("R3 (#5244 review): a save that answers after its deadline changes its line to 'has now answered', reads once more, and the line stays until dismissed", async () => {
+    let landLate: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landLate = resolve;
+      }),
+    );
+    renderPage();
+    await flush();
+    pauseNow();
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Pausing payouts is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+    expect(h.get).toHaveBeenCalledTimes(2);
+
+    landLate(programme({ referral_bonus_paused: true }));
+    await flush();
+    expect(
+      screen.getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Pausing payouts is not confirmed/)).toBeNull();
+    expect(h.get).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(PAUSED_DONE)).toBeNull();
+
+    await flush(60_000);
+    expect(
+      screen.getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Dismiss the note on pausing payouts",
+      }),
+    );
+    expect(screen.queryByText(`Pausing payouts ${LATE_TAIL}`)).toBeNull();
+  });
+
+  it("R3 (#5244 review): a Clear that answers after its deadline names Clearing the bonus period in its line", async () => {
+    let landLate: (value: unknown) => void = () => {};
+    h.get.mockResolvedValue(programme(NOVEMBER));
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landLate = resolve;
+      }),
+    );
+    renderPage();
+    await flush();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Plan a bonus period" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Plan a bonus period" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear bonus period" }),
+    );
+    const confirm = screen.getByRole("dialog", {
+      name: "Clear the special bonus period?",
+    });
+    fireEvent.click(
+      within(confirm).getByRole("checkbox", { name: CLEAR_TICK }),
+    );
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Clear bonus period" }),
+    );
+    await flush(30_000);
+    expect(
+      screen.getByText(
+        `Clearing the bonus period is not confirmed. ${NO_ANSWER} ${MAY_HAVE_SAVED}`,
+      ),
+    ).toBeInTheDocument();
+
+    landLate(programme());
+    await flush();
+    expect(
+      screen.getByText(`Clearing the bonus period ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Dismiss the note on clearing the bonus period",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("R4 (#5244 review): a late answer that is a refusal is never applied: one more read, and the 'has now answered' line", async () => {
+    let refuseLate: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuseLate = reject;
+      }),
+    );
+    renderPage();
+    await flush();
+    pauseNow();
+    await flush(30_000);
+    expect(h.get).toHaveBeenCalledTimes(2);
+
+    refuseLate(apiError(403, FORBIDDEN));
+    await flush();
+    expect(h.get).toHaveBeenCalledTimes(3);
+    expect(
+      screen.getByText(`Pausing payouts ${LATE_TAIL}`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/were not paused/)).toBeNull();
+    expect(within(rules()).getByText("Running")).toBeInTheDocument();
   });
 });

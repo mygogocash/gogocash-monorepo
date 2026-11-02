@@ -68,6 +68,10 @@ type Props = {
   onSaved: () => void;
   /** No answer in time, no answer at all, or a 5xx: the rules may still have been saved (#5244). */
   onUnconfirmed: (error: unknown) => void;
+  /** A refusal (4xx). Its words stay in the card; the page drops its standing line (#5244 review R1). */
+  onRefused: () => void;
+  /** The rules save answered after its deadline (#5244 review R3). */
+  onLate: () => void;
 };
 
 /**
@@ -81,8 +85,10 @@ export default function RulesEditor({
   onCancel,
   onSaved,
   onUnconfirmed,
+  onRefused,
+  onLate,
 }: Props) {
-  const save = useSaveProgramme();
+  const save = useSaveProgramme(() => onLate());
   // The record the draft was made from. The live record can move while the editor is
   // open (a pause answer, another admin's save), and that must not look like an edit.
   const [base] = useState(programme);
@@ -105,6 +111,7 @@ export default function RulesEditor({
         setFailure(serverWords(error));
         // Untick the box so the admin checks again before retrying.
         setAttempt((value) => value + 1);
+        onRefused();
       },
     });
   }

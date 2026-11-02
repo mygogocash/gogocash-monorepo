@@ -759,3 +759,13 @@ export function periodEndsHelp(day: string): string {
     ? `Until ${periodBoundaryLine(`${text}T23:59:59.999+07:00`)}, Bangkok time. The last day counts.`
     : PERIOD_HELP.ends;
 }
+
+/** A stalled save that answered after its deadline (#5244 review R3). */
+export function lateWords(action: string): string {
+  return `${action} was not confirmed, and has now answered. The cards show the server's latest answer.`;
+}
+
+/** The name of a line's Dismiss button: "Dismiss the note on pausing payouts". */
+export function dismissLabel(action: string): string {
+  return `Dismiss the note on ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+}

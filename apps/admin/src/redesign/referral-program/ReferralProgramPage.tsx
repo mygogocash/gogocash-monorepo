@@ -8,6 +8,7 @@ import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { Referral } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
+import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import Notice from "../ui/Notice";
@@ -18,7 +19,9 @@ import ProgrammeCards from "./ProgrammeCards";
 import ReferralPanel from "./ReferralPanel";
 import ReferralsTable from "./ReferralsTable";
 import {
+  dismissLabel,
   hasStoredPeriod,
+  lateWords,
   saveRefused,
   serverWords,
   unconfirmedWords,
@@ -46,6 +49,12 @@ const PERIOD_SAVED = "You saved the special bonus period.";
 const PERIOD_CLEARED = "You cleared the special bonus period.";
 const NOT_CLEARED =
   "The bonus period was not cleared. The server still reports it.";
+/** Each save as its line names it (unconfirmedWords, lateWords, dismissLabel). */
+const SAVING_RULES = "Saving the rules";
+const SAVING_PERIOD = "Saving the bonus period";
+const CLEARING_PERIOD = "Clearing the bonus period";
+const PAUSING = "Pausing payouts";
+const RESUMING = "Resuming payouts";
 
 type Panel =
   | { kind: "referral"; row: Referral }
@@ -62,6 +71,41 @@ type Done = {
 };
 
 /**
+ * The saves whose "not confirmed" words keep a line of their own (#5244
+ * review R1). A bonus period save and a Clear share one line.
+ */
+type LineAction = "rules" | "period" | "pause" | "resume";
+
+/** The lines are drawn in this order, one per action. */
+const LINE_ORDER: readonly LineAction[] = [
+  "rules",
+  "period",
+  "pause",
+  "resume",
+];
+
+type Line = {
+  /** The save, as the line names it: "Pausing payouts". */
+  what: string;
+  text: string;
+};
+
+type Lines = Partial<Record<LineAction, Line>>;
+
+function withLine(lines: Lines, action: LineAction, line: Line): Lines {
+  const next: Lines = { ...lines };
+  next[action] = line;
+  return next;
+}
+
+function withoutLine(lines: Lines, action: LineAction): Lines {
+  if (!lines[action]) return lines;
+  const next: Lines = { ...lines };
+  delete next[action];
+  return next;
+}
+
+/**
  * Referral program, redesign page 44 (#4233), behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=referral-program on /referral.
  *
@@ -71,26 +115,42 @@ type Done = {
  * payouts; 1E one referral; 1F loading; 1G could not load. The rules, the
  * period and the pause read and save through a Super Admin only route
  * (point.controller.ts); every other role sees the server's refusal there,
- * while the frames, the table and a referral still load. Every save outcome
- * shows in the notice under the header, whatever panel is open (#5244); the
- * stored-wording notice under the frames is a standing state of the last read
- * (#5255), and both can show.
+ * while the frames, the table and a referral still load.
+ *
+ * Every save's success or refusal shows in the outcome notice under the
+ * header, whatever panel is open (#5244). A save that is not confirmed keeps
+ * a line of its own under it, one per action, until that action answers again
+ * or the admin dismisses it, so a queued save's outcome never hides it
+ * (#5244 review R1); a late answer turns that line into "has now answered"
+ * (R3). The stored-wording notice under the frames is a standing state of the
+ * last read (#5255).
  */
 export default function ReferralProgramPage() {
   const { apiRole } = usePermissions();
   const canChange = isSuperadminApiRole(apiRole);
   const programmeQ = useProgramme();
-  const resume = useSaveProgramme();
   const [panel, setPanel] = useState<Panel>(null);
   const [resumeOpen, setResumeOpen] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [lines, setLines] = useState<Lines>({});
+  const [lineFocus, setLineFocus] = useState<{
+    action: LineAction;
+    n: number;
+  } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
+  const resume = useSaveProgramme(() => answeredLate("resume", RESUMING));
 
   // An outcome's message takes focus, which also reads it out.
   useEffect(() => {
     if (done?.focus) doneRef.current?.focus();
   }, [done]);
+
+  // A new "not confirmed" line takes focus: the panel, dialog or editor that sent the save has just closed.
+  useEffect(() => {
+    if (lineFocus) lineRef.current?.focus();
+  }, [lineFocus]);
 
   function say(text: string, tone: Done["tone"], focus = true) {
     setDone((previous) => ({ text, tone, focus, n: (previous?.n ?? 0) + 1 }));
@@ -101,7 +161,39 @@ export default function ReferralProgramPage() {
     setPanel((current) => (current?.kind === kind ? null : current));
   }
 
+  /** Not confirmed: the action's own line, which no outcome of another action replaces or clears (R1). */
+  function notConfirmed(action: LineAction, what: string, error: unknown) {
+    setLines((current) =>
+      withLine(current, action, { what, text: unconfirmedWords(what, error) }),
+    );
+    setLineFocus((previous) => ({ action, n: (previous?.n ?? 0) + 1 }));
+  }
+
+  /**
+   * A stalled save answered after its deadline (R3): its line says so, added
+   * again if it was gone, and stays until dismissed or until the action
+   * answers again. It takes no focus: it can arrive while the admin is in a
+   * dialog, a panel or the editor.
+   */
+  function answeredLate(action: LineAction, what: string) {
+    setLines((current) =>
+      withLine(current, action, { what, text: lateWords(what) }),
+    );
+  }
+
+  /** The same action answered again, a success or a refusal: its line goes (R1). */
+  function answered(action: LineAction) {
+    setLines((current) => withoutLine(current, action));
+  }
+
+  function dismiss(action: LineAction) {
+    setLines((current) => withoutLine(current, action));
+    // The button leaves with its line: focus goes to the outcome notice, when there is one.
+    doneRef.current?.focus();
+  }
+
   function paused(saved: Programme) {
+    answered("pause");
     closeOnly("pause");
     if (saved.paused === true) say(PAUSED_DONE, "confirmation");
     else say(NOT_PAUSED, "rule");
@@ -113,6 +205,7 @@ export default function ReferralProgramPage() {
       { referral_bonus_paused: false },
       {
         onSuccess: (saved) => {
+          answered("resume");
           setResumeOpen(false);
           if (saved.paused === false) say(RESUMED_DONE, "confirmation");
           else say(NOT_RESUMED, "rule");
@@ -120,9 +213,10 @@ export default function ReferralProgramPage() {
         onError: (error) => {
           if (!saveRefused(error)) {
             setResumeOpen(false);
-            say(unconfirmedWords("Resuming payouts", error), "rule");
+            notConfirmed("resume", RESUMING, error);
             return;
           }
+          answered("resume");
           const words = serverWords(error);
           setResumeError(words);
           // The dialog keeps focus and shows the words; the page keeps them after Cancel.
@@ -133,6 +227,7 @@ export default function ReferralProgramPage() {
   }
 
   function periodSaved(saved: Programme, cleared: boolean) {
+    answered("period");
     closeOnly("plan");
     if (!cleared) say(PERIOD_SAVED, "confirmation");
     else if (hasStoredPeriod(saved.period)) say(NOT_CLEARED, "rule");
@@ -140,6 +235,7 @@ export default function ReferralProgramPage() {
   }
 
   function periodRefused(words: string, cleared: boolean) {
+    answered("period");
     if (cleared) {
       // The Clear dialog stays open with the words in it, so it keeps focus.
       say(`The bonus period was not cleared: ${words}`, "rule", false);
@@ -150,13 +246,7 @@ export default function ReferralProgramPage() {
 
   function periodUnconfirmed(error: unknown, cleared: boolean) {
     closeOnly("plan");
-    say(
-      unconfirmedWords(
-        cleared ? "Clearing the bonus period" : "Saving the bonus period",
-        error,
-      ),
-      "rule",
-    );
+    notConfirmed("period", cleared ? CLEARING_PERIOD : SAVING_PERIOD, error);
   }
 
   const programme = programmeQ.data ?? null;
@@ -176,6 +266,35 @@ export default function ReferralProgramPage() {
           {done.text}
         </Notice>
       ) : null}
+      {LINE_ORDER.some((action) => lines[action]) ? (
+        <div className="flex flex-col gap-4">
+          {LINE_ORDER.map((action) => {
+            const line = lines[action];
+            if (!line) return null;
+            return (
+              <div key={action} className="flex flex-wrap items-start gap-3">
+                <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+                  <Notice
+                    ref={lineFocus?.action === action ? lineRef : undefined}
+                    tabIndex={-1}
+                    tone="rule"
+                  >
+                    {line.text}
+                  </Notice>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="header"
+                  aria-label={dismissLabel(line.what)}
+                  onClick={() => dismiss(action)}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <PerformanceFrames />
       {programme?.wordingRefused ? (
         <Notice tone="rule">{WORDING_REFUSED}</Notice>
@@ -187,10 +306,15 @@ export default function ReferralProgramPage() {
         error={programmeQ.isError ? programmeQ.error : null}
         onRetry={() => void programmeQ.refetch()}
         canChange={canChange}
-        onSaved={() => say(RULES_DONE, "confirmation")}
+        onSaved={() => {
+          answered("rules");
+          say(RULES_DONE, "confirmation");
+        }}
+        onRulesRefused={() => answered("rules")}
         onRulesUnconfirmed={(error) =>
-          say(unconfirmedWords("Saving the rules", error), "rule")
+          notConfirmed("rules", SAVING_RULES, error)
         }
+        onRulesLate={() => answeredLate("rules", SAVING_RULES)}
         onPlan={() => setPanel({ kind: "plan" })}
         onPause={() => setPanel({ kind: "pause" })}
         onResume={() => {
@@ -216,6 +340,9 @@ export default function ReferralProgramPage() {
           onSaved={periodSaved}
           onRefused={periodRefused}
           onUnconfirmed={periodUnconfirmed}
+          onLate={(cleared) =>
+            answeredLate("period", cleared ? CLEARING_PERIOD : SAVING_PERIOD)
+          }
         />
         <PausePanel
           open={panel?.kind === "pause"}
@@ -223,13 +350,15 @@ export default function ReferralProgramPage() {
           reading={reading}
           onClose={() => setPanel(null)}
           onDone={paused}
-          onRefused={(words) =>
-            say(`Payouts were not paused: ${words}`, "rule")
-          }
+          onRefused={(words) => {
+            answered("pause");
+            say(`Payouts were not paused: ${words}`, "rule");
+          }}
           onUnconfirmed={(error) => {
             closeOnly("pause");
-            say(unconfirmedWords("Pausing payouts", error), "rule");
+            notConfirmed("pause", PAUSING, error);
           }}
+          onLate={() => answeredLate("pause", PAUSING)}
         />
       </DetailPanelDock>
       <ConfirmDialog

@@ -130,8 +130,17 @@ function withDeadline<T>(
  * with the whole record as saved (referral-programme.service.ts save returns
  * getForAdmin), so the page shows that answer or a fresh read, never what it
  * sent.
+ *
+ * `onLateAnswer` hears that a save answered after its deadline, with the body
+ * it sent (#5244 review R3). It runs inside the request's own promise handler,
+ * after the mutation has settled and with nothing awaiting it, so it can
+ * neither hold the queue nor delay the read; callers only update the page's
+ * state. TanStack builds each mutation from the options of the render that
+ * sent it, so the callback is the one that was current then.
  */
-export function useSaveProgramme() {
+export function useSaveProgramme(
+  onLateAnswer?: (payload: SavePayload) => void,
+) {
   const queryClient = useQueryClient();
   return useMutation({
     // One queue for every save on this page (#5241). A save with no answer
@@ -143,7 +152,10 @@ export function useSaveProgramme() {
         // The client types the body as copy strings; the DTO takes these numbers, switches, days and nulls.
         payload as unknown as Record<string, string>,
       );
-      const answer = await withDeadline(request, () => readAgain(queryClient));
+      const answer = await withDeadline(request, () => {
+        readAgain(queryClient);
+        onLateAnswer?.(payload);
+      });
       return toProgramme(answer);
     },
     // These two run even after the page unmounts (TanStack Mutation.execute);

@@ -17,10 +17,12 @@ import {
   SaveNotConfirmedError,
   bonusFacts,
   bonusPaidNotes,
+  dismissLabel,
   draftFrom,
   frameTotals,
   hasStoredPeriod,
   isRefusal,
+  lateWords,
   periodBoundaryLine,
   periodChanged,
   periodDraftFrom,
@@ -652,6 +654,23 @@ describe("save outcomes (#5244)", () => {
       ),
     ).toBe(
       "Saving the rules is not confirmed. Internal server error. It may still have been saved. The cards below show the server's latest answer.",
+    );
+  });
+});
+
+describe("lines that stay (#5244 review R1, R3)", () => {
+  it("names a late answer and each line's Dismiss button", () => {
+    expect(lateWords("Pausing payouts")).toBe(
+      "Pausing payouts was not confirmed, and has now answered. The cards show the server's latest answer.",
+    );
+    expect(lateWords("Clearing the bonus period")).toBe(
+      "Clearing the bonus period was not confirmed, and has now answered. The cards show the server's latest answer.",
+    );
+    expect(dismissLabel("Saving the rules")).toBe(
+      "Dismiss the note on saving the rules",
+    );
+    expect(dismissLabel("Resuming payouts")).toBe(
+      "Dismiss the note on resuming payouts",
     );
   });
 });
