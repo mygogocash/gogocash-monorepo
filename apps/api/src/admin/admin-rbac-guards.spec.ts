@@ -680,6 +680,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'summary',
       'read',
     ],
+    [
+      'GET /admin/conversion-all/summary',
+      AdminController,
+      'getConversionAllSummary',
+      'getConversionAll',
+    ],
   ];
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -828,6 +834,26 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           handlerOf(AdminMarketAvailabilityController, method),
         ),
       ).toBe(true);
+    }
+  });
+
+  it('the conversion counts refuse a custom role, even one that views conversions, like the list', () => {
+    for (const method of ['getConversionAllSummary', 'getConversionAll']) {
+      expect(() =>
+        run(AdminController, method, {
+          sub: 'custom-1',
+          role: 'conversion_reader',
+          permissions: ['conversion:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the conversion counts are readable through the admin MCP, like the list', () => {
+    for (const method of ['getConversionAllSummary', 'getConversionAll']) {
+      const handler = handlerOf(AdminController, method);
+      expect(handler).toBeDefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBe(true);
     }
   });
 

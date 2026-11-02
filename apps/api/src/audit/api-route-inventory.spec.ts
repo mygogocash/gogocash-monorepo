@@ -984,12 +984,18 @@ describe('API route inventory', () => {
       //   entry. Not MCP-allowlisted. GET /admin/emails/members moves from
       //   `viewer` to `superadmin` (member emails are Super Admin only), so
       //   the classification counts do not change.
-      total: 694,
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#4361 slice 3): GET
+      //   /admin/conversion-all/summary on AdminController, `viewer` and
+      //   MCP-readable like GET /admin/conversion-all, with the list's own
+      //   handler guards. The Pending, Approved and Rejected counts in the
+      //   list's search, market and country scope. Counts only, read only,
+      //   no read row.
+      total: 695,
       controllers: 117,
-      paths: 602,
+      paths: 603,
       public: 97,
       authenticated: 149,
-      role_gated: 435,
+      role_gated: 436,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2998,6 +3004,30 @@ describe('API route inventory', () => {
       controller: 'MembershipController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['superadmin'],
+    });
+  });
+
+  // #4361 (BE-02 slice 3): the conversion counts carry the conversion list's
+  // guards, the class's and the handler's own AuthAdminGuard and RolesGuard,
+  // and like it are MCP-readable; the service applies the list's filter and
+  // country scope, not a guard.
+  it('classifies the conversion summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/conversion-all');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/conversion-all/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/conversion-all/summary',
+      handler: 'getConversionAllSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'AdminController',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
     });
   });
 });

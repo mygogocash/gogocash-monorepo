@@ -154,6 +154,85 @@ export function enrichConversionWithUserId<
   return { ...conversion, user_id: new Types.ObjectId(parsed) };
 }
 
+/**
+ * #4336: the attribution of a conversion whose owner `from` was merged into
+ * `to`. One rule for the merge's move of stored rows and for ingest's
+ * forwarding of later partner rows, so the two write the same identity and a
+ * re-pull of a moved order matches it (`user_id` and `aff_sub1` are immutable
+ * on a stored row, and a mismatch parks the write as a conflict):
+ *
+ * - `user_id` becomes `to` when it names `from`, or is missing and `aff_sub1`
+ *   names `from`;
+ * - `aff_sub1` becomes `to`'s tag only when it is `from`'s tag. A row tagged
+ *   for anyone else, or not tagged, keeps its `aff_sub1`.
+ *
+ * Both fields move together because every user-scoped read matches either
+ * one (`buildUserConversionScopeFilter`): a row left tagged for `from` would
+ * still count on the closed account, and `resolveConversionUserId` refuses a
+ * row whose two fields disagree. A postback row keeps the partner's own tag
+ * in `raw`, and ingest logs every row it forwards.
+ *
+ * Review round 1 money M3 (founder rule: a merge pays or takes back no
+ * referral bonus): when `user_id` moves, the row is pinned to the account
+ * whose tag or click made it, `merged_from_user_id`. The first pin stays
+ * through later merges (A into B, then B into C keeps A). The inviter bonus
+ * reads the friend from the pin (`referralFriendOf`), never from the moved
+ * owner. Slice B2's move writes the same three fields through this rule.
+ */
+export function mergedConversionAttribution(
+  row: { user_id?: unknown; aff_sub1?: unknown; merged_from_user_id?: unknown },
+  from: Types.ObjectId,
+  to: Types.ObjectId,
+): {
+  user_id?: Types.ObjectId;
+  aff_sub1?: string;
+  merged_from_user_id?: Types.ObjectId;
+} {
+  const fromHex = from.toHexString();
+  const direct =
+    row.user_id === undefined || row.user_id === null
+      ? ''
+      : String(row.user_id).trim().toLowerCase();
+  const tagged =
+    typeof row.aff_sub1 === 'string'
+      ? parseUserIdFromAffSub1(row.aff_sub1)?.toLowerCase()
+      : undefined;
+  const ownsDirect = direct === fromHex || (!direct && tagged === fromHex);
+  const pinned =
+    row.merged_from_user_id === undefined || row.merged_from_user_id === null
+      ? null
+      : row.merged_from_user_id;
+  return {
+    ...(ownsDirect ? { user_id: to } : {}),
+    ...(tagged === fromHex ? { aff_sub1: affSub1ForUserId(to) } : {}),
+    ...(ownsDirect && pinned === null ? { merged_from_user_id: from } : {}),
+  };
+}
+
+const OBJECT_ID_HEX_24 = /^[0-9a-f]{24}$/;
+
+/**
+ * Review round 1 money M3: the friend a purchase's inviter bonus is decided
+ * by. The account whose tag or click made the order: the row's
+ * `merged_from_user_id` pin when a merge moved or forwarded it, else its
+ * owner (`owner`). So a purchase made on a closed account pays that
+ * account's inviter exactly as with no merge, and the kept account's inviter
+ * gets nothing extra. A pin that is not an account id throws: the bonus
+ * stays owed (fail closed), never paid to a guess.
+ */
+export function referralFriendOf(
+  row: { merged_from_user_id?: unknown },
+  owner: string,
+): string {
+  const pin = row.merged_from_user_id;
+  if (pin === undefined || pin === null) return owner;
+  const pinned = String(pin).trim().toLowerCase();
+  if (!OBJECT_ID_HEX_24.test(pinned)) {
+    throw new Error('Purchase conversion merge pin is not an account id');
+  }
+  return pinned;
+}
+
 /** Backfill helper: derive indexed user_id from a legacy conversion row. */
 export function resolveBackfillUserObjectId(
   affSub1: string | null | undefined,

@@ -53,6 +53,11 @@ export interface UserMembership {
   expiryDate: string;
   autoRenew: boolean;
   status: "active" | "expired" | "cancelled" | "pending" | "paused";
+  /**
+   * Who manages the row: `admin`, or the billing provider (`revenuecat`).
+   * Absent when the read has none; the API treats that as an admin row.
+   */
+  source?: string;
 }
 
 /**
