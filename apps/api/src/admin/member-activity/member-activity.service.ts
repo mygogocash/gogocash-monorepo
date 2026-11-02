@@ -5,6 +5,10 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type PipelineStage } from 'mongoose';
+import type {
+  AdminV2MemberSignInsQuery,
+  AdminV2MemberSignInsResponse,
+} from '@gogocash/contracts';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
@@ -17,6 +21,7 @@ import {
   GoGoPassBillingMemberDataService,
   type GoGoPassBillingMemberPage,
 } from 'src/customer-billing/gogopass-billing-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { referralBonusTakenBackOf } from 'src/point/referral-bonus-state';
 import { Point } from 'src/point/schemas/point.schema';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
@@ -283,7 +288,8 @@ type MemberRef = { _id: Types.ObjectId };
  * Read-only: every event is derived from records that already exist
  * (withdrawals, conversions, wallet adjustments, points, invited friends).
  * Nothing new is stored. #4069: it also reads the member's GoGoPass billing
- * page through GoGoPassBillingMemberDataService.
+ * page through GoGoPassBillingMemberDataService, and #3478 the member's
+ * sign-ins through MemberSignInService.
  */
 @Injectable()
 export class MemberActivityService {
@@ -300,6 +306,8 @@ export class MemberActivityService {
     @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     // #4069: the member's GoGoPass billing rows, under the member read rules.
     private readonly billingData: GoGoPassBillingMemberDataService,
+    // #3478: the member's sign-in log rows, under the member read rules.
+    private readonly signInsData: MemberSignInService,
   ) {}
 
   async list(
@@ -379,6 +387,27 @@ export class MemberActivityService {
       query.page,
       query.limit,
     );
+  }
+
+  /**
+   * #3478: one member's sign-ins and registrations, newest first, for the
+   * admin member page. The day checks first, then the timeline's member
+   * lookup and country scope; an unlinked MyCashback id reads as no member.
+   * The rows, the IP filter and the page bounds are MemberSignInService's.
+   */
+  async signIns(
+    userId: string,
+    query: AdminV2MemberSignInsQuery,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<AdminV2MemberSignInsResponse> {
+    const range = this.resolveRange(query.from, query.to);
+    const member = await this.resolveMember(userId, access);
+    return this.signInsData.pageForMember(member?._id ?? null, {
+      ...range,
+      ip: query.ip,
+      page: query.page,
+      limit: query.limit,
+    });
   }
 
   private resolveRange(
