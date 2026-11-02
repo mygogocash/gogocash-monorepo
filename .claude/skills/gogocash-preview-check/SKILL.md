@@ -11,13 +11,19 @@ description: >
 # Preview check for merged admin redesign pages
 
 One script signs in to `https://admin-preview.gogocash.co` as the dedicated
-test admin, opens each page (and each named state), waits for the network to
-settle, takes full-page screenshots at 1280x800 (and 390 wide with
-`--mobile`), and attaches them to the card.
+Viewer test admin. It opens each page (and each named state), waits for the
+network to settle, and masks personal data. It then takes full-page
+screenshots at 1280x800 (and 390 wide with `--mobile`) and attaches them to
+the card.
 
-Script: `.claude/skills/gogocash-preview-check/scripts/preview-check.mjs`
-(Playwright from the repo's `node_modules`, system Google Chrome; no new
-dependency). Founder decision: 2 Nov 2026 (#5307).
+Scripts: `.claude/skills/gogocash-preview-check/scripts/`
+- `preview-check.mjs` is the CLI;
+- `preview-check-lib.mjs` holds the pure rules;
+- `preview-check-browser.mjs` holds the Playwright guards.
+
+It uses Playwright from the repo's `node_modules` with system Google Chrome,
+so there is no new dependency. Founder decision: 2 Nov 2026 (#5307). The
+security review of round 1 (#5315) is applied.
 
 ## What the check relies on
 
@@ -29,6 +35,7 @@ dependency). Founder decision: 2 Nov 2026 (#5307).
 | A headless password sign-in works through the admin host: `GET /api/auth/csrf`, then `POST /api/auth/callback/credentials` with `json=true`. That is exactly what the sign-in form's `signIn("credentials", { redirect: false })` sends. CI's acceptance check A2b does the same | `scripts/railway-acceptance.sh` (A2b) |
 | Cloudflare Access sits in front of every admin host. Without a service token, `/signin` answers 302 to `gogocash.cloudflareaccess.com` (probed 2 Nov 2026). The admin origin also verifies the Access JWT, so the Railway domain is no way around it | `apps/admin/src/lib/cloudflareAccess.ts`, `.depot/workflows/pre-deploy-verify.yml` |
 | The API's origin gate covers only `/admin/session/refresh` and `/admin/session/logout`. The NextAuth sign-in never calls them, so the gate does not affect this check | `knowledge/delivery/admin-session-origin.md` |
+| The API's role checks are **opt-in per route**. A route without `@Roles` takes any signed-in admin, so a Viewer can still POST some routes (`change-password`, `notifications/read`, `notifications/read-all`, `bff/logout`). The read-only guarantee therefore comes from the script's network allowlist, not from the role | `apps/api/src/admin/roles.guard.ts` |
 | Sign-in is rate limited: 5 a minute for each client and email, with a backoff lockout. Never retry in a loop | `apps/api/src/admin/admin.controller.ts` (`login`) |
 
 ## When to use it
@@ -41,22 +48,23 @@ preview admin with the piece on".
 
 Do these on the Mac that runs the agents. Nothing here goes in the repo.
 
-1. **Create the test admin on preview.** Sign in to
-   `https://admin-preview.gogocash.co` as a Super Admin, open Admin users, and
-   choose Invite. Use an address you control that is used for nothing else,
-   for example a `+preview-check` alias of a team mailbox. Set the role to
-   **Viewer** and the scope to **HQ** (all countries). The API refuses any
-   write by a Viewer, so a stray click cannot change data. Open the invite
-   email (the link lasts 7 days) and set a long random password from your
-   password manager. Create this account on preview only. It must never exist
-   on production.
+1. **Create the test admin on preview.**
+   - Sign in to `https://admin-preview.gogocash.co` as a Super Admin, open
+     Admin users and choose Invite.
+   - Use an address you control that is used for nothing else, for example a
+     `+preview-check` alias of a team mailbox.
+   - Set the role to **Viewer** and the scope to **HQ** (all countries). The
+     script refuses to run as any other role: it signs out and stops.
+   - Open the invite email (the link lasts 7 days) and set a long random
+     password from your password manager.
+   - Create this account on preview only. It must never exist on production.
 
    What a Viewer cannot check: reads on a higher API floor answer 403. That
    covers Store catalog, Money operations, Partner apps and Sponsors (Admin);
    Transactions (Editor); and Referral program, quest score and media status,
    Brand grouping and Stuck reservations (Super Admin). The run shows these as
    failed `403` calls. Report such a page as "not checkable with the Viewer
-   account", not as a defect. Raising the role is the founder's call.
+   account", not as a defect.
 2. **Store the password in the keychain.** In Terminal:
 
    ```bash
@@ -68,19 +76,30 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    hides it as you type. It is never on the command line or in shell history.
    Add the `export PREVIEW_ADMIN_EMAIL=...` line to `~/.zshrc`. The email is
    not a secret.
-3. **Give the check its own Cloudflare Access service token.** In Cloudflare
-   Zero Trust, create a service token named `gogocash-preview-check`. Then, on
-   the Access application for `admin-preview.gogocash.co` **only**, add a
-   policy with the action Service Auth that includes that token. Do not add it
-   to the `admin.gogocash.co` application, and do not reuse the CI token
-   `gogocash-ci-acceptance`: that one also opens production. Store both halves
-   (each command asks for the value at a hidden prompt):
+3. **Give the check its own Cloudflare Access service token.**
+   - In Cloudflare Zero Trust, create a service token named
+     `gogocash-preview-check` with a **duration of one year** (`8760h`). You
+     own it: note the expiry date, and refresh it before then.
+   - On the Access application for `admin-preview.gogocash.co` **only**, add
+     a policy with the action Service Auth that includes this token.
+   - Do not add it to the `admin.gogocash.co` application, and do not reuse
+     the CI token `gogocash-ci-acceptance`: that one also opens production.
+   - Store both halves. Each command asks for the value at a hidden prompt:
 
    ```bash
    security add-generic-password -U -s gogocash-preview-cf-access -a client-id -l "GoGoCash preview Access client id" -w
    security add-generic-password -U -s gogocash-preview-cf-access -a client-secret -l "GoGoCash preview Access client secret" -w
    ```
 
+   The token never enters the browser. The script sends it only from Node:
+   - to the admin host;
+   - with redirects off;
+   - and, for page loads, by fetching each admin-host request itself.
+
+   If the Access application uses strict service-token authentication, Access
+   sets no `CF_Authorization` cookie. A page that redirects within the admin
+   then lands on the Access login, and the run flags it. Open the final route
+   directly.
 4. **Check it**, without printing a value:
 
    ```bash
@@ -89,16 +108,27 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs --page /dashboard --dry-run
    ```
 
-   The first read may show a macOS keychain prompt. Choose Always Allow for
-   `security`.
+   The first read shows a macOS keychain prompt for `/usr/bin/security`.
+   - **Allow** asks again on every run.
+   - **Always Allow** lets any process running as your macOS user read these
+     three items through `/usr/bin/security` without asking.
+
+   Always Allow is acceptable here only because the account is a Viewer on
+   preview and the token opens only the preview Access application. Choose
+   Allow if agents run on this Mac with anything you do not trust.
 
 ## Run the check (agents)
 
-1. **Confirm the merge is live on preview.** The run prints
-   `Live build: <sha>` from `/env-manifest.json`. After `git fetch origin`,
-   check `git merge-base --is-ancestor <merge-sha> <live-sha>`. If it is not
-   an ancestor, the piece is not on preview yet: stop and report "waiting on
-   promote". Do not promote it yourself unless the card says to.
+1. **Confirm the merge is live on preview.**
+   - Before it signs in, the run reads `/env-manifest.json`. It refuses
+     unless the build is an admin build that calls `api-preview.gogocash.co`
+     or `api-staging.gogocash.co`.
+   - It prints `Live build: <sha>`.
+   - After `git fetch origin`, check
+     `git merge-base --is-ancestor <merge-sha> <live-sha>`. If the merge is
+     not an ancestor, the piece is not on preview yet: stop and report
+     "waiting on promote". Do not promote it yourself unless the card says
+     to.
 2. **Capture as a dry run first:**
 
    ```bash
@@ -108,22 +138,32 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    ```
 
    - `--page` takes one or more routes, repeated or comma-separated.
-   - `--states` takes named views, with `;` between them:
-     - `query:<k=v>` opens the page with those query parameters (prefer this
-       for tabs and filters);
-     - `click:<exact name>` presses a tab, button or link;
-     - `row:<n>` presses the View or Open button of data row n, which opens its
-       side panel.
-     A `click:` that reads like a write (Save, Apply, Confirm, Approve, Delete,
-     Edit, Refresh and so on) is refused.
+   - `--states` takes named views, with `;` between them. Each kind can press
+     only one kind of control:
+     - `query:<k=v>` opens the page with those query parameters (prefer it for
+       filters);
+     - `click:<exact name>` presses a **tab or link** with that name, never a
+       button;
+     - `row:<n>` presses the **View or Open** button of data row n, to open
+       its side panel. A row without one is reported, and nothing is pressed.
    - Screenshots, `comment.md` and `report.json` go to
      `.verify-evidence/preview-check/<stamp>-card<n>/` (gitignored), or to
      `--out <dir>`.
-3. **Judge every screenshot.** Open each PNG and compare it with the page's
-   board. The table in `comment.md` flags these: landed on `/signin` or
-   `/403`, an HTTP error, `Kit no` (the redesign kit is not on the page, so the
-   piece is off or the build lacks `all`), uncaught page errors, failed calls,
-   and a state that could not be reached.
+3. **Judge every screenshot.** Open each PNG.
+   - **Personal data first.** Emails, phone and account numbers, member
+     names and member ids are masked in magenta by default. Check every
+     shot for anything left unmasked: a name in free text, an address, or a
+     bank detail in a new layout. If you find any, do not post that shot;
+     report what leaked and where.
+   - Then compare the page with its board.
+   - The table in `comment.md` flags these:
+     - landed on `/signin`, `/403` or the Access login;
+     - an HTTP error;
+     - `Kit no` (the redesign kit is not on the page, so the piece is off or
+       the build lacks `all`);
+     - uncaught page errors;
+     - failed calls;
+     - a state that could not be reached.
 4. **Attach.** Run the same command without `--dry-run`, adding the verdict:
 
    ```bash
@@ -132,11 +172,12 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    ```
 
    The script posts with `gh issue comment <card> --body-file comment.md
-   --attach ./<file>.png` (gh 2.103 or later; `gh pr comment` has the same
-   `--attach` when the card is a PR). gh uploads each image and rewrites the
-   `./<file>.png` links. To post a dry run without signing in again, edit the
-   verdict line in its `comment.md` and run the `gh` command the dry run
-   printed.
+   --attach ./<file>.png` (gh 2.103 or later; it also works on a PR number).
+   gh uploads each image and rewrites the `./<file>.png` links.
+   - The repo is fixed to `mygogocash/gogocash-monorepo`, and the script
+     checks that it is private before posting.
+   - To post a dry run without signing in again, edit the verdict line in
+     its `comment.md`, then run the `gh` command the dry run printed.
 
 ## How to report
 
@@ -147,36 +188,81 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
   is wrong and which board it breaks, and the screenshot that shows it. File
   or append a follow-up in the house style (`gogocash-issue-style`). Do not
   fix it inside the check.
-- **Blocked:** if the piece is not on preview, Access refuses, or sign-in
-  fails, post nothing on the card. Report the blocker and the exit code. A
-  page whose data answers `403` to the Viewer is blocked by role, not a
-  defect.
+- **Fail (blocked request):** if the browser tried a write or a production
+  host, the run prints `FAIL`, writes `Preview check: FAIL` into
+  `comment.md`, posts nothing and exits 1. A pass is refused. Report the
+  blocked lines.
+  - If a blocked POST is really a read the page needs, confirm in
+    `apps/api` that its handler only reads. Then add it to
+    `READ_POST_PATHS` in `preview-check-lib.mjs` in a reviewed PR.
+- **Blocked:** if the piece is not on preview, the manifest is refused,
+  Access refuses, or sign-in fails, post nothing on the card. Report the
+  blocker and the exit code. A page whose data answers `403` to the Viewer is
+  blocked by role, not a defect.
 
-Exit codes: `0` done; `1` run failed, or a request to a production host was
-blocked; `2` refused, or a usage error; `3` setup missing (keychain, Access,
-browser).
+Exit codes:
+- `0` done;
+- `1` the run failed, or a write or production request was blocked;
+- `2` refused (production, wrong role, a bad manifest), or a usage error;
+- `3` setup is missing (keychain, Access, browser).
 
 ## Safety
 
-- **Preview only.** The script refuses any production base
-  (`admin.gogocash.co`, `admin-beta`, the production API and customer app
-  hosts, the `*-production.up.railway.app` domains) before it reads the
-  keychain. It accepts only the preview admin
-  (https) or `localhost`. The browser aborts every request to a production
-  host. The run also refuses a build whose manifest names the production API.
-- **Read-only.** Only browsing. Never press Save, Apply or Confirm, and never
-  change a filter that saves. The browser cannot send PUT, PATCH or DELETE,
-  and every `confirm()` is dismissed. The one write is the sign-in itself:
-  the API records an admin session.
-- **No secret in output.** The password is read only with
-  `security find-generic-password -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -w`,
-  through `child_process` with no shell. It stays in memory and never
-  reaches argv, logs, URLs, the page or a screenshot: sign-in is a request
-  call, not typing into the form. Every printed line goes through `redact()`.
-  No trace, HAR or video is recorded, and `DEBUG=pw:*` is switched off. Never
-  paste a value into chat, a card or a commit.
+Each rule is enforced in code and pinned by `preview-check.test.mjs` and
+`preview-check-browser.test.mjs`.
+
+- **Preview only.**
+  - The script refuses any production base (`admin.gogocash.co`,
+    `admin-beta`, the production API and customer app hosts, the
+    `*-production.up.railway.app` domains) before it reads the keychain. It
+    accepts only the preview admin (https) or `localhost`.
+  - Chrome runs with `--host-resolver-rules` that make every production host
+    unresolvable, so redirect hops, WebSockets and workers cannot reach
+    production either. A route guard aborts and counts direct requests.
+  - On preview, the manifest must name the preview API before the password is
+    even read.
+- **Viewer only.** A session with any other role is signed out and the run
+  stops (exit 2).
+- **Read-only.** Only browsing; never press Save, Apply or Confirm.
+  - The browser may send only GET, HEAD and OPTIONS, plus five read-only POSTs
+    on the admin host (`READ_POST_PATHS`). Every other request is aborted,
+    whatever the letter case of its method, and counted. Sign-out paths are
+    aborted too.
+  - `click:` presses only tabs and links; `row:` presses only View or Open.
+  - Every `confirm()` is cancelled.
+  - The run signs in once and, at the end, signs out the way the admin does:
+    it revokes the API session, then clears the NextAuth cookie.
+- **No secret in output.**
+  - Every debug and logging variable (`DEBUG`, `DEBUG_FILE`, `NODE_DEBUG`,
+    `PWDEBUG`, `PW_*`) is deleted before Playwright loads.
+  - The password comes only from `/usr/bin/security find-generic-password -s
+    gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -w`, through
+    `child_process` with no shell. It stays in memory: never argv, logs,
+    URLs, the page or a screenshot.
+  - The Access token stays in Node.
+  - Sign-in errors print a known code, never server text.
+  - Every printed line is redacted first and cut after.
+  - Uncaught errors are redacted too.
+  - No trace, HAR or video is recorded.
+  - Never paste a value into chat, a card or a commit.
+- **Personal data.** Screenshots are masked by default and go only to the
+  private repo. The agent still checks each one before posting.
 - **Do not loop sign-in.** A refused sign-in means the account or keychain is
   wrong. Retrying runs into the lockout.
+
+## If a value leaks
+
+If the password, the Access client secret or a session cookie ever shows in
+output, a transcript, a comment or a commit, treat both as compromised:
+1. Rotate the password (below).
+2. Create a new Access service token, swap it into the Service Auth policy,
+   and **revoke the old one**.
+3. Store the new values with the hidden-prompt commands in setup steps 2 and
+   3.
+4. Delete the exposed copy (edit or delete the comment, and purge the
+   transcript where you can). Deleting the text alone is not remediation.
+5. Check Access logs and the admin's Platform activity for use of the test
+   account.
 
 ## Rotate or disable the account
 
@@ -184,12 +270,17 @@ browser).
   open Account settings and change the password (or a Super Admin uses Reset
   password on Admin users). Then store the new one:
   `security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -w`.
-- **Rotate the Access token:** create a new service token in Zero Trust, swap
-  it into the Service Auth policy, store both halves with the two commands in
-  setup step 3, then revoke the old token.
-- **Disable:** a Super Admin removes the test admin on Admin users. The API
-  looks the account up on every request, so any open session stops at once.
-  Revoke the Access service token. Then delete the keychain items:
+- **Rotate the Access token** before its one-year expiry, or at once after a
+  leak:
+  1. Create a new token in Zero Trust and swap it into the Service Auth
+     policy.
+  2. Store both halves with the two commands in setup step 3.
+  3. Revoke the old token.
+- **Disable:**
+  1. A Super Admin removes the test admin on Admin users. The API looks the
+     account up on every request, so any open session stops at once.
+  2. Revoke the Access service token.
+  3. Delete the keychain items:
 
   ```bash
   security delete-generic-password -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL"
@@ -199,16 +290,19 @@ browser).
 
 ## Change the tool
 
-Prove changes against a LOCAL mock admin, never preview:
+Prove changes against a LOCAL mock admin, never preview. The mock signs
+`viewer@...` in as a Viewer. A local base may use a keychain service whose
+name ends in `-localtest`:
 
 ```bash
 cd apps/admin && env -u NEXT_PUBLIC_API_URL NEXTAUTH_URL=http://localhost:3157 \
   NEXT_PUBLIC_ADMIN_DESIGN_MIX=all npx next dev -p 3157
-security add-generic-password -U -s gogocash-preview-check-localtest -a admin@gogocash.co -w 1234   # mock password, not a secret
-PREVIEW_ADMIN_EMAIL=admin@gogocash.co node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
+security add-generic-password -U -s gogocash-preview-check-localtest -a viewer@gogocash.co -w 1234   # mock password, not a secret
+PREVIEW_ADMIN_EMAIL=viewer@gogocash.co node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \
   --base http://localhost:3157 --keychain-service gogocash-preview-check-localtest --page /conversion --dry-run
-node --test .claude/skills/gogocash-preview-check/scripts/preview-check.test.mjs
-security delete-generic-password -s gogocash-preview-check-localtest -a admin@gogocash.co
+node --test .claude/skills/gogocash-preview-check/scripts/
+security delete-generic-password -s gogocash-preview-check-localtest -a viewer@gogocash.co
 ```
 
-A local run's comment says "LOCAL admin, not the preview admin".
+The browser tests need Google Chrome and are skipped without it. A local
+run's comment says "LOCAL admin, not the preview admin".

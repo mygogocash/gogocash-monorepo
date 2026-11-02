@@ -1,26 +1,37 @@
 /**
  * Pure helpers for preview-check.mjs (#5307): argument parsing, the base-URL
- * guard, the named-state grammar, secret redaction, and the card comment.
- * Nothing here touches the network, the keychain or a browser, so every rule
- * that keeps the run safe is unit-tested in preview-check.test.mjs.
+ * guard, the per-request decision, the manifest check, the named-state
+ * grammar, secret redaction, and the card comment. Nothing here touches the
+ * network, the keychain or a browser, so every rule that keeps the run safe is
+ * unit-tested in preview-check.test.mjs.
  */
 import { parseArgs } from "node:util";
 
 export const DEFAULT_BASE = "https://admin-preview.gogocash.co";
-export const DEFAULT_REPO = "mygogocash/gogocash-monorepo";
+/** Screenshots go to this private repo only. There is no flag to change it. */
+export const REPO = "mygogocash/gogocash-monorepo";
 /** Keychain service of the preview test admin's password (account = its email). */
 export const KEYCHAIN_SERVICE = "gogocash-preview-admin";
 /** Keychain service of the Cloudflare Access service token (accounts client-id, client-secret). */
 export const ACCESS_KEYCHAIN_SERVICE = "gogocash-preview-cf-access";
+/** A non-default keychain service must end with this, and only a local base may use one. */
+export const LOCALTEST_SUFFIX = "-localtest";
+/** The keychain is read with this binary, by absolute path. */
+export const SECURITY_BIN = "/usr/bin/security";
+/** The only session role a run may use. */
+export const REQUIRED_ROLE = "viewer";
 /** gh accepts at most 50 attachments per comment. */
 export const MAX_SHOTS = 50;
+export const MANIFEST_SCHEMA = "gogocash.env-manifest/1";
+/** The API hosts a preview admin build may call. Anything else is refused before sign-in. */
+const PREVIEW_API_HOSTS = new Set(["api-preview.gogocash.co", "api-staging.gogocash.co"]);
 
 /**
- * Production hosts. A run refuses them as its base, and the browser aborts any
- * request to them, so a preview build that points at production is caught
- * instead of browsed.
+ * Production hosts. A run refuses them as its base; the browser aborts any
+ * request to them (route guard) and cannot even resolve them (Chrome's host
+ * resolver rules), which also covers redirect hops and WebSockets.
  */
-const PRODUCTION_HOSTS = new Set([
+const PRODUCTION_HOSTS = [
   "admin.gogocash.co",
   "admin-beta.gogocash.co",
   "api.gogocash.co",
@@ -31,83 +42,73 @@ const PRODUCTION_HOSTS = new Set([
   "www.gogocash.co",
   "gogocash-admin-production.up.railway.app",
   "gogocash-api-production.up.railway.app",
-]);
+];
+const PRODUCTION_HOST_PATTERN = "*-production.up.railway.app";
 
 /** The only remote hosts a run may use as its base: the preview admin and its staging alias. */
-const PREVIEW_HOSTS = new Set([
-  "admin-preview.gogocash.co",
-  "admin-staging.gogocash.co",
-]);
-
+const PREVIEW_HOSTS = new Set(["admin-preview.gogocash.co", "admin-staging.gogocash.co"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Methods the browser is never allowed to send during a run. */
-export const WRITE_METHODS = new Set(["PUT", "PATCH", "DELETE"]);
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * Words a `click:` state may not name. A run is read-only browsing: nothing
- * that saves, applies, confirms or changes data is ever pressed.
+ * POST routes that only read, called by admin pages as they load. Matched on
+ * the admin host after the BFF (/api/backend) or mock (/api/mock) prefix.
+ * Each one was checked in apps/api: it reads and records an admin read.
+ * Every other POST, PUT, PATCH or DELETE is aborted.
  */
-const WRITE_WORDS = [
-  "save",
-  "apply",
-  "confirm",
-  "submit",
-  "approve",
-  "reject",
-  "decline",
-  "delete",
-  "remove",
-  "send",
-  "publish",
-  "unpublish",
-  "pay",
-  "void",
-  "freeze",
-  "unfreeze",
-  "merge",
-  "import",
-  "upload",
-  "create",
-  "add",
-  "reset",
-  "revoke",
-  "rotate",
-  "disable",
-  "enable",
-  "archive",
-  "restore",
-  "update",
-  "edit",
-  "invite",
-  "sync",
-  "refresh",
-  "retry",
-  "release",
-  "mark",
-  "assign",
-  "transfer",
-  "withdraw",
-  "cancel",
-  "undo",
-  "duplicate",
-  "move",
-  "turn",
-  "switch",
-  "set",
-  "change",
-  "sign out",
-  "log out",
-  "logout",
-  "signout",
+const READ_POST_PATHS = [
+  /^\/admin\/getConversionInWithdraw$/,
+  /^\/admin\/list-mycashback-users$/,
+  /^\/withdraw\/check-admin\/[A-Za-z0-9_-]+$/,
+  /^\/withdraw\/list-check-admin\/[A-Za-z0-9_-]+$/,
+  /^\/withdraw\/check-my-cashback-admin\/[A-Za-z0-9_-]+$/,
 ];
-const WRITE_WORD_PATTERN = new RegExp(
-  `\\b(?:${WRITE_WORDS.map((w) => w.replace(/ /g, "\\s+")).join("|")})\\b`,
-  "i",
-);
+const API_PREFIXES = ["/api/backend", "/api/mock"];
+
+/**
+ * Environment that makes Playwright or Node log protocol traffic (the sign-in
+ * form, headers, cookies) straight to stderr or a file, past redact(). Removed
+ * before Playwright loads, whatever the value.
+ */
+const DEBUG_ENV_NAMES = new Set([
+  "DEBUG",
+  "DEBUG_FILE",
+  "DEBUG_COLORS",
+  "DEBUG_DEPTH",
+  "DEBUG_HIDE_DATE",
+  "DEBUG_SHOW_HIDDEN",
+  "NODE_DEBUG",
+  "PWDEBUG",
+  "PWDEBUGIMPL",
+  "LOG_STREAM",
+  "LOG_TOKENS",
+]);
+const DEBUG_ENV_PREFIXES = ["PW_", "PWTEST_", "PWDEBUG"];
 
 export class UsageError extends Error {}
 export class RefusalError extends Error {}
+
+/**
+ * The keychain binary: /usr/bin/security, by absolute path. Tests may swap it
+ * through PREVIEW_CHECK_SECURITY_BIN, and only for a local base.
+ */
+export function securityBinary(base, env = process.env) {
+  const override = env.PREVIEW_CHECK_SECURITY_BIN;
+  return override && base?.kind === "local" ? override : SECURITY_BIN;
+}
+
+/** Deletes every debug or logging variable from env. Returns the names removed. */
+export function scrubDebugEnv(env = process.env) {
+  const removed = [];
+  for (const name of Object.keys(env)) {
+    if (DEBUG_ENV_NAMES.has(name) || DEBUG_ENV_PREFIXES.some((p) => name.startsWith(p))) {
+      delete env[name];
+      removed.push(name);
+    }
+  }
+  return removed;
+}
 
 export function normalizeHost(hostname) {
   return String(hostname ?? "")
@@ -116,11 +117,20 @@ export function normalizeHost(hostname) {
     .replace(/\.+$/, "");
 }
 
-export function isProductionHost(hostname) {
+export function isProductionHost(hostname, extra = []) {
   const host = normalizeHost(hostname);
   return (
-    PRODUCTION_HOSTS.has(host) || /-production\.up\.railway\.app$/.test(host)
+    PRODUCTION_HOSTS.includes(host) ||
+    /-production\.up\.railway\.app$/.test(host) ||
+    extra.map(normalizeHost).includes(host)
   );
+}
+
+/** Chrome --host-resolver-rules value: every production host resolves to nothing. */
+export function hostResolverRules(extra = []) {
+  return [...PRODUCTION_HOSTS, PRODUCTION_HOST_PATTERN, ...extra.map(normalizeHost)]
+    .map((host) => `MAP ${host} ~NOTFOUND`)
+    .join(", ");
 }
 
 /**
@@ -169,6 +179,114 @@ export function assertAllowedBase(raw) {
   );
 }
 
+/**
+ * What the browser may do with one request. Production hosts and every method
+ * but GET, HEAD and OPTIONS are aborted, except the read-only POSTs above on
+ * the admin host. The label is method, host and path, never the query.
+ */
+export function decideRequest({ method, url, baseHost, extraProductionHosts = [] }) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { action: "abort", kind: "write", label: "unparsable URL" };
+  }
+  const verb = String(method ?? "").toUpperCase();
+  if (parsed.protocol === "data:" || parsed.protocol === "blob:") {
+    return READ_METHODS.has(verb)
+      ? { action: "continue", kind: "ok", label: parsed.protocol }
+      : { action: "abort", kind: "write", label: `${verb} ${parsed.protocol}` };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { action: "abort", kind: "write", label: `${verb} ${parsed.protocol}` };
+  }
+  const host = normalizeHost(parsed.hostname);
+  const label = `${verb} ${host}${parsed.pathname}`;
+  if (isProductionHost(host, extraProductionHosts)) {
+    return { action: "abort", kind: "production", label };
+  }
+  if (/^\/api\/auth\/signout(?:\/|$)/.test(parsed.pathname)) {
+    return { action: "abort", kind: "write", label };
+  }
+  if (READ_METHODS.has(verb)) return { action: "continue", kind: "ok", label };
+  if (verb === "POST" && parsed.host === baseHost) {
+    const prefix = API_PREFIXES.find((p) => parsed.pathname.startsWith(`${p}/`));
+    const rest = prefix ? parsed.pathname.slice(prefix.length) : null;
+    if (rest && READ_POST_PATHS.some((re) => re.test(rest))) {
+      return { action: "continue", kind: "read-post", label };
+    }
+  }
+  return { action: "abort", kind: "write", label };
+}
+
+/**
+ * The manifest must prove the build calls the preview API before the password
+ * is sent anywhere. On preview it is required and exact; locally it is
+ * optional, but a production API host is still refused.
+ */
+export function validateManifest(manifest, kind) {
+  if (kind === "preview") {
+    if (!manifest) {
+      throw new RefusalError(
+        "REFUSED: the preview admin served no readable /env-manifest.json, so its API host cannot be confirmed. Not signing in.",
+      );
+    }
+    if (manifest.schema !== MANIFEST_SCHEMA || manifest.app !== "admin") {
+      throw new RefusalError("REFUSED: /env-manifest.json is not an admin manifest. Not signing in.");
+    }
+    if (!PREVIEW_API_HOSTS.has(manifest.apiHost ?? "")) {
+      throw new RefusalError(
+        `REFUSED: this admin build calls ${manifest.apiHost ?? "no API"}, not ${[...PREVIEW_API_HOSTS].join(" or ")}. Not signing in.`,
+      );
+    }
+    return;
+  }
+  if (manifest?.apiHost && isProductionHost(manifest.apiHost)) {
+    throw new RefusalError(
+      `REFUSED: this admin build calls the production API (${manifest.apiHost}). Not signing in.`,
+    );
+  }
+}
+
+/** Keeps only well-formed manifest fields; anything else becomes null. */
+export function sanitizeManifest(body) {
+  if (!body || typeof body !== "object") return null;
+  let apiHost = null;
+  try {
+    apiHost = normalizeHost(new URL(body.apiUrl).hostname) || null;
+  } catch {
+    apiHost = null;
+  }
+  const commit = typeof body.commit === "string" && /^[0-9a-f]{7,40}$/.test(body.commit) ? body.commit : null;
+  const builtAt =
+    typeof body.builtAt === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(body.builtAt)
+      ? body.builtAt
+      : null;
+  return {
+    schema: typeof body.schema === "string" ? body.schema : null,
+    app: typeof body.app === "string" ? body.app : null,
+    apiHost,
+    commit,
+    builtAt,
+  };
+}
+
+const SIGN_IN_ERRORS = {
+  CredentialsSignin: "the email or password was refused",
+  AdminSignInRateLimited: "sign-in is rate limited; wait 15 minutes",
+  AccessDenied: "access was denied",
+  Configuration: "the admin's sign-in is misconfigured",
+};
+
+/** A sign-in failure as a known code. Server text is never printed. */
+export function describeSignInError(code, status) {
+  if (typeof code === "string" && Object.hasOwn(SIGN_IN_ERRORS, code)) {
+    return `${code}: ${SIGN_IN_ERRORS[code]}`;
+  }
+  return `an unexpected answer (HTTP ${Number.isInteger(status) ? status : "?"})`;
+}
+
 /** An admin route such as /conversion or /quest/rank-prizes?tab=x. */
 export function parseRoute(raw) {
   const route = String(raw ?? "").trim();
@@ -191,11 +309,11 @@ export function parseRoute(raw) {
 }
 
 /**
- * --states grammar, ";" between states: `name=kind:arg`.
+ * --states grammar, ";" between states: `name=kind:arg`. Each kind can press
+ * only one kind of control, so nothing that saves can be reached:
  *   query:<k=v&k2=v2>   open the page with these query parameters
- *   click:<name>        press a tab, button or link with this exact name
- *   row:<n>             press data row n (1-based), to open its side panel
- * A click whose name reads like a write (Save, Apply, Confirm...) is refused.
+ *   click:<name>        press a TAB or LINK with this exact name (never a button)
+ *   row:<n>             press the View or Open button of data row n (1-based)
  */
 export function parseStates(specs) {
   const list = (Array.isArray(specs) ? specs : [specs])
@@ -229,12 +347,7 @@ export function parseStates(specs) {
     }
     if (kind === "click") {
       if (!arg || arg.length > 80) {
-        throw new UsageError(`State "${name}": click: needs the control's visible name.`);
-      }
-      if (WRITE_WORD_PATTERN.test(arg)) {
-        throw new RefusalError(
-          `REFUSED: state "${name}" would press "${arg}". The preview check is read-only: never Save, Apply, Confirm or change anything.`,
-        );
+        throw new UsageError(`State "${name}": click: needs the tab's or link's visible name.`);
       }
       return { name, kind, arg };
     }
@@ -245,30 +358,33 @@ export function parseStates(specs) {
       }
       return { name, kind, arg: n };
     }
-    throw new UsageError(
-      `State "${name}": unknown kind "${kind}". Use query:, click: or row:.`,
+    throw new RefusalError(
+      `REFUSED: state "${name}" has kind "${kind}". Only query:, click: (tabs and links) and row: (View or Open) exist; nothing else is pressed.`,
     );
   });
 }
 
+/** The accessible name a row: state may press: View or Open, optionally followed by more words. */
+export const ROW_OPENER_NAME = /^(?:view|open)(?:\s|$)/i;
+
 const USAGE = `Usage: node .claude/skills/gogocash-preview-check/scripts/preview-check.mjs \\
   --page <route> [--page <route> ...] [--states "<name>=<kind>:<arg>;..."] \\
   [--card <n>] [--base <url>] [--mobile] [--verdict pass|defect] [--note <text>] \\
-  [--out <dir>] [--keychain-service <name>] [--dry-run]
+  [--out <dir>] [--dry-run]
 
   --page        admin route, repeatable or comma-separated (/conversion,/quest/rank-prizes)
-  --states      named views, ";" between them: query:<k=v>, click:<name>, row:<n>
-  --card        issue or PR number to comment on (required unless --dry-run)
+  --states      named views, ";" between them: query:<k=v>, click:<tab or link>, row:<n>
+  --card        issue or PR number in ${REPO} to comment on (required unless --dry-run)
   --base        admin origin (default ${DEFAULT_BASE}); production is refused
   --mobile      also capture at 390 wide
   --verdict     pass or defect, written into the comment
   --note        one line for the comment (what passed, or the defect)
   --out         screenshot folder (default .verify-evidence/preview-check/<stamp>)
-  --keychain-service  keychain service for the password (default ${KEYCHAIN_SERVICE})
+  --keychain-service  local runs only: a service whose name ends in ${LOCALTEST_SUFFIX}
   --dry-run     capture and write comment.md, but post nothing
 
 Env: PREVIEW_ADMIN_EMAIL (the test admin's email). The password is read only from
-the macOS keychain: security find-generic-password -s <service> -a "$PREVIEW_ADMIN_EMAIL" -w`;
+the macOS keychain: ${SECURITY_BIN} find-generic-password -s ${KEYCHAIN_SERVICE} -a "$PREVIEW_ADMIN_EMAIL" -w`;
 
 export function usage() {
   return USAGE;
@@ -287,7 +403,6 @@ export function parseCli(argv) {
         states: { type: "string", multiple: true },
         card: { type: "string" },
         base: { type: "string" },
-        repo: { type: "string" },
         mobile: { type: "boolean" },
         verdict: { type: "string" },
         note: { type: "string" },
@@ -328,11 +443,6 @@ export function parseCli(argv) {
     throw new UsageError("--card is required unless --dry-run.");
   }
 
-  const repo = v.repo ?? DEFAULT_REPO;
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-    throw new UsageError("--repo is owner/name.");
-  }
-
   let verdict = null;
   if (v.verdict !== undefined) {
     if (v.verdict !== "pass" && v.verdict !== "defect") {
@@ -345,9 +455,15 @@ export function parseCli(argv) {
   }
   const note = v.note ? String(v.note).replace(/[\r\n]+/g, " ").slice(0, 500) : null;
 
-  const keychainService = v["keychain-service"] ?? KEYCHAIN_SERVICE;
-  if (!/^[A-Za-z0-9._-]{1,80}$/.test(keychainService)) {
-    throw new UsageError("--keychain-service is letters, digits, '.', '_' or '-'.");
+  let keychainService = KEYCHAIN_SERVICE;
+  if (v["keychain-service"] !== undefined) {
+    const service = v["keychain-service"];
+    if (base.kind !== "local" || !service.endsWith(LOCALTEST_SUFFIX) || !/^[A-Za-z0-9._-]{1,80}$/.test(service)) {
+      throw new RefusalError(
+        `REFUSED: --keychain-service is for a local admin only, and its name must end in ${LOCALTEST_SUFFIX}.`,
+      );
+    }
+    keychainService = service;
   }
 
   const viewports = [{ width: 1280, height: 800 }];
@@ -365,7 +481,6 @@ export function parseCli(argv) {
     pages,
     states,
     card,
-    repo,
     dryRun,
     verdict,
     note,
@@ -393,6 +508,7 @@ export function redact(input, secrets = []) {
       encodeURIComponent(secret),
       new URLSearchParams({ x: secret }).toString().slice(2),
       JSON.stringify(secret).slice(1, -1),
+      Buffer.from(secret).toString("base64"),
     ]);
     for (const form of forms) out = out.split(form).join("[REDACTED]");
   }
@@ -405,7 +521,7 @@ export function redact(input, secrets = []) {
     )
     .replace(/(CF_Authorization=)[^;\s"']+/gi, "$1[REDACTED]")
     .replace(
-      /((?:cf-access-client-id|cf-access-client-secret|cf-access-jwt-assertion|authorization|cookie|set-cookie|x-admin-forwarder)["']?\s*[:=]\s*["']?)[^\n"']+/gi,
+      /((?:cf-access-client-id|cf-access-client-secret|cf-access-jwt-assertion|cf-access-token|authorization|cookie|set-cookie|x-admin-forwarder)["']?\s*[:=]\s*["']?)[^\n"']+/gi,
       "$1[REDACTED]",
     )
     .replace(
@@ -416,6 +532,12 @@ export function redact(input, secrets = []) {
       /\b(password|csrfToken|token|access_token|refresh_token)=[^&\s"']+/gi,
       "$1=[REDACTED]",
     );
+}
+
+/** Redacts first, then cuts, so a truncated secret can never slip past redact(). */
+export function safeLine(input, secrets = [], max = 300) {
+  // eslint-disable-next-line no-control-regex
+  return redact(input, secrets).replace(/\x1b\[[0-9;]*m/g, "").slice(0, max);
 }
 
 /** File-safe name for a route, e.g. /quest/rank-prizes -> quest-rank-prizes. */
@@ -449,6 +571,7 @@ export function captureProblems(result) {
   const problems = [];
   if (result.landedPath === "/signin") problems.push("landed on /signin (session lost)");
   if (result.landedPath === "/403") problems.push("landed on /403 (role cannot see it)");
+  if (result.landedHostIsAccess) problems.push("landed on the Cloudflare Access login");
   if (typeof result.status === "number" && result.status >= 400) {
     problems.push(`page answered ${result.status}`);
   }
@@ -461,8 +584,25 @@ export function captureProblems(result) {
   return problems;
 }
 
+/**
+ * Whether a run may be posted. Any blocked production request or blocked write
+ * fails the run: nothing is posted, and a pass is refused.
+ */
+export function postDecision({ blockedProduction, blockedWrites }) {
+  if (blockedProduction.length > 0) {
+    return { ok: false, reason: `${blockedProduction.length} request(s) to a production host were blocked` };
+  }
+  if (blockedWrites.length > 0) {
+    return { ok: false, reason: `${blockedWrites.length} write request(s) were blocked` };
+  }
+  return { ok: true, reason: null };
+}
+
 function cell(text) {
-  return String(text ?? "").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
+  return String(text ?? "")
+    .replace(/[|`<>[\]]/g, (c) => `\\${c}`)
+    .replace(/[\r\n]+/g, " ")
+    .slice(0, 200);
 }
 
 /** The card comment. Images are referenced as ./file.png so gh can rewrite them. */
@@ -476,10 +616,13 @@ export function buildComment({
   note,
   blockedWrites,
   blockedProduction,
+  allowedPosts,
 }) {
   const lines = [];
-  const verdictLine =
-    verdict === "pass"
+  const decision = postDecision({ blockedProduction, blockedWrites });
+  const verdictLine = !decision.ok
+    ? `FAIL (${decision.reason})`
+    : verdict === "pass"
       ? "Pass"
       : verdict === "defect"
         ? "Defect"
@@ -488,19 +631,19 @@ export function buildComment({
   lines.push("");
   if (base.kind === "local") {
     lines.push(
-      `> LOCAL admin (\`${base.origin}\`), not the preview admin. This is a dry proof of the tool, not the preview check.`,
+      `> LOCAL admin (${cell(base.origin)}), not the preview admin. This is a dry proof of the tool, not the preview check.`,
     );
     lines.push("");
   }
   const build = manifest?.commit
-    ? `build \`${manifest.commit}\`${manifest.builtAt ? ` (built ${manifest.builtAt})` : ""}`
+    ? `build ${cell(manifest.commit)}${manifest.builtAt ? ` (built ${cell(manifest.builtAt)})` : ""}`
     : "build unknown (no /env-manifest.json)";
   lines.push(
-    `Base \`${base.origin}\` · ${build} · role \`${role ?? "unknown"}\` · ${startedAt} · \`preview-check.mjs\``,
+    `Base ${cell(base.origin)} · ${build} · role ${cell(role ?? "unknown")} · ${cell(startedAt)} · preview-check.mjs · personal data masked`,
   );
   lines.push("");
   if (note) {
-    lines.push(`**Note:** ${note}`);
+    lines.push(`**Note:** ${cell(note)}`);
     lines.push("");
   }
   lines.push("| # | Page | State | Width | Landed | Kit | Console errors | Failed calls | Flags |");
@@ -508,16 +651,25 @@ export function buildComment({
   results.forEach((r, i) => {
     const problems = captureProblems(r);
     lines.push(
-      `| ${i + 1} | \`${cell(r.route)}\` | ${cell(r.state)} | ${r.width} | \`${cell(r.landedPath)}\` ${r.status ?? "-"} | ${r.redesignKit ? "yes" : "no"} | ${r.consoleErrors.length} | ${r.failedCalls.length} | ${problems.length ? cell(problems.join("; ")) : "none"} |`,
+      `| ${i + 1} | ${cell(r.route)} | ${cell(r.state)} | ${r.width} | ${cell(r.landedPath)} ${r.status ?? "-"} | ${r.redesignKit ? "yes" : "no"} | ${r.consoleErrors.length} | ${r.failedCalls.length} | ${problems.length ? cell(problems.join("; ")) : "none"} |`,
     );
   });
   lines.push("");
   lines.push(
-    `Read-only run: no Save, Apply or Confirm was pressed; ${blockedWrites.length} PUT/PATCH/DELETE request(s) were blocked; ${blockedProduction.length} request(s) to a production host were blocked.`,
+    `Read-only run: only GET, HEAD, OPTIONS and ${allowedPosts.length} known read-only POST(s) went out; ${blockedWrites.length} other request(s) were blocked; ${blockedProduction.length} request(s) to a production host were blocked.`,
   );
+  const listed = [
+    ...blockedProduction.map((l) => `blocked (production): ${l}`),
+    ...blockedWrites.map((l) => `blocked (write): ${l}`),
+    ...[...new Set(allowedPosts)].map((l) => `allowed read POST: ${l}`),
+  ].slice(0, 30);
+  if (listed.length) {
+    lines.push("");
+    for (const l of listed) lines.push(`- ${cell(l)}`);
+  }
   lines.push("");
   results.forEach((r, i) => {
-    lines.push(`#### ${i + 1}. \`${cell(r.route)}\` · ${cell(r.state)} · ${r.width}px`);
+    lines.push(`#### ${i + 1}. ${cell(r.route)} · ${cell(r.state)} · ${r.width}px`);
     lines.push("");
     lines.push(`![${cell(r.route)} ${cell(r.state)} ${r.width}px](./${r.file})`);
     lines.push("");
@@ -525,16 +677,16 @@ export function buildComment({
   return lines.join("\n");
 }
 
-/** Arguments for `gh issue comment`, run with cwd = the run folder. */
-export function ghCommentArgs({ card, repo, files }) {
-  const args = ["issue", "comment", String(card), "--repo", repo, "--body-file", "comment.md"];
+/** Arguments for `gh issue comment`, run with cwd = the run folder. The repo is fixed. */
+export function ghCommentArgs({ card, files }) {
+  const args = ["issue", "comment", String(card), "--repo", REPO, "--body-file", "comment.md"];
   for (const file of files) args.push("--attach", `./${file}`);
   return args;
 }
 
 /** A copy-paste command for the same post, with cwd made explicit. */
-export function ghCommentCommand({ runDir, card, repo, files }) {
+export function ghCommentCommand({ runDir, card, files }) {
   const quote = (s) => (/^[A-Za-z0-9_./:#=@-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
-  const args = ghCommentArgs({ card: card ?? "<card>", repo, files });
+  const args = ghCommentArgs({ card: card ?? "<card>", files });
   return `cd ${quote(runDir)} && gh ${args.map((a) => (a === "<card>" ? a : quote(a))).join(" ")}`;
 }

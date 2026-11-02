@@ -2,24 +2,26 @@
 /**
  * Preview check for merged admin redesign pages (#5307).
  *
- * Signs in to the PREVIEW admin as the dedicated test admin, opens each page
- * (and each named state), waits for the network to settle, takes full-page
- * screenshots at 1280x800 (and 390 wide with --mobile), writes them and a
- * comment.md to a scratch folder, and, unless --dry-run, attaches them to the
- * card with `gh issue comment --attach`.
+ * Signs in to the PREVIEW admin as the dedicated Viewer test admin, opens each
+ * page (and each named state), waits for the network to settle, masks personal
+ * data, takes full-page screenshots at 1280x800 (and 390 wide with --mobile),
+ * writes them and a comment.md to a scratch folder, and, unless --dry-run,
+ * attaches them to the card in mygogocash/gogocash-monorepo.
  *
- * Safety, enforced in code (see preview-check-lib.mjs and the tests):
- * - Production is refused as a base, before the keychain is read; only the
- *   preview admin (https) or a local admin is accepted.
- * - The password comes only from the macOS keychain, through child_process
- *   with no shell. It lives in memory only: never argv, logs, URLs, the page
- *   DOM or a screenshot. Sign-in is the same NextAuth credentials call the
- *   sign-in form makes, sent from a request context, not typed into the page.
- * - No trace, HAR or video is recorded (they would hold the sign-in body), and
- *   Playwright debug logging is switched off for the run.
- * - The browser may not send PUT, PATCH or DELETE, and may not reach a
- *   production host; such requests are aborted and counted.
- * - Every line printed is passed through redact().
+ * Safety, enforced in code (preview-check-lib.mjs, preview-check-browser.mjs,
+ * and the tests next to them):
+ * - Every debug or logging variable (DEBUG, DEBUG_FILE, PWDEBUG, NODE_DEBUG,
+ *   PW_*) is deleted before Playwright can load, so nothing logs the sign-in.
+ * - Production is refused as a base before the keychain is read; only the
+ *   preview admin (https) or a local admin is accepted. On preview the build's
+ *   /env-manifest.json must name the preview API before the password is read.
+ * - The password comes only from /usr/bin/security, with no shell, and lives
+ *   in memory only. The Access service token never enters Chrome.
+ * - The session must be the Viewer role, or the run signs out and stops.
+ * - Chrome cannot resolve a production host; the browser may send only GET,
+ *   HEAD, OPTIONS and a short list of read-only POSTs; dialogs are cancelled.
+ * - A run with any blocked production request or write posts nothing.
+ * - Every printed line is redacted first and cut after.
  *
  * Usage: see `--help`, or SKILL.md next to this folder.
  */
@@ -31,54 +33,76 @@ import { fileURLToPath } from "node:url";
 
 import {
   ACCESS_KEYCHAIN_SERVICE,
+  REPO,
+  REQUIRED_ROLE,
   RefusalError,
   UsageError,
-  WRITE_METHODS,
   buildComment,
   captureProblems,
   ghCommentArgs,
   ghCommentCommand,
   isEmail,
-  isProductionHost,
-  normalizeHost,
   parseCli,
-  redact,
+  postDecision,
+  safeLine,
+  scrubDebugEnv,
+  securityBinary,
   shotFileName,
   targetUrl,
   usage,
+  validateManifest,
 } from "./preview-check-lib.mjs";
+import {
+  SetupError,
+  capture,
+  guardContext,
+  launchBrowser,
+  readManifest,
+  signIn,
+  signOut,
+} from "./preview-check-browser.mjs";
+
+// Before anything can load Playwright: its debug loggers write the sign-in
+// form, headers and cookies straight to stderr or DEBUG_FILE, past redact().
+scrubDebugEnv(process.env);
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../../..");
-const NAV_TIMEOUT_MS = 45_000;
 
-class SetupError extends Error {}
-
-/** Every secret read this run. redact() cuts them from anything printed. */
+/** Every secret read this run. Everything printed is redacted against them. */
 const SECRETS = [];
 
 function out(line = "") {
-  process.stdout.write(`${redact(line, SECRETS)}\n`);
+  process.stdout.write(`${safeLine(line, SECRETS, 4000)}\n`);
 }
 function err(line = "") {
-  process.stderr.write(`${redact(line, SECRETS)}\n`);
+  process.stderr.write(`${safeLine(line, SECRETS, 4000)}\n`);
 }
 
+function fatal(error) {
+  err(`preview-check failed: ${String(error?.stack ?? error).split("\n").slice(0, 6).join("\n")}`);
+  process.exit(1);
+}
+process.on("uncaughtException", fatal);
+process.on("unhandledRejection", fatal);
+
 /**
- * `security find-generic-password -s <service> -a <account> -w`, no shell.
- * Nothing from the command's output is ever echoed: on failure only the exit
- * status is reported.
+ * `/usr/bin/security find-generic-password -s <service> -a <account> -w`,
+ * no shell. Tests may swap the binary through PREVIEW_CHECK_SECURITY_BIN, and
+ * only for a local base. Nothing from the command is echoed: on failure only
+ * the exit status is reported.
  */
-function readKeychain(service, account) {
+function readKeychain(base, service, account) {
+  const bin = securityBinary(base);
   let value;
   try {
-    value = execFileSync(
-      "security",
-      ["find-generic-password", "-s", service, "-a", account, "-w"],
+    value = execFileSync(bin, ["find-generic-password", "-s", service, "-a", account, "-w"], {
+      encoding: "utf8",
       // 60 s leaves time to answer the first-run macOS keychain prompt.
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 },
-    );
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 60_000,
+    });
   } catch (error) {
     const status = typeof error?.status === "number" ? error.status : "unknown";
     return { ok: false, status };
@@ -89,265 +113,31 @@ function readKeychain(service, account) {
   return { ok: true, value };
 }
 
+/** The repo's listed dev dependency, @playwright/test (it exports chromium and request). */
 function loadPlaywright() {
-  // DEBUG=pw:api would print the sign-in form body. Switch it off for this run.
-  if (/pw:/.test(process.env.DEBUG ?? "")) delete process.env.DEBUG;
-  delete process.env.PWDEBUG;
   try {
-    return require("playwright");
+    return require("@playwright/test");
   } catch {
-    try {
-      return require("@playwright/test");
-    } catch {
-      throw new SetupError("Playwright is not installed. From the repo root: npm ci");
-    }
+    throw new SetupError("Playwright is not installed. From the repo root: npm ci");
   }
-}
-
-async function launchBrowser(chromium) {
-  // System Chrome first (the repo installs no Playwright browsers), then the
-  // bundled Chromium if one was installed with `npx playwright install chromium`.
-  try {
-    return await chromium.launch({ channel: "chrome", headless: true });
-  } catch {
-    try {
-      return await chromium.launch({ headless: true });
-    } catch {
-      throw new SetupError(
-        "No browser to drive: install Google Chrome, or run `npx playwright install chromium`.",
-      );
-    }
-  }
-}
-
-function isAccessRedirect(response) {
-  const status = response.status();
-  if (status < 300 || status >= 400) return false;
-  try {
-    const location = new URL(response.headers().location ?? "");
-    return normalizeHost(location.hostname).endsWith(".cloudflareaccess.com");
-  } catch {
-    return false;
-  }
-}
-
-const ACCESS_HELP =
-  "Cloudflare Access stopped the request. Store the preview Access service token in the keychain (SKILL.md, one-time setup, step 3).";
-
-/** /env-manifest.json: which build is live. Public path; no session needed. */
-async function readManifest(api) {
-  const res = await api.get("/env-manifest.json", { maxRedirects: 0, timeout: 20_000 });
-  if (isAccessRedirect(res)) throw new SetupError(ACCESS_HELP);
-  if (!res.ok()) return null;
-  try {
-    const body = await res.json();
-    return {
-      commit: typeof body.commit === "string" ? body.commit : null,
-      builtAt: typeof body.builtAt === "string" ? body.builtAt : null,
-      apiHost: (() => {
-        try {
-          return normalizeHost(new URL(body.apiUrl).hostname);
-        } catch {
-          return null;
-        }
-      })(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The sign-in the admin form makes (signInAdmin -> next-auth signIn
- * "credentials", redirect false): GET /api/auth/csrf, then POST the form to
- * /api/auth/callback/credentials with json=true. The session cookie lands in
- * this request context and is handed to the browser as storage state.
- */
-async function signIn(api, base, email, password) {
-  const csrfRes = await api.get("/api/auth/csrf", { maxRedirects: 0, timeout: 30_000 });
-  if (isAccessRedirect(csrfRes)) throw new SetupError(ACCESS_HELP);
-  if (!csrfRes.ok()) throw new Error(`GET /api/auth/csrf answered ${csrfRes.status()}`);
-  const { csrfToken } = await csrfRes.json();
-  if (typeof csrfToken !== "string" || !csrfToken) {
-    throw new Error("GET /api/auth/csrf returned no token");
-  }
-  SECRETS.push(csrfToken);
-
-  const res = await api.post("/api/auth/callback/credentials", {
-    form: {
-      email,
-      password,
-      rememberMe: "false",
-      redirect: "false",
-      csrfToken,
-      callbackUrl: `${base.origin}/`,
-      json: "true",
-    },
-    maxRedirects: 0,
-    timeout: 45_000,
-  });
-  if (isAccessRedirect(res)) throw new SetupError(ACCESS_HELP);
-  let error = null;
-  try {
-    const data = await res.json();
-    error = data?.url ? new URL(data.url, base.origin).searchParams.get("error") : null;
-  } catch {
-    error = `HTTP ${res.status()}`;
-  }
-  if (error === "AdminSignInRateLimited") {
-    throw new Error(
-      "Sign-in is rate limited. Wait 15 minutes; do not retry in a loop (the API backs the account off).",
-    );
-  }
-  if (error || !res.ok()) {
-    throw new Error(
-      `Sign-in refused (${String(error ?? res.status()).slice(0, 80)}). Check PREVIEW_ADMIN_EMAIL and the keychain item. Do not retry in a loop.`,
-    );
-  }
-
-  const sessionRes = await api.get("/api/auth/session", { maxRedirects: 0, timeout: 30_000 });
-  const session = sessionRes.ok() ? await sessionRes.json().catch(() => null) : null;
-  if (!session?.user) throw new Error("Signed in, but /api/auth/session has no user.");
-  return { role: session.user.role ?? null, apiRole: session.user.apiRole ?? null };
-}
-
-/** Network rules for every page: Access headers on the admin host only; no writes; no production. */
-async function guardContext(context, base, accessHeaders, stats) {
-  await context.route("**/*", async (route) => {
-    const request = route.request();
-    let url;
-    try {
-      url = new URL(request.url());
-    } catch {
-      return route.continue();
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") return route.continue();
-    const where = `${normalizeHost(url.hostname)}${url.pathname}`;
-    if (isProductionHost(url.hostname)) {
-      stats.blockedProduction.push(`${request.method()} ${where}`);
-      return route.abort("blockedbyclient");
-    }
-    if (WRITE_METHODS.has(request.method()) || url.pathname.startsWith("/api/auth/signout")) {
-      stats.blockedWrites.push(`${request.method()} ${where}`);
-      return route.abort("blockedbyclient");
-    }
-    if (accessHeaders && url.host === base.host) {
-      return route.continue({ headers: { ...request.headers(), ...accessHeaders } });
-    }
-    return route.continue();
-  });
-}
-
-async function settle(page) {
-  await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
-  await page.evaluate(() => document.fonts?.ready).catch(() => {});
-  await page
-    .waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 10_000 })
-    .catch(() => {});
-  await page.waitForTimeout(500);
-}
-
-async function applyState(page, state) {
-  if (!state || state.kind === "query") return;
-  if (state.kind === "click") {
-    const opts = { name: state.arg, exact: true };
-    const control = page
-      .getByRole("tab", opts)
-      .or(page.getByRole("button", opts))
-      .or(page.getByRole("link", opts))
-      .first();
-    await control.click({ timeout: 10_000 });
-  } else if (state.kind === "row") {
-    // Kit tables open a row's side panel from a View or Open button in the
-    // row; older tables open on a row click.
-    const rows = page.locator("table tbody tr, [role='row']:not(:has([role='columnheader']))");
-    const row = rows.nth(state.arg - 1);
-    const name = /^(view|open|details|show)\b/i;
-    const opener = row
-      .getByRole("button", { name })
-      .or(row.getByRole("link", { name }))
-      .first();
-    if ((await opener.count()) > 0) await opener.click({ timeout: 10_000 });
-    else await row.click({ timeout: 10_000 });
-  }
-  await settle(page);
-}
-
-async function capture({ context, base, route, state, viewport, file, runDir }) {
-  const page = await context.newPage();
-  const consoleErrors = [];
-  let pageErrors = 0;
-  const failedCalls = [];
-  // Any confirm()/alert() is dismissed: Cancel, never OK.
-  page.on("dialog", (dialog) => dialog.dismiss().catch(() => {}));
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(redact(message.text(), SECRETS).slice(0, 300));
-  });
-  page.on("pageerror", () => {
-    pageErrors += 1;
-  });
-  page.on("response", (response) => {
-    try {
-      const url = new URL(response.url());
-      if (url.host === base.host && response.status() >= 400) {
-        failedCalls.push(`${response.status()} ${url.pathname}`);
-      }
-    } catch {
-      // ignore unparsable URLs
-    }
-  });
-
-  let status = null;
-  let note = null;
-  try {
-    const response = await page.goto(targetUrl(base.origin, route, state), {
-      waitUntil: "networkidle",
-      timeout: NAV_TIMEOUT_MS,
-    });
-    status = response?.status() ?? null;
-  } catch {
-    note = "network did not settle before the timeout";
-  }
-  await settle(page);
-
-  let stateError = null;
-  try {
-    await applyState(page, state);
-  } catch (error) {
-    stateError = redact(String(error?.message ?? error).split("\n")[0], SECRETS).slice(0, 160);
-  }
-
-  const landed = new URL(page.url());
-  const redesignKit = (await page.locator('[class*="ggc-"]').count().catch(() => 0)) > 0;
-  // A state may have scrolled the page to reach its control. Sticky bars are
-  // drawn where the page is scrolled to, so go back to the top first.
-  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
-  await page.waitForTimeout(300);
-  await page.screenshot({
-    path: path.join(runDir, file),
-    fullPage: true,
-    animations: "disabled",
-  });
-  await page.close();
-  return {
-    route,
-    state: state?.name ?? "default",
-    width: viewport.width,
-    file,
-    status,
-    landedPath: landed.pathname,
-    redesignKit,
-    consoleErrors,
-    pageErrors,
-    failedCalls,
-    stateError,
-    note,
-  };
 }
 
 function defaultRunDir(card) {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+$/, "").replace("T", "-");
   return path.join(REPO_ROOT, ".verify-evidence", "preview-check", `${stamp}${card ? `-card${card}` : ""}`);
+}
+
+/** Screenshots may go only to a private repo. */
+function assertRepoPrivate() {
+  const res = spawnSync("gh", ["repo", "view", REPO, "--json", "visibility", "--jq", ".visibility"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 60_000,
+  });
+  const visibility = (res.stdout ?? "").trim();
+  if (res.status !== 0 || visibility !== "PRIVATE") {
+    throw new RefusalError(`REFUSED: ${REPO} is not confirmed private (${visibility || "unknown"}); not posting screenshots.`);
+  }
 }
 
 async function main() {
@@ -363,58 +153,60 @@ async function main() {
     throw new SetupError("Set PREVIEW_ADMIN_EMAIL to the test admin's email (SKILL.md, one-time setup).");
   }
 
-  const password = readKeychain(opts.keychainService, email);
-  if (!password.ok) {
-    throw new SetupError(
-      `No usable keychain item for service "${opts.keychainService}" and the PREVIEW_ADMIN_EMAIL account (security: ${password.status}). See SKILL.md, one-time setup.`,
-    );
-  }
-
   let accessHeaders = null;
   if (base.kind === "preview") {
-    const id = readKeychain(ACCESS_KEYCHAIN_SERVICE, "client-id");
-    const secret = readKeychain(ACCESS_KEYCHAIN_SERVICE, "client-secret");
-    if (id.ok && secret.ok) {
-      accessHeaders = { "CF-Access-Client-Id": id.value, "CF-Access-Client-Secret": secret.value };
-    } else {
-      err("No Cloudflare Access service token in the keychain; the preview admin will likely refuse the run.");
+    const id = readKeychain(base, ACCESS_KEYCHAIN_SERVICE, "client-id");
+    const secret = readKeychain(base, ACCESS_KEYCHAIN_SERVICE, "client-secret");
+    if (!id.ok || !secret.ok) {
+      throw new SetupError(
+        "No Cloudflare Access service token in the keychain (SKILL.md, one-time setup, step 3).",
+      );
     }
+    accessHeaders = { "CF-Access-Client-Id": id.value, "CF-Access-Client-Secret": secret.value };
   }
 
-  const runDir = path.resolve(opts.out ?? defaultRunDir(opts.card));
-  fs.mkdirSync(runDir, { recursive: true });
-  const startedAt = new Date().toISOString();
-
   const { chromium, request } = loadPlaywright();
+  // The only place the Access token is sent from: Node, origin-bound, and
+  // every call below uses maxRedirects 0.
   const api = await request.newContext({
     baseURL: base.origin,
     extraHTTPHeaders: accessHeaders ?? undefined,
   });
-  let manifest;
-  let who;
-  let storageState;
+
+  const stats = { blockedWrites: [], blockedProduction: [], allowedPosts: [] };
+  const results = [];
+  const startedAt = new Date().toISOString();
+  const runDir = path.resolve(opts.out ?? defaultRunDir(opts.card));
+  let manifest = null;
+  let who = null;
+  let signedIn = false;
+  let browser = null;
   try {
+    // The build must name the preview API before the password is even read.
     manifest = await readManifest(api);
-    if (manifest?.apiHost && isProductionHost(manifest.apiHost)) {
-      throw new RefusalError(
-        `REFUSED: this admin build calls the production API (${manifest.apiHost}). Not browsing it.`,
+    validateManifest(manifest, base.kind);
+
+    const password = readKeychain(base, opts.keychainService, email);
+    if (!password.ok) {
+      throw new SetupError(
+        `No usable keychain item for service "${opts.keychainService}" and the PREVIEW_ADMIN_EMAIL account (security: ${password.status}). See SKILL.md, one-time setup.`,
       );
     }
-    who = await signIn(api, base, email, password.value);
-    storageState = await api.storageState();
-  } finally {
-    await api.dispose();
-  }
-  out(`Signed in to ${base.origin} as the test admin (role ${who.role ?? "unknown"}).`);
-  if (manifest?.commit) out(`Live build: ${manifest.commit}${manifest.builtAt ? `, built ${manifest.builtAt}` : ""}.`);
-  if (base.kind === "preview" && who.role && who.role !== "viewer") {
-    err(`Warning: the test admin's role is ${who.role}; the skill expects Viewer.`);
-  }
+    // Sign out whenever sign-in was attempted: a session may exist even if a
+    // later step of signIn() fails. Signing out with no session is harmless.
+    signedIn = true;
+    who = await signIn(api, base, email, password.value, SECRETS);
+    if (who.role !== REQUIRED_ROLE || (who.apiRole !== null && who.apiRole !== REQUIRED_ROLE)) {
+      throw new RefusalError(
+        `REFUSED: the test admin's role is ${who.role ?? "unknown"}${who.apiRole ? ` (API ${who.apiRole})` : ""}. The check runs only as ${REQUIRED_ROLE}; signed out.`,
+      );
+    }
+    out(`Signed in to ${base.origin} as the test admin (role ${who.role}).`);
+    if (manifest?.commit) out(`Live build: ${manifest.commit}${manifest.builtAt ? `, built ${manifest.builtAt}` : ""}.`);
+    const storageState = await api.storageState();
 
-  const stats = { blockedWrites: [], blockedProduction: [] };
-  const results = [];
-  const browser = await launchBrowser(chromium);
-  try {
+    fs.mkdirSync(runDir, { recursive: true });
+    browser = await launchBrowser(chromium);
     let index = 0;
     for (const viewport of opts.viewports) {
       const context = await browser.newContext({
@@ -423,68 +215,87 @@ async function main() {
         storageState,
         serviceWorkers: "block",
       });
-      await guardContext(context, base, accessHeaders, stats);
+      await guardContext(context, { base, accessHeaders, stats });
       for (const route of opts.pages) {
         for (const state of [null, ...opts.states]) {
           index += 1;
           const file = shotFileName(index, route, state?.name, viewport.width);
-          const result = await capture({ context, base, route, state, viewport, file, runDir });
+          const result = await capture({
+            context,
+            base,
+            url: targetUrl(base.origin, route, state),
+            routeLabel: route,
+            state,
+            viewport,
+            path: path.join(runDir, file),
+            secrets: SECRETS,
+          });
+          result.file = file;
           results.push(result);
           const problems = captureProblems(result);
           out(
-            `${String(index).padStart(2, "0")} ${route} [${result.state}] ${viewport.width}px -> ${result.landedPath} ${result.status ?? "-"} kit=${result.redesignKit ? "yes" : "no"}${problems.length ? ` FLAGS: ${problems.join("; ")}` : ""}`,
+            `${String(index).padStart(2, "0")} ${route} [${result.state}] ${viewport.width}px -> ${result.landedPath} ${result.status ?? "-"} kit=${result.redesignKit ? "yes" : "no"} masked=${result.masked}${problems.length ? ` FLAGS: ${problems.join("; ")}` : ""}`,
           );
         }
       }
       await context.close();
     }
   } finally {
-    await browser.close();
+    if (browser) await browser.close().catch(() => {});
+    if (signedIn) {
+      const ended = await signOut(api, base);
+      out(`Signed out: API session ${ended.api}, NextAuth ${ended.nextAuth}.`);
+    }
+    await api.dispose().catch(() => {});
   }
 
   const comment = buildComment({
     base,
     manifest,
-    role: who.role,
+    role: who?.role,
     startedAt,
     results,
     verdict: opts.verdict,
     note: opts.note,
-    blockedWrites: stats.blockedWrites,
-    blockedProduction: stats.blockedProduction,
+    ...stats,
   });
-  fs.writeFileSync(path.join(runDir, "comment.md"), redact(comment, SECRETS), "utf8");
+  fs.writeFileSync(path.join(runDir, "comment.md"), safeLine(comment, SECRETS, 200_000), "utf8");
   fs.writeFileSync(
     path.join(runDir, "report.json"),
-    redact(JSON.stringify({ base, manifest, role: who.role, startedAt, results, ...stats }, null, 2), SECRETS),
+    safeLine(JSON.stringify({ base, manifest, role: who?.role, startedAt, results, ...stats }, null, 2), SECRETS, 1_000_000),
     "utf8",
   );
   out(`Screenshots and comment.md: ${runDir}`);
-  if (stats.blockedProduction.length) {
-    err(`Blocked ${stats.blockedProduction.length} request(s) to production: ${stats.blockedProduction.slice(0, 5).join(", ")}`);
+
+  const decision = postDecision(stats);
+  if (!decision.ok) {
+    err(`FAIL: ${decision.reason}. Nothing posted.`);
+    for (const label of [...stats.blockedProduction, ...stats.blockedWrites].slice(0, 10)) err(`  blocked: ${label}`);
+    return 1;
   }
 
   const files = results.map((r) => r.file);
   if (opts.dryRun) {
     out("Dry run: nothing posted. To post this run:");
-    out(ghCommentCommand({ runDir, card: opts.card, repo: opts.repo, files }));
-    return stats.blockedProduction.length ? 1 : 0;
+    out(ghCommentCommand({ runDir, card: opts.card, files }));
+    return 0;
   }
 
-  const posted = spawnSync("gh", ghCommentArgs({ card: opts.card, repo: opts.repo, files }), {
+  assertRepoPrivate();
+  const posted = spawnSync("gh", ghCommentArgs({ card: opts.card, files }), {
     cwd: runDir,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 300_000,
   });
   if (posted.status !== 0) {
-    err(`gh issue comment failed (exit ${posted.status}): ${(posted.stderr ?? "").trim().slice(0, 400)}`);
+    err(`gh issue comment failed (exit ${posted.status}): ${safeLine((posted.stderr ?? "").trim(), SECRETS, 400)}`);
     err("To retry by hand:");
-    err(ghCommentCommand({ runDir, card: opts.card, repo: opts.repo, files }));
+    err(ghCommentCommand({ runDir, card: opts.card, files }));
     return 1;
   }
   out(`Posted to #${opts.card}: ${(posted.stdout ?? "").trim()}`);
-  return stats.blockedProduction.length ? 1 : 0;
+  return 0;
 }
 
 main()
@@ -492,8 +303,7 @@ main()
     process.exitCode = code;
   })
   .catch((error) => {
-    // eslint-disable-next-line no-control-regex
-    const message = redact(String(error?.message ?? error), SECRETS).replace(/\x1b\[[0-9;]*m/g, "");
+    const message = safeLine(String(error?.message ?? error), SECRETS, 2000);
     if (error instanceof RefusalError) {
       err(message);
       process.exitCode = 2;
