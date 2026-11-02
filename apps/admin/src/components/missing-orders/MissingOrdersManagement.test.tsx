@@ -903,8 +903,8 @@ describe("MissingOrdersManagement real API states", () => {
 
   /*
    * #3115 (D27): the no-answer count tile and the toggle that shows only those
-   * claims. The toggle leaves the filter row unmounted while the list reloads,
-   * so every click is followed by a fresh findByRole for the button.
+   * claims. The list keeps its previous rows while the frame reloads, so the
+   * date-range control stays mounted across the click.
    */
   it("#3115 stats > shows how many claims have had no partner answer for 30 days", async () => {
     api.getMissingOrderStats.mockResolvedValue({
@@ -1014,5 +1014,90 @@ describe("MissingOrdersManagement real API states", () => {
         expect.objectContaining({ page: 1, stage: "no_answer" }),
       );
     });
+  });
+
+  it("#3115 list > the no-answer toggle keeps the page's date range mounted", async () => {
+    let resolveNoAnswer!: (value: {
+      data: (typeof claim)[];
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    }) => void;
+    const noAnswerPending = new Promise<{
+      data: (typeof claim)[];
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    }>((resolve) => {
+      resolveNoAnswer = resolve;
+    });
+    const settledPage = {
+      data: [claim],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    };
+    api.getMissingOrders.mockImplementation((args?: { stage?: string }) =>
+      args?.stage === "no_answer"
+        ? noAnswerPending
+        : Promise.resolve(settledPage),
+    );
+
+    const user = userEvent.setup();
+    renderManagement();
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: "30d", pressed: false }),
+    );
+    await screen.findByRole("button", { name: "30d", pressed: true });
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+          to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        }),
+      );
+    });
+    const ranged = api.getMissingOrders.mock.calls.at(-1)?.[0] as {
+      from: string;
+      to: string;
+    };
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Show only no partner answer",
+        pressed: false,
+      }),
+    );
+
+    // While the no-answer list is still loading, the range control must stay
+    // up. Without keepPreviousData the page swaps to AdminTableSkeleton and
+    // this fails.
+    expect(
+      screen.getByRole("group", { name: "Insight time range" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "30d", pressed: true }),
+    ).toBeInTheDocument();
+
+    resolveNoAnswer(settledPage);
+
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          page: 1,
+          stage: "no_answer",
+          from: ranged.from,
+          to: ranged.to,
+        }),
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "30d", pressed: true }),
+    ).toBeInTheDocument();
   });
 });

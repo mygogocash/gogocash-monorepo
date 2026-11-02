@@ -6,7 +6,7 @@ Buttons name the result of an action in five looks: primary, secondary, danger, 
 
 - Use a button for any action an admin takes on a page or in a panel, such as review, give, clear, freeze or remove.
 - Pair one primary button with one secondary button, as in "Review reward" and "Clear".
-- Size follows the place: 40px in forms and filter rows, 36px for page and section header actions and edit rows, and 32px for table rows, pagers, block-head actions and attention rows.
+- Size is 36px for every boxed button (forms, filter rows, page and section header actions, table rows, pagers, block-head and attention rows). Icon tiles keep their own size (D1 / #4348).
 - Gate a one-way action with its tick box (or a typed confirmation), and keep the button disabled until then. Don't add a separate confirm dialog.
 
 ## What you provide
@@ -21,8 +21,8 @@ Buttons name the result of an action in five looks: primary, secondary, danger, 
 
 ## Anatomy and sizes
 
-- Form size: 40px high (`control-height`), 0 16px padding (`space-16`), 1px border, `radius-md` (8px), `label` text (14/20, 500).
-- Table size: 32px high (`control-height-sm`), 0 12px padding (`space-12`), `radius-md`, `label` text. Used in table rows, pagers, block-head actions and attention rows.
+- Form size: 36px high (`control-height`), 0 16px padding (`space-16`), 1px border, `radius-md` (8px), `label` text (14/20, 500).
+- Table size: 36px high (`control-height-sm`, same as form after D1), 0 12px padding (`space-12`), `radius-md`, `label` text. Used in table rows, pagers, block-head actions and attention rows.
 - Header action: 36px high, 0 14px padding, the secondary look (1px `line` border, `surface-raised` fill, `ink` text, weight 500). "Edit member" is the example.
 - Danger outline, edit row: 36px high, 0 12px padding, `radius-md`, `danger` text on `surface-raised`, weight 500. Its border is `danger` mixed 30% into `surface`, because the source's light red line has no token yet. Replace it with a `danger-line` token once one is added to tokens.json and tokens.css.
 - Text button: no border and no fill.

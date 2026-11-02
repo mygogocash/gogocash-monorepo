@@ -20,12 +20,16 @@
  */
 
 import { sumMoneyLines } from 'src/withdraw/cut-money';
-import type { ReferralBonusState } from 'src/point/referral-bonus-state';
+import type {
+  ReferralBonusState,
+  ReferralBonusTakenBack,
+} from 'src/point/referral-bonus-state';
 
 export interface FriendEarnings {
   /**
    * The friend's slots: every bonus except a voided one, so a waiting bonus holds
-   * its slot and a voided one frees it (#3484 S2b). The friend's band reads this.
+   * its slot and a voided one frees it (#3484 S2b), as a final take-back does
+   * (18B, #4812: the clawback freed it). The friend's band reads this.
    */
   conversions: number;
   /** Money credited to the inviter for them: paid bonuses only (#3484 S2b). */
@@ -63,6 +67,8 @@ export function summariseFriendEarnings(
     bonus_amount?: unknown;
     /** #3484 S2b: a row with no state adds to the count and to no money. */
     state?: ReferralBonusState;
+    /** 18B (#4812): a final take-back frees its slot; its money stays earned. */
+    taken_back?: ReferralBonusTakenBack;
   }[],
   friendIds: string[],
 ): Map<string, FriendEarnings> {
@@ -78,8 +84,10 @@ export function summariseFriendEarnings(
     // A row for someone outside this page is not an error — the caller is free
     // to over-fetch — it simply belongs to no row being rendered.
     if (!entry) continue;
-    // A voided bonus frees its slot, so only the other bonuses count as slots.
-    if (row.state !== 'voided') entry.conversions += 1;
+    // A voided bonus frees its slot, and so does a final take-back (18B: the
+    // clawback freed it), so only the other bonuses count as slots.
+    if (row.state !== 'voided' && row.taken_back !== 'final')
+      entry.conversions += 1;
     // Only a paid bonus is earned, and only a waiting one is pending. A row whose
     // state is not known holds its slot and adds no money.
     if (row.state === 'paid' || row.state === 'pending') {

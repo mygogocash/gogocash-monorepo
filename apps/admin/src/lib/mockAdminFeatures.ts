@@ -2,6 +2,10 @@
  * Mock REST handlers for new admin feature modules (credit score, membership, etc.).
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
+import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
+} from "@gogocash/contracts";
 import { mockUsers, setManualCashbackStatus } from "@/app/api/mock/data";
 import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
@@ -459,6 +463,8 @@ type PayoutRow = {
   _id: string;
   /** Where the bonus stands (#3484 S2b): the API's state word. */
   state: "paid" | "pending" | "voided";
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  taken_back?: "open" | "final";
   /** When the bonus was paid, or null unless it is paid. */
   paid_at: string | null;
   /** When the bonus was minted: the day a waiting or voided one is filtered by. */
@@ -476,6 +482,25 @@ function payoutDay(row: PayoutRow): string {
   return row.state === "paid" && row.paid_at ? row.paid_at : row.created_at;
 }
 
+/*
+ * 18B (#4812, R119): two paid bonuses the clawback took back, on the friend who
+ * already carries the waiting and voided samples, so the ledger, that
+ * friend's receipt and the insights all show both. The second paid bonus is
+ * still open (it can be given back); the third is final (the friend's order
+ * ended rejected, so its slot is freed). Both stay paid and in every total,
+ * as the API keeps them (founder, R119).
+ */
+function mockTakenBack(
+  friendId: string,
+  index: number,
+): { taken_back?: "open" | "final" } {
+  const sample = referrals.find((friend) => friend.conversions > 0);
+  if (!sample || sample._id !== friendId) return {};
+  if (index === 1) return { taken_back: "open" };
+  if (index === 2) return { taken_back: "final" };
+  return {};
+}
+
 function payoutLedger(): PayoutRow[] {
   const out: PayoutRow[] = [];
   for (const friend of referrals) {
@@ -486,6 +511,7 @@ function payoutLedger(): PayoutRow[] {
         // future made the newest-first ordering look broken when it was the
         // data that was wrong.
         state: "paid",
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(
           Date.now() - (out.length + 1) * 86400000,
         ).toISOString(),
@@ -1070,6 +1096,24 @@ export function tryMockAdminFeaturesRequest(
     return ok(mockMemberActivity(searchParams));
   }
 
+  /* ---------- Member GoGoPass billing (#4069) ---------- */
+  // Mock mode has no ledger. The empty page is what the API returns while
+  // recording is off: no rows, trial unknown, never an invented payment.
+  if (
+    path[1] === "members" &&
+    path[2] &&
+    path[3] === "billing" &&
+    path.length === 4 &&
+    m === "GET"
+  ) {
+    return ok({
+      data: [],
+      meta: { total: 0, page: 1, limit: 100, totalPages: 0 },
+      trial: { status: "unknown", first_event_at: null },
+      recording: false,
+    });
+  }
+
   /* ---------- Tracking liveness ---------- */
   if (path[1] === "tracking-liveness") {
     return mockTrackingLiveness(m, path, searchParams, body, page, limit);
@@ -1528,6 +1572,8 @@ export function tryMockAdminFeaturesRequest(
       const lines = Array.from({ length: friend.conversions }, (_, i) => ({
         conversion_id: String(4419023 - i * 1731),
         state: "paid" as const,
+        // 18B (#4812, R119): the same two taken-back bonuses the ledger shows.
+        ...mockTakenBack(friend._id, i),
         paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
         friend_received: 214,
         percent: 15,
@@ -1546,7 +1592,10 @@ export function tryMockAdminFeaturesRequest(
         max_conversions: MOCK_MAX_CONVERSIONS,
         lines,
         totals: {
-          slots: lines.length,
+          // As the API counts slots: every bonus but a voided one, and but a
+          // final take-back, whose slot the clawback freed (18B, R119). Every
+          // line here is paid, so the paid totals stay gross.
+          slots: lines.filter((line) => line.taken_back !== "final").length,
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
@@ -1621,6 +1670,16 @@ export function tryMockAdminFeaturesRequest(
           payoutDay(p) <= window.to,
       )
       .reduce((sum, p) => sum + p.bonus, 0);
+    // 18B (#4812, R119): how many of those THB bonuses the clawback took
+    // back. They stay in bonus_paid, which is gross; sent only when there is
+    // one.
+    const takenBack = payoutLedger().filter(
+      (p) =>
+        p.state === "paid" &&
+        p.taken_back !== undefined &&
+        payoutDay(p) >= window.from &&
+        payoutDay(p) <= window.to,
+    ).length;
 
     return ok({
       range: window.range,
@@ -1632,6 +1691,17 @@ export function tryMockAdminFeaturesRequest(
         ? Math.round((shopped / joined.length) * 1000) / 10
         : null,
       bonus_paid: Math.round(bonusPaid * 100) / 100,
+      /*
+       * 18B (#4812, R119): one other currency, with one of its bonuses taken
+       * back, so the tile's other-currency line and its count can be
+       * reviewed. Illustrative, like the summary frames' USD item
+       * (mockAdminV2Shared): the ledger's own bonuses stay THB, as
+       * production's would be.
+       */
+      bonus_paid_other_currencies: [
+        { currency: "USD", count: 2, amount: 3.5, taken_back_count: 1 },
+      ],
+      ...(takenBack > 0 ? { bonus_paid_taken_back: takenBack } : {}),
     });
   }
 
@@ -1744,7 +1814,22 @@ export function tryMockAdminFeaturesRequest(
 
   /* ---------- Referral payout ledger ---------- */
   if (path[1] === "referral-payouts" && m === "GET") {
+    // #4195 BE-30b: the split the Paid and "Waiting or voided" frames count.
+    // Any other value is 400 in the pipe's words, as the API refuses it.
+    const state = searchParams.get("state");
+    if (
+      state !== null &&
+      !ADMIN_V2_REFERRAL_PAYOUT_STATES.some((known) => known === state)
+    ) {
+      return jsonErr(400, {
+        statusCode: 400,
+        message: ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+      });
+    }
+
     let rows = payoutLedger();
+    if (state === "paid") rows = rows.filter((r) => r.state === "paid");
+    if (state === "not_paid") rows = rows.filter((r) => r.state !== "paid");
 
     const term = search.trim();
     if (term) {
@@ -2349,12 +2434,12 @@ type MockLivenessRow = {
   offer_id: number;
   merchant_id: number;
   offer_name: string;
-  source: "involve";
+  source: "involve" | "accesstrade" | "optimise" | "impact";
   tracking_link_host: string;
   preview_host: string;
   provider_offer_id: number | null;
   provider_merchant_id: number | null;
-  partner_availability: "available" | "unavailable";
+  partner_availability: "available" | "unavailable" | "unknown";
   hop_class: MockHopClass;
   hop_probed_at: string | null;
   hop_status: number | null;
@@ -2448,6 +2533,108 @@ const mockLivenessRows: MockLivenessRow[] = [
       product_authority: "reviewed",
     },
   },
+  {
+    _id: "68ffba1ab92bdb08196e7bc3",
+    offer_id: 5510,
+    merchant_id: 88001,
+    offer_name: "Shopee TH",
+    source: "accesstrade",
+    tracking_link_host: "go.accesstrade.vn",
+    preview_host: "shopee.co.th",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unknown",
+    hop_class: "never_probed",
+    hop_probed_at: null,
+    hop_status: null,
+    hop_host: null,
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: null,
+    applied_by_label: null,
+    applied_at: null,
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7bd4",
+    offer_id: 6102,
+    merchant_id: 77002,
+    offer_name: "Agoda",
+    source: "optimise",
+    tracking_link_host: "clk.omgt3.com",
+    preview_host: "agoda.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "merchant",
+    hop_probed_at: "2026-08-22T14:05:00.000Z",
+    hop_status: 302,
+    hop_host: "agoda.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "admin",
+    applied_by_label: "krit.s",
+    applied_at: "2026-08-22T14:05:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: true,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7be5",
+    offer_id: 7203,
+    merchant_id: 66003,
+    offer_name: "Nike",
+    source: "impact",
+    tracking_link_host: "goto.nike.com",
+    preview_host: "nike.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "paused_interstitial",
+    hop_probed_at: "2026-08-22T14:06:00.000Z",
+    hop_status: 200,
+    hop_host: "impact.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "system",
+    applied_by_label: "catalog-probe",
+    applied_at: "2026-08-22T14:06:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: false,
+      reason: "partner_unavailable",
+      product_authority: "reviewed",
+    },
+  },
 ];
 
 function mockTrackingLiveness(
@@ -2482,13 +2669,18 @@ function mockTrackingLiveness(
         paused_interstitial: mockLivenessRows.filter(
           (r) => r.hop_class === "paused_interstitial",
         ).length,
-        identity_remap: 0,
-        unknown: 0,
-        never_probed: 0,
+        identity_remap: mockLivenessRows.filter(
+          (r) => r.hop_class === "identity_remap",
+        ).length,
+        unknown: mockLivenessRows.filter((r) => r.hop_class === "unknown")
+          .length,
+        never_probed: mockLivenessRows.filter(
+          (r) => r.hop_class === "never_probed",
+        ).length,
         unavailable_count: mockLivenessRows.filter(
           (r) => r.partner_availability === "unavailable",
         ).length,
-        last_catalog_probe_at: "2026-08-22T14:03:00.000Z",
+        last_catalog_probe_at: "2026-08-22T14:06:00.000Z",
       },
     });
   }

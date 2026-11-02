@@ -1,0 +1,101 @@
+import {
+  affiliateNetworkName,
+  networkIdFromSource,
+} from "@/data/affiliateNetworks";
+import {
+  applyPlatformFee,
+  DEFAULT_PLATFORM_FEE_PERCENT,
+  formatPercentAmount,
+} from "@/lib/commissionFee";
+import type { AffiliateCatalogSourceCoverage } from "@/types/api";
+
+import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
+import type { StatusTone } from "../ui/statusTones";
+
+export type PartnerConnection = {
+  label: string;
+  tone: StatusTone;
+};
+
+export type PartnerNetworkRow = {
+  key: string;
+  name: string;
+  connection: PartnerConnection;
+  programsSent: number;
+  liveInGoGoCash: number;
+  lastSynced: string;
+};
+
+/** Display name for a catalogue coverage source (`involve` → Involve Asia). */
+export function partnerSourceName(source: string): string {
+  const networkId = networkIdFromSource(source);
+  if (networkId) return affiliateNetworkName(networkId);
+  const trimmed = source.trim();
+  if (!trimmed) return EMPTY_VALUE;
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+export function connectionWords(enabled: boolean): PartnerConnection {
+  return enabled
+    ? { label: "Connected", tone: "positive" }
+    : { label: "Keys missing", tone: "warning" };
+}
+
+export function lastSyncedLine(lastSyncedAt: string | null): string {
+  if (!lastSyncedAt) return "Never";
+  const line = formatDateTimeLine(lastSyncedAt);
+  return line === EMPTY_VALUE ? "Never" : line;
+}
+
+/**
+ * Partner networks for board 1A. Awaiting-review counts stay off (#3884 /
+ * issue decision): only programs sent (total) and live in GoGoCash (approved).
+ */
+export function partnerNetworkRows(
+  coverage: readonly AffiliateCatalogSourceCoverage[],
+): PartnerNetworkRow[] {
+  return coverage.map((row) => ({
+    key: row.source,
+    name: partnerSourceName(row.source),
+    connection: connectionWords(row.enabled),
+    programsSent: row.total,
+    liveInGoGoCash: row.approved,
+    lastSynced: lastSyncedLine(row.last_synced_at),
+  }));
+}
+
+export function formatRatePercent(percent: number | null | undefined): string {
+  if (percent == null || !Number.isFinite(percent)) return EMPTY_VALUE;
+  return `${formatPercentAmount(percent)}%`;
+}
+
+export function formatCap(
+  amount: number | null | undefined,
+  currency: string,
+): string {
+  if (amount == null || !Number.isFinite(amount)) return EMPTY_VALUE;
+  return formatMoney(amount, currency || "THB");
+}
+
+export function partnerRatesLine(
+  rates: readonly string[] | null | undefined,
+): string {
+  if (!rates || rates.length === 0) return EMPTY_VALUE;
+  return rates.join(" · ");
+}
+
+export function membersGetAfterFee(
+  bestRatePercent: number,
+  feePercent: number | null | undefined,
+): string {
+  const fee =
+    feePercent != null && Number.isFinite(feePercent)
+      ? feePercent
+      : DEFAULT_PLATFORM_FEE_PERCENT;
+  const net = applyPlatformFee(bestRatePercent, fee);
+  return `Members get ${formatPercentAmount(net)}% after the fee`;
+}
+
+export function valuesDiffer(left: string, right: string): boolean {
+  return left !== right;
+}

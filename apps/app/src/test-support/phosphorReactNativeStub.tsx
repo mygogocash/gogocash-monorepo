@@ -88,6 +88,7 @@ export {
   StubIcon as ImageSquare,
   StubIcon as Info,
   StubIcon as Link,
+  StubIcon as LinkBreak,
   StubIcon as LinkSimple,
   StubIcon as List,
   StubIcon as Lock,

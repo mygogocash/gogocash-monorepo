@@ -36,6 +36,24 @@ vi.mock("@/lib/api/referralRepairApi", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({ apiRole: h.apiRole }),
 }));
+// #3482: https invite base so the QR and download appear in these tests.
+vi.mock("@/lib/appLinks", () => ({
+  APP_BASE_URL: "https://app.gogocash.co",
+  appLinks: {
+    invite: (code: string) =>
+      `https://app.gogocash.co/?ref=${encodeURIComponent(code)}`,
+  },
+}));
+const inviteQr = vi.hoisted(() => ({
+  downloadInviteQrPng: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("@/lib/inviteQr", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/inviteQr")>();
+  return {
+    ...actual,
+    downloadInviteQrPng: inviteQr.downloadInviteQrPng,
+  };
+});
 
 const SUMMARY = {
   user: { id: "u1", username: "somchai.p", referralCode: "K7M2QX" },
@@ -131,6 +149,45 @@ describe("MemberReferralsPage as board 8A draws it (owner, 25 Oct 2026)", () => 
     expect(screen.getByText("Nobody · joined on their own")).toBeTruthy();
     expect(screen.getByText("120.00 THB")).toBeTruthy();
     expect(screen.getByText("3 friends")).toBeTruthy();
+  });
+
+  it("invite > QR of the Copy link, download names the PNG (#3482)", async () => {
+    const { encodeInviteQr, inviteQrEncodedText } =
+      await import("@/lib/inviteQr");
+    const inviteUrl = "https://app.gogocash.co/?ref=K7M2QX";
+    expect(inviteQrEncodedText(inviteUrl)).toBe(inviteUrl);
+    const matrix = await encodeInviteQr(inviteUrl);
+    expect(matrix?.text).toBe(inviteUrl);
+
+    renderPage();
+    expect(
+      await screen.findByRole("img", { name: "Invite link QR code" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Download QR code" }));
+    expect(inviteQr.downloadInviteQrPng).toHaveBeenCalledWith(
+      inviteUrl,
+      "K7M2QX",
+    );
+  });
+
+  it("invite > no code means no QR and no download (#3482)", async () => {
+    h.getUserReferralSummary.mockResolvedValue({
+      ...SUMMARY,
+      user: { ...SUMMARY.user, referralCode: "" },
+    });
+    renderPage();
+    expect(
+      await screen.findByText("Nobody · joined on their own"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("img", { name: "Invite link QR code" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Download QR code" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Copy invite code" }),
+    ).toBeNull();
   });
 
   it("pending > money waiting for the partner shows beside Earned and on the friend's row (#3484, #4356)", async () => {

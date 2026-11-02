@@ -12,7 +12,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DashboardInsightsResponse } from "@/types/api";
+import {
+  ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+  type AdminV2DashboardCurrencyMoney,
+} from "@gogocash/contracts";
+import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
+import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
+import { roleCan } from "@/lib/rbac/roleStore";
+import type { Permission } from "@/lib/rbac/permissions";
 
 const api = vi.hoisted(() => ({
   getDashboardInsights: vi.fn(),
@@ -24,13 +31,16 @@ const api = vi.hoisted(() => ({
 const permissions = vi.hoisted(() => ({
   countrySet: "all" as "all" | readonly string[],
   denied: new Set<string>(),
+  /** Set: the admin's real built-in role decides every permission. */
+  role: null as string | null,
 }));
 
 vi.mock("@/lib/api", () => ({
-  apiClient: {
-    getDashboardInsights: api.getDashboardInsights,
-    getWithdraws: api.getWithdraws,
-  },
+  apiClient: { getWithdraws: api.getWithdraws },
+}));
+
+vi.mock("@/lib/api/adminV2MoneyHomeApi", () => ({
+  getDashboardInsights: api.getDashboardInsights,
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => ({
@@ -44,7 +54,10 @@ vi.mock("@/lib/api/moneyOperationsApi", () => ({
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: permissions.countrySet,
-    can: (permission: string) => !permissions.denied.has(permission),
+    can: (permission: string) =>
+      permissions.role
+        ? roleCan(permissions.role, permission as Permission)
+        : !permissions.denied.has(permission),
   }),
 }));
 
@@ -57,11 +70,26 @@ vi.mock("next/link", () => ({
 }));
 
 import PlatformDashboard from "./PlatformDashboard";
+import { DASHBOARD_ANSWER_INCOMPLETE } from "./dashboardAnswer";
+import { currencyUnit } from "./dashboardModel";
+
+type Answer = AdminV2DashboardInsightsAnswer;
+
+const THB_NOW: AdminV2DashboardCurrencyMoney = {
+  currency: "THB",
+  conversions: 1284,
+  gmv: 2480320,
+  payout: 96412.5,
+};
+const THB_BEFORE: AdminV2DashboardCurrencyMoney = {
+  currency: "THB",
+  conversions: 1102,
+  gmv: 2292348,
+  payout: 86858.1,
+};
 
 /** Sample numbers shaped like the API's answer (board 1A). */
-function insights(
-  overrides: Partial<DashboardInsightsResponse> = {},
-): DashboardInsightsResponse {
+function insights(overrides: Partial<Answer> = {}): Answer {
   return {
     lastUpdated: "2026-10-15T02:30:00.000Z",
     range: "30d",
@@ -107,9 +135,8 @@ function insights(
       approvedNet: 19500,
       feesCollected: 500,
     },
-    currencyBreakdown: [
-      { currency: "THB", conversions: 1284, gmv: 2480320, payout: 96412.5 },
-    ],
+    currencyBreakdown: [THB_NOW],
+    priorCurrencyBreakdown: [THB_BEFORE],
     topOffers: [
       {
         offerId: 1,
@@ -122,6 +149,9 @@ function insights(
         payout: 30580,
         currency: "THB",
         logoUrl: "https://media.gogocash.co/brands/shopee.webp",
+        moneyByCurrency: [
+          { currency: "THB", conversions: 412, gmv: 900000, payout: 30580 },
+        ],
       },
       {
         offerId: 2,
@@ -134,6 +164,9 @@ function insights(
         payout: 19940,
         currency: "THB",
         logoUrl: null,
+        moneyByCurrency: [
+          { currency: "THB", conversions: 268, gmv: 500000, payout: 19940 },
+        ],
       },
     ],
     networkBreakdown: [
@@ -145,6 +178,9 @@ function insights(
         gmv: 1300000,
         payout: 51860,
         currency: "THB",
+        moneyByCurrency: [
+          { currency: "THB", conversions: 702, gmv: 1300000, payout: 51860 },
+        ],
       },
     ],
     statistics: {
@@ -160,10 +196,23 @@ function insights(
       },
     },
     ...overrides,
-  } as DashboardInsightsResponse;
+  } as Answer;
 }
 
-/** Thailand money only; the country picked has VND conversions. */
+const USD_NOW: AdminV2DashboardCurrencyMoney = {
+  currency: "USD",
+  conversions: 57,
+  gmv: 1520.4,
+  payout: 61.25,
+};
+const USD_BEFORE: AdminV2DashboardCurrencyMoney = {
+  currency: "USD",
+  conversions: 40,
+  gmv: 1400,
+  payout: 70,
+};
+
+/** Vietnam: its money is USD only, so every THB figure the server sends is 0. */
 const VIETNAM = insights({
   kpis: {
     current: {
@@ -173,11 +222,68 @@ const VIETNAM = insights({
       conversionTotalPayout: 0,
       conversionTotalSaleAmount: 0,
     },
-    prior: null,
+    prior: {
+      gogocashUsers: 280,
+      mycashbackUsers: 0,
+      conversionCount: 40,
+      conversionTotalPayout: 0,
+      conversionTotalSaleAmount: 0,
+    },
     newUsersInPeriod: 20,
-    priorNewUsersInPeriod: null,
+    priorNewUsersInPeriod: 16,
   },
-  currencyBreakdown: [{ currency: "VND", conversions: 57, gmv: 0, payout: 0 }],
+  currencyBreakdown: [USD_NOW],
+  priorCurrencyBreakdown: [USD_BEFORE],
+  topOffers: [
+    {
+      offerId: 9,
+      offerName: "Agoda",
+      merchantId: 9,
+      networkId: "optimise",
+      providerAccount: "a",
+      conversions: 57,
+      gmv: 0,
+      payout: 0,
+      currency: "THB",
+      logoUrl: null,
+      moneyByCurrency: [USD_NOW],
+    },
+  ],
+  networkBreakdown: [
+    {
+      networkId: "optimise",
+      networkName: "Optimise",
+      offersCount: 1,
+      conversions: 57,
+      gmv: 0,
+      payout: 0,
+      currency: "THB",
+      moneyByCurrency: [USD_NOW],
+    },
+  ],
+});
+
+/** Every country: THB and USD, the period before sent in another order. */
+const EVERY_COUNTRY_MIXED = insights({
+  kpis: {
+    ...insights().kpis,
+    current: { ...insights().kpis.current, conversionCount: 1341 },
+  },
+  currencyBreakdown: [THB_NOW, USD_NOW],
+  priorCurrencyBreakdown: [USD_BEFORE, THB_BEFORE],
+  topOffers: [
+    {
+      ...insights().topOffers[0],
+      offerName: "Klook",
+      conversions: 14,
+      gmv: 1000,
+      payout: 100,
+      moneyByCurrency: [
+        { currency: "THB", conversions: 8, gmv: 1000, payout: 100 },
+        { currency: "USD", conversions: 6, gmv: 40, payout: 1.5 },
+      ],
+    },
+  ],
 });
 
 const MISSING = {
@@ -195,6 +301,28 @@ const AWAITING = {
   pagination: { page: 1, limit: 100, total: 1, totalPages: 1 },
 };
 
+/**
+ * The Phase 4 admin mock's answer (#4378, key `dashboard-insights`), as the
+ * typed client hands it over: the body, or what the axios client rejects with.
+ */
+async function fromMock(query: {
+  range?: string;
+  market?: string;
+}): Promise<Answer> {
+  const result = tryMockAdminV2MoneyHomeRequest({
+    method: "GET",
+    path: ["admin", "dashboard", "insights"],
+    searchParams: new URLSearchParams(query),
+    body: undefined,
+    role: "viewer",
+  });
+  if (!result) throw new Error("The mock does not answer the dashboard read.");
+  if (result.status >= 400) {
+    return Promise.reject({ status: result.status, data: result.body });
+  }
+  return result.body as Answer;
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -206,9 +334,40 @@ function renderPage() {
   );
 }
 
+/** A KPI frame's lines, as read: "2,480,320.00THBUp 8.2%". */
+function frameLines(label: string): string[] {
+  // "Total payout" is also a table column; the frame's label is not in a table.
+  const frame = screen
+    .getAllByText(label)
+    .find((node) => !node.closest("table, [role='table']"))
+    ?.parentElement as HTMLElement;
+  const list = within(frame).queryByRole("list");
+  if (!list) {
+    return [
+      Array.from(frame.children)
+        .slice(1)
+        .map((node) => node.textContent)
+        .join(""),
+    ];
+  }
+  return within(list)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent ?? "");
+}
+
+/** "2,480,320.00THB": a money line as a frame reads it, before its change. */
+function moneyText(amount: number, currency: string): string {
+  const value = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `${value}${currencyUnit(currency)}`;
+}
+
 beforeEach(() => {
   permissions.countrySet = "all";
   permissions.denied = new Set();
+  permissions.role = null;
   api.getDashboardInsights.mockImplementation(
     async (params: { market?: string }) =>
       params.market === "VN" ? VIETNAM : insights(),
@@ -233,20 +392,48 @@ describe("PlatformDashboard", () => {
     expect(screen.getByText("Checking")).toBeTruthy();
   });
 
-  it("shows the four frames with the change against the period before", async () => {
+  it("1A: shows the four frames with the change against the period before", async () => {
     renderPage();
 
     expect(await screen.findByText("1,284")).toBeTruthy();
-    expect(screen.getByText("2,480,320.00")).toBeTruthy();
-    expect(screen.getByText("96,412.50")).toBeTruthy();
+    expect(frameLines("Sales through GoGoCash")).toEqual([
+      "2,480,320.00THBUp 8.2%",
+    ]);
+    expect(frameLines("Total payout")).toEqual(["96,412.50THBUp 11.0%"]);
     expect(screen.getByText("312")).toBeTruthy();
     expect(screen.getByText("Up 16.5%")).toBeTruthy();
     // 312 against the 341 who joined the 30 days before (#3680).
     expect(screen.getByText("Down 8.5%")).toBeTruthy();
+    // Thirty days with no country picked: one request feeds the tasks and
+    // the numbers.
+    expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
     expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
   });
 
-  it("folds the tasks to one line, and Show lists each with its link", async () => {
+  it("1A: All countries shows one line per currency, each against the same currency before, never added", async () => {
+    api.getDashboardInsights.mockResolvedValue(EVERY_COUNTRY_MIXED);
+    renderPage();
+    await screen.findByText("1,341");
+
+    // The THB line is today's THB totals; USD is compared with USD.
+    expect(frameLines("Sales through GoGoCash")).toEqual([
+      "2,480,320.00THBUp 8.2%",
+      "1,520.40USDUp 8.6%",
+    ]);
+    expect(frameLines("Total payout")).toEqual([
+      "96,412.50THBUp 11.0%",
+      "61.25USDDown 12.5%",
+    ]);
+    // Never one total across currencies.
+    expect(screen.queryByText(/2,481,840\.40/)).toBeNull();
+    expect(screen.queryByText(/96,473\.75/)).toBeNull();
+
+    const brands = screen.getByRole("table", { name: "Top brands" });
+    expect(within(brands).getByText("100.00 THB")).toBeTruthy();
+    expect(within(brands).getByText("1.50 USD")).toBeTruthy();
+  });
+
+  it("1B: folds the tasks to one line, and Show lists each with its link", async () => {
     renderPage();
 
     const toggle = await screen.findByRole("button", {
@@ -326,24 +513,40 @@ describe("PlatformDashboard", () => {
     ).toBe("/conversion");
   });
 
-  it("asks for the range picked", async () => {
+  it("asks for the range picked, and compares nothing for All", async () => {
     renderPage();
     await screen.findByText("1,284");
 
+    api.getDashboardInsights.mockResolvedValue(
+      insights({
+        range: "all",
+        kpis: { ...insights().kpis, prior: null, priorNewUsersInPeriod: null },
+        currencyBreakdown: [THB_NOW, USD_NOW],
+        priorCurrencyBreakdown: null,
+      }),
+    );
     await act(async () => {});
-    fireEvent.click(screen.getByRole("radio", { name: "7D" }));
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
 
     await waitFor(() =>
-      expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "7d" }),
+      expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "all" }),
     );
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        "2,480,320.00THB",
+        "1,520.40USD",
+      ]),
+    );
+    expect(screen.queryByText(/^(Up|Down) /)).toBeNull();
   });
 
-  it("narrows the numbers to the country picked, never the tasks", async () => {
+  it("1C: the country menu lists every country, and a country shows its own currency, never 0.00 THB", async () => {
     renderPage();
     await screen.findByText("1,284");
 
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: /Country/ }));
+    const opener = screen.getByRole("button", { name: /Country/ });
+    fireEvent.click(opener);
     const menu = screen.getByRole("listbox", { name: "Country" });
     expect(
       within(menu)
@@ -368,43 +571,67 @@ describe("PlatformDashboard", () => {
         market: "VN",
       }),
     );
-    expect(await screen.findByText("57")).toBeTruthy();
-    expect(screen.getByText(/^Vietnam · Last 30 days/)).toBeTruthy();
-    // #3679: VND conversions have no THB money; never "0.00 THB".
-    // Sales and Total payout, then the payout of each table row (2 + 1).
-    expect(screen.getAllByText("Not available")).toHaveLength(5);
-    expect(
-      within(screen.getByRole("table", { name: "Top brands" })).queryByText(
-        /THB$/,
-      ),
-    ).toBeNull();
+    expect(await screen.findByText(/^Vietnam · Last 30 days/)).toBeTruthy();
+    expect(frameLines("Conversions")).toEqual(["57conversionsUp 42.5%"]);
+    // D22: Vietnam's money is USD, compared with USD the 30 days before.
+    expect(frameLines("Sales through GoGoCash")).toEqual([
+      "1,520.40USDUp 8.6%",
+    ]);
+    expect(frameLines("Total payout")).toEqual(["61.25USDDown 12.5%"]);
+    const brands = screen.getByRole("table", { name: "Top brands" });
+    expect(within(brands).getByText("61.25 USD")).toBeTruthy();
+    expect(within(brands).queryByText(/THB$/)).toBeNull();
     expect(screen.queryByText("0.00")).toBeNull();
-    // The board has no money note under the range sentence (owner, 25 Oct
-    // 2026: follow the drawing; the THB-only server gap is a ticket).
-    expect(
-      screen.queryByText(/Sales and payout are not available here/),
-    ).toBeNull();
+    expect(screen.queryByText("Not available")).toBeNull();
     // The tasks still read every country.
     expect(
       screen.getByRole("button", { name: /5 tasks need your action/ }),
     ).toBeTruthy();
   });
 
-  it("keeps the THB totals and adds no money note when currencies mix, as on the board", async () => {
-    api.getDashboardInsights.mockResolvedValue(
-      insights({
-        currencyBreakdown: [
-          { currency: "THB", conversions: 1200, gmv: 1, payout: 1 },
-          { currency: "VND", conversions: 84, gmv: 0, payout: 0 },
-        ],
-      }),
-    );
+  it("1C: Escape closes the country menu and focus returns to its button", async () => {
     renderPage();
+    await screen.findByText("1,284");
 
-    expect(await screen.findByText("2,480,320.00")).toBeTruthy();
-    expect(
-      screen.queryByText(/conversions in other currencies are counted above/),
-    ).toBeNull();
+    await act(async () => {});
+    const opener = screen.getByRole("button", { name: /Country/ });
+    fireEvent.click(opener);
+    const menu = screen.getByRole("listbox", { name: "Country" });
+    fireEvent.keyDown(within(menu).getAllByRole("option")[0], {
+      key: "Escape",
+    });
+
+    expect(screen.queryByRole("listbox", { name: "Country" })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("before the promote (#4416) the page still works: THB compared with the KPI totals, no row money in another currency", async () => {
+    const old = EVERY_COUNTRY_MIXED as Partial<Answer>;
+    const {
+      priorCurrencyBreakdown: _prior,
+      topOffers,
+      networkBreakdown,
+      ...rest
+    } = old;
+    api.getDashboardInsights.mockResolvedValue({
+      ...rest,
+      topOffers: topOffers?.map(({ moneyByCurrency: _lines, ...row }) => row),
+      networkBreakdown: networkBreakdown?.map(
+        ({ moneyByCurrency: _lines, ...row }) => row,
+      ),
+    });
+    renderPage();
+    await screen.findByText("1,341");
+
+    expect(frameLines("Sales through GoGoCash")).toEqual([
+      "2,480,320.00THBUp 8.2%",
+      "1,520.40USD",
+    ]);
+    // The rows' money is THB only on that server, so with USD in view it
+    // is not shown rather than shown short.
+    const brands = screen.getByRole("table", { name: "Top brands" });
+    expect(within(brands).getByText("Not available")).toBeTruthy();
+    expect(within(brands).queryByText(/THB$/)).toBeNull();
   });
 
   it("lists only the admin's own countries", async () => {
@@ -440,6 +667,66 @@ describe("PlatformDashboard", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("1,284")).toBeTruthy();
+  });
+
+  it("shows the error state for an answer with money that is not a number, never NaN", async () => {
+    api.getDashboardInsights.mockResolvedValue(
+      insights({
+        currencyBreakdown: [
+          { currency: "USD", conversions: 1 } as AdminV2DashboardCurrencyMoney,
+        ],
+      }),
+    );
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(DASHBOARD_ANSWER_INCOMPLETE),
+      ),
+    ).toBe(true);
+    expect(screen.queryByText(/NaN/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shows the error state for an answer missing a block, never a broken page", async () => {
+    const { kpis: _kpis, ...noKpis } = insights();
+    api.getDashboardInsights.mockResolvedValue(noKpis);
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(DASHBOARD_ANSWER_INCOMPLETE),
+      ),
+    ).toBe(true);
+    expect(screen.getByText("Platform dashboard")).toBeTruthy();
+  });
+
+  it("asks again when the admin's countries change, never showing one set's numbers for another", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // A new element each time, so React renders the page again.
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <PlatformDashboard />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page());
+    await screen.findByText("1,284");
+    expect(api.getDashboardInsights).toHaveBeenCalledTimes(1);
+
+    permissions.countrySet = ["VN"];
+    api.getDashboardInsights.mockResolvedValue(VIETNAM);
+    rerender(page());
+
+    await waitFor(() =>
+      expect(api.getDashboardInsights).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(frameLines("Conversions")).toEqual(["57conversionsUp 42.5%"]),
+    );
   });
 
   it("says which task source failed instead of hiding it", async () => {
@@ -483,11 +770,12 @@ describe("PlatformDashboard", () => {
         },
         withdrawQueue: undefined,
         currencyBreakdown: [],
+        priorCurrencyBreakdown: [],
         topOffers: [],
         networkBreakdown: [],
         statistics: {
           day: { categories: [], series: [], description: "" },
-        } as unknown as DashboardInsightsResponse["statistics"],
+        } as unknown as Answer["statistics"],
       }),
     );
     api.getMissingOrderStats.mockResolvedValue({ byStatus: {} });
@@ -510,7 +798,7 @@ describe("PlatformDashboard", () => {
     expect(
       screen.getByText("No partner had a conversion in this range."),
     ).toBeTruthy();
-    // Zero conversions in THB is a real 0.00, not "Not available".
+    // Nothing converted is a real 0.00, not "Not available".
     expect(screen.getAllByText("0.00")).toHaveLength(2);
   });
 
@@ -554,5 +842,203 @@ describe("PlatformDashboard", () => {
     renderPage();
     await screen.findByText("1,284");
     expect(screen.queryByText("Sample data")).toBeNull();
+  });
+
+  it("never shows sample numbers on a production build with no API", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(
+          "Dashboard API is not configured for this production deployment.",
+        ),
+      ),
+    ).toBe(true);
+    expect(api.getDashboardInsights).not.toHaveBeenCalled();
+  });
+});
+
+describe("PlatformDashboard: permissions", () => {
+  it("viewer analyst@gogocash.co: the page loads and has no edit or decision control", async () => {
+    permissions.role = "viewer";
+    renderPage();
+    await screen.findByText("1,284");
+    await act(async () => {});
+
+    expect(frameLines("Sales through GoGoCash")).toEqual([
+      "2,480,320.00THBUp 8.2%",
+    ]);
+    const decide =
+      /approve|reject|decline|edit|delete|remove|save|hold|release|pay|send|mark/i;
+    expect(screen.queryAllByRole("button", { name: decide })).toEqual([]);
+    expect(screen.queryAllByRole("textbox")).toEqual([]);
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  });
+
+  it("a server refusal shows its own words", async () => {
+    api.getDashboardInsights.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        message: ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+        timestamp: "2026-11-01T00:00:00.000Z",
+        path: "/admin/dashboard/insights?range=REDACTED",
+      },
+    });
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
+  beforeEach(() => {
+    api.getDashboardInsights.mockImplementation(fromMock);
+  });
+
+  it("every country: one line per currency the mock sends, the THB line equal to its KPI totals", async () => {
+    const answer = await fromMock({ range: "30d" });
+    const currencies = answer.currencyBreakdown.map((line) => line.currency);
+    expect(currencies).toContain("THB");
+    expect(currencies).toContain("USD");
+    const thb = answer.currencyBreakdown.find((l) => l.currency === "THB");
+    expect(thb?.gmv).toBe(answer.kpis.current.conversionTotalSaleAmount);
+    expect(thb?.payout).toBe(answer.kpis.current.conversionTotalPayout);
+
+    renderPage();
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toHaveLength(
+        answer.currencyBreakdown.length,
+      ),
+    );
+    frameLines("Sales through GoGoCash").forEach((line, i) => {
+      const money = answer.currencyBreakdown[i];
+      expect(line.startsWith(moneyText(money.gmv, money.currency))).toBe(true);
+    });
+    frameLines("Total payout").forEach((line, i) => {
+      const money = answer.currencyBreakdown[i];
+      expect(line.startsWith(moneyText(money.payout, money.currency))).toBe(
+        true,
+      );
+    });
+  });
+
+  it("Vietnam: its USD money only, never 0.00 THB", async () => {
+    const answer = await fromMock({ range: "30d", market: "VN" });
+    expect(answer.currencyBreakdown.map((line) => line.currency)).toEqual([
+      "USD",
+    ]);
+    expect(answer.kpis.current.conversionTotalSaleAmount).toBe(0);
+
+    renderPage();
+    await screen.findByText("Platform dashboard");
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole("button", { name: /Country/ }));
+    fireEvent.click(
+      within(screen.getByRole("listbox", { name: "Country" })).getByRole(
+        "option",
+        { name: /Vietnam/ },
+      ),
+    );
+
+    const [usd] = answer.currencyBreakdown;
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        expect.stringMatching(
+          new RegExp(`^${moneyText(usd.gmv, "USD").replace(/[.,]/g, "\\$&")}`),
+        ),
+      ]),
+    );
+    expect(frameLines("Total payout")[0]).toMatch(/USD/);
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+
+  /** Picks a range, then a country (empty: every country), and waits for it. */
+  async function show(range: string, country: string) {
+    renderPage();
+    await screen.findByText("Platform dashboard");
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("radio", { name: range }));
+    if (country) {
+      fireEvent.click(await screen.findByRole("button", { name: /Country/ }));
+      fireEvent.click(
+        within(screen.getByRole("listbox", { name: "Country" })).getByRole(
+          "option",
+          { name: new RegExp(country) },
+        ),
+      );
+      await screen.findByText(new RegExp(`^${country} · Last`));
+    } else {
+      await screen.findByText(/^Last 7 days/);
+    }
+  }
+
+  it("Philippines 7D: the USD it had before reads 0.00 USD, down 100%, never 0.00 THB", async () => {
+    const answer = await fromMock({ range: "7d", market: "PH" });
+    expect(answer.currencyBreakdown).toEqual([]);
+    expect(answer.priorCurrencyBreakdown?.map((l) => l.currency)).toEqual([
+      "USD",
+    ]);
+
+    await show("7D", "Philippines");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        "0.00USDDown 100.0%",
+      ]),
+    );
+    expect(frameLines("Total payout")).toEqual(["0.00USDDown 100.0%"]);
+    expect(screen.queryByText("THB")).toBeNull();
+  });
+
+  it("Laos 7D: no money in either period reads none in this range, in no currency", async () => {
+    await show("7D", "Laos");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toEqual([
+        "Nonein this range",
+      ]),
+    );
+    expect(frameLines("Total payout")).toEqual(["Nonein this range"]);
+    expect(screen.queryByText("THB")).toBeNull();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+
+  it("every country 7D: money with no currency only before is shown going to 0.00", async () => {
+    const answer = await fromMock({ range: "7d" });
+    const now = answer.currencyBreakdown.map((line) => line.currency);
+    expect(now).not.toContain("UNKNOWN");
+    expect(answer.priorCurrencyBreakdown?.map((l) => l.currency)).toContain(
+      "UNKNOWN",
+    );
+
+    await show("7D", "");
+    await waitFor(() =>
+      expect(frameLines("Sales through GoGoCash")).toHaveLength(now.length + 1),
+    );
+    expect(frameLines("Sales through GoGoCash").at(-1)).toBe(
+      "0.00currency unknownDown 100.0%",
+    );
+    expect(frameLines("Total payout").at(-1)).toBe(
+      "0.00currency unknownDown 100.0%",
+    );
+  });
+
+  it("the refused state shows the API's words", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "dashboard-insights:refused");
+    renderPage();
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(
+      alerts.some((node) =>
+        node.textContent?.includes(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+      ),
+    ).toBe(true);
   });
 });

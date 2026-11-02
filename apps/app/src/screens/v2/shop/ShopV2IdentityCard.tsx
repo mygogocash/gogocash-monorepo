@@ -73,6 +73,8 @@ export function ShopV2IdentityCard({
   const chips = resolveShopV2Chips({
     bestRate,
     expireInDays: shop.expireInDays,
+    isPlatform: shop.isPlatform,
+    isTopBrand: shop.isTopBrand,
     showExtraCashbackTag: shop.showExtraCashbackTag,
     upsizeCount: upsizeRates.length,
   });
@@ -168,6 +170,24 @@ export function ShopV2IdentityCard({
                       label={tc(compareCopy.bestRateNow)}
                       testID="shop-detail-best-rate-tag"
                       tone="success"
+                    />
+                  );
+                case "platformBrand":
+                  return (
+                    <StatusChip
+                      key={chip}
+                      label={tc("Platform brand")}
+                      testID="shop-detail-platform-brand-tag"
+                      tone="info"
+                    />
+                  );
+                case "topBrand":
+                  return (
+                    <StatusChip
+                      key={chip}
+                      label={tc("Top brand")}
+                      testID="shop-detail-top-brand-tag"
+                      tone="info"
                     />
                   );
                 case "extraCashback":

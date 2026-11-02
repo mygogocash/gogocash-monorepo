@@ -170,6 +170,44 @@ describe('AdminActivityService', () => {
       previous_slip_file: '[redacted]',
       status: 'approved',
     });
+    // Equal redaction markers are not a change (#4176 LOW).
+    expect(result.data[0].changes).toEqual([]);
+  });
+
+  it('list > adds changes[] from the same parser as the CSV export (#3960)', async () => {
+    const leanExec = jest.fn().mockResolvedValue([
+      {
+        action: 'withdraw.status_changed',
+        summary: 'Withdraw status pending to rejected',
+        metadata: { from: 'pending', to: 'rejected', market: 'TH' },
+      },
+      {
+        action: 'banner.note',
+        summary: 'Summary only',
+        metadata: { note: 'saved' },
+      },
+    ]);
+    activityModel.find.mockReturnValue({
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnValue({ exec: leanExec }),
+      exec: leanExec,
+    });
+
+    const result = await service.list({ page: 1, limit: 20 });
+
+    expect(result.data[0].changes).toEqual([
+      {
+        field: null,
+        country: null,
+        before: 'pending',
+        after: 'rejected',
+        before_unit: null,
+        after_unit: null,
+      },
+    ]);
+    expect(result.data[1].changes).toEqual([]);
   });
 
   it('list > redacts returned-transfer evidence like a payout slip (#3113)', async () => {
@@ -330,6 +368,22 @@ describe('AdminActivityService', () => {
     await service.list({ page: 1, limit: 20, entity_id: 'u1' });
     expect(activityModel.find).toHaveBeenCalledWith({
       $or: [{ entity_id: 'u1' }, { 'metadata.subject_ids': 'u1' }],
+    });
+  });
+
+  it('list > brand_id matches the brand row and its programmes (#3982)', async () => {
+    await service.list({
+      page: 1,
+      limit: 20,
+      brand_id: 'brand-1',
+      entity_type: 'brand',
+    });
+    expect(activityModel.find).toHaveBeenCalledWith({
+      $or: [
+        { entity_type: 'brand', entity_id: 'brand-1' },
+        { 'metadata.brand_id': 'brand-1' },
+        { 'metadata.subject_ids': 'brand-1' },
+      ],
     });
   });
 

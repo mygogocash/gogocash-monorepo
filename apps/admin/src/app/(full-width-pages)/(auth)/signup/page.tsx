@@ -1,17 +1,20 @@
-import SignUpForm from "@/components/auth/SignUpForm";
-import { Metadata } from "next";
+import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Next.js SignUp Page | TailAdmin - Next.js Dashboard Template",
-  description: "This is Next.js SignUp Page TailAdmin Dashboard Template",
-  // other metadata
+  title: "Sign In | GoGoCash Admin",
+  description: "Admins join by invite only. Sign in to GoGoCash Admin.",
 };
 
-export default async function SignUp(props: DefaultAppPageProps) {
+/**
+ * /signup was a TailAdmin template leftover. Admins join by invite only
+ * (owner, 28 Oct 2026 / #4333), so a visit lands on sign in.
+ */
+export default async function SignUpRemoved(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
-  return <SignUpForm />;
+  redirect("/signin");
 }

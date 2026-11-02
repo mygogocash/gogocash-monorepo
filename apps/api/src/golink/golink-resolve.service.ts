@@ -24,7 +24,7 @@ import {
   toPublicProductTypeRow,
 } from 'src/offer/public-offer-fields';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { cutMoney2 } from 'src/withdraw/cut-money';
+import { memberCeiling } from 'src/offer/member-rate-rule';
 
 /** Offer sources the customer app can mint through. */
 const GOLINK_OFFER_SOURCES = new Set([
@@ -185,13 +185,16 @@ function toDecisionOffer(row: CatalogOfferRow): GoLinkDecisionOffer {
 
 /**
  * Xtra row → offer, mirroring the client's `mapXtraShopToGoLinkOffer`.
- * `cashbackRate` is a fraction (0.7147 → 71.47); a row without a tracking
- * link, a shop name or a positive rate is not coverage. The link is only
- * checked for presence and never copied into the (public) decision (#3130).
+ * `cashbackRate` is the stored partner fraction (0.7147 → 71.47% before the
+ * fee). The decision shows that percent after the system fee, cut to 2
+ * decimals. A row without a tracking link, a shop name or a positive rate is
+ * not coverage. The link is only checked for presence and never copied into
+ * the (public) decision (#3130).
  */
 function toXtraDecisionOffer(
   row: XtraShopCoverageRow,
   parent: GoLinkDecisionOffer | null,
+  feePercent: number,
 ): GoLinkDecisionOffer | null {
   const trackingLink = optionalString(row.trackingLink)?.trim();
   const shopName = optionalString(row.shopName)?.trim();
@@ -211,8 +214,9 @@ function toXtraDecisionOffer(
     offer_name: parent?.offer_name ?? optionalString(row.parentOfferName),
     offer_name_display: shopName,
     lookup_value: parent?.lookup_value,
-    // #3106: shown cut to 2 decimals, never rounded (mirrors the app).
-    commission_store: cutMoney2(rate * 100),
+    // #3129 item 4: partner percent × (1 - fee), cut to 2 decimals (#3106).
+    // `cashbackRate` stays the stored partner fraction; this is the member percent.
+    commission_store: memberCeiling(rate * 100, feePercent),
     logo: parent?.logo,
     logo_circle: parent?.logo_circle,
     logo_mobile: parent?.logo_mobile,
@@ -360,7 +364,13 @@ export class GolinkResolveService {
     if (shopId != null) {
       // A Shopee TH product never falls back to the parent campaign: that
       // link lands on the home feed and the cashback never pays (#1410).
-      const xtraOffer = xtra.row ? toXtraDecisionOffer(xtra.row, parent) : null;
+      const xtraOffer = xtra.row
+        ? toXtraDecisionOffer(
+            xtra.row,
+            parent,
+            await this.explore.memberRateFeePercent(),
+          )
+        : null;
       if (xtraOffer) {
         return settle('matched', 'xtra_shop_match', {
           ...base,

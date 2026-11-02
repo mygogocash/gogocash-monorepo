@@ -5,10 +5,17 @@
  * (real API) never reaches this module.
  *
  * Owned here (success answers come from this file's fixtures):
- *   GET  /admin/brand-pages            key brand-list
- *   GET  /admin/brand-pages/summary    key brand-list-summary
- *   GET  /offer/admin/category/list    key category-list
- *   PUT  /admin/category-order         key category-order
+ *   GET  /admin/brand-pages                   key brand-list
+ *   GET  /admin/brand-pages/summary           key brand-list-summary
+ *   GET  /offer/admin/category/list           key category-list
+ *   PUT  /admin/category-order                key category-order
+ *   PATCH /brand/:id/switch                   key brand-switch (#3981)
+ *   POST /admin/find-campaign                 key find-campaign (#3890)
+ *   POST /admin/search/rules/clash-check      key search-clash (#4216)
+ *   GET  /admin/countries-with-regions        key countries-regions (#4365)
+ *   PUT  /brand/:id/countries                 key brand-countries (#4365)
+ *   GET  /brand/shop-slug-check               key shop-slug-check (#4365)
+ *   POST /admin/notification-campaigns/:id/send-back  key send-back (#4232)
  * The category routes read the categories mockApiCore.ts keeps
  * (`mockCategories` and `mockCreatedCategories` in `@/app/api/mock/data`), so
  * a category created in this session is listed and must be ordered. The
@@ -18,14 +25,17 @@
  * Fixture switch: NEXT_PUBLIC_ADMIN_V2_MOCK, read on every request. A comma
  * list of <key>:<state>, where state is
  *   empty    the success shape with nothing in it (no rows; zero counts and
- *            no countries; no categories);
+ *            no countries; no categories; no clashes; slug free; send-back
+ *            not waiting);
  *   error    500, the API's envelope with "Internal server error"
  *            (the drawn "Could not load" or "Could not save");
  *   refused  403, the API's envelope with the API's words: the list and its
  *            summary answer the out-of-market words, the category list the
- *            permission words, the category order the country-team words.
+ *            permission words, the category order the country-team words,
+ *            send-back the permission words.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
- * states are ignored. Writes ignore "empty". Example:
+ * states are ignored. Writes ignore "empty" except send-back (empty = not
+ * waiting). Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="brand-list:empty,category-list:error" npm run dev
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  *
@@ -33,10 +43,16 @@
  * one `message` string, `timestamp` and `path` (the request path with each
  * query value redacted), and no `error` key.
  *
- * Roles, as the API: the category order is support + brands:manage
- * (mockApiCore refuses a role without brands:manage first). The reads sit at
- * the viewer floor and are not checked. Markets are not modelled: every call
- * reads as head office, and `refused` draws a country team.
+ * Roles, as the API: the category order, brand countries, Find and the clash
+ * check are support + brands:manage (mockApiCore refuses a role without the
+ * write permission first). Send back is approver + notification:approve.
+ * The reads sit at the viewer floor and are not checked. Markets are not
+ * modelled: every call reads as head office, and `refused` draws a country
+ * team (or a missing permission for send-back).
+ *
+ * The brand switch keeps which fixture brands are switched off, in memory
+ * until reset. Brand countries keep a per-brand list the same way. Send back
+ * keeps one fixture campaign waiting for approval.
  *
  * Not modelled: unknown query or body keys (the API's pipe refuses them with
  * "property <key> should not exist"; the typed client cannot send one), a
@@ -45,23 +61,56 @@
  * fixture pick is brand-wide, like a pick on the All tab).
  */
 import {
+  ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE,
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_BRAND_LIST_DEFAULT_LIMIT,
   ADMIN_V2_BRAND_LIST_MAX_LIMIT,
   ADMIN_V2_BRAND_LIST_SORTS,
   ADMIN_V2_BRAND_LIST_WORLDWIDE,
   ADMIN_V2_BRAND_PARTNERS,
+  ADMIN_V2_BRAND_SHOP_SLUG_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_FOUND_MESSAGE,
+  ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_PARTNERS,
   ADMIN_V2_PROGRAM_STATES,
+  ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH,
+  ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX,
+  ADMIN_V2_SEARCH_RULE_TREATMENTS,
+  COMPILED_COUNTRIES,
+  type AdminV2BrandCountriesResponse,
   type AdminV2BrandListCounts,
   type AdminV2BrandListProgram,
   type AdminV2BrandListResponse,
   type AdminV2BrandListRow,
   type AdminV2BrandListSummary,
   type AdminV2BrandPartner,
+  type AdminV2BrandShopSlugCheck,
+  type AdminV2BrandShopSlugRefusal,
   type AdminV2BrandsMarketingErrorBody,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchResponse,
+  type AdminV2CampaignSendBackRecord,
+  type AdminV2CampaignSendBackResponse,
   type AdminV2CategoryOrderResponse,
+  type AdminV2CountriesWithRegionsResponse,
+  type AdminV2FindCampaignFound,
+  type AdminV2FindCampaignPartner,
+  type AdminV2FindCampaignResponse,
   type AdminV2ProgramState,
+  type AdminV2SearchRuleClash,
+  type AdminV2SearchRuleClashCheckResponse,
+  type AdminV2SearchRuleClashPeer,
+  type AdminV2SearchRuleTreatment,
   type AdminV2SummaryResponse,
 } from "@gogocash/contracts";
 import { mockCategories, mockCreatedCategories } from "@/app/api/mock/data";
@@ -81,7 +130,17 @@ type MockApiInput = {
 type MockApiResult = { status: number; body: unknown };
 
 type RouteKey =
-  "brand-list" | "brand-list-summary" | "category-list" | "category-order";
+  | "brand-list"
+  | "brand-list-summary"
+  | "category-list"
+  | "category-order"
+  | "brand-switch"
+  | "find-campaign"
+  | "search-clash"
+  | "countries-regions"
+  | "brand-countries"
+  | "shop-slug-check"
+  | "send-back";
 type MockState = "empty" | "error" | "refused";
 const MOCK_STATES: readonly MockState[] = ["empty", "error", "refused"];
 
@@ -98,7 +157,70 @@ const REFUSED_MESSAGES: Record<RouteKey, string> = {
   "brand-list-summary": OUT_OF_MARKETS_MESSAGE,
   "category-list": FORBIDDEN_MESSAGE,
   "category-order": COUNTRY_TEAM_MESSAGE,
+  "brand-switch": OUT_OF_MARKETS_MESSAGE,
+  "find-campaign": FORBIDDEN_MESSAGE,
+  "search-clash": FORBIDDEN_MESSAGE,
+  "countries-regions": FORBIDDEN_MESSAGE,
+  "brand-countries": OUT_OF_MARKETS_MESSAGE,
+  "shop-slug-check": FORBIDDEN_MESSAGE,
+  "send-back": FORBIDDEN_MESSAGE,
 };
+
+/** Fixture campaigns Find matches by partner + stored tracking link (#3890). */
+const FIND_CAMPAIGNS: ReadonlyArray<{
+  partner: AdminV2FindCampaignPartner;
+  tracking_link: string;
+  found: AdminV2FindCampaignFound;
+}> = [
+  {
+    partner: "involve",
+    tracking_link: "https://invl.me/aff_c?offer_id=4242",
+    found: {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "4242",
+      rate: "5%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "accesstrade",
+    tracking_link: "https://atth.me/x?mcn=9001",
+    found: {
+      status: "found",
+      name: "Lazada AT",
+      campaign_id: "9001",
+      rate: "3%",
+      countries: [],
+      approved: true,
+      tracking_days: null,
+      confirm_days: null,
+      cashback_rule: null,
+      cashback_rule_note: null,
+    },
+  },
+  {
+    partner: "optimise",
+    tracking_link: "https://omgt1.com/c/1001",
+    found: {
+      status: "found",
+      name: "Acme Store",
+      campaign_id: "1001",
+      rate: "5",
+      countries: ["Thailand"],
+      approved: null,
+      tracking_days: 30,
+      confirm_days: null,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    },
+  },
+];
 /** `ListBrandPagesQueryDto`'s bounds. */
 const MAX_COUNTRY_LENGTH = 40;
 const MAX_SEARCH_LENGTH = 100;
@@ -409,8 +531,137 @@ const LINKS: LinkSeed[] = [
 /** Category ids in the saved order; empty until the first save. */
 let categoryOrder: string[] = [];
 
+/** #3981: the fixture brands switched off in this session, by brand id. */
+const switchedOff = new Map<string, AdminV2BrandSwitchedOff>();
+
+/** #4365: brand country lists in this session, by brand id. Missing = worldwide. */
+const brandCountries = new Map<string, string[]>();
+
+/** Fixture brand ids the Brands list seeds (Shopee TH). */
+const FIXTURE_BRAND_SHOPEE = "665f0c0ffee00000000b1001";
+
+/** #4365: shop slugs already held by fixture brands. */
+const TAKEN_SHOP_SLUGS: ReadonlyArray<{ id: string; slug: string }> = [
+  { id: FIXTURE_BRAND_SHOPEE, slug: "shopee" },
+  { id: "665f0c0ffee00000000b1002", slug: "lazada" },
+];
+
+/**
+ * #4216: active search rules the clash check reads. Keywords overlap on
+ * "travel" (blocked wins) and "hotel" (two pinned; higher weight wins).
+ */
+type ClashFixtureRule = {
+  id: string;
+  offer_id: string;
+  offer_name: string;
+  treatment: AdminV2SearchRuleTreatment;
+  keywords: string[];
+  weight: number | null;
+  created_at: string;
+  is_active: boolean;
+};
+
+const CLASH_FIXTURE_RULES: readonly ClashFixtureRule[] = [
+  {
+    id: "sr-blocked-travel",
+    offer_id: "o-blocked",
+    offer_name: "Hidden Travel Co",
+    treatment: "blocked",
+    keywords: ["travel"],
+    weight: null,
+    created_at: "2026-01-01T00:00:00.000Z",
+    is_active: true,
+  },
+  {
+    id: "sr-pin-hotel-hi",
+    offer_id: "o-pin-hi",
+    offer_name: "Hotel First",
+    treatment: "pinned",
+    keywords: ["hotel"],
+    weight: 10,
+    created_at: "2026-02-01T00:00:00.000Z",
+    is_active: true,
+  },
+  {
+    id: "sr-pin-hotel-lo",
+    offer_id: "o-pin-lo",
+    offer_name: "Hotel Second",
+    treatment: "pinned",
+    keywords: ["hotel"],
+    weight: 5,
+    created_at: "2026-01-15T00:00:00.000Z",
+    is_active: true,
+  },
+  {
+    id: "sr-boost-cashback",
+    offer_id: "o-boost",
+    offer_name: "Cashback Boost",
+    treatment: "boost",
+    keywords: ["cashback"],
+    weight: 3,
+    created_at: "2026-03-01T00:00:00.000Z",
+    is_active: true,
+  },
+];
+
+/** #4232: one fixture campaign waiting for a second admin. */
+const SEND_BACK_CAMPAIGN_ID = "nc-send-back-1";
+type SendBackCampaign = {
+  id: string;
+  name: string;
+  status: "review_required" | "draft";
+  market: string;
+  copy: { en: { title: string; body: string } };
+  audience: { countries: string[] };
+  channels: Array<"push" | "email">;
+  created_by: string;
+  updated_by: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  send_back: AdminV2CampaignSendBackRecord | null;
+  created_at: string;
+  updated_at: string;
+};
+
+let sendBackFixture: SendBackCampaign = {
+  id: SEND_BACK_CAMPAIGN_ID,
+  name: "October push",
+  status: "review_required",
+  market: "TH",
+  copy: { en: { title: "Earn more", body: "Shop with GoGoCash this week." } },
+  audience: { countries: ["TH"] },
+  channels: ["push"],
+  created_by: "writer@gogocash.co",
+  updated_by: "writer@gogocash.co",
+  approved_by: null,
+  approved_at: null,
+  send_back: null,
+  created_at: "2026-10-28T08:00:00.000Z",
+  updated_at: "2026-10-28T09:00:00.000Z",
+};
+
 export function __resetMockAdminV2BrandsMarketingForTest(): void {
   categoryOrder = [];
+  switchedOff.clear();
+  brandCountries.clear();
+  sendBackFixture = {
+    id: SEND_BACK_CAMPAIGN_ID,
+    name: "October push",
+    status: "review_required",
+    market: "TH",
+    copy: {
+      en: { title: "Earn more", body: "Shop with GoGoCash this week." },
+    },
+    audience: { countries: ["TH"] },
+    channels: ["push"],
+    created_by: "writer@gogocash.co",
+    updated_by: "writer@gogocash.co",
+    approved_by: null,
+    approved_at: null,
+    send_back: null,
+    created_at: "2026-10-28T08:00:00.000Z",
+    updated_at: "2026-10-28T09:00:00.000Z",
+  };
 }
 
 function ok(body: unknown): MockApiResult {
@@ -895,11 +1146,505 @@ function saveCategoryOrder(body: unknown, path: string): MockApiResult {
   return ok(answer);
 }
 
+/**
+ * `SwitchBrandDto` through the API's pipe (#3981), in the order it reports:
+ * `on`, then the reason's length, emptiness and type. The reason is trimmed
+ * first, and on a switch-on a blank one is no reason.
+ */
+function switchBodyMessages(on: unknown, reason: unknown): string[] {
+  const messages: string[] = [];
+  if (typeof on !== "boolean") messages.push("on must be a boolean value");
+  if (on === true && (reason === undefined || reason === "")) return messages;
+  if (
+    typeof reason !== "string" ||
+    validatorLength(reason) > ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH
+  ) {
+    messages.push(
+      `reason must be shorter than or equal to ${ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH} characters`,
+    );
+  }
+  if (reason === undefined || reason === null || reason === "") {
+    messages.push(ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE);
+  }
+  if (typeof reason !== "string") messages.push("reason must be a string");
+  return messages;
+}
+
+/** `PATCH /brand/:id/switch` (#3981), as `BrandService.switchBrand` answers. */
+function switchBrand(
+  brandId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const fields = bodyObject(body);
+  const reason =
+    typeof fields.reason === "string" ? fields.reason.trim() : fields.reason;
+  const messages = switchBodyMessages(fields.on, reason);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const brand = BRANDS.find((seed) => seed.id === brandId);
+  if (!brand) return apiError(404, "Brand not found.", path);
+  const record = switchedOff.get(brandId);
+  if (fields.on === false) {
+    if (record) {
+      return apiError(409, `${brand.name} is already switched off.`, path);
+    }
+    const hidden = LINKS.filter(
+      (link) => link.brand === brandId && link.state !== "inactive",
+    ).length;
+    const next: AdminV2BrandSwitchedOff = {
+      reason: reason as string,
+      by: "admin@gogocash.co",
+      at: new Date().toISOString(),
+      program_count: hidden,
+    };
+    switchedOff.set(brandId, next);
+    const answer: AdminV2BrandSwitchResponse = {
+      id: brandId,
+      on: false,
+      programs: hidden,
+      switched_off: next,
+    };
+    return ok(answer);
+  }
+  if (!record) return apiError(409, `${brand.name} is already on.`, path);
+  switchedOff.delete(brandId);
+  const answer: AdminV2BrandSwitchResponse = {
+    id: brandId,
+    on: true,
+    programs: record.program_count,
+    switched_off: null,
+  };
+  return ok(answer);
+}
+
 /** As the API's `@Roles('support')` with `@RequirePermission('brands:manage')`. */
-function mayOrderCategories(role: string): boolean {
+function mayManageBrands(role: string): boolean {
   return meetsApiRoleFloor(role, "support", () =>
     roleCan(role, "brands:manage"),
   );
+}
+
+/** As Approve: `@Roles('approver')` with `@RequirePermission('notification:approve')`. */
+function mayApproveNotifications(role: string): boolean {
+  return meetsApiRoleFloor(role, "approver", () =>
+    roleCan(role, "notification:approve"),
+  );
+}
+
+function normalizeClashKeywords(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  if (raw.length > ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const value of raw) {
+    if (typeof value !== "string") return null;
+    const keyword = value.trim().toLowerCase();
+    if (!keyword) continue;
+    if ([...keyword].length > ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH) {
+      return null;
+    }
+    if (seen.has(keyword)) continue;
+    seen.add(keyword);
+    out.push(keyword);
+  }
+  return out;
+}
+
+function treatmentRank(treatment: AdminV2SearchRuleTreatment): number {
+  if (treatment === "blocked") return 3;
+  if (treatment === "pinned") return 2;
+  return 1;
+}
+
+function peerWins(
+  a: ClashFixtureRule | AdminV2SearchRuleClashPeer,
+  b: ClashFixtureRule | AdminV2SearchRuleClashPeer,
+): number {
+  const rank = treatmentRank(a.treatment) - treatmentRank(b.treatment);
+  if (rank !== 0) return rank;
+  const weightA = a.weight ?? 0;
+  const weightB = b.weight ?? 0;
+  if (weightA !== weightB) return weightA - weightB;
+  const createdA = "created_at" in a ? a.created_at : "";
+  const createdB = "created_at" in b ? b.created_at : "";
+  // Older first when tied.
+  return createdB.localeCompare(createdA);
+}
+
+function checkSearchClash(body: unknown, path: string): MockApiResult {
+  const raw = (body ?? {}) as Record<string, unknown>;
+  const messages: string[] = [];
+  const offerId = typeof raw.offer_id === "string" ? raw.offer_id.trim() : "";
+  if (!offerId) messages.push("offer_id must be a string");
+  const treatment = raw.treatment;
+  if (
+    typeof treatment !== "string" ||
+    !(ADMIN_V2_SEARCH_RULE_TREATMENTS as readonly string[]).includes(treatment)
+  ) {
+    messages.push(
+      `treatment must be one of the following values: ${ADMIN_V2_SEARCH_RULE_TREATMENTS.join(", ")}`,
+    );
+  }
+  const keywords = normalizeClashKeywords(raw.keywords);
+  if (keywords === null) {
+    messages.push("keywords must be an array of strings");
+  }
+  if (raw.weight !== undefined) {
+    if (
+      typeof raw.weight !== "number" ||
+      !Number.isFinite(raw.weight) ||
+      raw.weight < 0
+    ) {
+      messages.push("weight must not be less than 0");
+    }
+  }
+  if (raw.rule_id !== undefined && typeof raw.rule_id !== "string") {
+    messages.push("rule_id must be a string");
+  }
+  if (messages.length > 0) return apiError(400, messages, path);
+
+  const draftTreatment = treatment as AdminV2SearchRuleTreatment;
+  const draftWeight =
+    draftTreatment === "blocked"
+      ? null
+      : typeof raw.weight === "number"
+        ? raw.weight
+        : 1;
+  const excludeId = typeof raw.rule_id === "string" ? raw.rule_id.trim() : "";
+  const peers = CLASH_FIXTURE_RULES.filter(
+    (rule) => rule.is_active && rule.id !== excludeId,
+  );
+  const draftPeer: AdminV2SearchRuleClashPeer = {
+    id: excludeId || "draft",
+    offer_id: offerId,
+    offer_name: "",
+    treatment: draftTreatment,
+    weight: draftWeight,
+    created_at: "9999-12-31T00:00:00.000Z",
+  };
+
+  const clashes: AdminV2SearchRuleClash[] = [];
+  for (const keyword of keywords ?? []) {
+    const others = peers
+      .filter((rule) => rule.keywords.includes(keyword))
+      .map((rule): AdminV2SearchRuleClashPeer => ({
+        id: rule.id,
+        offer_id: rule.offer_id,
+        offer_name: rule.offer_name,
+        treatment: rule.treatment,
+        weight: rule.weight,
+        created_at: rule.created_at,
+      }));
+    if (others.length === 0) continue;
+    const ranked = [...others].sort((a, b) => peerWins(b, a));
+    const bestOther = ranked[0]!;
+    const draftWins = peerWins(draftPeer, bestOther) > 0;
+    const winner = draftWins
+      ? {
+          id: null,
+          offer_id: offerId,
+          offer_name: "",
+          treatment: draftTreatment,
+          weight: draftWeight,
+          created_at: null,
+        }
+      : bestOther;
+    clashes.push({
+      keyword,
+      draft_wins: draftWins,
+      winner,
+      others: ranked,
+    });
+  }
+
+  const answer: AdminV2SearchRuleClashCheckResponse = { clashes };
+  return ok(answer);
+}
+
+function countriesWithRegions(state: MockState | null): MockApiResult {
+  if (state === "empty") {
+    const answer: AdminV2CountriesWithRegionsResponse = { regions: [] };
+    return ok(answer);
+  }
+  const answer: AdminV2CountriesWithRegionsResponse = {
+    regions: [
+      {
+        slug: "sea",
+        label: "Southeast Asia",
+        countries: COMPILED_COUNTRIES.map((country) => ({
+          iso2: country.iso2,
+          name: country.name,
+        })),
+      },
+    ],
+  };
+  return ok(answer);
+}
+
+function saveBrandCountries(
+  brandId: string,
+  body: unknown,
+  path: string,
+): MockApiResult {
+  const id = brandId.trim();
+  if (!id) {
+    return apiError(404, ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE, path);
+  }
+  const known =
+    BRAND_BY_ID.has(id) ||
+    switchedOff.has(id) ||
+    brandCountries.has(id) ||
+    /^[a-f0-9]{24}$/i.test(id);
+  if (!known) {
+    return apiError(404, ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE, path);
+  }
+  const raw = (body ?? {}) as { countries?: unknown };
+  if (!Array.isArray(raw.countries)) {
+    return apiError(400, "countries must be an array", path);
+  }
+  const countries: string[] = [];
+  const seen = new Set<string>();
+  for (const value of raw.countries) {
+    if (typeof value !== "string") {
+      return apiError(400, ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE, path);
+    }
+    const code = value.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) {
+      return apiError(400, ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE, path);
+    }
+    if (seen.has(code)) continue;
+    seen.add(code);
+    countries.push(code);
+  }
+  brandCountries.set(id, countries);
+  const answer: AdminV2BrandCountriesResponse = {
+    id,
+    countries,
+    worldwide: countries.length === 0,
+  };
+  return ok(answer);
+}
+
+function shopSlugCheck(
+  query: URLSearchParams,
+  state: MockState | null,
+  path: string,
+): MockApiResult {
+  const raw = query.get("slug");
+  if (raw === null) {
+    return apiError(400, "slug must be a string", path);
+  }
+  if ([...raw].length > ADMIN_V2_BRAND_SHOP_SLUG_MAX_LENGTH) {
+    return apiError(
+      400,
+      `slug must be shorter than or equal to ${ADMIN_V2_BRAND_SHOP_SLUG_MAX_LENGTH} characters`,
+      path,
+    );
+  }
+  const slug = raw.trim().toLowerCase();
+  const brandId = (query.get("brand_id") ?? "").trim();
+  if (state === "empty") {
+    const answer: AdminV2BrandShopSlugCheck = {
+      slug,
+      available: true,
+      reason: null,
+    };
+    return ok(answer);
+  }
+  let reason: AdminV2BrandShopSlugRefusal | null = null;
+  if (!slug) reason = "empty";
+  else if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) reason = "invalid_format";
+  else if (
+    TAKEN_SHOP_SLUGS.some((row) => row.slug === slug && row.id !== brandId)
+  ) {
+    reason = "taken";
+  }
+  const answer: AdminV2BrandShopSlugCheck = {
+    slug,
+    available: reason === null,
+    reason,
+  };
+  return ok(answer);
+}
+
+function applySendBack(
+  campaignId: string,
+  body: unknown,
+  path: string,
+  state: MockState | null,
+): MockApiResult {
+  if (campaignId !== sendBackFixture.id) {
+    return apiError(404, ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_FOUND_MESSAGE, path);
+  }
+  if (state === "empty" || sendBackFixture.status !== "review_required") {
+    return apiError(409, ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE, path);
+  }
+  const raw = (body ?? {}) as {
+    note?: unknown;
+    expected_updated_at?: unknown;
+  };
+  const note = typeof raw.note === "string" ? raw.note.trim() : "";
+  if (!note) {
+    return apiError(
+      400,
+      ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE,
+      path,
+    );
+  }
+  if ([...note].length > ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH) {
+    return apiError(
+      400,
+      `note must be shorter than or equal to ${ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH} characters`,
+      path,
+    );
+  }
+  if (raw.expected_updated_at !== undefined) {
+    if (typeof raw.expected_updated_at !== "string") {
+      return apiError(
+        400,
+        "expected_updated_at must be an ISO-8601 timestamp.",
+        path,
+      );
+    }
+    if (raw.expected_updated_at !== sendBackFixture.updated_at) {
+      return apiError(
+        409,
+        "This campaign changed while you were reviewing it. Reload it and try again.",
+        path,
+      );
+    }
+  }
+  const at = new Date().toISOString();
+  const record: AdminV2CampaignSendBackRecord = {
+    note,
+    by: "mock-admin@gogocash.co",
+    at,
+  };
+  sendBackFixture = {
+    ...sendBackFixture,
+    status: "draft",
+    approved_by: null,
+    approved_at: null,
+    send_back: record,
+    updated_at: at,
+  };
+  const answer: AdminV2CampaignSendBackResponse = {
+    campaign: {
+      id: sendBackFixture.id,
+      name: sendBackFixture.name,
+      status: "draft",
+      copy: sendBackFixture.copy,
+      audience: sendBackFixture.audience,
+      channels: sendBackFixture.channels,
+      created_by: sendBackFixture.created_by,
+      updated_by: sendBackFixture.updated_by,
+      created_at: sendBackFixture.created_at,
+      updated_at: sendBackFixture.updated_at,
+      send_back: record,
+    },
+    changed: true,
+  };
+  return ok(answer);
+}
+
+/**
+ * Same match rule as the API Find service: same host and path, and every
+ * stored query param appears on the pasted link (extra pasted params are OK).
+ */
+function trackingLinkMatches(stored: string, pasted: string): boolean {
+  let storedUrl: URL;
+  let pastedUrl: URL;
+  try {
+    storedUrl = new URL(stored.trim());
+    pastedUrl = new URL(pasted.trim());
+  } catch {
+    return false;
+  }
+  if (
+    (storedUrl.protocol !== "http:" && storedUrl.protocol !== "https:") ||
+    (pastedUrl.protocol !== "http:" && pastedUrl.protocol !== "https:")
+  ) {
+    return false;
+  }
+  const host = (value: string) => value.toLowerCase().replace(/^www\./, "");
+  if (host(storedUrl.hostname) !== host(pastedUrl.hostname)) return false;
+  const pathOf = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+  if (pathOf(storedUrl.pathname) !== pathOf(pastedUrl.pathname)) {
+    return false;
+  }
+  for (const [key, value] of storedUrl.searchParams.entries()) {
+    if (pastedUrl.searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/** `POST /admin/find-campaign` body messages, pipe order: partner then link. */
+function findCampaignBodyMessages(partner: unknown, link: unknown): string[] {
+  const messages: string[] = [];
+  if (
+    typeof partner !== "string" ||
+    !(ADMIN_V2_FIND_CAMPAIGN_PARTNERS as readonly string[]).includes(partner)
+  ) {
+    messages.push(
+      `partner must be one of the following values: ${ADMIN_V2_FIND_CAMPAIGN_PARTNERS.join(", ")}`,
+    );
+  }
+  if (typeof link !== "string") {
+    messages.push("link must be a string");
+  } else if (!link.trim()) {
+    messages.push("link should not be empty");
+  } else if (
+    validatorLength(link.trim()) > ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH
+  ) {
+    messages.push(
+      `link must be shorter than or equal to ${ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH} characters`,
+    );
+  }
+  return messages;
+}
+
+/** `POST /admin/find-campaign` (#3890). */
+function findCampaign(body: unknown, path: string): MockApiResult {
+  const fields = bodyObject(body);
+  const partner = fields.partner;
+  const link =
+    typeof fields.link === "string" ? fields.link.trim() : fields.link;
+  const messages = findCampaignBodyMessages(partner, link);
+  if (messages.length > 0) return apiError(400, messages, path);
+  const partnerKey = partner as AdminV2FindCampaignPartner;
+  if (partnerKey === "impact") {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    };
+    return ok(answer);
+  }
+  const match = FIND_CAMPAIGNS.find(
+    (row) =>
+      row.partner === partnerKey &&
+      trackingLinkMatches(row.tracking_link, String(link)),
+  );
+  if (!match) {
+    const answer: AdminV2FindCampaignResponse = {
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    };
+    return ok(answer);
+  }
+  // Fixture switch `find-campaign:empty` already returned not_found above via
+  // state; the Optimise cashback-unavailable fixture is a query key on link.
+  if (
+    partnerKey === "optimise" &&
+    String(link).includes("cashback_unavailable=1")
+  ) {
+    const answer: AdminV2FindCampaignFound = {
+      ...match.found,
+      cashback_rule: null,
+      cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+    };
+    return ok(answer);
+  }
+  return ok(match.found);
 }
 
 /** The mock key of a route this module owns, or null for every other route. */
@@ -914,6 +1659,43 @@ function routeKey(method: string, path: string[]): RouteKey | null {
   }
   if (method === "PUT" && joined === "admin/category-order") {
     return "category-order";
+  }
+  if (
+    method === "PATCH" &&
+    path.length === 3 &&
+    path[0] === "brand" &&
+    path[2] === "switch"
+  ) {
+    return "brand-switch";
+  }
+  if (method === "POST" && joined === "admin/find-campaign") {
+    return "find-campaign";
+  }
+  if (method === "POST" && joined === "admin/search/rules/clash-check") {
+    return "search-clash";
+  }
+  if (method === "GET" && joined === "admin/countries-with-regions") {
+    return "countries-regions";
+  }
+  if (
+    method === "PUT" &&
+    path.length === 3 &&
+    path[0] === "brand" &&
+    path[2] === "countries"
+  ) {
+    return "brand-countries";
+  }
+  if (method === "GET" && joined === "brand/shop-slug-check") {
+    return "shop-slug-check";
+  }
+  if (
+    method === "POST" &&
+    path.length === 4 &&
+    path[0] === "admin" &&
+    path[1] === "notification-campaigns" &&
+    path[3] === "send-back"
+  ) {
+    return "send-back";
   }
   return null;
 }
@@ -930,15 +1712,57 @@ export function tryMockAdminV2BrandsMarketingRequest(
   if (!key) return null;
   const path = apiPath(input);
   const role = input.role ?? "viewer";
-  if (key === "category-order" && !mayOrderCategories(role)) {
+  // Brand writes and Find: support + brands:manage. Send back: approver +
+  // notification:approve. mockApiCore asks the matching permission first.
+  if (
+    (key === "category-order" ||
+      key === "brand-switch" ||
+      key === "find-campaign" ||
+      key === "search-clash" ||
+      key === "brand-countries") &&
+    !mayManageBrands(role)
+  ) {
+    return apiError(403, FORBIDDEN_MESSAGE, path);
+  }
+  if (key === "send-back" && !mayApproveNotifications(role)) {
     return apiError(403, FORBIDDEN_MESSAGE, path);
   }
   const state = stateFor(key);
   if (state === "error") return apiError(500, INTERNAL_MESSAGE, path);
   if (state === "refused") return apiError(403, REFUSED_MESSAGES[key], path);
+  if (key === "find-campaign") {
+    if (state === "empty") {
+      const answer: AdminV2FindCampaignResponse = {
+        status: "not_found",
+        message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+      };
+      return ok(answer);
+    }
+    return findCampaign(input.body, path);
+  }
+  if (key === "search-clash") {
+    if (state === "empty") {
+      const answer: AdminV2SearchRuleClashCheckResponse = { clashes: [] };
+      return ok(answer);
+    }
+    return checkSearchClash(input.body, path);
+  }
+  if (key === "countries-regions") return countriesWithRegions(state);
+  if (key === "brand-countries") {
+    return saveBrandCountries(input.path[1] ?? "", input.body, path);
+  }
+  if (key === "shop-slug-check") {
+    return shopSlugCheck(input.searchParams, state, path);
+  }
+  if (key === "send-back") {
+    return applySendBack(input.path[2] ?? "", input.body, path, state);
+  }
   const query = input.searchParams;
   if (key === "brand-list") return listBrands(query, state, path);
   if (key === "brand-list-summary") return brandSummary(query, state, path);
   if (key === "category-list") return listCategories(query, state);
+  if (key === "brand-switch") {
+    return switchBrand(input.path[1] ?? "", input.body, path);
+  }
   return saveCategoryOrder(input.body, path);
 }

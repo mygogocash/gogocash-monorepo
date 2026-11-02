@@ -24,6 +24,8 @@ const LIVE_BRANDS: readonly CatalogBrand[] = [
     href: "/shop/offer-a",
     showGrabCoupon: true,
     expireInDays: null,
+    isPlatform: false,
+    isTopBrand: true,
     tint: "#2563EB",
   },
   {
@@ -34,6 +36,8 @@ const LIVE_BRANDS: readonly CatalogBrand[] = [
     href: "/shop/offer-b",
     showGrabCoupon: false,
     expireInDays: null,
+    isPlatform: false,
+    isTopBrand: false,
     tint: "#0EA5E9",
   },
 ];
@@ -47,6 +51,8 @@ describe("directoryCatalogResource", () => {
       href: "/shop/offer-a",
       id: "offer-a",
       showGrabCoupon: true,
+      isPlatform: false,
+      isTopBrand: true,
     });
   });
 

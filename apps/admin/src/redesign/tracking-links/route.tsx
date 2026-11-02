@@ -1,14 +1,20 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
+import TrackingLinksPage from "./TrackingLinksPage";
+
 /**
- * Tab 40, User tracking links (#4228): `/brands?tab=deeplink` (today's "User
- * tracking link" tab) with the `tracking-links` design-mix piece on.
- * Pre-wired by #4357: until #4228 builds the page, this stub hands back
- * today's page (`legacy`) for every tab of the route. The page ticket replaces
- * this file; the switch line in the route's page.tsx stays.
+ * Tab 40, User tracking links (#4228): `/brands?tab=deeplink` with the
+ * `tracking-links` design-mix piece on. Only the deeplink tab is redesigned;
+ * every other Brands tab keeps today's page (`legacy`). The switch line in
+ * brands/page.tsx stays.
  */
 export default function TrackingLinksRoute({ legacy }: { legacy: ReactNode }) {
+  const searchParams = useSearchParams();
+  if (searchParams.get("tab") === "deeplink") {
+    return <TrackingLinksPage />;
+  }
   return <>{legacy}</>;
 }

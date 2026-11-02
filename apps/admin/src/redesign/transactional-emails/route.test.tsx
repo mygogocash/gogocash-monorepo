@@ -5,7 +5,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import NotificationsPage from "@/app/(admin)/(others-pages)/notifications/page";
 
+import TransactionalEmailsPage from "./TransactionalEmailsPage";
 import TransactionalEmailsRoute from "./route";
+
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+}));
+
+vi.mock("./TransactionalEmailsPage", () => ({
+  default: () => <div data-testid="transactional-emails-page" />,
+}));
 
 const props = {
   params: Promise.resolve({}),
@@ -23,9 +36,10 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/notifications?tab=catalog: the design-mix switch (#4357)", () => {
+describe("/notifications?tab=catalog: the design-mix switch (#4271)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=transactional-emails > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,transactional-emails");
     const route = findElement(
@@ -46,9 +60,18 @@ describe("/notifications?tab=catalog: the design-mix switch (#4357)", () => {
     ).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given tab=catalog > then the redesigned page, not today's catalog", () => {
+    search.tab = "catalog";
+    render(<TransactionalEmailsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("transactional-emails-page")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given another tab > then today's page stays", () => {
+    search.tab = "ops";
     render(<TransactionalEmailsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("transactional-emails-page")).toBeNull();
   });
 
   it("given every piece of this route off > then the page is today's page, untouched", async () => {
@@ -57,5 +80,9 @@ describe("/notifications?tab=catalog: the design-mix switch (#4357)", () => {
     expect((page.type as { name: string }).name).toBe(
       "ClassicNotificationsPage",
     );
+  });
+
+  it("TransactionalEmailsPage is the redesigned module the catalog tab mounts", () => {
+    expect(TransactionalEmailsPage).toBeTypeOf("function");
   });
 });

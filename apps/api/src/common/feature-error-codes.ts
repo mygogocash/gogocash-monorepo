@@ -33,4 +33,19 @@ export const FEATURE_ERROR_CODES = [
   // Withdrawal whose own MyCashback void stamp is set (#810), refused on the
   // ask, the member's correction, approve and paid (withdraw-dual-payout.ts, #4809).
   'WITHDRAW_MCB_ROW_VOIDED',
+  // Manual MiniPay payout to a wallet other than the sign-in wallet (#4661,
+  // manual-payout-wallet.ts): refused while step-up is off, a proof needed
+  // while it is on, and mark-paid waits out the cool-down.
+  'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
+  'PAYOUT_WALLET_PROOF_REQUIRED',
+  'PAYOUT_WALLET_COOLDOWN',
+  // Admin credits refused on a frozen wallet (Create Reward, Add extra
+  // cashback, Give points now) or a closed account (Give points now), #5124
+  // (src/admin/wallets/frozen-wallet-refusal.ts).
+  'MEMBER_WALLET_FROZEN',
+  'MEMBER_ACCOUNT_CLOSED',
+  // Admin save that raises a member rate above the partner limit (#4939,
+  // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
+  // message, which carries the numbers.
+  'MEMBER_RATE_ABOVE_PARTNER',
 ] as const;

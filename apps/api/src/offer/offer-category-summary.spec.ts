@@ -322,7 +322,11 @@ describe('OfferService.getAdminCategoryListSummary (#4361)', () => {
       ],
     ]);
     const categoryRead = categoryModel.find.mock.results[0].value;
-    expect(categoryRead.select).toHaveBeenCalledWith('_id name');
+    // #4216: summary stays in the same visual order as the category lists,
+    // so the read also pulls sort_order and createdAt for the display sort.
+    expect(categoryRead.select).toHaveBeenCalledWith(
+      '_id name sort_order createdAt',
+    );
     expect(categoryRead.bound).toBe(5_000);
     const live = {
       disabled: { $ne: true },

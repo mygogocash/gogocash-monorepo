@@ -71,17 +71,22 @@ function normalizeToken(value: unknown): string {
 
 /**
  * The advertiser sub fields, Unicode-normalised and trimmed, for the fence
- * only. Absent and non-string fields stay absent.
+ * only. Finite numbers are kept as their decimal text so a numeric product
+ * id on the task-v2 durable path keys the same line as its string form
+ * (#4952); other non-string fields stay absent.
  */
 export function merchantOrderAdvSubFields(
   conversion: Record<string, unknown>,
 ): Partial<Record<(typeof MERCHANT_ORDER_ADV_SUB_FIELDS)[number], string>> {
   return Object.fromEntries(
-    MERCHANT_ORDER_ADV_SUB_FIELDS.flatMap((field) =>
-      typeof conversion[field] === 'string'
-        ? [[field, normalizeToken(conversion[field])]]
-        : [],
-    ),
+    MERCHANT_ORDER_ADV_SUB_FIELDS.flatMap((field) => {
+      const raw = conversion[field];
+      if (typeof raw === 'string') return [[field, normalizeToken(raw)]];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        return [[field, String(raw)]];
+      }
+      return [];
+    }),
   );
 }
 
@@ -107,9 +112,11 @@ export function looksLikeMerchantOrderId(value: string): boolean {
  * never matched; a new programme id falls back to the whole-order claim,
  * whose siblings park and raise the daily ops email.
  *
- * Add an id only after the same read-only check passes for it.
+ * Add an id only after the same read-only check passes for it. The scoped
+ * claim backfill (`migrate:merchant-order-claims --line-item-programmes`)
+ * reads this same set (#4952).
  */
-const LINE_ITEM_MERCHANT_IDS: ReadonlySet<number> = new Set([
+export const LINE_ITEM_MERCHANT_IDS: ReadonlySet<number> = new Set([
   103606, // Lotus's TH - CPS
   103889, // Shein SEA - CPS
   103962, // Big C (TH) - CPS

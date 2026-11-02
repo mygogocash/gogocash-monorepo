@@ -26,6 +26,7 @@ import { CONVERSION_CAP_IDENTITY_FIELDS } from 'src/withdraw/conversion-offer-id
 import { PURCHASE_TERMS_NET_FIELDS } from 'src/withdraw/withdraw-conversion-cap';
 
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsController } from './referrals.controller';
 import { ReferralsService } from './referrals.service';
@@ -606,6 +607,7 @@ describe('ReferralsController.listUnpaid (#4195 BE-30)', () => {
     };
     const controller = new ReferralsController(
       service as never,
+      { appendRead: jest.fn() } as never,
       adminScope as never,
     );
     const query = { reason: 'stuck', page: '2' };
@@ -624,7 +626,11 @@ describe('ReferralsController.listUnpaid (#4195 BE-30)', () => {
         asked === req ? VN_ACCESS : HQ_ACCESS,
       ),
     };
-    const controller = new ReferralsController(service, adminScope as never);
+    const controller = new ReferralsController(
+      service,
+      { appendRead: jest.fn() } as never,
+      adminScope as never,
+    );
     await expect(
       controller.listUnpaid({ reason: 'stuck' } as never, req as never),
     ).rejects.toThrow(new ForbiddenException(ADMIN_V2_OUT_OF_SCOPE_MESSAGE));
@@ -663,6 +669,7 @@ describe('GET /admin/referral-unpaid HTTP boundary (#4195 BE-30)', () => {
       providers: [
         Reflector,
         { provide: ReferralsService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         { provide: AdminScopeService, useValue: scope },
       ],
     })
@@ -761,5 +768,15 @@ describe('GET /admin/referral-unpaid HTTP boundary (#4195 BE-30)', () => {
       .expect(400);
     expect(res.body.message).toEqual(['property reason should not exist']);
     expect(service.listPayouts).not.toHaveBeenCalled();
+  });
+
+  // #4195 BE-30b: `state` belongs to the payout ledger and its summary only.
+  it("refuses the payout ledger's state", async () => {
+    const res = await request(app.getHttpServer())
+      .get(UNPAID)
+      .query({ state: 'paid' })
+      .expect(400);
+    expect(res.body.message).toEqual(['property state should not exist']);
+    expect(service.listUnpaid).not.toHaveBeenCalled();
   });
 });

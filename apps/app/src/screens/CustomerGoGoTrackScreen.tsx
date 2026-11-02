@@ -1,4 +1,4 @@
-import { Link, Redirect } from "expo-router";
+import { Link, Redirect, useRouter } from "expo-router";
 import {
   ChevronLeft as ChevronLeftIcon,
   ShieldCheck as ShieldIcon,
@@ -33,6 +33,7 @@ import {
   type GoGoTrackMerchant,
   useGoGoTrackMerchants,
 } from "@mobile/gototrack/useGoGoTrackMerchants";
+import { GoGoTrackMerchantGuide } from "@mobile/screens/guide/gototrack/GoGoTrackMerchantGuide";
 
 /**
  * The GoGoTrack shop page (`/gototrack/merchant/[id]`). The GoGoTrack page
@@ -68,6 +69,52 @@ const merchantFlowCopy = {
   },
 } as const;
 
+/** Phone-width + automatic mode uses the guide board (#3674); else the old shell. */
+export function shouldUseGoGoTrackMerchantGuide(
+  width: number,
+  capability: GoGoTrackMode,
+): boolean {
+  return (
+    width < mobileShellLayout.desktopBreakpoint && capability === "automatic"
+  );
+}
+
+function merchantMark(name: string): string {
+  const letter = name.trim().charAt(0).toUpperCase();
+  return letter || "?";
+}
+
+function resolveMerchantBoardCopy({
+  loading,
+  merchant,
+  storeSafe,
+}: {
+  loading: boolean;
+  merchant: GoGoTrackMerchant | null;
+  storeSafe: boolean;
+}) {
+  const catalogStatus = loading
+    ? "Checking live merchant catalog."
+    : merchant
+      ? merchant.enabled
+        ? "Live catalog marks this merchant as supported."
+        : "Live catalog found this merchant, but tracking is disabled."
+      : "Merchant is not in the live GoGoTrack catalog yet.";
+  const startWithGoLink =
+    storeSafe || (merchant !== null && merchant.androidPackages.length === 0);
+  const remindersSummary = storeSafe
+    ? GOTOTRACK_MERCHANT_COPY.startInGoLink
+    : merchant?.androidPackages.length
+      ? GOTOTRACK_MERCHANT_COPY.remindsForShop
+      : merchant
+        ? "This store isn't detected automatically yet. Start in GoGoLink before you shop to earn cashback."
+        : GOTOTRACK_MERCHANT_COPY.notFound;
+  const evidenceBody = startWithGoLink
+    ? "GoGoLink creates the attributable link before the shopping app opens."
+    : "Cashback evidence stays on-device until activation is confirmed.";
+  return { catalogStatus, evidenceBody, remindersSummary, startWithGoLink };
+}
+
 export function CustomerGoGoTrackScreen({
   capabilityOverride,
   merchantId,
@@ -76,6 +123,7 @@ export function CustomerGoGoTrackScreen({
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const router = useRouter();
   const { width } = useWindowDimensions();
   const windowLayout = useWindowLayout();
   const chrome = useSessionAppChrome();
@@ -105,6 +153,29 @@ export function CustomerGoGoTrackScreen({
   // Guard sits below the hooks so hook order stays unconditional.
   if (capability === "hidden" || chrome.features.gototrack === "hidden") {
     return <Redirect href="/profile" />;
+  }
+
+  // #3674: phone + automatic → guideGoGoTrack pieces; desktop/catalog keep the old shell.
+  if (shouldUseGoGoTrackMerchantGuide(width, capability)) {
+    const board = resolveMerchantBoardCopy({
+      loading: merchantLoading,
+      merchant,
+      storeSafe: catalogOnly,
+    });
+    const merchantName = merchant?.name ?? merchantId ?? "Selected merchant";
+    return (
+      <GoGoTrackMerchantGuide
+        catalogStatus={board.catalogStatus}
+        evidenceBody={board.evidenceBody}
+        mark={merchantMark(merchantName)}
+        merchantName={merchantName}
+        onBack={() => router.replace("/gototrack" as never)}
+        onGoLink={() => router.push("/golink" as never)}
+        onOverview={() => router.replace("/gototrack" as never)}
+        remindersBody={board.remindersSummary}
+        startWithGoLink={board.startWithGoLink}
+      />
+    );
   }
 
   return (
@@ -199,24 +270,10 @@ function MerchantContent({
 }: MerchantContentProps) {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const merchantName = merchant?.name ?? merchantId ?? "Selected merchant";
-  const catalogStatus = loading
-    ? "Checking live merchant catalog."
-    : merchant
-      ? merchant.enabled
-        ? "Live catalog marks this merchant as supported."
-        : "Live catalog found this merchant, but tracking is disabled."
-      : "Merchant is not in the live GoGoTrack catalog yet.";
   // Every live brand is listed (2026-10-19), but only mapped ones carry Android
   // packages; the rest start in GoGoLink even where detection is on. Members
   // read what happens for them, never the build or the package ids.
-  const startWithGoLink = storeSafe || (merchant !== null && merchant.androidPackages.length === 0);
-  const remindersSummary = storeSafe
-    ? GOTOTRACK_MERCHANT_COPY.startInGoLink
-    : merchant?.androidPackages.length
-      ? GOTOTRACK_MERCHANT_COPY.remindsForShop
-      : merchant
-        ? "This store isn't detected automatically yet. Start in GoGoLink before you shop to earn cashback."
-        : GOTOTRACK_MERCHANT_COPY.notFound;
+  const board = resolveMerchantBoardCopy({ loading, merchant, storeSafe });
   return (
     <>
       <View style={styles.card}>
@@ -226,21 +283,17 @@ function MerchantContent({
           title={merchantName}
         />
         <InfoRow
-          body={catalogStatus}
+          body={board.catalogStatus}
           icon={ShieldIcon}
           title="Catalog status"
         />
         <InfoRow
-          body={remindersSummary}
+          body={board.remindersSummary}
           icon={StoreIcon}
           title={GOTOTRACK_MERCHANT_COPY.reminders}
         />
         <InfoRow
-          body={
-            startWithGoLink
-              ? "GoGoLink creates the attributable link before the shopping app opens."
-              : "Cashback evidence stays on-device until activation is confirmed."
-          }
+          body={board.evidenceBody}
           icon={ShieldIcon}
           title="Cashback evidence"
         />
@@ -248,7 +301,7 @@ function MerchantContent({
       <View style={styles.actionGrid}>
         <PrimaryLink href="/gototrack" label="GoGoTrack overview" />
         {/* The settings sub-page is gone; the GoGoTrack page above holds them. */}
-        {startWithGoLink ? (
+        {board.startWithGoLink ? (
           <SecondaryLink href="/golink" label="Start with GoGoLink" />
         ) : null}
       </View>

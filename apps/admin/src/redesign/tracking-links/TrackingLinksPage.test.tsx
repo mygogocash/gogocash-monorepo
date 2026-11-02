@@ -1,0 +1,161 @@
+// @vitest-environment happy-dom
+/**
+ * User tracking links redesign (#4228): one render test per drawn state 1A–1E,
+ * plus viewer permission (no edit) and refused load words.
+ */
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  getTrackingLinks: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  role: "admin" as string,
+  denied: new Set<string>(),
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getTrackingLinks: api.getTrackingLinks,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => !perms.denied.has(permission),
+    canMutateGlobal: true,
+    apiRole: perms.role === "viewer" ? "viewer" : "approver",
+    role: perms.role,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import TrackingLinksPage from "./TrackingLinksPage";
+import {
+  FIXTURE_LOAD_ERROR,
+  FIXTURE_TRACKING_LINKS,
+} from "./trackingLinksFixtures";
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <TrackingLinksPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  perms.role = "admin";
+  perms.denied.clear();
+  api.getTrackingLinks.mockResolvedValue({
+    data: FIXTURE_TRACKING_LINKS,
+    total: FIXTURE_TRACKING_LINKS.length,
+    page: 1,
+    limit: 20,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("TrackingLinksPage: drawn states", () => {
+  it("1A User tracking links", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("alice@example.com")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "User tracking links" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getByText("Involve")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "View" }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("1B One link opened", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("alice@example.com")).toBeTruthy();
+    });
+    await user.click(screen.getAllByRole("button", { name: "View" })[0]!);
+    expect(screen.getByText("Full link")).toBeTruthy();
+    expect(screen.getByText("https://invol.co/mock-alice-banana")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Copy tracking link" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Find linked records" }),
+    ).toHaveAttribute("href", "/ops-search?q=68bf99fed9667685c1637608");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  it("1C No match", async () => {
+    api.getTrackingLinks.mockResolvedValue({
+      data: [],
+      total: 0,
+      page: 1,
+      limit: 20,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(
+      screen.getByPlaceholderText(/User ID, email or source/i),
+      "nobody@example.com",
+    );
+    await waitFor(() => {
+      expect(screen.getByText("No match")).toBeTruthy();
+    });
+  });
+
+  it("1D Loading", () => {
+    api.getTrackingLinks.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Loading user tracking links")).toBeTruthy();
+  });
+
+  it("1E Could not load", async () => {
+    api.getTrackingLinks.mockRejectedValue(new Error(FIXTURE_LOAD_ERROR));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Could not load user tracking links/i),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText(FIXTURE_LOAD_ERROR)).toBeTruthy();
+  });
+});
+
+describe("TrackingLinksPage: permissions", () => {
+  it("viewer analyst@gogocash.co sees View but no edit or decision control", async () => {
+    perms.role = "viewer";
+    perms.denied.add("brands:manage");
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("alice@example.com")).toBeTruthy();
+    });
+    expect(
+      screen.getAllByRole("button", { name: "View" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});

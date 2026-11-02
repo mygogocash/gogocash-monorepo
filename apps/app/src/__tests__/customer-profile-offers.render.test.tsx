@@ -4,22 +4,17 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerProfileOffersScreen } from "@mobile/screens/CustomerProfileOffersScreen";
+import type { MyOfferRow } from "@mobile/api/offersMapper";
+import { OfferGuide } from "@mobile/screens/guide/offer/OfferGuide";
 
-// Render coverage for the "My Offer" screen — an AccountPageShell screen backed by
-// useCustomerAccountResource. That hook calls useQuery unconditionally (even though
-// it returns fixture data synchronously when env.accountDataSource === "fixtures",
-// the default under the harness), so the screen must be mounted inside a
-// QueryClientProvider — the same provider AppProviders supplies in the real app.
-// The screen also consumes useToast() for copy confirmation (Wave B2), so we wrap in
-// ToastProvider too — exactly as AppProviders does — otherwise useToast throws.
-// We render the ready state and assert the real strings: title "My Offer", the
-// subheading, the three column headers (offer_id / offer_name / createdAt), and both
-// seeded myOfferRows. Each value is its own <Text>, so exact getByText works.
+// Render coverage for the redesigned My Offer guide (#3673). The harness
+// defaults to fixtures, so demo Agoda/Shopee rows still mount — live mode is
+// pinned by resolveMyOfferRows unit tests (never fall back to those demos).
 function renderScreen() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -31,25 +26,23 @@ function renderScreen() {
   );
 }
 
-// Wave B (B2) per-screen UX adoption for the activated-offers list. Beyond MOUNTING the
-// screen, we read the screen source to assert a behavior/source signal for each applied
-// Wave A foundation: a toast + the valueCopied haptic moment fire on copy-to-clipboard, and the small
-// (34px) icon-only copy button gets a hitSlop so its tap target reaches 44px. The toast
-// REUSES the existing translated "Copied to clipboard" string (reverse-looked-up by tc()
-// to the walletTransactionsCopied catalog key → Thai), so no new copy is introduced.
-// Skeleton/RefreshControl are intentionally NOT adopted here: the table renders from a
-// static fixture const (not offersResource.data), and the loading/empty/error spinner is
-// owned by the shared CustomerAccountResourceState component, not this screen.
 const offersSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerProfileOffersScreen.tsx"),
   "utf8",
 );
+const offerGuideSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/guide/offer/OfferGuide.tsx"),
+  "utf8",
+);
+const offerModelSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/guide/offer/offerGuideModel.ts"),
+  "utf8",
+);
 
 describe("CustomerProfileOffersScreen (render)", () => {
-  it("renders the title and subheading", () => {
+  it("renders the guide title and supporting body", () => {
     renderScreen();
-    // "My Offer" is both the topbar title and the section heading
-    expect(screen.getAllByText("My Offer").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("My Offer")).toBeTruthy();
     expect(
       screen.getByText(
         "Activated cashback offers from your GoGoCash account, including each deeplink and created date.",
@@ -57,26 +50,12 @@ describe("CustomerProfileOffersScreen (render)", () => {
     ).toBeTruthy();
   });
 
-  it("renders the three table column headers", () => {
+  it("fixtures mode renders both demo offer rows with name, date, and Copy Link", () => {
     renderScreen();
-    expect(screen.getByText("offer_id")).toBeTruthy();
-    expect(screen.getByText("offer_name")).toBeTruthy();
-    expect(screen.getByText("createdAt")).toBeTruthy();
-  });
-
-  it("renders both seeded offer rows (id, name, date, deeplink)", () => {
-    renderScreen();
-    expect(screen.getByText("OFFER-1024")).toBeTruthy();
     expect(screen.getByText("Agoda Summer Cashback")).toBeTruthy();
     expect(screen.getByText("28 Mar 2026")).toBeTruthy();
-    expect(screen.getByText("https://gogoca.sh/offer/agoda-summer")).toBeTruthy();
-    expect(screen.getByText("OFFER-1008")).toBeTruthy();
     expect(screen.getByText("Shopee Daily Deal")).toBeTruthy();
     expect(screen.getByText("22 Mar 2026")).toBeTruthy();
-  });
-
-  it("exposes a Copy Link control per offer row", () => {
-    renderScreen();
     expect(screen.getAllByLabelText("Copy Link").length).toBe(2);
   });
 
@@ -85,7 +64,27 @@ describe("CustomerProfileOffersScreen (render)", () => {
   });
 });
 
-describe("CustomerProfileOffersScreen — Wave B foundations adopted (source signals)", () => {
+describe("CustomerProfileOffersScreen — #3673 live demos gated + guide kit", () => {
+  it("wires resolveMyOfferRows so live never falls back to hard-coded demos", () => {
+    expect(offersSource).toContain("resolveMyOfferRows");
+    expect(offersSource).toContain("MY_OFFER_FIXTURE_ROWS");
+    expect(offersSource).not.toMatch(/:\s*myOfferRows\b/);
+    expect(offersSource).not.toContain("Agoda Summer Cashback");
+    expect(offersSource).not.toContain("Shopee Daily Deal");
+  });
+
+  it("keeps demo brand names only in the fixtures model", () => {
+    expect(offerModelSource).toContain("Agoda Summer Cashback");
+    expect(offerModelSource).toContain("Shopee Daily Deal");
+  });
+
+  it("uses the guide kit (empty state, guide text, round back)", () => {
+    expect(offerGuideSource).toContain("GuideEmptyState");
+    expect(offerGuideSource).toContain("GuideRoundButton");
+    expect(offerGuideSource).toContain('from "@mobile/design/guide/GuideText"');
+    expect(offerGuideSource).toContain("useGuide");
+  });
+
   it("imports useToast and shows a copy-confirmation toast on copy-to-clipboard", () => {
     expect(offersSource).toContain('from "@mobile/hooks/useToast"');
     expect(offersSource).toContain("useToast(");
@@ -93,8 +92,6 @@ describe("CustomerProfileOffersScreen — Wave B foundations adopted (source sig
   });
 
   it("reuses the existing translated 'Copied to clipboard' string for the toast (no new copy)", () => {
-    // tc("Copied to clipboard") reverse-looks-up the walletTransactionsCopied catalog key,
-    // which already has a Thai translation — so the toast localizes without a new string.
     expect(offersSource).toContain('tc("Copied to clipboard")');
   });
 
@@ -104,7 +101,58 @@ describe("CustomerProfileOffersScreen — Wave B foundations adopted (source sig
     expect(offersSource).toMatch(/toast\.show\(tc\("Copied to clipboard"\)\);\s*playHaptic\("valueCopied"\);/);
   });
 
-  it("gives the 34px icon-only copy button a hitSlop so the tap target reaches 44px", () => {
-    expect(offersSource).toContain("hitSlop=");
+  it("gives the copy control a hitSlop so the tap target reaches 44px", () => {
+    expect(offerGuideSource).toContain("hitSlop=");
+  });
+});
+
+// #4938 (D12): Shopee TH's terms forbid sharing its links in chat apps, so a
+// row the API marks has no Copy Link; every other row keeps it.
+describe("OfferGuide share-restricted rows (#4938)", () => {
+  const rows: MyOfferRow[] = [
+    {
+      createdAt: "1 Nov 2026",
+      deeplink: "",
+      id: "shopee-th",
+      offer_id: "5031",
+      offer_name: "Shopee TH",
+      shareRestricted: true,
+    },
+    {
+      createdAt: "1 Nov 2026",
+      deeplink: "https://invl.me/member-link",
+      id: "lazada",
+      offer_id: "7",
+      offer_name: "Lazada",
+      shareRestricted: false,
+    },
+  ];
+
+  function renderGuide() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          ToastProvider,
+          {},
+          createElement(OfferGuide, { onBack: vi.fn(), onCopyLink: vi.fn(), rows }),
+        ),
+      ),
+    );
+  }
+
+  it("hides Copy Link on a share-restricted row but keeps the row", () => {
+    renderGuide();
+    const restricted = within(screen.getByTestId("offer-row-5031"));
+    expect(restricted.getByText("Shopee TH")).toBeTruthy();
+    expect(restricted.queryByLabelText("Copy Link")).toBeNull();
+  });
+
+  it("keeps Copy Link on every other row", () => {
+    renderGuide();
+    expect(within(screen.getByTestId("offer-row-7")).getByLabelText("Copy Link")).toBeTruthy();
+    expect(screen.getAllByLabelText("Copy Link")).toHaveLength(1);
   });
 });

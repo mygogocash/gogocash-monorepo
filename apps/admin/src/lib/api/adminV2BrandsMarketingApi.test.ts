@@ -2,19 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE } from "@gogocash/contracts";
 import {
+  checkBrandShopSlug,
+  checkSearchRuleClash,
+  findCampaign,
   getBrandList,
   getBrandListSummary,
+  getCountriesWithRegions,
+  saveBrandCountries,
   saveCategoryOrder,
+  sendBackCampaign,
 } from "@/lib/api/adminV2BrandsMarketingApi";
 import client from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 vi.mock("@/lib/axios/client", () => ({
-  default: { get: vi.fn(), put: vi.fn() },
+  default: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
 }));
 
 const get = vi.mocked(client.get);
 const put = vi.mocked(client.put);
+const post = vi.mocked(client.post);
 
 type Reply = Awaited<ReturnType<typeof client.get>>;
 /** An axios reply: only `data` matters to the client. */
@@ -63,6 +70,95 @@ describe("admin v2 Brands and Marketing client (#4377)", () => {
     expect(put).toHaveBeenCalledWith("/admin/category-order", {
       order: ["cat2", "cat1"],
     });
+  });
+
+  it("posts Find campaign with the partner and pasted link", async () => {
+    const response = {
+      status: "found",
+      name: "Shopee TH - CPS",
+      campaign_id: "4242",
+      rate: "5%",
+      countries: ["TH"],
+      approved: true,
+      tracking_days: 7,
+      confirm_days: 45,
+      cashback_rule: "allowed",
+      cashback_rule_note: null,
+    };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      partner: "involve",
+      link: "https://invl.me/aff_c?offer_id=4242&aff_sub=user_id:1",
+    } as const;
+    await expect(findCampaign(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/find-campaign", body);
+  });
+
+  it("posts the search clash check", async () => {
+    const response = { clashes: [] };
+    post.mockResolvedValue(reply(response));
+    const body = {
+      offer_id: "o1",
+      treatment: "boost" as const,
+      keywords: ["travel"],
+      weight: 2,
+    };
+    await expect(checkSearchRuleClash(body)).resolves.toEqual(response);
+    expect(post).toHaveBeenCalledWith("/admin/search/rules/clash-check", body);
+  });
+
+  it("reads countries with regions", async () => {
+    const response = { regions: [] };
+    get.mockResolvedValue(reply(response));
+    await expect(getCountriesWithRegions()).resolves.toEqual(response);
+    expect(get).toHaveBeenCalledWith("/admin/countries-with-regions");
+  });
+
+  it("puts brand countries", async () => {
+    const response = {
+      id: "665f0c0ffee00000000b1001",
+      countries: ["TH", "VN"],
+      worldwide: false,
+    };
+    put.mockResolvedValue(reply(response));
+    await expect(
+      saveBrandCountries("665f0c0ffee00000000b1001", {
+        countries: ["TH", "VN"],
+      }),
+    ).resolves.toEqual(response);
+    expect(put).toHaveBeenCalledWith(
+      "/brand/665f0c0ffee00000000b1001/countries",
+      {
+        countries: ["TH", "VN"],
+      },
+    );
+  });
+
+  it("checks a brand shop slug", async () => {
+    const response = { slug: "acme", available: true, reason: null };
+    get.mockResolvedValue(reply(response));
+    await expect(checkBrandShopSlug({ slug: "acme" })).resolves.toEqual(
+      response,
+    );
+    expect(get).toHaveBeenCalledWith("/brand/shop-slug-check", {
+      params: { slug: "acme" },
+    });
+  });
+
+  it("posts Send back with a note", async () => {
+    const response = {
+      campaign: { id: "nc-send-back-1", status: "draft", send_back: {} },
+      changed: true,
+    };
+    post.mockResolvedValue(reply(response));
+    const body = { note: "Fix the Thai copy" };
+    await expect(sendBackCampaign("nc-send-back-1", body)).resolves.toEqual(
+      response,
+    );
+    expect(post).toHaveBeenCalledWith(
+      "/admin/notification-campaigns/nc-send-back-1/send-back",
+      body,
+    );
   });
 
   it("a refused save rejects with the response the client's interceptor makes, so the page shows the API's words", async () => {

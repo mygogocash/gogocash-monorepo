@@ -125,7 +125,18 @@ function pick(doc: Doc, fields: string | undefined): Doc {
   if (!fields) return { ...doc };
   const out: Doc = {};
   for (const field of fields.split(/\s+/).filter(Boolean)) {
-    if (field in doc) out[field] = doc[field];
+    // 18B (#4812, R119): a dotted field keeps only that part of a subdocument,
+    // as Mongo's projection does (one level is all the timeline reads).
+    const [head, sub] = field.split('.');
+    const value = doc[head];
+    if (sub === undefined) {
+      if (head in doc) out[head] = value;
+    } else if (value !== null && typeof value === 'object' && sub in value) {
+      out[head] = {
+        ...(out[head] as Doc | undefined),
+        [sub]: (value as Doc)[sub],
+      };
+    }
   }
   if ('_id' in doc) out._id = doc._id;
   return out;
@@ -981,5 +992,208 @@ describe('MemberActivityService.billing (#4069)', () => {
       BadRequestException,
     );
     expect(billingData.pageForMember).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 18B (#4812, R119): the nightly referral bonus clawback writes a wallet line
+ * to take back or give back an inviter's bonus. The timeline titles it from
+ * the line's stored `partner_reversal.subject`, never as a colleague's manual
+ * debit or credit, and a paid invite reward it took back says so beside its
+ * whole amount. Display only.
+ */
+describe('MemberActivityService: the referral bonus clawback (18B #4812, R119)', () => {
+  const line = (
+    id: string,
+    type: 'debit' | 'credit',
+    reversal: Doc,
+    createdAt: string,
+  ): Doc => ({
+    _id: new Types.ObjectId(id),
+    user_id: MEMBER,
+    type,
+    amount: 10.5,
+    currency: 'THB',
+    reason: 'The friend’s order was rejected after the bonus was paid',
+    partner_reversal: {
+      conversion_id: '7001',
+      source: 'involve',
+      episode: 1,
+      partner_status: 'rejected',
+      ...reversal,
+    },
+    admin_id: 'system:referral-bonus-reversal',
+    admin_name: 'Referral bonus clawback (automatic)',
+    createdAt: at(createdAt),
+  });
+  const bonus = (id: string, extra: Doc): Doc => ({
+    _id: new Types.ObjectId(id),
+    user_id: MEMBER,
+    conversion_id: -20,
+    offer_name: 'referral_bonus_conversion',
+    conversion_status: 'approved',
+    currency: 'THB',
+    payout: 12,
+    datetime_conversion: at('2026-03-17T05:00:00.000Z'),
+    ...extra,
+  });
+  const wallet = async (docs: Doc[]) => {
+    const { service, adjustments } = fixtures();
+    adjustments.docs.push(...docs);
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['wallet_credit', 'wallet_debit'] },
+      HQ_ACCESS,
+    );
+    return page.data.map((e) => [e.related_id, e.type, e.title, e.amount]);
+  };
+
+  it('titles the clawback’s take-back and give-back lines for what they are, from the stored subject (R119)', async () => {
+    const rows = await wallet([
+      line(
+        '000000000000000000000e11',
+        'debit',
+        {
+          kind: 'take_back',
+          subject: 'referral_bonus',
+          brand: 'Referral bonus',
+        },
+        '2026-03-25T05:00:00.000Z',
+      ),
+      line(
+        '000000000000000000000e12',
+        'credit',
+        { kind: 'restore', subject: 'referral_bonus', brand: 'Referral bonus' },
+        '2026-03-26T05:00:00.000Z',
+      ),
+    ]);
+
+    expect(rows).toEqual([
+      [
+        '000000000000000000000e12',
+        'wallet_credit',
+        'Referral bonus given back',
+        10.5,
+      ],
+      [
+        '000000000000000000000e11',
+        'wallet_debit',
+        'Referral bonus taken back',
+        10.5,
+      ],
+      ['000000000000000000000e02', 'wallet_debit', 'Admin debit', 5],
+      ['000000000000000000000e01', 'wallet_credit', 'Admin credit', 15],
+    ]);
+  });
+
+  it('leaves every other debit and credit in the admin’s words, a partner’s take-back and restore included (R119)', async () => {
+    const rows = await wallet([
+      line(
+        '000000000000000000000e13',
+        'debit',
+        { kind: 'take_back', brand: 'Lazada' },
+        '2026-03-27T05:00:00.000Z',
+      ),
+      line(
+        '000000000000000000000e14',
+        'credit',
+        { kind: 'restore', brand: 'Lazada' },
+        '2026-03-28T05:00:00.000Z',
+      ),
+      line(
+        '000000000000000000000e15',
+        'debit',
+        { kind: 'adjust', subject: 'referral_bonus', brand: 'Referral bonus' },
+        '2026-03-29T05:00:00.000Z',
+      ),
+    ]);
+
+    expect(rows.map(([id, , title]) => [id, title])).toEqual([
+      ['000000000000000000000e15', 'Admin debit'],
+      ['000000000000000000000e14', 'Admin credit'],
+      ['000000000000000000000e13', 'Admin debit'],
+      ['000000000000000000000e02', 'Admin debit'],
+      ['000000000000000000000e01', 'Admin credit'],
+    ]);
+  });
+
+  it('says a paid invite reward the clawback took back, open or final, and keeps its whole amount and status (R119)', async () => {
+    const { service, conversions } = fixtures();
+    conversions.docs.push(
+      bonus('000000000000000000000c06', {
+        referral_bonus_reversal_open_at: at('2026-03-25T05:00:00.000Z'),
+      }),
+      bonus('000000000000000000000c07', {
+        datetime_conversion: at('2026-03-18T05:00:00.000Z'),
+        payout: 14,
+        referral_bonus_reversal_open_at: at('2026-03-25T05:00:00.000Z'),
+        referral_bonus_reversal_final_at: at('2026-03-27T05:00:00.000Z'),
+      }),
+    );
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['invite_reward'] },
+      HQ_ACCESS,
+    );
+
+    expect(
+      page.data.map((e) => [e.related_id, e.title, e.amount, e.status]),
+    ).toEqual([
+      [
+        '000000000000000000000c07',
+        'Invite reward, taken back (final)',
+        14,
+        'approved',
+      ],
+      ['000000000000000000000c06', 'Invite reward, taken back', 12, 'approved'],
+      ['000000000000000000000c05', 'Invite reward', 10.5, 'approved'],
+    ]);
+  });
+
+  it('never says taken back on an invite reward that is not paid (R119)', async () => {
+    const { service, conversions } = fixtures();
+    const marked = {
+      referral_bonus_reversal_open_at: at('2026-03-25T05:00:00.000Z'),
+      referral_bonus_reversal_final_at: at('2026-03-27T05:00:00.000Z'),
+    };
+    conversions.docs.push(
+      bonus('000000000000000000000c08', {
+        conversion_status: 'pending',
+        ...marked,
+      }),
+      bonus('000000000000000000000c09', {
+        conversion_status: 'rejected',
+        ...marked,
+      }),
+    );
+
+    const page = await service.list(
+      MEMBER.toHexString(),
+      { type: ['invite_reward'] },
+      HQ_ACCESS,
+    );
+
+    expect(page.data.map((e) => e.title)).toEqual([
+      'Invite reward',
+      'Invite reward',
+      'Invite reward',
+    ]);
+  });
+
+  it('reads the clawback’s two markers in the conversion read (R119)', async () => {
+    const { service, conversions } = fixtures();
+
+    await service.list(
+      MEMBER.toHexString(),
+      { type: ['invite_reward'] },
+      HQ_ACCESS,
+    );
+
+    const pipeline = conversions.pipelines[0] as Doc[];
+    expect(pipeline[pipeline.length - 1].$project).toMatchObject({
+      referral_bonus_reversal_open_at: 1,
+      referral_bonus_reversal_final_at: 1,
+    });
   });
 });

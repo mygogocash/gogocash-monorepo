@@ -3,6 +3,7 @@ import {
   PAYOUT_ACCOUNT_RETURNED_CODE,
   PAYOUT_ACCOUNT_RETURNED_USER_COPY,
 } from "@mobile/withdraw/payoutDetailCorrection";
+import { payoutWalletErrorCopy } from "@mobile/withdraw/payoutWalletStepUp";
 
 /**
  * Client-side withdraw funnel telemetry mapping.
@@ -132,5 +133,6 @@ export function userCopyForWithdrawFailure(error: unknown): string | null {
   if (message === INSUFFICIENT_SERVER_COPY || message === INSUFFICIENT_CLIENT_COPY) {
     return INSUFFICIENT_CLIENT_COPY;
   }
-  return null;
+  // #4661: the manual MiniPay payout wallet codes, matched on the code.
+  return payoutWalletErrorCopy(error);
 }

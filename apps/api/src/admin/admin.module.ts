@@ -110,6 +110,10 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
 import { BrandPagesService } from './brand-pages/brand-pages.service';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { FindCampaignService } from './find-campaign/find-campaign.service';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { CategoryOrderService } from './category-order/category-order.service';
 import {
   ShopLink,
   ShopLinkSchema,
@@ -130,6 +134,10 @@ import { MemberActivityController } from './member-activity/member-activity.cont
 import { MemberActivityService } from './member-activity/member-activity.service';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { AdminGoGoPassService } from './gogopass/admin-gogopass.service';
+import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
 import { UntaggedOrdersAdminController } from './untagged-orders/untagged-orders-admin.controller';
 import { ShopOrdersWatchAdminController } from './shop-orders-watch/shop-orders-watch-admin.controller';
 import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
@@ -292,6 +300,7 @@ import {
 } from './search/schemas/blacklist.schema';
 
 import { InvolveModule } from 'src/involve/involve.module';
+import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
@@ -329,6 +338,10 @@ import {
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
     InvolveModule,
+    // #3890: FindCampaignService calls OptimiseService.findOfferByOfferId for
+    // the Optimise cashback rule. AffiliateModule imports OptimiseModule but
+    // does not re-export OptimiseService.
+    OptimiseModule,
     AffiliateModule,
     // WithdrawService is a provider of THIS module (see providers below) and now
     // injects NotificationService, so AdminModule needs its exporting module too
@@ -500,6 +513,13 @@ import {
     // #4363: the member lookup the v2 pages share (exact email, phone or
     // member ID; read-only, country-scoped, rate limited, access-logged).
     MemberLookupController,
+    // #4209 (BE-10): the GoGoPass pilot members, their fee waivers and Quest
+    // bonus points for page 28 (read-only, country-scoped, access-logged).
+    AdminGoGoPassController,
+    // #4336 (BE-09) slice A: the merge compare sheet (Super Admin, read-only,
+    // country-scoped, access-logged) and the write's guarded stub, behind
+    // MEMBER_MERGE_ENABLED, which moves nothing until slice B.
+    MemberMergeController,
     // #3130 slice C: read-only untagged-order counts; the service comes from
     // OpsAlertModule, which also runs the alert.
     UntaggedOrdersAdminController,
@@ -510,12 +530,18 @@ import {
     AffiliateCatalogAdminController,
     TrackingLivenessController,
     BrandPagesController,
+    FindCampaignController,
+    // #4216: category display order (own controller so it does not collide
+    // with #3982 edits on AdminController).
+    CategoryOrderController,
     ShopLinksController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
     BrandPagesService,
+    FindCampaignService,
+    CategoryOrderService,
     ShopLinksService,
     ShopLinksXtraImportService,
     AffiliateCatalogAdminService,
@@ -551,6 +577,8 @@ import {
     UniversalSearchService,
     MemberActivityService,
     MemberLookupService,
+    AdminGoGoPassService,
+    MemberMergePreviewService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,

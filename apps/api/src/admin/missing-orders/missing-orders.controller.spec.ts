@@ -10,7 +10,10 @@ function makeController() {
       .mockResolvedValue({ id: 'claim-1', status: 'under_review' }),
     addNote: jest.fn().mockResolvedValue({ id: 'claim-1', notes: [] }),
   };
-  const controller = new MissingOrdersController(service as never);
+  const controller = new MissingOrdersController(
+    service as never,
+    { appendRead: jest.fn() } as never,
+  );
   return { controller, service };
 }
 

@@ -121,6 +121,41 @@ describe('CommissionManagementService', () => {
     expect(result.affiliateNetworkId).toBe('involve_asia');
   });
 
+  // #5125: fetch-best answers the partner rate only. Create Brand stores no
+  // partner rate (`commissions: []`) and the member rate in `commission_store`.
+  // The admin's Auto mode takes the fee off whatever comes back and saves the
+  // result as the member rate, so answering with `commission_store` cut the
+  // member rate again on every Auto + Save (5, then 3.5, then 2.45).
+  it('fetchBest > given a manual brand with no partner rate and a 5% member rate > then returns no partner rate, never the member rate (#5125)', async () => {
+    offerModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue({
+        _id: '507f1f77bcf86cd799439013',
+        offer_id: 117540797453839,
+        offer_name: 'Manual Five - CPS',
+        offer_name_display: 'Manual Five',
+        source: 'manual',
+        commissions: [],
+        commission_store: 5,
+        currency: 'THB',
+        commission_tracking: 'CPS',
+      }),
+    });
+    registry.providerFor.mockReturnValue({
+      source: 'involve',
+      isEnabled: jest.fn().mockReturnValue(true),
+      refreshOffer: jest.fn().mockResolvedValue(null),
+    });
+
+    const result = await service.fetchBest({
+      offerId: '507f1f77bcf86cd799439013',
+      affiliateNetworkId: 'involve_asia',
+    });
+
+    expect(result.bestRatePercent).toBe(0);
+    expect(result.partnerRates).toEqual([]);
+    expect(offerModel.updateOne).not.toHaveBeenCalled();
+  });
+
   it('updateDeeplink > given invalid offer id > throws NotFound', async () => {
     await expect(
       service.updateDeeplink({

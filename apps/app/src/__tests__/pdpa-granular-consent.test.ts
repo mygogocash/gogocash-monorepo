@@ -564,6 +564,10 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
       }),
       capture: vi.fn(),
       identify: vi.fn(),
+      // #4941: after opt-in the client rewrites PostHog's stored first-landing
+      // pair through these two public methods.
+      get_property: vi.fn(() => undefined),
+      register: vi.fn(),
     };
 
     vi.doMock("posthog-js", () => ({

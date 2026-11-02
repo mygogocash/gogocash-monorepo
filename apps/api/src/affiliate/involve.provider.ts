@@ -62,8 +62,13 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     // After the terms record, so the rules gate reads this run's terms.
     // Never throws.
     if (this.autoReturn) await this.autoReturn.returnRelistedInvolve(rows);
-    // #3884 slice 2: after the auto-return, report-only in dry-run. Never throws.
-    if (this.autoLive) await this.autoLive.goLiveApprovedInvolve(rows);
+    // #3884 slice 2: after the auto-return. Off / dry-run / apply. Never throws.
+    // The Involve list omits application_status and offer_status; the sync
+    // already asked for Approved + Active, so stamp that onto a copy for the
+    // auto-live check only (never mutates the rows the sync upserted).
+    if (this.autoLive) {
+      await this.autoLive.goLiveApprovedInvolve(stampInvolveSyncApproval(rows));
+    }
     return { upserted: rows.length };
   }
 
@@ -221,4 +226,26 @@ export function involveTermsObservations(
     });
   }
   return out;
+}
+
+/**
+ * #3884 slice 2b: Involve's `/offers/all` list rows omit `application_status`
+ * and `offer_status`, but the catalogue sync requests Approved + Active. Stamp
+ * those filter values onto a shallow copy when the row left them out, so the
+ * auto-live approval check can fire. A status the provider already sent is
+ * left alone (and may still fail the check). Never mutates `rows`.
+ */
+export function stampInvolveSyncApproval(rows: readonly unknown[]): unknown[] {
+  return rows.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const record = row as Record<string, unknown>;
+    const stamped: Record<string, unknown> = { ...record };
+    if (typeof stamped.application_status !== 'string') {
+      stamped.application_status = 'Approved';
+    }
+    if (typeof stamped.offer_status !== 'string') {
+      stamped.offer_status = 'Active';
+    }
+    return stamped;
+  });
 }

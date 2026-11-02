@@ -92,6 +92,9 @@
     "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
     "knowledge:check": "node scripts/knowledge/generate.mjs --check",
+    "check:lessons": "node scripts/check-lessons.mjs --warn-only",
+    "check:lessons:strict": "node scripts/check-lessons.mjs --strict",
+    "test:lessons": "node --test scripts/check-lessons.test.mjs",
     "check:links": "node scripts/check-markdown-links.mjs",
     "check:hidden-code": "node scripts/check-hidden-code.mjs",
     "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs",
@@ -109,8 +112,16 @@
     "railway:lane-check:preview": "node scripts/railway-lane-check.mjs preview",
     "railway:lane-check:all": "node scripts/railway-lane-check.mjs all",
     "security:probe:customer-csp-matrix": "node scripts/probe-customer-csp-matrix.mjs",
-    "test:delivery-scripts": "node --test scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs",
-    "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
+    "test:agent-doctor": "node --test scripts/agent-doctor.test.mjs",
+    "test:delivery-scripts": "node --test scripts/agent-doctor.test.mjs scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-expo-sdk-alignment.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs",
+    "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs scripts/ci/touched-areas.test.mjs",
+    "test:ci-areas": "node --test scripts/ci/touched-areas.test.mjs",
+    "verify:changed": "node scripts/ci/touched-areas.mjs --verify",
+    "lint:money-arithmetic": "node scripts/lint-money-arithmetic.mjs",
+    "test:money-arithmetic-lint": "node --test scripts/lint-money-arithmetic.test.mjs",
+    "sample:merged": "node scripts/sample-merged.mjs",
+    "test:sample-merged": "node --test scripts/sample-merged.test.mjs",
+    "test:contracts-money": "npm run test -w @gogocash/contracts",
     "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs scripts/check-commit-provenance.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",
@@ -131,14 +142,14 @@
     "@nestjs/core": "12.1.3",
     "@nestjs/platform-express": "12.1.3",
     "@playwright/test": "^1.64.1",
-    "@react-native/babel-plugin-codegen": "0.88.0-rc.4",
-    "@react-native/codegen": "0.88.0-rc.4",
+    "@react-native/babel-plugin-codegen": "0.88.1",
+    "@react-native/codegen": "0.88.1",
     "@swc/core": "^1.16.13",
     "@typescript/native": "npm:typescript@7.0.2",
-    "babel-preset-expo": "58.0.12",
+    "babel-preset-expo": "58.0.23",
     "cache-manager": "^7.2.9",
     "csv-parse": "7.0.2",
-    "happy-dom": "^20.14.6",
+    "happy-dom": "^21.0.4",
     "js-yaml": "4.3.2",
     "knip": "^6.41.0",
     "morgan": "1.12.1",
@@ -154,7 +165,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
-    "@hono/node-server": "2.0.11",
+    "@hono/node-server": "2.1.3",
     "@react-native/babel-plugin-codegen": "$@react-native/babel-plugin-codegen",
     "@react-native/codegen": "$@react-native/codegen",
     "babel-preset-expo": "$babel-preset-expo",
@@ -163,7 +174,7 @@
     "brace-expansion@>=5 <6": "5.0.12",
     "csv-parse": "$csv-parse",
     "hono": "4.13.13",
-    "ip-address": "10.7.3",
+    "ip-address": "10.7.4",
     "js-yaml@>=4 <5": "$js-yaml",
     "js-yaml@>=5 <6": "^5.4.3",
     "morgan": "$morgan",
@@ -174,6 +185,7 @@
     "undici": "^6.29.1",
     "sharp": "^0.35.5",
     "vite": "8.1.6",
+    "zod": "4.6.7",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
     },
@@ -183,15 +195,12 @@
     "exceljs@4.4.0": {
       "uuid": "11.1.1"
     },
-    "fast-uri": "3.1.8",
+    "fast-uri": "3.1.9",
     "gaxios@6.7.1": {
       "uuid": "11.1.1"
     },
     "superstatic": {
       "re2": "^1.26.1"
-    },
-    "xcode@3.0.1": {
-      "uuid": "11.1.1"
     },
     "next": {
       "postcss": "^8.5.24"

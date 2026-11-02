@@ -1,3 +1,4 @@
+import { PARTNER_TRACKING_HOSTS } from '@gogocash/contracts';
 import { getDomain } from 'tldts';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
@@ -53,25 +54,29 @@ export function configuredTrackingAuthorities(value: unknown): string[] {
 }
 
 /**
- * Catalogue-evidenced Involve redirect hosts (#2155 / #2149).
- *
- * Counts from the live 191-offer catalogue on 2026-08-29: invl.me 158,
- * invl.us 15, invl.app 12, invle.co 2, miniurl.app 2, invol.co 1, invl.io 1.
- * Mint and hop classification MUST read this same list so a host trusted in
- * one file cannot be rejected in the other.
+ * #4938: the hosts an ops `*_TRACKING_HOSTS` setting adds, in the form the
+ * check compares (lower case, no `www.`). A full URL in the setting gives only
+ * its host, so the partner-link audit can print them without a path or query.
+ */
+export function configuredTrackingHosts(value: unknown): string[] {
+  return configuredTrackingAuthorities(value).flatMap((item) => {
+    const host = trustedAuthorityHost(item);
+    return host ? [host] : [];
+  });
+}
+
+/**
+ * Catalogue-evidenced Involve redirect hosts (#2155 / #2149), kept in
+ * `PARTNER_TRACKING_HOSTS` (@gogocash/contracts) so the admin reads the same
+ * list and every free-text admin link field refuses them (#4938). Mint and hop
+ * classification MUST read this same list so a host trusted in one file cannot
+ * be rejected in the other.
  *
  * `INVOLVE_TRACKING_HOSTS` remains an ops escape hatch for a host that
- * appears before the next release. Do not add inferred hosts here.
+ * appears before the next release. Do not add inferred hosts.
  */
-export const INVOLVE_TRUSTED_TRACKING_HOSTS = [
-  'invol.co',
-  'invl.me',
-  'invl.us',
-  'invl.app',
-  'invle.co',
-  'invl.io',
-  'miniurl.app',
-] as const;
+export const INVOLVE_TRUSTED_TRACKING_HOSTS =
+  PARTNER_TRACKING_HOSTS.involve_asia;
 
 /** Involve-owned redirect authorities used by API mints and cached Xtra rows. */
 export function isTrustedInvolveTrackingLink(
@@ -86,16 +91,25 @@ export function isTrustedInvolveTrackingLink(
 }
 
 /**
- * AccessTrade redirect hosts AccessTrade documents: the short `atth.me` and the
- * regional `accesstrade.in.th`, `accesstrade.co.id` and `asean-accesstrade.net`.
- * Do not add a host AccessTrade does not document.
+ * AccessTrade redirect hosts AccessTrade documents, kept in
+ * `PARTNER_TRACKING_HOSTS` (@gogocash/contracts, #4938). Do not add a host
+ * AccessTrade does not document.
  */
-export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS = [
-  'atth.me',
-  'accesstrade.in.th',
-  'accesstrade.co.id',
-  'asean-accesstrade.net',
-] as const;
+export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS =
+  PARTNER_TRACKING_HOSTS.accesstrade;
+
+/**
+ * #4956 AccessTrade link probe: every AccessTrade-owned redirect host this
+ * environment trusts (documented defaults plus ACCESSTRADE_TRACKING_HOSTS).
+ */
+export function accesstradeTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.ACCESSTRADE_TRACKING_HOSTS),
+  ];
+}
 
 /**
  * Whether a link is an AccessTrade redirect (a documented host, or one listed in
@@ -104,21 +118,28 @@ export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS = [
 export function isAccesstradeTrackingLink(link: unknown): boolean {
   if (typeof link !== 'string') return false;
   return belongsToTrustedTrackingAuthority(link, [
-    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
+    ...accesstradeTrustedTrackingHosts(),
   ]);
 }
 
 /**
- * Impact-owned redirect authorities used by tracking links and deeplinks.
+ * Impact-owned redirect authorities used by tracking links and deeplinks, kept
+ * in `PARTNER_TRACKING_HOSTS` (@gogocash/contracts, #4938).
  */
-export const IMPACT_TRUSTED_TRACKING_HOSTS = [
-  'sjv.io',
-  'pxf.io',
-  '7eer.net',
-  'evyy.net',
-  'impact.com',
-] as const;
+export const IMPACT_TRUSTED_TRACKING_HOSTS = PARTNER_TRACKING_HOSTS.impact;
+
+/**
+ * #4956 Impact link probe: every Impact-owned redirect host this environment
+ * trusts (documented defaults plus IMPACT_TRACKING_HOSTS).
+ */
+export function impactTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...IMPACT_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.IMPACT_TRACKING_HOSTS),
+  ];
+}
 
 /** Impact-owned redirect authorities check. */
 export function isTrustedImpactTrackingLink(
@@ -127,21 +148,30 @@ export function isTrustedImpactTrackingLink(
 ): boolean {
   return belongsToTrustedTrackingAuthority(deeplink, [
     offerTrackingLink,
-    ...IMPACT_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.IMPACT_TRACKING_HOSTS),
+    ...impactTrustedTrackingHosts(),
   ]);
 }
 
 /**
  * Optimise documents network tracking and shortened-link domains that can
- * differ from the campaign URL stored in our catalogue. Read by the Optimise
+ * differ from the campaign URL stored in our catalogue, kept in
+ * `PARTNER_TRACKING_HOSTS` (@gogocash/contracts, #4938). Read by the Optimise
  * provider's trust check and by the Shop now page refusal (#3054).
  */
-const OPTIMISE_TRUSTED_TRACKING_HOSTS = [
-  'omgt1.com',
-  'omguk.com',
-  'omgrefer.com',
-] as const;
+const OPTIMISE_TRUSTED_TRACKING_HOSTS = PARTNER_TRACKING_HOSTS.optimise;
+
+/**
+ * #3112 Optimise link probe: every Optimise-owned redirect host this
+ * environment trusts (documented defaults plus OPTIMISE_TRACKING_HOSTS).
+ */
+export function optimiseTrustedTrackingHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  return [
+    ...OPTIMISE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(env.OPTIMISE_TRACKING_HOSTS),
+  ];
+}
 
 /** Optimise-owned redirect authorities check. */
 export function isTrustedOptimiseTrackingLink(
@@ -150,7 +180,6 @@ export function isTrustedOptimiseTrackingLink(
 ): boolean {
   return belongsToTrustedTrackingAuthority(deeplink, [
     offerTrackingLink,
-    ...OPTIMISE_TRUSTED_TRACKING_HOSTS,
-    ...configuredTrackingAuthorities(process.env.OPTIMISE_TRACKING_HOSTS),
+    ...optimiseTrustedTrackingHosts(),
   ]);
 }

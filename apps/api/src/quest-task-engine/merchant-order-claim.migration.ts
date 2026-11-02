@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  LINE_ITEM_MERCHANT_IDS,
   MERCHANT_ORDER_ADV_SUB_FIELDS,
   MERCHANT_ORDER_CLAIMS_COLLECTION,
   merchantOrderClaim,
@@ -30,6 +31,17 @@ export type MerchantOrderClaimMigrationDatabase = {
   collection(name: string): MigrationCollection<ConversionRow | ClaimRow>;
 };
 
+export type MerchantOrderClaimMigrationOptions = {
+  apply: boolean;
+  /**
+   * #4952 — backfill only Lotus's TH / Shein SEA / Big C (TH) line claims
+   * (`adv_sub2_line`). Dry-run is the default; apply still needs the CLI
+   * confirm flags. Use this before task-v2 or a named Involve account goes
+   * live for those programmes.
+   */
+  lineItemProgrammesOnly?: boolean;
+};
+
 type ExpectedClaim = ReturnType<typeof merchantOrderClaim> & {
   conversionIds: string[];
 };
@@ -40,51 +52,59 @@ function hash(value: string): string {
 
 async function expectedClaims(
   database: MerchantOrderClaimMigrationDatabase,
+  options: { lineItemProgrammesOnly: boolean },
 ): Promise<ExpectedClaim[]> {
   // This one-time offline audit must be at least as tolerant as every
   // customer-money read. Historical rows contain padded/mixed-case Paid and
   // Approved values; omitting one could falsely attest readiness and let a new
   // manual conversion claim the same merchant/order.
   const payableStatuses = anomalousApprovedConversionStatusMongoMatch();
+  const filter: Record<string, unknown> = {
+    conversion_status: {
+      $in: [/^\s*pending\s*$/i, ...payableStatuses.$in],
+    },
+    // #3093: the order is not always in adv_sub2 (Shopee keeps it in
+    // adv_sub1, Trip.com in whichever field holds the booking id). Read
+    // every row that could resolve a claim; merchantOrderClaim still
+    // drops synthetic rewards and rows with no real order number.
+    $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({
+      [field]: { $type: 'string', $ne: '' },
+    })),
+  };
+  if (options.lineItemProgrammesOnly) {
+    filter.merchant_id = { $in: [...LINE_ITEM_MERCHANT_IDS] };
+  }
   const conversions = (await database
     .collection('conversions')
-    .find(
-      {
-        conversion_status: {
-          $in: [/^\s*pending\s*$/i, ...payableStatuses.$in],
-        },
-        // #3093: the order is not always in adv_sub2 (Shopee keeps it in
-        // adv_sub1, Trip.com in whichever field holds the booking id). Read
-        // every row that could resolve a claim; merchantOrderClaim still
-        // drops synthetic rewards and rows with no real order number.
-        $or: MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => ({
-          [field]: { $type: 'string', $ne: '' },
-        })),
+    .find(filter, {
+      projection: {
+        _id: 1,
+        source: 1,
+        provider_account: 1,
+        provider_conversion_id: 1,
+        conversion_id: 1,
+        merchant_id: 1,
+        ...Object.fromEntries(
+          MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => [field, 1]),
+        ),
+        offer_name: 1,
+        quest_synthetic_reward: 1,
+        reward_idempotency_key: 1,
+        quest_payout_key: 1,
       },
-      {
-        projection: {
-          _id: 1,
-          source: 1,
-          provider_account: 1,
-          provider_conversion_id: 1,
-          conversion_id: 1,
-          merchant_id: 1,
-          ...Object.fromEntries(
-            MERCHANT_ORDER_ADV_SUB_FIELDS.map((field) => [field, 1]),
-          ),
-          offer_name: 1,
-          quest_synthetic_reward: 1,
-          reward_idempotency_key: 1,
-          quest_payout_key: 1,
-        },
-      },
-    )
+    })
     .toArray()) as ConversionRow[];
 
   const grouped = new Map<string, ExpectedClaim>();
   for (const conversion of conversions) {
     const claim = merchantOrderClaim(conversion);
     if (!claim) continue;
+    // Scoped backfill writes only line claims for the three programmes. A
+    // row of those merchants that falls back to a whole-order claim (no
+    // product and no conversion id) stays out of this pass.
+    if (options.lineItemProgrammesOnly && claim.strategy !== 'adv_sub2_line') {
+      continue;
+    }
     const prior = grouped.get(claim.claimId);
     if (prior && prior.canonicalIdentity !== claim.canonicalIdentity) {
       prior.conversionIds.push(String(conversion._id ?? ''));
@@ -114,9 +134,10 @@ async function expectedClaims(
 
 export async function migrateMerchantOrderClaims(
   database: MerchantOrderClaimMigrationDatabase,
-  options: { apply: boolean },
+  options: MerchantOrderClaimMigrationOptions,
 ) {
-  const expected = await expectedClaims(database);
+  const lineItemProgrammesOnly = options.lineItemProgrammesOnly === true;
+  const expected = await expectedClaims(database, { lineItemProgrammesOnly });
   const claimIds = expected.map((claim) => claim.claimId);
   const existing = claimIds.length
     ? ((await database
@@ -196,6 +217,7 @@ export async function migrateMerchantOrderClaims(
 
   return {
     applied: options.apply,
+    scope: lineItemProgrammesOnly ? 'line_item_programmes' : 'all',
     ready: conflicts.length === 0 && (options.apply || missing.length === 0),
     applicableConversions: expected.reduce(
       (count, claim) => count + claim.conversionIds.length,

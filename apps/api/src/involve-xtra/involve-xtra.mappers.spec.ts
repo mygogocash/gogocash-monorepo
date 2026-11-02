@@ -3,7 +3,9 @@ import {
   isServable,
   mapCampaignRow,
   mapShopeeXtraRow,
+  orderXtraShopsByMemberRate,
   parseCashbackRate,
+  presentXtraShopRate,
 } from './involve-xtra.mappers';
 
 describe('parseCashbackRate (REQ-DM-2)', () => {
@@ -18,6 +20,39 @@ describe('parseCashbackRate (REQ-DM-2)', () => {
     expect(parseCashbackRate(null)).toBeNull();
     expect(parseCashbackRate(undefined)).toBeNull();
     expect(parseCashbackRate('-0.1')).toBeNull();
+  });
+});
+
+describe('presentXtraShopRate (#3129 item 4)', () => {
+  it('cuts the partner fraction to the member rate and does not change the stored row', () => {
+    const stored = {
+      shopId: 1,
+      cashbackRate: 0.0105,
+      commissionRateRaw: '0.0105',
+    };
+    const shown = presentXtraShopRate(stored, 30);
+    // 1.05% x 0.7 = 0.735, cut to 0.73, fraction 0.0073. Never 0.0074.
+    expect(shown.cashbackRate).toBe(0.0073);
+    expect(stored.cashbackRate).toBe(0.0105);
+    expect(shown).not.toBe(stored);
+  });
+
+  it('orders highest and lowest by that member rate', () => {
+    const rows = [
+      { shopId: 1, cashbackRate: 0.015 },
+      { shopId: 2, cashbackRate: 0.042 },
+    ];
+    expect(
+      orderXtraShopsByMemberRate(rows, 'highest_cashback', 30).map(
+        (row) => row.shopId,
+      ),
+    ).toEqual([2, 1]);
+    expect(
+      orderXtraShopsByMemberRate(rows, 'lowest_cashback', 30).map(
+        (row) => row.shopId,
+      ),
+    ).toEqual([1, 2]);
+    expect(rows[0].cashbackRate).toBe(0.015);
   });
 });
 

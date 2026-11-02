@@ -366,3 +366,75 @@ describe("WithdrawDetail > take-back and restore lines (#3107 D3-B follow-up 2)"
     ]).toEqual(["Take-back", "Restore"]);
   });
 });
+
+/*
+ * 18B (#4812): an inviter's referral bonus take-back or give-back line
+ * (`partner_reversal_subject: "referral_bonus"`) reads the short pill words in
+ * the Type and Status columns, in the partner line's colours
+ * (founder, 1 Nov 2026, #4812). Its description keeps the full title and is
+ * never "Partner notice". A partner's line is pinned above, unchanged.
+ */
+describe("WithdrawDetail > referral bonus take-back and give-back lines (18B #4812, R119)", () => {
+  const referralLine = (kind: string) => ({
+    row_kind: "partner_reversal",
+    partner_reversal_kind: kind,
+    partner_reversal_subject: "referral_bonus",
+    conversion_status: "approved",
+    offer_name: "Referral bonus",
+  });
+
+  it("the Type and Status columns read the short pill words and the Offer name keeps the full title (founder, 1 Nov 2026, #4812)", async () => {
+    renderDetail();
+    const columns = await waitFor(() => {
+      const found = mocks.columnSets.find((set) =>
+        set.some((column) => column.field === "conversion_type"),
+      );
+      if (!found) throw new Error("conversion column set not captured yet");
+      return found;
+    });
+    const read = (field: string, row: Record<string, unknown>) => {
+      const column = columns.find((candidate) => candidate.field === field);
+      if (!column?.renderCell) throw new Error(`no renderCell on ${field}`);
+      const element = cell(
+        column.renderCell({ value: row[field] ?? row.conversion_status, row }),
+      );
+      return {
+        text: (element?.textContent ?? "").trim(),
+        title: element?.getAttribute("title") ?? null,
+        className: element?.className ?? "",
+      };
+    };
+    const takeBack = referralLine("take_back");
+    const restore = referralLine("restore");
+
+    expect([
+      read("conversion_type", takeBack).text,
+      read("conversion_type", restore).text,
+    ]).toEqual(["Bonus taken back", "Bonus given back"]);
+
+    const takeBackStatus = read("conversion_status", takeBack);
+    const restoreStatus = read("conversion_status", restore);
+    expect({
+      takeBack: [
+        takeBackStatus.text,
+        takeBackStatus.title,
+        takeBackStatus.className.includes("text-red-600"),
+      ],
+      restore: [
+        restoreStatus.text,
+        restoreStatus.title,
+        restoreStatus.className.includes("text-green-600"),
+      ],
+    }).toEqual({
+      takeBack: ["Taken back", "Taken back", true],
+      restore: ["Given back", "Given back", true],
+    });
+
+    // R119: the offer name is the API's label, and the line under it says what
+    // the line did when the API sent no reason.
+    expect(read("offer_name", takeBack).text).toBe(
+      "Referral bonusReferral bonus taken back",
+    );
+    expect(read("offer_name", restore).text).not.toContain("Partner notice");
+  });
+});

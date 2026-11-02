@@ -93,7 +93,7 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
     // #3112 S2 auto-return and S3 daily 05:00 catalogue run.
     CatalogueAutoReturnService,
     CatalogueDailyRunCron,
-    // #3884 slice 2: the auto-live step (dry-run only in this build).
+    // #3884 slice 2: the auto-live step (dry-run or apply behind the switch).
     ProgrammeAutoLiveService,
     JwtService,
     RateLimitGuard,

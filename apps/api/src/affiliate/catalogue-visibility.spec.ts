@@ -334,13 +334,13 @@ describe('#3112 S1 saved reason and audit', () => {
     expect(append.mock.calls[0][0]).toEqual(
       expect.objectContaining({
         action: 'catalogue.brand_returned',
-        summary: 'Brought A back: it passed the auto-return checks again',
+        summary: 'Involve Asia brought A back · Partner sync',
         metadata: expect.objectContaining({ unreviewed: true }),
       }),
     );
     expect(append.mock.calls[1][0]).toEqual(
       expect.objectContaining({
-        summary: 'Brought B back: it passed the auto-return checks again',
+        summary: 'Involve Asia brought B back · Partner sync',
         metadata: expect.objectContaining({ unreviewed: false }),
       }),
     );
@@ -385,10 +385,11 @@ describe('#3112 S1 saved reason and audit', () => {
       action: 'catalogue.brand_hidden',
       entity_type: 'offer',
       entity_id: String(b),
-      summary: 'Hid B: the partner no longer lists it',
+      summary: 'Involve Asia hid B · Partner sync',
       occurred_at: now,
       metadata: {
         reason: 'partner_dropped',
+        reason_label: 'the partner no longer lists it',
         source: 'involve',
         offer_id: 2,
         was_live: null,

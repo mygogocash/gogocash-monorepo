@@ -182,6 +182,10 @@ export function partnerReversalRowFromAdjustment(
     _id: String(adjustment._id),
     row_kind: 'partner_reversal',
     partner_reversal_kind: kind,
+    // 18B (#4812): an inviter's referral bonus taken back or given back.
+    ...(line.subject === 'referral_bonus'
+      ? { partner_reversal_subject: 'referral_bonus' }
+      : {}),
     conversion_id: textOrNull(line.conversion_id),
     offer_name: textOrNull(line.brand),
     reason: textOrNull(adjustment.reason),

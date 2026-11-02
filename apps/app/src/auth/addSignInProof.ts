@@ -17,11 +17,16 @@ import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
  * to analytics.
  */
 
-/** The add routes a proof is issued for (ADD_SIGN_IN_PURPOSES in the API). */
+/**
+ * The routes a proof is issued for (ADD_SIGN_IN_PURPOSES in the API): the add
+ * routes, and (#4661) a manual MiniPay withdrawal to a wallet other than the
+ * account's MiniPay sign-in wallet.
+ */
 export type AddSignInPurpose =
   | "email_password_link"
   | "line_link"
   | "minipay_link"
+  | "payout_wallet"
   | "phone_add"
   | "social_link"
   | "telegram_link";
@@ -166,6 +171,8 @@ export const STEP_UP_BODY_COPY: Record<AddSignInPurpose, string> = {
   email_password_link: LINK_BODY,
   line_link: LINK_BODY,
   minipay_link: LINK_BODY,
+  payout_wallet:
+    "To keep your account safe, confirm it's you before you withdraw to a different wallet.",
   phone_add:
     "To keep your account safe, confirm it's you before you add a phone number.",
   social_link: LINK_BODY,
@@ -177,6 +184,8 @@ export const STEP_UP_SUPPORT_COPY: Record<AddSignInPurpose, string> = {
   email_password_link: LINK_SUPPORT,
   line_link: LINK_SUPPORT,
   minipay_link: LINK_SUPPORT,
+  payout_wallet:
+    "For your safety, our support team will confirm it's you before you withdraw to a different wallet.",
   phone_add:
     "For your safety, our support team will confirm it's you before you add a phone number.",
   social_link: LINK_SUPPORT,

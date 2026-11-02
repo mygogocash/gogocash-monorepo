@@ -177,6 +177,8 @@ describe("#3107 D3-B Wallet > the partner take-back line", () => {
       within(sheet).getByTestId("guide-wallet-partner-notice").textContent,
     ).toContain(NOTICE_TEXT);
     expect(sheet.textContent).not.toContain("Product");
+    // 18B (#4812): the partner notice keeps the sheet's only "Reason" line.
+    expect(within(sheet).getAllByText("Reason")).toHaveLength(1);
   });
 
   it("today's page > given the design mix off, a take-back and the owed amount > then the row, its kind word and the owed notice show", async () => {
@@ -192,5 +194,59 @@ describe("#3107 D3-B Wallet > the partner take-back line", () => {
     expect(document.body.textContent).toContain(NOTICE_TEXT);
     expect(document.body.textContent).toContain("-50.00 THB");
     expect(screen.queryByTestId("guide-wallet-title")).toBeNull();
+  });
+
+  // 18B (#4812) slice 3: the inviter's referral bonus line is worded as the bonus.
+  const BONUS_LIST_CHECK = {
+    ...LIST_CHECK,
+    walletAdjustmentSumThb: { netAmount: -10.5, count: 1 },
+    partnerReversalLines: [
+      {
+        _id: "adj9",
+        kind: "take_back",
+        amount: 10.5,
+        currency: "THB",
+        brand: "Referral bonus",
+        subject: "referral_bonus",
+        conversion_id: "701",
+        createdAt: "2026-11-03T17:00:05.000Z",
+      },
+    ],
+  };
+
+  it("guide page > given a referral bonus taken back > then its row says Referral bonus taken back, and its sheet has no partner notice", async () => {
+    payloads.listCheck = BONUS_LIST_CHECK;
+    payloads.check = CHECK;
+    renderWallet();
+
+    const rows = await screen.findAllByTestId("guide-wallet-row");
+    const row = rows.find((r) =>
+      r.textContent?.includes("Referral bonus taken back"),
+    );
+    expect(row).toBeDefined();
+    expect(row?.textContent).toContain("-10.50");
+    expect(document.body.textContent).not.toContain("notice:");
+    fireEvent.click(row as HTMLElement);
+
+    const sheet = await screen.findByTestId("guide-wallet-detail");
+    expect(sheet.textContent).toContain("Referral bonus");
+    expect(sheet.textContent).toContain("701");
+    // 18B (#4812) slice 3b: the sheet says it too, under Reason.
+    expect(sheet.textContent).toContain("Reason");
+    expect(sheet.textContent).toContain("Referral bonus taken back");
+    expect(
+      within(sheet).queryByTestId("guide-wallet-partner-notice"),
+    ).toBeNull();
+  });
+
+  it("today's page > given a referral bonus taken back > then the row says Referral bonus taken back, never a notice", async () => {
+    process.env.EXPO_PUBLIC_DESIGN_MIX = "none";
+    payloads.listCheck = BONUS_LIST_CHECK;
+    payloads.check = CHECK;
+    renderWallet();
+
+    await screen.findByText("Referral bonus taken back");
+    expect(document.body.textContent).toContain("-10.50 THB");
+    expect(document.body.textContent).not.toContain("notice:");
   });
 });

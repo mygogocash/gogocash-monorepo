@@ -94,6 +94,16 @@ describe('mapOptimiseCampaignToOffer', () => {
     });
   });
 
+  it('#3890 > passes through the Get Campaign cashback flag for Find', () => {
+    expect(
+      mapOptimiseCampaignToOffer({ ...campaign, cashback: true }),
+    ).toMatchObject({ cashback: true });
+    expect(
+      mapOptimiseCampaignToOffer({ ...campaign, cashback: false }),
+    ).toMatchObject({ cashback: false });
+    expect(mapOptimiseCampaignToOffer(campaign)).not.toHaveProperty('cashback');
+  });
+
   it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {
     const result = mapOptimiseCampaignToOffer({
       ...campaign,

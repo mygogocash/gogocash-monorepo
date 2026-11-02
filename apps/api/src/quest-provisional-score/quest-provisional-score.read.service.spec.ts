@@ -1,3 +1,4 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
@@ -197,6 +198,84 @@ describe('QuestProvisionalScoreReadService', () => {
     });
     expect(projectionPipeline).toContainEqual({
       $sort: { score: -1, user_id: 1 },
+    });
+  });
+
+  describe('liveScoring (#4246 BE-14)', () => {
+    function serviceWithQuest(quest: unknown | null) {
+      const questModel = {
+        findById: jest.fn(() => ({
+          lean: jest.fn().mockResolvedValue(quest),
+        })),
+      };
+      return new QuestProvisionalScoreReadService(
+        questModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+    }
+
+    it('reports live when the quest is allowlisted and mode is live', async () => {
+      const service = serviceWithQuest({
+        _id: new Types.ObjectId(questId),
+        provisional_scoring: scoring,
+      });
+      await expect(service.liveScoring(questId)).resolves.toEqual({
+        quest_id: questId,
+        configured: true,
+        mode: 'live',
+        live: true,
+      });
+    });
+
+    it('reports configured false when the quest is not in QUEST_PROVISIONAL_SCORE_QUEST_IDS', async () => {
+      process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS =
+        'aaaaaaaaaaaaaaaaaaaaaaaa';
+      const service = serviceWithQuest({
+        _id: new Types.ObjectId(questId),
+        provisional_scoring: scoring,
+      });
+      await expect(service.liveScoring(questId)).resolves.toEqual({
+        quest_id: questId,
+        configured: false,
+        mode: 'live',
+        live: false,
+      });
+    });
+
+    it('reports shadow as configured but not live', async () => {
+      process.env.QUEST_PROVISIONAL_SCORE_MODE = 'shadow';
+      const service = serviceWithQuest({
+        _id: new Types.ObjectId(questId),
+        provisional_scoring: scoring,
+      });
+      await expect(service.liveScoring(questId)).resolves.toEqual({
+        quest_id: questId,
+        configured: true,
+        mode: 'shadow',
+        live: false,
+      });
+    });
+
+    it('refuses an invalid quest id with the score-status words', async () => {
+      const service = serviceWithQuest(null);
+      await expect(service.liveScoring('not-an-object-id')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(service.liveScoring('not-an-object-id')).rejects.toThrow(
+        'Invalid quest id',
+      );
+    });
+
+    it('refuses a missing quest with the score-status words', async () => {
+      const service = serviceWithQuest(null);
+      await expect(service.liveScoring(questId)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.liveScoring(questId)).rejects.toThrow(
+        'Quest not found',
+      );
     });
   });
 });

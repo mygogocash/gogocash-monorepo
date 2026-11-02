@@ -118,12 +118,12 @@ export class CommissionManagementService {
     const fromPartner = bestPercentFromPartnerRates(commissions);
     const adminCommission =
       merged.commission_store != null ? Number(merged.commission_store) : null;
+    // #5125: the partner rate only, 0 when none is on file. Never
+    // `commission_store`: that is the member rate, and the admin's Auto mode
+    // takes the fee off this number and saves it as the member rate, so a
+    // fallback to it cut the member rate again on every Auto + Save.
     const bestRatePercent =
-      fromPartner > 0
-        ? Math.round(fromPartner * 100) / 100
-        : adminCommission != null && !Number.isNaN(adminCommission)
-          ? Math.round(adminCommission * 100) / 100
-          : 0;
+      fromPartner > 0 ? Math.round(fromPartner * 100) / 100 : 0;
 
     const suggestedDeeplink =
       merged.app_deeplink?.trim() ||

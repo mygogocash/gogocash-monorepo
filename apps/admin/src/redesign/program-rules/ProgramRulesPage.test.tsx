@@ -1,0 +1,261 @@
+// @vitest-environment happy-dom
+/**
+ * Page 37 (#4225): one render test per drawn state — 1A Program rules; 1B
+ * Nothing in this list; 1C Loading; 1D Could not load — plus the viewer gate.
+ */
+import type { ComponentProps } from "react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ProgrammeRulesReport } from "@/lib/api/programmeRulesApi";
+
+const hook = vi.hoisted(() => ({ useProgrammeRulesReport: vi.fn() }));
+
+vi.mock("@/lib/api/programmeRulesApi", () => hook);
+
+vi.mock("next/link", () => ({
+  default: ({
+    children,
+    href,
+    ...props
+  }: ComponentProps<"a"> & { href: string }) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import ProgramRulesPage from "./ProgramRulesPage";
+
+function row(
+  patch: Partial<ProgrammeRulesReport["rows"][number]> = {},
+): ProgrammeRulesReport["rows"][number] {
+  return {
+    offer_id: "o_prohibit_1",
+    name: "Lazada TH",
+    source: "involve",
+    programme_id: "4648",
+    countries: ["TH"],
+    cashback_allowed: false,
+    checked_on: "2026-09-12",
+    rules_cashback: "prohibited",
+    partner_terms_cashback: "prohibited",
+    partner_terms_from: "stored_text",
+    prohibited_methods: ["cashback"],
+    has_rules: true,
+    go_live_block: "PROGRAMME_RULES_PROHIBIT_CASHBACK",
+    terms_changed_since_check: false,
+    recheck_due: false,
+    prohibits_cashback: true,
+    ...patch,
+  };
+}
+
+const REPORT: ProgrammeRulesReport = {
+  generated_at: "2026-11-01T06:00:00.000Z",
+  truncated: false,
+  counts: {
+    live: 4,
+    prohibits_cashback: 1,
+    no_rules: 1,
+    terms_changed: 1,
+    recheck_due: 1,
+  },
+  rows: [
+    row(),
+    row({
+      offer_id: "o_terms_1",
+      name: "Agoda",
+      programme_id: "9001",
+      rules_cashback: "allowed",
+      cashback_allowed: true,
+      partner_terms_cashback: "prohibited",
+      partner_terms_from: "sync",
+      prohibits_cashback: false,
+      go_live_block: null,
+      terms_changed_since_check: true,
+    }),
+    row({
+      offer_id: "o_norules_1",
+      name: "Shopee TH",
+      programme_id: "1200",
+      has_rules: false,
+      rules_cashback: "unknown",
+      checked_on: null,
+      partner_terms_cashback: null,
+      partner_terms_from: null,
+      cashback_allowed: null,
+      prohibits_cashback: false,
+      go_live_block: "PROGRAMME_RULES_MISSING",
+    }),
+    row({
+      offer_id: "o_recheck_1",
+      name: "Booking.com",
+      source: "impact",
+      programme_id: "imp-44",
+      rules_cashback: "allowed",
+      cashback_allowed: true,
+      partner_terms_cashback: "allowed",
+      partner_terms_from: "sync",
+      prohibits_cashback: false,
+      go_live_block: null,
+      recheck_due: true,
+      checked_on: "2026-01-15",
+    }),
+  ],
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("ProgramRulesPage: drawn states (#4225)", () => {
+  it("1A Program rules — four frames, first pressed, list with Open program and bold No", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: REPORT,
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Program rules" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Live programs")).toBeTruthy();
+    expect(screen.getByText("4")).toBeTruthy();
+
+    const prohibit = screen.getByRole("button", {
+      name: /Prohibit cashback/i,
+    });
+    expect(prohibit.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: /Terms changed/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+
+    expect(screen.getByText("Lazada TH")).toBeTruthy();
+    expect(screen.getByText("involve:4648")).toBeTruthy();
+    expect(screen.queryByText("Agoda")).toBeNull();
+
+    const nos = screen.getAllByText("No");
+    expect(nos.length).toBeGreaterThanOrEqual(1);
+    expect(nos[0]?.className).toMatch(/font-bold/);
+    expect(nos[0]?.className).not.toMatch(/danger|red/);
+
+    const open = screen.getByRole("link", {
+      name: "Open program Lazada TH",
+    });
+    expect(open.getAttribute("href")).toBe("/brands/o_prohibit_1");
+    // Read only: no edit / decision controls beyond frame toggles, search, Open.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("1B Nothing in this list — empty copy for the pressed frame", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        ...REPORT,
+        counts: {
+          live: 3,
+          prohibits_cashback: 0,
+          no_rules: 1,
+          terms_changed: 1,
+          recheck_due: 1,
+        },
+        rows: REPORT.rows.filter((entry) => !entry.prohibits_cashback),
+      },
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+
+    expect(screen.getByText("No live program prohibits cashback")).toBeTruthy();
+    expect(
+      screen.getByText(/Pick another frame, or open a program from Brands/),
+    ).toBeTruthy();
+  });
+
+  it("1C Loading — frame and row skeletons", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: true,
+      isError: false,
+      data: undefined,
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+
+    expect(screen.getByText("Loading program rules")).toBeTruthy();
+    expect(screen.getByText("Loading programs")).toBeTruthy();
+  });
+
+  it("1D Could not load — dashed error with the server's words and Try again", () => {
+    const refetch = vi.fn();
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      error: {
+        message:
+          "You don't have permission for this action. Ask an administrator if you need access.",
+      },
+      data: undefined,
+      refetch,
+    });
+    render(<ProgramRulesPage />);
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Could not load program rules")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "You don't have permission for this action. Ask an administrator if you need access.",
+      ),
+    ).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a viewer sees no edit or decision control; switching frames still works", async () => {
+    const user = userEvent.setup();
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: REPORT,
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /No rules yet/i }));
+    expect(
+      screen
+        .getByRole("button", { name: /No rules yet/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Shopee TH")).toBeTruthy();
+    expect(screen.queryByText("Lazada TH")).toBeNull();
+
+    const table = screen.getByRole("table", { name: "No rules yet" });
+    expect(within(table).getByText("None yet")).toBeTruthy();
+  });
+
+  it("shows the truncated notice when the server truncated the list", () => {
+    hook.useProgrammeRulesReport.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { ...REPORT, truncated: true },
+      refetch: vi.fn(),
+    });
+    render(<ProgramRulesPage />);
+    expect(
+      screen.getByText("Only the first 2,000 live programs are listed."),
+    ).toBeTruthy();
+  });
+});

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
+  ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
+  ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
   ADMIN_V2_PROGRAM_STATES,
 } from "@gogocash/contracts";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
@@ -84,11 +86,26 @@ function call(
 }
 
 // Every route this module owns, with a body where it takes one.
+const SHOPEE = "665f0c0ffee00000000b1001";
 const ROUTES: [string, string, unknown?][] = [
   ["GET", "admin/brand-pages"],
   ["GET", "admin/brand-pages/summary"],
   ["GET", "offer/admin/category/list"],
   ["PUT", "admin/category-order", { order: ["cat1"] }],
+  ["PATCH", `brand/${SHOPEE}/switch`, { on: false, reason: "Paused" }],
+  [
+    "POST",
+    "admin/search/rules/clash-check",
+    { offer_id: "o1", treatment: "boost", keywords: ["travel"], weight: 1 },
+  ],
+  ["GET", "admin/countries-with-regions"],
+  ["PUT", `brand/${SHOPEE}/countries`, { countries: ["TH"] }],
+  ["GET", "brand/shop-slug-check"],
+  [
+    "POST",
+    "admin/notification-campaigns/nc-send-back-1/send-back",
+    { note: "Fix copy" },
+  ],
 ];
 
 beforeEach(() => __resetMockAdminV2BrandsMarketingForTest());
@@ -202,6 +219,40 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     ).toEqual(order);
   });
 
+  it("brand switch (#3981): off answers the record, on answers null, both in the contract's shape", async () => {
+    expect(fields("AdminV2BrandSwitchResponse")).toEqual({
+      required: ["id", "on", "programs", "switched_off"],
+      optional: [],
+    });
+    const off = await call("PATCH", `brand/${SHOPEE}/switch`, {
+      on: false,
+      reason: "  Partner contract paused  ",
+    });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expectShape(off.body, fields("AdminV2BrandSwitchResponse"), "off body");
+    const record = (off.body as { switched_off: unknown }).switched_off;
+    expectShape(record, fields("AdminV2BrandSwitchedOff"), "switched_off");
+    expect(record).toMatchObject({ reason: "Partner contract paused" });
+
+    const on = await call("PATCH", `brand/${SHOPEE}/switch`, { on: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expectShape(on.body, fields("AdminV2BrandSwitchResponse"), "on body");
+    expect(on.body).toMatchObject({ on: true, switched_off: null });
+  });
+
+  it("brand switch (#3981): the reason words are the API DTO's, from the contract", () => {
+    const dto = readFileSync(
+      resolve(REPO_ROOT, "apps/api/src/brand/dto/switch-brand.dto.ts"),
+      "utf8",
+    );
+    expect(ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE).toBe(
+      "Say why the brand is switched off.",
+    );
+    expect(ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH).toBe(500);
+    expect(dto).toContain("ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE");
+    expect(dto).toContain("ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH");
+  });
+
   it("the bad-country words are the API list's BadRequestException text: the only throw in normalizeCountry, which the list calls first", () => {
     const apiSource = readFileSync(
       resolve(
@@ -252,8 +303,9 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     ).toBe(200);
   });
 
-  it("every one of the 4 routes refuses in the API's envelope: four keys, message as text", async () => {
+  it("every owned route refuses in the API's envelope: four keys, message as text", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
+    expect(ROUTES.length).toBeGreaterThanOrEqual(10);
     for (const [method, path, body] of ROUTES) {
       const result = await call(method, path, body);
       expect(result.status, `${method} ${path}`).toBe(403);
@@ -270,7 +322,7 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
     }
   });
 
-  it("every one of the 4 routes answers the drawn error in the same envelope", async () => {
+  it("every owned route answers the drawn error in the same envelope", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:error");
     for (const [method, path, body] of ROUTES) {
       const result = await call(method, path, body);
@@ -282,5 +334,129 @@ describe("Admin v2 Brands and Marketing mock matches the contract (#4377)", () =
         path: `/${path}`,
       });
     }
+  });
+
+  it("search clash: blocked wins travel; pinned weight wins hotel", async () => {
+    const { status, body } = await call(
+      "POST",
+      "admin/search/rules/clash-check",
+      {
+        offer_id: "o-draft",
+        treatment: "boost",
+        keywords: ["travel", "hotel", "unique"],
+        weight: 1,
+      },
+    );
+    expect(status).toBe(200);
+    expectShape(body, fields("AdminV2SearchRuleClashCheckResponse"), "clash");
+    const clashes = (body as { clashes: Array<Record<string, unknown>> })
+      .clashes;
+    expect(clashes.map((row) => row.keyword).sort()).toEqual([
+      "hotel",
+      "travel",
+    ]);
+    const travel = clashes.find((row) => row.keyword === "travel")!;
+    expect(travel.draft_wins).toBe(false);
+    expect((travel.winner as { treatment: string }).treatment).toBe("blocked");
+    const hotel = clashes.find((row) => row.keyword === "hotel")!;
+    expect((hotel.winner as { id: string }).id).toBe("sr-pin-hotel-hi");
+  });
+
+  it("countries with regions: sea group has the compiled launch markets", async () => {
+    const { status, body } = await call("GET", "admin/countries-with-regions");
+    expect(status).toBe(200);
+    expectShape(
+      body,
+      fields("AdminV2CountriesWithRegionsResponse"),
+      "regions body",
+    );
+    const regions = (
+      body as { regions: Array<{ slug: string; countries: unknown[] }> }
+    ).regions;
+    expect(regions[0]?.slug).toBe("sea");
+    expect(regions[0]?.countries.length).toBeGreaterThan(0);
+    expectShape(
+      regions[0]?.countries[0],
+      fields("AdminV2CountryWithRegionItem"),
+      "country",
+    );
+  });
+
+  it("brand countries: empty list is worldwide; codes are kept unique", async () => {
+    const saved = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: ["th", "TH", "VN"],
+    });
+    expect(saved.status).toBe(200);
+    expectShape(saved.body, fields("AdminV2BrandCountriesResponse"), "saved");
+    expect(saved.body).toEqual({
+      id: SHOPEE,
+      countries: ["TH", "VN"],
+      worldwide: false,
+    });
+    const world = await call("PUT", `brand/${SHOPEE}/countries`, {
+      countries: [],
+    });
+    expect(world.body).toEqual({
+      id: SHOPEE,
+      countries: [],
+      worldwide: true,
+    });
+  });
+
+  it("shop slug check: taken, invalid and free", async () => {
+    const taken = await call("GET", "brand/shop-slug-check", undefined, {
+      slug: "shopee",
+    });
+    expect(taken.status).toBe(200);
+    expectShape(taken.body, fields("AdminV2BrandShopSlugCheck"), "taken");
+    expect(taken.body).toMatchObject({
+      slug: "shopee",
+      available: false,
+      reason: "taken",
+    });
+    const invalid = await call("GET", "brand/shop-slug-check", undefined, {
+      slug: "Bad_Slug",
+    });
+    expect(invalid.body).toMatchObject({
+      available: false,
+      reason: "invalid_format",
+    });
+    const free = await call("GET", "brand/shop-slug-check", undefined, {
+      slug: "acme-store",
+      brand_id: SHOPEE,
+    });
+    expect(free.body).toMatchObject({ available: true, reason: null });
+  });
+
+  it("send back: returns the campaign to draft with the note", async () => {
+    const { status, body } = await call(
+      "POST",
+      "admin/notification-campaigns/nc-send-back-1/send-back",
+      { note: "  Fix the Thai copy  " },
+    );
+    expect(status, JSON.stringify(body)).toBe(200);
+    expectShape(body, fields("AdminV2CampaignSendBackResponse"), "send-back");
+    const campaign = (
+      body as {
+        campaign: {
+          status: string;
+          send_back: { note: string };
+        };
+        changed: boolean;
+      }
+    ).campaign;
+    expect(campaign.status).toBe("draft");
+    expect(campaign.send_back.note).toBe("Fix the Thai copy");
+    expectShape(
+      campaign.send_back,
+      fields("AdminV2CampaignSendBackRecord"),
+      "record",
+    );
+    const again = await call(
+      "POST",
+      "admin/notification-campaigns/nc-send-back-1/send-back",
+      { note: "Again" },
+    );
+    expect(again.status).toBe(409);
   });
 });

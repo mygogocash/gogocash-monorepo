@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+/**
+ * Admin guide (tab 80, #4272): one render check per drawn board. Content is
+ * app-local — no server call, so every role sees the same read-only UI.
+ */
+import React from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  signOut: vi.fn(),
+  revokeBff: vi.fn(),
+  revokeDirect: vi.fn(),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        name: "Analyst",
+        email: "analyst@gogocash.co",
+        role: "analyst",
+      },
+    },
+  }),
+  signOut: h.signOut,
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    logoutBffAdminSession: h.revokeBff,
+    logoutDirectAdminSession: h.revokeDirect,
+  },
+}));
+
+vi.mock("@/lib/adminDirectApi", () => ({
+  isAdminDirectApiEnabled: () => false,
+}));
+
+import FrameProfileMenu from "../frame/FrameProfileMenu";
+import AdminGuidePage from "./AdminGuidePage";
+import { GUIDE_GROUPS, GUIDE_HOW_TOS } from "./guideHowTos";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+beforeEach(() => {
+  h.signOut.mockResolvedValue(undefined);
+  h.revokeBff.mockResolvedValue(undefined);
+});
+
+describe("AdminGuidePage boards", () => {
+  it("1A Admin guide > search, six groups, three how-tos each, no edit controls", () => {
+    render(<AdminGuidePage />);
+
+    expect(screen.getByRole("heading", { name: "Admin guide" })).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search how-tos" }),
+    ).toBeTruthy();
+
+    for (const group of GUIDE_GROUPS) {
+      expect(screen.getByRole("heading", { name: group.label })).toBeTruthy();
+    }
+
+    for (const howTo of GUIDE_HOW_TOS) {
+      expect(
+        screen.getByRole("button", { name: new RegExp(howTo.title) }),
+      ).toBeTruthy();
+    }
+
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /save|edit|undo|delete/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("1B A how-to opened > numbered steps, page link, updated date; Esc closes", async () => {
+    const user = userEvent.setup();
+    render(<AdminGuidePage />);
+
+    await user.click(
+      screen.getByRole("button", { name: /Approve a withdraw request/ }),
+    );
+
+    const panel = screen.getByRole("dialog", {
+      name: "Approve a withdraw request",
+    });
+    expect(within(panel).getByText(/Updated /)).toBeTruthy();
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Open Withdraw requests" })
+        .getAttribute("href"),
+    ).toBe("/withdraw");
+
+    const steps = within(panel).getByRole("list", {
+      name: "Approve a withdraw request, steps",
+    });
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      within(steps).getByText(/Open Money › Withdraw requests/),
+    ).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Approve a withdraw request" }),
+    ).toBeNull();
+  });
+
+  it("1C No results > empty state and Clear filters", async () => {
+    const user = userEvent.setup();
+    render(<AdminGuidePage />);
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search how-tos" }),
+      "zzzz-no-match-xyz",
+    );
+
+    expect(
+      await screen.findByText("No how-tos match that search"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Money" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /clear filters/i }));
+    expect(screen.getByRole("heading", { name: "Money" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Approve a withdraw request/ }),
+    ).toBeTruthy();
+  });
+
+  it("1D The guide in the profile menu > Admin guide first, href /support", () => {
+    render(<FrameProfileMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Open account menu" }));
+    const links = screen.getAllByRole("link");
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Admin guide", "/support"],
+      ["Profile", "/profile"],
+      ["Account settings", "/account-settings"],
+    ]);
+  });
+
+  it("viewer (analyst@gogocash.co) loads with no edit or decision control", () => {
+    render(<AdminGuidePage />);
+    expect(screen.getByRole("heading", { name: "Admin guide" })).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Save$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Edit$/i })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    // Session email is only on the profile menu; the guide itself has no role gate.
+    expect(screen.queryByText("analyst@gogocash.co")).toBeNull();
+  });
+});

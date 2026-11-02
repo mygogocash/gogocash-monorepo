@@ -137,6 +137,11 @@ export type ManualWithdrawRequest = {
   address: string;
   amount: number;
   currency: ManualWithdrawCurrency;
+  /**
+   * #4661: the single-use `payout_wallet` proof, sent as `reauth_proof` only on
+   * the one retry the server asked for. Never stored or logged.
+   */
+  reauthProof?: string;
 };
 
 export type WithdrawFeePreviewResponse = {
@@ -387,6 +392,7 @@ export function createWithdrawApi(
       if (!(request.amount > 0)) {
         throw new Error("requestManual requires a positive amount");
       }
+      const reauthProof = request.reauthProof?.trim() ?? "";
 
       const response = await post<
         {
@@ -400,6 +406,7 @@ export function createWithdrawApi(
           address,
           amount: request.amount,
           currency: request.currency,
+          ...(reauthProof ? { reauth_proof: reauthProof } : {}),
         },
         {
           "Idempotency-Key": idempotencyKey,

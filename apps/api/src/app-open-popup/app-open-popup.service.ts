@@ -27,6 +27,12 @@ import {
   SEEDED_COUNTRY_CODES,
   shouldAppendPublicCmsCountryQuery,
 } from '@gogocash/contracts';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  auditActivityValue,
+  summarizeActivityChanges,
+} from 'src/admin/activity/admin-activity-changes';
 import { CountriesService } from 'src/countries/countries.service';
 import type {
   AppOpenPopupItemDto,
@@ -118,6 +124,7 @@ export class AppOpenPopupService {
     private readonly setModel: Model<AppOpenPopupSet>,
     private readonly storedMedia: StoredMediaService,
     private readonly countries: CountriesService,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   private rowsFromDoc(doc: { popups?: unknown } | null): AppOpenPopup[] {
@@ -207,10 +214,12 @@ export class AppOpenPopupService {
     dto: ReplaceAppOpenPopupsDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actor?: AdminActor,
   ): Promise<AppOpenPopupSetResponse> {
     assertCanMutateGlobal(access);
     const registered = await this.countries.listIso2Codes();
     const parsed: AdminCmsMarket = requireAdminCmsMarket(market, registered);
+    const previousPopups = await this.readSetForAdmin(market);
     const popups = dto.popups.slice(0, MAX_APP_OPEN_POPUPS).map(toStored);
 
     const doc =
@@ -225,8 +234,30 @@ export class AppOpenPopupService {
             .exec()
         : await this.replaceThSet(popups);
 
+    const nextPopups = this.rowsFromDoc(doc as { popups?: unknown } | null);
+    if (actor?.id) {
+      const from = auditActivityValue(previousPopups);
+      const to = auditActivityValue(nextPopups);
+      if (JSON.stringify(from) !== JSON.stringify(to)) {
+        const changes = [{ field: 'popups', from, to }];
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'app_open_popups.replaced',
+          entity_type: 'app_open_popups',
+          entity_id: parsed.kind === 'market' ? parsed.code : 'TH',
+          summary: summarizeActivityChanges(changes),
+          metadata: {
+            ...(parsed.kind === 'market' ? { market: parsed.code } : {}),
+            changes,
+          },
+        });
+      }
+    }
+
     return {
-      popups: this.rowsFromDoc(doc as { popups?: unknown } | null),
+      popups: nextPopups,
     };
   }
 

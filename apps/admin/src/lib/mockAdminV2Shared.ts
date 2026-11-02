@@ -747,6 +747,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "Link owner answers that it is switched off. The contested list still works.",
   },
+  auto_brand_card_tags: {
+    label: "Automatic Grab Coupon and Extra cashback tags",
+    enabled: false,
+    when_off:
+      "App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {
@@ -942,6 +948,9 @@ const ROUTE_KEYS = new Map<string, string>([
   ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
   ["admin/market-availability/summary", "markets-summary"],
   ["admin/rewards/summary", "rewards-summary"],
+  /** #4178: Given rewards list + Given by dropdown (empty fixtures). */
+  ["admin/rewards", "rewards-history"],
+  ["admin/rewards/givers", "rewards-givers"],
   ["admin/activity", "activity"],
   ["admin/feature-status", "feature-status"],
   ["admin/members/lookup", "member-lookup"],
@@ -1013,6 +1022,15 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(marketsReply(empty)));
     case "rewards-summary":
       return respond(key, (empty) => ok(rewardsReply(empty)));
+    case "rewards-history":
+      return respond(key, () =>
+        ok({
+          data: [],
+          meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+        }),
+      );
+    case "rewards-givers":
+      return respond(key, () => ok({ data: [] }));
     case "activity":
       return respond(key, (empty) =>
         activityReply(query, empty ? [] : activityFixture(Date.now())),

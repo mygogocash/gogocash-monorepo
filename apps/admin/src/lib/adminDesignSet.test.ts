@@ -221,7 +221,7 @@ describe("admin redesign exception", () => {
     }
   });
 
-  it("given the guide > then the stylesheet carries its LIGHT values (dark is parked)", () => {
+  it("given the guide > then the stylesheet carries its light values", () => {
     const css = globals();
     expect(css).toContain("--color-ggc-page: #f4f6f5;");
     expect(css).toContain("--color-ggc-ink: #1f2421;");

@@ -11,6 +11,8 @@ import {
 } from "@/lib/api/adminModulesApi";
 import type { Referral } from "@/types/adminModules";
 import { appLinks } from "@/lib/appLinks";
+import { canDrawInviteQr, downloadInviteQrPng } from "@/lib/inviteQr";
+import InviteQrMark from "@/components/referral/InviteQrMark";
 import ReferralPersonCell from "@/components/referral/ReferralPersonCell";
 import {
   REFERRAL_SECTION_HEADING,
@@ -239,6 +241,37 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
               <CopyButton value={inviteUrl} title="Copy invite link" />
             </div>
           )}
+
+          {inviteCode ? (
+            <div className="text-head-sm-desc flex flex-wrap items-center gap-1 text-gray-600 dark:text-gray-400">
+              <span>Invite code</span>
+              <span className="min-w-0 font-mono break-all text-gray-900 dark:text-white">
+                {inviteCode}
+              </span>
+              <CopyButton value={inviteCode} title="Copy invite code" />
+            </div>
+          ) : null}
+
+          {inviteUrl && canDrawInviteQr(inviteUrl) ? (
+            <div className="text-head-sm-desc flex flex-wrap items-start gap-3 text-gray-600 dark:text-gray-400">
+              <span className="pt-1">QR code</span>
+              {/* dark-ok: QR plate stays white so the mark scans in dark mode. */}
+              <InviteQrMark
+                inviteUrl={inviteUrl}
+                size={110}
+                className="rounded-lg border border-gray-200"
+              />
+              <button
+                type="button"
+                className="text-head-sm rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-medium text-gray-900 hover:bg-gray-50 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white dark:hover:bg-white/[0.06]"
+                onClick={() => {
+                  void downloadInviteQrPng(inviteUrl, inviteCode);
+                }}
+              >
+                Download QR
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">

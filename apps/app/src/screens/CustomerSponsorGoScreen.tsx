@@ -1,6 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
 
 import {
   openSponsorGoDestination,
@@ -20,20 +19,17 @@ import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
-import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getMobileEnv } from "@mobile/config/env";
-import { useThemeColors } from "@mobile/theme/ThemeProvider";
-import { Text } from "@mobile/theme/AppText";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { GoGoTrackOpeningGuide } from "@mobile/screens/guide/gototrack/GoGoTrackOpeningGuide";
 
 /**
  * Customer hop for `api…/go/{code}` (#2464 / #2465). Guest → pending intent +
  * login-then-mint. Authed → JSON resolve + openTrackedDestination (Week A mint
  * on API). Mint fail stays recoverable — never opens a raw merchant URL.
+ *
+ * Look: drawing A (#3671) — shared GoGoTrack opening frame (Thai/VI words).
  */
 export function CustomerSponsorGoScreen() {
-  const tc = useCopy();
-  const colors = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ code?: string | string[] }>();
   const raw = params.code;
@@ -42,13 +38,13 @@ export function CustomerSponsorGoScreen() {
   const session = useMobileSessionSnapshot();
   const env = getMobileEnv();
   const hasIdentity = hasUsableMobileSessionToken(session, env.accountDataSource);
-  const [message, setMessage] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const startedRef = useRef(false);
 
   const runResolve = useCallback(async () => {
     setBusy(true);
-    setMessage(null);
+    setFailed(false);
     try {
       consumePendingSponsorGoIntent(code);
       const result = await resolveSponsorGoRedirect(code);
@@ -74,7 +70,7 @@ export function CustomerSponsorGoScreen() {
           failureStage: "mint",
           failureReason: result.message || "sponsor_go_failed",
         });
-        setMessage(result.message || tc("Could not open this sponsored link."));
+        setFailed(true);
         return;
       }
 
@@ -92,7 +88,7 @@ export function CustomerSponsorGoScreen() {
           failureStage: "open",
           failureReason: "blocked",
         });
-        setMessage(tc("Could not open this sponsored link."));
+        setFailed(true);
         return;
       }
 
@@ -105,7 +101,7 @@ export function CustomerSponsorGoScreen() {
     } finally {
       setBusy(false);
     }
-  }, [code, router, tc]);
+  }, [code, router]);
 
   useEffect(() => {
     if (!authReady || !code || startedRef.current) return;
@@ -127,57 +123,20 @@ export function CustomerSponsorGoScreen() {
     void runResolve();
   }, [authReady, isAuthed, hasIdentity, code, router, runResolve]);
 
-  return (
-    <View
-      style={{
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        backgroundColor: colors.background,
-      }}
-    >
-      {message ? (
-        <View style={{ alignItems: "center", gap: 16 }}>
-          <Text style={{ color: colors.ink, textAlign: "center" }}>
-            {message}
-          </Text>
-          <MotionPressable
-            accessibilityRole="button"
-            accessibilityLabel={tc("Try again")}
-            disabled={busy}
-            onPress={() => {
-              void runResolve();
-            }}
-            style={{
-              paddingHorizontal: 20,
-              paddingVertical: 12,
-              borderRadius: 12,
-              backgroundColor: colors.primary,
-            }}
-          >
-            <Text style={{ color: colors.background, fontWeight: "700" }}>
-              {tc("Try again")}
-            </Text>
-          </MotionPressable>
-          <MotionPressable
-            accessibilityRole="button"
-            accessibilityLabel={tc("Back to Quest")}
-            onPress={() => router.replace("/quest" as never)}
-          >
-            <Text style={{ color: colors.muted, textAlign: "center" }}>
-              {tc("Back to Quest")}
-            </Text>
-          </MotionPressable>
-        </View>
-      ) : (
-        <>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={{ marginTop: 12, color: colors.muted, textAlign: "center" }}>
-            {tc("Opening sponsored shop…")}
-          </Text>
-        </>
-      )}
-    </View>
-  );
+  if (failed) {
+    return (
+      <GoGoTrackOpeningGuide
+        view={{
+          state: "failed",
+          busy,
+          onRetry: () => {
+            void runResolve();
+          },
+          onBackToQuest: () => router.replace("/quest" as never),
+        }}
+      />
+    );
+  }
+
+  return <GoGoTrackOpeningGuide view={{ state: "opening" }} />;
 }

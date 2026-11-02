@@ -70,7 +70,13 @@ const ROW = {
   bonusCurrency: "THB" as string | null,
 };
 
-function page(rows: (typeof ROW)[] = [ROW]) {
+/**
+ * 18B (#4812, R119): a row may carry the clawback's mark, as the parser maps
+ * it.
+ */
+type Row = typeof ROW & { takenBack?: "open" | "final" };
+
+function page(rows: Row[] = [ROW]) {
   return {
     data: rows,
     page: 1,
@@ -135,6 +141,51 @@ describe("ReferralPayoutsLedger layout", () => {
     renderLedger();
     const row = (await screen.findByText("charlie_lee_3")).closest("tr");
     expect(within(row as HTMLElement).getByText("Voided")).toBeInTheDocument();
+  });
+
+  /*
+   * 18B (#4812, R119): a paid bonus the clawback took back stays paid and in
+   * every total (founder, R119). Its status says so beside the amount, and the
+   * amount stays whole.
+   */
+  it("given paid bonuses taken back > then each status says so beside its whole amount (R119)", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([
+        { ...ROW, id: "p6", inviterName: "open_inviter", takenBack: "open" },
+        { ...ROW, id: "p7", inviterName: "final_inviter", takenBack: "final" },
+        { ...ROW, id: "p8", inviterName: "kept_inviter" },
+      ]),
+    );
+    renderLedger();
+    const rowOf = async (name: string) => {
+      const row = (await screen.findByText(name)).closest("tr");
+      if (!row) throw new Error(`no row for ${name}`);
+      return within(row as HTMLElement);
+    };
+    const open = await rowOf("open_inviter");
+    const final = await rowOf("final_inviter");
+    const kept = await rowOf("kept_inviter");
+
+    expect(open.getByText("Paid, taken back")).toBeInTheDocument();
+    expect(open.getByText("32")).toBeInTheDocument();
+    expect(final.getByText("Paid, taken back (final)")).toBeInTheDocument();
+    expect(final.getByText("32")).toBeInTheDocument();
+    expect(kept.getByText("Paid")).toBeInTheDocument();
+    expect(kept.queryByText(/taken back/)).not.toBeInTheDocument();
+  });
+
+  it("given a phone width and a paid bonus taken back > then its card says so beside its whole amount (R119)", async () => {
+    setViewport(800);
+    api.getReferralPayouts.mockResolvedValue(
+      page([{ ...ROW, takenBack: "final" }]),
+    );
+    renderLedger();
+    const card = await screen.findByRole("article");
+    expect(
+      within(card).getByText("Paid, taken back (final)"),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("32 THB")).toBeInTheDocument();
   });
 
   /*
@@ -357,8 +408,8 @@ describe("ReferralPayoutsLedger CSV export", () => {
     ];
     expect(filename).toBe("referral-payouts.csv");
     expect(csv.split("\r\n")).toEqual([
-      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency",
-      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid,THB',
+      "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency,taken_back",
+      '2026-09-09T00:00:00.000Z,"\'=HYPERLINK(""https://x.test/?""&B2,""open"")",u3,"Lee, Ann",u1,4419023,32,paid,THB,',
     ]);
   });
 
@@ -382,7 +433,7 @@ describe("ReferralPayoutsLedger CSV export", () => {
     });
     const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
     expect(csv.split("\r\n")[1]).toBe(
-      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB",
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB,",
     );
   });
 
@@ -410,8 +461,53 @@ describe("ReferralPayoutsLedger CSV export", () => {
     });
     const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
     expect(csv.split("\r\n").slice(1)).toEqual([
-      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,1.5,paid,USD",
-      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,unknown",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,1.5,paid,USD,",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,unknown,",
+    ]);
+  });
+
+  /*
+   * 18B: a paid bonus the clawback took back exports as paid, as it stays,
+   * with `open` or `final` in a last `taken_back` column, so every column
+   * before it keeps its place. Any other bonus leaves it empty
+   * (founder, 1 Nov 2026, #4812).
+   */
+  it("given paid bonuses taken back open and final > then the last column says so, empty for the rest, and every earlier column keeps its place (founder, 1 Nov 2026, #4812)", async () => {
+    setViewport(1280);
+    api.getReferralPayouts.mockResolvedValue(
+      page([
+        { ...ROW, id: "p6", takenBack: "open" },
+        { ...ROW, id: "p7", takenBack: "final" },
+        { ...ROW, id: "p8", state: "pending", paidAt: "" },
+      ]),
+    );
+    csvDownload.downloadCsv.mockClear();
+    renderLedger();
+    await screen.findAllByText("charlie_lee_3");
+
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => {
+      expect(csvDownload.downloadCsv).toHaveBeenCalledTimes(1);
+    });
+    const [, csv] = csvDownload.downloadCsv.mock.calls[0] as [string, string];
+    const [header, ...rows] = csv.split("\r\n");
+    expect(header?.split(",")).toEqual([
+      "paid_at",
+      "inviter",
+      "inviter_id",
+      "friend",
+      "friend_id",
+      "conversion_id",
+      "bonus",
+      "status",
+      "currency",
+      "taken_back",
+    ]);
+    expect(rows).toEqual([
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,THB,open",
+      "2026-09-09T00:00:00.000Z,charlie_lee_3,u3,alice_smith_1,u1,4419023,32,paid,THB,final",
+      ",charlie_lee_3,u3,alice_smith_1,u1,4419023,32,pending,THB,",
     ]);
   });
 });

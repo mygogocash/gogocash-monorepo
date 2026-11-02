@@ -85,6 +85,61 @@ describe("MemberRateCheckNotice", () => {
     );
   });
 
+  // #4939 AC 12: while the API refuses saves above the limit, the warning
+  // says so instead of "saved as entered".
+  it("given the API refuses saves above the limit > then the warning ends that new saves above it are refused", async () => {
+    respond(
+      check({
+        above_partner: true,
+        status: "over_ceiling",
+        refuses_above: true,
+        findings: [
+          {
+            field: "commission_store",
+            member: "4.9%",
+            ceiling: "2.94%",
+            fix: "Set commission_store to at most 2.94%.",
+          },
+        ],
+      }),
+    );
+
+    renderNotice("offer-1");
+
+    expect(
+      await screen.findByText(
+        "Member rate is above partner × 70%, cut to 2 decimals. New saves above it are refused.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Cashback 4.9% (at most 2.94%)")).toBeTruthy();
+  });
+
+  it("given a fixed amount typed as a percent while saves above the limit are refused > then the warning says both", async () => {
+    respond(
+      check({
+        above_partner: true,
+        status: "fixed_amount_shown_as_percent",
+        refuses_above: true,
+        findings: [
+          {
+            field: "commission_store",
+            member: "100%",
+            ceiling: "14.7%",
+            fix: "Set commission_store to at most 14.7%.",
+          },
+        ],
+      }),
+    );
+
+    renderNotice("offer-1");
+
+    expect(
+      await screen.findByText(
+        "Member rate is above partner × 70%. The partner pays fixed amounts: an amount may have been typed as a percent. New saves above it are refused.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("given no member rate > then it says the programme cannot go live yet", async () => {
     respond(check({ has_member_rate: false, status: "ok" }));
 

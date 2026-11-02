@@ -1,14 +1,16 @@
 ---
 type: Policy
 title: Theme scope
-description: Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines.
+description: Light and dark in the customer app and the admin. Control outlines vs decorative hairlines.
 tags: [audience:internal, surfaces]
 timestamp: 2026-07-26T00:00:00Z
 ---
 
 # Theme scope
 
-Tri-state theme (**System / Light / Dark**) is **`apps/app` only**.
+Tri-state theme (**System / Light / Dark**) is in **`apps/app`**. The admin has light and dark too
+(founder decision D2 on #4348, 31 Oct 2026; built in #4358): the saved choice wins, and with nothing saved the
+computer's setting decides. The redesigned admin takes its dark values from `tokens.json`.
 
 Do not add tri-state theming to admin as part of mobile work. Do not default to
 dark mode automatically — the visual direction is a deliberate choice, not a
@@ -32,7 +34,7 @@ Same `AccountWalletHeroCard` on Profile and phone Wallet.
   amount `#123B30`).
 - **Both:** band `#00AA80`, id `#83F2D6`, notch path, 14pt inset, Withdraw
   `#00CC99`.
-- **System:** follows OS; no separate wallet theme. Admin stays unthemed.
+- **System:** follows OS; no separate wallet theme. The admin follows its own setting.
   Appearance default is not Dark.
 
 Proof: `apps/app/src/__tests__/wallet-hero-light-mint.test.ts`. Device: Dark,

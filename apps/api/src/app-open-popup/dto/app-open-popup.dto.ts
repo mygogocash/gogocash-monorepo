@@ -24,6 +24,7 @@ import {
   IsEndDateConsistent,
   IsHttpUrlOrEmpty,
 } from './app-open-popup.validators';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 
 /** Long enough for a signed R2/CDN URL, short enough to bound a Mongo doc. */
 const MAX_URL_LENGTH = 2048;
@@ -78,6 +79,7 @@ export class AppOpenPopupItemDto {
   @IsString()
   @MaxLength(MAX_URL_LENGTH)
   @IsHttpUrlOrEmpty()
+  @IsNotPartnerTrackingUrl()
   link!: string;
 
   @ApiProperty({ enum: APP_OPEN_POPUP_DURATIONS })

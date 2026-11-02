@@ -39,6 +39,10 @@ import {
   mergeCatalogProductVariants,
 } from './catalog-product-held-variants';
 import {
+  DUPLICATE_VARIANT_SKU_MESSAGE,
+  findDuplicateVariantSku,
+} from './commerce-order-history';
+import {
   toPublicCatalogBanner,
   toPublicCatalogProduct,
 } from './public-catalog';
@@ -282,6 +286,7 @@ export class CatalogService {
     await this.assertCatalogBrandMutable(dto.brand_id, access, session);
     await this.assertSlugAvailable(dto.slug, undefined, session);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
+    this.assertUniqueVariantSkus(dto.variants);
     const document = {
       ...dto,
       brand_id: new Types.ObjectId(dto.brand_id),
@@ -339,6 +344,7 @@ export class CatalogService {
     // #4369 D1: keep each stored size's held stock and unsent fields; refuse
     // dropping a SKU whose reserved_quantity is above 0.
     if (dto.variants !== undefined) {
+      this.assertUniqueVariantSkus(dto.variants);
       assertNoHeldVariantDropped(existing.variants ?? [], dto.variants);
     }
     const fields = this.buildProductSetFields(dto, actor);
@@ -346,6 +352,9 @@ export class CatalogService {
       fields.variants = mergeCatalogProductVariants(
         existing.variants ?? [],
         dto.variants,
+      );
+      this.assertUniqueVariantSkus(
+        fields.variants as ReadonlyArray<{ sku?: unknown }>,
       );
     }
 
@@ -395,13 +404,36 @@ export class CatalogService {
     );
   }
 
+  /**
+   * #4255: admin shop list is shops-only (brands with a non-empty shop_slug),
+   * so page 67 can list every shop within the 100-row cap.
+   */
   async listAdminShops(
     query: ListCatalogDto = {},
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    return this.listAdminBrandRows(query, access, { shopsOnly: true });
+  }
+
+  async listAdminBrands(
+    query: ListCatalogDto = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return this.listAdminBrandRows(query, access, { shopsOnly: false });
+  }
+
+  private async listAdminBrandRows(
+    query: ListCatalogDto,
+    access: AdminGeoAccess,
+    options: { shopsOnly: boolean },
+  ) {
     const filter: QueryFilter<Brand> = { disabled: false };
     if (query.search) {
       filter.brand_name = mongoCaseInsensitiveRegex(query.search);
+    }
+    if (options.shopsOnly) {
+      // Non-empty shop link name — brands without a shop stay off page 67.
+      filter.shop_slug = { $gt: '' };
     }
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
@@ -417,11 +449,45 @@ export class CatalogService {
     return shops.map((shop) => projectBrandPresentation(shop as Brand));
   }
 
-  async listAdminBrands(
-    query: ListCatalogDto = {},
-    access: AdminGeoAccess = HQ_ACCESS,
+  /**
+   * #4255: same rules as `updateShop` uniqueness — normalized slug, own brand
+   * reads as free, empty after normalize answers `empty`.
+   */
+  async checkShopSlug(rawSlug: string, brandId?: string) {
+    if (typeof rawSlug !== 'string') {
+      throw new BadRequestException('slug must be a string');
+    }
+    if (rawSlug.length > 120) {
+      throw new BadRequestException(
+        'slug must be shorter than or equal to 120 characters',
+      );
+    }
+    const slug = this.normalizeSlug(rawSlug);
+    if (!slug) {
+      return { slug: '', available: false, reason: 'empty' as const };
+    }
+    const filter: QueryFilter<Brand> = { shop_slug: mongoEq(slug) };
+    if (brandId) {
+      this.assertObjectId(brandId);
+      filter._id = { $ne: requireObjectId(brandId) };
+    }
+    const existing = await this.brandModel
+      .findOne(mongoFilter(filter))
+      .select('_id')
+      .lean()
+      .exec();
+    if (existing) {
+      return { slug, available: false, reason: 'taken' as const };
+    }
+    return { slug, available: true, reason: null };
+  }
+
+  private assertUniqueVariantSkus(
+    variants: ReadonlyArray<{ sku?: unknown }> | null | undefined,
   ) {
-    return this.listAdminShops(query, access);
+    if (findDuplicateVariantSku(variants)) {
+      throw new BadRequestException(DUPLICATE_VARIANT_SKU_MESSAGE);
+    }
   }
 
   async updateShop(

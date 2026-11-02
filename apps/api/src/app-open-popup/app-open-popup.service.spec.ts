@@ -6,6 +6,7 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
@@ -52,6 +53,7 @@ describe('AppOpenPopupService', () => {
   const findOneAndUpdate = jest.fn();
   const upload = jest.fn();
   const listCountries = jest.fn();
+  const append = jest.fn().mockResolvedValue(undefined);
 
   function stubRead(doc: unknown) {
     findOne.mockReturnValue({ lean: () => ({ exec: async () => doc }) });
@@ -92,6 +94,7 @@ describe('AppOpenPopupService', () => {
               ),
           },
         },
+        { provide: AdminActivityService, useValue: { append } },
       ],
     }).compile();
     return moduleRef.get(AppOpenPopupService);
@@ -283,6 +286,31 @@ describe('AppOpenPopupService', () => {
       const service = await buildService();
       const result = await service.replaceAll({ popups: [inputItem()] });
       expect(result.popups.map((p) => p.id)).toEqual(['saved']);
+    });
+
+    it('replaceAll > with actor > appends app_open_popups.replaced', async () => {
+      append.mockClear();
+      stubRead({ popups: [storedItem({ popup_id: 'old' })] });
+      stubWrite({
+        popups: [storedItem({ popup_id: 'saved', order: 1 })],
+      });
+      const service = await buildService();
+      await service.replaceAll(
+        { popups: [inputItem()] },
+        HQ_ACCESS,
+        undefined,
+        { id: 'admin-1', label: 'Ops' },
+      );
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'app_open_popups.replaced',
+          metadata: expect.objectContaining({
+            changes: expect.arrayContaining([
+              expect.objectContaining({ field: 'popups' }),
+            ]),
+          }),
+        }),
+      );
     });
   });
 

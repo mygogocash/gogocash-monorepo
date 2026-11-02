@@ -28,6 +28,8 @@ import {
   InvolveRefreshPreviewDto,
   MyCashbackAdjudicationDto,
   MyCashbackAdjudicationPreviewDto,
+  PartnerRefreshApplyDto,
+  PartnerRefreshPreviewDto,
   StrandedListQueryDto,
   UnclaimedListQueryDto,
 } from './dto/money-operation.dto';
@@ -73,6 +75,15 @@ export class AdminMoneyOperationsController {
   @Get('held-conversions')
   async listHeld(@Req() request: Request) {
     return this.service.listHeldConversions(
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  /** #4955 — SEC-9 hold rule metadata (auto_enabled always false for now). */
+  @Roles('viewer')
+  @Get('held-conversion-rules')
+  async listHeldRules(@Req() request: Request) {
+    return this.service.listHeldConversionRules(
       await this.adminScope.resolveFromRequest(request),
     );
   }
@@ -221,6 +232,38 @@ export class AdminMoneyOperationsController {
     @Req() request: Request,
   ) {
     return this.service.applyInvolveRefresh(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  /** #4955 — multi-partner refresh preview (read-only). */
+  @Roles('approver')
+  @RequirePermission('conversion:manage')
+  @Post('partner-refresh/preview')
+  async previewPartnerRefresh(
+    @Body() body: PartnerRefreshPreviewDto,
+    @Req() request: Request,
+  ) {
+    return this.service.previewPartnerRefresh(
+      body,
+      requireAdminActor(request),
+      await this.adminScope.resolveFromRequest(request),
+    );
+  }
+
+  /**
+   * #4955 — multi-partner refresh apply. Fail-closed behind
+   * ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.
+   */
+  @Roles('superadmin')
+  @Post('partner-refresh/apply')
+  async applyPartnerRefresh(
+    @Body() body: PartnerRefreshApplyDto,
+    @Req() request: Request,
+  ) {
+    return this.service.applyPartnerRefresh(
       body,
       requireAdminActor(request),
       await this.adminScope.resolveFromRequest(request),

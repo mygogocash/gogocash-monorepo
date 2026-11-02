@@ -2917,6 +2917,13 @@ describe('UserService account deletion', () => {
       // inviter qualified for. A yes/no about the programme, not a person.
       referral_bonus_eligible:
         "decides the INVITER's bonus eligibility, says nothing about this person",
+      // #4336: the account this one was merged into (nothing writes it until
+      // the merge write ships). It names the KEPT account, not this person;
+      // the already-merged refusal and the forwarding of later sign-ins and
+      // orders read it, so blanking it would let money for this account land
+      // nowhere. The kept account's own erasure handles its personal data.
+      merged_into_user_id:
+        'names the kept account of a merge, says nothing about this person',
 
       // Non-identifying account state.
       country: 'coarse geography, not identifying alone',

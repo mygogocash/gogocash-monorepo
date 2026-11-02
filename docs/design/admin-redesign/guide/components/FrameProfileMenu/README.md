@@ -32,7 +32,7 @@ The account button at the end of the admin frame's top bar, and the menu it open
 
 - Do keep the entries in this order: Admin guide, Profile, Account settings, Sign out.
 - Do close the menu on Escape and return focus to the button, on a press outside the menu, and after following an entry.
-- Don't add a theme switch. The frame is light only until D2 (#4358).
+- Don't add a theme switch. Light and dark are chosen on Account settings and on the sign-in page (pages 83 and 81); the frame follows the choice (D2, #4358).
 - Don't add entries beyond these four without a new decision on page 80 · 1D.
 
 ## Source

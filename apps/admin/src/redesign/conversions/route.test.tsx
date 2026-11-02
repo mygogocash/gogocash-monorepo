@@ -6,8 +6,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ConversionPage from "@/app/(admin)/(others-pages)/conversion/page";
 import ConversionPageClient from "@/app/(admin)/(others-pages)/conversion/ConversionPageClient";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import CreatedConversionsRoute from "@/redesign/created-conversions/route";
 
 import ConversionsRoute from "./route";
+
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+}));
+
+vi.mock("./ConversionListsPage", () => ({
+  default: () => <div data-testid="conversion-lists-page" />,
+}));
+
+vi.mock("@/redesign/created-conversions/CreatedConversionsPage", () => ({
+  default: () => <div data-testid="created-conversions-page" />,
+}));
 
 const props = {
   params: Promise.resolve({}),
@@ -39,9 +56,10 @@ function treeOf(node: ReactNode): ReactNode {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/conversion: the design-mix switch for conversion lists (#4357)", () => {
+describe("/conversion: the design-mix switch for conversion lists (#4205)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=conversions > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,conversions");
     const route = findElement(await ConversionPage(props), ConversionsRoute);
@@ -59,9 +77,46 @@ describe("/conversion: the design-mix switch for conversion lists (#4357)", () =
     ).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given no tab > then the redesigned Conversion lists, not today's tab", () => {
+    search.tab = null;
+    render(<ConversionsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("conversion-lists-page")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given tab=lists > then the redesigned Conversion lists", () => {
+    search.tab = "lists";
+    render(<ConversionsRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByTestId("conversion-lists-page")).toBeTruthy();
+  });
+
+  it("given tab=created > then today's Created tab stays (it belongs to #4206)", () => {
+    search.tab = "created";
     render(<ConversionsRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByTestId("conversion-lists-page")).toBeNull();
+  });
+
+  it("given both pieces on > then each tab gets its own redesigned page", async () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,conversions,created-conversions",
+    );
+    const page = (await ConversionPage(props)) as ReactElement;
+    const created = findElement(page, CreatedConversionsRoute);
+    expect(created).not.toBeNull();
+    const lists = (created!.props as { legacy: ReactElement }).legacy;
+    expect(lists.type).toBe(ConversionsRoute);
+
+    search.tab = null;
+    const first = render(page);
+    expect(await first.findByTestId("conversion-lists-page")).toBeTruthy();
+    first.unmount();
+
+    search.tab = "created";
+    const second = render(page);
+    expect(await second.findByTestId("created-conversions-page")).toBeTruthy();
+    expect(second.queryByTestId("conversion-lists-page")).toBeNull();
   });
 
   it("given every piece of this route off > then the page is today's page, untouched", async () => {

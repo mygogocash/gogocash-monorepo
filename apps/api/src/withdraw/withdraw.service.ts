@@ -72,7 +72,16 @@ import {
   assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
-import { provenPayoutWallet } from './payout-wallet';
+import { provenPayoutWallet, signsInWithMiniPayWallet } from './payout-wallet';
+import {
+  PAYOUT_WALLET_COOLDOWN_MS,
+  assertPayoutWalletCooldownOver,
+  payoutWalletNotSignInWallet,
+  payoutWalletProofRequired,
+} from './manual-payout-wallet';
+import { ReauthProofService } from 'src/auth/reauth-proof.service';
+import type { ReauthProofMethod } from 'src/auth/schemas/reauth-proof.schema';
+import { isAddSignInStepUpEnabled } from 'src/auth/add-sign-in-step-up-switch';
 import {
   findManualStablecoinChain,
   resolveManualPayoutChain,
@@ -186,6 +195,11 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
+import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  frozenWalletCreditRefusal,
+  isWalletFrozen,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
@@ -565,6 +579,10 @@ export class WithdrawService {
     private readonly marketAvailability: MarketAvailabilityService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional() private readonly countries?: CountriesService,
+    // #4661: spends the `payout_wallet` proof on the manual MiniPay route.
+    // Optional and last, so every existing construction still compiles; when
+    // it is missing, a payout to another wallet is refused (fail closed).
+    @Optional() private readonly reauthProofs?: ReauthProofService,
   ) {}
 
   /**
@@ -4155,6 +4173,16 @@ export class WithdrawService {
             replayed: false,
           };
         }
+        // #4661: without an active authorization this lane stores the body's
+        // address for an admin to approve. It may name only the account's
+        // MiniPay sign-in wallet (provenPayoutWallet, #4655); no address stays
+        // allowed, as before.
+        const bodyAddress = String(createWithdrawDto.address ?? '')
+          .trim()
+          .toLowerCase();
+        if (bodyAddress && bodyAddress !== provenPayoutWallet(user)) {
+          throw payoutWalletNotSignInWallet();
+        }
         const balance = await this.assertWithinBalance(
           id,
           amountNet,
@@ -4694,6 +4722,85 @@ export class WithdrawService {
   }
 
   /**
+   * #4661: whether a manual MiniPay request may name `address`, and what its
+   * row records about that.
+   *
+   * - The account's MiniPay sign-in wallet (provenPayoutWallet, #4655): as
+   *   before, with no proof.
+   * - An account that does not sign in with a MiniPay wallet: as before (a
+   *   founder call), and its row is flagged for the paying admin.
+   * - Any other wallet of a MiniPay sign-up: refused while
+   *   ADD_SIGN_IN_STEP_UP_ENABLED is off. While it is on, only with a
+   *   `payout_wallet` proof from POST /auth/reauth/add-sign-in (#4417),
+   *   spent here once; the payout then waits PAYOUT_WALLET_COOLDOWN_MS
+   *   before it can be marked paid.
+   *
+   * Runs before the per-member lock, so the proof is spent exactly once even
+   * when the transaction retries. A later refusal (email, balance, one
+   * pending request) leaves it spent, and the member confirms again. The
+   * proof is never logged.
+   */
+  private async checkManualPayoutWallet(
+    user: {
+      _id: unknown;
+      id_firebase?: unknown;
+      address?: unknown;
+      sessions_revoked_at?: unknown;
+    },
+    address: string,
+    reauthProof: unknown,
+  ): Promise<{
+    differs: boolean;
+    stepUpMethod?: ReauthProofMethod;
+    cooldownEndsAt?: Date;
+  }> {
+    const signInWallet = provenPayoutWallet(user);
+    if (signInWallet !== null && address === signInWallet) {
+      return { differs: false };
+    }
+    // Founder call (#4661): an account that does not sign in with a MiniPay
+    // wallet keeps today's rule; only the admin flag is new for it.
+    if (!signsInWithMiniPayWallet(user)) {
+      return { differs: true };
+    }
+    // Fail closed until the #4417 step-up regime is live.
+    if (!isAddSignInStepUpEnabled()) {
+      throw payoutWalletNotSignInWallet();
+    }
+    if (!this.reauthProofs) {
+      this.logger.error(
+        'ReauthProofService is not wired; refusing a manual payout to another wallet',
+      );
+      throw payoutWalletProofRequired();
+    }
+    const userId = String(user._id);
+    const now = new Date();
+    const spent = await this.reauthProofs.consume({
+      proof: typeof reauthProof === 'string' ? reauthProof : '',
+      userId,
+      purpose: 'payout_wallet',
+      subject: userId,
+      issuedAfter:
+        user.sessions_revoked_at instanceof Date
+          ? user.sessions_revoked_at
+          : undefined,
+      now,
+    });
+    // `=== false`, as in AuthService.spendAddSignInProof.
+    if (spent.ok === false) {
+      this.logger.warn(
+        `Manual payout to another wallet refused for user=${userId}: ${spent.reason}`,
+      );
+      throw payoutWalletProofRequired();
+    }
+    return {
+      differs: true,
+      stepUpMethod: spent.method,
+      cooldownEndsAt: new Date(now.getTime() + PAYOUT_WALLET_COOLDOWN_MS),
+    };
+  }
+
+  /**
    * MiniPay manual withdraw request.
    *
    * No on-chain call — the user's wallet is custodial (MiniPay) and they can
@@ -4781,6 +4888,14 @@ export class WithdrawService {
       await this.marketAvailability.getAvailability(),
     );
     await this.reconcileExpiredSignatureReservations(userId);
+    // #4661: a MiniPay sign-up is paid only to its MiniPay sign-in wallet,
+    // unless the member just proved it is them. The proof is spent here,
+    // once, before the per-member lock.
+    const payoutWallet = await this.checkManualPayoutWallet(
+      user,
+      canonicalAddress,
+      dto.reauth_proof,
+    );
 
     try {
       const command = await this.runSerializedWithdraw(
@@ -4918,6 +5033,15 @@ export class WithdrawService {
                 withdraw_mode: 'manual',
                 idempotency_key: idempotencyKey,
                 idempotency_effect_hash: idempotencyEffectHash,
+                // #4661: what the payout wallet check found, for the paying admin.
+                payout_address_differs_from_signin_wallet: payoutWallet.differs,
+                ...(payoutWallet.stepUpMethod
+                  ? {
+                      payout_wallet_step_up_method: payoutWallet.stepUpMethod,
+                      payout_wallet_cooldown_ends_at:
+                        payoutWallet.cooldownEndsAt,
+                    }
+                  : {}),
                 withdraw_fee_base: preview.base_fee,
                 withdraw_fee_discount: preview.discount,
                 withdraw_fee_final: preview.final_fee,
@@ -5190,6 +5314,9 @@ export class WithdrawService {
     if (isSelfVoidedWithdraw(before)) {
       throw selfVoidedWithdrawConflict('admin');
     }
+    // #4661: a payout to a wallet that is not the member's sign-in wallet
+    // waits out its cool-down. Refused before the receipt check and any write.
+    assertPayoutWalletCooldownOver(before, new Date());
     const acknowledgedCurrency = dto.acknowledged_currency.toUpperCase();
     const acknowledgedRecipient = dto.acknowledged_recipient.toLowerCase();
     const expectedCurrency = String(before.currency ?? '').toUpperCase();
@@ -7290,6 +7417,31 @@ export class WithdrawService {
             code: 'COMPENSATION_FROM_MEMBER_WALLET',
             message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
           });
+        }
+        // #5124: a frozen wallet takes no reward (decision A on #3504). The
+        // member row is locked in this transaction, the per-member
+        // serialization point withdrawals and wallet adjustments use, so a
+        // freeze that lands after the lookup above is still refused. Quest
+        // rank prizes skip this until the founder answers batch question 5.
+        if (!questRank) {
+          const member = await this.userModel
+            .findOneAndUpdate(
+              { _id: new Types.ObjectId(userId) },
+              { $inc: { withdraw_lock_seq: 1 } },
+              {
+                returnDocument: 'after',
+                session,
+                projection: MEMBER_CREDIT_STATE_PROJECTION,
+              },
+            )
+            .lean()
+            .exec();
+          if (!member) {
+            throw new HttpException({ message: 'User not found' }, 400);
+          }
+          if (isWalletFrozen(member)) {
+            throw frozenWalletCreditRefusal();
+          }
         }
         [conversion] = (await this.conversionModel.create([data], {
           session,
