@@ -216,7 +216,7 @@ describe("MemberBenefitsPage as board 3A draws it (owner, 25 Oct 2026)", () => {
     expect(within(card).getByText("Membership")).toBeTruthy();
     expect(within(card).getByText("Active")).toBeTruthy();
     expect(within(card).getByText("01/10/2026 to 31/10/2026")).toBeTruthy();
-    expect(within(card).getByText("500 THB")).toBeTruthy();
+    expect(within(card).getByText("500.00 THB")).toBeTruthy();
     expect(
       within(card)
         .getByRole("link", { name: "Open membership admin →" })

@@ -31,6 +31,9 @@ function runGateOnce(...args: string[]) {
   return readOnlyRuns.get(key)!;
 }
 
+/** The baseline's size when the gate landed (#5307). It only goes down. */
+const BASELINE_AT_MOST = 16;
+
 function fixture(name: string) {
   return resolve(adminRoot, "lint-fixtures/redesign-guards", name);
 }
@@ -63,6 +66,26 @@ describe("check-redesign-guards", () => {
     ],
     ["plural fees", "MONEY-TO-FIXED  ::  row.totalFees.toFixed(2)"],
     [
+      "a two-decimal formatter kept under a name that is not money (#5318 r2 M1)",
+      'MONEY-FRACTION-DIGITS  ::  Intl.NumberFormat("en-US", { maximumFractionDigits: 2',
+    ],
+    [
+      "money at Intl's default decimals",
+      'MONEY-FRACTION-DIGITS  ::  row.cashback.toLocaleString("en-US")',
+    ],
+    [
+      "an inline formatter at default decimals",
+      'MONEY-FRACTION-DIGITS  ::  Intl.NumberFormat("en-GB")',
+    ],
+    [
+      "a kept formatter at default decimals",
+      'MONEY-FRACTION-DIGITS  ::  Intl.NumberFormat("de-DE")',
+    ],
+    [
+      "whole satang printed as baht",
+      "MONEY-TO-FIXED  ::  cutMoneyToMinor(row.amount).toFixed(2)",
+    ],
+    [
       'code after accept="image/*"',
       "MONEY-TO-FIXED  ::  row.amount.toFixed(1)",
     ],
@@ -82,6 +105,14 @@ describe("check-redesign-guards", () => {
     [
       "new Date(x).toLocaleString()",
       "VIEWER-ZONE-DATE  ::  new Date(row.createdAt).toLocaleString(",
+    ],
+    [
+      "date options on a value not named for a date",
+      'VIEWER-ZONE-DATE  ::  row.opened.toLocaleString("en-GB", { day: "2-digit" })',
+    ],
+    [
+      "Bangkok on one branch only",
+      'VIEWER-ZONE-DATE  ::  row.createdAt.toLocaleTimeString("en-GB", { timeZone: isBangkok',
     ],
   ])("given %s > then it exits 1 and names it", (_label, expected) => {
     const result = runGateOnce(fixture("offenders.tsx"));
@@ -154,6 +185,49 @@ describe("check-redesign-guards", () => {
     expect(result.status).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toMatch(/known finding\(s\) still to fix/);
+  });
+});
+
+describe("check-redesign-guards baseline", () => {
+  let dir = "";
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = "";
+  });
+
+  const copy = {
+    file: "lint-fixtures/redesign-guards/duplicate.test.tsx",
+    rule: "test-query-client",
+    token: "new QueryClient()",
+  };
+
+  it("given a second copy of a known finding > then the second copy still fails", () => {
+    dir = mkdtempSync(join(tmpdir(), "redesign-guards-"));
+    const file = join(dir, "baseline.json");
+    writeFileSync(file, JSON.stringify({ findings: [copy] }));
+    const one = runGate("--baseline", file, fixture("duplicate.test.tsx"));
+    expect(one.status).toBe(1);
+    expect(one.stderr).toContain("1 finding(s) in 1 file(s)");
+
+    writeFileSync(file, JSON.stringify({ findings: [copy, copy] }));
+    expect(
+      runGate("--baseline", file, fixture("duplicate.test.tsx")).status,
+    ).toBe(0);
+  });
+
+  /**
+   * The ratchet: `--allow-new` can add entries, so the size is pinned here as
+   * well, where a reviewer sees it change. Lower the cap when a fix shrinks the
+   * baseline; never raise it.
+   */
+  it("given the committed baseline > then it holds no more findings than when the gate landed", () => {
+    const committed = JSON.parse(
+      readFileSync(
+        resolve(adminRoot, "scripts/redesign-guards-baseline.json"),
+        "utf8",
+      ),
+    ) as { findings: unknown[] };
+    expect(committed.findings.length).toBeLessThanOrEqual(BASELINE_AT_MOST);
   });
 });
 
@@ -234,11 +308,82 @@ describe("scanSource", () => {
   const rules = (source: string, file = "src/redesign/x/model.ts") =>
     scanSource(source, file).findings.map((f) => f.rule);
 
-  it("given the kit formatter > then it may set money decimals", () => {
+  it("given the kit formatter's own file > then a rounding Intl money formatter is still caught", () => {
     const source =
       'const MONEY = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2 });';
-    expect(rules(source, "src/redesign/format.ts")).toEqual([]);
+    expect(rules(source, "src/redesign/format.ts")).toEqual([
+      "money-fraction-digits",
+    ]);
     expect(rules(source)).toEqual(["money-fraction-digits"]);
+  });
+
+  it("given a formatter kept under a name > then what its format calls print decides money", () => {
+    const kept =
+      'const TWO_DP = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });\n';
+    expect(rules(`${kept}TWO_DP.format(row.payout);`)).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(rules(`${kept}TWO_DP.formatToParts(row.payout);`)).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(rules(`${kept}TWO_DP.format(row.rate);`)).toEqual([]);
+    expect(rules(`${kept}TWO_DP?.formatRange(row.payout, row.cap);`)).toEqual([
+      "money-fraction-digits",
+    ]);
+    // Another formatter whose name merely ends the same way.
+    expect(rules(`${kept}ALSO_TWO_DP.format(row.payout);`)).toEqual([]);
+    expect(
+      rules(
+        'const $fmt = new Intl.NumberFormat("en-US");\n$fmt.format(row.amount);',
+      ),
+    ).toEqual(["money-fraction-digits"]);
+  });
+
+  it("given money at Intl's default decimals > then it is caught, and counts and dates are not", () => {
+    expect(rules('row.amount.toLocaleString("en-US");')).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(rules("new Intl.NumberFormat().format(total_thb);")).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(rules("(row.amount / 100).toLocaleString();")).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(rules("Number(row.payout ?? 0).toLocaleString();")).toEqual([
+      "money-fraction-digits",
+    ]);
+    expect(
+      rules('const MONEY = new Intl.NumberFormat("en-US");', "src/x.ts"),
+    ).toEqual(["money-fraction-digits"]);
+    expect(rules('row.rewards.length.toLocaleString("en-US");')).toEqual([]);
+    // A count of programmes that prohibit cashback is a count.
+    expect(
+      rules('data.counts.prohibits_cashback.toLocaleString("en-US");'),
+    ).toEqual([]);
+    expect(rules('(bytes / KB).toLocaleString("en-US");')).toEqual([]);
+    expect(rules("prizes.size.toLocaleString();")).toEqual([]);
+    expect(rules("row.payoutDate.toLocaleString();")).toEqual([
+      "viewer-zone-date",
+    ]);
+  });
+
+  it("given a Bangkok zone > then only the zone as the whole value passes", () => {
+    const zone = (value: string) =>
+      rules(
+        `row.createdAt.toLocaleDateString("en-GB", { timeZone: ${value} });`,
+      );
+    expect(zone('"Asia/Bangkok"')).toEqual([]);
+    expect(zone("BANGKOK_TIMEZONE")).toEqual([]);
+    expect(zone("contracts.BANGKOK_TIMEZONE")).toEqual([]);
+    expect(zone('isBangkok ? "Asia/Bangkok" : undefined')).toEqual([
+      "viewer-zone-date",
+    ]);
+    expect(zone("BANGKOK_TIMEZONE || viewerZone")).toEqual([
+      "viewer-zone-date",
+    ]);
+    expect(zone("viewerZone ?? BANGKOK_TIMEZONE")).toEqual([
+      "viewer-zone-date",
+    ]);
   });
 
   it("given a test file > then the money rules stay quiet and the query client rule runs", () => {
@@ -263,6 +408,11 @@ describe("scanSource", () => {
     expect(rules("cutMoney2(row.amount).toFixed(0)")).toEqual([
       "money-to-fixed",
     ]);
+    // Whole satang printed as baht: 12.34 would read "1234.00".
+    expect(rules("cutMoneyToMinor(row.amount).toFixed(2)")).toEqual([
+      "money-to-fixed",
+    ]);
+    expect(rules("sumMoneyLines(row.amounts).toFixed(2)")).toEqual([]);
     expect(rules("Number(row.amount).toFixed(2)")).toEqual(["money-to-fixed"]);
     expect(rules("(satang / 100).toFixed(2)")).toEqual(["money-to-fixed"]);
     expect(rules("(row.max_cap).toFixed(2)")).toEqual(["money-to-fixed"]);

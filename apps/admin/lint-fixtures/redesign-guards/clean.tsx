@@ -18,12 +18,23 @@ const SHARE = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
 });
 
+/** Named for money, but a percent: the percent style is never money. */
+const CASHBACK = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+/** Intl's default decimals are right for a count. */
+const NUMBER = new Intl.NumberFormat("en-US");
+
 type Row = {
   amount: number;
   rate: number;
   feePercent: number;
   priceInPoints: number;
+  rewards: string[];
   createdAt: Date;
+  payoutDate: Date;
 };
 
 export function cutMoney(row: Row) {
@@ -48,6 +59,9 @@ export function countsAndPercents(
       maximumFractionDigits: 1,
     }),
     row.priceInPoints.toLocaleString("en-US", { maximumFractionDigits: 0 }),
+    CASHBACK.format(row.rate),
+    row.rewards.length.toLocaleString("en-US"),
+    NUMBER.format(row.rewards.length),
   ];
 }
 
@@ -60,6 +74,7 @@ export function bangkokDates(row: Row) {
     row.createdAt.toLocaleDateString("en-GB", { timeZone: BANGKOK_TIMEZONE }),
     row.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Bangkok" }),
     new Date(row.createdAt).toLocaleString("en-GB", { timeZone: BANGKOK }),
+    row.payoutDate.toLocaleString("en-GB", { timeZone: BANGKOK }),
     new Intl.DateTimeFormat("en-GB", BANGKOK_DAY).format(row.createdAt),
     // guard-ok: viewer-zone-date a label date built at UTC midnight and read back in UTC
     new Intl.DateTimeFormat("en-GB", { timeZone: "UTC" }).format(row.createdAt),

@@ -4,11 +4,29 @@
  *
  * Not reachable from the app; `lint-fixtures/` is outside `src`.
  */
-import { cutMoney2 } from "@gogocash/contracts";
+import { cutMoney2, cutMoneyToMinor } from "@gogocash/contracts";
 
-type Row = { amount: number; fee: number; totalFees: number; createdAt: Date };
+type Row = {
+  amount: number;
+  fee: number;
+  totalFees: number;
+  payout: number;
+  cashback: number;
+  currency: string;
+  createdAt: Date;
+  opened: Date;
+};
 
 const MONEY_OPTIONS = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+
+/** Kept under a name that is not money: only its `.format(...)` says money. */
+const TWO_DP = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 2,
+});
+
+/** Intl's default decimals: rounds at the third decimal and does not pad. */
+const PLAIN = new Intl.NumberFormat("de-DE");
 
 export function roundedMoney(row: Row) {
   return {
@@ -25,6 +43,11 @@ export function roundedMoney(row: Row) {
     optionsInAVariable: row.amount.toLocaleString("en-US", MONEY_OPTIONS),
     cutThenRounded: cutMoney2(row.amount).toFixed(0),
     pluralFees: row.totalFees.toFixed(2),
+    namedFormatter: `${TWO_DP.format(row.payout)} ${row.currency}`,
+    defaultDecimals: `${row.cashback.toLocaleString("en-US")} THB`,
+    inlineDefaultDecimals: new Intl.NumberFormat("en-GB").format(row.payout),
+    namedDefaultDecimals: PLAIN.format(row.cashback),
+    satangAsBaht: cutMoneyToMinor(row.amount).toFixed(2),
   };
 }
 
@@ -39,12 +62,16 @@ export function Upload({ row }: { row: Row }) {
 }
 
 /** One date per shape. This doc comment closes what `image/*` would open. */
-export function viewerZoneDates(row: Row) {
+export function viewerZoneDates(row: Row, isBangkok: boolean) {
   return [
     row.createdAt.toLocaleDateString("en-GB"),
     row.createdAt.toLocaleString("en-GB"),
     new Intl.DateTimeFormat("en-GB", { day: "2-digit" }).format(row.createdAt),
     new Date(row.createdAt).toLocaleString("en-GB"),
+    row.opened.toLocaleString("en-GB", { day: "2-digit" }),
+    row.createdAt.toLocaleTimeString("en-GB", {
+      timeZone: isBangkok ? "Asia/Bangkok" : undefined,
+    }),
   ];
 }
 

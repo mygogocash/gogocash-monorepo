@@ -8,10 +8,16 @@
  *   - `money-to-fixed`: `.toFixed(` on a money value, unless it prints an
  *     amount already cut to 2 decimals (`cutMoney2(x).toFixed(2)`);
  *   - `money-math-round`: `Math.round(` over a money value;
- *   - `money-fraction-digits`: `Intl.NumberFormat(` or `.toLocaleString(` that
- *     sets money decimals (`style: "currency"`, or fraction digits next to a
- *     money name), anywhere but the kit formatter. Options passed in a
- *     variable or spread from one declared in the same file are read too.
+ *   - `money-fraction-digits`: `Intl.NumberFormat(` or `.toLocaleString(` on
+ *     money, anywhere (the kit formatter cuts on the digits and needs no Intl).
+ *     Money decimals set (`style: "currency"`, or fraction digits next to a
+ *     money name) round; Intl's default decimals (a money value with no
+ *     fraction digits) round at the third decimal and do not pad. What is
+ *     formatted is the receiver, an inline `.format(...)`, and every
+ *     `NAME.format(...)` of the name a formatter is kept under, so
+ *     `const TWO_DP = new Intl.NumberFormat(...)` is judged by what it prints.
+ *     Options passed in a variable or spread from one declared in the same
+ *     file are read too.
  *
  * QUERY CLIENT (every file). `test-query-client`: `new QueryClient(`, also
  * aliased (`QueryClient as QC`) or namespaced (`RQ.QueryClient`). A test on
@@ -23,9 +29,11 @@
  * TIME ZONE (non-test files). `viewer-zone-date`: `toLocaleDateString(`,
  * `toLocaleTimeString(`, `Intl.DateTimeFormat(`, or a date `toLocaleString(`
  * (on `new Date(...)`, a date-named value, or with date options) whose options
- * do not pin `timeZone` to Asia/Bangkok (the literal, or a name with "bangkok"
- * in it such as `BANGKOK_TIMEZONE`). Without it the day is the viewer's: right
- * on a Bangkok laptop, wrong in CI (UTC) and for a reviewer in Los Angeles.
+ * do not pin `timeZone` to Asia/Bangkok: the literal, or a name with "bangkok"
+ * in it such as `BANGKOK_TIMEZONE`, as the whole value (`isBangkok ? ... :`
+ * or `?? BANGKOK_TIMEZONE` leaves a branch in the viewer's zone). Without it
+ * the day is the viewer's: right on a Bangkok laptop, wrong in CI (UTC) and
+ * for a reviewer in Los Angeles.
  * The Bangkok helpers to reach for instead are `bangkokDayKey`,
  * `bangkokDayStartUtcMs`, `bangkokMidnight` and `nextBangkokMidnight` from
  * `@gogocash/contracts`, and `bangkokToday` (`src/lib/programmeRules.ts`) and
@@ -40,8 +48,8 @@
  * URL in a string hides nothing. The rules are text patterns over that
  * comment-masked source, tuned to keep false positives low rather than to
  * catch everything. Known false negatives, accepted: a receiver named for
- * neither money nor a date, options built at runtime, and `.getDate()`-style
- * reads.
+ * neither money nor a date, options built at runtime, a formatter used from
+ * another file, and `.getDate()`-style reads.
  */
 import { parse } from "@typescript-eslint/parser";
 
@@ -139,9 +147,34 @@ function isMoneyIdentifier(identifier) {
 const hasMoneyName = (text) =>
   (text.match(/[A-Za-z_$][\w$]*/g) ?? []).some(isMoneyIdentifier);
 
-/** Receivers already cut to 2 decimals, so `.toFixed(2)` only prints them. */
-const CUT_FIRST =
-  /^(?:[\w$]+\.)?(?:cutMoney2|cutMoneyToMinor|sumMoneyLines)\s*\(/;
+/**
+ * The value an expression ends in is money: its last property chain ends in a
+ * money name and no part of the chain is a count or ratio. `row.payout`,
+ * `Number(row.amount)` and `(row.amount / 100)` are; `row.rewards.length`,
+ * `data.counts.prohibits_cashback`, `(bytes / KB)` and a date such as
+ * `row.payoutDate` are not. Stricter than `hasMoneyName`, for formatting that
+ * names no decimals at all.
+ */
+function isMoneyValue(expression) {
+  const chain =
+    /([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)[^A-Za-z_$]*$/.exec(
+      expression,
+    )?.[1] ?? "";
+  const parts = chain.split(".").map((part) => part.trim());
+  const last = parts.at(-1) ?? "";
+  return (
+    isMoneyIdentifier(last) &&
+    isMoneyIdentifier(parts.join("_")) &&
+    !DATE_RECEIVER.test(last)
+  );
+}
+
+/**
+ * Receivers already cut to 2 decimals, so `.toFixed(2)` only prints them. Not
+ * `cutMoneyToMinor`: it is whole satang, so `.toFixed(2)` prints 12.34 as
+ * "1234.00".
+ */
+const CUT_FIRST = /^(?:[\w$]+\.)?(?:cutMoney2|sumMoneyLines)\s*\(/;
 
 const DATE_OPTION =
   /\b(?:timeZone|dateStyle|timeStyle|weekday|era|year|month|day|hour|minute|second|hour12|hourCycle)\s*:/;
@@ -150,11 +183,9 @@ const DATE_OPTION =
 const DATE_RECEIVER =
   /^(?:date|time|day|now|today|when|timestamp)$|[a-z0-9_](?:Date|Time|At|Day|Stamp)$/;
 
+/** The zone is the whole value: nothing after it but the next key or the end. */
 const BANGKOK_ZONE =
-  /\btimeZone\s*:\s*(?:["'`]Asia\/Bangkok["'`]|[\w$.]*bangkok[\w$]*)/i;
-
-/** The kit formatter is the one place allowed to choose money decimals. */
-const KIT_FORMATTER = "src/redesign/format.ts";
+  /\btimeZone\s*:\s*(?:["'`]Asia\/Bangkok["'`]|[\w$.]*bangkok[\w$]*)\s*(?:[,}]|$)/i;
 
 const TEST_FILE = /\.(?:test|spec)\.[cm]?tsx?$/;
 
@@ -235,6 +266,21 @@ function optionsText(code, args) {
       resolved += ` ${balancedFrom(code, decl.index + decl[0].length - 1)}`;
   }
   return resolved;
+}
+
+/**
+ * The argument text of every `NAME.format(...)` (or `formatToParts`,
+ * `formatRange`) in the file: what a formatter kept under `NAME` prints.
+ */
+function keptFormatCalls(code, name) {
+  if (!name) return [];
+  const call = new RegExp(
+    `(?<![\\w$.])${name.replace(/\$/g, "\\$")}\\s*\\??\\.\\s*format(?:ToParts|Range|RangeToParts)?\\s*\\(`,
+    "g",
+  );
+  return [...code.matchAll(call)].map((m) =>
+    balancedFrom(code, m.index + m[0].length - 1),
+  );
 }
 
 /** `MONEY` in `const MONEY = new Intl.NumberFormat(`. */
@@ -368,37 +414,37 @@ export function scanSource(source, relFile) {
         add(m.index, "money-math-round", `Math.round${args}`);
     }
 
-    if (relFile.split("\\").join("/") !== KIT_FORMATTER) {
-      for (const m of code.matchAll(
-        /\bIntl\.NumberFormat\s*\(|\.toLocaleString\s*\(/g,
-      )) {
-        const args = balancedFrom(code, m.index + m[0].length - 1);
-        const options = optionsText(code, args);
-        if (/\bstyle\s*:\s*["'`]percent["'`]/.test(options)) continue;
-        const receiver = m[0].startsWith(".")
-          ? receiverBefore(code, m.index)
-          : "";
-        // What is formatted: the receiver, the name the formatter is kept
-        // under, and an inline `.format(...)` right after the call.
-        const after = m.index + m[0].length - 1 + args.length;
-        const formatCall = /^\s*\.format\s*\(/.exec(
-          code.slice(after, after + 40),
+    for (const m of code.matchAll(
+      /\bIntl\.NumberFormat\s*\(|\.toLocaleString\s*\(/g,
+    )) {
+      const args = balancedFrom(code, m.index + m[0].length - 1);
+      const options = optionsText(code, args);
+      if (/\bstyle\s*:\s*["'`]percent["'`]/.test(options)) continue;
+      const isMethod = m[0].startsWith(".");
+      const receiver = isMethod ? receiverBefore(code, m.index) : "";
+      const name = isMethod ? "" : assignedName(code, m.index);
+      // What is formatted: the receiver, an inline `.format(...)` right after
+      // the call, and every `NAME.format(...)` of the name it is kept under.
+      const after = m.index + m[0].length - 1 + args.length;
+      const formatCall = /^\s*\.format\s*\(/.exec(
+        code.slice(after, after + 40),
+      );
+      const formatted = [
+        receiver,
+        formatCall ? balancedFrom(code, after + formatCall[0].length - 1) : "",
+        ...keptFormatCalls(code, name),
+      ].filter(Boolean);
+      const money =
+        /\bstyle\s*:\s*["'`]currency["'`]/.test(options) ||
+        (/\b(?:minimum|maximum)FractionDigits\b/.test(options)
+          ? hasMoneyName(`${name} ${formatted.join(" ")} ${options}`)
+          : [name, ...formatted].some(isMoneyValue));
+      if (money) {
+        add(
+          m.index,
+          "money-fraction-digits",
+          `${receiver}${m[0].trim()}${args.slice(1)}`,
         );
-        const formatted = formatCall
-          ? balancedFrom(code, after + formatCall[0].length - 1)
-          : "";
-        const named = `${receiver} ${assignedName(code, m.index)} ${formatted} ${options}`;
-        const money =
-          /\bstyle\s*:\s*["'`]currency["'`]/.test(options) ||
-          (/\b(?:minimum|maximum)FractionDigits\b/.test(options) &&
-            hasMoneyName(named));
-        if (money) {
-          add(
-            m.index,
-            "money-fraction-digits",
-            `${receiver}${m[0].trim()}${args.slice(1)}`,
-          );
-        }
       }
     }
 

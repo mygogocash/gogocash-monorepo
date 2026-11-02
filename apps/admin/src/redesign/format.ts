@@ -44,8 +44,6 @@ const ONE = BigInt(1);
 const HUNDRED = BigInt(100);
 const MICRO_PER_MINOR = BigInt(1_000_000);
 
-const EXPONENT_FORM = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/i;
-
 /**
  * Whole satang (or cents) in a plain decimal, cut toward zero, never rounded,
  * done on the digits so no binary float is involved at any size.
@@ -54,6 +52,12 @@ const EXPONENT_FORM = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/i;
  * of the shared `cutMoney2` rule, so binary noise cannot cost a satang.
  * "0.7999999999999999" (0.7 + 0.1) is 80 satang, and a string and the number
  * it spells always cut the same way.
+ *
+ * The guard is absolute, as in `cutMoney2`. A double computed by arithmetic
+ * can carry noise wider than a millionth of a satang from about 67 million up,
+ * so such a sum can still print a satang low (99999999.99 - 0.01 prints
+ * "99,999,999.97"). The redesign gets totals already cut by the server
+ * (`sumMoneyLines`); the shared cut and this one change together in #5322.
  */
 function minorOfDecimal(sign: string, whole: string, fraction = ""): bigint {
   const digits = `${fraction}000000000`.slice(0, 9);
@@ -61,22 +65,6 @@ function minorOfDecimal(sign: string, whole: string, fraction = ""): bigint {
   if (digits[8] >= "5") micro += ONE;
   const minor = micro / MICRO_PER_MINOR;
   return sign === "-" ? -minor : minor;
-}
-
-/** "5e-7" or "1.5e+21" as plain sign, whole and fraction digits. */
-function plainDigits(
-  sign: string,
-  whole: string,
-  fraction: string,
-  power: number,
-): [string, string, string] {
-  const digits = `${whole}${fraction}`;
-  const point = whole.length + power;
-  if (point <= 0) return [sign, "0", `${"0".repeat(-point)}${digits}`];
-  if (point >= digits.length) {
-    return [sign, `${digits}${"0".repeat(point - digits.length)}`, ""];
-  }
-  return [sign, digits.slice(0, point), digits.slice(point)];
 }
 
 /**
@@ -93,11 +81,10 @@ function minorOfNumber(amount: number): bigint {
   const text = String(amount);
   const plain = NUMERIC_STRING.exec(text);
   if (plain) return minorOfDecimal(plain[1], plain[2], plain[3]);
-  const exp = EXPONENT_FORM.exec(text);
-  if (!exp) return ZERO;
-  return minorOfDecimal(
-    ...plainDigits(exp[1], exp[2], exp[3] ?? "", Number(exp[4])),
-  );
+  // The rest print in exponent form, which `String` uses only from 1e21 up
+  // (every such double is whole, handled above) or below 1e-6: far less than
+  // a satang.
+  return ZERO;
 }
 
 /** `-1,234.56` from whole satang, with no float in between. */

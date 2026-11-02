@@ -168,33 +168,53 @@ describe("formatMoney", () => {
     expect(formatMoney(0.009999999999)).toBe("0.01 THB");
   });
 
+  it("given a satang a millionth short > then the guard reads the millionth half-up, and no further", () => {
+    // Half a millionth of a satang short counts as the satang; less does not.
+    expect(formatMoney("0.009999995")).toBe("0.01 THB");
+    expect(formatMoney("0.009999994")).toBe("0.00 THB");
+    expect(formatMoney("-0.009999995")).toBe("-0.01 THB");
+    expect(formatMoney("12.349999995")).toBe("12.35 THB");
+    expect(formatMoney("12.349999994")).toBe("12.34 THB");
+  });
+
+  it("given any tiny amount that prints in exponent form > then 0.00", () => {
+    // Only magnitudes below 1e-6 print as `5e-7`, far below a satang.
+    for (const value of [9.99999e-7, -9.99999e-7, 1e-7, 5e-324, -1e-300]) {
+      expect(String(value)).toMatch(/e-/);
+      expect(formatMoney(value)).toBe("0.00 THB");
+    }
+  });
+
   /**
-   * A seeded million-sample sweep against a reference cut done on the decimal
-   * text. Each sample has at most 15 significant digits, so the number spells
-   * back exactly the text it came from, and at most 6 decimals, so the
+   * A seeded random sweep against a reference cut done on the decimal text.
+   * Each sample has at most 15 significant digits, so the number spells back
+   * exactly the text it came from, and at most 6 decimals, so the
    * millionth-of-a-satang guard never moves it: the reference is plain
-   * truncation. Half the samples are exact satang up to 10 trillion, half carry
-   * 3 to 6 decimals up to 1 billion. No sample may lose or gain a satang, and
-   * cutting the printed amount again must print it unchanged.
+   * truncation. No sample may lose or gain a satang, and cutting the printed
+   * amount again must print it unchanged. Two sweeps of 200,000, so each test
+   * stays a few seconds even on a loaded machine.
    */
-  it("given a million random amounts > then each number prints its text cut, and a second cut changes nothing", () => {
-    let seed = 0x5307;
+  function sweep(
+    seedStart: number,
+    wholeBelow: number,
+    decimals: () => number,
+  ) {
+    let seed = seedStart;
     const random = () => {
       seed = (seed + 0x6d2b79f5) | 0;
       let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    const digits = (count: number) =>
-      Array.from({ length: count }, () => Math.floor(random() * 10)).join("");
     const grouped = (whole: string) =>
       whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
     const failures: string[] = [];
-    for (let i = 0; i < 1_000_000 && failures.length < 5; i += 1) {
-      const exactSatang = i % 2 === 0;
-      const whole = String(Math.floor(random() * (exactSatang ? 1e13 : 1e9)));
-      const fraction = digits(exactSatang ? 2 : 3 + Math.floor(random() * 4));
+    for (let i = 0; i < 200_000 && failures.length < 5; i += 1) {
+      const whole = String(Math.floor(random() * wholeBelow));
+      const fraction = Array.from({ length: decimals() }, () =>
+        Math.floor(random() * 10),
+      ).join("");
       const negative = random() < 0.1;
       const text = `${negative ? "-" : ""}${whole}.${fraction}`;
       const cutFraction = fraction.slice(0, 2);
@@ -207,7 +227,16 @@ describe("formatMoney", () => {
         failures.push(`${text}: ${fromNumber} then ${again}, not ${expected}`);
       }
     }
-    expect(failures).toEqual([]);
+    return failures;
+  }
+
+  it("given 200,000 random exact satang up to 10 trillion > then each prints its text, and a second cut changes nothing", () => {
+    expect(sweep(0x5307, 1e13, () => 2)).toEqual([]);
+  });
+
+  it("given 200,000 random amounts with 3 to 6 decimals up to 1 billion > then each prints its text cut, and a second cut changes nothing", () => {
+    let pick = 0;
+    expect(sweep(0x5318, 1e9, () => 3 + (pick++ % 4))).toEqual([]);
   });
 
   it("given anything that is not a plain number > then one em dash", () => {

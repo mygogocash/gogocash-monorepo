@@ -20,7 +20,9 @@
  *
  * THE BASELINE ONLY SHRINKS. `--update-baseline` removes fixed entries and
  * refuses to add a new one; adding needs `--allow-new` as well, on purpose, so
- * a new finding cannot ride in on a fix.
+ * a new finding cannot ride in on a fix. The meta-test
+ * (`redesignGuardsContract.test.ts`) also caps the baseline at its size when
+ * the gate landed, so growing it means raising that cap where review sees it.
  *
  * Suppress a correct exception with `// guard-ok: <rule> <reason>` (see
  * `redesign-guards.mjs`): it covers one line, names the rule, gives a reason,
