@@ -44,7 +44,10 @@ Canonical switch text:
 
 Run in order. Nothing in S2c is built until step 1's report is shared (with the
 `target` line removed), step 2 is answered, and the file-list go below is
-recorded. Steps 3-4 and task E gate the production flip.
+recorded. Steps 3-4 and task E gate the production flip. The founder, or a
+person the founder names on #3114, runs steps 3-4 and E's env changes. Agents do
+not. Any report posted on #3114 has the `target` line removed, including dry
+runs after an apply.
 
 1. **Dry run (read-only):**
    `npm run sync:payout-records -w gogocash-api`
@@ -58,13 +61,18 @@ recorded. Steps 3-4 and task E gate the production flip.
    restore credits.
    - **If yes:** `payoutRecordFromWalletAdjustment` (`payout-record.ts:227-235`)
      changes to record them. That function is founder-locked and not on the
-     file list, so it needs a new founder go. A yes also needs a rule for
-     partner-reversal restore credits, dual-write coverage of the admin credit
-     path, and a new dry run and apply after that change.
+     file list, so it needs a new founder go. A yes would count credits from each
+     writer below, and each one needs dual-write coverage: the admin credit path
+     (`apps/api/src/admin/wallets/wallet-adjustment-command.ts`); the referral
+     bonus restore credits written by `apps/api/src/point/referral-bonus-clawback.ts:281-287`
+     (founder-locked; a `credit` with `partner_reversal` and no reward kind); and
+     any other writer of a wallet credit that a code search finds. A yes also needs
+     a rule for partner-reversal restore credits, and a new dry run and apply after
+     that change.
    - **If no:** wallet credits with no reward kind stay unrecorded
      (`no_reward_kind`), and `payoutRecordFromWalletAdjustment` does not change.
      The reader serves them from the source path, as today.
-3. **Only after a shared dry run and decision 2:** apply with
+3. **Only after a shared dry run, decision 2, and E's go:** apply with
    `npm run sync:payout-records -w gogocash-api -- --apply --confirm-target=<hosts>/<database>`,
    then a fresh dry run must print `parity: equal`. Apply again after the
    dual-write reaches `1` (step 4), because payouts paid in between stay
@@ -105,11 +113,10 @@ Out of scope for S2c (later slices on #3114):
 - S2d: public contract + admin mocks for payout records (can draft in parallel
   once decision 2 is known; land after or with the reader, not before the
   shape is stable).
-- S3: partner approved vs paid + payment date on each order (after #3107).
+- S3: partner approved vs paid + payment date on each order.
 - S4: Involve monthly payment report import (needs sample file).
 - S5: weekly Monday partner-paid vs member-paid report (needs S3+S4).
 - S6: Payout & Point admin page (needs screen design).
-- Accountant approval path (#3113).
 
 ## Recommended implementation order (when unblocked)
 
@@ -161,7 +168,14 @@ locked file not on the list needs a new founder go.
   (`withdraw.service.ts:2401`), and the routes `POST /withdraw/list-check` and
   `POST /withdraw/list-check-admin/:userId` (`apps/api/src/withdraw/withdraw.controller.ts:271,293`).
 - `reward-record.ts` and `rewards.service.ts` under `apps/api/src/admin/rewards/` (`apps/api/src/admin/rewards/**` is founder-locked).
-- The member app's `apps/app/src/api/walletTransactions.ts`.
+- `apps/api/src/admin/rewards/rewards-summary.ts` (the summary totals, #4677).
+- The referral bonus surfaces, matched by `**/*referral*` and `apps/api/src/point/**`:
+  `apps/api/src/point/referral-bonus-*.ts` and
+  `apps/api/src/ops-alert/referral-bonus-pending-digest.service.ts`.
+- The new reader module, if it lands under `apps/api/src/withdraw/` (the
+  `**/withdraw/**` glob).
+- The member app's `apps/app/src/api/walletTransactions.ts` (gated by this list;
+  no `founderLocked` rule matches it).
 - `apps/api/src/withdraw/member-withdraw.contract.spec.ts` (pins the member wallet line).
 
 **Coverage gap.** Some rows never reach `payout_records`, and parity `equal`
@@ -205,12 +219,20 @@ stay visible and are served from the source.
 **Acceptance**
 
 - [ ] With the reader switch **off**, every listed surface matches today's behaviour (golden / snapshot tests on main fixtures).
-- [ ] With the reader switch at `1` (and sync parity `equal` in the test DB), Payout & Point cash and referral bonus rows come from `payout_records` with the same amount, currency, member, status words, and occurred_at as today's member output with the reader off. Compare on the member status words the route sends today (`member-conversion-status.ts`), not on the stored canonical status and not on the sync mapping.
+- [ ] With the reader switch at `1` (and sync parity `equal` in the test DB), Payout & Point cash and referral bonus rows come from `payout_records` with the same amount, currency, member, status words, and occurred_at as today's output with the reader off. Amounts compare after `cutMoney2` on both
+  sides. Each route compares with its own output today: member status words on
+  `list-check` (`member-conversion-status.ts`), stored status on
+  `list-check-admin`. Do not compare on the sync mapping. Totals stay computed from
+  the source: for a payout stored with more than 2 decimals, the cut lines may sum
+  below the total. The reader's shadow log (task E) lists those ids, and S2c does
+  not change the totals.
 - [ ] Involve/partner order lists and partner-paid reports (what partners paid GoGoCash) **exclude** those synthetic payout rows when the reader is on. This never touches a member's status totals or withdrawable balance: those keep the payout rows exactly as today (next criterion).
-- [ ] Balances are identical with the reader on and off: `checkWithdraw` netAmountTHB, Available, and every status total of `list-check` and `list-check-admin` are identical per member, on fixtures and on a read-only production shadow (reader `dry-run`, task E) before any flip.
+- [ ] Balances are identical with the reader on and off: `checkWithdraw` netAmountTHB, Available, and every status total of `list-check` and `list-check-admin` are identical per member, on fixtures.
 - [ ] Payout lines are display only: they never enter or leave the balance arithmetic.
-- [ ] Every amount the reader sums or returns goes through `cutMoney2` / `sumMoneyLines` (`apps/api/src/withdraw/cut-money.ts`, `@gogocash/contracts`): never rounded, never `toFixed`. `exactAmount` in `payout-record.ts` stores `String(double)` as Decimal128, so float dust or a legacy amount with more than 2 decimals can become the record's "exact" amount.
+- [ ] Every amount the reader sums or returns goes through `cutMoney2` / `sumMoneyLines` (`apps/api/src/withdraw/cut-money.ts`, `@gogocash/contracts`): never rounded, never `toFixed` on an uncut amount (the house display is
+`cutMoney2(x).toFixed(2)`). `exactAmount` in `payout-record.ts` stores `String(double)` as Decimal128, so float dust or a legacy amount with more than 2 decimals can become the record's "exact" amount.
 - [ ] List-check golden tests cover held, turned-down unmappable and `no_member` payouts. Each stays visible and is served from the source with the reader on.
+- [ ] The reader uses a record only when it exists and is not `quarantined`; any other payout is served from the source.
 - [ ] The member route reads only the signed-in member's records.
 - [ ] Each admin surface resolves scope from the request (no head-office default) and filters by the member's market through a `user_id` join, because `payout_records` has no market field (`apps/api/src/withdraw/schemas/payout-record.schema.ts`). See `marketScopeFilter` and `AdminCountrySet` (`apps/api/src/admin/rewards/rewards-summary.ts`) and `assertInScope` (`apps/api/src/admin/member-activity/member-activity.service.ts`).
 - [ ] Tests cover head office, country, and a region with and without the market, plus a dropped-request mutant and a pin on the `user_id` projection. This is the trap that fresh reviews found on 30 Oct (#4677 and #4691): a dropped `user_id` projection or request folds every market into one.
@@ -218,7 +240,7 @@ stay visible and are served from the source.
 - [ ] No writes to `conversions` or `walletadjustments` from the reader path.
 - [ ] The reader builds no index; the schema keeps `autoIndex: false`.
 - [ ] The new switch has a row in `knowledge/delivery/kill-switches.md` (checked by `apps/api/src/audit/kill-switch-inventory.spec.ts`) and a blank line in `.env.example`, pinned the way S2b pins its line (`payout-record-dual-write.spec.ts:574-584`).
-- [ ] `npm test` / typecheck / lint for touched packages green; money review required before human merge.
+- [ ] `npm test` / typecheck / lint for touched packages green; money review required before the founder merges.
 
 ### C. Own wallet line presentation
 
@@ -233,8 +255,8 @@ Founder-locked files and functions: the same list as B.
 
 - [ ] A create-reward / compensation / referral bonus credit shows as its own line kind, not as a partner shop order, when the reader is on.
 - [ ] Quest rank prizes remain distinguishable (`quest_rank_prize` kind).
-- [ ] Partner-reversal restore/take-back lines stay non-reward (decision 2 may clarify whether bare wallet credits join `payout_records` later).
-- [ ] Every amount a line shows goes through `cutMoney2`: never rounded, never `toFixed`.
+- [ ] Partner-reversal restore/take-back lines stay non-reward, per decision 2.
+- [ ] Every amount a line shows goes through `cutMoney2`, the same cut as B: never rounded, never `toFixed` on an uncut amount. Cut lines may sum below a total for a payout stored with more than 2 decimals; totals stay computed from the source (B), and S2c does not change the totals.
 - [ ] Payout lines are display only and do not change the balance arithmetic (see B).
 
 ### E. Production reader flip (founder go)
@@ -243,10 +265,12 @@ Task E gates the production flip. Steps 3-4 above are part of it.
 
 **Acceptance**
 
-- [ ] The founder's go is recorded on #3114 before any environment change.
+- [ ] The founder's go is recorded on #3114 before any environment change. The go also records N (the number of days of reader `dry-run` below) and the old-build and OTA plan from B (Contract, app and release), which must exist before the flip.
+- [ ] The reader's final env name is recorded in the go. The Goal of S2c, item 3, leaves the name TBD; E uses `PAYOUT_RECORD_READER_ENABLED`, the recommended name.
 - [ ] Within 24 h before the flip: dual-write is `1` on `gogocash-api` and `gogocash-worker`; then a fresh `--apply` (`npm run sync:payout-records -w gogocash-api -- --apply --confirm-target=<hosts>/<database>`); then a dry run reading `parity: equal`, `skippedCountable: 0` (an empty `skippedCountableRows`), `plan.conflicts: 0`.
-- [ ] Reader `dry-run` (`PAYOUT_RECORD_READER_ENABLED=dry-run` on `gogocash-api` and `gogocash-worker`) serves the source path and logs mismatches with ids only. It runs for N days with 0 mismatches. Only then is the reader set to `1`.
-- [ ] While the dual-write is not `1`, the reader serves the source path. The runbook says to turn the reader off before the dual-write is turned off.
+- [ ] Reader `dry-run` (`PAYOUT_RECORD_READER_ENABLED=dry-run` on `gogocash-api` and `gogocash-worker`) starts only after step 3's apply and the dual-write at `1`; before that, every compare mismatches. It serves the source path and logs mismatches with ids only. Its compare runs after `cutMoney2` on both sides, and each route against its own output today (member status words on `list-check`, stored status on `list-check-admin`). The shadow log lists the payouts whose cut lines may sum below the total (B); S2c does not change the totals. It runs for N days with 0 mismatches. Only then is the reader set to `1`.
+- [ ] While `resolvePayoutRecordDualWrite` does not return `apply`, the reader serves the source path. Key on the resolver, not the raw env value: a `1` without the origin index writes nothing (`payout-record-dual-write.ts:136-137`). The runbook says to turn the reader off before the dual-write is turned off.
+- [ ] While the reader is at `1`, a scheduled apply runs, or an alert fires on `payout_record_dual_write_failed`. A failed after-write can leave a record missing, or a status unmoved, until the next apply.
 - [ ] Rollback: unset `PAYOUT_RECORD_READER_ENABLED` on both services (`gogocash-api` and `gogocash-worker`); no data repair is needed.
 
 ## Follow-on (not S2c)
@@ -256,7 +280,8 @@ Task E gates the production flip. Steps 3-4 above are part of it.
 Add a contracts package type for a payout record (fields aligned with
 `PayoutRecordDraft` + status/timestamps) and admin mock fixtures. No admin UI
 page until S6 design exists. Cash-flow feed (BE-06) waits on S2d + S2c + S3 +
-S4 + decision 2 per #3114 comment (30 Oct).
+S4 + decision 2 per #3114 comment (30 Oct). The S2d PR opens as a Draft
+(`gh pr create --draft`).
 
 **Acceptance**
 
@@ -278,13 +303,13 @@ S4 + decision 2 per #3114 comment (30 Oct).
 2. Founder: answer decision 2 (wallet credits with no reward kind).
 3. Founder: record "go on this file list" on #3114 for the locked files and functions under A, B and C.
 4. Implementing agent: A → B → C behind a default-off reader switch; open the PR as a Draft (`gh pr create --draft`) with `Part of #3114`; mark it ready only after CI and the fresh money review pass; **do not merge**. The founder merges.
-5. Production flip: task E, with steps 3-4, only after the founder's go is recorded on #3114.
+5. Production flip: task E, with steps 3-4, only after the founder's go is recorded on #3114. The founder, or a person the founder names, runs it; agents do not.
 6. Afterwards: S2d contract (follow-on), then S3 to S6 as their blockers clear.
 
 ## Related
 
 - #3114 (parent)
-- #3113 (accountant approval)
-- #3107 (partner payment status, S3 dependency)
+- #3113 (accountant approval; closed 1 Nov, completed)
+- #3107 (partner payment status; closed 28 Oct, completed)
 - #3101 (referral)
 - Kill switch runbook: `knowledge/delivery/kill-switches.md`
