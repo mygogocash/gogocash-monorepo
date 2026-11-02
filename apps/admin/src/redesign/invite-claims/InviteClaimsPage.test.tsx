@@ -4,7 +4,7 @@
  * 1A to 1G, the role rule for Approve and Reject, the server's words for a
  * refusal, accessible names, and Escape.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -15,6 +15,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { ReferralClaim } from "@/types/adminModules";
 
 const h = vi.hoisted(() => ({
@@ -176,9 +177,7 @@ function serverError(status: number, message: string) {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <InviteClaimsPage />

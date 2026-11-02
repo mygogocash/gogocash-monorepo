@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getReferralFunnel: vi.fn() }));
@@ -12,6 +11,9 @@ vi.mock("@/lib/api/adminModulesApi", () => ({
 import { boardFunnel } from "./inviteFunnelFixtures";
 import { useInviteFunnel } from "./useInviteFunnel";
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
+
 function Probe({ range }: { range: "7d" | "30d" | "90d" }) {
   const query = useInviteFunnel(range);
   if (query.isSuccess) return <p>{`steps ${query.data.steps.length}`}</p>;
@@ -20,12 +22,9 @@ function Probe({ range }: { range: "7d" | "30d" | "90d" }) {
 }
 
 function renderProbe(range: "7d" | "30d" | "90d") {
-  // No retry default on this client, so the hook's own setting is what runs.
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Probe range={range} />
-    </QueryClientProvider>,
-  );
+  // The app's own client, its retry policy included, so only the hook's own
+  // `retry: false` keeps a failed read to one call.
+  return renderWithAppQueryClient(<Probe range={range} />, makeQueryClient());
 }
 
 afterEach(() => {

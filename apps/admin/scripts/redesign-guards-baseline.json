@@ -1,0 +1,89 @@
+{
+  "findings": [
+    {
+      "file": "src/redesign/brands/brandPage/BrandPage.tsx",
+      "rule": "money-fraction-digits",
+      "token": "page.max_cap.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
+    },
+    {
+      "file": "src/redesign/brands/brandPage/programDisplay.ts",
+      "rule": "money-fraction-digits",
+      "token": "program.max_cap.toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
+    },
+    {
+      "file": "src/redesign/brands/BrandsListPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/bulk-attach/bulkAttachModel.ts",
+      "rule": "money-fraction-digits",
+      "token": "Intl.NumberFormat(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
+    },
+    {
+      "file": "src/redesign/conversions/ConversionListsPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/credit-score/CreditScorePage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/dashboard/dashboardModel.ts",
+      "rule": "money-math-round",
+      "token": "Math.round(row.amount_total * 100)"
+    },
+    {
+      "file": "src/redesign/dashboard/dashboardModel.ts",
+      "rule": "money-to-fixed",
+      "token": "(satang / 100).toFixed(2)"
+    },
+    {
+      "file": "src/redesign/gogopass/GoGoPassPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/member/MemberPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/missing/MissingConversionsPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/quest-tasks/QuestTaskEditor.tsx",
+      "rule": "money-math-round",
+      "token": "Math.round(baht * 100)"
+    },
+    {
+      "file": "src/redesign/quest-tasks/questTasksModel.ts",
+      "rule": "money-fraction-digits",
+      "token": "(minor / 100).toLocaleString(\"en-US\", { minimumFractionDigits: 2, maximumFractionDigits: 2, })"
+    },
+    {
+      "file": "src/redesign/referral-offer/ReferralOfferPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/referral-payouts/ReferralPayoutsPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/referral-program/ReferralProgramPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    },
+    {
+      "file": "src/redesign/withdraw/WithdrawPage.test.tsx",
+      "rule": "test-query-client",
+      "token": "new QueryClient({ defaultOptions: { queries: { retry: false } }, })"
+    }
+  ]
+}

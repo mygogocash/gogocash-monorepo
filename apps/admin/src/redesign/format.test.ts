@@ -1,3 +1,4 @@
+import { cutMoney2 } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -81,14 +82,65 @@ describe("formatMoney", () => {
     expect(formatMoney(50, "USD")).toBe("50.00 USD");
   });
 
-  it("given a decimal string > then rounds the exact decimal, never a binary float", () => {
-    // (0.285).toFixed(2) is "0.28" because the float is 0.28499...
-    expect(formatMoney("0.285")).toBe("0.29 THB");
-    expect(formatMoney("1234.005")).toBe("1,234.01 THB");
+  it("given a third decimal > then cuts to 2 decimals, never rounds (#3106)", () => {
+    expect(formatMoney(49.995)).toBe("49.99 THB");
+    expect(formatMoney("49.995")).toBe("49.99 THB");
+    expect(formatMoney(1.239)).toBe("1.23 THB");
+    expect(formatMoney("1.239")).toBe("1.23 THB");
+    expect(formatMoney(1234.567)).toBe("1,234.56 THB");
+    expect(formatMoney(79.999)).toBe("79.99 THB");
+    expect(formatMoney("0.285")).toBe("0.28 THB");
+    expect(formatMoney("1234.005")).toBe("1,234.00 THB");
+    expect(formatMoney(0.009)).toBe("0.00 THB");
+  });
+
+  it("given a negative amount > then cuts toward zero and never prints -0.00", () => {
+    expect(formatMoney(-1.239)).toBe("-1.23 THB");
+    expect(formatMoney("-49.995")).toBe("-49.99 THB");
+    expect(formatMoney(-1234.567, "USD")).toBe("-1,234.56 USD");
+    expect(formatMoney(-0.001)).toBe("0.00 THB");
+    expect(formatMoney("-0.009")).toBe("0.00 THB");
+    expect(formatMoney(-0)).toBe("0.00 THB");
+  });
+
+  it("given zero in any spelling > then 0.00", () => {
+    expect(formatMoney(0)).toBe("0.00 THB");
+    expect(formatMoney("0")).toBe("0.00 THB");
+    expect(formatMoney("0.000")).toBe("0.00 THB");
+  });
+
+  it("given binary float noise > then the shared cut's guard keeps the satang", () => {
+    // 0.1 + 0.2 is 0.30000000000000004 and 0.7 + 0.1 is 0.7999999999999999.
+    expect(formatMoney(0.1 + 0.2)).toBe("0.30 THB");
+    expect(formatMoney(0.7 + 0.1)).toBe("0.80 THB");
+    // 6.37 * 100 is 636.9999999999999 in a float.
+    expect(formatMoney(6.37)).toBe("6.37 THB");
+    expect(formatMoney(97.87000000000012)).toBe("97.87 THB");
+    // A string and the number it spells cut the same way.
+    expect(formatMoney(String(0.7 + 0.1))).toBe("0.80 THB");
+    expect(formatMoney(String(0.1 + 0.2))).toBe("0.30 THB");
+  });
+
+  it("given an amount that is already cut > then cutting again changes nothing", () => {
+    for (const value of [49.995, 1.239, -1.239, 1234.567, 0.1 + 0.2, 6.37]) {
+      expect(formatMoney(cutMoney2(value))).toBe(formatMoney(value));
+    }
+  });
+
+  it("given a huge amount > then every digit is kept, with no float drift", () => {
     // Past 2^53 a float would drop digits; the string keeps every one.
-    expect(formatMoney("12345678901234567890.125")).toBe(
-      "12,345,678,901,234,567,890.13 THB",
+    expect(formatMoney("12345678901234567890.129")).toBe(
+      "12,345,678,901,234,567,890.12 THB",
     );
+    expect(formatMoney("-12345678901234567890.999")).toBe(
+      "-12,345,678,901,234,567,890.99 THB",
+    );
+    expect(formatMoney(1e20)).toBe("100,000,000,000,000,000,000.00 THB");
+    expect(formatMoney(Number.MAX_SAFE_INTEGER)).toBe(
+      "9,007,199,254,740,991.00 THB",
+    );
+    expect(formatMoney(123456789012.345)).toBe("123,456,789,012.34 THB");
+    expect(formatMoney(-987654321.999)).toBe("-987,654,321.99 THB");
   });
 
   it("given anything that is not a plain number > then one em dash", () => {

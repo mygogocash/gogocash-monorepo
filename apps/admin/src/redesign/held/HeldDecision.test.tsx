@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
 
 const api = vi.hoisted(() => ({
@@ -43,9 +44,7 @@ function board(id: string): HeldConversionRow {
 function renderDecision(row: HeldConversionRow) {
   const onDecided = vi.fn();
   const onListChanged = vi.fn();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   render(
     <QueryClientProvider client={client}>
       <HeldDecision

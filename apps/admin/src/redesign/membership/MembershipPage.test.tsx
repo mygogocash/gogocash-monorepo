@@ -9,7 +9,7 @@
  * (stats, members), the #4361 summary, the member billing read and this
  * page's own tier calls all run as they do in the app.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -55,6 +55,8 @@ vi.mock("next/link", () => ({
 }));
 
 import MembershipPage from "./MembershipPage";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const PLUS_ID = "64f2a1c9e3b07d5a1c2e9f99";
 const MAX_ID = "64f2a1c9e3b07d5a1c2e9f98";
@@ -213,7 +215,7 @@ function callsTo(url: string) {
 }
 
 function newClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return makeTestQueryClient();
 }
 
 function renderPage(client = newClient()) {

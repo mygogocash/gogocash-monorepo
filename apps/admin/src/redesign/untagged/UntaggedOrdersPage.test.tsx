@@ -5,9 +5,10 @@
 import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { UntaggedOrdersReport } from "@/lib/api/untaggedOrdersApi";
 
 const api = vi.hoisted(() => ({
@@ -98,9 +99,7 @@ const EMPTY_WEEK: UntaggedOrdersReport = {
 };
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
       <UntaggedOrdersPage />

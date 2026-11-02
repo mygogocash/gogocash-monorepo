@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MemberBenefitsPage from "./MemberBenefitsPage";
 import { memberLinks } from "./memberLinks";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const api = vi.hoisted(() => ({
   getSubscriptions: vi.fn(),
@@ -188,11 +190,7 @@ afterEach(() => {
 
 function renderPage() {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={makeTestQueryClient()}>
       <MemberBenefitsPage
         userId="u1"
         username="somchai.p"

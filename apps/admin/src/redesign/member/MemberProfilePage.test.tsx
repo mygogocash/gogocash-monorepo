@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import MemberProfilePage from "./MemberProfilePage";
 import { memberLinks } from "./memberLinks";
 import { buildMemberProfile, type MemberSource } from "./memberModel";
+
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -79,7 +81,7 @@ function classesOf(el: Element | null | undefined): string[] {
 
 function renderPage(patch: Partial<MemberSource> = {}) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={makeTestQueryClient()}>
       <MemberProfilePage
         model={buildMemberProfile({ ...source, ...patch })}
         links={memberLinks("66f1c2a9e4b07d3a1c5e8f20", null, true)}

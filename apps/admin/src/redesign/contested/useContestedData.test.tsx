@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -21,6 +20,9 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
 import { A01, B1, B2, BOARD_LIST, previewAnswer } from "./contestedFixtures";
 import { useMemberPreviews, useStrandedAccounts } from "./useContestedData";
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
+
 function ListProbe() {
   const query = useStrandedAccounts();
   if (query.isSuccess) return <p>{`accounts ${query.data.total}`}</p>;
@@ -34,15 +36,10 @@ function PreviewProbe({ enabled }: { enabled: boolean }) {
   return <p>{`previews ${answered}`}</p>;
 }
 
-function renderWith(node: ReactNode) {
-  // No retry default on this client, so each hook's own setting is what runs.
-  const client = new QueryClient();
-  return {
-    client,
-    ...render(
-      <QueryClientProvider client={client}>{node}</QueryClientProvider>,
-    ),
-  };
+function renderWith(node: ReactElement) {
+  // The app's own client, its retry policy included, so only each hook's own
+  // `retry: false` keeps a failed read to one call.
+  return renderWithAppQueryClient(node, makeQueryClient());
 }
 
 afterEach(() => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import { offerTermsHistoryQueryKey } from "@/lib/offerTermsHistory";
 import type { Offer } from "@/types/api";
 
@@ -126,11 +127,7 @@ function offer(over: Partial<Offer> = {}): Offer {
   } as Offer;
 }
 
-function renderPage(
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  }),
-) {
+function renderPage(client = makeTestQueryClient()) {
   return render(
     createElement(
       QueryClientProvider,
@@ -252,9 +249,7 @@ describe("ProgramPage", () => {
 
   it("given a save on the program > then the cashback terms history is read again (#3106)", async () => {
     mocks.apiRole = "superadmin";
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = makeTestQueryClient();
     const historyKey = offerTermsHistoryQueryKey(
       "66f1c2a9e4b07d3a1c5e8f20",
       null,

@@ -251,6 +251,7 @@ function dayHeading(dayKey: string): string {
   const [y, m, d] = dayKey.split("-").map(Number);
   if (!y || !m || !d) return dayKey;
   const date = new Date(Date.UTC(y, m - 1, d));
+  // guard-ok: a label for a Bangkok day key, built at UTC midnight and read back in UTC.
   return new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
