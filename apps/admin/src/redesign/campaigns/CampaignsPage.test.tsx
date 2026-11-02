@@ -1,0 +1,927 @@
+// @vitest-environment happy-dom
+/**
+ * Campaigns and email, redesign page 50 (#4239), slice 1: one render test per
+ * Campaigns board (1A, 1B, 1C, 1D, 1F, 1G), the second admin (D5, the API's
+ * answer per campaign), the roles, the server's words, accessible names and
+ * Escape. The API module is mocked per test with a fresh query client, so
+ * the page's real hooks run and each state really renders.
+ */
+import type { NotificationCampaign } from "@gogocash/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  list: vi.fn(),
+  preview: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  send: vi.fn(),
+  cancel: vi.fn(),
+  approve: vi.fn(),
+  adminId: "admin-a" as string | null,
+  apiRole: "superadmin" as string | undefined,
+  perms: new Set<string>([
+    "notification:view",
+    "notification:manage",
+    "notification:approve",
+  ]),
+  global: true,
+}));
+
+vi.mock("@/lib/notificationCampaignApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notificationCampaignApi")>()),
+  fetchAdminNotificationCampaigns: h.list,
+  previewNotificationCampaignAudience: h.preview,
+  createNotificationCampaign: h.create,
+  updateNotificationCampaign: h.update,
+  sendNotificationCampaign: h.send,
+  cancelNotificationCampaign: h.cancel,
+  approveNotificationCampaign: h.approve,
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: h.adminId ? { user: { id: h.adminId } } : null,
+    status: h.adminId ? "authenticated" : "unauthenticated",
+  }),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    apiRole: h.apiRole,
+    can: (permission: string) => h.perms.has(permission),
+    canMutateGlobal: h.global,
+  }),
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(""),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import { makeQueryClient } from "@/lib/query/queryClient";
+
+import CampaignsPage from "./CampaignsPage";
+
+/** 15/11/2026 12:00 in Bangkok. */
+const NOW = new Date("2026-11-15T05:00:00.000Z");
+const SENDING_OFF =
+  "Sending is switched off on this environment. You can still write, count, save, approve and cancel campaigns, but nothing is sent until it is switched on.";
+const PREVIEW = {
+  recipient_count: 1420,
+  reachable_count: 300,
+  email_reachable_count: 120,
+};
+
+function campaign(
+  over: Partial<NotificationCampaign> = {},
+): NotificationCampaign {
+  return {
+    id: "cmp-0001-aaaaaaaa",
+    name: "Songkran cashback week",
+    status: "draft",
+    copy: {
+      en: {
+        title: "Cashback week is here",
+        body: "Shop your favourite brands this week.",
+      },
+      th: {
+        title: "สัปดาห์เงินคืนมาแล้ว",
+        body: "ช้อปแบรนด์โปรดของคุณสัปดาห์นี้",
+      },
+    },
+    audience: { markets: ["TH"], countries: ["TH"] },
+    channels: ["push", "email"],
+    scheduled_at: null,
+    sent_at: null,
+    recipient_count: 0,
+    approval_required: true,
+    created_by: "admin-b",
+    updated_by: "admin-b",
+    created_at: "2026-11-01T03:00:00.000Z",
+    updated_at: "2026-11-01T03:00:00.000Z",
+    ...over,
+  };
+}
+
+const WAITING = campaign();
+const OWN = campaign({
+  id: "cmp-0002-bbbbbbbb",
+  name: "Weekend shopping reminder",
+  created_by: "admin-a",
+  updated_by: "admin-a",
+});
+const EDITED_BY_ME = campaign({
+  id: "cmp-0003-cccccccc",
+  name: "Payday reminder",
+  updated_by: "admin-a",
+});
+const SCHEDULED = campaign({
+  id: "cmp-0004-dddddddd",
+  name: "New brands this week",
+  status: "scheduled",
+  scheduled_at: "2026-11-20T03:00:00.000Z",
+  approval_required: false,
+});
+const SENT = campaign({
+  id: "cmp-0005-eeeeeeee",
+  name: "Wallet update",
+  copy: {
+    en: { title: "Your wallet has a new look", body: "Open it to see." },
+  },
+  status: "sent",
+  sent_at: "2026-11-10T02:00:00.000Z",
+  recipient_count: 1420,
+  approval_required: false,
+});
+const OLD_SENT = campaign({
+  id: "cmp-0006-ffffffff",
+  name: "October recap",
+  copy: { en: { title: "Your October", body: "A look back." } },
+  status: "sent",
+  sent_at: "2026-10-20T05:00:00.000Z",
+  recipient_count: 900,
+  approval_required: false,
+});
+const PLAIN = campaign({
+  id: "cmp-0007-gggggggg",
+  name: "Bank holiday notice",
+  channels: ["email"],
+  approval_required: false,
+  created_by: "admin-a",
+  updated_by: "admin-a",
+});
+const CANCELLED = campaign({
+  id: "cmp-0008-hhhhhhhh",
+  name: "Old test message",
+  status: "cancelled",
+  approval_required: false,
+});
+const ALL = [
+  WAITING,
+  OWN,
+  EDITED_BY_ME,
+  SCHEDULED,
+  SENT,
+  OLD_SENT,
+  PLAIN,
+  CANCELLED,
+];
+
+function listOf(
+  campaigns: NotificationCampaign[],
+  flags: { sending?: boolean; inbox?: boolean } = {},
+) {
+  return {
+    campaigns,
+    sendingEnabled: flags.sending ?? true,
+    inboxEnabled: flags.inbox ?? false,
+    promoUpdatesEnabled: false,
+  };
+}
+
+/** What the shared axios client rejects with: the response, `{ status, data }`. */
+function refusal(status: number, message: string, code?: string) {
+  return {
+    status,
+    data: { statusCode: status, message, ...(code ? { code } : {}) },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function renderPage() {
+  const client = makeQueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <CampaignsPage />
+    </QueryClientProvider>,
+  );
+  return { client, ...view };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function openCampaign(user: User, name: string) {
+  await user.click(await screen.findByRole("button", { name: `Open ${name}` }));
+  return screen.getByRole("dialog", { name });
+}
+
+async function openNewCampaign(user: User) {
+  await screen.findByRole("table", { name: "Campaigns" });
+  await user.click(screen.getByRole("button", { name: "New campaign" }));
+  return screen.getByRole("dialog", { name: "New campaign" });
+}
+
+async function fillRequired(user: User, panel: HTMLElement) {
+  await user.type(
+    within(panel).getByRole("textbox", { name: "Internal name" }),
+    "Payday push",
+  );
+  await user.type(
+    within(within(panel).getByRole("group", { name: "Title" })).getByRole(
+      "textbox",
+      {
+        name: "English",
+      },
+    ),
+    "Payday is here",
+  );
+  await user.type(
+    within(within(panel).getByRole("group", { name: "Message" })).getByRole(
+      "textbox",
+      { name: "English" },
+    ),
+    "Your cashback is ready.",
+  );
+}
+
+function rowOf(name: string): HTMLElement {
+  const row = screen
+    .getByRole("button", { name: `Open ${name}` })
+    .closest('[role="row"]');
+  if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`);
+  return row;
+}
+
+function frame(label: string): HTMLElement {
+  return screen.getByRole("button", { name: new RegExp(`^${label}`) });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  h.adminId = "admin-a";
+  h.apiRole = "superadmin";
+  h.perms = new Set([
+    "notification:view",
+    "notification:manage",
+    "notification:approve",
+  ]);
+  h.global = true;
+  h.list.mockResolvedValue(listOf(ALL));
+  h.preview.mockResolvedValue(PREVIEW);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+describe("CampaignsPage (#4239, slice 1)", () => {
+  it("1A Campaigns and email: the header, four frames that filter, the status filter, search and the list", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Campaigns and email" }),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Campaigns" });
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 8);
+
+    expect(within(frame("Drafts")).getByText("4")).toBeInTheDocument();
+    expect(within(frame("Scheduled")).getByText("1")).toBeInTheDocument();
+    expect(
+      within(frame("Needs a second admin")).getByText("3"),
+    ).toBeInTheDocument();
+    expect(within(frame("Sent this month")).getByText("1")).toBeInTheDocument();
+
+    const waiting = rowOf("Songkran cashback week");
+    expect(
+      within(waiting).getByText("Cashback week is here"),
+    ).toBeInTheDocument();
+    expect(
+      within(waiting).getByRole("button", {
+        name: "Copy campaign ID cmp-0001-aaaaaaaa",
+      }),
+    ).toBeInTheDocument();
+    expect(within(waiting).getByText("Push · Email")).toBeInTheDocument();
+    expect(within(waiting).getByText("Thailand")).toBeInTheDocument();
+    expect(within(waiting).getByText("Not scheduled")).toBeInTheDocument();
+    expect(
+      within(waiting).getByText("Waiting for a second admin"),
+    ).toBeInTheDocument();
+    const scheduled = rowOf("New brands this week");
+    expect(within(scheduled).getByText("20/11/2026")).toBeInTheDocument();
+    expect(within(scheduled).getByText("10:00")).toBeInTheDocument();
+    expect(
+      within(rowOf("Wallet update")).getByText("Sent to 1,420 members"),
+    ).toBeInTheDocument();
+
+    await user.click(frame("Needs a second admin"));
+    expect(frame("Needs a second admin")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 3);
+    await user.click(frame("Needs a second admin"));
+    expect(within(table).getAllByRole("row")).toHaveLength(1 + 8);
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "sent",
+    );
+    expect(
+      within(screen.getByRole("table", { name: "Campaigns" })).getAllByRole(
+        "row",
+      ),
+    ).toHaveLength(1 + 2);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Status" }),
+      "all",
+    );
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search campaigns" }),
+      "wallet",
+    );
+    expect(
+      within(screen.getByRole("table", { name: "Campaigns" })).getAllByRole(
+        "row",
+      ),
+    ).toHaveLength(1 + 1);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search campaigns" }),
+      "zz",
+    );
+    expect(
+      screen.getByText("No campaigns match these filters"),
+    ).toBeInTheDocument();
+  });
+
+  it("1A with no campaigns: the empty state names the market", async () => {
+    h.list.mockResolvedValue(listOf([]));
+    renderPage();
+    expect(
+      await screen.findByText("No campaigns in Thailand yet"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Drafts/ })).toBeNull();
+  });
+
+  it("1F Loading: grey blocks shaped like the frames and the list, and New campaign waits", () => {
+    h.list.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const labels = screen
+      .getAllByRole("status")
+      .map((node) => node.textContent);
+    expect(labels).toEqual(
+      expect.arrayContaining(["Loading campaign counts", "Loading campaigns"]),
+    );
+    expect(screen.getByRole("button", { name: "New campaign" })).toBeDisabled();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("1G Could not load: the server's words and Try again", async () => {
+    const user = userEvent.setup();
+    h.list
+      .mockRejectedValueOnce(refusal(500, "Internal server error"))
+      .mockResolvedValueOnce(listOf(ALL));
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Could not load campaigns"),
+    ).toBeInTheDocument();
+    expect(
+      within(alert).getByText("Internal server error"),
+    ).toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("table", { name: "Campaigns" }),
+    ).toBeInTheDocument();
+    expect(h.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("1B New campaign: a 440px side panel with the drawn fields; Save draft saves a draft with no time and never sends", async () => {
+    const user = userEvent.setup();
+    const saved = deferred<NotificationCampaign>();
+    h.create.mockReturnValue(saved.promise);
+    renderPage();
+    const panel = await openNewCampaign(user);
+    expect(panel.className).toContain("w-[440px]");
+    expect(within(panel).getByRole("checkbox", { name: "Push" })).toBeChecked();
+    expect(
+      within(panel).getByRole("checkbox", { name: "Email" }),
+    ).not.toBeChecked();
+    expect(
+      within(panel).getByRole("textbox", { name: "Countries" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("textbox", { name: "Membership tiers" }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("textbox", {
+        name: "Opens in the app (optional)",
+      }),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("Saving never sends.")).toBeInTheDocument();
+
+    await fillRequired(user, panel);
+    await user.type(
+      within(within(panel).getByRole("group", { name: "Title" })).getByRole(
+        "textbox",
+        {
+          name: "Thai (optional)",
+        },
+      ),
+      "ถึงวันเงินเดือนแล้ว",
+    );
+    await user.type(
+      within(within(panel).getByRole("group", { name: "Message" })).getByRole(
+        "textbox",
+        { name: "Thai (optional)" },
+      ),
+      "เงินคืนของคุณพร้อมแล้ว",
+    );
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Countries" }),
+      "TH{Enter}",
+    );
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-20T10:00" },
+    });
+    await user.click(within(panel).getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
+    expect(h.create).toHaveBeenCalledWith(
+      {
+        name: "Payday push",
+        copy: {
+          en: { title: "Payday is here", body: "Your cashback is ready." },
+          th: { title: "ถึงวันเงินเดือนแล้ว", body: "เงินคืนของคุณพร้อมแล้ว" },
+        },
+        audience: { countries: ["TH"], membership_tiers: [] },
+        channels: ["push"],
+        scheduled_at: null,
+      },
+      "TH",
+    );
+    expect(screen.queryByText(/You saved/)).toBeNull();
+    await act(async () => {
+      saved.resolve(
+        campaign({
+          id: "cmp-0009-iiiiiiii",
+          name: "Payday push",
+          approval_required: false,
+          created_by: "admin-a",
+          updated_by: "admin-a",
+        }),
+      );
+    });
+    expect(
+      await screen.findByText(
+        "You saved Payday push as a draft. Nothing was sent.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "New campaign" })).toBeNull();
+    expect(h.send).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.list).toHaveBeenCalledTimes(2));
+  });
+
+  it("1B Count who gets it asks for the number only, and the count goes stale when the audience changes", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await waitFor(() =>
+      expect(h.preview).toHaveBeenCalledWith(
+        { countries: [], membership_tiers: [] },
+        "TH",
+      ),
+    );
+    expect(
+      await within(panel).findByText("1,420 members get it."),
+    ).toBeInTheDocument();
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Membership tiers" }),
+      "gogopass{Enter}",
+    );
+    expect(within(panel).queryByText("1,420 members get it.")).toBeNull();
+    expect(
+      within(panel).getByText("The audience changed. Count again."),
+    ).toBeInTheDocument();
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-20T10:00" },
+    });
+    expect(
+      within(panel).getByRole("button", { name: "Send for approval" }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByText(
+        "Count who gets it first: the count is saved with the send time.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("1B Send for approval with a send time asks first, saves the Bangkok time with the count shown, and follows the API's answer", async () => {
+    const user = userEvent.setup();
+    h.create.mockResolvedValue(
+      campaign({
+        id: "cmp-0009-iiiiiiii",
+        name: "Payday push",
+        status: "scheduled",
+        scheduled_at: "2026-11-20T03:00:00.000Z",
+        created_by: "admin-a",
+        updated_by: "admin-a",
+      }),
+    );
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    fireEvent.change(within(panel).getByLabelText("Send at (optional)"), {
+      target: { value: "2026-11-20T10:00" },
+    });
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it.");
+    await user.click(
+      within(panel).getByRole("button", { name: "Send for approval" }),
+    );
+    expect(h.create).not.toHaveBeenCalled();
+    const ask = screen.getByRole("dialog", { name: "Schedule Payday push?" });
+    expect(ask).toHaveTextContent("20/11/2026 · 10:00");
+    await user.click(
+      within(ask).getByRole("button", { name: "Send for approval" }),
+    );
+    await waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
+    expect(h.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scheduled_at: "2026-11-20T03:00:00.000Z",
+        expected_recipient_count: 1420,
+      }),
+      "TH",
+    );
+    expect(
+      await screen.findByText(
+        "You sent Payday push for approval. A second admin must approve it before it goes.",
+      ),
+    ).toBeInTheDocument();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("1B In-app is locked while the API says it is off, and can be ticked when it says on", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openNewCampaign(user);
+    const locked = within(panel).getByRole("checkbox", { name: "In-app" });
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAccessibleDescription("Locked until the legal review");
+    cleanup();
+    h.list.mockResolvedValue(listOf(ALL, { inbox: true }));
+    renderPage();
+    panel = await openNewCampaign(user);
+    expect(
+      within(panel).getByRole("checkbox", { name: "In-app" }),
+    ).toBeEnabled();
+    expect(
+      within(panel).queryByText("Locked until the legal review"),
+    ).toBeNull();
+  });
+
+  it("1C Waiting for a second admin: what members read, Send back greyed with Waiting on the server, and Approve that asks first and pins the version on screen", async () => {
+    const user = userEvent.setup();
+    const answer = deferred<NotificationCampaign>();
+    h.approve.mockReturnValue(answer.promise);
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    expect(panel.className).toContain("w-[440px]");
+    expect(
+      within(panel).getByText("Cashback week is here"),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("สัปดาห์เงินคืนมาแล้ว")).toHaveAttribute(
+      "lang",
+      "th",
+    );
+    expect(
+      within(panel).getByText("Send back with a note"),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: "Send back with a note" }),
+    ).toBeNull();
+    expect(
+      within(panel).getByText("Waiting on the server"),
+    ).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Approve Songkran cashback week?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.approve).toHaveBeenCalledTimes(1));
+    expect(h.approve).toHaveBeenCalledWith(
+      "cmp-0001-aaaaaaaa",
+      "2026-11-01T03:00:00.000Z",
+      "TH",
+    );
+    expect(screen.queryByText(/You approved/)).toBeNull();
+    await act(async () => {
+      answer.resolve({
+        ...WAITING,
+        approved_by: "admin-a",
+        approved_at: NOW.toISOString(),
+        updated_at: NOW.toISOString(),
+      });
+    });
+    expect(
+      await screen.findByText(
+        "You approved Songkran cashback week. It can now be sent.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(h.list).toHaveBeenCalledTimes(2));
+  });
+
+  it("the writer never sees Approve on their own campaign, nor its last editor, nor an admin the page cannot name", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    for (const name of ["Weekend shopping reminder", "Payday reminder"]) {
+      const panel = await openCampaign(user, name);
+      expect(
+        within(panel).queryByRole("button", { name: "Approve" }),
+      ).toBeNull();
+      expect(within(panel).queryByText("Send back with a note")).toBeNull();
+      expect(
+        within(panel).getByText(
+          "You wrote or last edited this campaign, so another admin must approve it.",
+        ),
+      ).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+    }
+    cleanup();
+    h.adminId = null;
+    renderPage();
+    const unknown = await openCampaign(user, "Songkran cashback week");
+    expect(
+      within(unknown).queryByRole("button", { name: "Approve" }),
+    ).toBeNull();
+  });
+
+  it("a refused approval shows the API's words, not a copy of its own, and nothing reads as approved", async () => {
+    const user = userEvent.setup();
+    const words =
+      "This campaign changed while you were reviewing it. Reload it and approve again.";
+    h.approve.mockRejectedValue(refusal(409, words, "CAMPAIGN_CHANGED"));
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Approve Songkran cashback week?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Approve" }));
+    expect(await within(ask).findByRole("alert")).toHaveTextContent(words);
+    expect(screen.queryByText(/It has been reloaded/)).toBeNull();
+    expect(screen.queryByText(/You approved/)).toBeNull();
+  });
+
+  it("1D Sending is switched off: the rule, Send now off with the reason, and writing and counting still work", async () => {
+    const user = userEvent.setup();
+    h.list.mockResolvedValue(listOf(ALL, { sending: false }));
+    renderPage();
+    expect(await screen.findByText(SENDING_OFF)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New campaign" })).toBeEnabled();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    expect(
+      await within(panel).findByText("1,420 members get it now."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    expect(
+      within(panel).getByText("Sending is switched off on this environment."),
+    ).toBeInTheDocument();
+  });
+
+  it("Send asks first, with the count the server just gave, and sends exactly that count", async () => {
+    const user = userEvent.setup();
+    h.send.mockResolvedValue({
+      ...PLAIN,
+      status: "sending",
+      recipient_count: 1420,
+    });
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await waitFor(() =>
+      expect(h.preview).toHaveBeenCalledWith(PLAIN.audience, "TH"),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    await user.click(within(panel).getByRole("button", { name: "Send now" }));
+    expect(h.send).not.toHaveBeenCalled();
+    const ask = screen.getByRole("dialog", {
+      name: "Send Bank holiday notice now?",
+    });
+    const go = within(ask).getByRole("button", {
+      name: "Send to 1,420 members",
+    });
+    expect(go).toBeDisabled();
+    await user.click(
+      within(ask).getByRole("checkbox", {
+        name: "I checked what members read and who gets it.",
+      }),
+    );
+    await user.click(go);
+    await waitFor(() =>
+      expect(h.send).toHaveBeenCalledWith("cmp-0007-gggggggg", 1420, "TH"),
+    );
+    expect(
+      await screen.findByText(
+        "You started sending Bank holiday notice to 1,420 members.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("Cancel asks first and shows the result only after the server answers", async () => {
+    const user = userEvent.setup();
+    h.cancel.mockResolvedValue({ ...SCHEDULED, status: "cancelled" });
+    renderPage();
+    const panel = await openCampaign(user, "New brands this week");
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel campaign" }),
+    );
+    expect(h.cancel).not.toHaveBeenCalled();
+    const ask = screen.getByRole("dialog", {
+      name: "Cancel New brands this week?",
+    });
+    await user.click(
+      within(ask).getByRole("button", { name: "Cancel campaign" }),
+    );
+    await waitFor(() =>
+      expect(h.cancel).toHaveBeenCalledWith("cmp-0004-dddddddd", "TH"),
+    );
+    expect(
+      await screen.findByText("You cancelled New brands this week."),
+    ).toBeInTheDocument();
+  });
+
+  it("while the list is read again, New campaign, Approve and Cancel campaign wait", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    expect(
+      within(panel).getByRole("button", { name: "Approve" }),
+    ).toBeEnabled();
+    h.list.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+    await waitFor(() =>
+      expect(
+        within(panel).getByRole("button", { name: "Approve" }),
+      ).toBeDisabled(),
+    );
+    expect(
+      within(panel).getByRole("button", { name: "Cancel campaign" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New campaign" })).toBeDisabled();
+  });
+
+  it("a viewer (analyst@gogocash.co) sees no edit, send or decision control, and the page still loads", async () => {
+    const user = userEvent.setup();
+    h.apiRole = "viewer";
+    h.perms = new Set(["notification:view"]);
+    renderPage();
+    expect(
+      await screen.findByRole("table", { name: "Campaigns" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New campaign" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Member emails" })).toBeNull();
+    expect(
+      screen.getByText(
+        "You can read campaigns here. Writing, approving and sending them needs more access.",
+      ),
+    ).toBeInTheDocument();
+    for (const name of [
+      "Songkran cashback week",
+      "Bank holiday notice",
+      "New brands this week",
+    ]) {
+      const panel = await openCampaign(user, name);
+      for (const control of [
+        "Approve",
+        "Edit",
+        "Cancel campaign",
+        "Count who gets it",
+        "Send now",
+      ]) {
+        expect(
+          within(panel).queryByRole("button", { name: control }),
+        ).toBeNull();
+      }
+      expect(within(panel).queryByText("Send back with a note")).toBeNull();
+      await user.keyboard("{Escape}");
+    }
+  });
+
+  it("slice 1: Member emails stays today's tab, linked for a Super Admin only", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Campaigns" });
+    expect(screen.getByRole("link", { name: "Member emails" })).toHaveAttribute(
+      "href",
+      "/notifications?tab=members",
+    );
+    cleanup();
+    h.apiRole = "approver";
+    renderPage();
+    await screen.findByRole("table", { name: "Campaigns" });
+    expect(screen.queryByRole("link", { name: "Member emails" })).toBeNull();
+  });
+
+  it("every control has an accessible name: the list, a campaign, a question and New campaign", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Campaigns" });
+    const allNamed = () => {
+      for (const role of [
+        "button",
+        "checkbox",
+        "combobox",
+        "link",
+        "radio",
+        "searchbox",
+        "textbox",
+      ] as const) {
+        for (const element of screen.queryAllByRole(role)) {
+          expect(element).toHaveAccessibleName();
+        }
+      }
+    };
+    allNamed();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    allNamed();
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    allNamed();
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "New campaign" }));
+    allNamed();
+  });
+
+  it("Escape closes a question, then the campaign panel, then New campaign, and focus returns to each opener", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const open = await screen.findByRole("button", {
+      name: "Open Songkran cashback week",
+    });
+    await user.click(open);
+    const panel = screen.getByRole("dialog", {
+      name: "Songkran cashback week",
+    });
+    const approve = within(panel).getByRole("button", { name: "Approve" });
+    await user.click(approve);
+    expect(
+      screen.getByRole("dialog", { name: "Approve Songkran cashback week?" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Approve Songkran cashback week?" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Songkran cashback week" }),
+    ).toBeInTheDocument();
+    expect(approve).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Songkran cashback week" }),
+    ).toBeNull();
+    expect(open).toHaveFocus();
+    const create = screen.getByRole("button", { name: "New campaign" });
+    await user.click(create);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "New campaign" })).toBeNull();
+    expect(create).toHaveFocus();
+    expect(h.approve).not.toHaveBeenCalled();
+  });
+});

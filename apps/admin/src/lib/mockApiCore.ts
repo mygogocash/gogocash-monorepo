@@ -114,6 +114,7 @@ import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
+import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7443,6 +7444,13 @@ export async function handleMockApiRequest(
   // for the classic page, and before the core's own programme handlers.
   const referralProgramHit = tryMockReferralProgramRequest(input);
   if (referralProgramHit) return referralProgramHit;
+
+  // #4239: Campaigns and email, the drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=campaigns:<state>): the campaign list with its
+  // switches, Approve, and the boards' writes. Before the core's own campaign
+  // handler, which answers the classic page.
+  const campaignsPageHit = tryMockCampaignsRequest(input);
+  if (campaignsPageHit) return campaignsPageHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
