@@ -38,6 +38,7 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 
 @Module({
   imports: [
@@ -56,6 +57,8 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     QuestTaskEngineModule,
     LegalDocumentModule,
     UserModule,
+    // #3478: AuthController writes the member sign-in log on each sign-in.
+    MemberSignInModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },

@@ -56,7 +56,7 @@ const LIST = {
 describe('PATCH /admin/product-access/:product refuses a country team (#5301)', () => {
   let app: INestApplication;
   const productAccess = {
-    getAdminView: jest.fn(async () => LIST),
+    getAdminView: jest.fn(async (..._args: unknown[]) => LIST),
     setMode: jest.fn(async (product: string, mode: string) => ({
       product,
       mode,
@@ -169,6 +169,8 @@ describe('PATCH /admin/product-access/:product refuses a country team (#5301)', 
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual(LIST);
+    // #5302: the list reads in the admin's own countries.
+    expect(productAccess.getAdminView.mock.calls).toEqual([[TH_ONLY]]);
   });
 
   it('given a session with no admin identity > then 401 before any scope read', async () => {

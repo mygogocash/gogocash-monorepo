@@ -84,6 +84,7 @@ import {
   FIXTURE_BRAND_GROUP,
   FIXTURE_LIST,
   FIXTURE_READ,
+  FIXTURE_TIER_DELETED,
   FIXTURE_TOP_BRANDS,
   FIXTURE_WAITING_CHANGES,
   FIXTURE_WITHDRAW,
@@ -402,6 +403,43 @@ describe("PlatformActivityPage: permissions", () => {
     await screen.findByRole("dialog");
     expect(api.getWithdraws).not.toHaveBeenCalled();
     expect(screen.queryByAltText("Payment slip")).toBeNull();
+  });
+});
+
+describe("PlatformActivityPage: membership tier deletes (#4367)", () => {
+  it("filters to deleted tiers and names the row under Members", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockImplementation(
+      async (query: { action?: string }) =>
+        reply(
+          query.action === "membership_tier.deleted"
+            ? [FIXTURE_TIER_DELETED]
+            : FIXTURE_LIST,
+        ),
+    );
+    renderPage();
+    await loaded();
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Action" }),
+      "Members: Membership tier deleted",
+    );
+
+    await waitFor(() => {
+      expect(api.getPlatformActivity).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "membership_tier.deleted", page: 1 }),
+      );
+    });
+    const row = await screen.findByRole("button", {
+      name: "Open Membership tier deleted",
+    });
+    expect(
+      within(row).getByText('Deleted membership tier "Gold"'),
+    ).toBeTruthy();
+    expect(row.querySelector("[title]")?.getAttribute("title")).toBe("Members");
+    expect(
+      screen.queryByRole("button", { name: /Open Fee rate changed/i }),
+    ).toBeNull();
   });
 });
 

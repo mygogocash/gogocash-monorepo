@@ -43,6 +43,11 @@ const perms = vi.hoisted(() => ({
   ready: true,
   /** False: an admin assigned to countries (`canMutateGlobal` false). */
   worldwide: true,
+  /**
+   * With `worldwide`: a region lead, not head office (#5302 review r1 L1).
+   * It chooses the mode for every country, and its count is its region's.
+   */
+  region: false,
 }));
 
 vi.mock("@/lib/api", () => ({ apiClient: api, default: api }));
@@ -52,16 +57,18 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: perms.apiRole,
     ready: perms.ready,
-    countrySet: perms.worldwide ? "all" : ["TH"],
+    countrySet: perms.region ? ["VN", "LA"] : perms.worldwide ? "all" : ["TH"],
     can: () => true,
     canAny: () => true,
     canMutateGlobal: perms.worldwide,
     role: perms.apiRole === "superadmin" ? "super_admin" : "viewer",
     rolesLoaded: true,
-    isHq: perms.worldwide,
-    scope: perms.worldwide
-      ? { kind: "hq" }
-      : { kind: "country", countryCodes: ["TH"] },
+    isHq: perms.worldwide && !perms.region,
+    scope: perms.region
+      ? { kind: "region", regionIds: ["mekong"] }
+      : perms.worldwide
+        ? { kind: "hq" }
+        : { kind: "country", countryCodes: ["TH"] },
   }),
 }));
 
@@ -225,6 +232,7 @@ beforeEach(() => {
   perms.apiRole = "superadmin";
   perms.ready = true;
   perms.worldwide = true;
+  perms.region = false;
   api.getProductAccess.mockReset().mockResolvedValue(view("allowlist", "off"));
   api.getAppChrome.mockReset().mockResolvedValue(chrome());
   api.getProductAccessGrants.mockReset().mockResolvedValue(GRANTS);
@@ -2158,6 +2166,32 @@ describe("ProductAccessPage Everyone to Off", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  // #5302 review r1 L1: a region lead's count is its own countries' only, so
+  // a count of 0 does not mean the list is empty everywhere. The question
+  // still asks, and says only what is true for the admin's countries.
+  it("a region lead with nobody on the list in its countries > asks about its countries, not an empty list", async () => {
+    perms.region = true;
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      within(spend).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to the list?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "No member in your countries is on the list. Every member in your countries loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+    expect(screen.queryByText(/The list is empty\./)).toBeNull();
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 
