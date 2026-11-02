@@ -75,6 +75,10 @@ apps/app/public/_md/
 # PR — never commit. Owned by .cursor/skills/verify-gogocash/.
 .verify-evidence/
 
+# Downloaded MongoDB builds for the real-Mongo integration specs
+# (scripts/mongo-test-replset.mjs). Binaries; never commit.
+.cache/
+
 # misc
 .worktrees/
 .superpowers/

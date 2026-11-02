@@ -1,0 +1,181 @@
+---
+name: gogocash-admin-api-endpoint
+description: >
+  Add or change a GoGoCash admin API route without the findings reviewers keep
+  raising: a wrong role or country gate, a global setting a country admin can
+  change, unpinned RBAC and route-inventory counts, an error code the client
+  never sees, an unlogged personal-data read, no rate limit, a mock that
+  disagrees with the server, or a shared read that scans. Use when adding or
+  changing a route in apps/api/src/admin/** or any admin-facing controller
+  (AuthAdminGuard, @Roles), an admin-v2 contract, or the route-inventory and
+  RBAC specs, and when resolving a route-count conflict with main.
+---
+
+# Admin API endpoint: what reviewers check
+
+Drawn from the fresh reviews of #5196, #5197, #5199, #5213, #5229, #5282 and
+#5296 (Nov 2026). A route that writes money also needs `gogocash-money-write`.
+Running tests: `gogocash-api-testing`. The page side: `gogocash-admin`.
+
+## 0. Before code
+
+- Write the role and scope matrix first: per route, the minimum rank, any
+  permission, and per country or global. A country-scoped Super Admin is a row.
+- Treat the siblings in the same PR (the list, its summary, its export, its MCP
+  twin). The sibling you skip is next round's finding.
+
+## 1. Guards and the Super Admin rank
+
+```ts
+@UseGuards(AuthAdminGuard, RolesGuard) // class level, or on the method
+@Roles('support')                      // on every route, reads included
+@RequirePermission('legal:manage')     // optional catalog permission
+```
+
+- Rank (`roleHasAccess`, `admin/user-admin/schemas/user-admin.schema.ts`):
+  `viewer` < `support` < `approver` < `superadmin`. UI names map onto it
+  (`super_admin`, `admin`, `editor`, `viewer`). `accountant` ranks as viewer.
+  A missing or unknown role fails closed to viewer.
+- `RolesGuard` with no `@Roles` fails open. Declare a tier on every route,
+  `viewer` for reads.
+- A custom role id fails rank; only `@RequirePermission(...)` lets its catalog
+  permission through. A built-in rank never skips `@Roles` with a permission.
+- Money approval routes carry `@MoneyApproval()` (`admin/money-approval.ts`).
+  With `WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1` only `withdraw:approve` holders
+  pass, a Super Admin included.
+- Rank is not scope: `@Roles('superadmin')` admits a country-scoped Super
+  Admin. Section 2 and 3 are separate checks.
+- `@AdminMcpRead()` / `@AdminMcpWrite()` (`admin/admin-mcp-write.ts`) only when
+  the ticket asks. MCP writes stay off in production.
+
+## 2. Market and country scope
+
+`const access = await this.adminScope.resolveFromRequest(req);` then the
+helpers in `admin/scope/admin-geo-scope.ts`:
+- Lists: `clampRequestedMarket(query.market, access.countrySet)` (or
+  `clampRequestedCountry`). `{ kind: 'empty' }` answers an empty page, and an
+  assignment with no country (`isEmptyCountryAssignment`) reads nothing.
+- One record: `assertInScope(marketCodes, access.countrySet)` (403
+  `ADMIN_GEO_OUT_OF_SCOPE`) before anything else is read or written.
+- Personal data or money with no `AdminScopeService`: 403, as
+  `exportConversionList` does. `HQ_ACCESS` is a fallback for specs, not for
+  new routes.
+- Specs: a Thai admin does not find a Vietnamese member, an assignment with no
+  country, and a market outside the set.
+
+## 3. Global settings are head office only
+
+Founder, 2 Nov 2026 (#5301, #5287): a setting that applies to every country
+(membership tiers, the referral offer card, product access mode, credit-score
+weights and tiers, the fee rate, categories, banners, legal documents) is
+changed only by head office. Country admins, Super Admins included, read it.
+
+- Server: `assertCanMutateGlobal(access)` before the write, 403 "Country teams
+  cannot change worldwide brand settings." It uses `canMutateGlobalBrand`,
+  which today passes `hq` and `region` scopes.
+- Admin: the redesign hides the control with `usePermissions().canMutateGlobal`,
+  the same rule. The page is never the only guard.
+- Minting quests, rewards or points: `assertMintingIsHq(access)`.
+- One spec per write: head office passes; a country-scoped Super Admin gets 403
+  and nothing is stored; reads are unchanged.
+
+## 4. RBAC and route-inventory pins
+
+Pin every new or changed route in the same PR:
+- `apps/api/src/admin/admin-rbac-guards.spec.ts`: guards, `@Roles`,
+  permissions and rate limit. Money and sensitive controllers also go in
+  `admin-rbac-controllers.spec.ts`.
+- `apps/api/src/audit/api-route-inventory.spec.ts`:
+  - a classify test: `findRoute(inventory, 'GET', '/admin/...')` with
+    `toMatchObject({ classification: 'role-gated', guards: [...], roles: [...] })`;
+  - `expect(inventory.counts)`: +1 `total` per method and path, +1 `paths` per
+    new path, +1 in its bucket (`role_gated`, `public`, `authenticated`,
+    `internal`), +1 `controllers` per new controller;
+  - one dated comment line: route, tier, scope, MCP or not, read log.
+
+**Count conflict after another route merged (the #5282 case).** Merge
+`origin/main`, take main's numbers, add only your own deltas, keep both comment
+lines, then run the spec. Never take either side whole. #5282 plus #4361
+slice 3 became 695 total, 603 paths and 436 role_gated.
+
+## 5. Error codes the client can act on
+
+- A code the admin or app branches on must be listed in `FEATURE_ERROR_CODES`
+  (`apps/api/src/common/feature-error-codes.ts`). `SanitisedExceptionFilter`
+  strips any code that is not allowlisted.
+- `throw new ForbiddenException({ code, message })`, with a plain message that
+  says what did not happen ("Nothing was credited.").
+- Two refusals with the same status on one route need different codes (a
+  merged-account 409 next to a key-clash 409, #5199 round 3 L3).
+- 403 is final (the page offers no Try again); 503 means retry, nothing refused.
+- DTOs: `ValidationPipe({ transform: true, whitelist: true,
+  forbidNonWhitelisted: true })` and a type decorator on every field. An array
+  sent for a string answers 400, not 500. Pin it (#5213 L4).
+
+## 6. Activity, audit and personal-data reads
+
+- Every write records one Platform activity event (`AdminActivityService`).
+  Money and security writes use `appendRequired(input, session)` inside the
+  transaction, so a lost audit row aborts the write.
+- A read that shows member data (detail, list rows, an export, a search by an
+  exact User ID, #5303) writes one `appendRead(...)` row before the response is
+  sent. Register the action in `ADMIN_READ_ACTIONS`
+  (`admin/activity/admin-activity-read.ts`). Metadata comes only from its
+  allowlist (`result_count`, `page`, `limit`, `query_kind`, `query_len`,
+  `subject_ids`, `market`; `classifyAdminSearch(search)` for a search). Rows
+  are kept 365 days. Plain list reads and other searches write none.
+- Logs carry a reason and a currency code, never a member id, email or phone.
+
+## 7. Rate limits and exports
+
+- `@UseGuards(RateLimitGuard)` with `@RateLimit({ windowMs: 60_000, max: 10 })`
+  (`auth/rate-limit.guard.ts`, `auth/rate-limit.decorator.ts`) on exports, bulk
+  reads and any read that loads a whole ledger into memory (#5229 L4). The
+  budget is per IP unless you set `key`.
+- Exports: `support` floor, a row cap that refuses instead of truncating,
+  money cut not rounded, and a file date that matches the admin's Bangkok-day
+  file names (#5213 L5).
+
+## 8. Contract first, mock and parity in the same PR
+
+1. Types, paths, codes and pure helpers in `packages/contracts/src/admin-v2-*.ts`.
+2. The admin mock (`apps/admin/src/lib/mockAdminV2*.ts`, served by
+   `apps/admin/src/app/api/mock/[...path]`) answers the same shape and the same
+   refusals: a 400 from the API is a 400 from the mock (#5229 L5, #5213 L3).
+3. The parity test `apps/admin/src/app/api/mock/<area>.contract-parity.test.ts`.
+4. Contract comments describe what the server does now, not what it used to.
+
+## 9. Kill switches
+
+A new `*_ENABLED` switch is read in one place and gets a row in
+`knowledge/delivery/kill-switches.md` (what off does, the default).
+`apps/api/src/audit/kill-switch-inventory.spec.ts` fails a switch missing from
+that table; a flag that is not a kill switch goes into its `NOT_A_KILL_SWITCH`
+list with a reason. State the default and the rollout order in the PR body.
+
+## 10. Live regression first on shared read paths
+
+Ask before anything else: does this run on every request, including members
+and admins the feature never touches? #5196 ran an unindexed `$or`/`$expr`
+scan of `users` on every account-deletion cancel. #5296 ran a `$lookup` per
+order inside `$facet`, with no `maxTimeMS`, on the dashboard read that pages 7
+and 10 share.
+
+- Bound every query: an indexed filter, `.limit()`, and `.maxTimeMS(...)`
+  (see `REWARDS_READ_MAX_TIME_MS`). A timeout fails; it never answers empty or 0.
+- No unindexed scan, `$expr` or `$where` on a large collection on a request
+  path. Name the index in the PR and attach `explain('executionStats')` for a
+  realistic range (`all` and `30d`) from a local or preview copy.
+- `$lookup` after the page cut, not per row before it.
+- Stable paging: sort on a unique tail, `{ createdAt: -1, _id: -1 }`.
+- Indexes are migration-owned (`autoIndex: false`, a `migrate:*` script); a
+  deploy never builds them.
+- For the untouched: the same status, message and query count as main, with
+  the evidence in the PR.
+
+## Before review
+
+- `cd apps/api && npm run typecheck && npm run lint:ci`, the touched specs
+  with `npm test -- <paths>` (also under `TZ=UTC`), the RBAC and inventory
+  specs, and `npm exec -- knip --no-progress` at the root.
+- Money, personal data or sign-in: open the PR as a Draft (`gogocash-ship-pr`).

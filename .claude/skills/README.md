@@ -38,6 +38,8 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | --- | --- |
 | `gogocash-app-testing` | `apps/app` Vitest (unit vs render config) |
 | `gogocash-admin` | Mock mode, 24h time, FormData headers |
+| `gogocash-admin-api-endpoint` | Admin API route: guards, country scope, head-office-only global settings, RBAC and route-inventory pins, read logs, live regression |
+| `gogocash-money-write` | Wallet, points, reward, payout or merge write: member lock, refusals, idempotency, cut money, real-Mongo specs (`npm run test:mongo -w gogocash-api`) |
 | `gogocash-activation` | Shop Now / Xtra / GoGoLink / GoGoTrack mint |
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
