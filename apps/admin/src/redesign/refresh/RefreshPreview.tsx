@@ -13,6 +13,7 @@ import {
   WITHDRAW_WHEN,
   changeRows,
   countWords,
+  heldFoot,
   plural,
   previewCapWords,
   previewFrames,
@@ -94,13 +95,18 @@ export default function RefreshPreview({ summary, readAt }: Props) {
   const inRowsRead = capped
     ? `in the first ${countWords(frames.read)} ${plural(frames.read, "row", "rows")}`
     : undefined;
+  // Held rows are not in the count, yet the apply can release them as
+  // approved: never "Nothing becomes approved" while any are held.
+  const held = heldFoot(summary);
   let approvedFoot: string;
   if (frames.approved === 0) {
-    approvedFoot = capped
-      ? "Nothing in those rows becomes approved"
-      : "Nothing becomes approved";
+    approvedFoot =
+      held ??
+      (capped
+        ? "Nothing in those rows becomes approved"
+        : "Nothing becomes approved");
   } else {
-    approvedFoot = `Commission ${frames.approvedMoney}${capped ? " in those rows" : ""}; ${WITHDRAW_WHEN}`;
+    approvedFoot = `Commission ${frames.approvedMoney}${capped ? " in those rows" : ""}; ${WITHDRAW_WHEN}${held ? `. ${held}` : ""}`;
   }
   const totals: SummaryTotal[] = [
     {

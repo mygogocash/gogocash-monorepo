@@ -8,6 +8,8 @@
  *
  * Pure so the wording can be proved without a clock. The caller passes `now`.
  */
+import { BANGKOK_UTC_OFFSET_MS, bangkokDayKey } from "@gogocash/contracts";
+
 export type BonusPeriodState = "not_set" | "scheduled" | "running" | "ended";
 
 export interface BonusPeriodStatus {
@@ -43,7 +45,7 @@ export function describeBonusPeriod(input: {
   if (now.getTime() > endsAt.getTime()) {
     return {
       state: "ended",
-      label: `Ended ${formatDay(endsAt)}`,
+      label: `Ended ${formatBangkokDay(endsAt)}`,
       tone: "light",
     };
   }
@@ -95,4 +97,48 @@ export function toDateInput(value: Date | null): string {
   if (!value) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
+/**
+ * The Bangkok calendar day (`YYYY-MM-DD`) of a stored period boundary, or ""
+ * when there is none (#5239).
+ *
+ * A period covers whole Bangkok days, so the API stores a start of 1 Nov as
+ * 00:00 Bangkok time, which is 17:00 on 31 Oct in UTC. Read in UTC, or in a
+ * timezone west of Bangkok, that start would show a day early; read here it
+ * shows the day the operator typed on every machine.
+ */
+export function bangkokDayOf(value: unknown): string {
+  if (typeof value !== "string" && !(value instanceof Date)) return "";
+  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+  return bangkokDayKey(ms) ?? "";
+}
+
+/** 00:00 Bangkok time on a `YYYY-MM-DD` day, in ms, or null for anything else. */
+function bangkokDayStartMs(day: string): number | null {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim());
+  if (!parts) return null;
+  const ms =
+    Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) -
+    BANGKOK_UTC_OFFSET_MS;
+  // Refuses a day that does not exist (2026-02-30), which Date.UTC rolls over.
+  return bangkokDayKey(ms) === day.trim() ? ms : null;
+}
+
+/** The first instant of a typed day, as the API stores a period's start (#5239). */
+export function bangkokDayStart(day: string): Date | null {
+  const ms = bangkokDayStartMs(day);
+  return ms === null ? null : new Date(ms);
+}
+
+/** The last instant of a typed day, as the API stores a period's end (#5239). */
+export function bangkokDayEnd(day: string): Date | null {
+  const ms = bangkokDayStartMs(day);
+  return ms === null ? null : new Date(ms + DAY_MS - 1);
+}
+
+/** The Bangkok day of an instant as a person reads it, `30 Nov 2026`, on any machine. */
+function formatBangkokDay(value: Date): string {
+  const day = fromDateInput(bangkokDayOf(value));
+  return day ? formatDay(day) : formatDay(value);
 }

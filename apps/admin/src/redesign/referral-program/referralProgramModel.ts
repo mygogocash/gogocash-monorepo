@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BANGKOK_UTC_OFFSET_MS, bangkokDayKey } from "@gogocash/contracts";
 
 import type { CsvColumn } from "@/lib/csvExport";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -312,6 +313,23 @@ export function periodStatus(
   return "Running";
 }
 
+/**
+ * A period boundary as `dd/mm/yyyy · hh:mm` in Bangkok time (#5239). A
+ * period covers whole Bangkok days, so this line is pinned to Bangkok rather
+ * than the viewer's clock: a start of 1 Nov, stored as 17:00 on 31 Oct UTC,
+ * reads 01/11/2026 · 00:00 on every machine.
+ */
+export function periodBoundaryLine(value: string | null): string {
+  if (value === null) return EMPTY_VALUE;
+  const ms = Date.parse(value);
+  const day = bangkokDayKey(ms, { format: "DD/MM/YYYY" });
+  if (day === null) return EMPTY_VALUE;
+  const wallClock = new Date(ms + BANGKOK_UTC_OFFSET_MS);
+  const hh = String(wallClock.getUTCHours()).padStart(2, "0");
+  const mm = String(wallClock.getUTCMinutes()).padStart(2, "0");
+  return `${day} · ${hh}:${mm}`;
+}
+
 /** A planned period's lines. The server has no rate of its own for a period: the usual rate applies. */
 export function periodLines(
   period: BonusPeriod,
@@ -326,7 +344,7 @@ export function periodLines(
   return [
     {
       label: "When",
-      value: `${formatDateTimeLine(period.startsAt)} to ${formatDateTimeLine(period.endsAt)}`,
+      value: `${periodBoundaryLine(period.startsAt)} to ${periodBoundaryLine(period.endsAt)}`,
     },
     { label: "Conversions that count", value: conversions },
     {

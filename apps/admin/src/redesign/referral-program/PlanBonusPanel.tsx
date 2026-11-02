@@ -1,11 +1,10 @@
 "use client";
 
-import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
 import FormField, { type FormFieldOption } from "../ui/FormField";
 import StateBlock from "../ui/StateBlock";
-import type { BonusPeriod } from "./referralProgramModel";
+import { periodBoundaryLine, type BonusPeriod } from "./referralProgramModel";
 
 const PLAN_LINE =
   "Friends who join inside the period earn their inviter on purchases approved inside it. The usual rules apply again when it ends.";
@@ -58,14 +57,14 @@ export default function PlanBonusPanel({
             label="Starts"
             icon="calendar"
             placeholder="dd/mm/yyyy · hh:mm"
-            value={starts ? formatDateTimeLine(starts) : ""}
+            value={starts ? periodBoundaryLine(starts) : ""}
             disabled
           />
           <FormField
             label="Ends"
             icon="calendar"
             placeholder="dd/mm/yyyy · hh:mm"
-            value={ends ? formatDateTimeLine(ends) : ""}
+            value={ends ? periodBoundaryLine(ends) : ""}
             disabled
           />
           <FormField

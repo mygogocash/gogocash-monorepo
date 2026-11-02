@@ -138,6 +138,7 @@ import {
   type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
+  BANGKOK_UTC_OFFSET_MS,
   isSettledWithdrawStatus,
   sumMoneyLines,
 } from "@gogocash/contracts";
@@ -6272,7 +6273,11 @@ async function handleMockPATCH(
       if (field.startsWith("bonus_period_")) {
         if (value === null) delete mockReferralCampaign[field];
         else if (typeof value === "string") {
-          mockReferralCampaign[field] = new Date(value).toISOString();
+          // #5239: a day is the whole Bangkok day, answered in Bangkok time.
+          mockReferralCampaign[field] = mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          );
         } else mockReferralCampaign[field] = value as number;
         continue;
       }
@@ -6460,8 +6465,16 @@ function mockBonusPeriodRuleRefusal(
   const dateAfter = (
     field: "bonus_period_starts_at" | "bonus_period_ends_at",
   ) => {
-    const value = field in body ? body[field] : mockReferralCampaign[field];
-    return typeof value === "string" ? new Date(value).getTime() : null;
+    const value =
+      body[field] !== undefined ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string"
+      ? Date.parse(
+          mockBonusPeriodInstant(
+            field === "bonus_period_starts_at" ? "start" : "end",
+            value,
+          ),
+        )
+      : null;
   };
   const from = dateAfter("bonus_period_starts_at");
   const to = dateAfter("bonus_period_ends_at");
@@ -6472,6 +6485,22 @@ function mockBonusPeriodRuleRefusal(
     return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
   }
   return null;
+}
+
+/**
+ * #5239: a period date as the API stores and answers it. A day alone is the
+ * whole Bangkok day: 00:00 Bangkok time for a start, 23:59:59.999 for an end.
+ * A date-time with its zone is that instant. Written in Bangkok time, as the
+ * API's GET writes it (2026-11-01T00:00:00.000+07:00).
+ */
+function mockBonusPeriodInstant(edge: "start" | "end", value: string): string {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(
+        `${value}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}+07:00`,
+      )
+    : Date.parse(value);
+  if (Number.isNaN(ms)) return value;
+  return `${new Date(ms + BANGKOK_UTC_OFFSET_MS).toISOString().slice(0, -1)}+07:00`;
 }
 
 /**

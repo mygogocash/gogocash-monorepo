@@ -31,8 +31,8 @@ const PERIOD = {
   bonus_period_max_cap: 200.5,
 };
 const STORED = {
-  bonus_period_starts_at: "2026-11-01T00:00:00.000Z",
-  bonus_period_ends_at: "2026-11-30T16:59:59.999Z",
+  bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+  bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
   bonus_period_max_conversions: 25,
   bonus_period_max_cap: 200.5,
 };
@@ -151,5 +151,20 @@ describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
       200,
     );
     expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
+  });
+
+  it("stores a day as the whole Bangkok day and answers in Bangkok time, as the API does (#5239)", async () => {
+    await call("PATCH", CLEARED);
+
+    const answer = await call("PATCH", {
+      bonus_period_starts_at: "2026-11-15",
+      bonus_period_ends_at: "2026-11-15",
+    });
+
+    expect(answer.status).toBe(200);
+    expect(rewardOf(await call("GET"))).toMatchObject({
+      bonus_period_starts_at: "2026-11-15T00:00:00.000+07:00",
+      bonus_period_ends_at: "2026-11-15T23:59:59.999+07:00",
+    });
   });
 });
