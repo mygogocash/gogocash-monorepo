@@ -7,6 +7,8 @@ import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import RedesignedTransactionsPage from "@/redesign/transactions/TransactionsPage";
 
 export const metadata: Metadata = {
   title: "Transactions | GoGoCash Admin",
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function TransactionsPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign page 16 (#4199), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=transactions.
+  if (isAdminDesignMixOn("transactions")) return <RedesignedTransactionsPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

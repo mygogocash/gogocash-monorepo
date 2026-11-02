@@ -16,7 +16,7 @@ import {
   releaseLine,
   shopName,
 } from "./heldModel";
-import HeldDecision from "./HeldDecision";
+import HeldDecision, { useHeldPreview } from "./HeldDecision";
 
 type Props = {
   /** The row open in the panel; null keeps the panel closed. */
@@ -27,8 +27,13 @@ type Props = {
    * admin at the API's approver floor (canDecideHeld); a viewer never gets it.
    */
   canDecide?: boolean;
-  /** A decision went through: the page closes the panel and shows the words. */
-  onDecided?: (message: string) => void;
+  /** A decision went through: the page shows the words and closes this row's panel. */
+  onDecided?: (id: string, message: string) => void;
+  /**
+   * A decision did not go through, or no answer came: the page shows the
+   * words once no open panel shows them (#5218).
+   */
+  onProblem?: (id: string, words: string, inPanel: boolean) => void;
   /** The server answered a decide: the page re-reads the shared list key. */
   onListChanged?: () => void;
 };
@@ -39,14 +44,16 @@ type Props = {
  * drawn parts the server does not send yet (the member's username per D3, the
  * order date, the click counts and the first link) are greyed with "Waiting on
  * the server", never hidden or invented. Release and Keep (HeldDecision) show
- * only for an admin who may decide (`canDecide`) on an open hold. Escape and
- * the close button close it; focus goes back to the row's View or Review.
+ * only for an admin who may decide (`canDecide`) on an open hold; their facts
+ * then come from the decision's preview once it loads (#5218). Escape and the
+ * close button close it; focus goes back to the row's View or Review.
  */
 export default function HeldPanel({
   row,
   onClose,
   canDecide = false,
   onDecided = () => {},
+  onProblem = () => {},
   onListChanged = () => {},
 }: Props) {
   return (
@@ -66,28 +73,54 @@ export default function HeldPanel({
       recordId={row ? String(row.conversion_id) : undefined}
     >
       {row ? (
-        <HeldFacts
-          row={row}
-          canDecide={canDecide}
-          onDecided={onDecided}
-          onListChanged={onListChanged}
-        />
+        canDecide && row.open_hold ? (
+          <DecidingFacts
+            key={String(row.conversion_id)}
+            row={row}
+            onDecided={onDecided}
+            onProblem={onProblem}
+            onListChanged={onListChanged}
+          />
+        ) : (
+          <HeldFacts row={row} />
+        )
       ) : null}
     </DetailPanel>
   );
 }
 
-function HeldFacts({
+/**
+ * A decider's panel: the facts and the cards read one preview, so the click
+ * proof the tick confirms is the proof the decision acts on (#5218). Until it
+ * loads, the facts are the list row's.
+ */
+function DecidingFacts({
   row,
-  canDecide,
   onDecided,
+  onProblem,
   onListChanged,
 }: {
   row: HeldConversionRow;
-  canDecide: boolean;
-  onDecided: (message: string) => void;
+  onDecided: (id: string, message: string) => void;
+  onProblem: (id: string, words: string, inPanel: boolean) => void;
   onListChanged: () => void;
 }) {
+  const id = String(row.conversion_id);
+  const preview = useHeldPreview(id);
+  return (
+    <>
+      <HeldFacts row={preview.data?.summary ?? row} />
+      <HeldDecision
+        row={row}
+        onDecided={(message) => onDecided(id, message)}
+        onProblem={(words, inPanel) => onProblem(id, words, inPanel)}
+        onListChanged={onListChanged}
+      />
+    </>
+  );
+}
+
+function HeldFacts({ row }: { row: HeldConversionRow }) {
   const id = String(row.conversion_id);
   const release = releaseLine(row);
   const partnerCheck = partnerCheckLine(row.flag_reason);
@@ -176,14 +209,6 @@ function HeldFacts({
               ],
             },
           ]}
-        />
-      ) : null}
-      {canDecide && row.open_hold ? (
-        <HeldDecision
-          key={id}
-          row={row}
-          onDecided={onDecided}
-          onListChanged={onListChanged}
         />
       ) : null}
     </>
