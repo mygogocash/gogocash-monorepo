@@ -15,7 +15,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { formatDateTimeLine } from "../format";
 import PageHeader from "../PageHeader";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import DataTable, {
+  type DataTableColumn,
+  type DataTablePagerProps,
+} from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import MemberLookupField from "../ui/MemberLookupField";
 import Notice from "../ui/Notice";
@@ -60,17 +63,18 @@ const FAILURE_WORDS = {
   unknown: {
     title: "The points may not have been given",
     consequence:
-      "The server did not answer, so they may have been given. Try again: this form gives them once, never twice.",
+      "We could not confirm the result, so they may have been given. Try again: the same form is never given twice.",
   },
 } as const;
 
-/** The grant that did not go through, kept so Try again sends the same form with the same key. */
+/**
+ * The grant that did not go through, kept so Try again sends the same form:
+ * the key is made from the form, so it is the same key.
+ */
 type Failure = {
   kind: "refused" | "unknown";
   words: string;
   body: AdminV2PointGrantRequest;
-  /** Null when the browser could not make one: Try again makes it again. */
-  key: string | null;
   member: AdminV2MemberLookupHit;
 };
 
@@ -84,7 +88,7 @@ function givenToast(
   if (reply.duplicate) {
     return {
       title: `These points were already given to ${who}`,
-      text: `${reply.point_name} · ${pointsWords(reply.point)}. Nothing was added this time.`,
+      text: `${reply.point_name} · ${pointsWords(reply.point)}. Nothing was added this time. To give them again on purpose, use another points name.`,
     };
   }
   return {
@@ -93,7 +97,10 @@ function givenToast(
   };
 }
 
-/** Changes keep the drawn state honest: the toggle only ever holds Give now. */
+/**
+ * Changes keep the drawn state honest: the toggle only ever holds Give now,
+ * and the greyed pager has one empty page.
+ */
 function keepGiveNow() {
   return undefined;
 }
@@ -142,13 +149,15 @@ function GiveForm() {
 
   async function send(
     request: AdminV2PointGrantRequest,
-    key: string,
     who: AdminV2MemberLookupHit,
   ) {
     if (inFlight.current) return;
+    // Locked before the key is made, so a second press waits for this one.
     inFlight.current = true;
     setSending(true);
+    let key: string | null = null;
     try {
+      key = await grantKeyFor(request);
       const reply = await grantPoints(request, key);
       setFailure(null);
       setToast(givenToast(reply, who));
@@ -158,48 +167,31 @@ function GiveForm() {
       setPoints("");
       focusNext("member");
     } catch (error) {
-      setFailure({
-        kind: failureKind(error),
-        words: getApiErrorMessage(error, NO_ANSWER),
-        body: request,
-        key,
-        member: who,
-      });
+      // No key means nothing was sent: a refusal, never "may have been given".
+      setFailure(
+        key === null
+          ? { kind: "refused", words: NO_KEY, body: request, member: who }
+          : {
+              kind: failureKind(error),
+              words: getApiErrorMessage(error, NO_ANSWER),
+              body: request,
+              member: who,
+            },
+      );
     } finally {
       inFlight.current = false;
       setSending(false);
     }
   }
 
-  function sendWithKey(
-    request: AdminV2PointGrantRequest,
-    who: AdminV2MemberLookupHit,
-  ) {
-    let key: string;
-    try {
-      key = grantKeyFor(request);
-    } catch {
-      setFailure({
-        kind: "refused",
-        words: NO_KEY,
-        body: request,
-        key: null,
-        member: who,
-      });
-      return;
-    }
-    void send(request, key, who);
-  }
-
   function give() {
-    if (!body || !member || inFlight.current) return;
-    sendWithKey(body, member);
+    if (!body || !member) return;
+    void send(body, member);
   }
 
   function tryAgain() {
-    if (!failure || inFlight.current) return;
-    if (failure.key) void send(failure.body, failure.key, failure.member);
-    else sendWithKey(failure.body, failure.member);
+    if (!failure) return;
+    void send(failure.body, failure.member);
   }
 
   function closeFailure() {
@@ -243,7 +235,7 @@ function GiveForm() {
               disabled={sending}
               state={name.problem ? "invalid" : "default"}
               help={name.problem ?? NAME_HINT}
-              live={Boolean(name.problem)}
+              live
               onChange={(event) => setPointName(event.target.value)}
             />
             <FormField
@@ -255,7 +247,7 @@ function GiveForm() {
               disabled={sending}
               state={amount.problem ? "invalid" : "default"}
               help={amount.problem ?? "Whole points."}
-              live={Boolean(amount.problem)}
+              live
               onChange={(event) => setPoints(event.target.value)}
             />
           </div>
@@ -341,6 +333,14 @@ const GIVEN_COLUMNS: readonly DataTableColumn<never>[] = [
   { key: "given", header: "Given", width: "130px", cell: emptyCell },
 ];
 
+/** Paging as drawn on board 1A, greyed with the list: never hidden. */
+const GIVEN_PAGER: DataTablePagerProps = {
+  page: 1,
+  pageSize: 10,
+  total: 0,
+  onPageChange: keepGiveNow,
+};
+
 /**
  * The list of points given from this page, greyed. The API keeps no grant
  * list or status (#4970, parked), and the classic page's list lives in one
@@ -366,6 +366,7 @@ function GivenList() {
           rows={[]}
           rowKey={emptyRowKey}
           minWidth={760}
+          pager={GIVEN_PAGER}
         />
       </StateBlock>
     </section>
@@ -384,19 +385,21 @@ function emptyRowKey(): string {
  * 1D Given; 1E Could not give. Give now works end to end through
  * `POST /point/admin-create-point`: the member is found as you type (BE-05),
  * the name shows before the tick and the button turn on, and the grant names
- * that member by ID with one Idempotency-Key per form, so a double click or
- * a Try again gives once. A frozen wallet keeps the button off (decision A
+ * that member by ID with one Idempotency-Key per form, made from the form, so
+ * a double click, a Try again, a reload, a second tab or a second admin gives
+ * the same points once. A frozen wallet keeps the button off (decision A
  * on #3504, #5137), and the API's refusals (a frozen wallet or a closed
  * account found at the write, no member, the money-approval switch) show in
  * their own words. Wait for approval, Give later and the list of points given
  * are drawn greyed "Waiting on the server" (#4970, parked).
  *
- * Only a Super Admin or the Accountant at head office sees the form; every
- * other admin sees the rule and the greyed list.
+ * Only a Super Admin, the Accountant or another `withdraw:approve` holder at
+ * head office sees the form; every other admin sees the rule and the greyed
+ * list.
  */
 export default function GivePointsPage() {
-  const { role, apiRole, isHq, ready } = usePermissions();
-  const mayGive = isHq && canGivePoints(role, apiRole);
+  const { role, apiRole, isHq, ready, can } = usePermissions();
+  const mayGive = isHq && canGivePoints(role, apiRole, can("withdraw:approve"));
 
   return (
     <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">

@@ -15,25 +15,29 @@ import type {
 
 export const GIVE_POINTS_TITLE = "Give points";
 export const GIVE_POINTS_SUBTITLE =
-  "Give quest points (GGQ) to one member, for example to fix a missed task. Points are not money.";
+  "Give quest points (GGQ) to one member, for example to fix a missed task.";
 
 /**
  * Who may give: the API's `@Roles('superadmin')` with `@MoneyApproval()`,
  * which admits a Super Admin and the built-in Accountant while
- * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is unset. The page also needs head office:
- * the API refuses a country-scoped admin ("Minting stays HQ-only."). With the
- * switch set to 1 the API admits only `withdraw:approve` holders; the browser
- * cannot see it, so that 403 reaches the admin in its own words.
+ * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY is unset. With the switch set to 1 it
+ * admits every `withdraw:approve` holder, custom roles too
+ * (`roles.guard.ts` `decideMoneyApproval`), so a holder sees the form as well.
+ * The browser cannot see the switch: whichever side of it the API is on, its
+ * 403 reaches the admin in its own words. The page also needs head office:
+ * the API refuses a country-scoped admin ("Minting stays HQ-only.").
  */
 export function canGivePoints(
   role: string | null | undefined,
   apiRole: string | null | undefined,
+  holdsMoneyApproval: boolean,
 ): boolean {
   return (
     role === "super_admin" ||
     role === "accountant" ||
     apiRole === "superadmin" ||
-    apiRole === "accountant"
+    apiRole === "accountant" ||
+    holdsMoneyApproval
   );
 }
 
@@ -112,7 +116,9 @@ export type PointsDraft = { pointName: string; points: string };
  * member by the ID the lookup found, so the member whose name shows is the
  * one who gets the points: the typed email or phone is never sent again, and
  * the API cannot match it to anyone else. A frozen wallet is never sent
- * (decision A on #3504, #5137); the API refuses it too.
+ * (decision A on #3504, #5137); the API refuses it too. A disabled account is
+ * sent, as the API allows it (#5124 refuses a frozen wallet and a closed
+ * account only); the lookup shows "This account is disabled." before the tick.
  */
 export function grantRequest(
   member: AdminV2MemberLookupHit | null,
@@ -125,39 +131,38 @@ export function grantRequest(
   return { point_name: name, point_amount: points, user: member.userId };
 }
 
-/** Form content to key, for the life of the page's module. */
-const grantKeys = new Map<string, string>();
-
 /**
- * One Idempotency-Key per form: the same member, name and amount always go
- * out with the same key, so a double click, a Try again or the same form sent
- * again after an unclear answer gives the points once (the API replays the
- * first grant with `duplicate: true`). Another member, name or amount is
- * another grant and gets its own key. Throws when the browser cannot make a
- * random UUID, rather than send a guessable key.
+ * One Idempotency-Key per form, the same in every tab and for every admin:
+ * `give-points:v1:` and the SHA-256 of the member, the name and the amount.
+ * A double click, a Try again, a reload, a second tab or a second admin
+ * sending the same form gives the points once (the API replays the first
+ * grant with `duplicate: true`), as the classic page's keyless send gets a
+ * 409 for it. Another member, name or amount is another grant with its own
+ * key; a deliberate second grant of the same points needs another points
+ * name, as the API's own duplicate words say. The member ID is lower-cased
+ * as the API reads it. Rejects when the browser has no Web Crypto (an
+ * insecure page or an old browser): nothing is ever sent without the key.
  */
-export function grantKeyFor(body: AdminV2PointGrantRequest): string {
+export async function grantKeyFor(
+  body: AdminV2PointGrantRequest,
+): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error("crypto.subtle.digest is not available");
+  }
   const content = JSON.stringify([
-    body.user,
+    body.user.toLowerCase(),
     body.point_name,
     body.point_amount,
   ]);
-  const known = grantKeys.get(content);
-  if (known) return known;
-  if (
-    typeof crypto === "undefined" ||
-    typeof crypto.randomUUID !== "function"
-  ) {
-    throw new Error("crypto.randomUUID is not available");
-  }
-  const key = `give-points:${crypto.randomUUID()}`;
-  grantKeys.set(content, key);
-  return key;
-}
-
-/** Tests only: the keys last for the module's life. */
-export function __resetGrantKeysForTest(): void {
-  grantKeys.clear();
+  const digest = await subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(content),
+  );
+  const hex = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `give-points:v1:${hex}`;
 }
 
 function statusOf(error: unknown): number | undefined {

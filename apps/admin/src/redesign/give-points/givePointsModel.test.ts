@@ -3,10 +3,9 @@ import {
   ADMIN_V2_POINT_GRANT_NAME_MAX_LENGTH,
   type AdminV2MemberLookupHit,
 } from "@gogocash/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  __resetGrantKeysForTest,
   canGivePoints,
   failureKind,
   giveLabel,
@@ -26,25 +25,36 @@ const MEMBER: AdminV2MemberLookupHit = {
   matchedBy: "email",
 };
 
-beforeEach(() => {
-  __resetGrantKeysForTest();
-});
-
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("canGivePoints: the grant's guard, @Roles('superadmin') with @MoneyApproval()", () => {
   it.each([
     ["Super Admin", "super_admin", "superadmin", true],
     ["Super Admin (API id only)", undefined, "superadmin", true],
+    ["Super Admin (admin id only)", "super_admin", undefined, true],
     ["Accountant", "accountant", "accountant", true],
+    ["Accountant (API id only)", undefined, "accountant", true],
+    ["Accountant (admin id only)", "accountant", undefined, true],
     ["Admin", "admin", "approver", false],
     ["Editor", "editor", "support", false],
     ["Viewer", "viewer", "viewer", false],
     ["nobody", undefined, undefined, false],
   ] as const)("given %s > then %s", (_who, role, apiRole, expected) => {
-    expect(canGivePoints(role, apiRole)).toBe(expected);
+    expect(canGivePoints(role, apiRole, false)).toBe(expected);
+  });
+
+  // WITHDRAW_APPROVAL_ACCOUNTANT_ONLY=1 admits every withdraw:approve holder,
+  // custom roles too (roles.guard.ts decideMoneyApproval). With the switch off
+  // the API refuses that holder, and the 403 shows in its own words.
+  it("given a custom role holding withdraw:approve > then the form", () => {
+    expect(canGivePoints("finance_ops", "finance_ops", true)).toBe(true);
+  });
+
+  it("given a custom role without withdraw:approve > then the rule", () => {
+    expect(canGivePoints("finance_ops", "finance_ops", false)).toBe(false);
   });
 });
 
@@ -158,6 +168,22 @@ describe("grantRequest: the member whose name shows is the one who gets them", (
     ).toBeNull();
   });
 
+  // L4 (review round 1): the API gives to a disabled account (#5124 refuses a
+  // frozen wallet and a closed account only), so the page does too; the
+  // lookup shows the Disabled pill and "This account is disabled." first.
+  it("given a disabled account > then the body, as the API allows it", () => {
+    expect(
+      grantRequest(
+        { ...MEMBER, status: "disabled" },
+        { pointName: "Quest fix", points: "50" },
+      ),
+    ).toEqual({
+      point_name: "Quest fix",
+      point_amount: 50,
+      user: MEMBER.userId,
+    });
+  });
+
   it("given a bad name or bad points > then nothing to send", () => {
     expect(grantRequest(MEMBER, { pointName: "", points: "50" })).toBeNull();
     expect(
@@ -166,38 +192,70 @@ describe("grantRequest: the member whose name shows is the one who gets them", (
   });
 });
 
-describe("grantKeyFor: one Idempotency-Key per form", () => {
+describe("grantKeyFor: one Idempotency-Key per form, the same in every tab", () => {
   const body = {
     point_name: "Quest fix",
     point_amount: 50,
     user: MEMBER.userId,
   };
+  // SHA-256 of JSON.stringify(["665f0c0ffee00000000000a1","Quest fix",50]).
+  // Pinned: a changed recipe would let a grant sent before a deploy land
+  // again after it.
+  const KNOWN_KEY =
+    "give-points:v1:e30680c8d6ef8828db252e1302b83b9e847ab8ff9ce9b8be4340a1b7e96f3470";
 
-  it("given the same form twice > then the same key, so a retry gives once", () => {
-    const first = grantKeyFor(body);
-    expect(grantKeyFor({ ...body })).toBe(first);
+  it("given a form > then the key is a hash of the member, name and amount", async () => {
+    await expect(grantKeyFor(body)).resolves.toBe(KNOWN_KEY);
   });
 
-  it("given another member, name or amount > then a new key", () => {
-    const first = grantKeyFor(body);
-    expect(grantKeyFor({ ...body, user: "665f0c0ffee00000000000a2" })).not.toBe(
+  it("given the same form twice > then the same key, so a retry gives once", async () => {
+    const first = await grantKeyFor(body);
+    await expect(grantKeyFor({ ...body })).resolves.toBe(first);
+  });
+
+  it("given a reload, a second tab or a second admin > then the same key (M1)", async () => {
+    const first = await grantKeyFor(body);
+    vi.resetModules();
+    const fresh = await import("./givePointsModel");
+    await expect(fresh.grantKeyFor({ ...body })).resolves.toBe(first);
+  });
+
+  it("given the member ID in capitals > then the API's member, the same key", async () => {
+    await expect(
+      grantKeyFor({ ...body, user: MEMBER.userId.toUpperCase() }),
+    ).resolves.toBe(KNOWN_KEY);
+  });
+
+  it("given another member, name or amount > then a new key", async () => {
+    const first = await grantKeyFor(body);
+    await expect(
+      grantKeyFor({ ...body, user: "665f0c0ffee00000000000a2" }),
+    ).resolves.not.toBe(first);
+    await expect(
+      grantKeyFor({ ...body, point_name: "Quest fix 2" }),
+    ).resolves.not.toBe(first);
+    await expect(grantKeyFor({ ...body, point_amount: 51 })).resolves.not.toBe(
       first,
     );
-    expect(grantKeyFor({ ...body, point_name: "Quest fix 2" })).not.toBe(first);
-    expect(grantKeyFor({ ...body, point_amount: 51 })).not.toBe(first);
   });
 
-  it("given a key > then it passes the API's header rule", () => {
-    const key = grantKeyFor(body);
-    expect(key).toMatch(/^give-points:[A-Za-z0-9._:-]+$/);
+  it("given a key > then it passes the API's header rule", async () => {
+    const key = await grantKeyFor(body);
+    expect(key).toMatch(/^give-points:v1:[0-9a-f]{64}$/);
+    expect(key).toMatch(/^[A-Za-z0-9._:-]+$/);
     expect(key.length).toBeLessThanOrEqual(128);
   });
 
-  it("given a browser with no randomUUID > then it throws rather than send a weak key", () => {
-    vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
-      throw new TypeError("not available");
-    });
-    expect(() => grantKeyFor(body)).toThrow();
+  it("given a browser with no Web Crypto > then it refuses rather than send a weak key", async () => {
+    vi.stubGlobal("crypto", {});
+    await expect(grantKeyFor(body)).rejects.toThrow();
+  });
+
+  it("given a digest that fails > then it refuses", async () => {
+    vi.spyOn(crypto.subtle, "digest").mockRejectedValue(
+      new Error("not available"),
+    );
+    await expect(grantKeyFor(body)).rejects.toThrow();
   });
 });
 
@@ -209,6 +267,15 @@ describe("memberWords (D3): the username, else the user ID", () => {
   it("given none > then the user ID, never an email", () => {
     expect(
       memberWords({ ...MEMBER, name: { displayName: null, source: null } }),
+    ).toBe(MEMBER.userId);
+  });
+
+  it("given a blank username > then the user ID, never an empty name", () => {
+    expect(
+      memberWords({
+        ...MEMBER,
+        name: { displayName: "   ", source: "username" },
+      }),
     ).toBe(MEMBER.userId);
   });
 });

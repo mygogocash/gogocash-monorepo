@@ -21,6 +21,7 @@ const who = vi.hoisted(() => ({
   apiRole: "superadmin" as string | undefined,
   isHq: true,
   ready: true,
+  perms: [] as string[],
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -29,7 +30,7 @@ vi.mock("@/hooks/usePermissions", () => ({
     apiRole: who.apiRole,
     isHq: who.isHq,
     ready: who.ready,
-    can: () => false,
+    can: (permission: string) => who.perms.includes(permission),
   }),
 }));
 
@@ -41,7 +42,6 @@ import { lookupMember } from "@/lib/api/adminV2SharedApi";
 
 import { formatDateTimeLine } from "../format";
 import GivePointsPage from "./GivePointsPage";
-import { __resetGrantKeysForTest } from "./givePointsModel";
 
 const lookup = vi.mocked(lookupMember);
 const grant = vi.mocked(grantPoints);
@@ -67,6 +67,10 @@ const FORBIDDEN =
 const NO_GIVER =
   "Giving points needs a Super Admin or the Accountant at head office.";
 const CHECK = "I checked the member and the points";
+const NO_KEY =
+  "This browser cannot make a safe request key, so nothing was sent. Use an up-to-date browser.";
+const UNCONFIRMED =
+  "We could not confirm the result, so they may have been given. Try again: the same form is never given twice.";
 
 function found(member: AdminV2MemberLookupHit): AdminV2MemberLookupResponse {
   return { member, ambiguous: false };
@@ -95,11 +99,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   lookup.mockReset();
   grant.mockReset();
-  __resetGrantKeysForTest();
   who.role = "super_admin";
   who.apiRole = "superadmin";
   who.isHq = true;
   who.ready = true;
+  who.perms = [];
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
 });
 
@@ -107,6 +111,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 /** Lets time pass, then lets every reply that is already there land. */
@@ -158,7 +163,7 @@ describe("GivePointsPage > board 1A, Give points", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Give quest points (GGQ) to one member, for example to fix a missed task. Points are not money.",
+        "Give quest points (GGQ) to one member, for example to fix a missed task.",
       ),
     ).toBeTruthy();
     // Mock mode: the dashed Sample data chip.
@@ -176,6 +181,25 @@ describe("GivePointsPage > board 1A, Give points", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(giveButton("Give points")).toHaveProperty("disabled", true);
+    // L7: the API gates this grant as money, so the page never says it is not.
+    expect(screen.queryByText(/not money/)).toBeNull();
+  });
+
+  it("the field help lines are live from the first render, so a problem is read out (L3)", async () => {
+    await fillForm("200", "Quest bonus 2026-10");
+    const helpOf = (box: HTMLElement) => {
+      const ids = (box.getAttribute("aria-describedby") ?? "").split(" ");
+      return document.getElementById(ids[ids.length - 1]);
+    };
+    const nameHelp = helpOf(nameBox());
+    const pointsHelp = helpOf(pointsBox());
+    expect(nameHelp?.getAttribute("role")).toBe("status");
+    expect(pointsHelp?.getAttribute("role")).toBe("status");
+    fireEvent.change(pointsBox(), { target: { value: "1.5" } });
+    expect(helpOf(pointsBox())).toBe(pointsHelp);
+    expect(pointsHelp?.textContent).toBe(
+      "Points must be a whole number from 1 to 10,000,000.",
+    );
   });
 
   it("the name shows before the button turns on", async () => {
@@ -244,6 +268,13 @@ describe("GivePointsPage > board 1A, Give points", () => {
     }
     // Header only: no sample row is drawn as if it were real.
     expect(waiting?.querySelectorAll("tbody tr")).toHaveLength(0);
+    // L2: paging is drawn greyed too, never hidden.
+    expect(
+      within(waiting as HTMLElement).getByRole("navigation", {
+        name: "Points given pages",
+        hidden: true,
+      }),
+    ).toBeTruthy();
     expect(screen.getAllByText("Waiting on the server").length).toBeGreaterThan(
       0,
     );
@@ -344,7 +375,7 @@ describe("GivePointsPage > board 1D, Given", () => {
       point_amount: 200,
       user: MEMBER_ID,
     });
-    expect(key).toMatch(/^give-points:[A-Za-z0-9._:-]+$/);
+    expect(key).toMatch(/^give-points:v1:[0-9a-f]{64}$/);
 
     const toast = screen.getByText("200 points given to somchai.k");
     expect(toast.closest("[role='status']")).not.toBeNull();
@@ -371,6 +402,22 @@ describe("GivePointsPage > board 1D, Given", () => {
     await tickAndGive();
     expect(screen.getByText(`200 points given to ${MEMBER_ID}`)).toBeTruthy();
     expect(screen.queryByText(/somchai@example\.com/)).toBeNull();
+  });
+
+  it("a disabled account > the kit says so, and the points can still be given, as the API allows (L4)", async () => {
+    grant.mockImplementation(async (body) => answer(body));
+    lookup.mockResolvedValue(found({ ...SOMCHAI, status: "disabled" }));
+    render(<GivePointsPage />);
+    await findMember("somchai@example.com");
+    fireEvent.change(nameBox(), { target: { value: "Quest bonus 2026-10" } });
+    fireEvent.change(pointsBox(), { target: { value: "200" } });
+    expect(
+      screen.getByText("Member found by email. This account is disabled."),
+    ).toBeTruthy();
+    expect(tick()).toHaveProperty("disabled", false);
+    await tickAndGive();
+    expect(grant).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("200 points given to somchai.k")).toBeTruthy();
   });
 
   it("a double click > the points are given once", async () => {
@@ -408,7 +455,7 @@ describe("GivePointsPage > board 1D, Given", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Quest bonus 2026-10 · 200 points. Nothing was added this time.",
+        "Quest bonus 2026-10 · 200 points. Nothing was added this time. To give them again on purpose, use another points name.",
       ),
     ).toBeTruthy();
   });
@@ -464,11 +511,7 @@ describe("GivePointsPage > board 1E, Could not give", () => {
     const dialog = screen.getByRole("dialog", {
       name: "The points may not have been given",
     });
-    expect(
-      within(dialog).getByText(
-        "The server did not answer, so they may have been given. Try again: this form gives them once, never twice.",
-      ),
-    ).toBeTruthy();
+    expect(within(dialog).getByText(UNCONFIRMED)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
     await flush();
     expect(grant).toHaveBeenCalledTimes(2);
@@ -502,6 +545,74 @@ describe("GivePointsPage > board 1E, Could not give", () => {
     expect(grant).toHaveBeenCalledTimes(3);
     expect(grant.mock.calls[2][1]).not.toBe(grant.mock.calls[0][1]);
     expect(screen.getByText("250 points given to somchai.k")).toBeTruthy();
+  });
+
+  it("a server failure that answered (503) > never says the server did not answer (L6)", async () => {
+    grant.mockRejectedValue(refusal(503, "Service unavailable"));
+    await fillForm();
+    await tickAndGive();
+    const dialog = screen.getByRole("dialog", {
+      name: "The points may not have been given",
+    });
+    expect(within(dialog).getByText(UNCONFIRMED)).toBeTruthy();
+    expect(within(dialog).queryByText(/did not answer/)).toBeNull();
+  });
+
+  it("while Try again is on its way > Try again and Cancel are off, and Escape does nothing", async () => {
+    let settle: (value: AdminV2PointGrantResponse) => void = () => undefined;
+    grant
+      .mockRejectedValueOnce(refusal(502, "Bad gateway"))
+      .mockImplementationOnce(
+        (body) =>
+          new Promise((resolve) => {
+            settle = () => resolve(answer(body, true));
+          }),
+      );
+    await fillForm();
+    await tickAndGive();
+    const dialog = screen.getByRole("dialog", {
+      name: "The points may not have been given",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(grant).toHaveBeenCalledTimes(2);
+    expect(
+      within(dialog).getByRole("button", { name: "Try again" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await flush();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await act(async () => settle(answer(grant.mock.calls[1][0], true)));
+    await flush();
+    expect(grant).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByText("These points were already given to somchai.k"),
+    ).toBeTruthy();
+  });
+
+  it("a browser that cannot make a safe key > nothing is sent, the refusal says why, and Try again makes the key again", async () => {
+    grant.mockImplementation(async (body) => answer(body));
+    vi.spyOn(globalThis.crypto.subtle, "digest").mockRejectedValueOnce(
+      new Error("not available"),
+    );
+    await fillForm();
+    await tickAndGive();
+    const dialog = screen.getByRole("dialog", {
+      name: "The points were not given",
+    });
+    expect(within(dialog).getByText("Nothing was added.")).toBeTruthy();
+    expect(within(dialog).getByRole("alert").textContent).toBe(NO_KEY);
+    expect(grant).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(grant).toHaveBeenCalledTimes(1);
+    expect(grant.mock.calls[0][1]).toMatch(/^give-points:v1:[0-9a-f]{64}$/);
+    expect(screen.getByText("200 points given to somchai.k")).toBeTruthy();
   });
 
   it("Escape > the dialog closes and focus comes back to the form", async () => {
@@ -550,6 +661,25 @@ describe("GivePointsPage > who may give", () => {
       expect(lookup).not.toHaveBeenCalled();
     },
   );
+
+  it("given a custom role holding withdraw:approve at head office > the form (L5)", async () => {
+    who.role = "finance_ops";
+    who.apiRole = "finance_ops";
+    who.perms = ["withdraw:approve"];
+    render(<GivePointsPage />);
+    expect(memberBox()).toBeTruthy();
+    expect(screen.queryByText(NO_GIVER)).toBeNull();
+  });
+
+  it("given a custom role holding withdraw:approve scoped to some countries > the rule", async () => {
+    who.role = "finance_ops";
+    who.apiRole = "finance_ops";
+    who.perms = ["withdraw:approve"];
+    who.isHq = false;
+    render(<GivePointsPage />);
+    expect(screen.getByText(NO_GIVER)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
 
   it("given the Accountant > the form", async () => {
     who.role = "accountant";
