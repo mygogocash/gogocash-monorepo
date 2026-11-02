@@ -10,7 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getTransactionList } from "@/lib/api/adminV2MoneyHomeApi";
@@ -109,7 +109,7 @@ type ExportRun = {
  */
 export default function TransactionsPage() {
   const queryClient = useQueryClient();
-  const { apiRole, can, countrySet = "all" } = usePermissions();
+  const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const mayFlag = canFlagTransactions(apiRole, can);
   const mayExport = canExportTransactions(apiRole);
@@ -200,8 +200,13 @@ export default function TransactionsPage() {
     setPage(lastPage);
   }
 
-  // One flag write at a time, whichever transaction is open.
+  // One flag write at a time, whichever transaction is open. The ref drops a
+  // second press that lands before the page draws the first one as running.
+  const writing = useRef(false);
   const flagWrite = useMutation({
+    onSettled: () => {
+      writing.current = false;
+    },
     mutationFn: ({ row, flagged, note }: FlagWrite) =>
       setTransactionFlag({
         id: row._id,
@@ -254,6 +259,15 @@ export default function TransactionsPage() {
   // kept, so its result still arrives and the buttons stay off.
   const forgetFinishedWrite = () => {
     if (!flagWrite.isPending) flagWrite.reset();
+  };
+  const sendFlag = (
+    row: AdminV2TransactionRow,
+    flagged: boolean,
+    note: string,
+  ) => {
+    if (writing.current) return;
+    writing.current = true;
+    flagWrite.mutate({ row, flagged, note });
   };
   const open = (row: AdminV2TransactionRow) => {
     forgetFinishedWrite();
@@ -324,7 +338,7 @@ export default function TransactionsPage() {
           strong
           sub={row.type === "conversion" ? "Partner's commission" : undefined}
         >
-          {transactionMoney(row.amount, row.currency)}
+          {transactionMoney(row)}
         </TextCell>
       ),
     },
@@ -571,15 +585,12 @@ export default function TransactionsPage() {
         <TransactionPanel
           row={opened}
           onClose={close}
+          isHq={isHq}
           flag={
             mayFlag && opened
               ? {
                   onSubmit: (flagged, flagNoteText) =>
-                    flagWrite.mutate({
-                      row: opened,
-                      flagged,
-                      note: flagNoteText,
-                    }),
+                    sendFlag(opened, flagged, flagNoteText),
                   pending: flagWrite.isPending,
                   error: flagError,
                 }
@@ -593,16 +604,26 @@ export default function TransactionsPage() {
   );
 }
 
-/** The status in words; a flagged row adds its reason in a red line under it. */
+/**
+ * The status in words; a flagged row adds a red Flagged line under it. The
+ * row cannot say who set the flag (a system flag after an admin's removal
+ * keeps the removal note), so a stored note is the last admin note, never
+ * the flag's reason. The panel says more once Platform activity answers.
+ */
 function StatusCell({ row }: { row: AdminV2TransactionRow }) {
   const note = flagNote(row);
   return (
     <span className="flex min-w-0 flex-col items-start gap-1">
       <TransactionStatus row={row} />
       {row.flagged ? (
-        <span className="text-ggc-caption text-ggc-danger [overflow-wrap:anywhere]">
-          {note ? `Flagged: ${note}` : "Flagged"}
-        </span>
+        <>
+          <span className="text-ggc-caption text-ggc-danger">Flagged</span>
+          {note ? (
+            <span className="text-ggc-caption text-ggc-ink-muted [overflow-wrap:anywhere]">
+              {`Last admin note: ${note}`}
+            </span>
+          ) : null}
+        </>
       ) : null}
     </span>
   );

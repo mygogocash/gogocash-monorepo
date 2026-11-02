@@ -20,6 +20,7 @@ import {
   exportQuery,
   flagNote,
   flagNoteProblem,
+  flagSource,
   isFiltered,
   lastFlagBy,
   listQuery,
@@ -205,23 +206,49 @@ describe("filters", () => {
 });
 
 describe("money", () => {
-  it("cuts to 2 decimals, never rounds", () => {
-    expect(transactionMoney(12.345, "THB")).toBe("12.34 THB");
-    expect(transactionMoney(24.958, "USD")).toBe("24.95 USD");
-    expect(transactionMoney(1290, "THB")).toBe("1,290.00 THB");
+  const conversion = (amount: number, currency: string) =>
+    row({ amount, currency });
+  const withdrawal = (amount: number, currency: string) =>
+    row({ type: "withdrawal", amount, currency });
+
+  it("cuts a conversion to 2 decimals, never rounds, in any currency", () => {
+    expect(transactionMoney(conversion(12.345, "THB"))).toBe("12.34 THB");
+    expect(transactionMoney(conversion(24.958, "USD"))).toBe("24.95 USD");
+    expect(transactionMoney(conversion(1290, "THB"))).toBe("1,290.00 THB");
   });
 
   it("keeps the row's own currency", () => {
-    expect(transactionMoney(3.2, "USD")).toBe("3.20 USD");
+    expect(transactionMoney(conversion(3.2, "USD"))).toBe("3.20 USD");
   });
 
   it("given a missing currency > then THB, as the API defaults", () => {
-    expect(transactionMoney(5, "")).toBe("5.00 THB");
+    expect(transactionMoney(conversion(5, ""))).toBe("5.00 THB");
+    expect(transactionMoney(conversion(5, "  "))).toBe("5.00 THB");
+    expect(transactionMoney(withdrawal(5, ""))).toBe("5.00 THB");
   });
 
   it("given no readable amount > then a dash, never 0", () => {
-    expect(transactionMoney(Number.NaN, "THB")).toBe("—");
-    expect(transactionMoney("12" as unknown as number, "THB")).toBe("—");
+    expect(transactionMoney(conversion(Number.NaN, "THB"))).toBe("—");
+    expect(transactionMoney(conversion("12" as unknown as number, "THB"))).toBe(
+      "—",
+    );
+    expect(transactionMoney(withdrawal(Number.NaN, "USDT"))).toBe("—");
+  });
+
+  it("given a withdrawal in USD, USDT, USDC or cUSD > then up to 6 decimals, cut, as the Withdraw pages (#3106 owner call 3)", () => {
+    expect(transactionMoney(withdrawal(10.555, "USDT"))).toBe("10.555 USDT");
+    expect(transactionMoney(withdrawal(0.1234567, "USDC"))).toBe(
+      "0.123456 USDC",
+    );
+    expect(transactionMoney(withdrawal(2.5, "cUSD"))).toBe("2.50 cUSD");
+    expect(transactionMoney(withdrawal(1234.000001, "USD"))).toBe(
+      "1,234.000001 USD",
+    );
+  });
+
+  it("given a baht withdrawal > then 2 decimals, cut", () => {
+    expect(transactionMoney(withdrawal(12.345, "THB"))).toBe("12.34 THB");
+    expect(transactionMoney(withdrawal(500, "THB"))).toBe("500.00 THB");
   });
 });
 
@@ -357,9 +384,46 @@ describe("who flagged it, from Platform activity", () => {
     expect(lastFlagBy([event({ metadata: { flagged: false } })])).toBeNull();
   });
 
+  it("given an event that does not say it set the flag > then nobody is named", () => {
+    expect(lastFlagBy([event({ metadata: {} })])).toBeNull();
+    expect(lastFlagBy([event({ metadata: { flagged: "true" } })])).toBeNull();
+  });
+
   it("given another action or no event > then nobody", () => {
     expect(lastFlagBy([event({ action: "withdraw.approve" })])).toBeNull();
     expect(lastFlagBy([])).toBeNull();
+  });
+});
+
+describe("where the flag came from", () => {
+  it("given the newest flag event set it > then an admin's flag, with who and when", () => {
+    expect(flagSource([event()], true)).toEqual({
+      kind: "admin",
+      by: "krit.s",
+      at: "2026-10-20T03:15:00.000Z",
+    });
+    expect(flagSource([event()], false)).toEqual({
+      kind: "admin",
+      by: "krit.s",
+      at: "2026-10-20T03:15:00.000Z",
+    });
+  });
+
+  it("given an HQ admin and no admin flag as the newest event > then the system's", () => {
+    expect(flagSource([], true)).toEqual({ kind: "system" });
+    expect(flagSource([event({ metadata: { flagged: false } })], true)).toEqual(
+      { kind: "system" },
+    );
+  });
+
+  it("given a country-scoped admin and no flag event at all > then unknown: Platform activity hides these events from that scope", () => {
+    expect(flagSource([], false)).toEqual({ kind: "hidden" });
+  });
+
+  it("given a country-scoped admin who sees the newest event removed the flag > then the system's", () => {
+    expect(
+      flagSource([event({ metadata: { flagged: false } })], false),
+    ).toEqual({ kind: "system" });
   });
 });
 

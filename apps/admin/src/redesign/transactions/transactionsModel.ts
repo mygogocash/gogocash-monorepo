@@ -14,6 +14,7 @@ import {
   type AdminV2TransactionsQuery,
 } from "@gogocash/contracts";
 
+import { formatWithdrawAmount } from "@/components/withdraw/withdrawAmountBreakdown";
 import { meetsApiRoleFloor, type Permission } from "@/lib/rbac";
 import { isPayoutDetailsExpired } from "@/lib/withdrawRowDisplay";
 
@@ -157,15 +158,25 @@ export function exportFileName(now: Date): string {
 /* ---------- Row words ---------- */
 
 /**
- * `1,290.00 THB` in the row's own currency, cut to 2 decimals (never
- * rounded), as the contract asks. Amounts in different currencies are never
- * added anywhere on this page.
+ * `1,290.00 THB` in the row's own currency, cut and never rounded. A
+ * conversion (the partner's commission) is cut to 2 decimals, as the contract
+ * asks. A withdrawal reads as the Withdraw, Member and Linked records pages
+ * show it (#3106 owner call 3): 2 decimals, or up to 6 for USD, USDT, USDC
+ * and cUSD, so support comparing a disputed withdrawal sees one amount.
+ * Amounts in different currencies are never added anywhere on this page.
  */
-export function transactionMoney(amount: number, currency: string): string {
+export function transactionMoney(
+  row: Pick<AdminV2TransactionRow, "amount" | "currency" | "type">,
+): string {
+  const { amount } = row;
   if (typeof amount !== "number" || !Number.isFinite(amount)) {
     return EMPTY_VALUE;
   }
-  return formatMoney(cutMoney2(amount), currency.trim() || "THB");
+  const currency = row.currency.trim() || "THB";
+  if (row.type === "withdrawal") {
+    return `${formatWithdrawAmount(amount, currency)} ${currency}`;
+  }
+  return formatMoney(cutMoney2(amount), currency);
 }
 
 export function typeWord(
@@ -219,8 +230,10 @@ export function transactionStatusPill(
 
 /**
  * The note the admin sent with the last Flag or Remove flag, trimmed; null
- * when none is stored. On a flagged row it is why; on another row it is why
- * the flag was removed.
+ * when none is stored. On a row that is not flagged it is why the flag was
+ * removed. On a flagged row it is why only when the newest flag event was an
+ * admin's (`flagSource`): the system flags a row without touching it, so a
+ * system flag after an admin's removal keeps the removal note.
  */
 export function flagNote(row: AdminV2TransactionRow): string | null {
   const note =
@@ -267,17 +280,47 @@ export type FlaggedBy = { by: string; at: string };
 
 /**
  * Who flagged it and when: the newest `transaction.flag` event, when that
- * event set the flag. An event that removed it, or none at all, names nobody:
- * the flag then came from somewhere Platform activity does not record.
+ * event says it set the flag. An event that removed it, one that does not
+ * say, or none at all, names nobody: the flag then came from somewhere
+ * Platform activity does not record.
  */
 export function lastFlagBy(
   events: readonly AdminV2ActivityEvent[],
 ): FlaggedBy | null {
   const newest = events.find((event) => event.action === "transaction.flag");
-  if (!newest || newest.metadata?.flagged === false) return null;
+  if (!newest || newest.metadata?.flagged !== true) return null;
   const by = newest.actor_label?.trim() || newest.actor_id?.trim() || "";
   if (!by) return null;
   return { by, at: newest.occurred_at };
+}
+
+/**
+ * Where a flag came from, which decides whether this page may remove it.
+ *
+ * - `admin`: the newest `transaction.flag` event set it, so an admin disputed
+ *   the row, and Remove flag (with a note and a yes) undoes that.
+ * - `system`: no admin flag is the newest event, so the system held the row
+ *   (postback and ingest integrity holds, on-chain withdrawal records). The
+ *   row does not say which, and clearing it here would skip the Held page's
+ *   reviewed release, so this page never offers Remove flag.
+ * - `hidden`: a country-scoped admin who sees no flag event at all. Platform
+ *   activity shows those admins only events stamped with one of their
+ *   markets, and flag events carry none yet, so the source is unknown and
+ *   Remove flag stays off.
+ *
+ * The row itself carries no flag source yet; #5305 adds one on the server.
+ */
+export type FlagSource =
+  ({ kind: "admin" } & FlaggedBy) | { kind: "system" } | { kind: "hidden" };
+
+export function flagSource(
+  events: readonly AdminV2ActivityEvent[],
+  isHq: boolean,
+): FlagSource {
+  const by = lastFlagBy(events);
+  if (by) return { kind: "admin", ...by };
+  const seen = events.some((event) => event.action === "transaction.flag");
+  return seen || isHq ? { kind: "system" } : { kind: "hidden" };
 }
 
 /* ---------- After a flag write ---------- */

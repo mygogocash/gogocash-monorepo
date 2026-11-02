@@ -72,6 +72,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   }),
 }));
 
+import { memberLinks } from "../member/memberLinks";
 import TransactionsPage from "./TransactionsPage";
 
 const MEMBER_A = "665f0c0ffee0000000000001";
@@ -172,6 +173,40 @@ const FLAG_EVENT: AdminV2ActivityListResponse = {
   limit: 1,
 };
 
+const NO_EVENTS: AdminV2ActivityListResponse = {
+  data: [],
+  total: 0,
+  page: 1,
+  limit: 1,
+};
+
+/** The newest `transaction.flag` event on one row, as Platform activity answers it. */
+function flagEvent(
+  entityId: string,
+  overrides: Partial<AdminV2ActivityListResponse["data"][number]> = {},
+): AdminV2ActivityListResponse {
+  return {
+    ...FLAG_EVENT,
+    data: [{ ...FLAG_EVENT.data[0], entity_id: entityId, ...overrides }],
+  };
+}
+
+/** Platform activity answers per row; a row it does not know has no event. */
+function activityFor(byId: Record<string, AdminV2ActivityListResponse>) {
+  api.getPlatformActivity.mockImplementation(
+    async (query: { entity_id?: string }) =>
+      byId[query.entity_id ?? ""] ?? NO_EVENTS,
+  );
+}
+
+/** A flagged conversion the system held: no admin note, no admin flag event. */
+const SYSTEM_HELD: AdminV2TransactionRow = {
+  ...FLAGGED,
+  _id: "665f0c0ffee0000000000c03",
+  offer_name: "Agoda TH",
+  admin_flag_reason: undefined,
+};
+
 function apiError(status: number, message: string) {
   return { response: { status, data: { statusCode: status, message } } };
 }
@@ -180,11 +215,13 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const page = () => (
     <QueryClientProvider client={client}>
       <TransactionsPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { ...view, rerenderPage: () => view.rerender(page()) };
 }
 
 async function table() {
@@ -229,6 +266,13 @@ async function openRow(row: AdminV2TransactionRow) {
     screen.getByRole("button", { name: `View transaction ${row._id}` }),
   );
   return screen.findByRole("dialog");
+}
+
+/** Remove flag asks first: the question, then its own Remove flag. */
+async function confirmRemove() {
+  const ask = await screen.findByRole("dialog", { name: "Remove the flag?" });
+  fireEvent.click(within(ask).getByRole("button", { name: "Remove flag" }));
+  return ask;
 }
 
 beforeEach(() => {
@@ -331,6 +375,38 @@ describe("1A Transactions", () => {
     expect(within(withdrawal).queryByText("Partner's commission")).toBeNull();
   });
 
+  it("given a token withdrawal > then up to 6 decimals, cut, as the Withdraw pages show it (#3106 owner call 3)", async () => {
+    const usdt: AdminV2TransactionRow = {
+      ...WITHDRAWAL,
+      amount: 10.555,
+      currency: "USDT",
+    };
+    const usdc: AdminV2TransactionRow = {
+      ...WITHDRAWAL,
+      _id: "665f0c0ffee0000000000d03",
+      amount: 0.1234567,
+      currency: "USDC",
+    };
+    serve([usdt, usdc, FLAGGED]);
+    renderPage();
+    const list = await table();
+    const rows = within(list).getAllByRole("row");
+    expect(cellUnder(list, rows[1], "Amount").textContent).toBe("10.555 USDT");
+    expect(cellUnder(list, rows[2], "Amount").textContent).toBe(
+      "0.123456 USDC",
+    );
+    // A conversion keeps the contract's 2 decimals, in any currency.
+    expect(cellUnder(list, rows[3], "Amount").textContent).toContain(
+      "12.34 USD",
+    );
+
+    const panel = await openRow(usdt);
+    expect(valueOf(panel, "Withdrawal amount")).toBe("10.555 USDT");
+    expect(
+      within(panel).getByRole("heading", { name: "Withdrawal · 10.555 USDT" }),
+    ).toBeTruthy();
+  });
+
   it("shows the date and time, the member's User ID with Copy, what it was and its ID", async () => {
     renderPage();
     const list = await table();
@@ -360,7 +436,7 @@ describe("1A Transactions", () => {
     expect(within(none).queryByRole("button")).toBeNull();
   });
 
-  it("shows each status in words, and a flagged row's reason in a red line under it", async () => {
+  it("shows each status in words, a flagged row's red Flagged line, and its stored note only as the last admin note", async () => {
     renderPage();
     const list = await table();
     const rows = within(list).getAllByRole("row");
@@ -370,10 +446,16 @@ describe("1A Transactions", () => {
     ).toBeTruthy();
     const flagged = cellUnder(list, rows[2], "Status");
     expect(within(flagged).getByText("Pending")).toBeTruthy();
-    const line = within(flagged).getByText(
-      "Flagged: Partner says this order was cancelled",
-    );
+    const line = within(flagged).getByText("Flagged");
     expect(line.className).toContain("text-ggc-danger");
+    // The row cannot say who set the flag: a system flag after an admin's
+    // removal keeps the removal note, so the note is never called the reason.
+    expect(
+      within(flagged).getByText(
+        "Last admin note: Partner says this order was cancelled",
+      ),
+    ).toBeTruthy();
+    expect(within(flagged).queryByText(/^Flagged: /)).toBeNull();
     expect(
       within(cellUnder(list, rows[3], "Status")).getByText("Awaiting details"),
     ).toBeTruthy();
@@ -453,6 +535,140 @@ describe("the two frames", () => {
     // The list itself still shows.
     expect(await table()).toBeTruthy();
   });
+
+  it("given only the withdrawals count fails > then its words, and Try again reads it again", async () => {
+    api.getTransactionList.mockImplementation(
+      async (query: AdminV2TransactionsQuery) => {
+        if (query.limit === 1 && query.type === "withdrawal") {
+          throw apiError(503, "Withdrawals are busy");
+        }
+        return query.limit === 1
+          ? answer([], COUNTS[query.type ?? "conversion"])
+          : answer(ROWS);
+      },
+    );
+    renderPage();
+    expect(await screen.findByText("Could not load the counts")).toBeTruthy();
+    expect(screen.getByText("Withdrawals are busy")).toBeTruthy();
+
+    const before = countCalls("withdrawal").length;
+    serve(ROWS);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(countCalls("withdrawal").length).toBeGreaterThan(before),
+    );
+    expect(
+      await screen.findByRole("button", { name: /Withdrawals\s*205/ }),
+    ).toBeTruthy();
+  });
+});
+
+describe("the pager", () => {
+  /** 120 matches, on page 2: page 2 still exists at every page size. */
+  async function onPageTwo() {
+    serve(ROWS, 120);
+    renderPage();
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListQuery()?.page).toBe(2));
+  }
+
+  it.each([
+    [
+      "Status",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+          target: { value: "pending" },
+        }),
+      { status: "pending" },
+    ],
+    [
+      "Flags",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Flags" }), {
+          target: { value: "true" },
+        }),
+      { flagged: "true" },
+    ],
+    [
+      "Type",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Type" }), {
+          target: { value: "withdrawal" },
+        }),
+      { type: "withdrawal" },
+    ],
+    [
+      "the date range",
+      () => fireEvent.click(screen.getByRole("radio", { name: "30D" })),
+      { range: "30d" },
+    ],
+    [
+      "the search",
+      () =>
+        fireEvent.change(
+          screen.getByRole("searchbox", { name: "Search transactions" }),
+          { target: { value: "Shopee" } },
+        ),
+      { search: "Shopee" },
+    ],
+    [
+      "the page size",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: /^Show/ }), {
+          target: { value: "25" },
+        }),
+      { limit: 25 },
+    ],
+  ] as const)(
+    "given page 2 > when %s changes > then it reads page 1",
+    async (_what, change, sent) => {
+      await onPageTwo();
+      change();
+      await waitFor(() =>
+        expect(lastListQuery()).toMatchObject({ ...sent, page: 1 }),
+      );
+    },
+  );
+
+  it("given a re-read leaves the page past the end > then it steps back to the last page", async () => {
+    // Pages 1 and 2 hold 25 matches; by page 3 the list has shrunk to 5.
+    api.getTransactionList.mockImplementation(
+      async (query: AdminV2TransactionsQuery) =>
+        query.limit === 1
+          ? answer([], COUNTS[query.type ?? "conversion"])
+          : answer(ROWS, (query.page ?? 1) >= 3 ? 5 : 25),
+    );
+    renderPage();
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(lastListQuery()?.page).toBe(2));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(listCalls().some((query) => query.page === 3)).toBe(true),
+    );
+    await waitFor(() => expect(lastListQuery()?.page).toBe(1));
+  });
+
+  it("marks the list busy while it reads, and not once it has answered", async () => {
+    let answerList: () => void = () => {};
+    api.getTransactionList.mockImplementation(
+      (query: AdminV2TransactionsQuery) =>
+        query.limit === 1
+          ? Promise.resolve(answer([], COUNTS[query.type ?? "conversion"]))
+          : new Promise((resolve) => {
+              answerList = () => resolve(answer(ROWS));
+            }),
+    );
+    renderPage();
+    const section = screen.getByRole("region", { name: "Transactions" });
+    await waitFor(() => expect(section.getAttribute("aria-busy")).toBe("true"));
+    answerList();
+    await table();
+    await waitFor(() =>
+      expect(section.getAttribute("aria-busy")).toBe("false"),
+    );
+  });
 });
 
 describe("filters", () => {
@@ -514,14 +730,23 @@ describe("1B One opened, flag a dispute", () => {
     // The row has no cashback and no order: they wait on the server, never 0.
     expect(valueOf(panel, "Member's cashback")).toBe("Waiting on the server");
     expect(valueOf(panel, "Order")).toBe("Waiting on the server");
+    // It says the list row is what lacks them, not the stored record.
+    expect(
+      within(panel).getByText(
+        "The list does not carry the member's cashback or the order yet.",
+      ),
+    ).toBeTruthy();
     expect(
       within(panel).getByText(
         "Commission is what the partner pays GoGoCash, not the member's cashback.",
       ),
     ).toBeTruthy();
-    expect(
-      within(panel).getByRole("link", { name: "Open member" }),
-    ).toBeTruthy();
+    // Open member goes to this row's member, never to the transaction id.
+    const member = within(panel).getByRole("link", { name: "Open member" });
+    expect(member.getAttribute("href")).toBe(
+      memberLinks(MEMBER_A, null, false).hub,
+    );
+    expect(member.getAttribute("href")).toContain(MEMBER_A);
   });
 
   it("given a withdrawal > then its amount, and no commission or order", async () => {
@@ -614,6 +839,13 @@ describe("1B One opened, flag a dispute", () => {
         }) as HTMLTextAreaElement
       ).value,
     ).toBe("Dispute");
+    // A failed write frees the one-at-a-time guard: the next press sends.
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Flag dispute" }),
+    );
+    await waitFor(() =>
+      expect(api.setTransactionFlag).toHaveBeenCalledTimes(2),
+    );
   });
 
   it("given a write on one row fails after another row was opened > then the other row shows no error", async () => {
@@ -641,6 +873,14 @@ describe("1B One opened, flag a dispute", () => {
       }),
     );
     panel = await screen.findByRole("dialog", { name: /^Withdrawal/ });
+    // The running write is kept: this row's box stays off until it ends.
+    expect(
+      (
+        within(panel).getByRole("textbox", {
+          name: "Reason",
+        }) as HTMLTextAreaElement
+      ).disabled,
+    ).toBe(true);
     fail(apiError(403, "You do not have permission to flag transactions"));
     await waitFor(() =>
       expect(
@@ -691,6 +931,94 @@ describe("1B One opened, flag a dispute", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(view);
   });
+
+  it("given a note typed on one row > when another row opens > then its reason box starts empty", async () => {
+    renderPage();
+    const first = await openRow(CONVERSION);
+    fireEvent.change(within(first).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Member says the order was cancelled" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `View transaction ${WITHDRAWAL._id}`,
+      }),
+    );
+    const panel = await screen.findByRole("dialog", { name: /^Withdrawal/ });
+    expect(
+      (
+        within(panel).getByRole("textbox", {
+          name: "Reason",
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toBe("");
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Flag dispute",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("sends one flag write at a time: presses while it runs send nothing", async () => {
+    let finish: () => void = () => {};
+    api.setTransactionFlag.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              ...CONVERSION,
+              flagged: true,
+              admin_flag_reason: "Dispute",
+            });
+        }),
+    );
+    renderPage();
+    const panel = await openRow(CONVERSION);
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Dispute" },
+    });
+    const flag = within(panel).getByRole("button", {
+      name: "Flag dispute",
+    }) as HTMLButtonElement;
+    // Two presses before the page draws again: the second is dropped.
+    fireEvent.click(flag);
+    fireEvent.click(flag);
+    await waitFor(() => expect(flag.disabled).toBe(true));
+    expect(
+      (
+        within(panel).getByRole("textbox", {
+          name: "Reason",
+        }) as HTMLTextAreaElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.click(flag);
+    expect(api.setTransactionFlag).toHaveBeenCalledTimes(1);
+
+    finish();
+    expect(await within(panel).findByText("Flagged as a dispute")).toBeTruthy();
+    expect(api.setTransactionFlag).toHaveBeenCalledTimes(1);
+  });
+
+  it("after Flag dispute > then focus moves to the flag block, never to the page", async () => {
+    api.setTransactionFlag.mockResolvedValue({
+      ...CONVERSION,
+      flagged: true,
+      admin_flag_reason: "Dispute",
+    });
+    renderPage();
+    const panel = await openRow(CONVERSION);
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Dispute" },
+    });
+    const flag = within(panel).getByRole("button", { name: "Flag dispute" });
+    flag.focus();
+    fireEvent.click(flag);
+
+    expect(await within(panel).findByText("Flagged as a dispute")).toBeTruthy();
+    const block = within(panel).getByRole("group", { name: "Flag" });
+    await waitFor(() => expect(document.activeElement).toBe(block));
+  });
 });
 
 describe("1C Flagged", () => {
@@ -698,7 +1026,7 @@ describe("1C Flagged", () => {
     renderPage();
     const panel = await openRow(FLAGGED);
 
-    const box = within(panel).getByRole("region", {
+    const box = await within(panel).findByRole("region", {
       name: "Flagged as a dispute",
     });
     expect(box.className).toContain("bg-ggc-danger-soft");
@@ -715,23 +1043,7 @@ describe("1C Flagged", () => {
     });
   });
 
-  it("given no flag event in Platform activity > then it says so, never a guess", async () => {
-    api.getPlatformActivity.mockResolvedValue({
-      data: [],
-      total: 0,
-      page: 1,
-      limit: 1,
-    });
-    renderPage();
-    const panel = await openRow(FLAGGED);
-    expect(
-      await within(panel).findByText(
-        "Who flagged it is not in Platform activity.",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("given Platform activity fails > then the server's words and Try again", async () => {
+  it("given Platform activity fails > then the server's words and Try again, and no Remove flag", async () => {
     api.getPlatformActivity.mockRejectedValue(
       apiError(500, "Internal server error"),
     );
@@ -744,13 +1056,70 @@ describe("1C Flagged", () => {
     expect(
       within(panel).getByRole("button", { name: "Try again" }),
     ).toBeTruthy();
+    // Who set the flag is unknown, so it is never offered for removal.
+    expect(
+      within(panel).getByText(
+        "Remove flag is off until it is known who flagged it.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+    expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
   });
 
-  it("removes the flag only with a note, and sends flagged false with it", async () => {
+  it("given Platform activity has not answered > then no Remove flag yet", async () => {
+    api.getPlatformActivity.mockImplementation(() => new Promise(() => {}));
     renderPage();
     const panel = await openRow(FLAGGED);
-    const remove = within(panel).getByRole("button", { name: "Remove flag" });
-    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    expect(within(panel).getByText("Loading who flagged it")).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+  });
+
+  it("asks before Remove flag, says it releases the hold, and Cancel sends nothing", async () => {
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    const remove = (await within(panel).findByRole("button", {
+      name: "Remove flag",
+    })) as HTMLButtonElement;
+    fireEvent.change(
+      within(panel).getByRole("textbox", { name: "Why remove the flag" }),
+      { target: { value: "Partner confirmed the order" } },
+    );
+    fireEvent.click(remove);
+
+    const ask = await screen.findByRole("dialog", { name: "Remove the flag?" });
+    expect(ask.textContent).toContain(
+      "This releases the hold on the order, so it can count toward the member's withdrawable cashback and quest score again.",
+    );
+    expect(api.setTransactionFlag).not.toHaveBeenCalled();
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Remove the flag?" }),
+      ).toBeNull(),
+    );
+    expect(api.setTransactionFlag).not.toHaveBeenCalled();
+    // The note stays for the next try.
+    expect(
+      (
+        within(panel).getByRole("textbox", {
+          name: "Why remove the flag",
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Partner confirmed the order");
+  });
+
+  it("removes an admin's flag only with a note and a yes, and sends flagged false with it", async () => {
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    const remove = (await within(panel).findByRole("button", {
+      name: "Remove flag",
+    })) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
     // No Flag dispute form on a flagged row.
     expect(
       within(panel).queryByRole("button", { name: "Flag dispute" }),
@@ -760,7 +1129,9 @@ describe("1C Flagged", () => {
       within(panel).getByRole("textbox", { name: "Why remove the flag" }),
       { target: { value: " Partner confirmed the order " } },
     );
+    remove.focus();
     fireEvent.click(remove);
+    await confirmRemove();
 
     await waitFor(() =>
       expect(api.setTransactionFlag).toHaveBeenCalledWith({
@@ -773,9 +1144,207 @@ describe("1C Flagged", () => {
     expect(await screen.findByText("Flag removed")).toBeTruthy();
     expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
     expect(
+      screen.queryByRole("dialog", { name: "Remove the flag?" }),
+    ).toBeNull();
+    expect(
       within(panel).getByText(
         "Flag removed earlier. Note: Partner confirmed the order",
       ),
+    ).toBeTruthy();
+    // The pressed button is gone: focus lands on the new block, not the page.
+    const block = within(panel).getByRole("group", { name: "Flag" });
+    await waitFor(() => expect(document.activeElement).toBe(block));
+  });
+
+  it("given the server refuses Remove flag > then its words in the question, and nothing changes", async () => {
+    api.setTransactionFlag.mockRejectedValue(
+      apiError(400, "flag reason must be at most 500 characters"),
+    );
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    fireEvent.change(
+      await within(panel).findByRole("textbox", {
+        name: "Why remove the flag",
+      }),
+      { target: { value: "Partner confirmed the order" } },
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
+    const ask = await confirmRemove();
+    expect((await within(ask).findByRole("alert")).textContent).toBe(
+      "Could not save the flag. flag reason must be at most 500 characters",
+    );
+    expect(within(panel).getByText("Flagged as a dispute")).toBeTruthy();
+  });
+
+  it("names each row's own flagger", async () => {
+    const second: AdminV2TransactionRow = {
+      ...FLAGGED,
+      _id: "665f0c0ffee0000000000c04",
+      offer_name: "Grab TH",
+      admin_flag_reason: "Member was charged twice",
+    };
+    serve([FLAGGED, second]);
+    activityFor({
+      [FLAGGED._id]: flagEvent(FLAGGED._id),
+      [second._id]: flagEvent(second._id, {
+        actor_label: "ploy.k",
+        occurred_at: "2026-10-21T04:00:00.000Z",
+      }),
+    });
+    renderPage();
+    let panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
+    ).toBeTruthy();
+    fireEvent.change(
+      within(panel).getByRole("textbox", { name: "Why remove the flag" }),
+      { target: { value: "Note for the first row" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: `View transaction ${second._id}` }),
+    );
+    panel = await screen.findByRole("dialog", { name: /^Grab TH/ });
+    expect(
+      await within(panel).findByText("Flagged by ploy.k · 21/10/2026 · 11:00"),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/krit\.s/)).toBeNull();
+    // The first row's note never carries over into this row's box.
+    const box = () =>
+      within(panel).getByRole("textbox", {
+        name: "Why remove the flag",
+      }) as HTMLTextAreaElement;
+    expect(box().value).toBe("");
+
+    // Back to the first row, whose flagger is already read: nothing loads in
+    // between, and the second row's note stays with the second row.
+    fireEvent.change(box(), { target: { value: "Note for the second row" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: `View transaction ${FLAGGED._id}` }),
+    );
+    panel = await screen.findByRole("dialog", { name: /^Lazada TH/ });
+    expect(
+      await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
+    ).toBeTruthy();
+    expect(box().value).toBe("");
+  });
+});
+
+describe("1C Flagged: where the flag came from", () => {
+  it("given no admin flag in Platform activity > then Held by the system, a link to Held conversions, and no Remove flag", async () => {
+    serve([SYSTEM_HELD]);
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    renderPage();
+    const list = await table();
+    expect(within(list).getByText("Flagged")).toBeTruthy();
+    const panel = await openRow(SYSTEM_HELD);
+
+    const box = await within(panel).findByRole("region", {
+      name: "Held by the system",
+    });
+    expect(box.textContent).toContain(
+      "Platform activity has no admin flag on this conversion, so the system held it, for example after a failed integrity check. Review and release it on Held conversions, which checks it first.",
+    );
+    expect(
+      within(panel)
+        .getByRole("link", { name: "Open Held conversions" })
+        .getAttribute("href"),
+    ).toBe("/conversion/held");
+    expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(api.setTransactionFlag).not.toHaveBeenCalled();
+  });
+
+  it("given the newest flag event removed the flag and the row is flagged again > then a system hold, and the old note only as the last admin note", async () => {
+    const reflagged: AdminV2TransactionRow = {
+      ...SYSTEM_HELD,
+      admin_flag_reason: "Checked with partner: order is fine",
+    };
+    serve([reflagged]);
+    activityFor({
+      [reflagged._id]: flagEvent(reflagged._id, {
+        summary: "Unflagged conversion with an admin note",
+        metadata: { flagged: false },
+      }),
+    });
+    renderPage();
+    const panel = await openRow(reflagged);
+    const box = await within(panel).findByRole("region", {
+      name: "Held by the system",
+    });
+    expect(
+      within(box).getByText(
+        "Last admin note: Checked with partner: order is fine",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
+    expect(
+      within(panel).queryByText("Checked with partner: order is fine"),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+  });
+
+  it("given a withdrawal the system flagged > then Held by the system, and no Held conversions link", async () => {
+    const held: AdminV2TransactionRow = {
+      ...WITHDRAWAL,
+      status: "approved",
+      currency: "USDT",
+      amount: 25,
+      flagged: true,
+    };
+    serve([held]);
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    renderPage();
+    const panel = await openRow(held);
+    const box = await within(panel).findByRole("region", {
+      name: "Held by the system",
+    });
+    expect(box.textContent).toContain(
+      "Platform activity has no admin flag on this withdrawal, so the system held it, for example when its on-chain record failed. It is not released from this page.",
+    );
+    expect(
+      within(panel).queryByRole("link", { name: "Open Held conversions" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+  });
+
+  it("given an admin limited to one country and no flag event > then it says the scope hides who flagged it, and no Remove flag", async () => {
+    perms.countrySet = ["TH"];
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByText(
+        "Who flagged it is not shown for your country scope, so Remove flag is off here. An HQ admin can check it in Platform activity and remove it.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        "Last admin note: Partner says this order was cancelled",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/not in Platform activity/)).toBeNull();
+    expect(within(panel).queryByText("Held by the system")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+  });
+
+  it("given an admin limited to one country and an admin's flag event > then who flagged it and Remove flag", async () => {
+    perms.countrySet = ["TH"];
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Remove flag" }),
     ).toBeTruthy();
   });
 
@@ -786,7 +1355,7 @@ describe("1C Flagged", () => {
     expect(within(list).getByText("Flagged")).toBeTruthy();
     const panel = await openRow(FLAGGED);
     expect(
-      within(panel).getByText("No note stored with this flag."),
+      await within(panel).findByText("No note stored with this flag."),
     ).toBeTruthy();
   });
 });
@@ -914,6 +1483,30 @@ describe("Export", () => {
     ).toBeTruthy();
   });
 
+  it("runs one export at a time: Export is off while one runs", async () => {
+    let finish: () => void = () => {};
+    api.exportTransactionsCsv.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve("_id,type\n");
+        }),
+    );
+    renderPage();
+    await table();
+    const exportButton = screen.getByRole("button", {
+      name: "Export",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(exportButton.disabled).toBe(true));
+    fireEvent.click(exportButton);
+    expect(api.exportTransactionsCsv).toHaveBeenCalledTimes(1);
+
+    finish();
+    await waitFor(() => expect(exportButton.disabled).toBe(false));
+    expect(api.downloadCsv).toHaveBeenCalledTimes(1);
+  });
+
   it("given 100 rows or fewer > then no note", async () => {
     renderPage();
     await table();
@@ -956,7 +1549,7 @@ describe("permissions", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     panel = await openRow(FLAGGED);
-    expect(within(panel).getByText("Flagged as a dispute")).toBeTruthy();
+    expect(await within(panel).findByText("Flagged as a dispute")).toBeTruthy();
     expect(
       within(panel).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
@@ -996,6 +1589,32 @@ describe("permissions", () => {
       screen.getAllByText("You do not have permission to view transactions")
         .length,
     ).toBeGreaterThan(0);
+  });
+
+  it("a viewer never sees the export note, even past 100 matching rows", async () => {
+    perms.apiRole = "viewer";
+    perms.role = "viewer";
+    serve(ROWS, 85857);
+    renderPage();
+    await table();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("region", { name: "Transactions" })
+          .getAttribute("aria-busy"),
+      ).toBe("false"),
+    );
+    expect(screen.queryByText(/Export holds only/)).toBeNull();
+  });
+
+  it("reads the list again when the admin's country scope changes", async () => {
+    perms.countrySet = ["TH"];
+    const view = renderPage();
+    await table();
+    const before = listCalls().length;
+    perms.countrySet = ["VN"];
+    view.rerenderPage();
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
   });
 
   it("an admin with no country in scope reads nothing", async () => {
