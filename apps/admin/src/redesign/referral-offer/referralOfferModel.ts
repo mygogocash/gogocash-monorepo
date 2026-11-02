@@ -50,12 +50,6 @@ export type ReferralSaveRecord = Record<ReferralCopyField, string>;
 /** What the save sends: both boxes of each changed line, and never a number. */
 export type ReferralSaveBody = Partial<ReferralSaveRecord>;
 
-/** A refused save: the boxes as they were sent, and the server's reasons per line. */
-export type ReferralRefusal = {
-  draft: ReferralDraft;
-  errors: readonly ReferralLineError[];
-};
-
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -116,6 +110,9 @@ function storedText(value: string | undefined): string | null {
  * empty. The app serves neither half, and filling the empty box with the
  * app's words would let an unrelated save complete the pair, changing what
  * members read on a line nobody touched.
+ *
+ * A box that still holds these words beside a changed one is named on its
+ * line until it is edited or ticked (`unchangedHalves`).
  */
 export function draftFromCopy(copy: ReferralCopyDraft): ReferralDraft {
   const draft = {} as ReferralDraft;
@@ -271,12 +268,17 @@ function lostSlot(field: ReferralCopyField, text: string): string | null {
 export function wordingHelper(
   problems: Partial<Record<ReferralCopyField, string>>,
   after: ReferralSaveRecord,
+  halves: readonly UnchangedHalf[],
 ): string {
   const fields = FIELDS.filter((field) => problems[field]);
+  const unchecked = halves.some((half) => !half.ticked);
   if (fields.length === 0) {
-    return "Leave both boxes of a line empty to use the app's own sentence.";
+    return unchecked
+      ? "Save stays off until every changed line is checked in English and Thai."
+      : "Leave both boxes of a line empty to use the app's own sentence.";
   }
-  return fields.every((field) => lostSlot(field, after[field]) !== null)
+  return !unchecked &&
+    fields.every((field) => lostSlot(field, after[field]) !== null)
     ? "Save stays off until every line has its number."
     : "Save stays off until every line is fixed.";
 }
@@ -299,21 +301,28 @@ export type LineContext = {
   draft: ReferralDraft;
   saved: ReferralDraft;
   problems: Partial<Record<ReferralCopyField, string>>;
-  refusal: ReferralRefusal | null;
   readErrors: readonly ReferralLineError[];
   numbers: { percent: number | null; limit: number | null };
+  /** Lines with one box changed and the other as it opened (`unchangedHalves`). */
+  halves: readonly UnchangedHalf[];
 };
 
 /**
  * The one message under a box, or null.
  *
  * The page's own rule first; a box that lost its locked word says so in the
- * 1C board's words, with today's number. Then the server's reason, but only
- * while the box still holds the text the server judged.
+ * 1C board's words, with today's number. Then the server's reason from the
+ * read, but only while the box still holds the text the server judged. Then,
+ * on a box left as it opened beside a changed one, what its readers will read,
+ * until the line's tick is set.
+ *
+ * A refused save is not here: the API's global filter
+ * (`SanitisedExceptionFilter`) sends one message and drops the service's
+ * per-line `errors`, so the page shows that message above the lines.
  */
 export function lineMessage(
   field: ReferralCopyField,
-  { draft, saved, problems, refusal, readErrors, numbers }: LineContext,
+  { draft, saved, problems, readErrors, numbers, halves }: LineContext,
 ): string | null {
   const problem = problems[field];
   if (problem) {
@@ -322,20 +331,14 @@ export function lineMessage(
     const language = rowOf(field)?.en === field ? "English" : "Thai";
     return `This line needs {${slot}}. The ${language} line lost {${slot}}. Put it back where the number belongs; it is filled in from what the engine pays${todayIs(slot, numbers)}.`;
   }
-  const refused = refusal?.errors.find((error) => error.field === field);
-  if (refused && draft[field].trim() === refusal?.draft[field].trim()) {
-    return refused.reason;
-  }
   const stored = readErrors.find((error) => error.field === field);
   if (stored && draft[field].trim() === saved[field].trim()) {
     return stored.reason;
   }
-  return null;
-}
-
-/** The server's per-line reasons on a refused save; none for any other failure. */
-export function lineErrorsFrom(error: unknown): ReferralLineError[] {
-  return lineErrors(record(error).errors);
+  const half = halves.find(
+    (candidate) => candidate.field === field && !candidate.ticked,
+  );
+  return half ? half.warning : null;
 }
 
 /** A read the server refused (403): trying again cannot change the answer. */
@@ -363,6 +366,75 @@ function storedButNotServed(
       (error) => error.field === row.en || error.field === row.th,
     )
   );
+}
+
+/** Per line, by its English box: the line's words when its tick was set. */
+export type ReferralTicks = Partial<Record<ReferralCopyField, string>>;
+
+/** A line where one box changed and the other still holds the words it opened with. */
+export type UnchangedHalf = {
+  /** The line, by its English box: where its tick is kept. */
+  line: ReferralCopyField;
+  /** The box that was not changed; the warning is said on it. */
+  field: ReferralCopyField;
+  warning: string;
+  /** The line's tick: the other language still says the same. */
+  tick: string;
+  /** The line's words as the tick confirms them. Any later edit unticks it. */
+  words: string;
+  ticked: boolean;
+};
+
+/**
+ * Lines where one box changed and the other still holds the words it opened
+ * with (#4234 review M1; the founder's call on 2 Nov 2026 keeps the boxes
+ * prefilled). Saved as it is, such a line pins those words in the other
+ * language beside a sentence that may now promise something else: an
+ * English-only rewrite of a line with nothing stored stores the app's Thai,
+ * and Thai members keep the old promise with nothing on either screen to say
+ * the two disagree. Each such line keeps Save off until its other box is
+ * edited or its tick is set, and the tick holds only for the words it was
+ * given.
+ *
+ * A line with a problem in either box is left to that problem, which needs an
+ * edit anyway, and a line the save would clear goes back to the app's own
+ * words in both languages, which cannot disagree.
+ */
+export function unchangedHalves(
+  draft: ReferralDraft,
+  read: ReferralOfferRead,
+  ticks: ReferralTicks,
+): UnchangedHalf[] {
+  const saved = draftFromCopy(read.copy);
+  const after = recordAfterSave(draft, read.copy);
+  const problems = saveProblems(after);
+  const halves: UnchangedHalf[] = [];
+  for (const row of REFERRAL_COPY_ROWS) {
+    const enChanged = draft[row.en].trim() !== saved[row.en].trim();
+    const thChanged = draft[row.th].trim() !== saved[row.th].trim();
+    // Both boxes changed, or neither: nothing to say.
+    if (enChanged === thChanged) continue;
+    if (problems[row.en] || problems[row.th]) continue;
+    if (after[row.en] === "" && after[row.th] === "") continue;
+    const field = enChanged ? row.th : row.en;
+    const language = field === row.en ? "English" : "Thai";
+    let reads = "will keep reading the stored sentence";
+    if (storedText(read.copy[field]) === null) {
+      reads = "will keep reading the app's sentence";
+    } else if (storedButNotServed(row, read)) {
+      reads = "will read the stored sentence instead of the app's";
+    }
+    const words = JSON.stringify([draft[row.en].trim(), draft[row.th].trim()]);
+    halves.push({
+      line: row.en,
+      field,
+      warning: `The ${language} was not changed. ${language} members ${reads}.`,
+      tick: `The ${language} still says the same`,
+      words,
+      ticked: ticks[row.en] === words,
+    });
+  }
+  return halves;
 }
 
 function listOf(labels: readonly string[]): string {

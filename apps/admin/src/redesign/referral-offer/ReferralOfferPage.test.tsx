@@ -100,6 +100,26 @@ function box(name: string, language: "English" | "Thai") {
   return line(name).getByRole("textbox", { name: language });
 }
 
+/** A line's tick (M1), named with its line for a screen reader. */
+function tick(language: "English" | "Thai", name: string) {
+  return screen.getByRole("checkbox", {
+    name: `The ${language} still says the same (${name})`,
+  });
+}
+
+/** A new key sentence in both languages: a whole line, so no tick is asked for. */
+function changeKeySentence(
+  english = "of what your friend earns back",
+  thai = "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+) {
+  fireEvent.change(box("The key sentence", "English"), {
+    target: { value: english },
+  });
+  fireEvent.change(box("The key sentence", "Thai"), {
+    target: { value: thai },
+  });
+}
+
 /** The words in an element, in the order a reader meets them. */
 function inReadingOrder(elements: HTMLElement[]) {
   return elements.every(
@@ -278,11 +298,10 @@ describe("ReferralOfferPage boards", () => {
     renderPage();
     await loaded();
 
-    fireEvent.change(
-      line("The key sentence").getByRole("textbox", { name: "English" }),
-      { target: { value: "of what your friend earns back" } },
-    );
+    changeKeySentence();
 
+    // Both languages changed: nothing to tick.
+    expect(screen.queryByRole("checkbox")).toBeNull();
     const bar = screen.getByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByText("1 unsaved change")).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Discard" })).toBeEnabled();
@@ -306,13 +325,17 @@ describe("ReferralOfferPage boards", () => {
     expect(
       line("The key sentence").getByRole("textbox", { name: "English" }),
     ).toHaveValue("of your friend's cashback, every time they shop");
+    expect(box("The key sentence", "Thai")).toHaveValue(
+      REFERRAL_SHIPPED_COPY.cash_lead_th,
+    );
   });
 
   it("1B two changed lines read 2 unsaved changes", async () => {
     renderPage();
     await loaded();
-    fireEvent.change(box("The key sentence", "English"), {
-      target: { value: "of what your friend earns back" },
+    changeKeySentence();
+    fireEvent.change(box("When it applies", "English"), {
+      target: { value: "Every time" },
     });
     fireEvent.change(box("When it applies", "Thai"), {
       target: { value: "ทุกครั้ง" },
@@ -429,10 +452,7 @@ describe("ReferralOfferPage boards", () => {
     renderPage();
     await loaded();
 
-    fireEvent.change(
-      line("The key sentence").getByRole("textbox", { name: "English" }),
-      { target: { value: "of what your friend earns back" } },
-    );
+    changeKeySentence();
     const bar = screen.getByRole("region", { name: "Unsaved changes" });
     fireEvent.click(within(bar).getByRole("button", { name: "Save wording" }));
 
@@ -443,7 +463,7 @@ describe("ReferralOfferPage boards", () => {
     // whatever the server holds, even words another admin saved since.
     expect(api.saveReferralProgramme.mock.calls[0][0]).toEqual({
       cash_lead_en: "of what your friend earns back",
-      cash_lead_th: "ของเงินคืนที่เพื่อนได้รับ ทุกครั้งที่เพื่อนช้อป",
+      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
     });
 
     expect(await screen.findByText("Wording saved")).toBeTruthy();
@@ -463,33 +483,26 @@ describe("ReferralOfferPage boards", () => {
     ).toHaveValue("of what your friend earns back");
   });
 
-  it("1D a refused save shows the server's words and its reason on the line", async () => {
-    // The shape the server sends for a wording rule
-    // (`ReferralProgrammeService.save`): a message and one reason per line.
-    api.saveReferralProgramme.mockRejectedValue({
-      message: "The referral card wording was not saved.",
-      status: 400,
-      errors: [
-        {
-          field: "cash_lead_en",
-          reason:
-            "This describes the bonus as a share of what the shop pays us.",
-        },
-      ],
-    });
+  it("1D a refused save shows the server's one message, and no line is marked", async () => {
+    // What reaches the page: the API's global filter
+    // (SanitisedExceptionFilter) sends one message and drops the service's
+    // per-line reasons, and the admin client throws it as an Error with its
+    // status.
+    api.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error("The referral card wording was not saved."), {
+        status: 400,
+      }),
+    );
     renderPage();
     await loaded();
 
-    fireEvent.change(
-      line("The key sentence").getByRole("textbox", { name: "English" }),
-      { target: { value: "of what your friend earns back" } },
-    );
+    changeKeySentence();
     fireEvent.click(pageSave());
 
     expect(
       await screen.findByText("The referral card wording was not saved."),
     ).toBeTruthy();
-    // Said at once, and tied to the box it is about.
+    // Said at once.
     expect(
       screen
         .getAllByRole("alert")
@@ -498,11 +511,9 @@ describe("ReferralOfferPage boards", () => {
             alert.textContent === "The referral card wording was not saved.",
         ),
     ).toBe(true);
-    const english = box("The key sentence", "English");
-    expect(english).toHaveAttribute("aria-invalid", "true");
-    expect(english).toHaveAccessibleDescription(
-      "This describes the bonus as a share of what the shop pays us.",
-    );
+    for (const textbox of screen.getAllByRole("textbox")) {
+      expect(textbox).not.toHaveAttribute("aria-invalid");
+    }
     expect(screen.queryByText("Wording saved")).toBeNull();
   });
 
@@ -667,6 +678,13 @@ describe("ReferralOfferPage the card members see", () => {
 
     fireEvent.change(thai, { target: { value: "ทุกครั้ง" } });
     expect(within(preview()).getByText("Every time")).toBeTruthy();
+    // The stored English half was never served: saved as it is, English
+    // members move from the app's words to it, so it is named and ticked.
+    expect(box("When it applies", "English")).toHaveAccessibleDescription(
+      "The English was not changed. English members will read the stored sentence instead of the app's.",
+    );
+    expect(pageSave()).toBeDisabled();
+    fireEvent.click(tick("English", "When it applies"));
     fireEvent.click(pageSave());
     await waitFor(() =>
       expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
@@ -704,39 +722,6 @@ describe("ReferralOfferPage saving", () => {
     return within(screen.getByRole("region", { name: "Unsaved changes" }));
   }
 
-  function changeKeySentence(value = "of what your friend earns back") {
-    fireEvent.change(
-      line("The key sentence").getByRole("textbox", { name: "English" }),
-      { target: { value } },
-    );
-  }
-
-  it("English left as the app's and Thai rewritten: the save sends both, the Thai as typed", async () => {
-    renderPage();
-    await loaded();
-    fireEvent.change(
-      line("The key sentence").getByRole("textbox", { name: "Thai" }),
-      { target: { value: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ" } },
-    );
-    fireEvent.click(pageSave());
-
-    await waitFor(() =>
-      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
-    );
-    const body = api.saveReferralProgramme.mock.calls[0][0] as Record<
-      string,
-      string
-    >;
-    expect(body).toEqual({
-      cash_lead_en: REFERRAL_SHIPPED_COPY.cash_lead_en,
-      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
-    });
-    expect(await screen.findByText("Wording saved")).toBeTruthy();
-    expect(
-      line("The key sentence").getByRole("textbox", { name: "Thai" }),
-    ).toHaveValue("ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ");
-  });
-
   it("while the save runs, both Saves, Discard and every box are off, and a second click sends nothing", async () => {
     let answer: (value: unknown) => void = () => undefined;
     api.saveReferralProgramme.mockImplementation(
@@ -772,7 +757,7 @@ describe("ReferralOfferPage saving", () => {
       answer(
         serverRead({
           cash_lead_en: "of what your friend earns back",
-          cash_lead_th: REFERRAL_SHIPPED_COPY.cash_lead_th,
+          cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
         }),
       );
     });
@@ -780,18 +765,15 @@ describe("ReferralOfferPage saving", () => {
     expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1);
   });
 
-  it("a refused save's reason for something other than a box shows above the lines", async () => {
-    api.saveReferralProgramme.mockRejectedValue({
-      message: "Referral copy cannot be saved without an identified operator.",
-      status: 400,
-      errors: [
-        {
-          field: "updated_by",
-          reason:
-            "These words are quoted to members as the terms of a payout, so a change has to carry a name.",
-        },
-      ],
-    });
+  it("a refused save for a reason that names no box shows the server's message above the lines", async () => {
+    api.saveReferralProgramme.mockRejectedValue(
+      Object.assign(
+        new Error(
+          "Referral copy cannot be saved without an identified operator.",
+        ),
+        { status: 400 },
+      ),
+    );
     renderPage();
     await loaded();
     changeKeySentence();
@@ -802,9 +784,42 @@ describe("ReferralOfferPage saving", () => {
     );
     expect(
       await wording.findByText(
-        "These words are quoted to members as the terms of a payout, so a change has to carry a name.",
+        "Referral copy cannot be saved without an identified operator.",
       ),
     ).toBeTruthy();
+    for (const textbox of screen.getAllByRole("textbox")) {
+      expect(textbox).not.toHaveAttribute("aria-invalid");
+    }
+  });
+
+  it("a refused save is one message: no line reason is drawn, even from an errors list the API's filter never sends", async () => {
+    // The admin client copies `errors` off the response body; the API's
+    // global SanitisedExceptionFilter never sends one. Per-line refusals
+    // would need an API contract change first, and this test with it.
+    api.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error("The referral card wording was not saved."), {
+        status: 400,
+        errors: [
+          {
+            field: "cash_lead_en",
+            reason:
+              "This describes the bonus as a share of what the shop pays us.",
+          },
+        ],
+      }),
+    );
+    renderPage();
+    await loaded();
+    changeKeySentence();
+    fireEvent.click(pageSave());
+
+    expect(
+      await screen.findByText("The referral card wording was not saved."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/what the shop pays us/)).toBeNull();
+    expect(box("The key sentence", "English")).not.toHaveAttribute(
+      "aria-invalid",
+    );
   });
 
   it.each([
@@ -857,11 +872,11 @@ describe("ReferralOfferPage saving", () => {
   });
 
   it("Discard takes a refused save's words away with the changes", async () => {
-    api.saveReferralProgramme.mockRejectedValue({
-      message: "The referral card wording was not saved.",
-      status: 400,
-      errors: [],
-    });
+    api.saveReferralProgramme.mockRejectedValue(
+      Object.assign(new Error("The referral card wording was not saved."), {
+        status: 400,
+      }),
+    );
     renderPage();
     await loaded();
     changeKeySentence();
@@ -877,18 +892,20 @@ describe("ReferralOfferPage saving", () => {
   });
 
   it("a save after a refused one takes the refusal away", async () => {
-    api.saveReferralProgramme.mockRejectedValueOnce({
-      message: "The referral card wording was not saved.",
-      status: 400,
-      errors: [{ field: "cash_lead_en", reason: "The server's own rule." }],
-    });
+    api.saveReferralProgramme.mockRejectedValueOnce(
+      Object.assign(new Error("The referral card wording was not saved."), {
+        status: 400,
+      }),
+    );
     renderPage();
     await loaded();
     changeKeySentence();
     fireEvent.click(pageSave());
-    expect(await screen.findByText("The server's own rule.")).toBeTruthy();
-    expect(box("The key sentence", "English")).toHaveAccessibleDescription(
-      "The server's own rule.",
+    expect(
+      await screen.findByText("The referral card wording was not saved."),
+    ).toBeTruthy();
+    expect(box("The key sentence", "English")).not.toHaveAttribute(
+      "aria-invalid",
     );
 
     // The same words again, and this time the server takes them.
@@ -897,7 +914,6 @@ describe("ReferralOfferPage saving", () => {
     expect(
       screen.queryByText("The referral card wording was not saved."),
     ).toBeNull();
-    expect(screen.queryByText(/The server's own rule/)).toBeNull();
   });
 
   it("a line's problem is announced: it sits in a polite live region under its box", async () => {
@@ -964,6 +980,227 @@ describe("ReferralOfferPage saving", () => {
         screen.getByRole("heading", { name: "Card wording" }),
       ),
     );
+  });
+});
+
+describe("ReferralOfferPage a line changed in one language (M1)", () => {
+  it("an English-only change names the Thai on its box and keeps Save off and the bar away, until the tick lets the line go as it is", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("The key sentence", "English"), {
+      target: { value: "of what your friend earns back" },
+    });
+
+    const thai = box("The key sentence", "Thai");
+    expect(thai).toHaveValue(REFERRAL_SHIPPED_COPY.cash_lead_th);
+    expect(thai).toHaveAttribute("aria-invalid", "true");
+    expect(thai).toHaveAccessibleDescription(
+      "The Thai was not changed. Thai members will keep reading the app's sentence.",
+    );
+    expect(box("The key sentence", "English")).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(
+      screen.getByText(
+        "Save stays off until every changed line is checked in English and Thai.",
+      ),
+    ).toBeTruthy();
+    expect(pageSave()).toBeDisabled();
+    expect(
+      screen.queryByRole("region", { name: "Unsaved changes" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeTruthy();
+    fireEvent.click(pageSave());
+    expect(api.saveReferralProgramme).not.toHaveBeenCalled();
+
+    const check = tick("Thai", "The key sentence");
+    expect(check).not.toBeChecked();
+    fireEvent.click(check);
+    expect(check).toBeChecked();
+    expect(thai).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByText(/was not changed/)).toBeNull();
+    expect(pageSave()).toBeEnabled();
+
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Save wording" }));
+    await waitFor(() =>
+      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    // Ticked, the Thai goes as it opened: the app's own sentence, now stored.
+    expect(api.saveReferralProgramme.mock.calls[0][0]).toEqual({
+      cash_lead_en: "of what your friend earns back",
+      cash_lead_th: REFERRAL_SHIPPED_COPY.cash_lead_th,
+    });
+    expect(await screen.findByText("Wording saved")).toBeTruthy();
+  });
+
+  it("a Thai-only change names the English: the other direction keeps Save off until the tick too", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("The key sentence", "Thai"), {
+      target: { value: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ" },
+    });
+
+    const english = box("The key sentence", "English");
+    expect(english).toHaveAttribute("aria-invalid", "true");
+    expect(english).toHaveAccessibleDescription(
+      "The English was not changed. English members will keep reading the app's sentence.",
+    );
+    expect(pageSave()).toBeDisabled();
+
+    fireEvent.click(tick("English", "The key sentence"));
+    fireEvent.click(pageSave());
+    await waitFor(() =>
+      expect(api.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    expect(api.saveReferralProgramme.mock.calls[0][0]).toEqual({
+      cash_lead_en: REFERRAL_SHIPPED_COPY.cash_lead_en,
+      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+    });
+    expect(await screen.findByText("Wording saved")).toBeTruthy();
+    expect(box("The key sentence", "Thai")).toHaveValue(
+      "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+    );
+  });
+
+  it("editing the other box instead takes the warning and the tick away and turns Save on", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("When it applies", "English"), {
+      target: { value: "Every time" },
+    });
+    expect(box("When it applies", "Thai")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(tick("Thai", "When it applies")).not.toBeChecked();
+
+    fireEvent.change(box("When it applies", "Thai"), {
+      target: { value: "ทุกครั้ง" },
+    });
+    expect(box("When it applies", "Thai")).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/was not changed/)).toBeNull();
+    expect(pageSave()).toBeEnabled();
+    expect(
+      screen.getByRole("region", { name: "Unsaved changes" }),
+    ).toBeTruthy();
+  });
+
+  it("a stored pair: the warning says the other language keeps the stored sentence", async () => {
+    api.get.mockResolvedValue(
+      serverRead({ cash_tag_en: "Every time", cash_tag_th: "ทุกครั้ง" }),
+    );
+    renderPage();
+    await loaded();
+    fireEvent.change(box("When it applies", "English"), {
+      target: { value: "Every day" },
+    });
+    expect(box("When it applies", "Thai")).toHaveAccessibleDescription(
+      "The Thai was not changed. Thai members will keep reading the stored sentence.",
+    );
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("two lines changed in English each ask for their own tick", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("When it applies", "English"), {
+      target: { value: "Every time" },
+    });
+    fireEvent.change(box("The key sentence", "English"), {
+      target: { value: "of what your friend earns back" },
+    });
+
+    fireEvent.click(tick("Thai", "When it applies"));
+    expect(pageSave()).toBeDisabled();
+    expect(box("The key sentence", "Thai")).toHaveAccessibleDescription(
+      /^The Thai was not changed\./,
+    );
+
+    fireEvent.click(tick("Thai", "The key sentence"));
+    expect(pageSave()).toBeEnabled();
+    expect(
+      within(screen.getByRole("region", { name: "Unsaved changes" })).getByText(
+        "2 unsaved changes",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a tick holds only for the words it was given: changing the line again takes it away", async () => {
+    renderPage();
+    await loaded();
+    const english = box("The key sentence", "English");
+    fireEvent.change(english, {
+      target: { value: "of what your friend earns back" },
+    });
+    fireEvent.click(tick("Thai", "The key sentence"));
+    expect(pageSave()).toBeEnabled();
+
+    fireEvent.change(english, {
+      target: { value: "of what your friend earns back, each time" },
+    });
+    expect(tick("Thai", "The key sentence")).not.toBeChecked();
+    expect(box("The key sentence", "Thai")).toHaveAccessibleDescription(
+      /^The Thai was not changed\./,
+    );
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("Discard takes the ticks away with the changes", async () => {
+    renderPage();
+    await loaded();
+    const english = box("The key sentence", "English");
+    fireEvent.change(english, {
+      target: { value: "of what your friend earns back" },
+    });
+    fireEvent.click(tick("Thai", "The key sentence"));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Unsaved changes" })).getByRole(
+        "button",
+        { name: "Discard" },
+      ),
+    );
+    expect(screen.queryByRole("checkbox")).toBeNull();
+
+    // The same words again ask for the tick again.
+    fireEvent.change(english, {
+      target: { value: "of what your friend earns back" },
+    });
+    expect(tick("Thai", "The key sentence")).not.toBeChecked();
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("the tick is off while the save runs", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    api.saveReferralProgramme.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    renderPage();
+    await loaded();
+    fireEvent.change(box("The key sentence", "English"), {
+      target: { value: "of what your friend earns back" },
+    });
+    fireEvent.click(tick("Thai", "The key sentence"));
+    fireEvent.click(pageSave());
+
+    await waitFor(() =>
+      expect(tick("Thai", "The key sentence")).toBeDisabled(),
+    );
+    await act(async () => {
+      answer(
+        serverRead({
+          cash_lead_en: "of what your friend earns back",
+          cash_lead_th: REFERRAL_SHIPPED_COPY.cash_lead_th,
+        }),
+      );
+    });
+    expect(await screen.findByText("Wording saved")).toBeTruthy();
   });
 });
 
