@@ -9,12 +9,15 @@ import type { BulkAttachTrackingRow } from "@/lib/api";
 import {
   FILE_RULE,
   LENGTH_RULE,
+  LINK_RULE,
   NUMBER_RULE,
+  PRECISION_RULE,
   appliedView,
   applyLabel,
   buildPreviewView,
   fileRate,
   fileReadLine,
+  leftOutLine,
   liveTickCaption,
   nothingToApplyLine,
   readImpactFile,
@@ -36,6 +39,9 @@ import {
   FIXTURE_PREVIEW,
   FIXTURE_RATE_AND_LIVE_PREVIEW,
   FIXTURE_RATE_WITHOUT_LINK_PREVIEW,
+  FIXTURE_RATES_APPLIED,
+  FIXTURE_RATES_FILE_ROWS,
+  FIXTURE_RATES_PREVIEW,
   FIXTURE_SKIP_REASONS_PREVIEW,
   tickedOn,
 } from "./bulkAttachFixtures";
@@ -63,22 +69,40 @@ describe("readImpactFile: 1D names the missing column before anything is sent", 
     );
   });
 
-  it("accepts slug alone or default_rate alone beside brand_name", () => {
+  it("accepts slug alone, or default_rate with its campaign_id, beside brand_name", () => {
     expect(
       readImpactFile("a.csv", "brand_name,slug\nNike TH,nike\n").kind,
     ).toBe("read");
     const rate = readImpactFile(
       "b.csv",
-      "brand_name,commission_type,default_rate,currency\nNike TH,Flat,50,thb\n",
+      "brand_name,campaign_id,commission_type,default_rate,currency\nNike TH,5001,Flat,50,thb\n",
     );
     expect(rate.kind).toBe("read");
     if (rate.kind !== "read") return;
     expect(rate.rows[0]).toEqual({
       brand_name: "Nike TH",
+      campaign_id: 5001,
       commission_type: "flat",
       default_rate: 50,
       currency: "thb",
     });
+  });
+
+  it("names campaign_id beside default_rate: a rate finds the brand's Impact link only by it", () => {
+    // The page's own rule used to pass this file, and the server then
+    // answered every row "no Impact link" (round 3, M2).
+    const file = readImpactFile(
+      "rates.csv",
+      "brand_name,commission_type,default_rate\nAdidas TH,percent,7\n",
+    );
+    expect(file).toEqual({
+      kind: "problem",
+      name: "rates.csv",
+      problem: `rates.csv has no column "campaign_id" beside "default_rate". ${FILE_RULE}`,
+    });
+    expect(FILE_RULE).toBe(
+      "The file needs brand_name, and tracking_link, slug or default_rate. tracking_link needs campaign_id, and default_rate needs commission_type and campaign_id.",
+    );
   });
 
   it("names brand_name when the file has no brand_name column", () => {
@@ -127,14 +151,21 @@ describe("readImpactFile: 1D names the missing column before anything is sent", 
       "brand_name,default_rate\nNike TH,6\n",
     );
     expect(rate.kind === "problem" && rate.problem).toBe(
-      `r.csv has no column "commission_type" beside "default_rate". ${FILE_RULE}`,
+      `r.csv has no columns "campaign_id" and "commission_type" beside "default_rate". ${FILE_RULE}`,
+    );
+    const type = readImpactFile(
+      "c.csv",
+      "brand_name,campaign_id,default_rate\nNike TH,5001,6\n",
+    );
+    expect(type.kind === "problem" && type.problem).toBe(
+      `c.csv has no column "commission_type" beside "default_rate". ${FILE_RULE}`,
     );
     const both = readImpactFile(
       "b.csv",
       `brand_name,tracking_link,default_rate\nNike TH,${IMPACT},6\n`,
     );
     expect(both.kind === "problem" && both.problem).toBe(
-      `b.csv has no column "campaign_id" beside "tracking_link" and no column "commission_type" beside "default_rate". ${FILE_RULE}`,
+      `b.csv has no column "campaign_id" beside "tracking_link" and no columns "campaign_id" and "commission_type" beside "default_rate". ${FILE_RULE}`,
     );
   });
 
@@ -180,13 +211,73 @@ describe("readImpactFile: 1D names the missing column before anything is sent", 
       { brand_name: "ร้านค้าไทย", slug: "thai-shop" },
     ]);
   });
+
+  it("names the rows it leaves out for a blank brand_name, by spreadsheet row", () => {
+    const one = readImpactFile(
+      "o.csv",
+      "brand_name,slug\nNike TH,nike\n,orphan\n",
+    );
+    expect(one.kind === "read" && one.noName).toEqual([3]);
+    expect(one.kind === "read" && leftOutLine(one)).toBe(
+      "1 row has no brand_name and is left out: row 3",
+    );
+    const many = readImpactFile(
+      "m.csv",
+      "brand_name,slug\n,a\nNike TH,nike\n,b\n\n,c\n,d\n",
+    );
+    expect(many.kind === "read" && leftOutLine(many)).toBe(
+      "4 rows have no brand_name and are left out: rows 2, 4, 6 and 1 more",
+    );
+    const two = readImpactFile(
+      "w.csv",
+      "brand_name,slug\n,a\nNike TH,nike\n,b\n",
+    );
+    expect(two.kind === "read" && leftOutLine(two)).toBe(
+      "2 rows have no brand_name and are left out: rows 2 and 4",
+    );
+    const none = readImpactFile("n.csv", "brand_name,slug\nNike TH,nike\n");
+    expect(none.kind === "read" && leftOutLine(none)).toBe("");
+  });
+
+  it("a file whose every row has a blank brand_name says so", () => {
+    expect(readImpactFile("b.csv", "brand_name,slug\n,a\n,b\n")).toEqual({
+      kind: "problem",
+      name: "b.csv",
+      problem: "b.csv has no brand_name in any row under its header.",
+    });
+  });
+
+  it("names a tracking_link that is not a web address, so the server does not refuse the whole file", () => {
+    // The server's @IsUrl refuses the whole batch with a 400 for one such cell.
+    const file = readImpactFile(
+      "links.csv",
+      [
+        "brand_name,campaign_id,tracking_link",
+        `Nike TH,5001,${IMPACT}`,
+        "Adidas TH,7001,#N/A",
+        "Puma TH,5006,https://puma.sjv.io/c/6999675/1001/5006 x",
+        "Zalora,5005,zalora.sjv.io/c/6999675/1001/5005",
+        "Bad Link,1,http://x.test/1",
+      ].join("\n"),
+    );
+    expect(file.kind === "problem" && file.problem).toBe(
+      `links.csv has tracking_link values that are not web addresses: row 3 (Adidas TH) tracking_link "#N/A", row 4 (Puma TH) tracking_link "https://puma.sjv.io/c/6999675/1001/5006 x", row 5 (Zalora) tracking_link "zalora.sjv.io/c/6999675/1001/5005". ${LINK_RULE}`,
+    );
+    const one = readImpactFile(
+      "one.csv",
+      "brand_name,campaign_id,tracking_link\nNike TH,5001,-\n",
+    );
+    expect(one.kind === "problem" && one.problem).toBe(
+      `one.csv has a tracking_link that is not a web address: row 2 (Nike TH) tracking_link "-". ${LINK_RULE}`,
+    );
+  });
 });
 
 describe("readImpactFile: a number is read exactly, or the cell is named", () => {
   it("names a rate with a thousands comma or a decimal comma, by row and brand", () => {
     const file = readImpactFile(
       "r.csv",
-      'brand_name,commission_type,default_rate,currency\nNike TH,flat,"1,290",THB\nAdidas TH,percent,"5,5",\n',
+      'brand_name,campaign_id,commission_type,default_rate,currency\nNike TH,5001,flat,"1,290",THB\nAdidas TH,7001,percent,"5,5",\n',
     );
     expect(file).toEqual({
       kind: "problem",
@@ -211,12 +302,12 @@ describe("readImpactFile: a number is read exactly, or the cell is named", () =>
     const file = readImpactFile(
       "m.csv",
       [
-        "brand_name,commission_type,default_rate,max_rate",
-        "A,percent,5,1O",
+        "brand_name,campaign_id,commission_type,default_rate,max_rate",
+        "A,1,percent,5,1O",
         "",
-        "B,percent,abc,",
-        "C,percent,5 5,",
-        "D,percent,~5,",
+        "B,2,percent,abc,",
+        "C,3,percent,5 5,",
+        "D,4,percent,~5,",
       ].join("\n"),
     );
     expect(file.kind === "problem" && file.problem).toBe(
@@ -255,7 +346,7 @@ describe("readImpactFile: a number is read exactly, or the cell is named", () =>
     ]);
     const flat = readImpactFile(
       "f.csv",
-      "brand_name,commission_type,default_rate\nNike TH,flat,5%\n",
+      "brand_name,campaign_id,commission_type,default_rate\nNike TH,5001,flat,5%\n",
     );
     expect(flat.kind === "problem" && flat.problem).toBe(
       `f.csv has a value that is not a number: row 2 (Nike TH) default_rate "5%". ${NUMBER_RULE}`,
@@ -285,7 +376,7 @@ describe("readImpactFile: a number is read exactly, or the cell is named", () =>
   it("cuts commission_type to the server's 20 characters", () => {
     const file = readImpactFile(
       "t.csv",
-      `brand_name,commission_type,default_rate\nNike TH,${"x".repeat(25)},10\n`,
+      `brand_name,campaign_id,commission_type,default_rate\nNike TH,5001,${"x".repeat(25)},10\n`,
     );
     expect(file.kind === "read" && file.rows[0]?.commission_type).toBe(
       "x".repeat(20),
@@ -349,11 +440,51 @@ describe("readImpactFile: a number is read exactly, or the cell is named", () =>
   it("keeps a commission_type the server refuses, so the server's reason shows", () => {
     const file = readImpactFile(
       "t.csv",
-      "brand_name,commission_type,default_rate\nNike TH,Fixed,10\n",
+      "brand_name,campaign_id,commission_type,default_rate\nNike TH,5001,Fixed,10\n",
     );
     expect(file.kind === "read" && file.rows).toEqual([
-      { brand_name: "Nike TH", commission_type: "fixed", default_rate: 10 },
+      {
+        brand_name: "Nike TH",
+        campaign_id: 5001,
+        commission_type: "fixed",
+        default_rate: 10,
+      },
     ]);
+  });
+
+  it("names a rate with more digits than it can read exactly, instead of rounding it", () => {
+    // Number("5.999999999999999999") is 6: the page would send and show 6.
+    const file = readImpactFile(
+      "p.csv",
+      [
+        "brand_name,campaign_id,commission_type,default_rate,max_rate",
+        "Adidas TH,7001,percent,5.999999999999999999,",
+        "Puma TH,5006,percent,5,12.0000000000000001",
+      ].join("\n"),
+    );
+    expect(file.kind === "problem" && file.problem).toBe(
+      `p.csv has rates with more digits than it can read exactly: row 2 (Adidas TH) default_rate "5.999999999999999999", row 3 (Puma TH) max_rate "12.0000000000000001". ${PRECISION_RULE}`,
+    );
+    // Fifteen digits, and trailing or leading zeros, still read exactly.
+    const fits = readImpactFile(
+      "f.csv",
+      [
+        "brand_name,campaign_id,commission_type,default_rate",
+        "A,1,percent,5.99999999999999",
+        "B,2,flat,000129.000000000000000",
+        "C,3,percent,0.000000000000001",
+      ].join("\n"),
+    );
+    expect(
+      fits.kind === "read" && fits.rows.map((row) => row.default_rate),
+    ).toEqual([5.99999999999999, 129, 0.000000000000001]);
+    const one = readImpactFile(
+      "o.csv",
+      "brand_name,campaign_id,commission_type,default_rate\nA,1,percent,1.0000000000000001\n",
+    );
+    expect(one.kind === "problem" && one.problem).toBe(
+      `o.csv has a rate with more digits than it can read exactly: row 2 (A) default_rate "1.0000000000000001". ${PRECISION_RULE}`,
+    );
   });
 });
 
@@ -415,6 +546,7 @@ describe("buildPreviewView: 1A frames and rows from the server's dry run", () =>
       already: 1,
       notFound: 1,
       noLink: 0,
+      noCampaignId: 0,
       clash: 1,
       live: 0,
       invalid: 1,
@@ -520,8 +652,10 @@ describe("buildPreviewView: 1A frames and rows from the server's dry run", () =>
       FIXTURE_FILE_ROWS,
     );
     const adidas = reasons.lines.find((line) => line.name === "Adidas TH");
+    // The server looks the link up by the row's campaign_id, so that is
+    // what it did not find; the brand may have a link for another campaign.
     expect(adidas?.words).toBe(
-      "The brand has no Impact link to put the rate on",
+      "The brand has no Impact link for campaign 7001",
     );
     // The server found the brand; there is nothing to create.
     expect(adidas?.brandFound).toBe(true);
@@ -630,7 +764,7 @@ describe("buildPreviewView: 1A frames and rows from the server's dry run", () =>
     expect(orphan.addressCount).toBe(1);
     expect(orphan.lines[0]).toMatchObject({
       words: "Will change the address to nike-th",
-      note: "The rate is not saved: the brand has no Impact link",
+      note: "The rate is not saved: the brand has no Impact link for campaign 5001",
       writes: true,
     });
     const rateOnly = buildPreviewView(
@@ -648,10 +782,174 @@ describe("buildPreviewView: 1A frames and rows from the server's dry run", () =>
     expect(rateOnly.rateCount).toBe(0);
     expect(rateOnly.nothingToApply).toBe(true);
     expect(rateOnly.lines[0]).toMatchObject({
-      words: "The brand has no Impact link to put the rate on",
+      words: "The brand has no Impact link for campaign 5001",
       writes: false,
     });
     expect(rateOnly.skipped).toMatchObject({ total: 1, noLink: 1 });
+  });
+
+  it("a rate row with no campaign_id says so, not that the brand has no Impact link", () => {
+    // The server finds the brand's Impact link for a rate only by campaign_id.
+    const noCampaign = buildPreviewView(
+      {
+        ...FIXTURE_SKIP_REASONS_PREVIEW,
+        slug_conflict: [],
+        unmatched: [
+          {
+            ...FIXTURE_SKIP_REASONS_PREVIEW.unmatched[0]!,
+            campaign_id: 0,
+          },
+        ],
+      },
+      FIXTURE_FILE_ROWS,
+    );
+    expect(noCampaign.lines[0]).toMatchObject({
+      words: "No campaign_id, so the rate cannot find the brand's Impact link",
+      brandFound: true,
+      writes: false,
+    });
+    expect(noCampaign.skipped).toMatchObject({
+      total: 1,
+      noLink: 0,
+      noCampaignId: 1,
+    });
+    expect(noCampaign.skippedLine).toBe("1 with no campaign_id");
+
+    // An address change whose rate has no campaign_id to find the link by.
+    const addressOnly = buildPreviewView(
+      {
+        ...FIXTURE_RATE_WITHOUT_LINK_PREVIEW,
+        matched: [
+          {
+            ...FIXTURE_RATE_WITHOUT_LINK_PREVIEW.matched[0]!,
+            campaign_id: 0,
+            tracking_link: "",
+          },
+        ],
+      },
+      FIXTURE_FILE_ROWS,
+    );
+    expect(addressOnly.lines[0]).toMatchObject({
+      words: "Will change the address to nike-th",
+      note: "The rate is not saved: the row has no campaign_id",
+      writes: true,
+    });
+  });
+
+  it("words the server's refusal of a flat rate with no 3-letter currency", () => {
+    const flat = buildPreviewView(
+      {
+        ...FIXTURE_ALL_INVALID_PREVIEW,
+        invalid: [
+          {
+            ...FIXTURE_ALL_INVALID_PREVIEW.invalid[0]!,
+            status: "invalid_commission",
+            reason: "flat_currency_must_be_3_letter_code",
+          },
+        ],
+      },
+      FIXTURE_FILE_ROWS,
+    );
+    expect(flat.lines[0]?.words).toBe(
+      "A flat rate needs a 3-letter currency, such as THB",
+    );
+  });
+});
+
+describe("rates: the partner rate the file writes, and the member rate (round 3, M1)", () => {
+  const view = buildPreviewView(FIXTURE_RATES_PREVIEW, FIXTURE_RATES_FILE_ROWS);
+
+  it("a flat rate says the member rate is not changed and is set by hand", () => {
+    const adidas = view.lines.find((line) => line.name === "Adidas TH");
+    expect(adidas).toMatchObject({
+      rate: "1,290.00 THB",
+      words: "Will update the rate",
+      note: "Member rate not changed: set it by hand on the brand",
+      writes: true,
+    });
+    expect(view.manualRateCount).toBe(1);
+  });
+
+  it("a percent rate names the member rate the server writes, after its fee", () => {
+    const sephora = view.lines.find((line) => line.name === "Sephora TH");
+    expect(sephora).toMatchObject({
+      rate: "7.00%",
+      note: "Members get 4.90% after the 30% fee",
+    });
+    // Cut from the server's number, never worked out on the page.
+    const odd = buildPreviewView(
+      {
+        ...FIXTURE_RATES_PREVIEW,
+        commission_update: [
+          {
+            ...FIXTURE_RATES_PREVIEW.commission_update[1]!,
+            proposed_commission_store: 4.899,
+            fee_percent: 27.5,
+          },
+        ],
+      },
+      FIXTURE_RATES_FILE_ROWS,
+    );
+    expect(odd.lines[0]?.note).toBe("Members get 4.89% after the 27.5% fee");
+    // No member rate from the server: nothing is said about it.
+    const none = buildPreviewView(
+      {
+        ...FIXTURE_RATES_PREVIEW,
+        commission_update: [
+          {
+            ...FIXTURE_RATES_PREVIEW.commission_update[1]!,
+            proposed_commission_store: undefined,
+          },
+        ],
+      },
+      FIXTURE_RATES_FILE_ROWS,
+    );
+    expect(none.lines[0]?.note).toBeUndefined();
+    expect(none.manualRateCount).toBe(0);
+    // A member rate with no fee from the server names the rate alone.
+    const noFee = buildPreviewView(
+      {
+        ...FIXTURE_RATES_PREVIEW,
+        commission_update: [
+          {
+            ...FIXTURE_RATES_PREVIEW.commission_update[1]!,
+            fee_percent: undefined,
+          },
+        ],
+      },
+      FIXTURE_RATES_FILE_ROWS,
+    );
+    expect(noFee.lines[0]?.note).toBe("Members get 4.90%");
+  });
+
+  it("a member-rate note sits after the live-address note", () => {
+    const both = buildPreviewView(
+      {
+        ...FIXTURE_RATES_PREVIEW,
+        slug_blocked_visible: [
+          {
+            ...FIXTURE_RATES_PREVIEW.commission_update[0]!,
+            status: "slug_blocked_visible",
+            current_shop_slug: "adidas",
+            proposed_shop_slug: "adidas-th",
+            shop_visible: true,
+          },
+        ],
+      },
+      FIXTURE_RATES_FILE_ROWS,
+    );
+    expect(both.lines[0]?.note).toBe(
+      "Live address: asked before it changes. Member rate not changed: set it by hand on the brand",
+    );
+  });
+
+  it("1C lists the brands whose flat rate leaves the member rate to set by hand", () => {
+    const applied = appliedView(FIXTURE_RATES_APPLIED, FIXTURE_RATES_FILE_ROWS);
+    expect(applied.ratesUpdated).toBe(2);
+    expect(applied.manualRates).toEqual(["Adidas TH"]);
+    expect(appliedView(FIXTURE_APPLIED, FIXTURE_FILE_ROWS).manualRates).toEqual(
+      [],
+    );
   });
 });
 
@@ -855,5 +1153,36 @@ describe("appliedView (1C): linked, rates updated and skipped from the answer", 
   it("uses only the rows the file sent", () => {
     const rows: BulkAttachTrackingRow[] = [];
     expect(appliedView(FIXTURE_APPLIED, rows).skipped[0]?.rate).toBe("—");
+  });
+
+  it("a live address skipped by the apply was kept: the tick is gone by then", () => {
+    const blocked = FIXTURE_LIVE_ADDRESS_PREVIEW.slug_blocked_visible[1]!;
+    const applied = appliedView(
+      {
+        ...FIXTURE_APPLIED,
+        preview: FIXTURE_LIVE_ADDRESS_PREVIEW,
+        skipped: [blocked],
+      },
+      FIXTURE_FILE_ROWS,
+    );
+    expect(applied.skipped.map((line) => [line.name, line.words])).toEqual([
+      ["Ray-Ban", "Live address kept: not changed without the tick"],
+    ]);
+    const linked = appliedView(
+      {
+        ...FIXTURE_APPLIED,
+        preview: FIXTURE_LINKED_LIVE_PREVIEW,
+        skipped: [FIXTURE_LINKED_LIVE_PREVIEW.already_has_link[0]!],
+      },
+      FIXTURE_FILE_ROWS,
+    );
+    expect(linked.skipped[0]?.words).toBe(
+      "Live address kept: not changed without the tick",
+    );
+    // The dry run before the apply still asks for the tick.
+    expect(
+      buildPreviewView(FIXTURE_LIVE_ADDRESS_PREVIEW, FIXTURE_FILE_ROWS).lines[1]
+        ?.words,
+    ).toBe("Live address: changes only with your tick");
   });
 });

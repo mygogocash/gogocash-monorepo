@@ -33,6 +33,7 @@ import {
   applyLabel,
   buildPreviewView,
   fileReadLine,
+  leftOutLine,
   liveTickCaption,
   nothingToApplyLine,
   readImpactFile,
@@ -45,8 +46,17 @@ import {
 } from "./bulkAttachModel";
 import LiveAddressDialog from "./LiveAddressDialog";
 
-const CREATE_BRAND_HREF = "/brands/create-brand";
+/**
+ * Create brand, opened with the file's name (Decision 2). The form does not
+ * read `name` yet; the link carries it so nothing changes here when it does.
+ */
+const createBrandHref = (name: string) =>
+  `/brands/create-brand?name=${encodeURIComponent(name)}`;
 const PAGE_SIZES = [25, 50, 100] as const;
+
+/** Said after a failed apply that was not refused: the server may have saved part of it. */
+const APPLY_LOST =
+  "Some rows may already be saved, so the dry run runs again: check it before you apply.";
 
 const TONE_CLASSES: Record<LineTone, string> = {
   link: "text-ggc-accent-strong",
@@ -57,6 +67,12 @@ const TONE_CLASSES: Record<LineTone, string> = {
 
 const unit = (count: number, one: string, many: string) =>
   count === 1 ? one : many;
+
+/** A rate frame's foot: flat rates leave the member rate to be set by hand. */
+const manualFoot = (count: number) =>
+  count > 0
+    ? `${count} member ${unit(count, "rate", "rates")} to set by hand`
+    : undefined;
 
 /**
  * A refusal reads the same on a second try, so it gets no Try again: 403 (the
@@ -121,7 +137,18 @@ export default function BulkAttachPage() {
     },
     onError: (error, input) => {
       if (input.rows !== rowsOnScreen.current) return;
-      setApplyError(getApiErrorMessage(error, "The apply did not finish."));
+      const reason = getApiErrorMessage(error, "The apply did not finish.");
+      if (isRefusal(error)) {
+        setApplyError(reason);
+        return;
+      }
+      // The apply runs row by row on the server, which can go on after the
+      // page lost the answer. The old dry run may be wrong now, so Apply is
+      // offered again only after a new one (a second click would commit again).
+      setDialogOpen(false);
+      setApplyError(`${reason} ${APPLY_LOST}`);
+      ticked.reset();
+      preview.mutate(input.rows);
     },
   });
 
@@ -140,13 +167,15 @@ export default function BulkAttachPage() {
     [view, rows, ticked.data],
   );
 
-  // 1D or 1E replaces the button that had focus; focus goes to the button
-  // that chooses the next file, not to the page's body.
+  // 1D or 1E replaces the button that had focus, and so does the dry run a
+  // failed apply runs again; focus goes to the button that chooses the next
+  // file, not to the page's body.
+  const rerunning = preview.isPending;
   useEffect(() => {
     if (!file) return;
     const active = document.activeElement;
     if (!active || active === document.body) chooserRef.current?.focus();
-  }, [file, nothingToApply]);
+  }, [file, nothingToApply, rerunning]);
 
   function chooseFile() {
     if (mayChoose) inputRef.current?.click();
@@ -157,7 +186,17 @@ export default function BulkAttachPage() {
     // Cleared so choosing the same file again still fires a change.
     event.target.value = "";
     if (!picked || !mayChoose) return;
-    const read = readImpactFile(picked.name, await picked.text());
+    let read: ImpactFile;
+    try {
+      read = readImpactFile(picked.name, await picked.text());
+    } catch {
+      // A cloud file not on this device, or one moved after it was picked.
+      read = {
+        kind: "problem",
+        name: picked.name,
+        problem: `Could not read ${picked.name}. Choose it again.`,
+      };
+    }
     rowsOnScreen.current = read.kind === "read" ? read.rows : null;
     setFile(read);
     setApplied(null);
@@ -220,7 +259,7 @@ export default function BulkAttachPage() {
     const steps: NumberedStep[] = [
       {
         title: "Choose the Impact file",
-        sub: "A CSV with a brand_name column, and tracking_link, slug or default_rate.",
+        sub: "A CSV with brand_name, and tracking_link, slug or default_rate. A link or a rate needs campaign_id.",
         state: read ? "done" : "current",
         content: (
           <FileStep
@@ -261,19 +300,29 @@ export default function BulkAttachPage() {
           ) : view ? (
             <DryRun view={view} />
           ) : (
-            <StateBlock
-              variant="loading"
-              shape="frames"
-              count={3}
-              label="Running the dry run"
-            />
+            // The kit's loading blocks leave aria-busy to the page.
+            <div aria-busy={preview.isPending || undefined}>
+              <StateBlock
+                variant="loading"
+                shape="frames"
+                count={3}
+                label="Running the dry run"
+              />
+            </div>
           )
         ) : undefined,
       },
       {
         title: "Apply",
         state: view ? "current" : "todo",
-        content: view ? (
+        content: !view ? (
+          // A failed apply runs the dry run again; its words stay meanwhile.
+          applyError ? (
+            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              {applyError}
+            </p>
+          ) : undefined
+        ) : (
           // The apply runs row by row on the server; step 3 says it is busy.
           <div
             className="flex flex-col gap-2"
@@ -310,7 +359,7 @@ export default function BulkAttachPage() {
               </p>
             ) : null}
           </div>
-        ) : undefined,
+        ),
       },
     ];
     body = <NumberedSteps label="Bulk attach, steps" steps={steps} />;
@@ -428,6 +477,11 @@ function FileStep({
             <span className="text-ggc-caption text-ggc-ink-faint">
               {fileReadLine(file)}
             </span>
+            {file.noName.length > 0 ? (
+              <span className="text-ggc-caption text-ggc-warning">
+                {leftOutLine(file)}
+              </span>
+            ) : null}
           </span>
           <Button
             ref={buttonRef}
@@ -470,6 +524,7 @@ function DryRun({ view }: { view: PreviewView }) {
         label: "Will update the rate",
         value: view.rateCount,
         unit: unit(view.rateCount, "brand", "brands"),
+        foot: manualFoot(view.manualRateCount),
       },
       {
         label: "Skipped",
@@ -502,29 +557,39 @@ function LinesTable({
     ? lines.slice((page - 1) * pageSize, page * pageSize)
     : lines;
   return (
-    <DataTable
-      title={title}
-      columns={COLUMNS}
-      rows={visible}
-      rowKey={(line) => String(line.rowIndex)}
-      minWidth={880}
-      density="list"
-      pager={
-        paged
-          ? {
-              page,
-              pageSize,
-              total: lines.length,
-              pageSizeOptions: PAGE_SIZES,
-              onPageChange: setPage,
-              onPageSizeChange: (size) => {
-                setPageSize(size);
-                setPage(1);
-              },
-            }
-          : undefined
-      }
-    />
+    <div className="flex flex-col gap-2">
+      <DataTable
+        title={title}
+        columns={COLUMNS}
+        rows={visible}
+        rowKey={(line) => String(line.rowIndex)}
+        minWidth={880}
+        density="list"
+        pager={
+          paged
+            ? {
+                page,
+                pageSize,
+                total: lines.length,
+                pageSizeOptions: PAGE_SIZES,
+                onPageChange: setPage,
+                onPageSizeChange: (size) => {
+                  setPageSize(size);
+                  setPage(1);
+                },
+              }
+            : undefined
+        }
+      />
+      {/* The boards name each Impact campaign; the dry run sends only its ID. */}
+      <div role="group" aria-label="Impact campaign names">
+        <StateBlock variant="waiting">
+          <span className="text-ggc-caption text-ggc-ink-muted">
+            Impact campaign names
+          </span>
+        </StateBlock>
+      </div>
+    </div>
   );
 }
 
@@ -587,7 +652,7 @@ const COLUMNS: DataTableColumn<PreviewLine>[] = [
         ) : null}
         {line.createBrand ? (
           <ButtonLink
-            href={CREATE_BRAND_HREF}
+            href={createBrandHref(line.name)}
             variant="text"
             aria-label={`Create brand ${line.name}`}
           >
@@ -625,6 +690,7 @@ function AppliedSection({
       label: "Rates updated",
       value: result.ratesUpdated,
       unit: unit(result.ratesUpdated, "brand", "brands"),
+      foot: manualFoot(result.manualRates.length),
     },
     {
       label: "Skipped",
@@ -660,6 +726,24 @@ function AppliedSection({
       {saved ? (
         <Notice tone="confirmation">
           {`${addresses}Saved in Platform activity. Linked brands show on Brands now.`}
+        </Notice>
+      ) : null}
+      {result.manualRates.length > 0 ? (
+        // The server writes a flat rate as the partner's amount only
+        // ("flat – manual"): members keep the old cashback until it is set.
+        <Notice tone="rule">
+          <p className="font-ggc text-ggc-body text-ggc-ink m-0 font-medium">
+            {`Member rate not changed for ${result.manualRates.length} ${unit(result.manualRates.length, "brand", "brands")}`}
+          </p>
+          <p className="font-ggc text-ggc-caption text-ggc-ink mt-1 mb-0">
+            A flat rate is an amount, so the member rate stays as it was. Set it
+            by hand on each brand.
+          </p>
+          <ul className="font-ggc text-ggc-caption text-ggc-ink mt-1 mb-0 list-disc space-y-1 pl-5">
+            {result.manualRates.map((name, index) => (
+              <li key={`${index}-${name}`}>{name}</li>
+            ))}
+          </ul>
         </Notice>
       ) : null}
       {result.errors.length > 0 ? (

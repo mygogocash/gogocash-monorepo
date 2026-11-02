@@ -149,6 +149,59 @@ describe("mock bulk attach Impact links: the dry run", () => {
     const res = await call("preview", { rows: "nope" });
     expect(res.status).toBe(400);
   });
+
+  it("gives a percent rate its member rate, and marks a flat one manual, as the server does", async () => {
+    const res = await call("preview", {
+      rows: [
+        ROWS[1],
+        {
+          brand_name: "Sephora TH",
+          campaign_id: 7002,
+          commission_type: "flat",
+          default_rate: 1290,
+          currency: "thb",
+        },
+        // #5176: a flat rate needs a 3-letter currency.
+        {
+          brand_name: "Sephora TH",
+          campaign_id: 7002,
+          commission_type: "flat",
+          default_rate: 50,
+        },
+      ],
+    });
+    const body = res.body as BulkAttachTrackingPreviewResponse;
+    expect(body.commission_update[0]).toMatchObject({
+      commission_type: "percent",
+      proposed_commissions: [{ Commission: "7%" }],
+      proposed_commission_store: 5.6,
+      fee_percent: 20,
+    });
+    expect(body.commission_update[1]).toMatchObject({
+      commission_type: "flat",
+      proposed_commissions: [{ Commission: "THB 1290.00" }],
+      commission_note: "flat – manual",
+    });
+    expect(
+      body.commission_update[1]?.proposed_commission_store,
+    ).toBeUndefined();
+    expect(body.invalid).toEqual([
+      expect.objectContaining({
+        row_index: 2,
+        status: "invalid_commission",
+        reason: "flat_currency_must_be_3_letter_code",
+      }),
+    ]);
+
+    const commit = (await call("commit", { rows: [ROWS[1]] }))
+      .body as BulkAttachTrackingCommitResponse;
+    expect(commit.commission_updated).toEqual([
+      expect.objectContaining({
+        brand_name: "Adidas TH",
+        commission_store: 5.6,
+      }),
+    ]);
+  });
 });
 
 describe("mock bulk attach Impact links: the apply", () => {

@@ -287,31 +287,47 @@ function commissionIntent(row: BulkAttachTrackingRow): Intent {
     return { ok: false, reason: "percent_default_rate_must_be_0_to_100" };
   }
   const currency = row.currency?.trim().toUpperCase() || undefined;
+  // #5176: a flat amount is stored as "THB 1290.00", so it needs a currency.
+  if (type === "flat" && !/^[A-Z]{3}$/.test(currency ?? "")) {
+    return { ok: false, reason: "flat_currency_must_be_3_letter_code" };
+  }
   return { ok: true, intent: { type, rate, currency } };
 }
+
+/**
+ * A fixture rate in whole hundredths, cut as the server's `cutMoney2` cuts:
+ * exact for the fixture's two-decimal rates.
+ */
+const hundredths = (rate: number) => Math.trunc(Math.round(rate * 1000) / 10);
+
+/**
+ * `applyBulkPlatformFee`: the member rate is the partner rate less the fee,
+ * cut to 2 decimals. Worked in whole hundredths so no float is rounded.
+ */
+const memberRate = (rate: number) =>
+  Math.trunc((hundredths(rate) * (100 - FIXTURE_FEE_PERCENT)) / 100) / 100;
 
 function commissionFields(
   intent: { type: "percent" | "flat"; rate: number; currency?: string } | null,
 ): Partial<BulkAttachTrackingPreviewRow> {
   if (!intent) return { will_update_commission: false };
   if (intent.type === "percent") {
-    // The member rate after the fee is the server's sum; the fixture leaves
-    // `proposed_commission_store` out rather than doing money arithmetic.
     return {
       will_update_commission: true,
       commission_type: "percent",
       proposed_commissions: [{ Commission: `${intent.rate}%` }],
+      proposed_commission_store: memberRate(intent.rate),
       fee_percent: FIXTURE_FEE_PERCENT,
     };
   }
+  // The flat amount as text, cut to 2 decimals ("THB 1290.00").
+  const [whole, fraction = ""] = String(intent.rate).split(".");
   return {
     will_update_commission: true,
     commission_type: "flat",
     proposed_commissions: [
       {
-        Commission: intent.currency
-          ? `${intent.rate} ${intent.currency}`
-          : String(intent.rate),
+        Commission: `${intent.currency} ${whole}.${`${fraction}00`.slice(0, 2)}`,
       },
     ],
     fee_percent: FIXTURE_FEE_PERCENT,
@@ -614,6 +630,9 @@ function commit(
         brand_name: row.brand_name,
         integration_id: integrationId,
         commission_type: row.commission_type,
+        ...(row.proposed_commission_store !== undefined
+          ? { commission_store: row.proposed_commission_store }
+          : {}),
         commissions: row.proposed_commissions,
         ...(row.commission_note ? { note: row.commission_note } : {}),
       });

@@ -452,3 +452,101 @@ export const FIXTURE_APPLIED: BulkAttachTrackingCommitResponse = {
     },
   ],
 };
+
+/**
+ * Two rate rows for brands already linked: a flat amount (Adidas TH) and a
+ * percent (Sephora TH), with the server's 30% fee.
+ */
+export const FIXTURE_RATES_FILE_ROWS: BulkAttachTrackingRow[] = [
+  {
+    brand_name: "Adidas TH",
+    campaign_id: 7001,
+    commission_type: "flat",
+    default_rate: 1290,
+    currency: "THB",
+  },
+  {
+    brand_name: "Sephora TH",
+    campaign_id: 7002,
+    commission_type: "percent",
+    default_rate: 7,
+  },
+];
+
+/** The same file as a CSV, for the page's file picker. */
+export const FIXTURE_RATES_CSV = [
+  "brand_name,campaign_id,commission_type,default_rate,currency",
+  "Adidas TH,7001,flat,1290,THB",
+  "Sephora TH,7002,percent,7,",
+].join("\n");
+
+function rateUpdate(
+  index: number,
+  brandId: string,
+  extra: Partial<BulkAttachTrackingPreviewRow>,
+): BulkAttachTrackingPreviewRow {
+  const file = FIXTURE_RATES_FILE_ROWS[index]!;
+  return {
+    row_index: index,
+    brand_name: file.brand_name,
+    campaign_id: file.campaign_id ?? 0,
+    tracking_link: "",
+    status: "commission-update",
+    brand_id: brandId,
+    existing_integration_id: `i-${brandId}`,
+    will_attach_tracking: false,
+    will_update_slug: false,
+    will_update_commission: true,
+    fee_percent: 30,
+    ...extra,
+  };
+}
+
+/**
+ * The server's dry run for that file: the flat row is marked "flat – manual"
+ * (its member rate is left as it was), and the percent row carries the member
+ * rate after the fee.
+ */
+export const FIXTURE_RATES_PREVIEW: BulkAttachTrackingPreviewResponse = preview(
+  {
+    commission_update: [
+      rateUpdate(0, "adidas", {
+        commission_type: "flat",
+        proposed_commissions: [{ Commission: "THB 1290.00" }],
+        commission_note: "flat – manual",
+      }),
+      rateUpdate(1, "sephora", {
+        commission_type: "percent",
+        proposed_commissions: [{ Commission: "7%" }],
+        proposed_commission_store: 4.9,
+      }),
+    ],
+  },
+);
+
+/** 1C for that file: both partner rates written, the flat one marked manual. */
+export const FIXTURE_RATES_APPLIED: BulkAttachTrackingCommitResponse = {
+  preview: FIXTURE_RATES_PREVIEW,
+  attached: [],
+  slug_updated: [],
+  commission_updated: [
+    {
+      brand_id: "adidas",
+      brand_name: "Adidas TH",
+      integration_id: "i-adidas",
+      commission_type: "flat",
+      commissions: [{ Commission: "THB 1290.00" }],
+      note: "flat – manual",
+    },
+    {
+      brand_id: "sephora",
+      brand_name: "Sephora TH",
+      integration_id: "i-sephora",
+      commission_type: "percent",
+      commission_store: 4.9,
+      commissions: [{ Commission: "7%" }],
+    },
+  ],
+  skipped: [],
+  errors: [],
+};
