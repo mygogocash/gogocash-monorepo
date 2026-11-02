@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHash } from 'crypto';
 import { isIP } from 'net';
 
 import {
@@ -11,6 +11,7 @@ import {
 import { Reflector } from '@nestjs/core';
 
 import { presentsAdminForwarderSecret } from './admin-forwarder.guard';
+import { resolveClientIp } from './client-ip';
 import {
   isThenable,
   rateLimitStoreFor,
@@ -351,22 +352,18 @@ export function rateLimitClientKey(
       : 'forwarded-unknown';
   }
 
-  const cfIp = header('cf-connecting-ip')?.trim();
-  const fwd = header('x-forwarded-for')?.split(',')[0]?.trim();
-  const clientIp = cfIp || fwd || req?.ip || req?.socket?.remoteAddress;
-
-  const edgeSecret = process.env.CF_EDGE_SECRET?.trim();
-  if (!edgeSecret) {
+  // #3478: the IP and the edge proof come from resolveClientIp, the one rule
+  // the member sign-in log shares.
+  const client = resolveClientIp(req);
+  if (!client.edgeSecretSet) {
     // Not yet locked to the edge (infra TODO). Preserve prior behavior.
     if (process.env.NODE_ENV === 'production') onSpoofableConfig?.();
-    return clientIp || 'unknown';
+    return client.ip || 'unknown';
   }
 
-  const headerName = process.env.CF_EDGE_HEADER?.trim() || 'x-edge-auth';
-  const presented = header(headerName)?.trim();
-  if (presented && secretsMatch(presented, edgeSecret)) {
+  if (client.trusted) {
     // Proven to have transited our Cloudflare edge: the client IP is trusted.
-    return clientIp || 'unknown';
+    return client.ip || 'unknown';
   }
 
   // Bypassed the edge (or forged headers): cannot trust any client IP. Pin all
@@ -402,13 +399,4 @@ function groupedClientIp(ip: string): string {
     .slice(0, 4)
     .map((hextet) => parseInt(hextet, 16).toString(16));
   return `${prefix.join(':')}::/64`;
-}
-
-function secretsMatch(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) {
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
 }
