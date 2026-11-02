@@ -269,4 +269,60 @@ describe("InviterRewardSection saves the payouts hold on its own (#5239)", () =>
       referral_bonus_paused: true,
     });
   });
+
+  it("given the hold was saved and the rules then failed > when the editor saves again > then the hold is not sent again", async () => {
+    const rulesAt12 = {
+      inviter_reward_percent: 12,
+      inviter_max_cap: 0,
+      inviter_max_conversions: 10,
+      friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
+    };
+    api.default.saveReferralProgramme
+      .mockResolvedValueOnce({
+        reward: { ...REWARD, referral_bonus_paused: true },
+      })
+      .mockRejectedValueOnce(new Error("refused"))
+      .mockResolvedValue({
+        reward: {
+          ...REWARD,
+          referral_bonus_paused: true,
+          inviter_reward_percent: 12,
+        },
+      });
+    await openEditor({ referral_bonus_paused: false });
+
+    await userEvent.click(payoutsSwitch());
+    setPercent("12");
+    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() =>
+      expect(api.default.saveReferralProgramme).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
+    );
+
+    expect(
+      api.default.saveReferralProgramme.mock.calls.map(
+        (call) => call[0] as Record<string, unknown>,
+      ),
+    ).toEqual([{ referral_bonus_paused: true }, rulesAt12, rulesAt12]);
+  });
+
+  it("given payouts are released and no rule changed > then the release is sent alone and the view reads Running", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: REWARD });
+    await openEditor({ referral_bonus_paused: true });
+
+    await userEvent.click(payoutsSwitch());
+
+    expect(await saveAndReadBodies()).toEqual([
+      { referral_bonus_paused: false },
+    ]);
+    expect(screen.getByText("Running")).toBeTruthy();
+  });
 });

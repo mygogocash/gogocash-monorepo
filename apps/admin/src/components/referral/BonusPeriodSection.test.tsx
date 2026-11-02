@@ -136,4 +136,34 @@ describe("BonusPeriodSection save (#5239)", () => {
       "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
     );
   });
+
+  it("given Number with a fractional box > then nothing is sent, because 2.5 is not a whole number", async () => {
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Number" }));
+    fireEvent.change(screen.getByDisplayValue("25"), {
+      target: { value: "2.5" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    expect(toast.default.error).toHaveBeenCalledWith(
+      "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+    );
+  });
+
+  it("given Number with a zero box > then nothing is sent, because 0 would mean no limit", async () => {
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Number" }));
+    fireEvent.change(screen.getByDisplayValue("25"), {
+      target: { value: "0" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    expect(toast.default.error).toHaveBeenCalledWith(
+      "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+    );
+  });
 });

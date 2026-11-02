@@ -37,6 +37,14 @@ import { TasksService } from './tasksService';
 type Doc = Record<string, unknown>;
 type Update = { $set?: Doc; $unset?: Doc };
 
+function deferred() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = () => done();
+  });
+  return { promise, resolve };
+}
+
 function programmeStore(initial: Doc | null) {
   const state: { doc: Doc | null } = { doc: initial ? { ...initial } : null };
   const updateOne = jest.fn(
@@ -537,6 +545,69 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
 
       expect(response.status).toBe(200);
       expect(store.state.doc).toMatchObject({ ...STORED_PERIOD, ...WORDING });
+    });
+  });
+
+  describe('a rules save that read the record before a pause (review L2)', () => {
+    it.each<[string, Record<string, unknown>]>([
+      ['a rules body', { inviter_reward_percent: 12 }],
+      [
+        'a rules body that sends the hold as null',
+        { inviter_reward_percent: 12, referral_bonus_paused: null },
+      ],
+    ])(
+      'given %s read while payouts ran > then a pause committed before its write is not released',
+      async (_case, rules) => {
+        const { store } = arrange({
+          referral_bonus_paused: false,
+          inviter_reward_percent: 10,
+        });
+        const applyWrite = store.updateOne.getMockImplementation() as (
+          filter: Doc,
+          update: Update,
+          options?: Doc,
+        ) => Promise<{ acknowledged: boolean }>;
+        const reached = deferred();
+        const released = deferred();
+        store.updateOne.mockImplementationOnce(
+          async (filter, update, options) => {
+            reached.resolve();
+            await released.promise;
+            return applyWrite(filter, update, options);
+          },
+        );
+
+        const rulesSave = current.service.save(rules as never, ACTOR_LABEL);
+        await Promise.race([reached.promise, rulesSave]);
+        await current.service.save(
+          { referral_bonus_paused: true } as never,
+          ACTOR_LABEL,
+        );
+        released.resolve();
+        await rulesSave;
+
+        expect(store.state.doc).toMatchObject({
+          referral_bonus_paused: true,
+          inviter_reward_percent: 12,
+        });
+      },
+    );
+  });
+
+  describe('the payouts hold sent as null (review L4)', () => {
+    it('given a null hold with another setting > then the setting saves and the stored hold stays on', async () => {
+      const { store } = arrange({ referral_bonus_paused: true });
+
+      const response = await patch({
+        referral_bonus_paused: null,
+        inviter_max_cap: 5,
+      });
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({
+        referral_bonus_paused: true,
+        inviter_max_cap: 5,
+      });
     });
   });
 });

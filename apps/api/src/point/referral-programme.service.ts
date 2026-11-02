@@ -682,6 +682,16 @@ export class ReferralProgrammeService implements OnModuleInit {
      * ("would create a conflict"), so switching a period off failed outright.
      */
     for (const field of unset) delete set[field];
+    /*
+     * #5239 (review L2): `mergedReward` carries the hold as this save read it.
+     * A Pause that committed after that read would be written back and the
+     * pause released, so the hold is written only when this save sends a
+     * boolean for it. A null or absent hold is not sent, as the merge above
+     * reads it.
+     */
+    if (typeof input.referral_bonus_paused !== 'boolean') {
+      delete set.referral_bonus_paused;
+    }
     const update: Record<string, unknown> = { $set: set };
     if (unset.length) {
       update.$unset = Object.fromEntries(unset.map((f) => [f, '']));
