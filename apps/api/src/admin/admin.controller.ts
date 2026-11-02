@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Put,
@@ -76,7 +77,12 @@ import {
   AdminMyCashbackClaimVerifyDto,
 } from './dto/admin-mycashback-claim.dto';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
-import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiProduces,
+  ApiSecurity,
+} from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
 import { parseCompetitorRatesField } from 'src/offer/competitor-rates';
 import {
@@ -104,7 +110,11 @@ import {
   requireMoneyApprovalActor,
 } from './activity/admin-activity.actor';
 import { AdminActivityService } from './activity/admin-activity.service';
-import { recordAdminRead } from './activity/admin-activity-read';
+import {
+  classifyAdminSearch,
+  recordAdminRead,
+} from './activity/admin-activity-read';
+import { ConversionExportQueryDto } from './dto/conversion-export-query.dto';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import {
   addConversionFrozen,
@@ -940,6 +950,104 @@ export class AdminController {
       market,
       access,
     );
+  }
+
+  /**
+   * #4361 (BE-02, page 20): the Pending, Approved and Rejected counts above
+   * the conversion list, for the list's search, search field and market. Its
+   * `status`, page and size are not read: each frame sets its own status, so
+   * picking one never zeroes the others. The list's guards exactly: `viewer`
+   * and readable through the admin MCP, with no permission, no rate limit
+   * and no read row, as the list has none. Counts only. Stricter than the
+   * list in two ways: a session with no admin identity is refused first, and
+   * without the scope service nothing is counted as head office.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @AdminMcpRead()
+  @Get('conversion-all/summary')
+  async getConversionAllSummary(
+    @Query('search') search?: string,
+    @Query('key') key?: string,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The conversion counts are unavailable right now.',
+      );
+    }
+    const access = await this.adminScope.resolveFromRequest(req ?? {});
+    return this.adminService.conversionListSummary(
+      { search, key, market },
+      access,
+    );
+  }
+
+  /**
+   * The conversion list as a CSV file (#4364, BE-23), page 20's "Export
+   * (CSV)". `support` and up, like the transactions and Platform activity
+   * exports: a bulk file of member-linked rows is not a read-only viewer's
+   * list. MCP is not allowlisted. Rate limited to 10 a minute. The list's
+   * filters and country scope, with no head-office fallback: without the
+   * scope service the export is refused. The read is access-logged as
+   * `conversion.list_exported` (the row count and the kind of search, never
+   * the search) before the file is sent, so a failed log sends nothing.
+   */
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('support')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiProduces('text/csv')
+  @Get('conversion-all/export')
+  async exportConversionList(
+    @Query(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    query: ConversionExportQueryDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const actor = requireAdminActor(req);
+    if (!this.adminScope) {
+      throw new ForbiddenException(
+        'The conversion export is unavailable right now.',
+      );
+    }
+    const access = await this.adminScope.resolveFromRequest(req);
+    const { csv, rowCount } = await this.adminService.exportConversionList(
+      query,
+      access,
+    );
+    await this.adminActivity.appendRead({
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'conversion.list_exported',
+      entity_type: 'conversion',
+      summary: 'Exported the conversion list',
+      metadata: {
+        result_count: rowCount,
+        // The list searches only in a picked field, so a term sent without
+        // one filtered nothing and is not logged as a search.
+        ...classifyAdminSearch(query.key ? query.search : undefined),
+      },
+    });
+    const exportDay = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="conversions-${exportDay}.csv"`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(csv);
   }
 
   // POST that only reads. The class carries RolesGuard but no class-level

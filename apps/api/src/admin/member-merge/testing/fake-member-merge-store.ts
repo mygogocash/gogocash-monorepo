@@ -9,14 +9,21 @@ import { Types } from 'mongoose';
  * as it would in production.
  *
  * Read-only on purpose: the models have no write methods, so a preview that
- * tried to write would fail with "is not a function". Every read is recorded.
+ * tried to write would fail with "is not a function". Every read is recorded,
+ * and `.select()` is applied to what a read returns (`projected`).
  *
  * Used only by the specs next to this folder; nothing in the API imports it.
  */
 
 export type Doc = Record<string, unknown>;
 
-export type ReadCall = { model: string; method: string; filter: Doc };
+export type ReadCall = {
+  model: string;
+  method: string;
+  filter: Doc;
+  /** What `.select()` asked for, when it was called. */
+  projection?: unknown;
+};
 
 function same(a: unknown, b: unknown): boolean {
   if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
@@ -80,7 +87,7 @@ function matches(doc: Doc, filter: Doc): boolean {
   });
 }
 
-function query<T>(produce: () => T) {
+function query<T>(produce: () => T, call?: ReadCall) {
   const finished = {
     exec: () => Promise.resolve(produce()),
     then: <R1 = T, R2 = never>(
@@ -90,7 +97,10 @@ function query<T>(produce: () => T) {
   };
   const chain: Record<string, unknown> = {
     ...finished,
-    select: () => chain,
+    select: (projection: unknown) => {
+      if (call) call.projection = projection;
+      return chain;
+    },
     sort: () => chain,
     limit: () => chain,
     maxTimeMS: () => chain,
@@ -107,27 +117,76 @@ export type FakeModel = {
   countDocuments: (filter: Doc) => ReturnType<typeof query>;
 };
 
+/**
+ * A row as Mongo returns it for `.select(projection)` (#5199 security review
+ * P1): an inclusion projection keeps only the fields it names (and `_id`
+ * unless `_id: 0`); an exclusion projection drops the fields it names. So a
+ * field the code forgot to project is missing here, as in production. Only
+ * object projections are expected; anything else throws.
+ */
+function projected(row: Doc, projection: unknown): Doc {
+  if (projection === undefined) return { ...row };
+  if (
+    projection === null ||
+    typeof projection !== 'object' ||
+    Array.isArray(projection)
+  ) {
+    throw new Error('fake store: only object projections are expected');
+  }
+  const spec = projection as Record<string, unknown>;
+  const includes = Object.entries(spec).filter(
+    ([key, value]) => key !== '_id' && (value === 1 || value === true),
+  );
+  if (includes.length === 0) {
+    const kept = { ...row };
+    for (const [key, value] of Object.entries(spec)) {
+      if (value === 0 || value === false) delete kept[key];
+    }
+    return kept;
+  }
+  const kept: Doc = {};
+  if (spec._id !== 0 && spec._id !== false && '_id' in row) kept._id = row._id;
+  for (const [key] of includes) {
+    if (key in row) kept[key] = row[key];
+  }
+  return kept;
+}
+
 function fakeModel(name: string, rows: Doc[], calls: ReadCall[]): FakeModel {
-  const clone = (row: Doc) => ({ ...row });
+  // Applied when the query runs, after `.select()` was chained.
+  const read = (row: Doc, call: ReadCall) => projected(row, call.projection);
   return {
     rows,
     find: (filter) => {
-      calls.push({ model: name, method: 'find', filter });
-      return query(() => rows.filter((row) => matches(row, filter)).map(clone));
+      const call: ReadCall = { model: name, method: 'find', filter };
+      calls.push(call);
+      return query(
+        () =>
+          rows
+            .filter((row) => matches(row, filter))
+            .map((row) => read(row, call)),
+        call,
+      );
     },
     findOne: (filter) => {
-      calls.push({ model: name, method: 'findOne', filter });
+      const call: ReadCall = { model: name, method: 'findOne', filter };
+      calls.push(call);
       return query(() => {
         const row = rows.find((candidate) => matches(candidate, filter));
-        return row ? clone(row) : null;
-      });
+        return row ? read(row, call) : null;
+      }, call);
     },
     findById: (id) => {
-      calls.push({ model: name, method: 'findById', filter: { _id: id } });
+      const call: ReadCall = {
+        model: name,
+        method: 'findById',
+        filter: { _id: id },
+      };
+      calls.push(call);
       return query(() => {
         const row = rows.find((candidate) => same(candidate._id, id));
-        return row ? clone(row) : null;
-      });
+        return row ? read(row, call) : null;
+      }, call);
     },
     countDocuments: (filter) => {
       calls.push({ model: name, method: 'countDocuments', filter });

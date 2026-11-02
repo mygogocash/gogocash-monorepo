@@ -16,8 +16,13 @@ export type Doc = Record<string, unknown>;
 
 /** Equality the way Mongo compares the values these filters hold. */
 function same(a: unknown, b: unknown): boolean {
+  // Strict, as Mongo is: an ObjectId equals only an ObjectId, never its hex
+  // string, so a string id handed to a query that needs an ObjectId matches
+  // nothing here, as it would in production (#5140 L5).
   if (a instanceof Types.ObjectId || b instanceof Types.ObjectId) {
-    return a !== undefined && a !== null && String(a) === String(b);
+    return (
+      a instanceof Types.ObjectId && b instanceof Types.ObjectId && a.equals(b)
+    );
   }
   if (a instanceof Date && b instanceof Date) {
     return a.getTime() === b.getTime();

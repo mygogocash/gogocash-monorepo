@@ -198,10 +198,9 @@ import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-comm
 import {
   MEMBER_CREDIT_STATE_PROJECTION,
   frozenWalletCreditRefusal,
-  isAccountMerged,
   isWalletFrozen,
-  mergedAccountCreditRefusal,
 } from 'src/admin/wallets/frozen-wallet-refusal';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import {
   REWARD_CONVERSION_OFFER_NAME,
   isRewardGrantToWalletAdjustmentEnabled,
@@ -5690,6 +5689,10 @@ export class WithdrawService {
    * balance against the now-committed first withdrawal — closing the TOCTOU
    * where both reads see the same balance and both insert. Requires a replica
    * set (confirmed for staging/prod).
+   *
+   * #4336 (#5199 review M2): a merged (closed) account is not locked, so no
+   * withdrawal, reconcile or payout approval runs on it; one that waited out
+   * the merge is refused on its retry (`merged-account-lock.ts`).
    */
   private async runSerializedWithdraw<T>(
     userId: string,
@@ -5701,11 +5704,15 @@ export class WithdrawService {
       await session.withTransaction(async () => {
         const userObjectId = new Types.ObjectId(userId);
         const user = await this.userModel.findOneAndUpdate(
-          { _id: userObjectId, wallet_frozen: { $ne: true } },
+          { _id: userObjectId, wallet_frozen: { $ne: true }, ...NOT_MERGED },
           { $inc: { withdraw_lock_seq: 1 } },
           { session },
         );
         if (!user) {
+          // The merged check first, through the shared lean read (#5199
+          // round 2 F2): a hydrated read drops a pointer that is not an id,
+          // which would answer "frozen" instead of the merged 409.
+          await refuseIfMerged(this.userModel, userObjectId, session);
           const existing = await this.userModel.findOne(
             { _id: userObjectId },
             { _id: 1, wallet_frozen: 1 },
@@ -7424,30 +7431,31 @@ export class WithdrawService {
         // member row is locked in this transaction, the per-member
         // serialization point withdrawals and wallet adjustments use, so a
         // freeze that lands after the lookup above is still refused. Quest
-        // rank prizes skip this until the founder answers batch question 5.
-        if (!questRank) {
-          const member = await this.userModel
-            .findOneAndUpdate(
-              { _id: new Types.ObjectId(userId) },
-              { $inc: { withdraw_lock_seq: 1 } },
-              {
-                returnDocument: 'after',
-                session,
-                projection: MEMBER_CREDIT_STATE_PROJECTION,
-              },
-            )
-            .lean()
-            .exec();
-          if (!member) {
-            throw new HttpException({ message: 'User not found' }, 400);
-          }
-          // #4336 review round 1 money L7: refused, never forwarded.
-          if (isAccountMerged(member)) {
-            throw mergedAccountCreditRefusal('credit');
-          }
-          if (isWalletFrozen(member)) {
-            throw frozenWalletCreditRefusal();
-          }
+        // rank prizes skip only this frozen refusal, until the founder
+        // answers batch question 5.
+        // #4336 (#5199 review M2, round 2 F1): every grant, a quest rank
+        // prize included, locks the member row, so it waits for a merge, and
+        // a merged account is not locked: refused with the 409. A quest rank
+        // prize is not forwarded to the kept account (a founder decision).
+        const memberId = new Types.ObjectId(userId);
+        const member = await this.userModel
+          .findOneAndUpdate(
+            { _id: memberId, ...NOT_MERGED },
+            { $inc: { withdraw_lock_seq: 1 } },
+            {
+              returnDocument: 'after',
+              session,
+              projection: MEMBER_CREDIT_STATE_PROJECTION,
+            },
+          )
+          .lean()
+          .exec();
+        if (!member) {
+          await refuseIfMerged(this.userModel, memberId, session);
+          throw new HttpException({ message: 'User not found' }, 400);
+        }
+        if (!questRank && isWalletFrozen(member)) {
+          throw frozenWalletCreditRefusal();
         }
         [conversion] = (await this.conversionModel.create([data], {
           session,

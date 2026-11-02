@@ -10,6 +10,10 @@
  *   (page 13).
  * - BE-31 (#4195): the date range and flagged-only filters on Transactions
  *   (page 16).
+ * - BE-30b (#4195): the Paid or "Waiting or voided" filter on the referral
+ *   payout ledger (page 13).
+ * - BE-31b (#4195): the admin's flag note on each Transactions row, and the
+ *   Transactions search by a whole User ID (page 16).
  * - BE-28 (#3679) and BE-27 (#4366): money per currency and the country
  *   filter on the dashboard insights (pages 7 and 10), typed as the API
  *   answers today (#4416, #3678).
@@ -23,8 +27,11 @@
  * only: the API loads this file at Node runtime.
  *
  * BE-27's GoGoCash share joins the insights types once #4366 defines it.
- * BE-06 (the Cash flow feed) and BE-12 (batch and scheduled rewards) wait on
- * open decisions recorded on #4378.
+ * BE-06 (the Cash flow feed) waits on open decisions recorded on #4378.
+ * BE-12 (a list of rewards in one give, a later payout and its cancel) was
+ * decided on #3504 (decision A, 1 Nov 2026) and is typed in
+ * `admin-v2-rewards.ts`, its own file so this one's insights work does not
+ * share lines with it.
  */
 import type { WithdrawRejectionCode } from "./withdraw-rejection-code.ts";
 
@@ -244,6 +251,53 @@ export interface AdminV2ReferralUnpaidResponse {
   meta: AdminV2ReferralUnpaidMeta;
 }
 
+/* ---------- BE-30b (#4195): the referral payout ledger (page 13) ---------- */
+
+/**
+ * Today's route, `GET /admin/referral-payouts`, `viewer` (a custom role is
+ * refused: the route has no `@RequirePermission`). Thailand only: an admin
+ * whose markets leave out TH gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`.
+ * Its rows keep their admin type (`getReferralPayouts` in
+ * `apps/admin/src/lib/api/adminModulesApi.ts`); this contract types the query.
+ *
+ * NEW `state`: the split the Paid and "Waiting or voided" frames count
+ * (`AdminV2ReferralPayoutsCounts` in `admin-v2-shared.ts`). `paid` keeps the
+ * rows whose `state` is `paid`; `not_paid` keeps the rest, waiting for the
+ * partner (`pending`) or `voided`.
+ */
+export const ADMIN_V2_REFERRAL_PAYOUT_STATES = ["paid", "not_paid"] as const;
+export type AdminV2ReferralPayoutState =
+  (typeof ADMIN_V2_REFERRAL_PAYOUT_STATES)[number];
+export const ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE =
+  "state must be one of the following values: paid, not_paid";
+
+/**
+ * `GET /admin/referral-payouts` query. The CSV export is this list read with
+ * `limit` up to 1000, so it takes the same keys.
+ * - `page`, `limit`: number strings; `page` below 1 reads as 1, `limit` is
+ *   cut to 1..1000 (20 when absent or 0).
+ * - `search`: a conversion number, or a member id on either side of the
+ *   bonus; any other text matches nothing.
+ * - `from`, `to`: YYYY-MM-DD; a paid bonus is dated by when it was paid, a
+ *   waiting or voided one by when it was minted.
+ * - NEW `state`: only that frame's rows count in `data`, `total` and
+ *   `totalPages`, narrowed before the page is cut; absent means every row.
+ *   Another value is 400 with `ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE`,
+ *   reported before the messages of the other keys.
+ * The summary (`GET /admin/referral-payouts/summary`) takes the same keys and
+ * ignores `state`, paging included: each frame counts its own state, so
+ * picking one never zeroes the other. `GET /admin/referral-unpaid` refuses
+ * `state`.
+ */
+export interface AdminV2ReferralPayoutsQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  from?: string;
+  to?: string;
+  state?: AdminV2ReferralPayoutState;
+}
+
 /* ---------- BE-31 (#4195): Transactions (page 16) ---------- */
 
 /** Today's route, `viewer` (a custom role is refused); the admin's countries apply. */
@@ -277,8 +331,11 @@ export const ADMIN_V2_TRANSACTION_FLAGGED_MESSAGE =
  * - `page`, `limit`: number strings; `page` below 1 reads as 1, `limit` is
  *   cut to 1..100 (20 when absent or 0).
  * - `search`: part of the text, case ignored: a conversion's shop name or
- *   `aff_sub1`, a withdrawal's account name or bank name. (The API's DTO
- *   text says email or username; the service reads neither.)
+ *   `aff_sub1`, a withdrawal's account name or bank name. NEW (BE-31b): a
+ *   whole User ID (24 hex characters once trimmed, case ignored) also finds
+ *   that member's conversions and withdrawals, by an exact match only; part
+ *   of an id finds no row by its member. Email and username are never
+ *   searched.
  * - `type`: one kind only.
  * - `status`: the stored status, exactly; on conversions `approved` or
  *   `paid` finds both.
@@ -323,6 +380,14 @@ export interface AdminV2TransactionRow {
   /** Conversions only: the shop name, when stored. */
   offer_name?: string;
   flagged: boolean;
+  /**
+   * NEW (BE-31b): the note the admin sent with the last Flag or Remove flag
+   * (`PUT /admin/transactions/:id/flag`, trimmed, at most 500 characters),
+   * as stored. Read it with `flagged`: on a row that is not flagged it is
+   * why the flag was removed. Absent when none is stored. Never the
+   * system's own quarantine reason.
+   */
+  admin_flag_reason?: string;
   /** Withdrawals only: why the system ended it, when it did (#3473). */
   rejection_code?: WithdrawRejectionCode;
 }

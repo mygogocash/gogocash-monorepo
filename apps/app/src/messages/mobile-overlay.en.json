@@ -858,6 +858,8 @@
   "mobileShopRedirectFailureUnrecoverable": "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
   "mobileShopRedirectFailureQuota": "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.",
   "mobileShopRedirectStay": "Stay on GoGoCash",
+  "mobileShopRedirectRetryExhausted": "The cashback link did not open. Try again, or go back.",
+  "mobileShopRedirectGoBack": "Go back",
   "mobileWalletTxPaginationToolbar": "Transaction pages",
   "mobileWalletTxPageSummary": "Page {page} of {pageCount} · {total} transactions",
   "mobileRatingLoading": "Loading your rating score…",

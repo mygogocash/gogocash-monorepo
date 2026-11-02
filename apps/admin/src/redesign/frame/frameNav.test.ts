@@ -406,6 +406,79 @@ describe("visibleFrameSections > Quest tasks follows its piece (#5128)", () => {
   });
 });
 
+describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
+  const rankPrizesLine = () =>
+    visibleFrameSections(allowAll, "superadmin")
+      .flatMap((section) => section.groups.flatMap((group) => group.items))
+      .find((item) => item.label === "Rank prizes");
+
+  it("given rank-prizes on > then the line opens /quest/rank-prizes, the page it is current on", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,rank-prizes");
+    expect(rankPrizesLine()?.path).toBe("/quest/rank-prizes");
+    const sections = visibleFrameSections(allowAll, "superadmin");
+    expect(
+      resolveFrameLocation(sections, "/quest/rank-prizes", "")?.item.label,
+    ).toBe("Rank prizes");
+  });
+
+  it("given rank-prizes off > then the line still opens the classic editor's rewards panel", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(rankPrizesLine()?.path).toBe("/quest?panel=rewards");
+  });
+
+  it("given the variable missing > then classic too (fails closed)", () => {
+    expect(rankPrizesLine()?.path).toBe("/quest?panel=rewards");
+  });
+
+  it("given rank-prizes on and quest-winners off > then only Rank prizes moves; Winners stays classic", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,rank-prizes");
+    const lines = visibleFrameSections(allowAll, "superadmin").flatMap(
+      (section) => section.groups.flatMap((group) => group.items),
+    );
+    expect(lines.find((item) => item.label === "Winners")?.path).toBe(
+      "/quest?panel=winners",
+    );
+    expect(lines.find((item) => item.label === "Rank prizes")?.path).toBe(
+      "/quest/rank-prizes",
+    );
+  });
+});
+
+describe("visibleFrameSections > Winners follows its piece (#4251)", () => {
+  const winnersPath = () =>
+    visibleFrameSections(allowAll, "superadmin")
+      .flatMap((s) => s.groups.flatMap((g) => g.items))
+      .find((item) => item.label === "Winners")?.path;
+
+  it("given quest-winners on > then the line opens /quest/winners", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-winners");
+    expect(winnersPath()).toBe("/quest/winners");
+  });
+
+  it("given quest-winners off > then the line still opens the classic /quest?panel=winners", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-tasks");
+    expect(winnersPath()).toBe("/quest?panel=winners");
+  });
+
+  it("given quest-winners unset > then classic too (fails closed)", () => {
+    expect(winnersPath()).toBe("/quest?panel=winners");
+  });
+
+  it("given quest-winners on > then /quest/winners is the current Winners line", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-winners");
+    const location = resolveFrameLocation(
+      visibleFrameSections(allowAll, "superadmin"),
+      "/quest/winners",
+      "",
+    );
+    expect(frameBreadcrumbTrail(location)).toEqual([
+      "Quest",
+      "Results",
+      "Winners",
+    ]);
+  });
+});
+
 describe("FRAME_SECTIONS > Unclaimed (#3108)", () => {
   it("lists it under Conversions To check after Held conversions", () => {
     const toCheck = FRAME_SECTIONS.find((s) => s.key === "conversions")
@@ -597,8 +670,14 @@ describe("frameBreadcrumbTrail", () => {
 describe("visibleFrameSections > uses the sidebar's own gates", () => {
   it("given every permission and every piece on > then the whole menu shows", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+    // Every line, with Winners (#4251) and Rank prizes (#4252) on their
+    // redesigned pages.
+    const redesigned: Record<string, string> = {
+      "/quest?panel=winners": "/quest/winners",
+      "/quest?panel=rewards": "/quest/rank-prizes",
+    };
     expect(framePaths(visibleFrameSections(allowAll, "superadmin"))).toEqual(
-      framePaths(FRAME_SECTIONS),
+      framePaths(FRAME_SECTIONS).map((path) => redesigned[path] ?? path),
     );
   });
 

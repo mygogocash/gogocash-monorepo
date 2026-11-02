@@ -1017,7 +1017,7 @@ describe("MemberMergePage > the write (AC 8, AC 12)", () => {
     ).toBe(`/withdraw/${OTHER_ID}`);
   });
 
-  it("one mergeId per pair and kept side for the browser session > leaving and coming back reuses it, a swap gets its own, and a 201 frees it", async () => {
+  it("one mergeId per pair and kept side for the browser session > leaving and coming back reuses it, a 201 frees it, and a swap gets its own", async () => {
     const ID_A = "aaaaaaaa-0000-4000-8000-000000000001";
     const ID_B = "bbbbbbbb-0000-4000-8000-000000000002";
     const ID_C = "cccccccc-0000-4000-8000-000000000003";
@@ -1035,8 +1035,6 @@ describe("MemberMergePage > the write (AC 8, AC 12)", () => {
     writeCall
       .mockRejectedValueOnce(offline())
       .mockRejectedValueOnce(offline())
-      .mockRejectedValueOnce(offline())
-      .mockResolvedValueOnce(merged())
       .mockResolvedValue(merged());
     async function visit(swap: boolean) {
       const view = renderPage("u1", client);
@@ -1047,18 +1045,19 @@ describe("MemberMergePage > the write (AC 8, AC 12)", () => {
       view.unmount();
     }
     await visit(false); // A, no answer
-    await visit(false); // the same side again: A
-    await visit(true); // the other side: its own id, B
-    await visit(false); // back: A, and a 201 frees it
+    await visit(false); // the same side again: A, no answer
+    await visit(false); // A again, and a 201 frees it
+    // The other side only now: while A had no answer it was refused (F1).
+    await visit(true); // its own id, B
     await visit(false); // a new id, C
     expect(sentBodies().map((body) => body.mergeId)).toEqual([
       ID_A,
       ID_A,
-      ID_B,
       ID_A,
+      ID_B,
       ID_C,
     ]);
-    expect(sentBodies()[2]).toMatchObject({
+    expect(sentBodies()[3]).toMatchObject({
       keptUserId: OTHER_ID,
       closedUserId: "u1",
     });
@@ -1814,5 +1813,231 @@ describe("MemberMergePage > one merge at a time across the app (review N1, N2 on
     ).toHaveLength(1);
     expect((tickBox() as HTMLInputElement).checked).toBe(false);
     expect((tickBox() as HTMLInputElement).disabled).toBe(false);
+  });
+});
+
+/* ---------- Review round 3 on #5160 (#5178) ---------- */
+
+/** What the page says while a merge of the pair has no answer (F1). */
+function unanswered(name: string) {
+  return `A merge that keeps ${name} was sent and got no answer, so it may still go through. To send it again, keep ${name}: it is the same merge, so nothing moves twice.`;
+}
+
+/** The lookup hit for Alice, for a merge page opened from Ben's profile. */
+const ALICE_HIT: AdminV2MemberLookupHit = {
+  ...HIT,
+  userId: "u1",
+  name: { displayName: "alice.s", source: "username" },
+};
+
+describe("MemberMergePage > a merge with no answer, after the admin left (review F1, F2 on #5160)", () => {
+  it("F2: leave during the pre-write re-read > the page left sends no POST when the re-read lands; the page opened again writes once", async () => {
+    const client = makeQueryClient();
+    const reread = deferred<AdminV2MemberMergePreviewResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall
+      .mockResolvedValueOnce(sheet(BEN))
+      .mockReturnValueOnce(reread.promise)
+      .mockResolvedValue(sheet(BEN));
+    writeCall.mockResolvedValue(merged());
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    fireEvent.click(mergeButton());
+    await flush();
+    expect(previewCall).toHaveBeenCalledTimes(2);
+    view.unmount();
+
+    renderPage("u1", client);
+    await flush();
+    await act(async () => reread.resolve(sheet(BEN)));
+    await flush();
+    expect(writeCall).not.toHaveBeenCalled();
+    expect(client.isMutating()).toBe(0);
+
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(doneBox()).toBeTruthy();
+  });
+
+  it("F1: a write that ends with no answer after the admin left > the page opened again says so, refuses the other kept side before any read, and the same side sends the same mergeId", async () => {
+    const client = makeQueryClient();
+    uuid
+      .mockReturnValueOnce("aaaaaaaa-0000-4000-8000-00000000000a")
+      .mockReturnValueOnce("bbbbbbbb-0000-4000-8000-00000000000b");
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(merged({ duplicate: true }));
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    // While it is out, "Merging…" says so: no note yet.
+    expect(screen.getByRole("button", { name: "Merging…" })).toBeTruthy();
+    expect(screen.queryByText(unanswered("Alice Smith"))).toBeNull();
+    view.unmount();
+
+    renderPage("u1", client);
+    await act(async () => first.reject(new Error(OFFLINE)));
+    await flush();
+    expect(findBox().disabled).toBe(false);
+    await find("ben.merge@example.com");
+    expect(screen.getByText(unanswered("Alice Smith"))).toBeTruthy();
+
+    fireEvent.click(swapButton());
+    confirmMerge("Ben Lee");
+    const reads = previewCall.mock.calls.length;
+    await pressMerge();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    // Refused before the re-read: no logged personal-data read is spent.
+    expect(previewCall).toHaveBeenCalledTimes(reads);
+    expect(screen.getByRole("alert").textContent).toBe(
+      `Nothing was sent. ${unanswered("Alice Smith")}`,
+    );
+    expect((tickBox("Ben Lee") as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(swapButton());
+    confirmMerge("Alice Smith");
+    await pressMerge();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      "aaaaaaaa-0000-4000-8000-00000000000a",
+      "aaaaaaaa-0000-4000-8000-00000000000a",
+    ]);
+    expect(uuid).toHaveBeenCalledTimes(1);
+    expect(
+      within(doneBox()).getByText(
+        "This merge was already done, so nothing moved again.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("F1: opened from the other member's profile, where the kept side starts reversed > refused too, until the admin keeps the side that was sent", async () => {
+    const client = makeQueryClient();
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockImplementation(async (text: string) =>
+      found(text.startsWith("alice") ? ALICE_HIT : HIT),
+    );
+    previewCall.mockImplementation(async (memberId: string) =>
+      memberId === "u1"
+        ? sheet(BEN)
+        : { ...sheet(BEN), member: BEN, other: ALICE },
+    );
+    writeCall
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(merged({ duplicate: true }));
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    view.unmount();
+    await act(async () => first.reject(refusal(503, "The server is busy.")));
+    await flush();
+
+    renderPage(OTHER_ID, client);
+    await find("alice.merge@example.com");
+    expect((keep("Ben Lee") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(unanswered("Alice Smith"))).toBeTruthy();
+    confirmMerge("Ben Lee");
+    await pressMerge();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe(
+      `Nothing was sent. ${unanswered("Alice Smith")}`,
+    );
+
+    fireEvent.click(keep("Alice Smith"));
+    confirmMerge("Alice Smith");
+    await pressMerge();
+    const bodies = sentBodies();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({
+      keptUserId: "u1",
+      closedUserId: OTHER_ID,
+      mergeId: bodies[0].mergeId,
+    });
+  });
+
+  it("F1: a definite answer after the admin left (here a refusal) frees the pair: no note, and the other kept side gets its own id", async () => {
+    const client = makeQueryClient();
+    uuid
+      .mockReturnValueOnce("aaaaaaaa-0000-4000-8000-00000000000a")
+      .mockReturnValueOnce("bbbbbbbb-0000-4000-8000-00000000000b");
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockResolvedValue(found(HIT));
+    previewCall.mockResolvedValue(sheet(BEN));
+    writeCall.mockReturnValueOnce(first.promise).mockResolvedValue(merged());
+    const view = renderPage("u1", client);
+    await find("ben.merge@example.com");
+    confirmMerge();
+    await pressMerge();
+    view.unmount();
+    await act(async () =>
+      first.reject(refusal(400, "Choose two different accounts.")),
+    );
+    await flush();
+
+    renderPage("u1", client);
+    await find("ben.merge@example.com");
+    expect(screen.queryByText(unanswered("Alice Smith"))).toBeNull();
+    fireEvent.click(swapButton());
+    confirmMerge("Ben Lee");
+    await pressMerge();
+    expect(sentBodies().map((body) => body.mergeId)).toEqual([
+      "aaaaaaaa-0000-4000-8000-00000000000a",
+      "bbbbbbbb-0000-4000-8000-00000000000b",
+    ]);
+    expect(doneBox()).toBeTruthy();
+  });
+
+  it("F1: the other side's press already past its first check when the first write ends with no answer > still nothing is sent", async () => {
+    const client = makeQueryClient();
+    const reread = deferred<AdminV2MemberMergePreviewResponse>();
+    const first = deferred<AdminV2MemberMergeResponse>();
+    lookup.mockImplementation(async (text: string) =>
+      found(text.startsWith("alice") ? ALICE_HIT : HIT),
+    );
+    const fromBen = { ...sheet(BEN), member: BEN, other: ALICE };
+    previewCall
+      .mockResolvedValueOnce(sheet(BEN)) // A's compare
+      .mockResolvedValueOnce(fromBen) // B's compare
+      .mockReturnValueOnce(reread.promise) // B's press, held
+      .mockResolvedValue(sheet(BEN)); // A's press
+    writeCall.mockReturnValueOnce(first.promise).mockResolvedValue(merged());
+    const a = pageControls(renderPage("u1", client).container);
+    const b = within(renderPage(OTHER_ID, client).container);
+    await a.find("ben.merge@example.com");
+    fireEvent.change(b.getByRole("textbox", { name: "Other account" }), {
+      target: { value: "alice.merge@example.com" },
+    });
+    await flush(400);
+    a.confirm();
+    fireEvent.change(b.getByRole("textbox", { name: "Why you are merging" }), {
+      target: { value: REASON },
+    });
+    fireEvent.click(
+      b.getByRole("checkbox", {
+        name: "I checked both accounts belong to Ben Lee",
+      }),
+    );
+
+    // B presses first and waits on its re-read; A then presses and sends.
+    fireEvent.click(b.getByRole("button", { name: "Merge accounts" }));
+    await flush();
+    fireEvent.click(a.merge());
+    await flush();
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    await act(async () => first.reject(new Error(OFFLINE)));
+    await flush();
+    await act(async () => reread.resolve(fromBen));
+    await flush();
+
+    expect(writeCall).toHaveBeenCalledTimes(1);
+    expect(b.getByRole("alert").textContent).toBe(
+      `Nothing was sent. ${unanswered("Alice Smith")}`,
+    );
   });
 });

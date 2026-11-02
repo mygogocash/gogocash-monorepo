@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
   ADMIN_V2_TRANSACTION_RANGES,
   ADMIN_V2_TRANSACTION_TYPES,
@@ -32,6 +34,8 @@ const contract = readFileSync(
 const STRANDED = "admin/money-operations/mycashback/stranded";
 const UNPAID = "admin/referral-unpaid";
 const TRANSACTIONS = "admin/transactions";
+/** #4195 BE-30b: the payout ledger, answered by mockAdminFeatures.ts. */
+const PAYOUTS = "admin/referral-payouts";
 /** Exact decimal text as the API writes it: no exponent, no trailing zeros. */
 const DECIMAL_TEXT = /^(0|[1-9]\d*)(\.\d*[1-9])?$/;
 
@@ -90,8 +94,17 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
     ]);
     expect(fields("AdminV2ReferralUnpaidMeta").required).toContain("byReason");
     expect(fields("AdminV2TransactionRow").optional).toEqual([
+      "admin_flag_reason",
       "offer_name",
       "rejection_code",
+    ]);
+    expect(fields("AdminV2ReferralPayoutsQuery").optional).toEqual([
+      "from",
+      "limit",
+      "page",
+      "search",
+      "state",
+      "to",
     ]);
   });
 
@@ -108,6 +121,7 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
       "conversion",
       "withdrawal",
     ]);
+    expect([...ADMIN_V2_REFERRAL_PAYOUT_STATES]).toEqual(["paid", "not_paid"]);
   });
 
   it("stranded accounts: the answer and every row have the contract's fields, money as exact decimal text", async () => {
@@ -167,6 +181,30 @@ describe("Admin v2 Money mock matches the contract (#4378)", () => {
       expectShape(row, "AdminV2TransactionRow", "transaction row");
     }
     expect(data.some((row) => "rejection_code" in row)).toBe(true);
+    // #4195 BE-31b: the admin's flag note, on the rows that have one.
+    expect(data.some((row) => "admin_flag_reason" in row)).toBe(true);
+    expect(data.some((row) => !("admin_flag_reason" in row))).toBe(true);
+  });
+
+  it("payout ledger (#4195 BE-30b): state keeps the frame's rows, and refuses any other value in the contract words", async () => {
+    const rowsIn = async (query: Record<string, string>) => {
+      const { status, body } = await call(PAYOUTS, { limit: "100", ...query });
+      expect(status).toBe(200);
+      return body as { data: { state: string }[]; meta: { total: number } };
+    };
+    const all = await rowsIn({});
+    const paid = await rowsIn({ state: "paid" });
+    const notPaid = await rowsIn({ state: "not_paid" });
+    expect(paid.data.length).toBeGreaterThan(0);
+    expect(notPaid.data.length).toBeGreaterThan(0);
+    expect(paid.data.every((row) => row.state === "paid")).toBe(true);
+    expect(notPaid.data.every((row) => row.state !== "paid")).toBe(true);
+    expect(paid.meta.total + notPaid.meta.total).toBe(all.meta.total);
+    const refused = await call(PAYOUTS, { state: "pending" });
+    expect(refused.status).toBe(400);
+    expect((refused.body as { message: unknown }).message).toBe(
+      ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
+    );
   });
 
   it("every route refuses in the API's envelope: four keys, message as text", async () => {

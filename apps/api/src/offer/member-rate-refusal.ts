@@ -2,6 +2,7 @@ import { ConflictException, Logger } from '@nestjs/common';
 
 import {
   classifyMemberRates,
+  type MemberRateFinding,
   type MemberRateOfferRow,
   parsePartnerRate,
   resolveMemberRateFeePercent,
@@ -190,6 +191,28 @@ export function memberRateRefusals(
       refusals.some((refusal) => refusal.field === 'commission_store'),
     refusals,
   };
+}
+
+/**
+ * #5176: whether the brand page may say "New saves above it are refused." on
+ * this row. True only where `memberRateRefusals` can refuse: the switch at
+ * `1`, a row that is not a Create Brand row (`manual`), and a value an admin
+ * saves above its limit. Xtra shop findings and values with no partner rate
+ * to compare with are never refused, so they never make it true. Pure.
+ */
+export function refusesAboveLimit(
+  mode: MemberRateRefuseMode,
+  row: { source?: unknown },
+  findings: readonly MemberRateFinding[],
+): boolean {
+  return (
+    mode === 'refuse' &&
+    row.source !== 'manual' &&
+    findings.some(
+      (finding) =>
+        finding.ceiling !== null && !finding.field.startsWith('xtra:'),
+    )
+  );
 }
 
 /** The admin's name for a field: the box the admin typed into. */

@@ -103,11 +103,6 @@ const SUMMARY_ROUTES: SummaryRoute[] = [
   ],
   ["creditScores", "AdminV2CreditScoresSummary", null],
   ["membership", "AdminV2MembershipSummary", "AdminV2MembershipCounts"],
-  [
-    "subscriptions",
-    "AdminV2SubscriptionsSummary",
-    "AdminV2SubscriptionsCounts",
-  ],
   ["productAccess", "AdminV2ProductAccessSummary", null],
   ["categories", "AdminV2CategoriesSummary", null],
   ["feeCoupons", "AdminV2FeeCouponsSummary", "AdminV2FeeCouponsCounts"],
@@ -136,6 +131,31 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     expect(fields(CONTRACT, "AdminV2RewardsItemTotals").required).toContain(
       "untyped_this_year",
     );
+  });
+
+  it("page 27 has no summary: its free-trial frame shows Not available, decided 1 Nov 2026 (#4361)", async () => {
+    // Owner question 5, option A: subscription records carry no trial marker
+    // and no code creates them, so no route is built and nothing names one.
+    const page27Path = "/admin/subscription/subscriptions/summary";
+    expect(Object.keys(ADMIN_V2_SUMMARY_PATHS)).not.toContain("subscriptions");
+    expect(Object.values(ADMIN_V2_SUMMARY_PATHS)).not.toContain(page27Path);
+    expect(CONTRACT).not.toMatch(/\bAdminV2Subscriptions(?:Counts|Summary)\b/);
+    expect(CONTRACT).not.toMatch(/\bfree_trial\b/);
+
+    const docs = [
+      ...CONTRACT.matchAll(
+        /\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\nexport const ADMIN_V2_SUMMARY_PATHS = \{/g,
+      ),
+    ];
+    expect(docs).toHaveLength(1);
+    const doc = docs[0][1].replace(/\n \* ?/g, " ");
+    expect(doc).toContain("Page 27 (Subscription) has no summary and no route");
+    expect(doc).toContain('"On a free trial" frame shows "Not available"');
+    expect(doc).toContain("decided 1 Nov 2026, owner question 5, option A");
+
+    const r = await call(page27Path);
+    expect(r.status).toBe(404);
+    expect(r.body).not.toHaveProperty("summary");
   });
 
   it.each(SUMMARY_ROUTES)(
@@ -337,6 +357,29 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     },
   );
 
+  it("lets the membership paid count be null, and the mock draws it so (#4361)", async () => {
+    const blocks = CONTRACT.match(
+      /export interface AdminV2MembershipCounts \{[\s\S]*?\n\}/g,
+    );
+    expect(blocks).toHaveLength(1);
+    const block = blocks![0];
+    expect(
+      block.match(/^ {2}paid_this_month: number \| null;$/gm),
+    ).toHaveLength(1);
+    expect(block.match(/^ {2}left_this_month: number;$/gm)).toHaveLength(1);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "membership-summary:unrecorded");
+    const r = await call(ADMIN_V2_SUMMARY_PATHS.membership);
+    expect(r.status).toBe(200);
+    const counts = (r.body as { summary: { counts: Obj } }).summary.counts;
+    expectShape(
+      counts,
+      fields(CONTRACT, "AdminV2MembershipCounts"),
+      "membership counts",
+    );
+    expect(counts.paid_this_month).toBeNull();
+    expect(typeof counts.left_this_month).toBe("number");
+  });
+
   it("activity events and their changes answer the contract, reads included", async () => {
     const r = await call(ADMIN_V2_ACTIVITY_PATH, {
       include_reads: "true",
@@ -412,7 +455,7 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     );
   });
 
-  describe("error bodies on all 16 routes", () => {
+  describe("error bodies on all 15 routes", () => {
     const ROUTES: { path: string; query?: Record<string, string> }[] = [
       ...Object.values(ADMIN_V2_SUMMARY_PATHS).map((path) => ({ path })),
       { path: ADMIN_V2_ACTIVITY_PATH },
@@ -422,7 +465,7 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     ];
 
     it("every route refuses with a 403 body in the contract's shape", async () => {
-      expect(ROUTES).toHaveLength(16);
+      expect(ROUTES).toHaveLength(15);
       vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:refused");
       for (const route of ROUTES) {
         const r = await call(route.path, route.query);

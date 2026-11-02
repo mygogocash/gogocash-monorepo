@@ -20,7 +20,7 @@ import { useFeatureStatus } from "@/lib/api/featureStatusApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
-import { useDebounced } from "../member/useDebounced";
+import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -165,7 +165,9 @@ function GoGoPassLive() {
   // Search, status, page and the open member stay in this component, never
   // in the URL: the list shows usernames.
   const [searchInput, setSearchInput] = useState("");
-  const search = useDebounced(searchInput.trim());
+  // Clear filters settles the search at once (`settleSearch`), so no read
+  // goes out with the old search and no status (review L1 on #5134).
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const [status, setStatus] = useState<GoGoPassStatusFilter>("");
   const [page, setPage] = useState(1);
   // Any new search or status starts at page 1 (render-time adjust, as
@@ -176,16 +178,32 @@ function GoGoPassLive() {
     setPagedFor(filterKey);
     setPage(1);
   }
+  // Bumped to read the list again rather than serve it from the cache.
+  const [listRead, setListRead] = useState(0);
   const [openMember, setOpenMember] = useState<AdminV2GoGoPassMember | null>(
     null,
   );
 
   const query = gogopassMembersQuery({ search, status, page });
   const listQ = useQuery({
-    queryKey: [...GOGOPASS_QUERY_ROOT, "members", query],
+    queryKey: [...GOGOPASS_QUERY_ROOT, "members", query, listRead],
     queryFn: () => getGoGoPassMembers(query),
     placeholderData: keepPreviousData,
   });
+  // A page past the end (review L2 on #5134): the list shrank after the pager
+  // was drawn (a member expired or was anonymized), so this page has no rows
+  // but the total is above 0. Go back to page 1 and read it again: the cached
+  // page 1 still has the old total, and its Next would lead here again.
+  if (
+    page > 1 &&
+    listQ.isSuccess &&
+    !listQ.isPlaceholderData &&
+    listQ.data.data.length === 0 &&
+    listQ.data.meta.total > 0
+  ) {
+    setPage(1);
+    setListRead((count) => count + 1);
+  }
 
   const columns = memberColumns(setOpenMember);
   const filterBar = (
@@ -217,7 +235,8 @@ function GoGoPassLive() {
         onRetry={() => void listQ.refetch()}
       />
     );
-  } else if (listQ.data.data.length === 0) {
+  } else if (listQ.data.meta.total === 0) {
+    // The total decides, not this page's rows: a page past the end has none.
     list =
       search !== "" || status !== "" ? (
         <StateBlock
@@ -226,6 +245,7 @@ function GoGoPassLive() {
           text="Check the username or member ID, or pick another status."
           onClearFilters={() => {
             setSearchInput("");
+            settleSearch("");
             setStatus("");
           }}
         />
@@ -236,6 +256,9 @@ function GoGoPassLive() {
           text="Members show here once they buy GoGoPass in the app store."
         />
       );
+  } else if (listQ.data.data.length === 0 && listQ.isFetching) {
+    // No rows to show yet, but members exist: page 1 is on its way.
+    list = <RowsLoading />;
   } else {
     list = (
       <DataTable

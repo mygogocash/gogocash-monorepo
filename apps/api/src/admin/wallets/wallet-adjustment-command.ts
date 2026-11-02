@@ -11,6 +11,7 @@ import type { AdminActor } from '../activity/admin-activity.actor';
 import type { RewardKind } from '../rewards/reward-record';
 import type { CompensationOrderRecord } from '../rewards/compensation-order';
 import type { User } from 'src/user/schemas/user.schema';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import type { WalletAdjustment } from './schemas/wallet-adjustment.schema';
 import {
   frozenWalletCreditRefusal,
@@ -124,16 +125,19 @@ export async function commitWalletAdjustment(
       createdId = undefined;
       // Same per-user serialization point as withdrawal creation: orders this
       // write against every concurrent balance check and against a racing
-      // retry of the same command.
+      // retry of the same command. #4336 (#5199 review M2): a merged account
+      // is not locked, so nothing is credited or debited on it.
+      const memberId = new Types.ObjectId(userId);
       const user = await deps.userModel
         .findOneAndUpdate(
-          { _id: new Types.ObjectId(userId) },
+          { _id: memberId, ...NOT_MERGED },
           { $inc: { withdraw_lock_seq: 1 } },
           { returnDocument: 'after', session },
         )
         .lean()
         .exec();
       if (!user) {
+        await refuseIfMerged(deps.userModel, memberId, session);
         throw new NotFoundException(`User ${userId} not found`);
       }
 

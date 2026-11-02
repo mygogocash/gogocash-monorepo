@@ -196,13 +196,6 @@ const SUMMARY_CASES: SummaryCase[] = [
     },
   },
   {
-    path: "admin/subscription/subscriptions/summary",
-    key: "subscriptions-summary",
-    superadmin: true,
-    success: { counts: { free_trial: 12 }, totals: {}, items: {} },
-    empty: { counts: { free_trial: 0 }, totals: {}, items: {} },
-  },
-  {
     path: "admin/product-access/summary",
     key: "product-access-summary",
     success: {
@@ -369,6 +362,33 @@ for (const c of SUMMARY_CASES) {
     }
   });
 }
+
+describe("GET admin/membership/users/summary while the billing record is not recording (#4361)", () => {
+  it("draws unrecorded: paid_this_month null, never 0, with the left count kept", () => {
+    draw("membership-summary:unrecorded");
+    const r = call("admin/membership/users/summary");
+    expect(r?.status).toBe(200);
+    expect(summaryOf(r)?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+    expect(summaryOf(r)?.totals).toEqual({});
+    expect(summaryOf(r)?.items).toEqual({});
+  });
+
+  it("draws unrecorded for the membership summary only: another summary still answers success", () => {
+    draw("*:unrecorded");
+    expect(summaryOf(call("admin/conversion-all/summary"))?.counts).toEqual({
+      pending: 1834,
+      approved: 83120,
+      rejected: 757,
+    });
+    expect(summaryOf(call("admin/membership/users/summary"))?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+  });
+});
 
 describe("GET offer/admin/category/list/summary", () => {
   it("has one item per category, cat1 first with 3 brands and 3 terms brands", () => {
@@ -889,6 +909,16 @@ describe("routes it does not own", () => {
     ["GET", "point/admin-quest/q1/score-status"],
   ])("%s %s is left to the other handlers", (method, path) => {
     expect(rawCall(method, path)).toBeNull();
+  });
+});
+
+describe("GET admin/subscription/subscriptions/summary: page 27 has no summary (#4361)", () => {
+  it("page 27 is left to the other handlers: as super_admin, as admin, and with every route drawn refused", () => {
+    const path = "admin/subscription/subscriptions/summary";
+    expect(call(path)).toBeNull();
+    expect(call(path, {}, "admin")).toBeNull();
+    draw("*:refused");
+    expect(call(path)).toBeNull();
   });
 });
 

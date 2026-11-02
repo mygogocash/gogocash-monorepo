@@ -10,6 +10,9 @@
  *   GET /admin/referral-unpaid                       key referral-unpaid
  *   GET /admin/transactions                          key transactions
  *   GET /admin/dashboard/insights                    key dashboard-insights
+ * Transactions also carry the admin's flag note and find a whole User ID
+ * (#4195 BE-31b). The payout ledger's state filter (BE-30b) is answered by
+ * mockAdminFeatures.ts, which owns that list.
  * Not owned: a transaction's detail, export and flag routes. They still answer
  * from mockAdminFeatures.ts, whose fixture ids differ from the ids here. The
  * classic dashboard's mock path `dashboard/insights` (no `admin/`) still
@@ -290,6 +293,7 @@ function seedTransactions(): TransactionSeed[] {
       date: at(3),
       offer_name: "Lazada TH",
       flagged: true,
+      admin_flag_reason: "Partner says this order was cancelled",
       search_fields: ["Lazada TH", "665f0c0ffee0000000000002"],
     },
     {
@@ -324,6 +328,7 @@ function seedTransactions(): TransactionSeed[] {
       stored_status: "rejected",
       date: at(20),
       flagged: true,
+      admin_flag_reason: "Bank name does not match the account",
       rejection_code: "payout_details_expired",
       search_fields: ["Ploy Chai", "SCB"],
     },
@@ -337,6 +342,8 @@ function seedTransactions(): TransactionSeed[] {
       date: at(45),
       offer_name: "Shopee TH",
       flagged: false,
+      // A cleared flag keeps the note it was cleared with.
+      admin_flag_reason: "Checked with Shopee: genuine",
       search_fields: ["Shopee TH", "665f0c0ffee0000000000001"],
     },
     {
@@ -665,9 +672,15 @@ function statusMatches(seed: TransactionSeed, status: string): boolean {
   return seed.stored_status === status;
 }
 
-/** The service's search: part of the text, case ignored, in the fields it reads per type. */
+/**
+ * The service's search: part of the text, case ignored, in the fields it
+ * reads per type; or (#4195 BE-31b) a whole User ID, trimmed and case
+ * ignored, which finds the member's rows of either type exactly.
+ */
 function searchMatches(seed: TransactionSeed, search: string): boolean {
   const needle = search.toLowerCase();
+  const memberId = search.trim().toLowerCase();
+  if (OBJECT_ID_HEX.test(memberId) && seed.user_id === memberId) return true;
   return seed.search_fields.some((field) =>
     field.toLowerCase().includes(needle),
   );
@@ -688,6 +701,10 @@ function transactionRow(seed: TransactionSeed): AdminV2TransactionRow {
     date: seed.date,
     ...(seed.offer_name === undefined ? {} : { offer_name: seed.offer_name }),
     flagged: seed.flagged,
+    // #4195 BE-31b: the admin's note, only on a row that has one.
+    ...(seed.admin_flag_reason === undefined
+      ? {}
+      : { admin_flag_reason: seed.admin_flag_reason }),
     ...(seed.rejection_code === undefined
       ? {}
       : { rejection_code: seed.rejection_code }),

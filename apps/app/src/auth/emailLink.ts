@@ -467,6 +467,9 @@ export async function provePasswordForEmailChange(input: {
  * #3664 step 3: spend the step-1 proof with the new email's verifyEmailOtp
  * temp token. `firebaseIdToken` is the password login for the new address;
  * required when the account signs in with email and password.
+ * #4430 item 2: the answer also carries `token` and `refresh_token`, a fresh
+ * backend pair for this device (the server ended every other session); it is
+ * returned only when both are present.
  */
 export async function changeEmail(input: {
   apiUrl: string;
@@ -475,7 +478,10 @@ export async function changeEmail(input: {
   tempToken: string;
   firebaseIdToken?: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ email?: string }> {
+}): Promise<{
+  email?: string;
+  session?: { accessToken: string; refreshToken: string };
+}> {
   const reauthProof = input.reauthProof.trim();
   if (!reauthProof) {
     throw new EmailLinkError("CURRENT_EMAIL_PROOF_REQUIRED");
@@ -497,7 +503,22 @@ export async function changeEmail(input: {
   const user =
     isRecord(payload) && isRecord(payload.user) ? payload.user : null;
   const email = user && typeof user.email === "string" ? user.email : undefined;
-  return email ? { email } : {};
+  // #4430 item 2: only a whole pair counts; an older API that sends none
+  // leaves this device's session as it is.
+  const accessToken =
+    isRecord(payload) && typeof payload.token === "string"
+      ? payload.token.trim()
+      : "";
+  const refreshToken =
+    isRecord(payload) && typeof payload.refresh_token === "string"
+      ? payload.refresh_token.trim()
+      : "";
+  return {
+    ...(email ? { email } : {}),
+    ...(accessToken && refreshToken
+      ? { session: { accessToken, refreshToken } }
+      : {}),
+  };
 }
 
 /**

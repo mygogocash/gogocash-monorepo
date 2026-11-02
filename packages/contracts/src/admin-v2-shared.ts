@@ -5,7 +5,7 @@
  * the same types.
  *
  * - BE-01 (#3667): the member name on member cells (D3: the username).
- * - BE-02 (#4361): one summary block (counts and totals) for 12 pages' lists.
+ * - BE-02 (#4361): one summary block (counts and totals) for 11 pages' lists.
  * - BE-03 (#3960): before and after values on Platform activity events.
  * - BE-04 (#4362): six more switches on `GET /admin/feature-status`.
  * - BE-05 (#4363): member lookup by email, phone or member ID.
@@ -52,10 +52,10 @@ export interface AdminV2SharedErrorBody {
 /* ---------- BE-01 (#3667): the member name ---------- */
 
 /**
- * Where a member's display name comes from. D3 (#4348) is open, so this build
- * uses option 3, the account's username, and adds no personal data. Option 1
- * (first and last name) would add "profile_name" here without changing
- * `AdminV2MemberName`.
+ * Where a member's display name comes from. D3 (#4348) decided option 3
+ * (31 Oct 2026): the account's username, with no new personal data. Pages
+ * build the name with `adminV2MemberName`. Option 1 (first and last name)
+ * would add "profile_name" here without changing `AdminV2MemberName`.
  */
 export const ADMIN_V2_MEMBER_NAME_SOURCES = ["username"] as const;
 export type AdminV2MemberNameSource =
@@ -91,6 +91,12 @@ export function adminV2MemberName(username: unknown): AdminV2MemberName {
  * country scope always applies. Money is cut to 2 decimals, never rounded.
  * Pages 33 and 38 share the category summary. The rewards summary (page 4,
  * #4177) takes no filters: its frames are fixed Bangkok periods.
+ *
+ * Page 27 (Subscription) has no summary and no route: its "On a free trial"
+ * frame shows "Not available" (decided 1 Nov 2026, owner question 5, option
+ * A). Subscription records carry no trial marker and no code creates them,
+ * so there is nothing to count. The page (#4213) draws that frame without a
+ * request.
  */
 export const ADMIN_V2_SUMMARY_PATHS = {
   customerInbox: "/admin/customer-inbox/summary",
@@ -99,7 +105,6 @@ export const ADMIN_V2_SUMMARY_PATHS = {
   myCashbackUsers: "/admin/list-mycashback-users/summary",
   creditScores: "/admin/credit-scores/summary",
   membership: "/admin/membership/users/summary",
-  subscriptions: "/admin/subscription/subscriptions/summary",
   productAccess: "/admin/product-access/summary",
   categories: "/offer/admin/category/list/summary",
   feeCoupons: "/admin/withdraw-fee-coupons/summary",
@@ -249,10 +254,31 @@ export interface AdminV2CreditScoresSummary {
   asOf: string;
 }
 
-/** Page 26, this Bangkok calendar month. `superadmin`. */
+/**
+ * Page 26, this Bangkok calendar month (the month `asOf` falls in).
+ * `superadmin`. Both counts take the list's query and the admin's country
+ * scope; `left_this_month` drops the list's `status`, which its frame sets.
+ * An admin whose assignment resolves to no country gets zeros (paid still
+ * null while the billing record is not recording), as the list lists no
+ * rows.
+ */
 export interface AdminV2MembershipCounts {
+  /**
+   * Memberships that ended this month and have not come back: status
+   * `expired` with its end date in the month (the time ran out, a free trial
+   * that was not continued, or the account was deleted), or status
+   * `cancelled` with its cancel date in the month (an admin cancel).
+   */
   left_this_month: number;
-  paid_this_month: number;
+  /**
+   * GoGoPass members charged this month: a first payment or a renewal above
+   * 0 in production, dated by the purchase time, each member once, among the
+   * members the list holds. A free-trial start is not a charge; a charge
+   * refunded later still counts. Null while the GoGoPass billing record
+   * (#4069) is not recording (its switch is off, or its indexes are not
+   * built): the frame says "Not recorded yet", never 0.
+   */
+  paid_this_month: number | null;
 }
 
 export interface AdminV2MembershipSummary {
@@ -262,25 +288,26 @@ export interface AdminV2MembershipSummary {
   asOf: string;
 }
 
-/** Page 27: active subscriptions still on a free trial. `superadmin`. */
-export interface AdminV2SubscriptionsCounts {
-  free_trial: number;
-}
-
-export interface AdminV2SubscriptionsSummary {
-  counts: AdminV2SubscriptionsCounts;
-  totals: AdminV2SummaryNone;
-  items: AdminV2SummaryNone;
-  asOf: string;
-}
-
 export const ADMIN_V2_PRODUCT_ACCESS_PRODUCTS = ["spend", "compare"] as const;
 export type AdminV2ProductAccessProduct =
   (typeof ADMIN_V2_PRODUCT_ACCESS_PRODUCTS)[number];
 
-/** Page 29, per product. `viewer`. */
+/**
+ * Page 29, per product. `viewer`, like the Product access list. Each figure
+ * covers every country where its product is on, so the block goes only to
+ * an admin whose countries include every country where either product is
+ * on (head office always). Any other admin, and one whose assignment
+ * resolves to no country, gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE` and
+ * neither figure.
+ */
 export interface AdminV2ProductAccessItemCounts {
-  /** Active members in the countries where the product is on: who "Everyone" reaches. */
+  /**
+   * Who "Everyone" reaches: the accounts placed in a country where the
+   * product is on (its app menu switch is live) that are not switched off,
+   * so can still sign in. An account with no stored market counts as TH.
+   * GoGoCompare's "Everyone" also opens it to visitors who are not signed
+   * in; they are not counted. 0 when the product is on in no country.
+   */
   everyone_reach: number;
 }
 
@@ -354,8 +381,17 @@ export interface AdminV2FeeCouponsSummary {
 
 /** Page 71, per country, for the confirm pop-ups. `viewer`. */
 export interface AdminV2MarketItemCounts {
+  /** Accounts placed in the country that are not switched off (can sign in). */
   members: number;
+  /**
+   * Accounts placed in the country in the 7 x 24 h before `asOf`, both
+   * edges included, switched-off ones too.
+   */
   signups_7d: number;
+  /**
+   * The country's withdrawal requests waiting for review: status `pending`,
+   * MyCashback companion rows left out (the Withdraw page's To review tab).
+   */
   withdrawals_in_review: number;
 }
 
@@ -366,7 +402,12 @@ export interface AdminV2MarketSummaryItem {
 export interface AdminV2MarketsSummary {
   counts: AdminV2SummaryNone;
   totals: AdminV2SummaryNone;
-  /** Keyed by ISO-2 country code, upper case. */
+  /**
+   * Keyed by ISO-2 country code, upper case: one item per country the
+   * Markets list shows, zeros included, for the admin's countries only
+   * (head office gets every country). An admin whose assignment resolves
+   * to no country gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`.
+   */
   items: Record<string, AdminV2MarketSummaryItem>;
   asOf: string;
 }

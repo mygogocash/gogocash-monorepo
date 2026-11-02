@@ -1,4 +1,7 @@
-import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import {
+  isAdminDesignMixOn,
+  type AdminDesignMixPiece,
+} from "@/config/adminDesignMix";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import {
   isNavSubItemVisible,
@@ -17,11 +20,13 @@ import type { FrameIconName } from "./frameIcons";
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
  * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Winners and Rank prizes have no page of
- * their own until pages 61–62 ship (#4251, #4252); Quest tasks (#4250) opens `/quest/tasks`
+ * 2026; blankPages.test.tsx pins them). Quest tasks (#4250) opens `/quest/tasks`
  * while its piece is on and is hidden while it is off (#5128). Winners and
- * Rank prizes open the quest list; the redesigned list has a Winners link per
- * row, and Rank prizes has no page of its own yet.
+ * Rank prizes open their redesigned pages while their pieces are on
+ * (`PIECE_ROUTED_PATHS`): Winners opens `/quest/winners` (#4251), and Rank
+ * prizes opens `/quest/rank-prizes` (#4252). While a piece is off, its line
+ * keeps the classic path: Winners opens the quest list, which has a Winners
+ * link per row, and Rank prizes opens the classic editor's rewards panel.
  * Each of those tickets changes only its own line (#4354). Test orders and
  * Shop orders watch sit under Conversions
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
@@ -506,6 +511,46 @@ function pieceIsOn(item: FrameNavItem): boolean {
   return !piece || isAdminDesignMixOn(piece);
 }
 
+/**
+ * Lines that open their redesigned page while its piece is on and keep the
+ * classic path while it is off: Winners (#4251) opens `/quest/winners`, and
+ * Rank prizes (#4252) opens `/quest/rank-prizes`. The gates above read the
+ * classic path.
+ */
+const PIECE_ROUTED_PATHS: Readonly<
+  Record<string, { piece: AdminDesignMixPiece; path: string }>
+> = {
+  "/quest?panel=winners": { piece: "quest-winners", path: "/quest/winners" },
+  "/quest?panel=rewards": { piece: "rank-prizes", path: "/quest/rank-prizes" },
+};
+
+function pieceRoute(item: FrameNavItem): FrameNavItem {
+  const routed = PIECE_ROUTED_PATHS[item.path];
+  return routed && isAdminDesignMixOn(routed.piece)
+    ? { ...item, path: routed.path }
+    : item;
+}
+
+/**
+ * The whole menu with each routed line listed at both of its paths, the
+ * classic one and the redesigned one, whatever its piece. For naming a page
+ * from an address that may be either (Access denied names `/quest/rank-prizes`
+ * "Rank prizes", not the quest list its prefix matches); never for drawing a
+ * menu.
+ */
+export function frameSectionsByAnyPath(): FrameNavSection[] {
+  return FRAME_SECTIONS.map((section) => ({
+    ...section,
+    groups: section.groups.map((group) => ({
+      ...group,
+      items: group.items.flatMap((item) => {
+        const routed = PIECE_ROUTED_PATHS[item.path];
+        return routed ? [item, { ...item, path: routed.path }] : [item];
+      }),
+    })),
+  }));
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
  *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
  *  sections are dropped. */
@@ -522,7 +567,9 @@ export function visibleFrameSections(
           group.items.filter((item) =>
             isNavSubItemVisible(frameGate(item.path), can, apiRole),
           ),
-        ).filter(pieceIsOn),
+        )
+          .filter(pieceIsOn)
+          .map(pieceRoute),
       }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0);

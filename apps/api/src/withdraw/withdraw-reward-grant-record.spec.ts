@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED_ENV } from 'src/admin/rewards/reward-record';
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -55,11 +56,29 @@ function buildHarness(
       market: 'TH',
       ...storedUser,
     })),
-    findOneAndUpdate: jest.fn(() => ({
+    findOneAndUpdate: jest.fn((filter: Record<string, unknown>) => ({
       lean: () => ({
-        exec: async () => ({ _id: userId, market: 'TH', ...lockedUser }),
+        exec: async () => {
+          const row: Record<string, unknown> = {
+            _id: userId,
+            market: 'TH',
+            ...lockedUser,
+          };
+          // Mongo's `{ merged_into_user_id: null }` matches no stored pointer.
+          const pointer = row.merged_into_user_id;
+          if (
+            filter.merged_into_user_id === null &&
+            pointer !== undefined &&
+            pointer !== null
+          ) {
+            return null;
+          }
+          return row;
+        },
       }),
     })),
+    // The read after a lock that matched nothing (`refuseIfMerged`).
+    findOne: jest.fn(async () => ({ _id: userId, ...lockedUser })),
   };
   const conversionModel = {
     findOne: jest.fn((filter: Record<string, unknown>) =>
@@ -575,7 +594,40 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
       expect(h.adjustments).toHaveLength(0);
       expect(h.activityRows).toHaveLength(0);
       expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { _id: new Types.ObjectId(h.userId) },
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    },
+  );
+
+  // #4336 (#5199 review M2): after a merge commits, the closed account takes
+  // no reward; the lock matches only an account with no merge pointer.
+  it.each([
+    ['0', 'an id', () => new Types.ObjectId()],
+    ['1', 'an id', () => new Types.ObjectId()],
+    ['0', 'a malformed value', () => 'not-an-id'],
+    ['1', 'a malformed value', () => 'not-an-id'],
+  ])(
+    'given an account merged into another (switch %s, pointer: %s) > refused 409, and nothing is written',
+    async (flag, _label, pointer) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { merged_into_user_id: pointer() },
+      });
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(grant(h.userId), 'key-merged', ACTOR),
+      );
+
+      expect(refusal).toEqual(
+        new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+      );
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
         { $inc: { withdraw_lock_seq: 1 } },
         expect.objectContaining({ session: expect.anything() }),
       );
@@ -702,8 +754,60 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
         adv_sub5: '1',
         quest_payout_key: 'quest:payout:frozen',
       });
-      // The quest path takes no member lock and reads no frozen flag.
-      expect(h.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      // The quest path reads no frozen flag. Since #5199 round 2 (F1) it
+      // takes the member lock, which refuses only a merged account.
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    },
+  );
+
+  // #4336 (#5199 review round 2, F1): a quest rank prize is a money write
+  // too. Paid to an account merged into another, it is refused with the
+  // merged 409 and nothing is written; it is not forwarded to the kept
+  // account (a founder decision). A malformed pointer is refused the same way.
+  it.each([
+    ['0', 'an id', () => new Types.ObjectId()],
+    ['1', 'an id', () => new Types.ObjectId()],
+    ['0', 'a malformed value', () => 'not-an-id'],
+    ['1', 'a malformed value', () => ''],
+  ])(
+    'quest rank prize to an account merged into another (switch %s, pointer: %s) > refused 409, nothing written',
+    async (flag, _label, pointer) => {
+      process.env[FLAG_ENV] = flag;
+      const h = buildHarness({
+        lockedUser: { merged_into_user_id: pointer() },
+      });
+      const questId = new Types.ObjectId().toHexString();
+
+      const refusal = await refusalOf(
+        h.service.createConversionReward(
+          {
+            reward_type: 'GoGoQuest rank 2',
+            reward_amount: 600,
+            reward_currency: 'THB',
+            user: h.userId,
+          },
+          'key-quest-merged',
+          ACTOR,
+          undefined,
+          { questId, rank: 2, payoutKey: 'quest:payout:merged' },
+        ),
+      );
+
+      expect(refusal).toEqual(
+        new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
+      );
+      expect(h.conversions).toHaveLength(0);
+      expect(h.adjustments).toHaveLength(0);
+      expect(h.activityRows).toHaveLength(0);
+      expect(h.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(h.userId), merged_into_user_id: null },
+        { $inc: { withdraw_lock_seq: 1 } },
+        expect.objectContaining({ session: expect.anything() }),
+      );
     },
   );
 });

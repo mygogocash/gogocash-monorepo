@@ -5,7 +5,12 @@ import {
   parseBulkCommissionIntent,
   resolveBulkFeePercent,
 } from './bulk-attach-commission';
-import { memberCeiling, parsePartnerRate } from '../offer/member-rate-rule';
+import {
+  classifyMemberRates,
+  memberCeiling,
+  parsePartnerRate,
+} from '../offer/member-rate-rule';
+import { memberRateRefusals } from '../offer/member-rate-refusal';
 
 describe('bulk-attach-commission fee math', () => {
   it('applyBulkPlatformFee > 10% raw at 30% fee → 7 commission_store', () => {
@@ -83,7 +88,7 @@ describe('parseBulkCommissionIntent', () => {
     });
   });
 
-  it('flat intent keeps currency optional', () => {
+  it('flat intent carries its currency (#5176: a flat row needs one)', () => {
     expect(
       parseBulkCommissionIntent({
         commission_type: 'flat',
@@ -169,10 +174,127 @@ describe('buildBulkCommissionPatch', () => {
     ).toEqual({
       ok: true,
       type: 'flat',
-      commissions: [{ Commission: '12 USD' }],
+      // #5176: `CCC n.nn`, the amount form the member-rate rule reads.
+      commissions: [{ Commission: 'USD 12.00' }],
       commission_store: undefined,
       fee_percent: 30,
       note: 'flat – manual',
     });
+  });
+});
+
+/*
+ * #5176 (review L5 of #5142): the partner terms a CSV row stores must read
+ * the same way in the member-rate rule (`member-rate-rule.ts`), or a save on
+ * that programme is checked against the wrong limit once
+ * MEMBER_RATE_CEILING_REFUSE_ENABLED is `1`. The rule reads an amount only as
+ * `CCC n` (`USD 9.10`), and a bare number as a percent.
+ */
+describe('a CSV row`s partner terms, as the member-rate rule reads them (#5176)', () => {
+  /** CSV columns → what the import would store in `commissions`, or why not. */
+  function storedTerms(row: {
+    commission_type: string;
+    default_rate: number;
+    currency?: string;
+  }): Array<{ Commission: string }> | string {
+    const parsed = parseBulkCommissionIntent(row);
+    if (parsed.ok === false) return parsed.reason;
+    if (!parsed.intent) return 'no change';
+    const built = buildBulkCommissionPatch(parsed.intent, 30);
+    return built.ok === false ? built.reason : built.commissions;
+  }
+
+  it('given a flat 5 with no currency > then the row is refused and stores nothing, so no 5% partner rate is invented', () => {
+    expect(storedTerms({ commission_type: 'flat', default_rate: 5 })).toBe(
+      'flat_currency_must_be_3_letter_code',
+    );
+    // Before #5176 it stored "5", which the rule reads as a 5% partner rate:
+    // a 4% Cashback on that programme was refused against a 3.5% limit.
+    expect(
+      memberRateRefusals(
+        { source: 'impact', commission_store: 0 },
+        {
+          source: 'impact',
+          commissions: [{ Commission: '5' }],
+          commission_store: 4,
+        },
+        30,
+      ).refusals,
+    ).toEqual([{ field: 'commission_store', member: '4%', ceiling: '3.5%' }]);
+  });
+
+  it.each([['US$'], ['baht'], ['  '], ['USDT']])(
+    'given a flat amount with currency %j > then the row is refused',
+    (currency) => {
+      expect(
+        storedTerms({ commission_type: 'flat', default_rate: 5, currency }),
+      ).toBe('flat_currency_must_be_3_letter_code');
+    },
+  );
+
+  it('given a flat intent with no currency that reaches the build > then nothing is built', () => {
+    expect(
+      buildBulkCommissionPatch({ type: 'flat', defaultRate: 5 }, 30),
+    ).toEqual({ ok: false, reason: 'flat_currency_must_be_3_letter_code' });
+  });
+
+  it('given a flat 9.1 USD > then it stores "USD 9.10", which the rule reads as a USD 9.10 partner amount (limit USD 6.37)', () => {
+    const terms = storedTerms({
+      commission_type: 'flat',
+      default_rate: 9.1,
+      currency: 'usd',
+    });
+    expect(terms).toEqual([{ Commission: 'USD 9.10' }]);
+
+    const plan = (amount: number) => ({
+      source: 'impact',
+      commissions: terms,
+      product_type: [
+        { name: '1-month plan', pay_in: 'cash', amount, currency: 'USD' },
+      ],
+    });
+    const above = classifyMemberRates(plan(6.38), 30);
+    expect(above.amount_ceilings).toEqual({ USD: 6.37 });
+    expect(above.percent_ceiling).toBeNull();
+    expect(above.status).toBe('over_ceiling');
+    expect(classifyMemberRates(plan(6.37), 30).status).toBe('ok');
+    // The USD protection (#4939 AC 2) now reaches flat CSV programmes.
+    expect(memberRateRefusals(plan(6.37), plan(6.38), 30).refusals).toEqual([
+      {
+        field: 'product_type:1-month plan',
+        member: 'USD 6.38',
+        ceiling: 'USD 6.37',
+      },
+    ]);
+  });
+
+  it('given a flat 9.1 USD > then a Cashback percent on it has no partner percent to compare with and is never refused', () => {
+    const terms = storedTerms({
+      commission_type: 'flat',
+      default_rate: 9.1,
+      currency: 'USD',
+    });
+    const row = { source: 'impact', commissions: terms, commission_store: 4 };
+
+    expect(classifyMemberRates(row, 30).status).toBe('not_checkable');
+    expect(
+      memberRateRefusals({ ...row, commission_store: 0 }, row, 30).refusals,
+    ).toEqual([]);
+  });
+
+  it('given a percent 4.2 > then it still stores "4.2%" and the rule reads a 4.2% partner rate (limit 2.94%)', () => {
+    const terms = storedTerms({
+      commission_type: 'percent',
+      default_rate: 4.2,
+    });
+    expect(terms).toEqual([{ Commission: '4.2%' }]);
+
+    const check = classifyMemberRates(
+      { source: 'impact', commissions: terms, commission_store: 2.94 },
+      30,
+    );
+    expect(check.percent_ceiling).toBe(2.94);
+    expect(check.amount_ceilings).toEqual({});
+    expect(check.status).toBe('ok');
   });
 });

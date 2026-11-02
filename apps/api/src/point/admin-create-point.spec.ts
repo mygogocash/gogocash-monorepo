@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { Types } from 'mongoose';
 
+import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import { PointService } from './point.service';
 import {
   ADMIN_POINT_GRANT_ACTION_PREFIX,
@@ -92,14 +92,29 @@ function makeService(
 
   // #5124: the grant locks the member row inside its transaction and reads
   // the frozen and closed flags from it. An open member by default.
+  // #4336: the lock filter `{ merged_into_user_id: null }` matches no row
+  // that holds a merge pointer, as Mongo's does.
+  const lockedRow = () =>
+    over.locked === undefined ? { _id: MEMBER_ID } : over.locked;
+  const hasPointer = (row: unknown) => {
+    const pointer = (row as { merged_into_user_id?: unknown } | null)
+      ?.merged_into_user_id;
+    return pointer !== undefined && pointer !== null;
+  };
   const findOneAndUpdate = jest.fn(
-    (_filter: unknown, _update: unknown, _options: unknown) => ({
+    (filter: unknown, _update: unknown, _options: unknown) => ({
       lean: () => ({
-        exec: async () =>
-          over.locked === undefined ? { _id: MEMBER_ID } : over.locked,
+        exec: async () => {
+          const row = lockedRow();
+          const notMerged = (filter as { merged_into_user_id?: unknown })
+            .merged_into_user_id;
+          return notMerged === null && hasPointer(row) ? null : row;
+        },
       }),
     }),
   );
+  // The read after a lock that matched nothing (`refuseIfMerged`).
+  const findOneUser = jest.fn(async () => lockedRow() ?? null);
 
   const created = {
     ...ledgerRow(),
@@ -120,7 +135,12 @@ function makeService(
   // ledger insert. Indexed writes because the fields are private and readonly.
   const service = Object.create(PointService.prototype) as PointService;
   const stub = service as unknown as Record<string, unknown>;
-  stub['userModel'] = { findById, find, findOneAndUpdate };
+  stub['userModel'] = {
+    findById,
+    find,
+    findOneAndUpdate,
+    findOne: findOneUser,
+  };
   stub['pointModel'] = {
     findOne,
     create,
@@ -517,6 +537,29 @@ describe('adminCreatePoint on a frozen wallet or a closed account (#5124)', () =
     expectNothingWritten(h);
   });
 
+  // #4336 (#5199 review M2): the lock matches only an account with no merge
+  // pointer, so a grant that waited out a merge is refused, never credited
+  // to the closed account. A malformed pointer is refused the same way.
+  it.each([
+    ['an id', () => '507f1f77bcf86cd7994390aa'],
+    ['a malformed value', () => ''],
+  ])(
+    'given an account merged into another (pointer: %s) > refused 409, nothing written',
+    async (_label, pointer) => {
+      const h = makeService({
+        byId: { _id: MEMBER_ID },
+        locked: { _id: MEMBER_ID, merged_into_user_id: pointer() },
+      });
+
+      await expect(
+        h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
+      ).rejects.toEqual(new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE));
+      expectNothingWritten(h);
+      const [filter] = h.findOneAndUpdate.mock.calls[0];
+      expect(filter).toMatchObject({ merged_into_user_id: null });
+    },
+  );
+
   it('given a grant committed before the freeze > a retry with the same request key replays it', async () => {
     const requestKey = 'grant-cmd-frozen';
     const h = makeService({
@@ -552,47 +595,5 @@ describe('adminCreatePoint on a frozen wallet or a closed account (#5124)', () =
     ).resolves.toMatchObject({ point: 500, duplicate: false });
     expect(h.create).toHaveBeenCalledTimes(1);
     expect(h.append).toHaveBeenCalledTimes(1);
-  });
-});
-
-/**
- * #4336 review round 1 money L7: "Give points now" to an account merged into
- * another one is refused with its own code and writes nothing. Not
- * forwarded: support gives the points to the kept account on purpose.
- */
-describe('adminCreatePoint on a merged account (#4336 review round 1 money L7)', () => {
-  const MERGED = {
-    code: 'MEMBER_ACCOUNT_MERGED',
-    message:
-      'This account was merged into another account. Give the points to the account it was merged into. No points were given.',
-  };
-
-  it.each([
-    ['merged into another account', () => new Types.ObjectId()],
-    ['holding a broken pointer', () => 'Somchai'],
-  ])(
-    'given the recipient is %s > refused, and nothing is written',
-    async (_label, pointer) => {
-      const h = makeService({
-        locked: { _id: MEMBER_ID, merged_into_user_id: pointer() },
-      });
-
-      await expect(
-        h.service.adminCreatePoint({ ...INPUT, user: MEMBER_ID }, ACTOR),
-      ).rejects.toMatchObject({ status: 403, response: MERGED });
-      expect(h.create).not.toHaveBeenCalled();
-      expect(h.append).not.toHaveBeenCalled();
-    },
-  );
-
-  it('projects the pointer on the locked member row', async () => {
-    const h = makeService({ locked: { _id: MEMBER_ID } });
-
-    await h.service.adminCreatePoint(INPUT, ACTOR);
-
-    const [, , options] = h.findOneAndUpdate.mock.calls[0];
-    expect(
-      (options as { projection: Record<string, 1> }).projection,
-    ).toMatchObject({ merged_into_user_id: 1 });
   });
 });
