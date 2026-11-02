@@ -1,0 +1,285 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+
+import AuthProviderAvailabilityMatrix from "@/components/auth-provider-config/AuthProviderAvailabilityMatrix";
+import AppMenuPanel from "@/components/market/AppMenuPanel";
+import HomeLayoutPanel from "@/components/market/HomeLayoutPanel";
+import MarketCmsOccupancy from "@/components/market/MarketCmsOccupancy";
+import MarketSupplyPanel from "@/components/market/MarketSupplyPanel";
+import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { marketDisplayName } from "@/lib/marketFilter";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
+
+import PageHeader from "../PageHeader";
+import { formatDateTimeLine } from "../format";
+import { ButtonLink } from "../ui/Button";
+import KeyValueList from "../ui/KeyValueList";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import {
+  FeeRuleText,
+  SignupsControl,
+  WithdrawalsControl,
+  useMarketSwitchFlow,
+} from "./MarketSwitches";
+import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
+import {
+  COUNTRY_TABS,
+  buildMarketRows,
+  countryTabHref,
+  legalWords,
+  parseCountryTab,
+  type CountryTab,
+  type MarketRow,
+} from "./marketsModel";
+
+/**
+ * 1B, a country opened (`/markets/<code>`), behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=markets. Sign-up and payouts is drawn on the
+ * kit with the same switches and questions as the list. App menu, Home
+ * layout, Sign-in options and Brands and shops keep the editors the classic
+ * country page has today, unchanged, so turning the piece on loses no tool.
+ */
+export default function MarketCountryPage({ market }: { market: string }) {
+  // `useSearchParams` needs the boundary on a route with generateStaticParams.
+  return (
+    <Suspense
+      fallback={
+        <StateBlock
+          variant="loading"
+          shape="lines"
+          label="Loading the country"
+        />
+      }
+    >
+      <CountryView market={market} />
+    </Suspense>
+  );
+}
+
+/** The classic editor under the tab, with one line saying what it changes. */
+function ClassicTab({
+  intro,
+  children,
+}: {
+  intro: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-4">
+      <p className="text-ggc-body text-ggc-ink-muted m-0">{intro}</p>
+      {children}
+    </section>
+  );
+}
+
+function SignupTab({
+  row,
+  canEdit,
+  onAsk,
+}: {
+  row: MarketRow;
+  canEdit: boolean;
+  onAsk: Parameters<typeof SignupsControl>[0]["onAsk"];
+}) {
+  const lastSet = row.setAt
+    ? `${formatDateTimeLine(row.setAt)}${row.setBy ? ` · ${row.setBy}` : ""}`
+    : "Never set: the default state applies";
+  return (
+    <div className="flex flex-col gap-4">
+      {!canEdit ? (
+        <Notice tone="rule">
+          Read only. Changing markets needs a Super Admin.
+        </Notice>
+      ) : null}
+      <KeyValueList
+        labelWidth={140}
+        parts={[
+          {
+            title: "Switches",
+            items: [
+              {
+                label: "New sign-ups",
+                value: (
+                  <SignupsControl row={row} canEdit={canEdit} onAsk={onAsk} />
+                ),
+              },
+              {
+                label: "Withdrawals",
+                value: (
+                  <WithdrawalsControl
+                    row={row}
+                    canEdit={canEdit}
+                    onAsk={onAsk}
+                  />
+                ),
+              },
+            ],
+          },
+          {
+            title: "Set-up",
+            items: [
+              { label: "Fee rule", value: <FeeRuleText row={row} /> },
+              {
+                label: "Legal documents",
+                value:
+                  row.legalVariants === null
+                    ? "—"
+                    : legalWords(row.legalVariants),
+              },
+              { label: "App menu tabs", value: row.menu ?? "—" },
+              { label: "Time zone", value: row.timezone },
+            ],
+          },
+          {
+            title: "Last change",
+            items: [
+              { label: "Set", value: lastSet },
+              ...(row.holdReason
+                ? [{ label: "Last reason given", value: row.holdReason }]
+                : []),
+            ],
+          },
+        ]}
+      />
+      <div className="flex flex-wrap gap-2">
+        <ButtonLink href="/fee" size="sm">
+          Open Fee structure
+        </ButtonLink>
+        <ButtonLink href="/legal" size="sm">
+          Open Legal
+        </ButtonLink>
+      </div>
+    </div>
+  );
+}
+
+function CountryView({ market }: { market: string }) {
+  const searchParams = useSearchParams();
+  const tab: CountryTab = parseCountryTab(searchParams.get("tab"));
+  const { apiRole, ready } = usePermissions();
+  // The server writes are @Roles('superadmin'); the mock sign-in reads super_admin.
+  const canEdit = isSuperadminApiRole(apiRole);
+
+  const overview = useQuery({
+    queryKey: MARKETS_OVERVIEW_KEY,
+    queryFn: loadMarketsOverview,
+  });
+  const flow = useMarketSwitchFlow(canEdit);
+
+  const row = overview.data
+    ? buildMarketRows(
+        overview.data.countries,
+        overview.data.view,
+        overview.data.chrome,
+      ).find((item) => item.code === market)
+    : undefined;
+  const name = row?.name ?? marketDisplayName(market);
+
+  let body: ReactNode;
+  if (tab === "app-menu") {
+    body = (
+      <ClassicTab
+        intro={`The bottom bar and the features members in ${name} see.`}
+      >
+        <AppMenuPanel lockedMarket={market} />
+      </ClassicTab>
+    );
+  } else if (tab === "home-layout") {
+    body = (
+      <ClassicTab intro={`The order of the home page sections in ${name}.`}>
+        <HomeLayoutPanel market={market} />
+      </ClassicTab>
+    );
+  } else if (tab === "sign-in") {
+    body = (
+      <ClassicTab intro={`The social sign-ins members in ${name} see.`}>
+        <AuthProviderAvailabilityMatrix market={market} />
+      </ClassicTab>
+    );
+  } else if (tab === "brands") {
+    body = (
+      <ClassicTab
+        intro={`The brands, shops and home artwork set up for ${name}.`}
+      >
+        <MarketCmsOccupancy market={market} />
+        <MarketSupplyPanel market={market} />
+      </ClassicTab>
+    );
+  } else if (!ready || overview.isPending) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={6}
+        label="Loading the country"
+      />
+    );
+  } else if (overview.isError) {
+    // 1F on the country page: no switch is drawn, nothing reads as closed.
+    body = (
+      <>
+        <Notice tone="rule">
+          The switches are hidden because their state is unknown. Do not read
+          this as closed or paused.
+        </Notice>
+        <StateBlock
+          variant="error"
+          what={name}
+          reason={getApiErrorMessage(
+            overview.error,
+            "the server did not answer.",
+          )}
+          onRetry={() => void overview.refetch()}
+        />
+      </>
+    );
+  } else if (!row) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title={`${market} is not in the country list`}
+        text="Add it on Markets first."
+        action={
+          <ButtonLink href="/markets" size="sm">
+            All markets
+          </ButtonLink>
+        }
+      />
+    );
+  } else {
+    body = <SignupTab row={row} canEdit={canEdit} onAsk={flow.ask} />;
+  }
+
+  return (
+    <div className="font-ggc text-ggc-body text-ggc-ink relative flex w-full flex-col gap-6">
+      <PageHeader
+        title={`${countryCodeToFlagEmoji(market)} ${name}`}
+        icon="world"
+        subtitle={[market, row?.isHome ? "Home country" : null, row?.timezone]
+          .filter(Boolean)
+          .join(" · ")}
+        sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+        actions={
+          <ButtonLink href="/markets" size="header" icon="arrowLeft">
+            All markets
+          </ButtonLink>
+        }
+        tabs={COUNTRY_TABS.map((item) => ({
+          label: item.label,
+          href: countryTabHref(market, item.key),
+          current: item.key === tab,
+        }))}
+        tabsLabel={`${name} views`}
+      />
+      {body}
+      {flow.ui}
+    </div>
+  );
+}
