@@ -1228,3 +1228,24 @@ describe("Referral program (#4233)", () => {
     ).not.toBeChecked();
   });
 });
+
+describe("Referral program: stored card wording that fails today's rules (#5241 review M1)", () => {
+  const WORDING_REFUSED =
+    "The referral card wording breaks today's wording rules, so saving how inviters earn is refused until it is fixed on Referral offer. Pause and Resume still work.";
+
+  it("given the server reports a stored sentence it refuses > then a rule notice says why a rules save is refused", async () => {
+    h.get.mockResolvedValue({
+      ...programme(),
+      errors: [{ field: "cash_lead_en", reason: "Do not quote spend." }],
+    });
+    renderPage();
+    expect(await screen.findByText(WORDING_REFUSED)).toBeInTheDocument();
+    await rulesCard();
+  });
+
+  it("given every stored sentence passes > then no wording notice", async () => {
+    renderPage();
+    await rulesCard();
+    expect(screen.queryByText(WORDING_REFUSED)).toBeNull();
+  });
+});

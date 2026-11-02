@@ -80,6 +80,7 @@ describe("referralProgramModel (#4233)", () => {
         maxConversions: null,
         maxCap: null,
       },
+      wordingRefused: false,
     });
     expect(
       toProgramme({ reward: { inviter_bonus_started_at: null } }).startedAt,
@@ -97,6 +98,15 @@ describe("referralProgramModel (#4233)", () => {
       paused: null,
       period: { startsAt: null },
     });
+  });
+
+  it("wordingRefused > only when the server reports stored card wording that fails today's rules (#5241 review M1)", () => {
+    const refused = { field: "cash_lead_en", reason: "Do not quote spend." };
+    expect(toProgramme({ errors: [refused] }).wordingRefused).toBe(true);
+    expect(toProgramme({ errors: [] }).wordingRefused).toBe(false);
+    expect(toProgramme({}).wordingRefused).toBe(false);
+    expect(toProgramme({ errors: "not a list" }).wordingRefused).toBe(false);
+    expect(LIVE.wordingRefused).toBe(false);
   });
 
   it("writes board 1A's lines in order: no cap for 0, the start date set by the system", () => {

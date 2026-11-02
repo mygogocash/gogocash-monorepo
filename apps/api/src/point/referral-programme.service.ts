@@ -532,6 +532,16 @@ export class ReferralProgrammeService implements OnModuleInit {
       });
     }
 
+    /*
+     * A hold saved alone (the check above refuses it beside anything else)
+     * moves the hold and nothing else. The stored wording, numbers and
+     * period are not judged again: a rule that tightened after they were
+     * saved must never block the emergency brake. Nothing else is written
+     * back either, so a hold cannot undo another admin's save (#5241 review
+     * M1).
+     */
+    const holdOnly = typeof input?.referral_bonus_paused === 'boolean';
+
     const trimmed: ReferralProgrammeCopy = {};
     const cleared: ReferralCopyField[] = [];
     for (const field of REFERRAL_COPY_FIELDS) {
@@ -559,7 +569,7 @@ export class ReferralProgrammeService implements OnModuleInit {
     for (const field of cleared) delete merged[field];
 
     const errors = validateReferralProgrammeCopy(merged);
-    if (errors.length) {
+    if (errors.length && !holdOnly) {
       throw new BadRequestException({
         message: 'The referral card wording was not saved.',
         errors,
@@ -604,7 +614,7 @@ export class ReferralProgrammeService implements OnModuleInit {
     // would actually hold — an absent one is answered by the fallback chain,
     // not by a rejection.
     const rewardErrors = validateInviterRewardPatch(mergedReward);
-    if (rewardErrors.length) {
+    if (rewardErrors.length && !holdOnly) {
       throw new BadRequestException({
         message: 'The inviter reward was not saved.',
         errors: rewardErrors,
@@ -651,7 +661,7 @@ export class ReferralProgrammeService implements OnModuleInit {
         mergedCampaign as Partial<InviterRewardSettings>,
       ),
     );
-    if (campaignErrors.length) {
+    if (campaignErrors.length && !holdOnly) {
       throw new BadRequestException({
         // The global filter passes `message` alone to the admin, so the
         // reasons ride in it (#5239).
@@ -668,12 +678,17 @@ export class ReferralProgrammeService implements OnModuleInit {
      * for the app's own words back, and a stored empty string would render as a
      * blank line on the card instead.
      */
-    const set: Record<string, unknown> = {
-      ...trimmed,
-      ...mergedReward,
-      ...mergedCampaign,
-      updated_by: updatedBy.trim(),
-    };
+    const set: Record<string, unknown> = holdOnly
+      ? {
+          referral_bonus_paused: input.referral_bonus_paused,
+          updated_by: updatedBy.trim(),
+        }
+      : {
+          ...trimmed,
+          ...mergedReward,
+          ...mergedCampaign,
+          updated_by: updatedBy.trim(),
+        };
     const unset = [...cleared, ...clearedCampaign];
     /*
      * #5239: `storedReward()` also reads the period, so `mergedReward` carries
@@ -711,6 +726,8 @@ export class ReferralProgrammeService implements OnModuleInit {
     }) as unknown as Record<string, unknown>;
     const changes: ReferralProgrammeChange[] = [];
     for (const field of REFERRAL_REWARD_FIELDS) {
+      // A hold saved alone writes only the hold, so the trail records only it.
+      if (holdOnly && field !== 'referral_bonus_paused') continue;
       const from = resolvedBefore[field];
       const to = mergedRewardFields[field] ?? from;
       if (to !== from) changes.push({ field, from, to });
