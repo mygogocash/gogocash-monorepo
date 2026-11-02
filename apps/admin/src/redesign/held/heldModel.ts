@@ -370,9 +370,9 @@ const DECIDE_REFUSAL_WORDS: Record<string, string> = {
   lifecycle_rejected:
     "The order's history refused the change, and the release is recorded as refused",
   lifecycle_unavailable:
-    "The server could not run the release. Nothing was written",
+    "The server could not run the release. The conversion did not change, and the refusal is saved in Platform activity",
   reviewer_required:
-    "Your admin account has no name for Platform activity. Nothing was written",
+    "Your admin account has no name for Platform activity. The conversion did not change, and the refusal is saved in Platform activity",
 };
 
 /**
@@ -402,18 +402,44 @@ export function decisionDoneWords(
 }
 
 /**
- * True when the server answered (any HTTP status). The admin axios client
- * rejects with the response itself, which carries `status` (client.ts); a raw
- * AxiosError carries `response.status`. A network failure is a plain Error
- * with neither. After an answer the next press is a new attempt with a new
- * idempotency key; after no answer the retry keeps the key, so the server
- * replays the first run instead of acting twice. The classic panel's check
- * looks only for `response`, which this client never sends.
+ * True when the API itself answered (#5218): a 4xx, or a reply in the API's
+ * own error shape (`statusCode` and `message`, sanitised-exception.filter.ts).
+ * An empty 500 from /api/backend, an edge 502 or 504, or a network failure is
+ * no answer, and the decision may have been saved. The admin axios client
+ * rejects with the response itself, which carries `status` and `data`
+ * (client.ts); a raw AxiosError carries `response`. After an answer the next
+ * press is a new attempt with a new idempotency key; after no answer the retry
+ * keeps the key, so the server replays the first run instead of acting twice.
+ * The classic panel's check looks only for `response`, which this client
+ * never sends.
  */
 export function hasServerAnswer(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  if (typeof (error as { status?: unknown }).status === "number") return true;
-  const response = (error as { response?: { status?: unknown } | null })
-    .response;
-  return typeof response?.status === "number";
+  const reply = (
+    typeof (error as { status?: unknown }).status === "number"
+      ? error
+      : (error as { response?: unknown }).response
+  ) as { status?: unknown; data?: unknown } | null | undefined;
+  if (typeof reply?.status !== "number") return false;
+  if (reply.status >= 400 && reply.status < 500) return true;
+  const body = reply.data as { statusCode?: unknown; message?: unknown } | null;
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    typeof body.statusCode === "number" &&
+    typeof body.message === "string"
+  );
+}
+
+/** No clear answer to a decide, in the panel: the same request can go again (#5218). */
+export const DECISION_UNKNOWN =
+  "We could not confirm the result, so the decision may have been saved. Tick the box and press the button again: it repeats the same decision, which is never applied twice.";
+
+/** The same, on the page: closing the panel starts over, so it points back to the conversion. */
+export const DECISION_UNKNOWN_CLOSED =
+  "We could not confirm the result, so the decision may have been saved. Open the conversion again to see where it stands.";
+
+/** The page's line for a decision whose panel is not showing it (#5218). */
+export function decisionPageLine(id: string, words: string): string {
+  return `Conversion ${id}. ${words}`;
 }
