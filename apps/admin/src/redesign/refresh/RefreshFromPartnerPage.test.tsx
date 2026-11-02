@@ -1570,6 +1570,31 @@ describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
     ).toBeTruthy();
   });
 
+  it("1A > given a capped preview where nothing becomes approved but rows are held > then the frame names the held rows, never 'Nothing in those rows becomes approved' (#5254 review L2)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW_CAPPED,
+      summary: {
+        ...FIXTURE_PREVIEW_CAPPED.summary,
+        transitions: {
+          "pending→rejected": {
+            count: 41,
+            payout_by_currency: { THB: "1920" },
+          },
+        },
+        newly_approved: { count: 0, payout_by_currency: {} },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect(frame("Will become approved")).toBe(
+      `Will become approved0conversionsin the first 5,000 rows${HELD_5_FOOT}`,
+    );
+  });
+
   it("while the session loads, for a Super Admin > then no IDs box yet (L3)", () => {
     perms.ready = false;
     renderPage();
