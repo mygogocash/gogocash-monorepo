@@ -56,21 +56,19 @@ import { getLiveReferralRules } from "./referralRulesApi";
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_LABEL = "Search User ID or conversion ID";
+/** The kit's member column: a 24-character User ID and its copy button fit. */
+const MEMBER_WIDTH = "204px";
 
 type ExportNote = { ok: boolean; text: string };
 
-/** D3: the username is the member name; with none, the User ID stands alone. */
+/**
+ * D3: the kit's member cell, the username over the User ID, or the User ID
+ * alone when there is no username (#5014). A row with no User ID shows the
+ * name it has, or a dash.
+ */
 function MemberName({ name, id }: { name: string; id: string }) {
   const shown = name.trim();
-  if (shown && id) return <MemberCell name={shown} id={id} />;
-  if (id) {
-    return (
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
-        <span className="text-ggc-body text-ggc-ink-muted">No username</span>
-        <IdCopy id={id} copyLabel="Copy user ID" />
-      </span>
-    );
-  }
+  if (id) return <MemberCell name={shown} id={id} />;
   return (
     <span className="text-ggc-body text-ggc-ink-muted">
       {shown || EMPTY_VALUE}
@@ -138,13 +136,13 @@ function ledgerColumns(
     {
       key: "inviter",
       header: "Inviter",
-      width: "minmax(0, 1fr)",
+      width: MEMBER_WIDTH,
       cell: (row) => <MemberName name={row.inviterName} id={row.inviterId} />,
     },
     {
       key: "friend",
       header: "Friend",
-      width: "minmax(0, 1fr)",
+      width: MEMBER_WIDTH,
       cell: (row) => <MemberName name={row.friendName} id={row.friendId} />,
     },
     {
@@ -156,7 +154,7 @@ function ledgerColumns(
     {
       key: "bonus",
       header: "Bonus",
-      width: "180px",
+      width: "minmax(180px, 1fr)",
       cell: (row) => {
         // R119: a paid bonus taken back says so; its amount stays gross.
         const words = bonusWords(row.state, row.takenBack);
@@ -185,7 +183,7 @@ function owedColumns(
     {
       key: "inviter",
       header: "Inviter",
-      width: "minmax(0, 1fr)",
+      width: MEMBER_WIDTH,
       cell: (row) => (
         <MemberName name={row.inviter.username} id={row.inviter._id} />
       ),
@@ -193,7 +191,7 @@ function owedColumns(
     {
       key: "friend",
       header: "Friend",
-      width: "minmax(0, 1fr)",
+      width: MEMBER_WIDTH,
       cell: (row) => (
         <MemberName name={row.friend.username} id={row.friend._id} />
       ),

@@ -362,7 +362,12 @@ describe("1A Referral payouts", () => {
     // R119: a paid bonus taken back says so; its amount stays gross.
     expect(within(rows[2]).getByText("7.20 THB")).toBeTruthy();
     expect(within(rows[2]).getByText("Paid, taken back")).toBeTruthy();
-    expect(within(rows[3]).getByText("No username")).toBeTruthy();
+    // D3 (#5014): with no username the kit cell shows the User ID alone.
+    expect(within(rows[3]).queryByText("No username")).toBeNull();
+    expect(within(rows[3]).getByText("6498f03c2d7e5a1b9c40e6d3")).toBeTruthy();
+    expect(
+      within(rows[3]).getByRole("button", { name: "Copy user ID" }),
+    ).toBeTruthy();
     // Each bonus in its own currency; an unreadable one is never THB.
     expect(within(rows[3]).getByText("3.50 USD")).toBeTruthy();
     expect(within(rows[4]).getByText("4.35, currency unknown")).toBeTruthy();
@@ -517,6 +522,20 @@ describe("1B Not paid, with the reason", () => {
     expect(
       within(list).getByText("Under 1.00 THB, so nothing was sent"),
     ).toBeTruthy();
+  });
+
+  it("gives Inviter and Friend the kit's 204px member column on both lists, so a User ID never runs into the next column", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const paid = await table();
+    for (const row of within(paid).getAllByRole("row")) {
+      expect(row.style.gridTemplateColumns).toMatch(/^204px 204px /);
+    }
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    const owedList = await table("Not paid");
+    for (const row of within(owedList).getAllByRole("row")) {
+      expect(row.style.gridTemplateColumns).toMatch(/^204px 204px /);
+    }
   });
 
   it("sends no period and no search, and filters by Why not paid", async () => {
