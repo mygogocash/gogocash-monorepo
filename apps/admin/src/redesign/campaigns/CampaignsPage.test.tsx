@@ -681,21 +681,87 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     ).toBeNull();
   });
 
-  it("a refused approval shows the API's words, not a copy of its own, and nothing reads as approved", async () => {
+  it("1C a refused approval closes the question and keeps the server's words; a newer save waits for Show it before Approve signs it", async () => {
     const user = userEvent.setup();
     const words =
       "This campaign changed while you were reviewing it. Reload it and approve again.";
-    h.approve.mockRejectedValue(refusal(409, words, "CAMPAIGN_CHANGED"));
+    const NEWER = {
+      ...WAITING,
+      copy: {
+        en: {
+          title: "Cashback week, now longer",
+          body: "Two more days to shop.",
+        },
+      },
+      updated_at: "2026-11-15T04:00:00.000Z",
+    };
+    h.approve.mockRejectedValueOnce(refusal(409, words, "CAMPAIGN_CHANGED"));
     renderPage();
     const panel = await openCampaign(user, "Songkran cashback week");
+    // Every read after this one returns the writer's newer save.
+    h.list.mockResolvedValue(listOf([NEWER, ...ALL.slice(1)]));
     await user.click(within(panel).getByRole("button", { name: "Approve" }));
     const ask = screen.getByRole("dialog", {
       name: "Approve Songkran cashback week?",
     });
     await user.click(within(ask).getByRole("button", { name: "Approve" }));
-    expect(await within(ask).findByRole("alert")).toHaveTextContent(words);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Approve Songkran cashback week?",
+        }),
+      ).toBeNull(),
+    );
+    expect(within(panel).getByRole("alert")).toHaveTextContent(words);
     expect(screen.queryByText(/It has been reloaded/)).toBeNull();
     expect(screen.queryByText(/You approved/)).toBeNull();
+    expect(
+      await within(panel).findByText("A newer version was saved."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByText(
+        "Show the newer version first: an approval covers the version on screen.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(
+      within(panel).getByText("Cashback week is here"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText("Cashback week, now longer")).toBeNull();
+    expect(h.approve).toHaveBeenCalledTimes(1);
+    expect(h.approve).toHaveBeenLastCalledWith(
+      "cmp-0001-aaaaaaaa",
+      "2026-11-01T03:00:00.000Z",
+      "TH",
+    );
+
+    h.approve.mockResolvedValueOnce({
+      ...NEWER,
+      approved_by: "admin-a",
+      approved_at: NOW.toISOString(),
+      updated_at: NOW.toISOString(),
+    });
+    await user.click(within(panel).getByRole("button", { name: "Show it" }));
+    expect(
+      within(panel).getByText("Cashback week, now longer"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText(words)).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    const again = screen.getByRole("dialog", {
+      name: "Approve Songkran cashback week?",
+    });
+    await user.click(within(again).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.approve).toHaveBeenCalledTimes(2));
+    expect(h.approve).toHaveBeenLastCalledWith(
+      "cmp-0001-aaaaaaaa",
+      "2026-11-15T04:00:00.000Z",
+      "TH",
+    );
+    expect(
+      await screen.findByText(
+        "You approved Songkran cashback week. It can now be sent.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("1D Sending is switched off: the rule, Send now off with the reason, and writing and counting still work", async () => {
@@ -761,6 +827,154 @@ describe("CampaignsPage (#4239, slice 1)", () => {
         "You started sending Bank holiday notice to 1,420 members.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("a refusal that changes nothing still closes the question and keeps the server's words in the panel", async () => {
+    const user = userEvent.setup();
+    const words = "You cannot approve this campaign.";
+    h.approve.mockRejectedValueOnce(refusal(403, words));
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Approve Songkran cashback week?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Approve Songkran cashback week?",
+        }),
+      ).toBeNull(),
+    );
+    expect(h.approve).toHaveBeenCalledTimes(1);
+    expect(h.approve).toHaveBeenCalledWith(
+      "cmp-0001-aaaaaaaa",
+      "2026-11-01T03:00:00.000Z",
+      "TH",
+    );
+    expect(within(panel).getByRole("alert")).toHaveTextContent(words);
+    expect(screen.queryByText(/You approved/)).toBeNull();
+  });
+
+  it("Send now follows the version on screen: a newer save hides it until Show it, and the count goes stale with the version", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeEnabled();
+    h.list.mockResolvedValue(
+      listOf([
+        ...ALL.slice(0, 6),
+        { ...PLAIN, updated_at: "2026-11-15T04:00:00.000Z" },
+        CANCELLED,
+      ]),
+    );
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ["admin", "campaigns"] });
+    });
+    expect(
+      await within(panel).findByText("A newer version was saved."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: "Send now" }),
+    ).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Show it" }));
+    expect(
+      within(panel).getByText("The campaign changed. Count again."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("a refused send closes the question and keeps the server's words; it never asks again with a stale count", async () => {
+    const user = userEvent.setup();
+    const words =
+      "The audience now resolves to 1388 member(s), not the 1420 you confirmed. Review the audience and try again.";
+    h.send.mockRejectedValue(refusal(409, words));
+    renderPage();
+    const panel = await openCampaign(user, "Bank holiday notice");
+    await user.click(
+      within(panel).getByRole("button", { name: "Count who gets it" }),
+    );
+    await within(panel).findByText("1,420 members get it now.");
+    await user.click(within(panel).getByRole("button", { name: "Send now" }));
+    const ask = screen.getByRole("dialog", {
+      name: "Send Bank holiday notice now?",
+    });
+    await user.click(
+      within(ask).getByRole("checkbox", {
+        name: "I checked what members read and who gets it.",
+      }),
+    );
+    await user.click(
+      within(ask).getByRole("button", { name: "Send to 1,420 members" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", {
+          name: "Send Bank holiday notice now?",
+        }),
+      ).toBeNull(),
+    );
+    expect(within(panel).getByRole("alert")).toHaveTextContent(words);
+    expect(
+      within(panel).getByText("Count who gets it before you send it."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Send now" }),
+    ).toBeDisabled();
+    expect(h.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("an approver gets no Approve on a waiting campaign the server sent without a save time", async () => {
+    const user = userEvent.setup();
+    const { updated_at: _dropped, ...noVersion } = WAITING;
+    h.list.mockResolvedValue(listOf([noVersion, ...ALL.slice(1)]));
+    renderPage();
+    const panel = await openCampaign(user, "Songkran cashback week");
+    expect(within(panel).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(
+      within(panel).getByText(
+        "The server sent no save time for this campaign, so it cannot be approved here.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("two presses of Save draft before the page re-renders create the campaign once", async () => {
+    const user = userEvent.setup();
+    h.create.mockResolvedValue(
+      campaign({
+        id: "cmp-0009-iiiiiiii",
+        name: "Payday push",
+        approval_required: false,
+        created_by: "admin-a",
+        updated_by: "admin-a",
+      }),
+    );
+    renderPage();
+    const panel = await openNewCampaign(user);
+    await fillRequired(user, panel);
+    const saveDraft = within(panel).getByRole("button", { name: "Save draft" });
+    // One act: both clicks land before React re-renders the button as off.
+    act(() => {
+      fireEvent.click(saveDraft);
+      fireEvent.click(saveDraft);
+    });
+    expect(
+      await screen.findByText(
+        "You saved Payday push as a draft. Nothing was sent.",
+      ),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(h.create).toHaveBeenCalledTimes(1);
   });
 
   it("Cancel asks first and shows the result only after the server answers", async () => {

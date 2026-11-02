@@ -694,6 +694,11 @@ export function cancelDialog(
   };
 }
 
+/**
+ * The question before a dated Send for approval. It states the server's
+ * default and works out no rule of its own, so it stays true once #4232 asks
+ * a second admin for every campaign; the message after saving says which.
+ */
 export function scheduleDialog(
   name: string,
   count: number,
@@ -701,7 +706,7 @@ export function scheduleDialog(
 ): ConfirmText {
   return {
     title: `Schedule ${name}?`,
-    consequence: `It is saved to go to ${membersLine(count)} at ${bangkokLine(iso)} Bangkok time. The server sends it then, unless it needs a second admin's approval first.`,
+    consequence: `It will go to ${membersLine(count)} at ${bangkokLine(iso)}, Bangkok time. If the server does not ask a second admin to approve it, it sends then, without one. The message after saving says which. You can cancel it before it sends.`,
     confirmLabel: "Send for approval",
     tone: "primary",
   };

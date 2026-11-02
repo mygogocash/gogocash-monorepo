@@ -430,6 +430,8 @@ describe("campaignsModel (#4239)", () => {
     expect(
       scheduleDialog("Payday push", 1420, "2026-11-20T03:00:00.000Z")
         .consequence,
-    ).toContain("20/11/2026 · 10:00");
+    ).toBe(
+      "It will go to 1,420 members at 20/11/2026 · 10:00, Bangkok time. If the server does not ask a second admin to approve it, it sends then, without one. The message after saving says which. You can cancel it before it sends.",
+    );
   });
 });

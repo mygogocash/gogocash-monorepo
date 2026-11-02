@@ -152,7 +152,6 @@ export default function CampaignsPage() {
           market={market}
           sendingEnabled={list?.sendingEnabled === true}
           busy={busy}
-          writing={writing}
           writes={writes}
           onClose={() => setPanel(null)}
           onEdit={(id) => setPanel({ kind: "edit", id })}

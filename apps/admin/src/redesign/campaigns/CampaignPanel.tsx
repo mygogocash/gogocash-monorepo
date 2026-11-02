@@ -45,10 +45,8 @@ type Props = {
   viewer: Viewer;
   market: string;
   sendingEnabled: boolean;
-  /** The list is being read again or a write runs: every write control waits. */
+  /** The list is being read again or a write runs: every write control and the open question wait. */
   busy: boolean;
-  /** A write runs: the open question shows it is busy. */
-  writing: boolean;
   writes: CampaignWrites;
   onClose: () => void;
   onEdit: (id: string) => void;
@@ -59,7 +57,9 @@ type BodyProps = Omit<Props, "campaign" | "onClose"> & {
   campaign: NotificationCampaign;
 };
 
-type Ask = "approve" | "send" | "cancel";
+/** The open question. A send carries the count the admin confirmed, never a live one. */
+type Ask =
+  { kind: "approve" } | { kind: "send"; count: number } | { kind: "cancel" };
 
 const MUTED = "text-ggc-body text-ggc-ink-muted m-0";
 
@@ -97,60 +97,89 @@ export default function CampaignPanel({ campaign, onClose, ...rest }: Props) {
   );
 }
 
+/**
+ * The body is keyed by the campaign's id, so `shown` keeps the version the
+ * panel opened with while the list is read again under it. What members
+ * read, the details, Approve and Send act on `shown` only; a newer save is
+ * offered with "Show it" and is never approved or sent unseen.
+ */
 function CampaignBody({
   campaign,
   viewer,
   market,
   sendingEnabled,
   busy,
-  writing,
   writes,
   onEdit,
   onDone,
 }: BodyProps) {
   const count = useCountRecipients(market);
+  const [shown, setShown] = useState<NotificationCampaign>(campaign);
   const [counted, setCounted] = useState<{ key: string; value: number } | null>(
     null,
   );
   const [countError, setCountError] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [askError, setAskError] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
 
+  const newer = shown.updated_at !== campaign.updated_at;
   // A count belongs to this audience and this saved version; any change hides it.
-  const key = `${audienceKey(campaign.audience, market)}|${campaign.updated_at ?? ""}`;
+  const key = `${audienceKey(shown.audience, market)}|${shown.updated_at ?? ""}`;
   const fresh = counted !== null && counted.key === key ? counted.value : null;
-  const send = maySend(campaign, viewer, sendingEnabled);
-  const copies = readableCopies(campaign);
-  const iso = whenIso(campaign);
+  // Approve signs exactly the version on screen: never while a newer save
+  // waits, and never without a version to pin (fail closed).
+  const approvable =
+    !newer && Boolean(shown.updated_at) && mayApprove(shown, viewer);
+  const send = newer ? "hidden" : maySend(shown, viewer, sendingEnabled);
+  const copies = readableCopies(shown);
+  const iso = whenIso(shown);
+  // A question stays open only for the version on screen, and a send
+  // question only while the count it carries is still the fresh one.
+  const question =
+    ask !== null && !newer && (ask.kind !== "send" || ask.count === fresh)
+      ? ask
+      : null;
 
   function countNow() {
     setCountError(null);
-    count.mutate(campaign.audience, {
+    count.mutate(shown.audience, {
       onSuccess: (answer) => setCounted({ key, value: answer.recipient_count }),
       onError: (error) => setCountError(serverWords(error)),
     });
   }
 
   function askFirst(next: Ask) {
-    setAskError(null);
+    setPanelError(null);
     setAsk(next);
   }
 
+  function showNewer() {
+    setAsk(null);
+    setPanelError(null);
+    setShown(campaign);
+  }
+
   function confirm() {
-    setAskError(null);
-    const refused = (error: unknown) => setAskError(serverWords(error));
-    if (ask === "approve") {
+    if (question === null) return;
+    setPanelError(null);
+    // A refusal closes the question; the server's words stay in the panel.
+    const refused = (error: unknown) => {
+      setAsk(null);
+      setPanelError(serverWords(error));
+    };
+    if (question.kind === "approve") {
       writes.approve.mutate(
-        { id: campaign.id, shownVersion: campaign.updated_at },
+        { id: shown.id, shownVersion: shown.updated_at },
         { onSuccess: (saved) => onDone(approvedLine(saved)), onError: refused },
       );
-    } else if (ask === "send" && fresh !== null) {
+    } else if (question.kind === "send") {
+      const confirmed = question.count;
       writes.send.mutate(
-        { id: campaign.id, count: fresh },
+        { id: shown.id, count: confirmed },
         {
           onSuccess: (saved) =>
             onDone(
-              `You started sending ${saved.name} to ${membersLine(fresh)}.`,
+              `You started sending ${saved.name} to ${membersLine(confirmed)}.`,
             ),
           onError: (error) => {
             refused(error);
@@ -158,7 +187,7 @@ function CampaignBody({
           },
         },
       );
-    } else if (ask === "cancel") {
+    } else {
       writes.cancel.mutate(campaign.id, {
         onSuccess: (saved) => onDone(`You cancelled ${saved.name}.`),
         onError: refused,
@@ -167,16 +196,16 @@ function CampaignBody({
   }
 
   const dialog: ConfirmText | null =
-    ask === "approve"
-      ? approveDialog(campaign.name)
-      : ask === "send"
-        ? sendDialog(campaign.name, fresh ?? 0)
-        : ask === "cancel"
-          ? cancelDialog(campaign.name, campaign.status)
-          : null;
+    question === null
+      ? null
+      : question.kind === "approve"
+        ? approveDialog(shown.name)
+        : question.kind === "send"
+          ? sendDialog(shown.name, question.count)
+          : cancelDialog(campaign.name, campaign.status);
 
   let secondAdmin;
-  if (mayApprove(campaign, viewer)) {
+  if (approvable) {
     secondAdmin = (
       <>
         <p className={MUTED}>
@@ -184,7 +213,7 @@ function CampaignBody({
           approve it.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={() => askFirst("approve")}>
+          <Button disabled={busy} onClick={() => askFirst({ kind: "approve" })}>
             Approve
           </Button>
         </div>
@@ -193,21 +222,30 @@ function CampaignBody({
         </StateBlock>
       </>
     );
-  } else if (isWaitingForSecondAdmin(campaign)) {
+  } else if (mayApprove(shown, viewer)) {
+    // An approver who may not press Approve yet: a newer save, or no version to pin.
     secondAdmin = (
       <p className={MUTED}>
-        {isWriterOrLastEditor(campaign, viewer.id)
+        {newer
+          ? "Show the newer version first: an approval covers the version on screen."
+          : "The server sent no save time for this campaign, so it cannot be approved here."}
+      </p>
+    );
+  } else if (isWaitingForSecondAdmin(shown)) {
+    secondAdmin = (
+      <p className={MUTED}>
+        {isWriterOrLastEditor(shown, viewer.id)
           ? "You wrote or last edited this campaign, so another admin must approve it."
           : "Waiting for a second admin with approval rights."}
       </p>
     );
-  } else if (campaign.approved_by) {
+  } else if (shown.approved_by) {
     secondAdmin = (
       <p className={MUTED}>
-        {`${campaign.approved_by === viewer.id ? "You" : "Another admin"} approved it on ${bangkokLine(campaign.approved_at)}. Any edit clears the approval.`}
+        {`${shown.approved_by === viewer.id ? "You" : "Another admin"} approved it on ${bangkokLine(shown.approved_at)}. Any edit clears the approval.`}
       </p>
     );
-  } else if (campaign.approval_required === true) {
+  } else if (shown.approval_required === true) {
     secondAdmin = (
       <p className={MUTED}>It needed a second admin and was not approved.</p>
     );
@@ -221,8 +259,23 @@ function CampaignBody({
 
   return (
     <>
-      {campaign.status === "review_required" ? (
-        <Notice tone="rule">{scheduleReviewCopy(campaign)}</Notice>
+      {newer ? (
+        <div className="flex flex-col gap-2">
+          <Notice tone="rule">A newer version was saved.</Notice>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={showNewer}>
+              Show it
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {panelError ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {panelError}
+        </p>
+      ) : null}
+      {shown.status === "review_required" ? (
+        <Notice tone="rule">{scheduleReviewCopy(shown)}</Notice>
       ) : null}
       <DetailPanelSection title="What members read">
         {copies.length === 0 ? (
@@ -265,29 +318,29 @@ function CampaignBody({
         parts={[
           {
             items: [
-              { label: "Sent by", value: channelWords(campaign.channels) },
+              { label: "Sent by", value: channelWords(shown.channels) },
               {
                 label: "Who gets it",
-                value: audienceWords(campaign.audience, market),
+                value: audienceWords(shown.audience, market),
               },
               {
                 label: "Opens in the app",
-                value: campaign.path || "Not set",
-                mono: Boolean(campaign.path),
+                value: shown.path || "Not set",
+                mono: Boolean(shown.path),
               },
               {
                 label: "When",
-                value: iso ? bangkokLine(iso) : whenWords(campaign),
+                value: iso ? bangkokLine(iso) : whenWords(shown),
               },
-              ...(campaign.status === "sent" || campaign.status === "sending"
+              ...(shown.status === "sent" || shown.status === "sending"
                 ? [
                     {
                       label: "Sent to",
-                      value: membersLine(campaign.recipient_count ?? 0),
+                      value: membersLine(shown.recipient_count ?? 0),
                     },
                   ]
                 : []),
-              { label: "Written by", value: writerWords(campaign, viewer.id) },
+              { label: "Written by", value: writerWords(shown, viewer.id) },
             ],
           },
         ]}
@@ -324,7 +377,9 @@ function CampaignBody({
             </Button>
             <Button
               disabled={busy || send !== "on" || fresh === null}
-              onClick={() => askFirst("send")}
+              onClick={() => {
+                if (fresh !== null) askFirst({ kind: "send", count: fresh });
+              }}
             >
               Send now
             </Button>
@@ -346,7 +401,7 @@ function CampaignBody({
             <Button
               variant="dangerOutline"
               disabled={busy}
-              onClick={() => askFirst("cancel")}
+              onClick={() => askFirst({ kind: "cancel" })}
             >
               Cancel campaign
             </Button>
@@ -360,8 +415,7 @@ function CampaignBody({
         confirmLabel={dialog?.confirmLabel ?? ""}
         tone={dialog?.tone}
         check={dialog?.check}
-        busy={writing}
-        error={askError}
+        busy={busy}
         onConfirm={() => confirm()}
         onCancel={() => setAsk(null)}
       />

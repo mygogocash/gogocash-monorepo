@@ -1,7 +1,7 @@
 "use client";
 
 import type { NotificationCampaign } from "@gogocash/contracts";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { marketDisplayName } from "@/lib/marketFilter";
 
@@ -76,6 +76,11 @@ export default function NewCampaignPanel({
   const [countError, setCountError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  // A second press that lands before the page re-renders must not save
+  // twice: the ref drops it at once, and `saving` draws the save buttons and
+  // the question off until the server answers.
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   const audience = draftAudience(draft);
   const key = audienceKey(audience, market);
@@ -110,6 +115,7 @@ export default function NewCampaignPanel({
   }
 
   function save(mode: "draft" | "approval") {
+    if (submitting.current) return;
     const problems = draftProblems(draft, {
       nowMs: Date.now(),
       schedule: mode === "approval",
@@ -119,6 +125,8 @@ export default function NewCampaignPanel({
       setSaveError(problems[0]);
       return;
     }
+    submitting.current = true;
+    setSaving(true);
     writes.save.mutate(
       {
         id: campaign?.id ?? null,
@@ -130,6 +138,10 @@ export default function NewCampaignPanel({
       {
         onSuccess: (saved) => onDone(savedLine(saved, mode)),
         onError: (error) => setSaveError(serverWords(error)),
+        onSettled: () => {
+          submitting.current = false;
+          setSaving(false);
+        },
       },
     );
   }
@@ -157,13 +169,13 @@ export default function NewCampaignPanel({
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
-              disabled={busy || forDraft.length > 0}
+              disabled={busy || saving || forDraft.length > 0}
               onClick={() => save("draft")}
             >
               Save draft
             </Button>
             <Button
-              disabled={busy || forApproval.length > 0}
+              disabled={busy || saving || forApproval.length > 0}
               onClick={sendForApproval}
             >
               Send for approval
@@ -323,7 +335,7 @@ export default function NewCampaignPanel({
         consequence={question.consequence}
         confirmLabel={question.confirmLabel}
         tone={question.tone}
-        busy={writing}
+        busy={busy || saving}
         error={asking ? saveError : null}
         onConfirm={() => save("approval")}
         onCancel={() => setAsking(false)}
