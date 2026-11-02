@@ -58,6 +58,30 @@ export const FIXTURE_SETTLING_QUEST: ResponseQuestDate = {
 
 export const FIXTURE_SETTLING_LOCKS_AT = new Date("2026-11-07T09:00:00+07:00");
 
+/**
+ * The server's own pay date for October's round, as production stores it:
+ * midnight Bangkok on 8 Nov, 15 hours after the 7-day arithmetic's 09:00 on
+ * 7 Nov. The stored date wins, so the emails wait for it.
+ */
+export const FIXTURE_SCHEDULED_AT = new Date("2026-11-08T00:00:00+07:00");
+
+export const FIXTURE_SCHEDULED_QUEST: ResponseQuestDate = {
+  ...FIXTURE_SETTLING_QUEST,
+  _id: "q_oct_2026_scheduled",
+  name: "GGQ October 2026 (scheduled)",
+  reward_distribution_scheduled_at: FIXTURE_SCHEDULED_AT.toISOString(),
+};
+
+/** October's round saved with a 3-day delay: it settles 09:00 Bangkok on 3 Nov. */
+export const FIXTURE_DELAY3_QUEST: ResponseQuestDate = {
+  ...FIXTURE_SETTLING_QUEST,
+  _id: "q_oct_2026_delay3",
+  name: "GGQ October 2026 (3 days)",
+  reward_distribution_delay_days: 3,
+};
+
+export const FIXTURE_DELAY3_LOCKS_AT = new Date("2026-11-03T09:00:00+07:00");
+
 /** November's round: still running. */
 export const FIXTURE_RUNNING_QUEST: ResponseQuestDate = {
   ...FIXTURE_FINAL_QUEST,

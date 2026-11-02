@@ -41,6 +41,7 @@ import {
   canPayQuestPrize,
   defaultQuestId,
   isQuestPrizeCurrency,
+  listReadAfterLock,
   orderedQuests,
   paidWords,
   prizeCurrency,
@@ -48,9 +49,11 @@ import {
   questOptionLabel,
   questPrizeKey,
   questPrizeRequest,
+  staleListLine,
   WINNERS_PAGE_SIZES,
   winnerEmails,
   winnersGate,
+  winnersOrderFixedAt,
 } from "./questWinnersModel";
 
 const TITLE = "Winners";
@@ -116,6 +119,10 @@ export default function QuestWinnersPage() {
     queryKey: questListQueryKey,
     queryFn: fetchAdminQuests,
     retry: false,
+    // The gate reads the quest's stored dates. The admin client does not
+    // refetch on mount, so a quest cached before its pay date was stored or
+    // moved would open the emails on the old date when the admin comes back.
+    refetchOnMount: "always",
   });
   const quests = useMemo(() => orderedQuests(listQ.data ?? []), [listQ.data]);
   const [picked, setPicked] = useState("");
@@ -130,6 +137,30 @@ export default function QuestWinnersPage() {
     enabled: questId !== "",
     retry: false,
   });
+
+  const gate = quest ? winnersGate(quest, nowMs) : null;
+  // A final round's emails need a list read after its lock (review round 3).
+  const listCurrent =
+    quest !== null && listReadAfterLock(quest, boardQ.dataUpdatedAt, nowMs);
+  const readBeforeLock =
+    gate?.final === true && boardQ.data !== undefined && !listCurrent;
+  // Such a list is read again on its own, once per round and lock: the page
+  // left open across the lock, or a list cached before it and served again on
+  // return. A failed read keeps the error block and its Try again.
+  const lockMs = quest ? (winnersOrderFixedAt(quest)?.getTime() ?? 0) : 0;
+  const rereadKey =
+    readBeforeLock && !boardQ.isFetching && !boardQ.isError
+      ? `${questId}@${lockMs}`
+      : "";
+  const rereadFor = useRef("");
+  useEffect(() => {
+    if (rereadKey === "" || rereadFor.current === rereadKey) return;
+    rereadFor.current = rereadKey;
+    void queryClient.refetchQueries({
+      queryKey: questLeaderboardQueryKey(questId),
+      exact: true,
+    });
+  }, [rereadKey, questId, queryClient]);
 
   const [paging, setPaging] = useState<Paging>({
     questId: "",
@@ -225,7 +256,7 @@ export default function QuestWinnersPage() {
     );
   }
 
-  if (!quest) {
+  if (!quest || !gate) {
     return (
       <Shell>
         <StateBlock
@@ -237,11 +268,17 @@ export default function QuestWinnersPage() {
     );
   }
 
-  const gate = winnersGate(quest, nowMs);
   const board = boardQ.data;
   const rows = [...(board?.data ?? [])].sort((a, b) => a.rank - b.rank);
   const fromOtherRound = board?.data_source === "latest_available";
-  const emailsOpen = gate.final && !fromOtherRound;
+  const emailsOpen = gate.final && !fromOtherRound && listCurrent;
+  const line = readBeforeLock ? staleListLine(quest) : gate.line;
+  /** What an email cell says while the emails stay off. */
+  const hiddenEmailWords = !gate.final
+    ? "Hidden until final"
+    : fromOtherRound
+      ? "From another round"
+      : "Hidden until the list reloads";
   // A failed reload keeps the last rows in the cache; the error block replaces
   // the table, so the copy-all control goes with it.
   const emails = emailsOpen && !boardQ.isError ? winnerEmails(rows) : [];
@@ -272,6 +309,7 @@ export default function QuestWinnersPage() {
   // must not offer the old one again.
   const stillPayable = payTarget
     ? payTarget.questId === questId &&
+      emailsOpen &&
       rows.some(
         (row) =>
           row.rank === payTarget.row.rank &&
@@ -281,6 +319,16 @@ export default function QuestWinnersPage() {
           paidWords(row) === "Unpaid",
       )
     : false;
+  // Why the panel's Pay is off, in one line. After a refusal the list reloads:
+  // until it has, and while it has failed, the rows on screen are the ones the
+  // server just refused, so Pay waits instead of sending a second credit.
+  const payHold = boardQ.isError
+    ? "The list did not load again. Close this panel and pick the row once it loads."
+    : boardQ.isFetching
+      ? "Reading the list again before another go."
+      : stillPayable
+        ? null
+        : "The list changed since you opened this prize. Close this panel and pick the row again.";
 
   async function copyAllEmails() {
     try {
@@ -321,7 +369,7 @@ export default function QuestWinnersPage() {
         if (!emailsOpen) {
           return (
             <span className="text-ggc-body text-ggc-ink-muted">
-              Hidden until final
+              {hiddenEmailWords}
             </span>
           );
         }
@@ -427,7 +475,7 @@ export default function QuestWinnersPage() {
         }}
       />
 
-      <Notice tone={gate.line.tone}>{gate.line.text}</Notice>
+      <Notice tone={line.tone}>{line.text}</Notice>
 
       {fromOtherRound ? (
         <Notice tone="rule">
@@ -435,7 +483,14 @@ export default function QuestWinnersPage() {
         </Notice>
       ) : null}
 
-      {shownNote ? (
+      {shownNote?.tone === "rule" ? (
+        // The amber Notice has no role of its own; a failed copy is announced.
+        <div role="alert">
+          <Notice ref={noteRef} tabIndex={-1} tone="rule">
+            {shownNote.text}
+          </Notice>
+        </div>
+      ) : shownNote ? (
         <Notice ref={noteRef} tabIndex={-1} tone={shownNote.tone}>
           {shownNote.text}
         </Notice>
@@ -446,15 +501,24 @@ export default function QuestWinnersPage() {
           <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
             Winners
           </h2>
-          {emails.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="secondary"
-              icon="copy"
-              onClick={() => void copyAllEmails()}
+              variant="text"
+              disabled={boardQ.isFetching}
+              onClick={() => void boardQ.refetch()}
             >
-              Copy all winner emails
+              Refresh
             </Button>
-          ) : null}
+            {emails.length > 0 ? (
+              <Button
+                variant="secondary"
+                icon="copy"
+                onClick={() => void copyAllEmails()}
+              >
+                Copy all winner emails
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {boardQ.isLoading ? (
@@ -502,7 +566,7 @@ export default function QuestWinnersPage() {
           <WinnerPayPanel
             row={payTarget.row}
             questLabel={payTarget.questLabel}
-            stillPayable={stillPayable}
+            hold={payHold}
             busy={payM.isPending}
             error={payError}
             attempt={attempt}

@@ -96,6 +96,12 @@ vi.mock("next-auth/react", () => ({
       : { status: "unauthenticated", data: null },
 }));
 
+import {
+  questLeaderboardQueryKey,
+  questListQueryKey,
+} from "@/lib/query/questQueries";
+import type { QuestLeaderboardResponse } from "@/types/quest";
+
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import QuestWinnersPage from "./QuestWinnersPage";
 import {
@@ -103,6 +109,8 @@ import {
   FIXTURE_FINAL_QUEST,
   FIXTURE_NOW_MS,
   FIXTURE_ROWS,
+  FIXTURE_SCHEDULED_AT,
+  FIXTURE_SCHEDULED_QUEST,
   FIXTURE_SETTLING_LOCKS_AT,
   FIXTURE_SETTLING_QUEST,
   leaderboardFor,
@@ -153,10 +161,11 @@ const PAY_PANEL = { name: "Pay a prize into the wallet" } as const;
 const LIST_CHANGED =
   "The list changed since you opened this prize. Close this panel and pick the row again.";
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <QuestWinnersPage />
@@ -191,6 +200,26 @@ async function table() {
   return screen.findByRole("table", { name: "Winners" });
 }
 
+/**
+ * Moves the wall clock (what a read of the list is stamped with) and the
+ * page's 30 s clock together, as time passing does.
+ */
+function moveClockTo(ms: number) {
+  vi.spyOn(Date, "now").mockReturnValue(ms);
+  act(() => clock.set(ms));
+}
+
+/** The green Notice is announced as a status; the amber one carries the rule look. */
+function expectTone(el: HTMLElement, tone: "confirmation" | "rule") {
+  if (tone === "confirmation") {
+    expect(el.getAttribute("role")).toBe("status");
+    expect(el.className.split(" ")).toContain("bg-ggc-accent-tint");
+  } else {
+    expect(el.getAttribute("role")).toBeNull();
+    expect(el.className.split(" ")).toContain("bg-ggc-notice");
+  }
+}
+
 function rowFor(tableEl: HTMLElement, name: string): HTMLElement {
   const row = within(tableEl)
     .getAllByRole("row")
@@ -211,11 +240,12 @@ describe("1A Winners", () => {
       (screen.getByRole("combobox", { name: "Quest" }) as HTMLSelectElement)
         .value,
     ).toBe("q_sep_2026");
-    expect(
+    expectTone(
       screen.getByText(
         `Final: safe to announce. The order was fixed on ${formatDateTimeLine(FIXTURE_FINAL_FIXED_AT)}.`,
       ),
-    ).toBeTruthy();
+      "confirmation",
+    );
 
     const krit = rowFor(tableEl, "Krit");
     expect(within(krit).getByText("2")).toBeTruthy();
@@ -270,7 +300,30 @@ describe("1A Winners", () => {
     expect(document.activeElement).toBe(copyAll);
   });
 
-  it("given the clipboard refuses > then one line says to copy each email", async () => {
+  it("given two winners share one address > then Copy all copies it once", async () => {
+    const user = userEvent.setup();
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(
+        FIXTURE_FINAL_QUEST,
+        FIXTURE_ROWS.map((row) =>
+          row.rank === 3 ? { ...row, email: "krit@example.com" } : row,
+        ),
+      ),
+    );
+    renderPage();
+    await table();
+
+    await user.click(
+      screen.getByRole("button", { name: "Copy all winner emails" }),
+    );
+
+    expect(await navigator.clipboard.readText()).toBe(
+      "ploy@example.com, krit@example.com, arm@example.com, mew@example.com",
+    );
+    expect(await screen.findByText("Copied 4 winner emails.")).toBeTruthy();
+  });
+
+  it("given the clipboard refuses > then one line, announced, says to copy each email", async () => {
     const user = userEvent.setup();
     renderPage();
     await table();
@@ -282,11 +335,9 @@ describe("1A Winners", () => {
       screen.getByRole("button", { name: "Copy all winner emails" }),
     );
 
-    expect(
-      await screen.findByText(
-        "Could not copy the emails. Copy each one from the list.",
-      ),
-    ).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not copy the emails. Copy each one from the list.",
+    );
   });
 
   it("pages the list, 10 rows first", async () => {
@@ -338,7 +389,7 @@ describe("1A Winners", () => {
       source_end_date: "2026-08-31",
     });
     renderPage();
-    await table();
+    const tableEl = await table();
 
     expect(
       screen.getByText(
@@ -346,6 +397,9 @@ describe("1A Winners", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("krit@example.com")).toBeNull();
+    // The round is final; the email cells say why they are empty.
+    expect(within(tableEl).getAllByText("From another round")).toHaveLength(6);
+    expect(within(tableEl).queryByText("Hidden until final")).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Pay into wallet/ }),
     ).toBeNull();
@@ -367,11 +421,12 @@ describe("1B Not final yet", () => {
     renderPage();
     const tableEl = await table();
 
-    expect(
+    expectTone(
       screen.getByText(
         `Not final yet: the order locks on ${formatDateTimeLine(FIXTURE_SETTLING_LOCKS_AT)}. Emails stay hidden until then.`,
       ),
-    ).toBeTruthy();
+      "rule",
+    );
     expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
     expect(within(tableEl).getAllByText("Hidden until final")).toHaveLength(6);
     expect(
@@ -406,6 +461,10 @@ describe("1C Pay a prize into the wallet", () => {
     const panel = await openPanel(user);
 
     expect(within(panel).getByText("GGQ September 2026")).toBeTruthy();
+    expect(within(panel).getByText(FIXTURE_ROWS[1].user_id)).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Copy user ID of Krit" }),
+    ).toBeTruthy();
     expect(within(panel).getByText("800.00 THB")).toBeTruthy();
     expect(within(panel).getByText("Unpaid")).toBeTruthy();
     expect(
@@ -501,7 +560,53 @@ describe("1C Pay a prize into the wallet", () => {
       ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
     );
     await waitFor(() => expect(tick.checked).toBe(false));
-    expect(tick.disabled).toBe(false);
+    // Ticked again once the reloaded list still shows Krit unpaid on rank 2.
+    await waitFor(() => expect(tick.disabled).toBe(false));
+  });
+
+  it("given a refusal > then Pay stays off while the list reloads, so no second credit goes out on the old list", async () => {
+    const user = userEvent.setup();
+    api.post.mockRejectedValue(
+      refusal(409, ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE),
+    );
+    const panel = await openPanel(user);
+    const reload = pending<QuestLeaderboardResponse>();
+    api.fetchQuestLeaderboard.mockReturnValueOnce(reload.promise);
+    const tick = within(panel).getByRole("checkbox") as HTMLInputElement;
+
+    await user.click(tick);
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Pay 800.00 THB into the wallet",
+      }),
+    );
+    expect((await within(panel).findByRole("alert")).textContent).toBe(
+      ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
+    );
+    await waitFor(() =>
+      expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2),
+    );
+
+    expect(
+      within(panel).getByText("Reading the list again before another go."),
+    ).toBeTruthy();
+    expect(tick.disabled).toBe(true);
+    await user.click(tick);
+    expect(tick.checked).toBe(false);
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Pay 800.00 THB into the wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    reload.resolve(leaderboardFor(FIXTURE_FINAL_QUEST));
+    await waitFor(() => expect(tick.disabled).toBe(false));
+    expect(
+      within(panel).queryByText("Reading the list again before another go."),
+    ).toBeNull();
   });
 
   it("closes on Escape and hands focus back to the opener", async () => {
@@ -876,10 +981,29 @@ describe("1E Could not load", () => {
     expect(
       screen.queryByRole("button", { name: "Copy all winner emails" }),
     ).toBeNull();
+
+    // Beside "Could not load winners", the panel offers no second credit.
+    expect(
+      within(panel).getByText(
+        "The list did not load again. Close this panel and pick the row once it loads.",
+      ),
+    ).toBeTruthy();
+    const tick = within(panel).getByRole("checkbox") as HTMLInputElement;
+    expect(tick.disabled).toBe(true);
+    await user.click(tick);
+    expect(
+      (
+        within(panel).getByRole("button", {
+          name: "Pay 800.00 THB into the wallet",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
-  it("given the quest list fails > then Could not load quests", async () => {
-    api.fetchAdminQuests.mockRejectedValue(
+  it("given the quest list fails > then Could not load quests, and Try again reads it again", async () => {
+    const user = userEvent.setup();
+    api.fetchAdminQuests.mockRejectedValueOnce(
       refusal(403, "You don't have permission for this action."),
     );
     renderPage();
@@ -887,6 +1011,10 @@ describe("1E Could not load", () => {
     expect(
       screen.getByText("You don't have permission for this action."),
     ).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await table()).toBeTruthy();
+    expect(api.fetchAdminQuests).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1036,7 +1164,7 @@ describe("loading", () => {
 });
 
 describe("the page's clock", () => {
-  it("given the page stays open past the lock > then the round turns final without a reload", async () => {
+  it("given the page stays open past the lock > then the list is read again, and emails show only from the list read after the lock", async () => {
     api.fetchAdminQuests.mockResolvedValue([FIXTURE_SETTLING_QUEST]);
     api.fetchQuestLeaderboard.mockResolvedValue(
       leaderboardFor(FIXTURE_SETTLING_QUEST),
@@ -1044,18 +1172,160 @@ describe("the page's clock", () => {
     renderPage();
     const tableEl = await table();
     expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
+    const reread = pending<QuestLeaderboardResponse>();
+    api.fetchQuestLeaderboard.mockReturnValueOnce(reread.promise);
 
-    act(() => clock.set(FIXTURE_SETTLING_LOCKS_AT.getTime() + 60_000));
+    // 08:50 list on screen, and the 30 s clock crosses 09:00.
+    moveClockTo(FIXTURE_SETTLING_LOCKS_AT.getTime() + 60_000);
+
+    await waitFor(() =>
+      expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2),
+    );
+    expectTone(
+      screen.getByText(
+        `The order was fixed on ${formatDateTimeLine(FIXTURE_SETTLING_LOCKS_AT)}, after this list was read. Emails stay hidden until the list is read again.`,
+      ),
+      "rule",
+    );
+    expect(screen.queryByText(/^Final: safe to announce/)).toBeNull();
+    expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
+    expect(
+      within(tableEl).getAllByText("Hidden until the list reloads"),
+    ).toHaveLength(6);
+    expect(
+      screen.queryByRole("button", { name: "Copy all winner emails" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Pay into wallet/ }),
+    ).toBeNull();
+
+    reread.resolve(leaderboardFor(FIXTURE_SETTLING_QUEST));
 
     expect(
       await screen.findByText(
-        /^Final: safe to announce\. The order was fixed on/,
+        `Final: safe to announce. The order was fixed on ${formatDateTimeLine(FIXTURE_SETTLING_LOCKS_AT)}.`,
       ),
     ).toBeTruthy();
     expect(within(await table()).getByText("krit@example.com")).toBeTruthy();
     expect(
+      screen.getByRole("button", { name: "Copy all winner emails" }),
+    ).toBeTruthy();
+    expect(
       screen.getByRole("button", { name: "Pay into wallet for rank 2, Krit" }),
     ).toBeTruthy();
+    expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2);
+  });
+
+  it("given a list cached before the lock and the admin returns after it > then the page reads it again before any email shows", async () => {
+    const lockMs = FIXTURE_SETTLING_LOCKS_AT.getTime();
+    // The admin client: no refetch on mount, two minute stale time.
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
+        mutations: { retry: false },
+      },
+    });
+    client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
+      updatedAt: lockMs - 10 * 60_000,
+    });
+    client.setQueryData(
+      questLeaderboardQueryKey(FIXTURE_SETTLING_QUEST._id),
+      leaderboardFor(FIXTURE_SETTLING_QUEST),
+      { updatedAt: lockMs - 10 * 60_000 },
+    );
+    api.fetchAdminQuests.mockResolvedValue([FIXTURE_SETTLING_QUEST]);
+    const reread = pending<QuestLeaderboardResponse>();
+    api.fetchQuestLeaderboard.mockReturnValueOnce(reread.promise);
+    vi.spyOn(Date, "now").mockReturnValue(lockMs + 60 * 60_000);
+    clock.nowMs = lockMs + 60 * 60_000;
+
+    renderPage(client);
+    const tableEl = await table();
+
+    expect(within(tableEl).getByText("Krit")).toBeTruthy();
+    expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Copy all winner emails" }),
+    ).toBeNull();
+    await waitFor(() =>
+      expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(1),
+    );
+
+    reread.resolve(leaderboardFor(FIXTURE_SETTLING_QUEST));
+    expect(
+      await within(await table()).findByText("krit@example.com"),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Copy all winner emails" }),
+    ).toBeTruthy();
+  });
+
+  it("given the quest cached before its pay date was stored and the admin returns > then the page reads the quest again and the emails wait for that date", async () => {
+    // 10:00 on 7 Nov: past the cached 7-day lock, before the stored date.
+    const now = FIXTURE_SETTLING_LOCKS_AT.getTime() + 60 * 60_000;
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, refetchOnMount: false, staleTime: 120_000 },
+        mutations: { retry: false },
+      },
+    });
+    client.setQueryData(questListQueryKey, [FIXTURE_SETTLING_QUEST], {
+      updatedAt: now - 5 * 60_000,
+    });
+    const fresh = {
+      ...FIXTURE_SCHEDULED_QUEST,
+      _id: FIXTURE_SETTLING_QUEST._id,
+    };
+    api.fetchAdminQuests.mockResolvedValue([fresh]);
+    api.fetchQuestLeaderboard.mockResolvedValue(leaderboardFor(fresh));
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    clock.nowMs = now;
+
+    renderPage(client);
+
+    expect(
+      await screen.findByText(
+        `Not final yet: the order locks on ${formatDateTimeLine(FIXTURE_SCHEDULED_AT)}. Emails stay hidden until then.`,
+      ),
+    ).toBeTruthy();
+    expect(api.fetchAdminQuests).toHaveBeenCalledTimes(1);
+    const tableEl = await table();
+    expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Copy all winner emails" }),
+    ).toBeNull();
+  });
+
+  it("given a stored pay date > then the emails wait for it, past the 7-day arithmetic, and show from the list read at it", async () => {
+    api.fetchAdminQuests.mockResolvedValue([FIXTURE_SCHEDULED_QUEST]);
+    api.fetchQuestLeaderboard.mockResolvedValue(
+      leaderboardFor(FIXTURE_SCHEDULED_QUEST),
+    );
+    // 10:00 on 7 Nov: past the 7-day arithmetic, before the stored date.
+    const sevenDays = FIXTURE_SETTLING_LOCKS_AT.getTime() + 60 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(sevenDays);
+    clock.nowMs = sevenDays;
+    renderPage();
+    const tableEl = await table();
+
+    expect(
+      screen.getByText(
+        `Not final yet: the order locks on ${formatDateTimeLine(FIXTURE_SCHEDULED_AT)}. Emails stay hidden until then.`,
+      ),
+    ).toBeTruthy();
+    expect(within(tableEl).queryByText("krit@example.com")).toBeNull();
+
+    moveClockTo(FIXTURE_SCHEDULED_AT.getTime());
+
+    expect(
+      await within(await table()).findByText("krit@example.com"),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(
+        `Final: safe to announce. The order was fixed on ${formatDateTimeLine(FIXTURE_SCHEDULED_AT)}.`,
+      ),
+    ).toBeTruthy();
+    expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2);
   });
 
   it("given a new round starts while the page is open > then the page stays on the round it opened on", async () => {
@@ -1078,5 +1348,40 @@ describe("the page's clock", () => {
 
     expect(picker.value).toBe("q_sep_2026");
     expect(api.fetchQuestLeaderboard).not.toHaveBeenCalledWith(december._id);
+  });
+});
+
+describe("Refresh", () => {
+  it("reads the winners list again, and is off while it reads", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const reread = pending<QuestLeaderboardResponse>();
+    api.fetchQuestLeaderboard.mockReturnValueOnce(reread.promise);
+    const refresh = screen.getByRole("button", {
+      name: "Refresh",
+    }) as HTMLButtonElement;
+    expect(refresh.disabled).toBe(false);
+
+    await user.click(refresh);
+
+    await waitFor(() =>
+      expect(api.fetchQuestLeaderboard).toHaveBeenCalledTimes(2),
+    );
+    expect(refresh.disabled).toBe(true);
+    reread.resolve(
+      leaderboardFor(
+        FIXTURE_FINAL_QUEST,
+        withKrit({
+          payout_status: "paid",
+          payout_conversion_id: "c2",
+          payout_conversion_number: 9002,
+        }),
+      ),
+    );
+    await waitFor(() => expect(refresh.disabled).toBe(false));
+    expect(
+      within(rowFor(await table(), "Krit")).getByText("Paid"),
+    ).toBeTruthy();
   });
 });

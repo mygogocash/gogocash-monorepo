@@ -175,6 +175,41 @@ export function winnersGate(quest: GateQuest, nowMs: number): WinnersGate {
   }
 }
 
+/**
+ * Whether the list on screen was read once the order was fixed, so its emails,
+ * Copy all and Pay into wallet may show. A list read before the lock and still
+ * on screen is the old order: the page left open across 09:00 while the 30 s
+ * clock turns the round final, or a list cached before the lock and served
+ * again when the admin comes back (the admin client does not refetch on
+ * mount).
+ *
+ * `readAtMs` is when the list was read (`dataUpdatedAt`; 0 when nothing was).
+ * A lock still ahead of `nowMs` (a round paid before it) or one that cannot be
+ * read (a paid round with unreadable dates) puts no bound on the read: the
+ * list is then the record of who was paid.
+ */
+export function listReadAfterLock(
+  quest: GateQuest,
+  readAtMs: number,
+  nowMs: number,
+): boolean {
+  if (!(readAtMs > 0)) return false;
+  const fixedMs = winnersOrderFixedAt(quest)?.getTime() ?? null;
+  if (fixedMs === null || fixedMs > nowMs) return true;
+  return readAtMs >= fixedMs;
+}
+
+/** The amber line while a final round's list on screen predates its lock. */
+export function staleListLine(quest: GateQuest): WinnersLine {
+  const fixedAt = winnersOrderFixedAt(quest) ?? quest.end_date;
+  return {
+    tone: "rule",
+    text: `The order was fixed on ${formatDateTimeLine(
+      fixedAt,
+    )}, after this list was read. Emails stay hidden until the list is read again.`,
+  };
+}
+
 /** The quest's name, else its dates: "Quest 01/06/2026 to 30/06/2026". */
 export function questOptionLabel(quest: ResponseQuestDate): string {
   const name = quest.name?.trim();

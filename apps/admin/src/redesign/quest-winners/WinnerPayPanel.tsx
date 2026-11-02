@@ -22,10 +22,11 @@ type Props = {
   row: QuestLeaderboardRow;
   questLabel: string;
   /**
-   * The member still holds this rank, unpaid, with the same prize, on the
-   * list as last loaded.
+   * Why Pay is off, in one line: the list is reloading or failed to reload, or
+   * it no longer shows this member on this rank, unpaid, with this prize. Null
+   * when the list as last loaded still does.
    */
-  stillPayable: boolean;
+  hold: string | null;
   busy: boolean;
   /** The server's refusal, as it came. */
   error: string | null;
@@ -43,7 +44,7 @@ type Props = {
 export default function WinnerPayPanel({
   row,
   questLabel,
-  stillPayable,
+  hold,
   busy,
   error,
   attempt,
@@ -88,7 +89,7 @@ export default function WinnerPayPanel({
           actionLabel={busy ? "Paying…" : `Pay ${prize} into the wallet`}
           onAction={() => onPay(reason)}
           resetKey={`${row.rank}:${row.user_id}:${attempt}`}
-          disabled={busy || !stillPayable || reasonMissing}
+          disabled={busy || hold !== null || reasonMissing}
         />
       }
     >
@@ -121,12 +122,7 @@ export default function WinnerPayPanel({
       ) : (
         <StateBlock variant="waiting">{reasonBox}</StateBlock>
       )}
-      {stillPayable ? null : (
-        <Notice tone="rule">
-          The list changed since you opened this prize. Close this panel and
-          pick the row again.
-        </Notice>
-      )}
+      {hold === null ? null : <Notice tone="rule">{hold}</Notice>}
       {error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {error}
