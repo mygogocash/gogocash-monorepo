@@ -1,0 +1,461 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DETAIL_FAILED,
+  FIXTURE_PLANS,
+  FIXTURE_STATS,
+  PLAN_DRAFT,
+  PLAN_MONTHLY,
+  PLAN_YEARLY,
+  SUB_ACTIVE,
+  SUB_CANCELLED,
+  SUB_FAILED,
+  SUB_PAUSED,
+  SUB_TRIAL,
+} from "./subscriptionFixtures";
+import {
+  BILLING_OPTIONS,
+  FREE_TRIAL_NOT_AVAILABLE,
+  PLAN_FILTER_ALL,
+  PLAN_STATUS_OPTIONS,
+  STATUS_FILTER_OPTIONS,
+  addDays,
+  cycleWords,
+  daysWords,
+  failedNotice,
+  failedPayment,
+  memberWords,
+  nextPaymentItem,
+  panelSubLine,
+  planLine,
+  subscribersLine,
+  parseStatusFilter,
+  paymentLine,
+  planBodyFrom,
+  planDraftChanged,
+  planDraftFrom,
+  planDraftProblems,
+  planFilterOptions,
+  planStatusPill,
+  priceWords,
+  renewalWords,
+  startedSubLine,
+  subscriptionFrames,
+  subscriptionStatusPill,
+  subscriptionStatusWords,
+  subscriptionsQuery,
+} from "./subscriptionModel";
+
+describe("status words (decision 2, 27 Oct)", () => {
+  it("names Trialing Free trial and Past due Payment failed", () => {
+    expect(subscriptionStatusWords("trialing")).toBe("Free trial");
+    expect(subscriptionStatusWords("past_due")).toBe("Payment failed");
+    expect(subscriptionStatusWords("active")).toBe("Active");
+    expect(subscriptionStatusWords("paused")).toBe("Paused");
+    expect(subscriptionStatusWords("cancelled")).toBe("Cancelled");
+  });
+
+  it("never prints the raw API word for the five known statuses", () => {
+    for (const option of STATUS_FILTER_OPTIONS.slice(1)) {
+      expect(subscriptionStatusWords(option.value)).toBe(option.label);
+      expect(subscriptionStatusWords(option.value)).not.toMatch(
+        /_|Trialing|Past due/,
+      );
+    }
+  });
+
+  it("draws the kit pill for each status", () => {
+    expect(subscriptionStatusPill("trialing")).toEqual({
+      status: "Free trial",
+    });
+    expect(subscriptionStatusPill("past_due")).toEqual({
+      status: "Payment failed",
+    });
+    expect(subscriptionStatusPill("active")).toEqual({ status: "Active" });
+    expect(subscriptionStatusPill("paused")).toEqual({ status: "Paused" });
+    expect(subscriptionStatusPill("cancelled")).toEqual({
+      label: "Cancelled",
+      tone: "danger",
+    });
+  });
+
+  it("says an unknown status in sentence case, neutral", () => {
+    expect(subscriptionStatusPill("expired")).toEqual({
+      label: "Expired",
+      tone: "neutral",
+    });
+    expect(subscriptionStatusWords("on_hold")).toBe("On hold");
+    expect(subscriptionStatusWords("")).toBe("—");
+  });
+
+  it("offers Any status first, then the five words in board order", () => {
+    expect(STATUS_FILTER_OPTIONS.map((option) => option.label)).toEqual([
+      "Any status",
+      "Active",
+      "Free trial",
+      "Payment failed",
+      "Paused",
+      "Cancelled",
+    ]);
+    expect(parseStatusFilter("past_due")).toBe("past_due");
+    expect(parseStatusFilter("expired")).toBe("");
+  });
+});
+
+describe("frames", () => {
+  it("draws the three frames with the free-trial line Not available (R116)", () => {
+    const frames = subscriptionFrames(FIXTURE_STATS);
+    expect(frames.map((frame) => frame.label)).toEqual([
+      "Active subscriptions",
+      "Cancelled",
+      "Value of active plans",
+    ]);
+    expect(frames[0]).toMatchObject({
+      value: "842",
+      unit: "members",
+      foot: FREE_TRIAL_NOT_AVAILABLE,
+    });
+    expect(FREE_TRIAL_NOT_AVAILABLE).toBe("On a free trial: Not available");
+    expect(frames[1]).toMatchObject({
+      value: "210",
+      unit: "members",
+      foot: "Since the plans started",
+    });
+    expect(frames[2]).toMatchObject({
+      value: "66,518.00",
+      unit: "THB",
+      foot: "Each active plan at its price",
+    });
+  });
+
+  it("says member for one, and never guesses a free-trial count", () => {
+    const frames = subscriptionFrames({
+      totalSubscriptions: 1,
+      activeSubscriptions: 1,
+      cancelledSubscriptions: 1,
+      activePlanValue: 0,
+    });
+    expect(frames[0].unit).toBe("member");
+    expect(frames[1].unit).toBe("member");
+    expect(frames[2].value).toBe("0.00");
+    expect(String(frames[0].foot)).not.toMatch(/\d/);
+  });
+});
+
+describe("plans", () => {
+  it("prints the price with its cycle", () => {
+    expect(priceWords(PLAN_MONTHLY)).toBe("79.00 THB a month");
+    expect(priceWords(PLAN_YEARLY)).toBe("790.00 THB a year");
+    expect(priceWords(PLAN_DRAFT)).toBe("199.50 THB every 3 months");
+  });
+
+  it("names the cycle in running text", () => {
+    expect(cycleWords("monthly")).toBe("every month");
+    expect(cycleWords("quarterly")).toBe("every 3 months");
+    expect(cycleWords("annual")).toBe("every year");
+  });
+
+  it("counts days in words", () => {
+    expect(daysWords(7)).toBe("7 days");
+    expect(daysWords(1)).toBe("1 day");
+    expect(daysWords(0)).toBe("None");
+  });
+
+  it("pills a plan On, Draft or Archived", () => {
+    expect(planStatusPill("active")).toEqual({ label: "On", tone: "positive" });
+    expect(planStatusPill("draft")).toEqual({ status: "Draft" });
+    expect(planStatusPill("archived")).toEqual({ status: "Archived" });
+  });
+
+  it("filters by the billing cycles the plans use, in plan order", () => {
+    expect(planFilterOptions(FIXTURE_PLANS)).toEqual([
+      { value: PLAN_FILTER_ALL, label: "All plans" },
+      { value: "monthly", label: "Every month" },
+      { value: "annual", label: "Every year" },
+    ]);
+    expect(planFilterOptions([PLAN_MONTHLY, PLAN_MONTHLY])).toHaveLength(2);
+    expect(planFilterOptions([])).toEqual([
+      { value: PLAN_FILTER_ALL, label: "All plans" },
+    ]);
+  });
+});
+
+describe("the subscriptions list", () => {
+  it("sends only the filters that are set", () => {
+    expect(
+      subscriptionsQuery({ page: 1, search: "", status: "", plan: "" }),
+    ).toEqual({ page: 1, limit: 10 });
+    expect(
+      subscriptionsQuery({
+        page: 3,
+        search: "pim",
+        status: "trialing",
+        plan: "annual",
+      }),
+    ).toEqual({
+      page: 3,
+      limit: 10,
+      search: "pim",
+      status: "trialing",
+      plan: "annual",
+    });
+  });
+
+  it("writes the second line of Started for each status", () => {
+    const plans = FIXTURE_PLANS;
+    expect(startedSubLine(SUB_ACTIVE, plans)).toBe("Renews 02/03/2027");
+    expect(startedSubLine(SUB_TRIAL, plans)).toBe("Trial ends 27/10/2026");
+    // Due 24/10/2026, the monthly plan's 3 grace days.
+    expect(startedSubLine(SUB_FAILED, plans)).toBe("Retry until 27/10/2026");
+    expect(startedSubLine(SUB_CANCELLED, plans)).toBe("Ends 01/11/2026");
+    expect(startedSubLine(SUB_PAUSED, plans)).toBeNull();
+    expect(startedSubLine({ ...SUB_ACTIVE, autoRenew: false }, plans)).toBe(
+      "Ends 02/03/2027",
+    );
+  });
+
+  it("says when the payment was due when the plan is unknown", () => {
+    expect(startedSubLine(SUB_FAILED, [])).toBe("Payment due 24/10/2026");
+  });
+
+  it("says auto-renew on or off", () => {
+    expect(renewalWords(true)).toBe("Auto-renew on");
+    expect(renewalWords(false)).toBe("Auto-renew off");
+  });
+
+  it("names a member by username, else the user ID (D3)", () => {
+    expect(memberWords(SUB_ACTIVE)).toBe("nattaya.s");
+    expect(memberWords(SUB_PAUSED)).toBe(SUB_PAUSED.userId);
+    expect(memberWords({ ...SUB_ACTIVE, userName: "  " })).toBe(
+      SUB_ACTIVE.userId,
+    );
+  });
+});
+
+describe("one subscriber", () => {
+  it("adds days to a date-only string on its calendar day", () => {
+    expect(addDays("2026-10-30", 3)).toBe("2026-11-02");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("not a date", 3)).toBeNull();
+  });
+
+  it("adds days to a full timestamp", () => {
+    expect(addDays("2026-10-01T05:00:00.000Z", 2)).toEqual(
+      new Date("2026-10-03T05:00:00.000Z"),
+    );
+  });
+
+  it("finds the latest failed payment", () => {
+    expect(failedPayment(DETAIL_FAILED.billingHistory)).toEqual({
+      date: "2026-10-24",
+      amount: 79,
+      status: "failed",
+    });
+    expect(
+      failedPayment([{ date: "2026-10-01", amount: 79, status: "paid" }]),
+    ).toBeNull();
+    expect(
+      failedPayment([
+        { date: "2026-08-01", amount: 79, status: "declined" },
+        { date: "2026-10-01", amount: 79, status: "failed" },
+        { date: "2026-09-01", amount: 79, status: "failed" },
+      ])?.date,
+    ).toBe("2026-10-01");
+  });
+
+  it("prints a payment as amount and what happened", () => {
+    expect(
+      paymentLine({ date: "2026-10-02", amount: 79, status: "failed" }),
+    ).toBe("79.00 THB · declined");
+    expect(
+      paymentLine({ date: "2026-09-02", amount: 0, status: "trial" }),
+    ).toBe("0.00 THB · free trial");
+    expect(
+      paymentLine({ date: "2026-09-02", amount: 79, status: "paid" }),
+    ).toBe("79.00 THB · paid");
+    expect(
+      paymentLine({ date: "2026-09-02", amount: 79, status: "scheduled" }),
+    ).toBe("79.00 THB · scheduled");
+    expect(
+      paymentLine({ date: "2026-09-02", amount: 79, status: "refund_pending" }),
+    ).toBe("79.00 THB · refund pending");
+  });
+});
+
+describe("the subscriber panel (board 1C)", () => {
+  it("writes the line under the name as plan and status, in words", () => {
+    expect(panelSubLine(SUB_FAILED)).toBe("Monthly plan · payment failed");
+    expect(panelSubLine(SUB_TRIAL)).toBe("Monthly plan · free trial");
+  });
+
+  it("names the plan with its cycle when the plan is known", () => {
+    expect(planLine(SUB_FAILED, FIXTURE_PLANS)).toBe(
+      "Monthly plan · every month",
+    );
+    expect(planLine(SUB_FAILED, [])).toBe("Monthly plan");
+  });
+
+  it("says the next payment, or when it ends", () => {
+    expect(nextPaymentItem(SUB_ACTIVE)).toEqual({
+      label: "Next payment",
+      value: "02/03/2027 · 790.00 THB",
+    });
+    expect(nextPaymentItem(SUB_FAILED)).toEqual({
+      label: "Next payment",
+      value: "24/10/2026 · 79.00 THB",
+    });
+    expect(nextPaymentItem(SUB_CANCELLED)).toEqual({
+      label: "Ends",
+      value: "01/11/2026",
+    });
+    expect(nextPaymentItem({ ...SUB_ACTIVE, autoRenew: false })).toEqual({
+      label: "Ends",
+      value: "02/03/2027",
+    });
+    expect(nextPaymentItem(SUB_PAUSED)).toEqual({
+      label: "Next payment",
+      value: "Not while paused",
+    });
+  });
+
+  it("explains a failed payment from the history and the plan's grace", () => {
+    expect(
+      failedNotice(SUB_FAILED, DETAIL_FAILED.billingHistory, FIXTURE_PLANS),
+    ).toBe(
+      "The payment on 24/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
+    );
+  });
+
+  it("falls back to the due date, and drops the grace with no plan", () => {
+    expect(failedNotice(SUB_FAILED, null, FIXTURE_PLANS)).toBe(
+      "The payment on 24/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
+    );
+    expect(failedNotice(SUB_FAILED, [], [])).toBe(
+      "The payment on 24/10/2026 failed.",
+    );
+  });
+
+  it("counts a plan's subscribers in the pop-up's line", () => {
+    expect(subscribersLine(842)).toBe("842 active subscribers.");
+    expect(subscribersLine(1)).toBe("1 active subscriber.");
+    expect(subscribersLine(0)).toBe("No active subscribers.");
+  });
+});
+
+describe("the plan pop-up", () => {
+  it("offers Draft, On and Archived, in board order", () => {
+    expect(PLAN_STATUS_OPTIONS).toEqual([
+      { value: "draft", label: "Draft" },
+      { value: "active", label: "On" },
+      { value: "archived", label: "Archived" },
+    ]);
+  });
+
+  it("offers the three billing cycles", () => {
+    expect(BILLING_OPTIONS.map((option) => option.label)).toEqual([
+      "Every month",
+      "Every 3 months",
+      "Every year",
+    ]);
+  });
+
+  it("opens empty for Add a plan, as a draft", () => {
+    expect(planDraftFrom(null)).toEqual({
+      name: "",
+      status: "draft",
+      billingCycle: "monthly",
+      price: "",
+      trialDays: "0",
+      graceDays: "0",
+    });
+  });
+
+  it("opens a plan's own values for Edit", () => {
+    expect(planDraftFrom(PLAN_DRAFT)).toEqual({
+      name: "Quarter plan",
+      status: "draft",
+      billingCycle: "quarterly",
+      price: "199.50",
+      trialDays: "0",
+      graceDays: "1",
+    });
+  });
+
+  it("sees a change, and no change after typing the same value", () => {
+    const original = planDraftFrom(PLAN_MONTHLY);
+    expect(planDraftChanged(original, original)).toBe(false);
+    expect(
+      planDraftChanged({ ...original, name: "Monthly plan " }, original),
+    ).toBe(true);
+    expect(planDraftChanged({ ...original, price: "79" }, original)).toBe(
+      false,
+    );
+    expect(planDraftChanged({ ...original, price: "79.5" }, original)).toBe(
+      true,
+    );
+    expect(
+      planDraftChanged({ ...original, status: "archived" }, original),
+    ).toBe(true);
+  });
+
+  it("asks for a name and numbers it can save", () => {
+    expect(planDraftProblems(planDraftFrom(PLAN_MONTHLY))).toEqual({});
+    expect(
+      planDraftProblems({
+        name: "  ",
+        status: "draft",
+        billingCycle: "monthly",
+        price: "",
+        trialDays: "-1",
+        graceDays: "2.5",
+      }),
+    ).toEqual({
+      name: "Give the plan a name.",
+      price: "A price in THB, 0 or more, up to 2 decimals, no commas.",
+      trialDays: "Whole days, 0 or more.",
+      graceDays: "Whole days, 0 or more.",
+    });
+    expect(
+      planDraftProblems({ ...planDraftFrom(PLAN_MONTHLY), price: "1,290" }),
+    ).toHaveProperty("price");
+    expect(
+      planDraftProblems({ ...planDraftFrom(PLAN_MONTHLY), price: "79.999" }),
+    ).toHaveProperty("price");
+    expect(
+      planDraftProblems({ ...planDraftFrom(PLAN_MONTHLY), price: "0" }),
+    ).toEqual({});
+  });
+
+  it("builds the body for a new plan with no made-up id", () => {
+    const body = planBodyFrom(
+      {
+        name: " Weekly ",
+        status: "active",
+        billingCycle: "quarterly",
+        price: "49.50",
+        trialDays: "3",
+        graceDays: "2",
+      },
+      null,
+    );
+    expect(body).toEqual({
+      id: "",
+      name: "Weekly",
+      billingCycle: "quarterly",
+      price: 49.5,
+      trialDays: 3,
+      gracePeriodDays: 2,
+      features: {},
+      status: "active",
+      subscriberCount: 0,
+    });
+  });
+
+  it("keeps a plan's other fields when it is edited", () => {
+    const body = planBodyFrom(
+      { ...planDraftFrom(PLAN_MONTHLY), price: "89", status: "archived" },
+      PLAN_MONTHLY,
+    );
+    expect(body).toEqual({ ...PLAN_MONTHLY, price: 89, status: "archived" });
+  });
+});
