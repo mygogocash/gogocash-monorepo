@@ -22,7 +22,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
-import { formatDateTimeParts } from "../format";
+import { EMPTY_VALUE, formatDateTimeParts } from "../format";
 import { useDebouncedState } from "../member/useDebounced";
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -37,7 +37,7 @@ import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import PlanDialog from "./PlanDialog";
 import PlansSection from "./PlansSection";
-import ReadProblem from "./ReadProblem";
+import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import SubscriberPanel from "./SubscriberPanel";
 import {
   STATUS_FILTER_OPTIONS,
@@ -225,7 +225,9 @@ export default function SubscriptionPage() {
   }
 
   function openEdit(target: SubscriptionPlan) {
-    if (!mayEdit) return;
+    // A plan read with no ID (the API's `_id` shape) would save to
+    // /plans/undefined: its Edit is off until the server sends one.
+    if (!mayEdit || !target.id) return;
     const draft = planDraftFrom(target);
     setShowProblems(false);
     setSaveError(null);
@@ -268,18 +270,25 @@ export default function SubscriptionPage() {
     setPlan("");
   }
 
+  // A read again (after a save or a cancel) that failed while what was read
+  // before is still here: the page stays, with a note (review r3 L2).
+  const failedRefresh = [statsQ, plansQ, listQ].find(
+    (read) => read.isRefetchError,
+  );
+
   let body: ReactNode;
   if (statsQ.isPending || plansQ.isPending) {
     body = <PageLoading />;
-  } else if (statsQ.isError || plansQ.isError) {
-    // Try again only when a failed read was not a refusal.
+  } else if (statsQ.isLoadingError || plansQ.isLoadingError) {
+    // Board 1F: a read failed with nothing read before it. Try again only
+    // when a failed read was not a refusal.
     const refused = [statsQ, plansQ].every(
-      (read) => !read.isError || readRefused(read.error),
+      (read) => !read.isLoadingError || readRefused(read.error),
     );
     body = (
       <ReadProblem
         what="the plans and subscriptions"
-        error={statsQ.error ?? plansQ.error}
+        error={statsQ.isLoadingError ? statsQ.error : plansQ.error}
         onRetry={
           refused
             ? null
@@ -297,7 +306,8 @@ export default function SubscriptionPage() {
     let list: ReactNode;
     if (listQ.isPending) {
       list = <SubscriptionsLoading />;
-    } else if (listQ.isError) {
+    } else if (listQ.isLoadingError) {
+      // A read again that fails keeps the rows (the note above says so).
       list = (
         <ReadProblem
           what="subscriptions"
@@ -345,6 +355,12 @@ export default function SubscriptionPage() {
 
     body = (
       <>
+        {failedRefresh ? (
+          <RefreshProblem
+            what="the plans and subscriptions"
+            error={failedRefresh.error}
+          />
+        ) : null}
         <SummaryFrames totals={subscriptionFrames(statsQ.data)} />
         {nothingYet ? (
           <StateBlock
@@ -567,7 +583,17 @@ function subscriptionColumns(
       key: "renewal",
       header: "Renewal",
       width: "130px",
-      cell: (row) => <TextCell>{renewalWords(row.autoRenew)}</TextCell>,
+      cell: (row) => {
+        // The Nest API sends no auto-renew yet (#5286): never "off".
+        const words = renewalWords(row.autoRenew);
+        return words === null ? (
+          <StateBlock variant="waiting">
+            <TextCell>{EMPTY_VALUE}</TextCell>
+          </StateBlock>
+        ) : (
+          <TextCell>{words}</TextCell>
+        );
+      },
     },
     {
       key: "view",

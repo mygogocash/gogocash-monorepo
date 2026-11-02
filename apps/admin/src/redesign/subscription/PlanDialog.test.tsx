@@ -127,3 +127,30 @@ describe("PlanDialog: fields (review round 2)", () => {
     expect(screen.queryByText("THB")).toBeNull();
   });
 });
+
+describe("PlanDialog: while saving (review r3 L5)", () => {
+  it("locks the plan name and the status while a save is on its way (D8, D9)", () => {
+    renderDialog({ busy: true });
+    expect(screen.getByLabelText("Plan name")).toHaveProperty("disabled", true);
+    for (const name of ["Draft", "On", "Archived"]) {
+      expect(screen.getByRole("radio", { name })).toHaveProperty(
+        "disabled",
+        true,
+      );
+    }
+  });
+
+  it("leaves them open when idle", () => {
+    renderDialog();
+    expect(screen.getByLabelText("Plan name")).toHaveProperty(
+      "disabled",
+      false,
+    );
+    for (const name of ["Draft", "On", "Archived"]) {
+      expect(screen.getByRole("radio", { name })).toHaveProperty(
+        "disabled",
+        false,
+      );
+    }
+  });
+});

@@ -19,7 +19,7 @@ import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
-import ReadProblem from "./ReadProblem";
+import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import {
   SUBSCRIPTION_QUERY_ROOT,
   canCancelSubscription,
@@ -142,8 +142,11 @@ function SubscriberFacts({
   let payments: PaymentsState;
   if (!hasId) payments = { kind: "waiting" };
   else if (detailQ.isPending) payments = { kind: "loading" };
-  else if (detailQ.isError) payments = { kind: "error", error: detailQ.error };
-  else {
+  else if (detailQ.isLoadingError) {
+    payments = { kind: "error", error: detailQ.error };
+  } else {
+    // A read again that fails (after a cancel) keeps the payments read
+    // before, under a note.
     const read = paymentHistory(detailQ.data);
     payments = read ? { kind: "list", payments: read } : { kind: "waiting" };
   }
@@ -163,7 +166,13 @@ function SubscriberFacts({
               },
               { label: "Plan", value: planLine(row, plans) },
               { label: "Started", value: formatDateTimeLine(row.startDate) },
-              next,
+              {
+                label: next.label,
+                // No auto-renew from the server: neither a payment nor an end.
+                value: next.value ?? (
+                  <StateBlock variant="waiting">{EMPTY_VALUE}</StateBlock>
+                ),
+              },
               {
                 label: "Status",
                 value: <StatusPill {...subscriptionStatusPill(row.status)} />,
@@ -181,6 +190,9 @@ function SubscriberFacts({
         </Notice>
       ) : null}
 
+      {detailQ.isRefetchError ? (
+        <RefreshProblem what="payments" error={detailQ.error} />
+      ) : null}
       <Payments
         state={payments}
         currency={rowCurrency(row, plans)}

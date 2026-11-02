@@ -10,7 +10,8 @@
  * Every helper is total: the Nest API serves plans and rows in shapes the
  * typed client does not describe yet (snake_case, `_id`, no plan status), so
  * a missing field draws as the empty value or "Unknown …", never a crash and
- * never the word "undefined".
+ * never the word "undefined". A fact the server does not send (auto-renew)
+ * is null, which the page draws as "Waiting on the server", never a guess.
  */
 import { cutMoney2 } from "@gogocash/contracts";
 
@@ -309,21 +310,34 @@ function planOf(
 
 /**
  * When the grace after a failed payment ends: the due date plus the plan's
- * grace days. Null when the plan or the date is unknown.
+ * grace days. The list and the panel both count it this way, so one
+ * subscriber has one grace end, and a retry that fails again never moves it.
+ * Null when the plan or the date is unknown.
  */
 function graceEnds(
-  dueDate: string,
-  plan: SubscriptionPlan | undefined,
+  row: Pick<Subscription, "nextBillingDate" | "planId">,
+  plans: readonly SubscriptionPlan[],
 ): string | null {
+  const plan = planOf(row, plans);
   if (!plan || !Number.isFinite(plan.gracePeriodDays)) return null;
-  const end = addDays(dueDate, plan.gracePeriodDays);
+  const end = addDays(row.nextBillingDate, plan.gracePeriodDays);
   return end === null ? null : dateWords(end);
+}
+
+/**
+ * Auto-renew as the server sent it, or null: the Nest API serves no
+ * auto-renew field yet (#5286), and a field it did not send is never "off".
+ */
+function autoRenewOf(row: Pick<Subscription, "autoRenew">): boolean | null {
+  const value: unknown = row.autoRenew;
+  return typeof value === "boolean" ? value : null;
 }
 
 /**
  * The line under Started. A paused subscription has no date for when it
  * paused in this read, so it has no second line; nor has a row whose next
- * billing date cannot be read.
+ * billing date cannot be read, nor an active row whose auto-renew the
+ * server did not send (Renews or Ends would be a guess).
  */
 export function startedSubLine(
   row: Subscription,
@@ -332,12 +346,15 @@ export function startedSubLine(
   const next = dateWords(row.nextBillingDate);
   if (next === EMPTY_VALUE) return null;
   switch (row.status) {
-    case "active":
-      return row.autoRenew ? `Renews ${next}` : `Ends ${next}`;
+    case "active": {
+      const renews = autoRenewOf(row);
+      if (renews === null) return null;
+      return renews ? `Renews ${next}` : `Ends ${next}`;
+    }
     case "trialing":
       return `Trial ends ${next}`;
     case "past_due": {
-      const until = graceEnds(row.nextBillingDate, planOf(row, plans));
+      const until = graceEnds(row, plans);
       return until ? `Retry until ${until}` : `Payment due ${next}`;
     }
     case "cancelled":
@@ -347,7 +364,9 @@ export function startedSubLine(
   }
 }
 
-export function renewalWords(autoRenew: boolean): string {
+/** The Renewal column; null when the server did not send auto-renew. */
+export function renewalWords(autoRenew: unknown): string | null {
+  if (typeof autoRenew !== "boolean") return null;
   return autoRenew ? "Auto-renew on" : "Auto-renew off";
 }
 
@@ -389,16 +408,29 @@ const PAYMENT_WORDS: Record<string, string> = {
   trialing: "free trial",
 };
 
-/** The latest failed payment in the history, or null. */
+/**
+ * The failed payment that started the run of failures: the first one after
+ * the latest paid payment. Null when none failed since then, so a failure a
+ * later payment settled never dates today's, and a retry that fails again
+ * never moves the date. A payment with a date nobody can read is skipped.
+ */
 export function failedPayment(history: readonly Payment[]): Payment | null {
-  let latest: Payment | null = null;
+  let lastPaid = Number.NEGATIVE_INFINITY;
+  for (const payment of history) {
+    const time = Date.parse(payment.date);
+    if (payment.status === "paid" && time > lastPaid) lastPaid = time;
+  }
+  let first: Payment | null = null;
+  let firstTime = Number.POSITIVE_INFINITY;
   for (const payment of history) {
     if (!FAILED_PAYMENT.has(payment.status)) continue;
-    if (!latest || Date.parse(payment.date) > Date.parse(latest.date)) {
-      latest = payment;
+    const time = Date.parse(payment.date);
+    if (time > lastPaid && time < firstTime) {
+      first = payment;
+      firstTime = time;
     }
   }
-  return latest;
+  return first;
 }
 
 /** "79.00 THB · declined", in the plan's currency. */
@@ -474,23 +506,25 @@ export function planLine(
 /**
  * The panel's Next payment row, in the plan's currency. Ends for a plan
  * that will not renew, and for a status the page does not know (the API's
- * `expired`): no payment is claimed that may never come.
+ * `expired`): no payment is claimed that may never come. An active plan
+ * whose auto-renew the server did not send has a null value, drawn as
+ * "Waiting on the server": neither a payment nor an end is claimed.
  */
 export function nextPaymentItem(
   row: Subscription,
   plans: readonly SubscriptionPlan[] = [],
 ): {
   label: string;
-  value: string;
+  value: string | null;
 } {
   const date = dateWords(row.nextBillingDate);
   if (row.status === "paused") {
     return { label: "Next payment", value: "Not while paused" };
   }
+  const activeRenews = row.status === "active" ? autoRenewOf(row) : false;
+  if (activeRenews === null) return { label: "Next payment", value: null };
   const renews =
-    (row.status === "active" && row.autoRenew) ||
-    row.status === "trialing" ||
-    row.status === "past_due";
+    activeRenews || row.status === "trialing" || row.status === "past_due";
   if (!renews) return { label: "Ends", value: date };
   return {
     label: "Next payment",
@@ -508,17 +542,18 @@ export function rowCurrency(
 
 /**
  * The Payment failed note. The failed payment's date comes from the history
- * once it has loaded, else the due date; the grace end needs the plan.
+ * once it has loaded, else the due date. The grace end is the list's own
+ * (the due date plus the plan's grace days), so both say the same day.
  */
 export function failedNotice(
   row: Subscription,
   history: readonly Payment[] | null,
   plans: readonly SubscriptionPlan[],
 ): string {
-  const due =
+  const failedOn =
     (history ? failedPayment(history)?.date : null) ?? row.nextBillingDate;
-  const failed = `The payment on ${dateWords(due)} failed.`;
-  const until = graceEnds(due, planOf(row, plans));
+  const failed = `The payment on ${dateWords(failedOn)} failed.`;
+  const until = graceEnds(row, plans);
   return until
     ? `${failed} Grace ends ${until}; then the plan pauses.`
     : failed;
@@ -624,7 +659,10 @@ export function planChanges(
   original: PlanDraft,
 ): Partial<SubscriptionPlan> {
   const changes: Partial<SubscriptionPlan> = {};
-  if (draft.name !== original.name) changes.name = draft.name.trim();
+  // The name is sent trimmed, so spaces around it are no change.
+  if (draft.name.trim() !== original.name.trim()) {
+    changes.name = draft.name.trim();
+  }
   if (draft.status && draft.status !== original.status) {
     changes.status = draft.status;
   }

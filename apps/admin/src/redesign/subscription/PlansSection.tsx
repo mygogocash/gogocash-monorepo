@@ -93,6 +93,10 @@ function PlanRow({
   onEdit: (plan: SubscriptionPlan) => void;
 }) {
   const nameId = useId();
+  const reasonId = useId();
+  // A plan read with no ID (the API's `_id` shape, #5286) has nothing to
+  // save to: Edit is off, and says why, until the server sends one.
+  const editable = Boolean(plan.id);
   return (
     <li
       aria-labelledby={nameId}
@@ -126,16 +130,26 @@ function PlanRow({
             : null
         }
       />
-      <span className="flex justify-end">
+      <span className="flex flex-col items-end gap-1">
         {mayEdit ? (
           <Button
             variant="secondary"
             size="sm"
             aria-label={`Edit ${plan.name}`}
+            disabled={!editable}
+            aria-describedby={editable ? undefined : reasonId}
             onClick={() => onEdit(plan)}
           >
             Edit
           </Button>
+        ) : null}
+        {mayEdit && !editable ? (
+          <span
+            id={reasonId}
+            className="text-ggc-caption text-ggc-ink-muted text-right"
+          >
+            Waiting on the server
+          </span>
         ) : null}
       </span>
     </li>

@@ -256,7 +256,7 @@ describe("one subscriber", () => {
     );
   });
 
-  it("finds the latest failed payment", () => {
+  it("finds the first failed payment since the last paid one", () => {
     expect(failedPayment(DETAIL_FAILED.billingHistory)).toEqual({
       date: "2026-10-24",
       amount: 79,
@@ -265,13 +265,14 @@ describe("one subscriber", () => {
     expect(
       failedPayment([{ date: "2026-10-01", amount: 79, status: "paid" }]),
     ).toBeNull();
+    // Nothing paid yet: the run of failures starts with the first one.
     expect(
       failedPayment([
         { date: "2026-08-01", amount: 79, status: "declined" },
         { date: "2026-10-01", amount: 79, status: "failed" },
         { date: "2026-09-01", amount: 79, status: "failed" },
       ])?.date,
-    ).toBe("2026-10-01");
+    ).toBe("2026-08-01");
   });
 
   it("prints a payment as amount and what happened", () => {
@@ -396,7 +397,7 @@ describe("the plan pop-up", () => {
     const original = planDraftFrom(PLAN_MONTHLY);
     expect(planDraftChanged(original, original)).toBe(false);
     expect(
-      planDraftChanged({ ...original, name: "Monthly plan " }, original),
+      planDraftChanged({ ...original, name: "Monthly plan 2" }, original),
     ).toBe(true);
     expect(planDraftChanged({ ...original, price: "79" }, original)).toBe(
       false,
@@ -691,5 +692,104 @@ describe("review round 2", () => {
     expect(failedNotice(SUB_FAILED, null, [noGrace])).toBe(
       "The payment on 24/10/2026 failed.",
     );
+  });
+});
+
+describe("review round 3", () => {
+  const unsent = {
+    ...SUB_ACTIVE,
+    autoRenew: undefined,
+  } as unknown as Subscription;
+  const dueDateGrace =
+    "The payment on 24/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.";
+  const failedOn20th = [
+    { date: "2026-10-20", amount: 79, status: "failed" },
+    { date: "2026-09-24", amount: 79, status: "paid" },
+  ];
+
+  it("claims no auto-renew the server did not send (M1)", () => {
+    expect(renewalWords(true)).toBe("Auto-renew on");
+    expect(renewalWords(false)).toBe("Auto-renew off");
+    expect(renewalWords(undefined)).toBeNull();
+    expect(renewalWords("false")).toBeNull();
+    // The rows the Nest API serves carry no auto-renew at all.
+    expect(renewalWords(API_ROW_ACTIVE.autoRenew)).toBeNull();
+  });
+
+  it("an active row with no auto-renew says neither Renews nor Ends (M1)", () => {
+    expect(startedSubLine(unsent, FIXTURE_PLANS)).toBeNull();
+    expect(nextPaymentItem(unsent)).toEqual({
+      label: "Next payment",
+      value: null,
+    });
+    expect(nextPaymentItem(API_ROW_ACTIVE)).toEqual({
+      label: "Next payment",
+      value: null,
+    });
+    // A status whose end does not hang on auto-renew keeps its words.
+    const cancelled = {
+      ...SUB_CANCELLED,
+      autoRenew: undefined,
+    } as unknown as Subscription;
+    expect(startedSubLine(cancelled, FIXTURE_PLANS)).toBe("Ends 01/11/2026");
+    expect(nextPaymentItem(cancelled)).toEqual({
+      label: "Ends",
+      value: "01/11/2026",
+    });
+    const trial = {
+      ...SUB_TRIAL,
+      autoRenew: undefined,
+    } as unknown as Subscription;
+    expect(startedSubLine(trial, FIXTURE_PLANS)).toBe("Trial ends 27/10/2026");
+    expect(nextPaymentItem(trial).value).toBe("27/10/2026 · 79.00 THB");
+  });
+
+  it("counts the grace from the due date in the list and the panel alike (L1)", () => {
+    expect(startedSubLine(SUB_FAILED, FIXTURE_PLANS)).toBe(
+      "Retry until 27/10/2026",
+    );
+    // The failed date comes from the history first; the grace does not.
+    expect(failedNotice(SUB_FAILED, failedOn20th, FIXTURE_PLANS)).toBe(
+      "The payment on 20/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
+    );
+    // A retry that failed again moves neither date.
+    expect(
+      failedNotice(
+        SUB_FAILED,
+        [
+          { date: "2026-10-22", amount: 79, status: "declined" },
+          ...failedOn20th,
+        ],
+        FIXTURE_PLANS,
+      ),
+    ).toBe(
+      "The payment on 20/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
+    );
+  });
+
+  it("a failure a later payment settled never dates today's (L1)", () => {
+    const settled = [
+      { date: "2026-09-20", amount: 79, status: "failed" },
+      { date: "2026-09-21", amount: 79, status: "paid" },
+    ];
+    expect(failedPayment(settled)).toBeNull();
+    expect(failedNotice(SUB_FAILED, settled, FIXTURE_PLANS)).toBe(dueDateGrace);
+    // A date nobody can read is no failure and no payment.
+    expect(
+      failedPayment([{ date: "soon", amount: 79, status: "failed" }]),
+    ).toBeNull();
+  });
+
+  it("sees no change in spaces around the plan name (L3)", () => {
+    const original = planDraftFrom(PLAN_MONTHLY);
+    expect(
+      planDraftChanged({ ...original, name: "Monthly plan " }, original),
+    ).toBe(false);
+    expect(
+      planChanges({ ...original, name: "  Monthly plan" }, original),
+    ).toEqual({});
+    expect(
+      planChanges({ ...original, name: "Monthly plan 2 " }, original),
+    ).toEqual({ name: "Monthly plan 2" });
   });
 });

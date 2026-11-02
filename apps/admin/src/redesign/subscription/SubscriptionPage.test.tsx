@@ -987,7 +987,7 @@ describe("SubscriptionPage: who may change what", () => {
 });
 
 describe("SubscriptionPage: the shapes the Nest API serves (review H1)", () => {
-  it("draws plans and rows with no status, ID or cycle, and opens each", async () => {
+  it("draws plans and rows with no status, ID or cycle, and opens each row", async () => {
     api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
     api.getSubscriptions.mockResolvedValue(
       subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
@@ -1020,16 +1020,14 @@ describe("SubscriptionPage: the shapes the Nest API serves (review H1)", () => {
         within(panel).queryByRole("link", { name: "Open member" }),
       ).toBeNull();
 
-      await user.click(within(pro).getByRole("button", { name: "Edit Pro" }));
-      const dialog = screen.getByRole("dialog", { name: "Edit plan: Pro" });
-      expect(within(dialog).getByLabelText("Price")).toHaveProperty(
-        "value",
-        "79.00",
-      );
-      expect(within(dialog).getByLabelText("Free trial")).toHaveProperty(
-        "value",
-        "",
-      );
+      // No plan ID: Edit is off until the server sends one (review r3 L4).
+      const edit = within(pro).getByRole("button", { name: "Edit Pro" });
+      expect(edit).toHaveProperty("disabled", true);
+      await user.click(edit);
+      expect(
+        screen.queryByRole("dialog", { name: "Edit plan: Pro" }),
+      ).toBeNull();
+      expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
 
       expect(document.body.textContent).not.toMatch(/undefined|NaN/);
       expect(errors).not.toHaveBeenCalled();
@@ -1163,7 +1161,8 @@ describe("SubscriptionPage: a cancel the list cannot show (review r2 M1)", () =>
       within(confirm).getByRole("button", { name: "Cancel subscription" }),
     );
 
-    expect(await screen.findByText("List timed out")).toBeTruthy();
+    // The list keeps its rows under the refresh note (review r3 L2).
+    expect(await screen.findByText(/List timed out/)).toBeTruthy();
     expectPanelCancelled();
   });
 });
@@ -1213,7 +1212,10 @@ describe("SubscriptionPage: payments with no server (review r2 M2, L1)", () => {
     });
     await user.click(views[0]);
     const panel = screen.getByRole("dialog", { name: "Unknown member" });
-    expect(within(panel).getByText("Waiting on the server")).toBeTruthy();
+    const payments = within(panel)
+      .getByRole("heading", { name: "Payments" })
+      .closest("section") as HTMLElement;
+    expect(within(payments).getByText("Waiting on the server")).toBeTruthy();
     expect(
       within(panel).queryByRole("button", { name: "Cancel subscription" }),
     ).toBeNull();
@@ -1277,7 +1279,8 @@ describe("SubscriptionPage: review round 2 lows", () => {
     renderPage();
     const plans = await screen.findByRole("region", { name: "Plans" });
     const pro = within(plans).getByRole("listitem", { name: "Pro" });
-    expect(within(pro).getAllByText("Waiting on the server")).toHaveLength(2);
+    // Grace days, subscribers, and Edit (no plan ID, review r3 L4).
+    expect(within(pro).getAllByText("Waiting on the server")).toHaveLength(3);
   });
 
   it("a plan's amounts print in its own currency (L5)", async () => {
@@ -1426,5 +1429,216 @@ describe("SubscriptionPage: review round 2 lows", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("SubscriptionPage: review round 3", () => {
+  it("rows as the API serves them claim no auto-renew (M1)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
+    );
+    renderPage();
+    const rows = await tableRows();
+    expect(rows).toHaveLength(2);
+    expect(screen.queryByText(/Auto-renew/)).toBeNull();
+    for (const row of rows) {
+      expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+    }
+  });
+
+  it("an active row with no auto-renew says neither Renews nor Ends (M1)", async () => {
+    const { autoRenew: _unsent, ...unsent } = SUB_ACTIVE;
+    void _unsent;
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([unsent as unknown as Subscription], 1),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const [row] = await tableRows();
+    expect(within(row).queryByText(/Renews|Ends|Auto-renew/)).toBeNull();
+    expect(within(row).getByText("Waiting on the server")).toBeTruthy();
+
+    await user.click(
+      within(row).getByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(await within(panel).findByText("790.00 THB · paid")).toBeTruthy();
+    expect(within(panel).queryByText("Ends")).toBeNull();
+    expect(within(panel).getByText("Next payment")).toBeTruthy();
+    expect(within(panel).queryByText(/02\/03\/2027/)).toBeNull();
+    // The one waiting part is the next payment; the payments are read.
+    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(1);
+  });
+
+  it("the list and the panel give one grace end; the failed date comes from the history (L1)", async () => {
+    api.getSubscriptionDetail.mockResolvedValue({
+      ...DETAIL_FAILED,
+      billingHistory: [
+        { date: "2026-10-20", amount: 79, status: "failed" },
+        { date: "2026-09-24", amount: 79, status: "paid" },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const failed = rowOf(await tableRows(), "somchai.j");
+    expect(within(failed).getByText("Retry until 27/10/2026")).toBeTruthy();
+    await user.click(
+      within(failed).getByRole("button", { name: "View somchai.j" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(
+      await within(panel).findByText(
+        "The payment on 20/10/2026 failed. Grace ends 27/10/2026; then the plan pauses.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("a refresh that fails after a save keeps the page and the open panel (L2)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    api.getSubscriptionStats.mockRejectedValue(
+      apiFailure(500, "Stats store is down"),
+    );
+    await user.click(screen.getByRole("button", { name: "Edit Monthly plan" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    const price = within(dialog).getByLabelText("Price");
+    await user.clear(price);
+    await user.type(price, "89");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+
+    expect(await screen.findByText("Plan saved")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not refresh the plans and subscriptions"),
+    ).toBeTruthy();
+    expect(screen.getByText(/Stats store is down/)).toBeTruthy();
+    expect(
+      screen.queryByText("Could not load the plans and subscriptions"),
+    ).toBeNull();
+    expect(screen.getByText("Active subscriptions")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "nattaya.s" })).toBeTruthy();
+  });
+
+  it("a list or payments refresh that fails after a cancel keeps what was read (L2)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    const confirm = await askToCancel(user);
+    expect(
+      await within(
+        screen.getByRole("dialog", { name: "somchai.j" }),
+      ).findByText("79.00 THB · declined"),
+    ).toBeTruthy();
+    api.getSubscriptions.mockRejectedValue(apiFailure(500, "List timed out"));
+    api.getSubscriptionDetail.mockRejectedValue(
+      apiFailure(500, "Payments timed out"),
+    );
+    await user.click(
+      within(confirm).getByRole("button", { name: "Cancel subscription" }),
+    );
+
+    expect(await screen.findByText(/List timed out/)).toBeTruthy();
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    expect(await within(panel).findByText(/Payments timed out/)).toBeTruthy();
+    expect(within(panel).getByText("Could not refresh payments")).toBeTruthy();
+    expect(within(panel).getByText("79.00 THB · declined")).toBeTruthy();
+    expect(within(panel).queryByText("Could not load payments")).toBeNull();
+    expect(screen.getByRole("table", { name: "Subscriptions" })).toBeTruthy();
+    expect(screen.queryByText("Could not load subscriptions")).toBeNull();
+    expectPanelCancelled();
+  });
+
+  it("a space after the plan name does not turn Save plan on (L3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Monthly plan" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    await user.type(within(dialog).getByLabelText("Plan name"), " ");
+    expect(
+      within(dialog).getByRole("button", { name: "Save plan" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("a plan with no ID offers Edit off, with the reason, and sends nothing (L4)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, PLAN_MONTHLY]);
+    const user = userEvent.setup();
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    const pro = within(plans).getByRole("listitem", { name: "Pro" });
+    const edit = within(pro).getByRole("button", { name: "Edit Pro" });
+    expect(edit).toHaveProperty("disabled", true);
+    const reasonId = edit.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(reasonId)?.textContent).toBe(
+      "Waiting on the server",
+    );
+    await user.click(edit);
+    expect(screen.queryByRole("dialog", { name: "Edit plan: Pro" })).toBeNull();
+    // A plan with an ID still opens.
+    const monthly = within(plans).getByRole("button", {
+      name: "Edit Monthly plan",
+    });
+    expect(monthly).toHaveProperty("disabled", false);
+    expect(monthly.getAttribute("aria-describedby")).toBeNull();
+    expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
+  });
+
+  it("with no plans, a search with no match keeps the filters and Clear filters (L5 P3)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([]);
+    api.getSubscriptions.mockImplementation(
+      async (query: { search?: string }) =>
+        query.search
+          ? subscriptionsPage([], 0)
+          : subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 5),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search subscriptions" }),
+      "zzz",
+    );
+    expect(
+      await screen.findByText("No subscriptions match these filters"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search subscriptions" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("No subscribers yet")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await tableRows()).toHaveLength(5);
+  });
+
+  it("a refused read is announced as an alert (L5 M7)", async () => {
+    api.getSubscriptions.mockRejectedValue(
+      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Could not load subscriptions"),
+    ).toBeTruthy();
+    expect(within(alert).getByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
+  });
+
+  it("the list says it is busy while it reads again (L5 P6)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Subscriptions" });
+    const box = table.closest("[aria-busy]");
+    await waitFor(() => expect(box?.getAttribute("aria-busy")).toBe("false"));
+    api.getSubscriptions.mockImplementation(never);
+    await user.selectOptions(screen.getByLabelText("Status"), "paused");
+    await waitFor(() => expect(box?.getAttribute("aria-busy")).toBe("true"));
   });
 });

@@ -39,3 +39,29 @@ export default function ReadProblem({
     <StateBlock variant="error" what={what} reason={reason} onRetry={onRetry} />
   );
 }
+
+/**
+ * A read again that failed while what was read before is still shown (after
+ * a save or a cancel): the page stays, with this note and the API's words,
+ * never board 1F over data the admin can still use.
+ */
+export function RefreshProblem({
+  what,
+  error,
+}: {
+  /** After "Could not refresh": "payments". */
+  what: string;
+  error: unknown;
+}) {
+  return (
+    <div role="status">
+      <Notice tone="rule">
+        <strong className="font-bold">{`Could not refresh ${what}`}</strong>
+        <br />
+        {getApiErrorMessage(error, NO_ANSWER)}
+        <br />
+        This shows the last read.
+      </Notice>
+    </div>
+  );
+}
