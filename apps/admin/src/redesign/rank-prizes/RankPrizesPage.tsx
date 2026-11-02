@@ -657,9 +657,11 @@ export default function RankPrizesPage() {
       prizes,
       distribution: next,
       done: "How prizes are paid is saved.",
+      // No amount changes here, so no banner-artwork warning (founder, 2 Nov
+      // 2026, second batch): it stays on the Add a rank ask only.
       ask: {
         title: `${name} is running`,
-        consequence: `Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at ${poolWords(prizes)}; only how and when the prizes are paid changes. ${BANNER_ARTWORK_WARNING}`,
+        consequence: `Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at ${poolWords(prizes)}; only how and when the prizes are paid changes.`,
         confirmLabel: "Change how prizes are paid",
       },
     });

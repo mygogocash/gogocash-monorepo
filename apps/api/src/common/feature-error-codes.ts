@@ -40,10 +40,12 @@ export const FEATURE_ERROR_CODES = [
   'PAYOUT_WALLET_PROOF_REQUIRED',
   'PAYOUT_WALLET_COOLDOWN',
   // Admin credits refused on a frozen wallet (Create Reward, Add extra
-  // cashback, Give points now) or a closed account (Give points now), #5124
+  // cashback, Give points now) or a closed account (Give points now), #5124,
+  // or a disabled account (Give points now), #5325
   // (src/admin/wallets/frozen-wallet-refusal.ts).
   'MEMBER_WALLET_FROZEN',
   'MEMBER_ACCOUNT_CLOSED',
+  'MEMBER_ACCOUNT_DISABLED',
   // A money write to an account merged into another one: the per-member
   // lock's 409 (#4336, src/user/merged-account-lock.ts).
   'MEMBER_ACCOUNT_MERGED',

@@ -18,11 +18,18 @@ import { ForbiddenException } from '@nestjs/common';
  * Quest rank prizes are not refused either, until the founder answers batch
  * question 5.
  *
- * Both codes are on the client allowlist (`feature-error-codes.ts`), and the
+ * #5325 (founder, 2 Nov 2026, second batch item 1): "Give points now" also
+ * refuses a disabled account. A disabled member cannot sign in, so the points
+ * would be stranded. "Give points now" checks in the order missing, closed,
+ * disabled, frozen: anonymizing also sets `disabled`, so an anonymized
+ * account is still refused as closed.
+ *
+ * Every code is on the client allowlist (`feature-error-codes.ts`), and the
  * admin shows the message as written.
  */
 const MEMBER_WALLET_FROZEN = 'MEMBER_WALLET_FROZEN';
 const MEMBER_ACCOUNT_CLOSED = 'MEMBER_ACCOUNT_CLOSED';
+const MEMBER_ACCOUNT_DISABLED = 'MEMBER_ACCOUNT_DISABLED';
 
 /** The member-row fields these checks read; project at least these. */
 export const MEMBER_CREDIT_STATE_PROJECTION = {
@@ -30,12 +37,14 @@ export const MEMBER_CREDIT_STATE_PROJECTION = {
   wallet_frozen: 1,
   anonymized_at: 1,
   deletion_scheduled_for: 1,
+  disabled: 1,
 } as const;
 
 type MemberCreditState = {
   wallet_frozen?: unknown;
   anonymized_at?: unknown;
   deletion_scheduled_for?: unknown;
+  disabled?: unknown;
 };
 
 /** Frozen exactly as withdrawals read it (`wallet_frozen: { $ne: true }`). */
@@ -46,6 +55,14 @@ export function isWalletFrozen(member: MemberCreditState): boolean {
 /** Closed: anonymized, or a deletion is scheduled. */
 export function isAccountClosed(member: MemberCreditState): boolean {
   return member.anonymized_at != null || member.deletion_scheduled_for != null;
+}
+
+/**
+ * Disabled exactly as the admin member lookup reads it (`status: 'disabled'`
+ * when `disabled === true`), so the page and the grant agree on who it is.
+ */
+export function isAccountDisabled(member: MemberCreditState): boolean {
+  return member.disabled === true;
 }
 
 /** Create Reward and "Add extra cashback": a wallet credit. */
@@ -72,5 +89,14 @@ export function closedAccountPointsRefusal(): ForbiddenException {
     code: MEMBER_ACCOUNT_CLOSED,
     message:
       "This member's account is closed or is being deleted. No points were given.",
+  });
+}
+
+/** "Give points now" to a disabled account (#5325). */
+export function disabledAccountPointsRefusal(): ForbiddenException {
+  return new ForbiddenException({
+    code: MEMBER_ACCOUNT_DISABLED,
+    message:
+      "This member's account is disabled, so they cannot sign in. No points were given.",
   });
 }

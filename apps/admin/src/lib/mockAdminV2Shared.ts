@@ -846,6 +846,14 @@ export function isMockLookupMemberId(id: string): boolean {
 }
 
 /**
+ * True for a lookup fixture member (lower-case ID) whose account is disabled:
+ * the points grant refuses it, as the API does (#5325).
+ */
+export function isMockLookupMemberDisabled(id: string): boolean {
+  return MEMBER_ROWS.some((row) => row.userId === id && row.disabled);
+}
+
+/**
  * A typed phone in the forms the API reads: compact, and a Thai mobile also
  * as +66 or 0. None unless it is an optional + and 8 to 15 digits once
  * compacted, so a blank or short stored phone is never found.

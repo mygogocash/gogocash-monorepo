@@ -27,6 +27,7 @@ import StateBlock from "../ui/StateBlock";
 import TickConfirm from "../ui/TickConfirm";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import {
+  DISABLED_ACCOUNT_RULE,
   GIVE_POINTS_SUBTITLE,
   GIVE_POINTS_TITLE,
   canGivePoints,
@@ -34,6 +35,7 @@ import {
   giveLabel,
   grantRequest,
   isAlreadyGiven,
+  isDisabled,
   memberWords,
   pointsCheck,
   pointsNameCheck,
@@ -249,6 +251,11 @@ function GiveForm() {
               disabled={sending}
             />
           </div>
+          {/* #5325 (founder, 2 Nov 2026): the API refuses a disabled
+              account, so the button stays off and this says why. */}
+          {isDisabled(member) ? (
+            <Notice tone="rule">{DISABLED_ACCOUNT_RULE}</Notice>
+          ) : null}
           <div className="flex flex-wrap items-start gap-4">
             <FormField
               className="w-full max-w-[360px]"
@@ -419,11 +426,12 @@ function emptyRowKey(): string {
  * double click, a Try again, a reload, a second tab, a second admin or the
  * classic page giving the same form gives the points once, and the API's 409
  * for it reads "These points were already given". A frozen wallet keeps the
- * button off (decision A on #3504, #5137), and the API's refusals (a frozen
- * wallet or a closed account found at the write, no member, the
- * money-approval switch) show in their own words. Wait for approval, Give
- * later and the list of points given are drawn greyed "Waiting on the server"
- * (#4970, parked).
+ * button off (decision A on #3504, #5137), and so does a disabled account,
+ * with a rule saying why (founder, 2 Nov 2026, #5325). The API's refusals (a
+ * frozen wallet, a closed or a disabled account found at the write, no
+ * member, the money-approval switch) show in their own words. Wait for
+ * approval, Give later and the list of points given are drawn greyed
+ * "Waiting on the server" (#4970, parked).
  *
  * Only a Super Admin or the Accountant at head office sees the form; every
  * other admin sees the rule and the greyed list.
