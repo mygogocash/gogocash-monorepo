@@ -32,6 +32,7 @@ import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
 import {
   COUNTRY_TABS,
   buildMarketRows,
+  canSwitchMarket,
   countryTabHref,
   legalWords,
   parseCountryTab,
@@ -81,23 +82,29 @@ function ClassicTab({
 
 function SignupTab({
   row,
-  canEdit,
+  readOnly,
   onAsk,
 }: {
   row: MarketRow;
-  canEdit: boolean;
+  /** Why this admin cannot flip the switches; null when they can. */
+  readOnly: string | null;
   onAsk: Parameters<typeof SignupsControl>[0]["onAsk"];
 }) {
-  const lastSet = row.setAt
-    ? `${formatDateTimeLine(row.setAt)}${row.setBy ? ` · ${row.setBy}` : ""}`
-    : "Never set: the default state applies";
+  const canEdit = readOnly === null;
+  // The server keeps the admin's id (the JWT sub), so it reads as an ID with Copy.
+  const setBy = row.setBy
+    ? [
+        {
+          label: "Set by",
+          value: row.setBy,
+          mono: true,
+          copy: { text: row.setBy, label: `Copy admin ID ${row.setBy}` },
+        },
+      ]
+    : [];
   return (
     <div className="flex flex-col gap-4">
-      {!canEdit ? (
-        <Notice tone="rule">
-          Read only. Changing markets needs a Super Admin.
-        </Notice>
-      ) : null}
+      {readOnly ? <Notice tone="rule">{readOnly}</Notice> : null}
       <KeyValueList
         labelWidth={140}
         parts={[
@@ -140,7 +147,13 @@ function SignupTab({
           {
             title: "Last change",
             items: [
-              { label: "Set", value: lastSet },
+              {
+                label: "Set",
+                value: row.setAt
+                  ? formatDateTimeLine(row.setAt)
+                  : "Never set: the default state applies",
+              },
+              ...setBy,
               ...(row.holdReason
                 ? [{ label: "Last reason given", value: row.holdReason }]
                 : []),
@@ -163,15 +176,17 @@ function SignupTab({
 function CountryView({ market }: { market: string }) {
   const searchParams = useSearchParams();
   const tab: CountryTab = parseCountryTab(searchParams.get("tab"));
-  const { apiRole, ready } = usePermissions();
-  // The server writes are @Roles('superadmin'); the mock sign-in reads super_admin.
-  const canEdit = isSuperadminApiRole(apiRole);
+  const { apiRole, countrySet, ready } = usePermissions();
+  // The server writes are @Roles('superadmin'); the mock sign-in reads
+  // super_admin. A Super Admin limited to some countries switches only those.
+  const canEditCode = (code: string) =>
+    canSwitchMarket({ apiRole, countrySet }, code);
 
   const overview = useQuery({
     queryKey: MARKETS_OVERVIEW_KEY,
     queryFn: loadMarketsOverview,
   });
-  const flow = useMarketSwitchFlow(canEdit, !overview.isError);
+  const flow = useMarketSwitchFlow(canEditCode, !overview.isError);
 
   const row = overview.data
     ? buildMarketRows(
@@ -181,6 +196,11 @@ function CountryView({ market }: { market: string }) {
       ).find((item) => item.code === market)
     : undefined;
   const name = row?.name ?? marketDisplayName(market);
+  const readOnly = canEditCode(market)
+    ? null
+    : isSuperadminApiRole(apiRole)
+      ? `Read only. Your access does not cover ${name}.`
+      : "Read only. Changing markets needs a Super Admin.";
 
   let body: ReactNode;
   if (tab === "app-menu") {
@@ -254,7 +274,7 @@ function CountryView({ market }: { market: string }) {
       />
     );
   } else {
-    body = <SignupTab row={row} canEdit={canEdit} onAsk={flow.ask} />;
+    body = <SignupTab row={row} readOnly={readOnly} onAsk={flow.ask} />;
   }
 
   return (

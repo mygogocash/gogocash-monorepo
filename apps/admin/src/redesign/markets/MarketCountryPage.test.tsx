@@ -25,7 +25,11 @@ const api = vi.hoisted(() => ({
   addCountry: vi.fn(),
 }));
 
-const perms = vi.hoisted(() => ({ apiRole: "superadmin" as string }));
+const perms = vi.hoisted(() => ({
+  apiRole: "superadmin" as string,
+  /** undefined is every country (HQ); a list limits the admin. */
+  countrySet: undefined as string[] | undefined,
+}));
 const nav = vi.hoisted(() => ({ search: "" }));
 
 vi.mock("./marketsApi", () => ({
@@ -35,7 +39,11 @@ vi.mock("./marketsApi", () => ({
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
-  usePermissions: () => ({ apiRole: perms.apiRole, ready: true }),
+  usePermissions: () => ({
+    apiRole: perms.apiRole,
+    countrySet: perms.countrySet,
+    ready: true,
+  }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -113,7 +121,8 @@ function overview(): MarketsOverview {
           withdrawals_enabled: false,
           hold_reason: "Fee rule review",
           updated_at: "2026-10-27T03:15:00.000Z",
-          updated_by: "krit.s@gogocash.co",
+          // The server writes the admin's id (the JWT sub), not a name.
+          updated_by: "6710c2a9e4b0f1a2b3c4d5e6",
         },
       ],
       readiness: [
@@ -141,6 +150,7 @@ function renderPage(market = "VN") {
 
 beforeEach(() => {
   perms.apiRole = "superadmin";
+  perms.countrySet = undefined;
   nav.search = "";
   api.loadMarketsOverview.mockReset().mockResolvedValue(overview());
   api.loadMarketsSummary.mockReset().mockResolvedValue({
@@ -198,8 +208,14 @@ describe("MarketCountryPage (1B)", () => {
     expect(screen.getByText("2 country versions")).toBeTruthy();
     expect(screen.getByText("5 tabs · Favorites")).toBeTruthy();
     expect(screen.getByText("Asia/Ho_Chi_Minh")).toBeTruthy();
+    expect(screen.getByText(/^\d\d\/\d\d\/2026 · \d\d:\d\d$/)).toBeTruthy();
+    // Who set it is the admin id: mono, with Copy.
+    const by = screen.getByText("6710c2a9e4b0f1a2b3c4d5e6");
+    expect(by.className).toContain("font-ggc-mono");
     expect(
-      screen.getByText(/\d\d\/\d\d\/2026 · \d\d:\d\d · krit\.s@gogocash\.co/),
+      screen.getByRole("button", {
+        name: "Copy admin ID 6710c2a9e4b0f1a2b3c4d5e6",
+      }),
     ).toBeTruthy();
     expect(screen.getByText("Fee rule review")).toBeTruthy();
   });
@@ -294,16 +310,40 @@ describe("MarketCountryPage (1B)", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
-  it("a viewer sees the country in words with no switch", async () => {
-    perms.apiRole = "viewer";
-    renderPage();
+  it.each(["viewer", "admin", "approver"])(
+    "a %s sees the country in words with no switch",
+    async (apiRole) => {
+      perms.apiRole = apiRole;
+      renderPage();
+      expect(
+        await screen.findByText(
+          "Read only. Changing markets needs a Super Admin.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(screen.getByText("Paused")).toBeTruthy();
+    },
+  );
+
+  it("a Super Admin limited to Vietnam gets no switch on Thailand, and says why", async () => {
+    perms.countrySet = ["VN"];
+    renderPage("TH");
     expect(
       await screen.findByText(
-        "Read only. Changing markets needs a Super Admin.",
+        "Read only. Your access does not cover Thailand.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByText("Running")).toBeTruthy();
+  });
+
+  it("a Super Admin limited to Vietnam keeps Vietnam's switches", async () => {
+    perms.countrySet = ["VN"];
+    renderPage("VN");
+    expect(
+      await screen.findByRole("switch", { name: "New sign-ups in Vietnam" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Read only\./)).toBeNull();
   });
 
   it("a Super Admin whose role reads super_admin (the mock sign-in) gets the switches", async () => {

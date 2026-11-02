@@ -15,6 +15,8 @@ import type {
   MarketReadiness,
 } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isHqCountrySet, type AdminCountrySet } from "@/lib/rbac/geoScope";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 /**
  * Markets (redesign tab 71, #4263): the list's rows and the words the page
@@ -134,6 +136,21 @@ export function keepRowOrder(
   );
 }
 
+/**
+ * May this admin flip the switches of this country? The server's PATCH is
+ * `@Roles('superadmin')` (the mock sign-in reads `super_admin`). It does not
+ * check the admin's countries yet (#4922), so the page keeps a Super Admin
+ * limited to some countries to those.
+ */
+export function canSwitchMarket(
+  access: { apiRole: unknown; countrySet: AdminCountrySet | undefined },
+  code: string,
+): boolean {
+  if (!isSuperadminApiRole(access.apiRole)) return false;
+  const set = access.countrySet;
+  return set === undefined || isHqCountrySet(set) || set.includes(code);
+}
+
 export function filterMarketRows(
   rows: readonly MarketRow[],
   search: string,
@@ -197,6 +214,24 @@ function plural(count: number, one: string, many: string): string {
   return `${COUNT.format(count)} ${count === 1 ? one : many}`;
 }
 
+/** 1A: "4 countries · 2 open to new sign-ups". */
+export function countLine(total: number, open: number): string {
+  return `${plural(total, "country", "countries")} · ${COUNT.format(open)} open to new sign-ups`;
+}
+
+/**
+ * A closed country pays nothing out, whatever its withdrawals switch reads:
+ * the withdraw gate needs launched AND the brake (`isMarketWithdrawalEnabled`).
+ * The home country is never closed.
+ */
+function closedToPayouts(row: MarketRow): boolean {
+  return !row.isHome && row.state?.launched === false;
+}
+
+function waitingForReview(name: string, waiting: number): string {
+  return `${plural(waiting, "withdrawal request", "withdrawal requests")} from ${name} ${waiting === 1 ? "is" : "are"} waiting for review.`;
+}
+
 /** The counts' sentence when there are no numbers to print; never a 0. */
 function countsMissing(counts: MarketCounts): string | null {
   switch (counts.kind) {
@@ -213,22 +248,35 @@ function countsMissing(counts: MarketCounts): string | null {
   }
 }
 
-/** 1D: what closing new sign-ups does, with the members it reaches. */
+/**
+ * 1D: what closing new sign-ups does, with the members it reaches. Closing
+ * also stops withdrawal requests from the members already there, because the
+ * withdraw gate needs the country open.
+ */
 export function closeConsequence(name: string, counts: MarketCounts): string {
-  const rule = `New sign-ups in ${name} stop right away: new members who pick ${name} are placed in ${HOME_NAME} instead. Members already there keep their accounts.`;
+  const rule = `New sign-ups in ${name} stop right away: new members who pick ${name} are placed in ${HOME_NAME} instead. Members already there keep their accounts, but cannot ask for a withdrawal until ${name} opens again.`;
   const missing = countsMissing(counts);
   if (missing || counts.kind !== "ready") return `${rule} ${missing}`;
-  const { members, signups_7d } = counts.counts;
-  return `${rule} ${plural(members, "member", "members")} can sign in there, and ${COUNT.format(signups_7d)} joined in the last 7 days.`;
+  const { members, signups_7d, withdrawals_in_review } = counts.counts;
+  return `${rule} ${plural(members, "member", "members")} can sign in there, and ${COUNT.format(signups_7d)} joined in the last 7 days. ${waitingForReview(name, withdrawals_in_review)}`;
 }
 
 /** 1E: what pausing withdrawals does, with the requests already waiting. */
-export function pauseConsequence(name: string, counts: MarketCounts): string {
-  const rule = `Members in ${name} cannot ask for a withdrawal until you resume it.`;
+export function pauseConsequence(row: MarketRow, counts: MarketCounts): string {
+  const name = row.name;
+  const rule = closedToPayouts(row)
+    ? `Withdrawals in ${name} are already off while it is closed. Paused, they stay off after it opens, until you resume them.`
+    : `Members in ${name} cannot ask for a withdrawal until you resume it.`;
   const missing = countsMissing(counts);
   if (missing || counts.kind !== "ready") return `${rule} ${missing}`;
-  const waiting = counts.counts.withdrawals_in_review;
-  return `${rule} ${plural(waiting, "withdrawal request", "withdrawal requests")} from ${name} ${waiting === 1 ? "is" : "are"} waiting for review.`;
+  return `${rule} ${waitingForReview(name, counts.counts.withdrawals_in_review)}`;
+}
+
+/** Resuming: withdrawals start now only where the country is open. */
+export function resumeConsequence(row: MarketRow): string {
+  return closedToPayouts(row)
+    ? `Withdrawals stay off until new sign-ups open in ${row.name}: a closed country pays nothing out. From then on, members there can ask for a withdrawal.`
+    : `Members in ${row.name} can ask for a withdrawal again from now on.`;
 }
 
 /**

@@ -6,7 +6,9 @@ import type { AppChromeView, MarketAvailabilityView } from "@/lib/api";
 import {
   appMenuWords,
   buildMarketRows,
+  canSwitchMarket,
   closeConsequence,
+  countLine,
   countryTabHref,
   countsForCountry,
   feeRuleWords,
@@ -17,6 +19,7 @@ import {
   openConsequence,
   parseCountryTab,
   pauseConsequence,
+  resumeConsequence,
   type MarketRow,
 } from "./marketsModel";
 
@@ -75,9 +78,9 @@ const VIEW: MarketAvailabilityView = {
       market: "VN",
       launched: true,
       withdrawals_enabled: false,
-      hold_reason: "Fee rule review",
+      hold_reason: "  Fee rule review  ",
       updated_at: "2026-10-27T03:15:00.000Z",
-      updated_by: "krit.s@gogocash.co",
+      updated_by: "6710c2a9e4b0f1a2b3c4d5e6",
     },
   ],
   readiness: [
@@ -122,12 +125,12 @@ describe("buildMarketRows", () => {
     });
   });
 
-  it("marks the home country and carries who set a country, when and why", () => {
+  it("marks the home country and carries who set a country, when and why (the reason trimmed)", () => {
     expect(rowFor(rows, "TH").isHome).toBe(true);
     expect(rowFor(rows, "VN")).toMatchObject({
       isHome: false,
       setAt: "2026-10-27T03:15:00.000Z",
-      setBy: "krit.s@gogocash.co",
+      setBy: "6710c2a9e4b0f1a2b3c4d5e6",
       holdReason: "Fee rule review",
       feeRule: "ready",
       legalVariants: 2,
@@ -163,6 +166,40 @@ describe("words", () => {
     expect(
       appMenuWords({ bottom_nav_4: "hidden", mobile: { density: 3 } }),
     ).toBe("3 tabs · No fourth tab");
+  });
+});
+
+describe("countLine", () => {
+  it("counts the countries and the open ones, one country in the singular", () => {
+    expect(countLine(1, 1)).toBe("1 country · 1 open to new sign-ups");
+    expect(countLine(1203, 0)).toBe("1,203 countries · 0 open to new sign-ups");
+  });
+});
+
+describe("canSwitchMarket", () => {
+  it("a Super Admin for every country switches any of them, under either role spelling", () => {
+    for (const apiRole of ["superadmin", "super_admin"]) {
+      expect(canSwitchMarket({ apiRole, countrySet: "all" }, "TH")).toBe(true);
+      expect(canSwitchMarket({ apiRole, countrySet: undefined }, "LA")).toBe(
+        true,
+      );
+    }
+  });
+
+  it("a Super Admin limited to some countries switches only those (#4922 is the server's half)", () => {
+    const access = { apiRole: "superadmin", countrySet: ["VN"] };
+    expect(canSwitchMarket(access, "VN")).toBe(true);
+    expect(canSwitchMarket(access, "TH")).toBe(false);
+    expect(canSwitchMarket(access, "LA")).toBe(false);
+    expect(
+      canSwitchMarket({ apiRole: "superadmin", countrySet: [] }, "VN"),
+    ).toBe(false);
+  });
+
+  it("no other role switches anything", () => {
+    for (const apiRole of ["admin", "approver", "viewer", undefined]) {
+      expect(canSwitchMarket({ apiRole, countrySet: "all" }, "VN")).toBe(false);
+    }
   });
 });
 
@@ -227,20 +264,36 @@ describe("countsForCountry", () => {
 });
 
 describe("confirm consequences", () => {
-  it("closing sign-ups names the home country and the member counts", () => {
+  const rows = buildMarketRows(COUNTRIES, VIEW, CHROME);
+
+  it("closing sign-ups names the home country, the member counts and the requests waiting", () => {
     expect(
       closeConsequence("Vietnam", {
         kind: "ready",
         counts: { members: 1203, signups_7d: 31, withdrawals_in_review: 2 },
       }),
     ).toBe(
-      "New sign-ups in Vietnam stop right away: new members who pick Vietnam are placed in Thailand instead. Members already there keep their accounts. 1,203 members can sign in there, and 31 joined in the last 7 days.",
+      "New sign-ups in Vietnam stop right away: new members who pick Vietnam are placed in Thailand instead. Members already there keep their accounts, but cannot ask for a withdrawal until Vietnam opens again. 1,203 members can sign in there, and 31 joined in the last 7 days. 2 withdrawal requests from Vietnam are waiting for review.",
     );
+  });
+
+  it("closing sign-ups says members already there cannot withdraw, with or without counts", () => {
+    // The withdraw gate needs launched AND the brake (isMarketWithdrawalEnabled).
+    for (const counts of [
+      { kind: "waiting" },
+      { kind: "loading" },
+      { kind: "none" },
+      { kind: "failed", reason: "Timed out" },
+    ] as const) {
+      expect(closeConsequence("Vietnam", counts)).toContain(
+        "Members already there keep their accounts, but cannot ask for a withdrawal until Vietnam opens again.",
+      );
+    }
   });
 
   it("pausing withdrawals names the requests waiting for review", () => {
     expect(
-      pauseConsequence("Vietnam", {
+      pauseConsequence(rowFor(rows, "VN"), {
         kind: "ready",
         counts: { members: 1, signups_7d: 0, withdrawals_in_review: 1 },
       }),
@@ -249,9 +302,32 @@ describe("confirm consequences", () => {
     );
   });
 
+  it("pausing in a closed country says withdrawals are already off and stay off once it opens", () => {
+    expect(pauseConsequence(rowFor(rows, "LA"), { kind: "waiting" })).toBe(
+      "Withdrawals in Laos are already off while it is closed. Paused, they stay off after it opens, until you resume them. Counts: Waiting on the server.",
+    );
+  });
+
+  it("resuming promises withdrawals from now on only where the country is open", () => {
+    expect(resumeConsequence(rowFor(rows, "VN"))).toBe(
+      "Members in Vietnam can ask for a withdrawal again from now on.",
+    );
+    expect(resumeConsequence(rowFor(rows, "LA"))).toBe(
+      "Withdrawals stay off until new sign-ups open in Laos: a closed country pays nothing out. From then on, members there can ask for a withdrawal.",
+    );
+    // The home country is never closed, whatever a state reads.
+    const home = {
+      ...rowFor(rows, "TH"),
+      state: { launched: false, withdrawalsEnabled: false },
+    };
+    expect(resumeConsequence(home)).toBe(
+      "Members in Thailand can ask for a withdrawal again from now on.",
+    );
+  });
+
   it("until the server is live the counts read Waiting on the server, never 0", () => {
     const close = closeConsequence("Vietnam", { kind: "waiting" });
-    const pause = pauseConsequence("Vietnam", { kind: "waiting" });
+    const pause = pauseConsequence(rowFor(rows, "VN"), { kind: "waiting" });
     for (const text of [close, pause]) {
       expect(text).toMatch(/Counts: Waiting on the server\.$/);
       expect(text).not.toMatch(/\b0\b/);
@@ -260,7 +336,10 @@ describe("confirm consequences", () => {
       /Counting members…$/,
     );
     expect(
-      pauseConsequence("Vietnam", { kind: "failed", reason: "Timed out" }),
+      pauseConsequence(rowFor(rows, "VN"), {
+        kind: "failed",
+        reason: "Timed out",
+      }),
     ).toMatch(/Counts could not be loaded: Timed out$/);
     expect(closeConsequence("Vietnam", { kind: "none" })).toMatch(
       /Counts: not available for this country\.$/,

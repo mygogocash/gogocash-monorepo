@@ -25,6 +25,7 @@ import {
   openCheck,
   openConsequence,
   pauseConsequence,
+  resumeConsequence,
   type MarketCounts,
   type MarketRow,
 } from "./marketsModel";
@@ -167,14 +168,14 @@ function dialogWords(ask: SwitchAsk, counts: MarketCounts): DialogWords {
   return ask.next
     ? {
         title: `Resume withdrawals in ${name}?`,
-        consequence: `Members in ${name} can ask for a withdrawal again from now on.`,
+        consequence: resumeConsequence(ask.row),
         confirmLabel: `Resume withdrawals in ${name}`,
         tone: "primary",
         check: `I checked that ${name} has a fee rule and that a withdrawal there has gone through end to end.`,
       }
     : {
         title: `Pause withdrawals in ${name}?`,
-        consequence: pauseConsequence(name, counts),
+        consequence: pauseConsequence(ask.row, counts),
         confirmLabel: `Pause withdrawals in ${name}`,
         tone: "danger",
         reason: { required: true, label: "Why are withdrawals pausing?" },
@@ -203,12 +204,17 @@ function doneToast(ask: SwitchAsk, view: MarketAvailabilityView): ToastMessage {
         }
       : {
           title: `New sign-ups closed in ${name}`,
-          text: "Members already there keep their accounts.",
+          text: "Members already there keep their accounts, but cannot ask for a withdrawal until it opens again.",
         };
   }
-  return ask.next
-    ? { title: `Withdrawals resumed in ${name}` }
-    : { title: `Withdrawals paused in ${name}` };
+  if (!ask.next) return { title: `Withdrawals paused in ${name}` };
+  // A closed country pays nothing out, so say when the resumed ones start.
+  const closed =
+    !ask.row.isHome && view.availability[ask.row.code]?.launched === false;
+  return {
+    title: `Withdrawals resumed in ${name}`,
+    text: closed ? `They start when new sign-ups open in ${name}.` : undefined,
+  };
 }
 
 /** The server's words as a sentence, so another can follow. */
@@ -222,10 +228,11 @@ function asSentence(text: string): string {
  * again so each switch shows what is stored. If that read fails too
  * (`stateKnown` false, the page shows 1F), the question closes, so nothing
  * can be sent again while the state is unknown, and the refusal moves to the
- * toast.
+ * toast. A re-read that fails while nothing was sent says so instead.
  */
 export function useMarketSwitchFlow(
-  canEdit: boolean,
+  /** Whether this admin may flip this country's switches (`canSwitchMarket`). */
+  canEdit: (code: string) => boolean,
   stateKnown: boolean,
 ): {
   ask: (ask: SwitchAsk) => void;
@@ -268,15 +275,25 @@ export function useMarketSwitchFlow(
   });
 
   // 1F under an open question: close it during this render, before the
-  // dialog can draw again, and keep the refusal in view.
+  // dialog can draw again, and keep the refusal in view. A write still out
+  // keeps the question open until the server answers it.
   if (pending && !stateKnown && !save.isPending) {
-    const refusal = error ? `${asSentence(error)} ` : "";
+    const unknown =
+      "The switches could not be read again, so their state is unknown.";
     setPending(null);
     setError(null);
-    setToast({
-      title: "The change was not saved",
-      text: `${refusal}The switches could not be read again, so their state is unknown.`,
-    });
+    // `save` is reset on every question, so an error here is this question's refusal.
+    setToast(
+      save.isError
+        ? {
+            title: "The change was not saved",
+            text: `${error ? `${asSentence(error)} ` : ""}${unknown}`,
+          }
+        : {
+            title: "The question closed",
+            text: `${unknown} Nothing was sent.`,
+          },
+    );
   }
 
   function confirm(current: SwitchAsk, reason: string) {
@@ -291,9 +308,10 @@ export function useMarketSwitchFlow(
   }
 
   function ask(next: SwitchAsk) {
-    if (!canEdit || !stateKnown || !next.row.state) return;
+    if (!canEdit(next.row.code) || !stateKnown || !next.row.state) return;
     // The home country is never closed: every account that cannot be placed falls back to it.
     if (next.kind === "signups" && next.row.isHome) return;
+    save.reset();
     setError(null);
     setPending(next);
   }

@@ -7,6 +7,7 @@ import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { isHqCountrySet } from "@/lib/rbac/geoScope";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
@@ -29,6 +30,8 @@ import {
 import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
 import {
   buildMarketRows,
+  canSwitchMarket,
+  countLine,
   filterMarketRows,
   keepRowOrder,
   legalWords,
@@ -70,7 +73,7 @@ function sameOrder(
 }
 
 function columns(
-  canEdit: boolean,
+  canEdit: (code: string) => boolean,
   onAsk: (ask: SwitchAsk) => void,
 ): DataTableColumn<MarketRow>[] {
   return [
@@ -89,7 +92,7 @@ function columns(
       header: "New sign-ups",
       width: "150px",
       cell: (row) => (
-        <SignupsControl row={row} canEdit={canEdit} onAsk={onAsk} />
+        <SignupsControl row={row} canEdit={canEdit(row.code)} onAsk={onAsk} />
       ),
     },
     {
@@ -97,7 +100,11 @@ function columns(
       header: "Withdrawals",
       width: "170px",
       cell: (row) => (
-        <WithdrawalsControl row={row} canEdit={canEdit} onAsk={onAsk} />
+        <WithdrawalsControl
+          row={row}
+          canEdit={canEdit(row.code)}
+          onAsk={onAsk}
+        />
       ),
     },
     {
@@ -141,10 +148,28 @@ function columns(
   ];
 }
 
+/** The scoped Super Admin's notice: which countries their switches cover. */
+function coverageNotice(
+  countrySet: readonly string[],
+  rows: readonly MarketRow[],
+): string {
+  const names = countrySet.map(
+    (code) => rows.find((row) => row.code === code)?.name ?? code,
+  );
+  return names.length === 0
+    ? "Read only. Your access covers no country."
+    : `Your access covers ${names.join(", ")}. The other countries are read only.`;
+}
+
 export default function MarketsPage() {
-  const { apiRole, ready } = usePermissions();
+  const { apiRole, countrySet, ready } = usePermissions();
   // The server writes are @Roles('superadmin'); the mock sign-in reads super_admin.
-  const canEdit = isSuperadminApiRole(apiRole);
+  const superAdmin = isSuperadminApiRole(apiRole);
+  // A Super Admin limited to some countries switches only those (#4922 is the
+  // server's half). Adding a country is for one who covers every country.
+  const canEditRow = (code: string) =>
+    canSwitchMarket({ apiRole, countrySet }, code);
+  const canAdd = superAdmin && isHqCountrySet(countrySet);
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -156,7 +181,7 @@ export default function MarketsPage() {
     queryKey: MARKETS_OVERVIEW_KEY,
     queryFn: loadMarketsOverview,
   });
-  const flow = useMarketSwitchFlow(canEdit, !overview.isError);
+  const flow = useMarketSwitchFlow(canEditRow, !overview.isError);
 
   const ranked = useMemo(
     () =>
@@ -176,7 +201,7 @@ export default function MarketsPage() {
   if (!sameOrder(rows, order)) setOrder(rows.map((row) => row.code));
   const shown = useMemo(() => filterMarketRows(rows, search), [rows, search]);
   const openCount = rows.filter((row) => row.state?.launched).length;
-  const tableColumns = columns(canEdit, flow.ask);
+  const tableColumns = columns(canEditRow, flow.ask);
 
   let body;
   if (!ready || overview.isPending) {
@@ -213,13 +238,15 @@ export default function MarketsPage() {
       <>
         <Notice tone="rule">
           Switches take effect right away. Closing a country stops new sign-ups
-          there but does not move members already placed. Thailand is the home
-          country and is always open.
+          there, and stops withdrawals for members already placed without moving
+          them. Thailand is the home country and is always open.
         </Notice>
-        {!canEdit ? (
+        {!superAdmin ? (
           <Notice tone="rule">
             Read only. Changing markets needs a Super Admin.
           </Notice>
+        ) : !isHqCountrySet(countrySet) ? (
+          <Notice tone="rule">{coverageNotice(countrySet, rows)}</Notice>
         ) : null}
         <FilterBar
           searchLabel="Search countries"
@@ -231,14 +258,14 @@ export default function MarketsPage() {
           }}
         />
         <p className="text-ggc-body text-ggc-ink-muted m-0 tabular-nums">
-          {`${rows.length} countries · ${openCount} open to new sign-ups`}
+          {countLine(rows.length, openCount)}
         </p>
         {rows.length === 0 ? (
           <StateBlock
             variant="empty"
             title="No countries in the list yet"
             text={
-              canEdit
+              canAdd
                 ? "Use Add a country to start."
                 : "A Super Admin adds countries here."
             }
@@ -281,7 +308,7 @@ export default function MarketsPage() {
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         actions={
-          canEdit && overview.isSuccess ? (
+          canAdd && overview.isSuccess ? (
             <Button size="header" icon="plus" onClick={() => setAdding(true)}>
               Add a country
             </Button>
