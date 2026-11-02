@@ -75,7 +75,7 @@ export default function ProductAccessList({
 }: Props) {
   const queryClient = useQueryClient();
   const name = PRODUCT_NAME[product];
-  const seat = useGateSeat(gate);
+  const seat = useGateSeat(gate, name);
   const [text, setText] = useState("");
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
@@ -226,7 +226,8 @@ export default function ProductAccessList({
           aria-label={`Remove ${grantLabel(grant) ?? grant.user_id} from ${name}`}
           disabled={removeMutation.isPending}
           onClick={() => {
-            // One question at a time on the page (review r4 L1).
+            // One question at a time on the page (review r4 L1); the status
+            // line above the list says which one comes first (review r5 L3).
             if (!seat.claim()) return;
             setRemoveError(null);
             setRemoving(grant);
@@ -340,6 +341,19 @@ export default function ProductAccessList({
 
       {cutNote ? (
         <p className="text-ggc-caption text-ggc-ink-muted m-0">{cutNote}</p>
+      ) : null}
+
+      {/* Always in the page, so a screen reader hears the words arrive; out
+          of the flow while it has none. */}
+      {canEdit ? (
+        <p
+          role="status"
+          className={
+            seat.waiting ? "text-ggc-caption text-ggc-ink-muted m-0" : "sr-only"
+          }
+        >
+          {seat.waiting}
+        </p>
       ) : null}
 
       {list}

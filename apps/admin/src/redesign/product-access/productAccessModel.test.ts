@@ -9,6 +9,7 @@ import type {
 import {
   apiBrakeFor,
   brakeWord,
+  emptyListConsequence,
   everyoneConsequence,
   formatCount,
   grantLabel,
@@ -279,16 +280,71 @@ describe("everyoneConsequence", () => {
 });
 
 // Founder decision, 2 Nov 2026 (#4215 item 5): Everyone to Off asks first.
+// Review r5 L2: with no country on in Markets no member uses it now, so the
+// question does not say every member loses it. Null countries (they could not
+// be read again) keep the words that say every member loses it.
 describe("offConsequence", () => {
-  it("given GoGoSpend > then every member loses access, and the list stays", () => {
-    expect(offConsequence("spend")).toBe(
+  it("given GoGoSpend on in a country > then every member loses access, and the list stays", () => {
+    expect(offConsequence("spend", ["Thailand"])).toBe(
       "Every member loses access to GoGoSpend at once. Nobody can use it until it is switched back on here. The member list stays saved.",
     );
   });
 
-  it("given GoGoCompare > then visitors who are not signed in lose it too", () => {
-    expect(offConsequence("compare")).toBe(
+  it("given GoGoCompare on in a country > then visitors who are not signed in lose it too", () => {
+    expect(offConsequence("compare", ["Thailand"])).toBe(
       "Every member loses access to GoGoCompare at once, and so do visitors who are not signed in. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  it("given GoGoSpend on in no country > then no member uses it in the app now", () => {
+    expect(offConsequence("spend", [])).toBe(
+      "GoGoSpend is switched on in no country, so no member can use it in the app now. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  it("given GoGoCompare on in no country > then no member in the app, and its visitors who are not signed in lose it", () => {
+    expect(offConsequence("compare", [])).toBe(
+      "GoGoCompare is switched on in no country, so no member can use it in the app now. Visitors who are not signed in lose it at once. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  it("given countries that could not be read again > then every member loses access", () => {
+    expect(offConsequence("spend", null)).toBe(
+      offConsequence("spend", ["Thailand"]),
+    );
+    expect(offConsequence("compare", null)).toBe(
+      offConsequence("compare", ["Thailand"]),
+    );
+  });
+});
+
+// Review r5 M2: an empty list lets nobody in, so leaving Everyone for it cuts
+// every member off, as Off does, and asks first.
+describe("emptyListConsequence", () => {
+  it("given GoGoSpend on in a country > then the list is empty and every member loses access", () => {
+    expect(emptyListConsequence("spend", ["Thailand"])).toBe(
+      "The list is empty. Every member loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+  });
+
+  it("given GoGoCompare on in a country > then visitors who are not signed in lose it too", () => {
+    expect(emptyListConsequence("compare", ["Thailand"])).toBe(
+      "The list is empty. Every member loses access to GoGoCompare at once, and so do visitors who are not signed in. Only members added to the list can use it.",
+    );
+  });
+
+  it("given no country on > then no member uses it in the app now", () => {
+    expect(emptyListConsequence("spend", [])).toBe(
+      "The list is empty. GoGoSpend is switched on in no country, so no member can use it in the app now. Only members added to the list can use it.",
+    );
+    expect(emptyListConsequence("compare", [])).toBe(
+      "The list is empty. GoGoCompare is switched on in no country, so no member can use it in the app now. Visitors who are not signed in lose it at once. Only members added to the list can use it.",
+    );
+  });
+
+  it("given countries that could not be read again > then every member loses access", () => {
+    expect(emptyListConsequence("spend", null)).toBe(
+      emptyListConsequence("spend", ["Thailand"]),
     );
   });
 });

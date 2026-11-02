@@ -37,12 +37,18 @@ const LOAD_FALLBACK = "The server did not answer. Try again in a moment.";
  * any other role that reaches the page gets no edit or decision control.
  * Today the edge gates /product-access to `adminUsers:manage` (Super Admin,
  * or a custom role that holds it, whose reads the API refuses with 403).
+ * Who can use each product is one setting for every country, so it is head
+ * office's (founder decision, 2 Nov 2026, #4215 item 1): a Super Admin
+ * assigned to countries sees it read only, and keeps Add and Remove. The
+ * server's own check is #5301, and the list following their countries #5302.
  */
 export default function ProductAccessPage() {
-  const { apiRole, ready } = usePermissions();
+  const { apiRole, canMutateGlobal, ready } = usePermissions();
   // The API's `@Roles('superadmin')` with no permission: either vocabulary
   // of Super Admin passes, and a custom role is refused.
   const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
+  // Review r5 M1: a worldwide (head office or region) Super Admin only.
+  const canChooseMode = canEdit && canMutateGlobal;
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // Both products' questions and the Remove questions take turns.
   const questionGate = useQuestionGate();
@@ -109,6 +115,13 @@ export default function ProductAccessPage() {
             Super Admin.
           </Notice>
         ) : null}
+        {canEdit && !canChooseMode ? (
+          <Notice tone="rule">
+            Who can use each product is set by head office for every country, so
+            it is read only here. You can still add and remove members on a
+            product&apos;s list.
+          </Notice>
+        ) : null}
         {PRODUCTS.map((product) => (
           <ProductAccessSection
             key={product}
@@ -118,6 +131,7 @@ export default function ProductAccessPage() {
             countries={productCountries(chrome, product)}
             apiBrakeOn={apiBrakeFor(access, product)}
             canEdit={canEdit}
+            canChooseMode={canChooseMode}
             gate={questionGate}
             readFailing={Boolean(failure)}
             onDone={setToast}

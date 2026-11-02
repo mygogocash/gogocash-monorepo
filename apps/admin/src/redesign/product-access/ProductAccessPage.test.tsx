@@ -40,6 +40,8 @@ const shared = vi.hoisted(() => ({
 const perms = vi.hoisted(() => ({
   apiRole: "superadmin" as string | undefined,
   ready: true,
+  /** False: an admin assigned to countries (`canMutateGlobal` false). */
+  worldwide: true,
 }));
 
 vi.mock("@/lib/api", () => ({ apiClient: api, default: api }));
@@ -49,14 +51,16 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     apiRole: perms.apiRole,
     ready: perms.ready,
-    countrySet: "all",
+    countrySet: perms.worldwide ? "all" : ["TH"],
     can: () => true,
     canAny: () => true,
-    canMutateGlobal: true,
+    canMutateGlobal: perms.worldwide,
     role: perms.apiRole === "superadmin" ? "super_admin" : "viewer",
     rolesLoaded: true,
-    isHq: true,
-    scope: { kind: "hq" },
+    isHq: perms.worldwide,
+    scope: perms.worldwide
+      ? { kind: "hq" }
+      : { kind: "country", countryCodes: ["TH"] },
   }),
 }));
 
@@ -74,6 +78,12 @@ const NINE = ["TH", "VN", "PH", "LA", "MY", "ID", "SG", "KH", "MM"];
 
 /** What the choice says while the 1B question's reads run. */
 const COUNTING = "Counting the members it reaches…";
+
+/** What the choice says while a question that leaves Everyone reads the countries. */
+const READING = "Reading the countries where it is on…";
+
+/** Said where a pick was not asked because another question holds the page. */
+const SPEND_FIRST = "Finish or cancel the GoGoSpend question first.";
 
 function view(
   spend: ProductAccessView["spend"]["mode"],
@@ -217,6 +227,7 @@ beforeEach(() => {
   vi.stubEnv("TZ", "Asia/Bangkok");
   perms.apiRole = "superadmin";
   perms.ready = true;
+  perms.worldwide = true;
   api.getProductAccess.mockReset().mockResolvedValue(view("allowlist", "off"));
   api.getAppChrome.mockReset().mockResolvedValue(chrome());
   api.getProductAccessGrants.mockReset().mockResolvedValue(GRANTS);
@@ -1413,6 +1424,48 @@ describe("ProductAccessPage permissions", () => {
     expect(screen.queryByText(/Read only/)).toBeNull();
   });
 
+  // Review r5 M1. Founder decision, 2 Nov 2026 (#4215 item 1): who can use
+  // each product is set for every country, so it is head office's, and a
+  // country admin sees it read only. The server's own check is #5301; the
+  // list following the admin's countries is #5302.
+  it("a Super Admin assigned to countries > who can use it shows as text with the head-office note; Add and Remove stay", async () => {
+    perms.worldwide = false;
+    api.getProductAccess.mockResolvedValue(view("allowlist", "everyone"));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+
+    expect(
+      screen.getByText(
+        "Who can use each product is set by head office for every country, so it is read only here. You can still add and remove members on a product's list.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/needs a Super Admin/)).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(within(spend).getByText("Only members on the list")).toBeTruthy();
+    expect(within(compareSection()).getByText("Everyone")).toBeTruthy();
+
+    // The list stays theirs.
+    expect(within(spend).getByLabelText("Add a member")).toBeTruthy();
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(api.removeProductAccessGrant).toHaveBeenCalledWith(
+        "spend",
+        "64f2a1c9e3b07d5a1c2e9f40",
+      ),
+    );
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
   it("a custom role > no edit or decision control even if a read were let through", async () => {
     // The API refuses a custom role's reads today (the 403 test under 1F);
     // the page still never offers it a write.
@@ -1926,7 +1979,15 @@ describe("ProductAccessPage freshness", () => {
 
     // Everyone: the page once as the question opens (with the countries and
     // the count) and once after the save. The count is not read again once
-    // it closes.
+    // it closes. The server's read after the save says Everyone.
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view(mode as "everyone", "allowlist"),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
     await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("41,280");
@@ -2065,7 +2126,83 @@ describe("ProductAccessPage Everyone to Off", () => {
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 
-  it("Only members on the list from Everyone > still saved at once, as only Off cuts everyone off", async () => {
+  // Review r5 M2: an empty list lets nobody in, so leaving Everyone for it
+  // cuts every member off, as Off does.
+  it("Only members on the list from Everyone with nobody on it > asks first, in the danger tone; Cancel sends nothing", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    await user.click(
+      within(group).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to an empty list?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "The list is empty. Every member loses access to GoGoSpend at once. Only members added to the list can use it.",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Limit to the list",
+    });
+    expect(confirm.className).toContain("bg-ggc-danger");
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    expect(
+      within(group)
+        .getByRole("radio", { name: "Everyone" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("an arrow key from Everyone onto an empty list > asks; Limit to the list saves it once", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off", true, 0));
+    api.getProductAccessGrants.mockResolvedValue({ grants: [] });
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", "off", true, 0),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    within(spend).getByRole("radio", { name: "Everyone" }).focus();
+    // The kit's choice selects on the arrow key: one ArrowLeft picks the list.
+    await user.keyboard("{ArrowLeft}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Limit GoGoSpend to an empty list?",
+    });
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Limit to the list" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+    expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+      "spend",
+      "allowlist",
+    );
+    expect(
+      await within(spend).findByText("Nobody is on the list yet"),
+    ).toBeTruthy();
+  });
+
+  it("Only members on the list from Everyone with members on it > saved at once, as the listed members keep it", async () => {
     const { user, group } = await openOnEveryone();
     await user.click(
       within(group).getByRole("radio", { name: "Only members on the list" }),
@@ -2079,8 +2216,105 @@ describe("ProductAccessPage Everyone to Off", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("Only members on the list from Off with nobody on it > saved at once, as nobody had it", async () => {
+    api.getProductAccess.mockResolvedValue(view("off", "off", true, 0));
+    api.getProductAccessGrants.mockResolvedValue({ grants: [] });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      within(spend).getByRole("radio", { name: "Only members on the list" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "spend",
+        "allowlist",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Review r5 L2: with no country on in Markets, no member uses it now.
+  it("Off from Everyone with no country on > says no member can use it in the app now", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, group } = await openOnEveryone();
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(
+      "GoGoSpend is switched on in no country, so no member can use it in the app now. Nobody can use it until it is switched back on here. The member list stays saved.",
+    );
+  });
+
+  // The question says whether any member uses it now, so it reads the
+  // countries again on opening, as 1B does (review r3 M1).
+  it("Off from Everyone after Markets switched a country on > the question reads the countries again and says every member loses access", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, spend, group } = await openOnEveryone();
+    expect(within(spend).getByText("All 9 countries")).toBeTruthy();
+    api.getAppChrome.mockResolvedValue(chrome(["TH"]));
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(OFF_WORDS);
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+  });
+
+  it("Off from Everyone when the countries cannot be read again > still asks, saying every member loses access", async () => {
+    api.getAppChrome.mockResolvedValue(chrome([], []));
+    const { user, group } = await openOnEveryone();
+    api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Switch off GoGoSpend?",
+    });
+    const described = document.getElementById(
+      dialog.getAttribute("aria-describedby") ?? "",
+    );
+    expect(described?.textContent).toBe(OFF_WORDS);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+  });
+
+  // Review r5 L3: nothing holds the page while a read hangs.
+  it("Off from Everyone while the countries are read again > the choice says so, and Cancel beside it asks nothing", async () => {
+    const { user, spend, group } = await openOnEveryone();
+    const moved = held<AppChromeView>();
+    api.getAppChrome.mockReturnValue(moved.promise);
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    const reading = await within(spend).findByText(READING);
+    expect(reading.getAttribute("role")).toBe("status");
+    expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+      "true",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(
+      within(spend).getByRole("button", {
+        name: "Cancel the GoGoSpend question",
+      }),
+    );
+    expect(within(spend).queryByText(READING)).toBeNull();
+    expect(group.closest("[aria-busy]")).toBeNull();
+    const everyone = within(group).getByRole("radio", { name: "Everyone" });
+    expect(document.activeElement).toBe(everyone);
+    moved.settle(chrome());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    expect(everyone.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("GoGoCompare from Everyone to Off > the question names GoGoCompare and its visitors", async () => {
     api.getProductAccess.mockResolvedValue(view("off", "everyone"));
+    api.getAppChrome.mockResolvedValue(chrome(["TH"], ["TH"]));
     const user = userEvent.setup();
     renderPage();
     const compare = await screen.findByRole("region", { name: "GoGoCompare" });
@@ -2130,6 +2364,8 @@ describe("ProductAccessPage one question at a time", () => {
 
     await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
     await within(spend).findByText(COUNTING);
+    // Nothing is said in GoGoCompare until a pick there is not asked.
+    expect(within(compare).queryByText(SPEND_FIRST)).toBeNull();
 
     const compareGroup = within(compare).getByRole("radiogroup", {
       name: "Who can use GoGoCompare",
@@ -2144,21 +2380,38 @@ describe("ProductAccessPage one question at a time", () => {
         name: "Only members on the list",
       }),
     );
+    // Review r5 L3: the pick that was not asked says why, under the choice.
+    const saidUnderChoice = within(compare).getByText(SPEND_FIRST);
+    expect(saidUnderChoice.getAttribute("role")).toBe("status");
+    expect(
+      compareGroup.parentElement?.parentElement?.contains(saidUnderChoice),
+    ).toBe(true);
     await user.click(
       within(compare).getByRole("button", {
         name: "Remove nattaya@example.com from GoGoCompare",
       }),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+    // And so does the Remove, by the list.
+    const saidByList = within(compare)
+      .getAllByText(SPEND_FIRST)
+      .find((node) => node !== saidUnderChoice);
+    expect(saidByList?.getAttribute("role")).toBe("status");
+    expect(
+      within(compare)
+        .getByRole("heading", { name: /Members on the list/ })
+        .parentElement?.contains(saidByList ?? null),
+    ).toBe(true);
 
     recount.settle(summary(41280, 1234));
     await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
 
-    // Once it closes, the other product can ask.
+    // Once it closes, the other product can ask, and the words go.
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(compare).queryByText(SPEND_FIRST)).toBeNull();
     shared.getProductAccessSummary.mockResolvedValue(summary(41280, 1234));
     await user.click(
       within(compareGroup).getByRole("radio", { name: "Everyone" }),
@@ -2170,6 +2423,8 @@ describe("ProductAccessPage one question at a time", () => {
     ).toBeTruthy();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(api.updateProductAccessMode).not.toHaveBeenCalled();
+    // The Remove that was not asked earlier says nothing about this question.
+    expect(screen.queryByText(/^Finish or cancel/)).toBeNull();
   });
 
   it("while one product counts > Everyone to Off on the other is neither asked nor saved", async () => {
@@ -2216,5 +2471,160 @@ describe("ProductAccessPage one question at a time", () => {
         name: "Open GoGoCompare to everyone?",
       }),
     ).toBeTruthy();
+  });
+
+  // Review r5 L1: only the part that holds the page frees it.
+  it("while one product counts > the other product's save sent at once, and its list going, do not free the page", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", mode as "off"),
+        );
+        return Promise.resolve({ product, mode });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+
+    // GoGoCompare from the list to Off saves at once, and its list goes.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Off" }),
+    );
+    await waitFor(() =>
+      expect(api.updateProductAccessMode).toHaveBeenCalledWith(
+        "compare",
+        "off",
+      ),
+    );
+    await waitFor(() =>
+      expect(within(compareSection()).queryByRole("table")).toBeNull(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // GoGoSpend still holds the page.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(within(compareSection()).queryByText(COUNTING)).toBeNull();
+    recount.settle(summary(41280, 1234));
+    await screen.findByRole("dialog", { name: "Open GoGoSpend to everyone?" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  // Review r5 L1: only a pick that asks takes the page.
+  it("a refused save sent at once > leaves the page free for the next question", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    api.updateProductAccessMode.mockRejectedValueOnce({
+      message: "Server error",
+      status: 500,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Off" }));
+    expect((await within(spend).findByRole("alert")).textContent).toBe(
+      "Server error",
+    );
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+  });
+
+  // Review r5 L1: a part that goes away gives the page back.
+  it("a Remove question whose list goes away > the page is free for the next question", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Remove nattaya@example.com from GoGoSpend?",
+    });
+
+    // A read of the page lands with GoGoSpend moved off the list (another
+    // admin), so the list goes, and its question with it.
+    api.getProductAccess.mockResolvedValue(view("off", "allowlist"));
+    await client.invalidateQueries({
+      queryKey: ["product-access"],
+      exact: true,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+    expect(api.removeProductAccessGrant).not.toHaveBeenCalled();
+  });
+
+  // Review r5 L3: a slow count no longer holds the page until a reload.
+  it("while one product counts > Cancel beside the count ends it, frees the page, and the late count opens nothing", async () => {
+    api.getProductAccess.mockResolvedValue(view("allowlist", "allowlist"));
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    await user.click(within(group).getByRole("radio", { name: "Everyone" }));
+    await within(spend).findByText(COUNTING);
+
+    await user.click(
+      within(spend).getByRole("button", {
+        name: "Cancel the GoGoSpend question",
+      }),
+    );
+    expect(within(spend).queryByText(COUNTING)).toBeNull();
+    expect(group.closest("[aria-busy]")).toBeNull();
+    expect(
+      within(spend).queryByRole("button", { name: /^Cancel the/ }),
+    ).toBeNull();
+    // Focus goes back to the choice that stands.
+    expect(document.activeElement).toBe(
+      within(group).getByRole("radio", { name: "Only members on the list" }),
+    );
+
+    // The page is free: GoGoCompare asks, on the same count still running.
+    await user.click(
+      within(compareSection()).getByRole("radio", { name: "Everyone" }),
+    );
+    expect(await within(compareSection()).findByText(COUNTING)).toBeTruthy();
+    recount.settle(summary(41280, 1234));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Open GoGoCompare to everyone?",
+      }),
+    ).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(api.updateProductAccessMode).not.toHaveBeenCalled();
   });
 });

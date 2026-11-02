@@ -10,7 +10,7 @@ import {
 } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
-import { ButtonLink } from "../ui/Button";
+import Button, { ButtonLink } from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import RangeToggle from "../ui/RangeToggle";
 import type { ToastMessage } from "../ui/Toast";
@@ -22,7 +22,9 @@ import {
   PRODUCT_JOB,
   PRODUCT_NAME,
   apiBrakeFor,
+  READING,
   brakeWord,
+  emptyListConsequence,
   everyoneConsequence,
   modeForLabel,
   offConsequence,
@@ -50,8 +52,13 @@ type Props = {
   countries: ProductCountries;
   /** GoGoCompare only: `COMPARE_ENABLED=1` on the API. */
   apiBrakeOn?: boolean;
-  /** Super Admin: the API refuses every write to anyone else. */
+  /** Super Admin: the API refuses every write to anyone else. Add and Remove. */
   canEdit: boolean;
+  /**
+   * A worldwide Super Admin: who can use it is set for every country, so it
+   * is head office's (founder decision, 2 Nov 2026, #4215 item 1).
+   */
+  canChooseMode: boolean;
   /** The page's one-question-at-a-time gate. */
   gate: QuestionGate;
   /** The page's own reads have failed and show their note above. */
@@ -63,9 +70,11 @@ const SAVE_FALLBACK = "Who can use it could not be changed.";
 const READ_FALLBACK = "The server did not answer. Try again in a moment.";
 
 /**
- * The question as it was asked. Everyone (1B): one opening's countries and
- * count. Off from Everyone (founder decision, 2 Nov 2026): Off cuts every
- * member off, so it asks first too.
+ * The question as it was asked, with one opening's countries. Everyone (1B):
+ * and its count. Leaving Everyone when it cuts every member off asks first
+ * too: Off (founder decision, 2 Nov 2026) and a list with nobody on it
+ * (review r5 M2). Their `countriesOn` is null when the countries could not
+ * be read again.
  */
 type Question =
   | {
@@ -74,7 +83,7 @@ type Question =
       reach: Reach;
       apiBrakeOn?: boolean;
     }
-  | { next: "off" };
+  | { next: "off" | "allowlist"; countriesOn: string[] | null };
 
 /** A mode save, and whether it was sent from a question. */
 type Save = { next: ProductAccessMode; asked: boolean };
@@ -88,21 +97,30 @@ function questionWords(
   if (question?.next === "off") {
     return {
       title: `Switch off ${name}?`,
-      consequence: offConsequence(product),
+      consequence: offConsequence(product, question.countriesOn),
       confirmLabel: `Switch off ${name}`,
+      tone: "danger" as const,
+    };
+  }
+  if (question?.next === "allowlist") {
+    return {
+      title: `Limit ${name} to an empty list?`,
+      consequence: emptyListConsequence(product, question.countriesOn),
+      confirmLabel: "Limit to the list",
       tone: "danger" as const,
     };
   }
   return {
     title: `Open ${name} to everyone?`,
-    consequence: question
-      ? everyoneConsequence(
-          product,
-          question.countriesOn,
-          question.reach,
-          question.apiBrakeOn,
-        )
-      : "",
+    consequence:
+      question?.next === "everyone"
+        ? everyoneConsequence(
+            product,
+            question.countriesOn,
+            question.reach,
+            question.apiBrakeOn,
+          )
+        : "",
     confirmLabel: "Open to everyone",
     tone: "primary" as const,
   };
@@ -130,7 +148,7 @@ function reachOf(
 /**
  * One product's block (board 1A): who can use it, the countries where it is
  * on, and the member list while the list is in use. Everyone asks first with
- * the reach (1B), and so does Off from Everyone.
+ * the reach (1B), and so does leaving Everyone when it cuts every member off.
  */
 export default function ProductAccessSection({
   product,
@@ -139,6 +157,7 @@ export default function ProductAccessSection({
   countries,
   apiBrakeOn,
   canEdit,
+  canChooseMode,
   gate,
   readFailing,
   onDone,
@@ -146,7 +165,7 @@ export default function ProductAccessSection({
   const queryClient = useQueryClient();
   const headingId = useId();
   const name = PRODUCT_NAME[product];
-  const seat = useGateSeat(gate);
+  const seat = useGateSeat(gate, name);
   // A save sent at once (no question) that the server refused.
   const [modeError, setModeError] = useState<string | null>(null);
   // The 1B question's reads failed, so it was not asked.
@@ -154,7 +173,11 @@ export default function ProductAccessSection({
   // Said in the status line under the choice.
   const [notice, setNotice] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  // What the status line says while a question's reads run; null otherwise.
+  const [preparing, setPreparing] = useState<string | null>(null);
+  // Each opening's number. Cancel moves it on, so the reads of an opening
+  // that was cancelled change nothing when they land (review r5 L3).
+  const opening = useRef(0);
   const [questionError, setQuestionError] = useState<string | null>(null);
 
   // Review r4 L3: the page's Try again reads the same data again. Once the
@@ -211,33 +234,52 @@ export default function ProductAccessSection({
   // question opens once all have landed, with the number already in it: the
   // kit's dialog reads its words out as it opens, and Open to everyone never
   // shows before the count. The count is read only here (BE-02, #4906).
-  async function openQuestion() {
-    setPreparing(true);
+  // Leaving Everyone reads the countries again too, since its words say
+  // whether any member uses it now (review r5 L2).
+  async function openQuestion(next: Question["next"]) {
+    const mine = ++opening.current;
+    const current = () => opening.current === mine;
+    setPreparing(next === "everyone" ? COUNTING : READING);
     let asked = false;
-    // A count the server refuses or lacks still asks, with its words.
-    const counted = Promise.allSettled([
-      queryClient.query({ ...reachRead, staleTime: 0 }),
-    ]);
     try {
-      const [access, chrome] = await Promise.all([
-        queryClient.query({ ...accessRead, staleTime: 0 }),
-        queryClient.query({ ...countriesRead, staleTime: 0 }),
-      ]);
-      const [count] = await counted;
-      // Another admin has opened it to everyone: the choice now shows it,
-      // and says why it moved without a question (review r4 L2).
-      if (access[product].mode === "everyone") {
-        setNotice(`Another admin has already opened ${name} to everyone.`);
-        return;
+      if (next === "everyone") {
+        // A count the server refuses or lacks still asks, with its words.
+        const counted = Promise.allSettled([
+          queryClient.query({ ...reachRead, staleTime: 0 }),
+        ]);
+        const [access, chrome] = await Promise.all([
+          queryClient.query({ ...accessRead, staleTime: 0 }),
+          queryClient.query({ ...countriesRead, staleTime: 0 }),
+        ]);
+        const [count] = await counted;
+        if (!current()) return;
+        // Another admin has opened it to everyone: the choice now shows it,
+        // and says why it moved without a question (review r4 L2).
+        if (access[product].mode === "everyone") {
+          setNotice(`Another admin has already opened ${name} to everyone.`);
+          return;
+        }
+        setQuestion({
+          next,
+          countriesOn: productCountries(chrome.chrome, product).on,
+          reach: reachOf(product, count),
+          apiBrakeOn: apiBrakeFor(access, product),
+        });
+      } else {
+        // Countries that cannot be read still ask, with the words that say
+        // every member loses it; the page's own note says the read failed.
+        const countriesOn = await queryClient
+          .query({ ...countriesRead, staleTime: 0 })
+          .then(
+            (chrome) => productCountries(chrome.chrome, product).on,
+            () => null,
+          );
+        if (!current()) return;
+        setQuestion({ next, countriesOn });
       }
-      setQuestion({
-        next: "everyone",
-        countriesOn: productCountries(chrome.chrome, product).on,
-        reach: reachOf(product, count),
-        apiBrakeOn: apiBrakeFor(access, product),
-      });
       asked = true;
     } catch (error) {
+      if (!current()) return;
       setReadError(
         `Could not read product access again before asking. ${getApiErrorMessage(
           error,
@@ -245,9 +287,20 @@ export default function ProductAccessSection({
         )}`,
       );
     } finally {
-      setPreparing(false);
-      if (!asked) seat.release();
+      if (current()) {
+        setPreparing(null);
+        if (!asked) seat.release();
+      }
     }
+  }
+
+  // Cancel beside "Counting…": a slow or hung read no longer holds the page
+  // (review r5 L3). Focus goes back to the choice that stands.
+  function cancelOpening() {
+    opening.current += 1;
+    setPreparing(null);
+    seat.release();
+    focusStanding();
   }
 
   // The choice that stands, for focus after a pick that is not taken.
@@ -259,18 +312,21 @@ export default function ProductAccessSection({
   }
 
   const asking = question !== null;
-  const busy = modeMutation.isPending || preparing;
+  const busy = modeMutation.isPending || preparing !== null;
 
   function choose(label: ModeChoice) {
-    if (!canEdit || busy || asking) return;
+    if (!canChooseMode || busy || asking) return;
     const next = modeForLabel(label);
     if (next === mode) return;
-    // Everyone asks first, and so does Off from Everyone, which cuts every
-    // member off at once (founder decision, 2 Nov 2026).
-    const asks = next === "everyone" || (next === "off" && mode === "everyone");
+    // Everyone asks first. Leaving Everyone asks first too when it cuts every
+    // member off at once: Off (founder decision, 2 Nov 2026), or the list
+    // while nobody is on it, which lets nobody in (review r5 M2).
+    const asks =
+      next === "everyone" ||
+      (mode === "everyone" && (next === "off" || listCount === 0));
     if (asks && !seat.claim()) {
-      // The other product's question is being prepared or is open: one
-      // question at a time (review r4 L1).
+      // Another question is being prepared or is open: one question at a
+      // time (review r4 L1). The status line says which (review r5 L3).
       focusStanding();
       return;
     }
@@ -278,12 +334,8 @@ export default function ProductAccessSection({
     setReadError(null);
     setNotice(null);
     setQuestionError(null);
-    if (next === "everyone") {
-      void openQuestion();
-      return;
-    }
     if (asks) {
-      setQuestion({ next: "off" });
+      void openQuestion(next);
       return;
     }
     modeMutation.mutate({ next, asked: false });
@@ -339,7 +391,7 @@ export default function ProductAccessSection({
           <span className="text-ggc-caption text-ggc-ink-muted">
             Who can use it
           </span>
-          {canEdit ? (
+          {canChooseMode ? (
             <>
               {/* RangeToggle has no disabled state: while a save or the
                   question's reads run, the wrapper says so, dims the choice
@@ -362,8 +414,18 @@ export default function ProductAccessSection({
                 role="status"
                 className="text-ggc-caption text-ggc-ink-muted"
               >
-                {preparing ? COUNTING : notice}
+                {preparing ?? seat.waiting ?? notice}
               </span>
+              {preparing !== null ? (
+                <Button
+                  variant="text"
+                  className="self-start"
+                  aria-label={`Cancel the ${name} question`}
+                  onClick={cancelOpening}
+                >
+                  Cancel
+                </Button>
+              ) : null}
             </>
           ) : (
             <span className="text-ggc-body text-ggc-ink font-bold">
@@ -434,7 +496,7 @@ export default function ProductAccessSection({
         busy={modeMutation.isPending}
         error={questionError}
         onConfirm={() => {
-          if (canEdit && question) {
+          if (canChooseMode && question) {
             modeMutation.mutate({ next: question.next, asked: true });
           }
         }}

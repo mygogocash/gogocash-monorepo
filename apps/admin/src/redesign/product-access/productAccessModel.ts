@@ -172,6 +172,12 @@ export function statusOf(error: unknown): number | undefined {
  */
 export const COUNTING = "Counting the members it reaches…";
 
+/**
+ * What the choice says while a question that leaves Everyone reads the
+ * countries again (review r5 L2).
+ */
+export const READING = "Reading the countries where it is on…";
+
 /** Where the "Members it reaches" number stands (BE-02, #4906). */
 export type Reach =
   | { kind: "count"; value: number }
@@ -240,15 +246,47 @@ export function everyoneConsequence(
 }
 
 /**
- * The question before Everyone becomes Off (founder decision, 2 Nov 2026,
- * #4215 item 5): Off cuts every member off at once. On Off the API lets
- * nobody in, so GoGoCompare's visitors who are not signed in lose it too.
+ * Who loses the product when it leaves Everyone for Off, or for a list with
+ * nobody on it: on both the API lets no member in, and no visitor who is not
+ * signed in either. On Everyone `/compare/rank` lets those visitors in with
+ * no country check, so they lose GoGoCompare even where no country is on.
+ * `countriesOn` is null when the countries could not be read again; the
+ * words then say every member loses it, as with a country on (review r5 L2).
  */
-export function offConsequence(product: ProductAccessProduct): string {
+function whoLosesIt(
+  product: ProductAccessProduct,
+  countriesOn: readonly string[] | null,
+): string {
   const name = PRODUCT_NAME[product];
-  const who =
-    product === "compare"
-      ? `Every member loses access to ${name} at once, and so do visitors who are not signed in.`
-      : `Every member loses access to ${name} at once.`;
-  return `${who} Nobody can use it until it is switched back on here. The member list stays saved.`;
+  if (countriesOn !== null && countriesOn.length === 0) {
+    const members = `${name} is switched on in no country, so no member can use it in the app now.`;
+    return product === "compare"
+      ? `${members} Visitors who are not signed in lose it at once.`
+      : members;
+  }
+  return product === "compare"
+    ? `Every member loses access to ${name} at once, and so do visitors who are not signed in.`
+    : `Every member loses access to ${name} at once.`;
+}
+
+/**
+ * The question before Everyone becomes Off (founder decision, 2 Nov 2026,
+ * #4215 item 5): Off cuts every member off at once.
+ */
+export function offConsequence(
+  product: ProductAccessProduct,
+  countriesOn: readonly string[] | null,
+): string {
+  return `${whoLosesIt(product, countriesOn)} Nobody can use it until it is switched back on here. The member list stays saved.`;
+}
+
+/**
+ * The question before Everyone becomes "Only members on the list" while the
+ * list is empty (review r5 M2): an empty list lets nobody in, as Off does.
+ */
+export function emptyListConsequence(
+  product: ProductAccessProduct,
+  countriesOn: readonly string[] | null,
+): string {
+  return `The list is empty. ${whoLosesIt(product, countriesOn)} Only members added to the list can use it.`;
 }
