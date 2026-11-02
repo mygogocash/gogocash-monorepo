@@ -1183,6 +1183,51 @@ describe('Brands list summary carries the list viewer bar (#3971)', () => {
 });
 
 /**
+ * #4537: the program order save takes the main-link save's roles (superadmin
+ * only, no permission). Checked with the REAL RolesGuard on the REAL route
+ * metadata, so widening it to another role fails here.
+ */
+describe('Brand program order save is superadmin like the main-link save (#4537)', () => {
+  const brandPagesProto = BrandPagesController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const orderHandler = brandPagesProto.setOrder;
+  const mainLinkHandler = brandPagesProto.setMainLink;
+  const guard = new RolesGuard(new Reflector());
+  const runOrder = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => orderHandler,
+      getClass: () => BrandPagesController,
+    } as unknown as ExecutionContext);
+
+  it('PUT /admin/brand-pages/:brandId/:country/order declares superadmin like PUT .../main-link', () => {
+    expect(orderHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, mainLinkHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual([
+      'superadmin',
+    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, orderHandler)).toBeUndefined();
+  });
+
+  it('lets a Super Admin through', () => {
+    expect(runOrder({ sub: 'super-1', role: 'superadmin' })).toBe(true);
+  });
+
+  it.each(['approver', 'support', 'viewer', 'accountant'])(
+    'refuses %s',
+    (role) => {
+      expect(() => runOrder({ sub: `${role}-1`, role })).toThrow(
+        ForbiddenException,
+      );
+    },
+  );
+});
+
+/**
  * #4246 BE-14: GET /point/admin-quest/:id/live-scoring is every admin role
  * (`viewer`). Checked with the REAL RolesGuard on the REAL route metadata so
  * dropping `@Roles('viewer')` (or narrowing it) fails here. `score-status`

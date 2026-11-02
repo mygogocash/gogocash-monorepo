@@ -1383,7 +1383,9 @@ describe('BrandPagesService', () => {
         expect.objectContaining({ country: 'TH', offer_id: LAZ_AT }),
       ]);
       expect(activity.append).toHaveBeenCalledWith(
-        expect.objectContaining({ summary: expect.stringContaining('for TH') }),
+        expect.objectContaining({
+          summary: expect.stringContaining('in Thailand'),
+        }),
       );
     });
 

@@ -984,6 +984,11 @@ describe('API route inventory', () => {
       //   entry. Not MCP-allowlisted. GET /admin/emails/members moves from
       //   `viewer` to `superadmin` (member emails are Super Admin only), so
       //   the classification counts do not change.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4537): PUT
+      //   /admin/brand-pages/{brandId}/{country}/order on
+      //   BrandPagesController. `superadmin` like PUT .../main-link and
+      //   market-scoped; moves one program to a place in a country's order
+      //   (Primary, 2nd, 3rd …). Not MCP-allowlisted.
       // +1 path / +1 total / +1 role_gated 2026-11-02 (#4361 slice 3): GET
       //   /admin/conversion-all/summary on AdminController, `viewer` and
       //   MCP-readable like GET /admin/conversion-all, with the list's own
@@ -997,12 +1002,12 @@ describe('API route inventory', () => {
       //   outside the admin's markets), each answering 200. The v2 inbox's
       //   team flags and the in-app block with a reason; activity events keep
       //   ids and the reason's length only. Not MCP-allowlisted.
-      total: 700,
+      total: 701,
       controllers: 117,
-      paths: 607,
+      paths: 608,
       public: 97,
       authenticated: 149,
-      role_gated: 441,
+      role_gated: 442,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1921,6 +1926,25 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4537: the program order save has the main-link save's roles.
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/order',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'PUT',
+        '/admin/brand-pages/{brandId}/{country}/main-link',
+      ).roles,
+    ).toEqual(['superadmin']);
     expect(
       findRoute(
         inventory,
