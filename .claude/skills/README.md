@@ -38,6 +38,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | --- | --- |
 | `gogocash-app-testing` | `apps/app` Vitest (unit vs render config) |
 | `gogocash-admin` | Mock mode, 24h time, FormData headers |
+| `gogocash-admin-redesign-page` | Admin redesign v2 page pre-flight: pinned tests, cache, races, real API shapes, money cut, Bangkok time, roles, focus |
 | `gogocash-activation` | Shop Now / Xtra / GoGoLink / GoGoTrack mint |
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |

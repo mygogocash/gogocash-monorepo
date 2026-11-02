@@ -1281,6 +1281,8 @@ export {
   adminV2BrandSwitchPath,
   adminV2BrandCountriesPath,
   adminV2CampaignSendBackPath,
+  ADMIN_V2_BRAND_PROGRAM_ORDER_MAX_PLACE,
+  adminV2BrandProgramOrderPath,
 } from "./admin-v2-brands-marketing.ts";
 export type {
   AdminV2BrandCountryCounts,
@@ -1328,6 +1330,7 @@ export type {
   AdminV2CampaignSendBackRequest,
   AdminV2CampaignSendBackRecord,
   AdminV2CampaignSendBackResponse,
+  AdminV2BrandProgramOrderRequest,
 } from "./admin-v2-brands-marketing.ts";
 export {
   ADMIN_V2_MEMBER_MERGE_ACCOUNT_BUSY_MESSAGE,

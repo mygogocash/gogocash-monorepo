@@ -351,7 +351,7 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
   });
 
-  it("lists the main link first, then Live, Inactive, Paused and Waiting for review", async () => {
+  it("lists the Primary first, then Live, Inactive, Paused and Waiting for review (#4537: Main link is now Primary)", async () => {
     renderPage();
     const table = await programsTable();
     const names = within(table)
@@ -368,7 +368,7 @@ describe("redesign brand page", () => {
     ]);
 
     const cps = await rowOf("Shopee TH - CPS");
-    expect(within(cps).getByText("Main link")).toBeInTheDocument();
+    expect(within(cps).getByText("Primary")).toBeInTheDocument();
     expect(within(cps).getByText("15.00%")).toBeInTheDocument();
     expect(within(cps).getByText("Max 500.00 THB")).toBeInTheDocument();
     expect(within(cps).getByText("75 days")).toBeInTheDocument();
@@ -389,7 +389,7 @@ describe("redesign brand page", () => {
     ).toBeInTheDocument();
     expect(
       within(coupons).getByRole("button", {
-        name: "Make main link Shopee TH - Coupons",
+        name: "Make primary Shopee TH - Coupons",
       }),
     ).toBeDisabled();
 
@@ -402,7 +402,7 @@ describe("redesign brand page", () => {
     expect(within(paused).getByText("Since 08/10/2026")).toBeInTheDocument();
   });
 
-  it("makes a live program the main link and says what members now see", async () => {
+  it("makes a live program the Primary and says what members now see", async () => {
     mocks.setBrandMainLink.mockResolvedValue(
       view({
         programmes: [
@@ -427,7 +427,7 @@ describe("redesign brand page", () => {
     await act(async () => {});
     fireEvent.click(
       within(app).getByRole("button", {
-        name: "Make main link Shopee TH - App",
+        name: "Make primary Shopee TH - App",
       }),
     );
     await waitFor(() =>
@@ -438,10 +438,10 @@ describe("redesign brand page", () => {
       ),
     );
     const toast = (
-      await screen.findByText("Shopee TH - App is the main link")
+      await screen.findByText("Shopee TH - App is the Primary")
     ).closest('[role="status"]') as HTMLElement;
     expect(
-      within(toast).getByText("Shopee TH - App is the main link"),
+      within(toast).getByText("Shopee TH - App is the Primary"),
     ).toBeInTheDocument();
     expect(
       within(toast).getByText(
@@ -449,11 +449,11 @@ describe("redesign brand page", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      within(await rowOf("Shopee TH - App")).getByText("Main link"),
+      within(await rowOf("Shopee TH - App")).getByText("Primary"),
     ).toBeInTheDocument();
   });
 
-  it("shows the API's reason when the main link can't change", async () => {
+  it("shows the API's reason when the Primary can't change", async () => {
     mocks.setBrandMainLink.mockRejectedValue(
       Object.assign(new Error("Only a superadmin can change the main link"), {
         status: 403,
@@ -464,7 +464,7 @@ describe("redesign brand page", () => {
     await act(async () => {});
     fireEvent.click(
       within(app).getByRole("button", {
-        name: "Make main link Shopee TH - App",
+        name: "Make primary Shopee TH - App",
       }),
     );
     expect(
@@ -502,7 +502,7 @@ describe("redesign brand page", () => {
     expect(within(table).getAllByText("Shopee TH NEW")[0]).toBeInTheDocument();
   });
 
-  it("asks for a main link where a country has none", async () => {
+  it("asks for a Primary where a country has none", async () => {
     mocks.getBrandPage.mockResolvedValue(
       view({
         countries_without_main: ["TH"],
@@ -516,10 +516,10 @@ describe("redesign brand page", () => {
     renderPage();
     expect(
       await screen.findByText(
-        "No main link in Thailand yet. Pick one of the live programs with Make main link.",
+        "No Primary in Thailand yet. Pick one of the live programs with Make primary.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("No main link yet")).toBeInTheDocument();
+    expect(screen.getByText("No Primary yet")).toBeInTheDocument();
   });
 
   it("edits the brand info and saves only what changed", async () => {
@@ -846,7 +846,7 @@ describe("redesign brand page", () => {
     expect(screen.queryByText(/customers see$/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        /A main link picked on this tab is used in every country it works in\./,
+        /A Primary picked on this tab is used in every country it works in\./,
       ),
     ).toBeInTheDocument();
   });

@@ -594,11 +594,16 @@ describe("1B A tier on edit mode", () => {
         }) as HTMLInputElement
       ).value,
     ).toBe("GoGoPass Plus");
+    // The price notice says what the server does (founder, 2 Nov 2026): it
+    // keeps one price per tier, changed in place, and no price per member;
+    // nothing it charges reads that price (billing comes from the provider).
     expect(
       within(dialog).getByText(
-        "A new price applies to new members and at each member's next renewal, never mid-period.",
+        "A saved price shows at once for everyone on this tier, current members included: the server keeps no price per member. It changes no charge; what members pay is set with the billing provider.",
       ),
     ).toBeTruthy();
+    // No renewal rule the server does not apply (#4212 round-1 L2).
+    expect(dialog.textContent).not.toMatch(/next renewal|mid-period/);
     // Drawn, greyed: the API has no yearly price, cap or colour.
     for (const label of ["Price a year", "Monthly cap", "Colour"]) {
       expect(within(dialog).getByText(label).closest("[inert]")).not.toBeNull();

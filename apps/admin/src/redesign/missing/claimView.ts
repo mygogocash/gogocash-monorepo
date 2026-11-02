@@ -239,10 +239,13 @@ function settlementMoney(
 }
 
 /**
- * What the wallet would do with the member's cashback: `withdrawable` is the
- * wallet's own gate, read as it is (a folded approved row can pass it before
- * the partner's paid word is known). Unpriced cashback is "Not known yet",
- * never a zero; a rejected conversion has none.
+ * What the wallet would do with the member's cashback. Only a partner-paid
+ * claim says "withdrawable" (founder, 2 Nov 2026): a folded approved row can
+ * pass the wallet's own gate before the partner's paid word is known, and
+ * then the line says the partner has not paid yet, next to step 5's "Only
+ * after this is the member paid", and makes no claim about the wallet.
+ * Unpriced cashback is "Not known yet", never a zero; a rejected conversion
+ * has none.
  */
 function cashbackLine(
   claim: MissingOrderClaim,
@@ -254,7 +257,9 @@ function cashbackLine(
   const money = settlementMoney(claim, settlement);
   if (!money) return { text: "Not known yet", tone: "muted" };
   if (settlement.withdrawable) {
-    return { text: `${money} · withdrawable`, tone: "accent" };
+    return settlement.partnerPaid
+      ? { text: `${money} · withdrawable`, tone: "accent" }
+      : { text: `${money} · waiting for the partner to pay` };
   }
   return {
     text: settlement.partnerPaid

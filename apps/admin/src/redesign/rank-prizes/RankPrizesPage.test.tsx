@@ -139,6 +139,14 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /** Board 1B: the panel is titled with the rank it adds ("Add rank 6"). */
 const ADD_PANEL = /^Add rank \d+$/;
+/**
+ * The classic rank prize editor's banner-artwork warning
+ * (`components/quest/QuestTable.tsx`, the live reward-change dialog), word
+ * for word. The founder kept it on the running-quest asks (2 Nov 2026).
+ */
+const BANNER_ARTWORK =
+  "The banner artwork still shows the previous amounts. Re-upload it separately if the figures are printed on the image.";
+
 /** Board 1C: the ask names the running quest ("GGQ November 2026 is running"). */
 const RUNNING_ASK = / is running$/;
 
@@ -320,7 +328,7 @@ describe("RankPrizesPage: drawn states (#4252)", () => {
     expect(api.saveQuestRewards).not.toHaveBeenCalled();
     expect(
       within(ask).getByText(
-        "Members are competing for these prizes. Prizes already saved cannot be changed or removed while the quest runs. You can still add a new rank. Prize pool now 3,000.00 THB; after adding rank 6 (150.00 THB), 3,150.00 THB.",
+        `Members are competing for these prizes. Prizes already saved cannot be changed or removed while the quest runs. You can still add a new rank. Prize pool now 3,000.00 THB; after adding rank 6 (150.00 THB), 3,150.00 THB. ${BANNER_ARTWORK}`,
       ),
     ).toBeTruthy();
 
@@ -431,6 +439,9 @@ describe("RankPrizesPage: editing", () => {
     );
     const ask = await screen.findByRole("dialog", { name: "Remove rank 5?" });
     expect(api.saveQuestRewards).not.toHaveBeenCalled();
+    // Not a running-quest ask: members are not competing yet, so no banner
+    // warning (founder, 2 Nov 2026).
+    expect(within(ask).queryByText(/banner artwork/)).toBeNull();
     await user.click(
       within(ask).getByRole("button", { name: "Remove rank 5" }),
     );
@@ -1755,7 +1766,7 @@ describe("RankPrizesPage: review round 3 (#4252)", () => {
     });
     expect(
       within(ask).getByText(
-        "Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at 3,000.00 THB; only how and when the prizes are paid changes.",
+        `Members are competing for these prizes. Every prize stays as saved, and the prize pool stays at 3,000.00 THB; only how and when the prizes are paid changes. ${BANNER_ARTWORK}`,
       ),
     ).toBeTruthy();
   });

@@ -349,3 +349,191 @@ describe('selectMarketDuplicateLosers: brand main links', () => {
     ]);
   });
 });
+
+// #4537: once an admin saved a market's program order on the brand page,
+// members get the first program in it that can serve (live, taps working,
+// "Partner allows cashback" answered Yes), so that card is the one kept.
+describe('selectMarketDuplicateLosers: the saved program order (#4537)', () => {
+  function shopeeTh() {
+    const main = row({
+      offer_id: 5031,
+      brand_id: 'brand-shopee',
+      offer_name: 'Shopee TH - CPS',
+      commission_store: 0.29,
+      cashback_allowed: true,
+    });
+    const kol = row({
+      offer_id: 5030,
+      brand_id: 'brand-shopee',
+      offer_name: 'Shopee TH (KOL) - CPS',
+      commission_store: 18.13,
+      cashback_allowed: true,
+    });
+    return { main, kol };
+  }
+
+  function brandWith(
+    programOrders: Array<{ country: string; offer_ids: unknown[] }>,
+    mainLinks: Array<{ country: string; offer_id: unknown }> = [],
+  ) {
+    return new Map([
+      [
+        'brand-shopee',
+        {
+          brand_name: 'Shopee',
+          main_links: mainLinks,
+          program_orders: programOrders,
+        },
+      ],
+    ]);
+  }
+
+  it('keeps the Primary of the saved order', () => {
+    const { main, kol } = shopeeTh();
+    const brands = brandWith([
+      { country: 'TH', offer_ids: [kol._id, main._id] },
+    ]);
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      main._id,
+    ]);
+  });
+
+  it('keeps the new Primary’s card when the Primary is paused: the next live program in the order took over', () => {
+    const { main, kol } = shopeeTh();
+    // The paused Primary is not in the live list at all.
+    const brands = brandWith(
+      [{ country: 'TH', offer_ids: ['offer-paused', kol._id, main._id] }],
+      [{ country: 'TH', offer_id: 'offer-paused' }],
+    );
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      main._id,
+    ]);
+  });
+
+  it('skips a Primary whose taps fail', () => {
+    const { main, kol } = shopeeTh();
+    const failing = { ...main, consecutive_mint_failures: 10 };
+    const brands = brandWith([
+      { country: 'TH', offer_ids: [failing._id, kol._id] },
+    ]);
+    expect(selectMarketDuplicateLosers([failing, kol], 'TH', brands)).toEqual([
+      failing._id,
+    ]);
+  });
+
+  it('gives the Primary back once the taps circuit cooldown has passed (#4537 review)', () => {
+    const { main, kol } = shopeeTh();
+    const now = new Date('2026-11-02T12:00:00.000Z');
+    const brands = brandWith([
+      { country: 'TH', offer_ids: [main._id, kol._id] },
+    ]);
+    const failing = (at: string) => ({
+      ...main,
+      consecutive_mint_failures: 12,
+      mint_circuit_last_failure_at: new Date(at),
+    });
+    // Within the 6-hour cooldown the 2nd takes over.
+    expect(
+      selectMarketDuplicateLosers(
+        [failing('2026-11-02T07:00:00.000Z'), kol],
+        'TH',
+        brands,
+        now,
+      ),
+    ).toEqual([main._id]);
+    // After it, the circuit lets a trial tap through: the Primary serves.
+    expect(
+      selectMarketDuplicateLosers(
+        [failing('2026-01-01T00:00:00.000Z'), kol],
+        'TH',
+        brands,
+        now,
+      ),
+    ).toEqual([kol._id]);
+  });
+
+  it('reads the latest order saved for the market, wherever it sits in the list', () => {
+    const { main, kol } = shopeeTh();
+    const at = (iso: string) => new Date(iso);
+    const brands = new Map([
+      [
+        'brand-shopee',
+        {
+          brand_name: 'Shopee',
+          program_orders: [
+            {
+              country: 'TH',
+              offer_ids: [kol._id, main._id],
+              set_at: at('2026-10-01T00:00:00Z'),
+            },
+            {
+              country: 'TH',
+              offer_ids: [main._id, kol._id],
+              set_at: at('2026-10-03T00:00:00Z'),
+            },
+            {
+              country: 'TH',
+              offer_ids: [kol._id, main._id],
+              set_at: at('2026-10-02T00:00:00Z'),
+            },
+          ],
+        },
+      ],
+    ]);
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      kol._id,
+    ]);
+  });
+
+  it('skips a program with no "Partner allows cashback" answer', () => {
+    const { main, kol } = shopeeTh();
+    const unanswered = { ...kol, cashback_allowed: null };
+    const brands = brandWith([
+      { country: 'TH', offer_ids: ['offer-paused', unanswered._id, main._id] },
+    ]);
+    expect(
+      selectMarketDuplicateLosers([main, unanswered], 'TH', brands),
+    ).toEqual([unanswered._id]);
+  });
+
+  it('follows the saved order over an older main-link pick', () => {
+    const { main, kol } = shopeeTh();
+    const brands = brandWith(
+      [{ country: 'TH', offer_ids: [kol._id, main._id] }],
+      [{ country: 'TH', offer_id: main._id }],
+    );
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      main._id,
+    ]);
+  });
+
+  it('puts a program that joined since the save last, best rate first', () => {
+    const { main, kol } = shopeeTh();
+    const brands = brandWith([{ country: 'TH', offer_ids: ['offer-paused'] }]);
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      main._id,
+    ]);
+  });
+
+  it('ignores an order saved for another market', () => {
+    const { main, kol } = shopeeTh();
+    const brands = brandWith([
+      { country: 'MY', offer_ids: [kol._id, main._id] },
+    ]);
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      kol._id,
+    ]);
+  });
+
+  it('protects nothing when no program in the order can serve', () => {
+    const { main, kol } = shopeeTh();
+    const rows = [
+      { ...main, cashback_allowed: null },
+      { ...kol, cashback_allowed: null },
+    ];
+    const brands = brandWith([
+      { country: 'TH', offer_ids: [kol._id, 'offer-paused'] },
+    ]);
+    expect(selectMarketDuplicateLosers(rows, 'TH', brands)).toEqual([kol._id]);
+  });
+});
