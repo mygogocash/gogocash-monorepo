@@ -4,6 +4,7 @@ import {
   classifyQuarantineEvidence,
   collectionQuarantineEvidenceLookups,
   maskQuarantineRef,
+  readQuarantineEvidence,
   resolveQuarantineUserId,
   type QuarantineEvidenceCollection,
 } from './quarantine-evidence';
@@ -112,5 +113,35 @@ describe('quarantine evidence (shared by the review script and the admin screen)
         lookups([{ user_id: USER, offer_id: 20 }]),
       ),
     ).resolves.toBe('other_brand_only');
+  });
+
+  it('counts the clicks on this offer and on every other offer, one per click_date entry, a link with none counting once (#5185)', async () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+    await expect(
+      readQuarantineEvidence(
+        { offer_id: 10, user_id: USER },
+        lookups([
+          { user_id: USER, offer_id: 10, click_date: [at(1), at(2)] },
+          { user_id: USER, offer_id: 20, click_date: [at(3), at(4), at(5)] },
+          { owner_id: USER, offer_id: 11 },
+          { user_id: 'someone-else', offer_id: 10, click_date: [at(6)] },
+        ]),
+      ),
+    ).resolves.toEqual({
+      bucket: 'same_offer',
+      clicks: { this_shop_clicks: 2, other_clicks: 4 },
+    });
+  });
+
+  it('gives no counts when the row names no member, and zero when the member has no link (#5185)', async () => {
+    await expect(
+      readQuarantineEvidence({ offer_id: 10 }, lookups([])),
+    ).resolves.toEqual({ bucket: 'no_user', clicks: null });
+    await expect(
+      readQuarantineEvidence({ offer_id: 10, user_id: USER }, lookups([])),
+    ).resolves.toEqual({
+      bucket: 'no_deeplink',
+      clicks: { this_shop_clicks: 0, other_clicks: 0 },
+    });
   });
 });

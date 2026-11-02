@@ -148,6 +148,10 @@ function build(
     partnerPages?: PartnerPage[] | ((page: number) => PartnerPage);
     /** Our stored status per Involve conversion_id. */
     storedStatuses?: Record<number, string>;
+    /** #5185: the member's tracking links the click proof reads. */
+    links?: Record<string, unknown>[];
+    /** #5185: what earliestIssuedMintAt answers. */
+    firstLinkAt?: Date | null;
   } = {},
 ) {
   const operations = new FakeStore(
@@ -171,6 +175,13 @@ function build(
   const emptyCollection = {
     collection: { find: () => ({ toArray: async () => [] }) },
   };
+  // #5185: the links read is a spy, so a test can pin its filter and fields.
+  const deeplinkFind = jest.fn(
+    (_filter: Record<string, unknown>, _options?: Record<string, unknown>) => ({
+      toArray: async () => options.links ?? [],
+    }),
+  );
+  const deeplinkModel = { collection: { find: deeplinkFind } };
 
   const users = options.users ?? [
     { _id: new Types.ObjectId(USER_A), mycashback_linked_ids: [] },
@@ -234,7 +245,17 @@ function build(
       };
     }),
   };
-  const conversionIngest = { recordQuarantineKeep: jest.fn(async () => true) };
+  const conversionIngest = {
+    recordQuarantineKeep: jest.fn(async () => true),
+    earliestIssuedMintAt: jest.fn(
+      async (
+        _userId: string,
+        _offerId: number,
+        _source: string,
+        _merchantId: number,
+      ): Promise<Date | null> => options.firstLinkAt ?? null,
+    ),
+  };
 
   // The real re-read, over a fake Involve API and a fake conversions model.
   const pageOf = (page: number): PartnerPage => {
@@ -290,7 +311,7 @@ function build(
     operations as never,
     previews as never,
     conversionModel as never,
-    emptyCollection as never,
+    deeplinkModel as never,
     emptyCollection as never,
     userModel as never,
     myCashbackModel as never,
@@ -316,6 +337,7 @@ function build(
     syncConversion,
     adminActivity,
     userModel,
+    deeplinkFind,
     setConversion: (next: Record<string, unknown> | null) => {
       conversion = next;
     },
@@ -1179,6 +1201,267 @@ describe('AdminMoneyOperationsService — held conversions', () => {
     );
     expect(result).toMatchObject({ kept: false, operation_status: 'refused' });
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminMoneyOperationsService held rows: member, order date and click proof (#5185)', () => {
+  const ORDERED = new Date('2026-10-18T09:30:00.000Z');
+  const HELD = new Date('2026-10-19T01:00:00.000Z');
+  const FIRST_LINK = new Date('2026-10-17T02:00:00.000Z');
+  const NO_NAME = { displayName: null, source: null };
+  const at = (day: number) => new Date(Date.UTC(2026, 9, day));
+
+  it('sends the member in full and their username, trimmed (D3), and keeps member_ref masked', async () => {
+    const ctx = build({
+      users: [{ _id: new Types.ObjectId(USER_A), username: '  nok.p ' }],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      member_ref: '...aaaaa1',
+      user_id: USER_A,
+      memberName: { displayName: 'nok.p', source: 'username' },
+    });
+  });
+
+  it('reads every username in one read that asks for the username only, never an email or phone', async () => {
+    const users = [
+      { _id: new Types.ObjectId(USER_A), username: 'nok.p' },
+      { _id: new Types.ObjectId(USER_B), username: 'ploy.s' },
+    ];
+    const ctx = build({ users });
+    ctx.conversionModel.find.mockImplementationOnce(
+      () =>
+        query([
+          heldRow(),
+          heldRow({ conversion_id: '4243', user_id: USER_B }),
+          heldRow({ conversion_id: '4244' }),
+        ]) as never,
+    );
+    const selected: unknown[] = [];
+    ctx.userModel.find.mockImplementation(() => {
+      const usersQuery = query(users) as unknown as Record<string, unknown>;
+      usersQuery.select = (fields: unknown) => {
+        selected.push(fields);
+        return usersQuery;
+      };
+      return usersQuery as never;
+    });
+
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(ctx.userModel.find).toHaveBeenCalledTimes(1);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_A, USER_B] },
+    });
+    expect(selected).toEqual(['username']);
+    expect(list.rows.map((row) => row.memberName)).toEqual([
+      { displayName: 'nok.p', source: 'username' },
+      { displayName: 'ploy.s', source: 'username' },
+      { displayName: 'nok.p', source: 'username' },
+    ]);
+  });
+
+  it.each([
+    [
+      'a blank username',
+      [{ _id: new Types.ObjectId(USER_A), username: '   ' }],
+    ],
+    ['no username', [{ _id: new Types.ObjectId(USER_A) }]],
+    ['no account', []],
+  ])(
+    'a member with %s gets a null name and keeps the user ID',
+    async (_label, users) => {
+      const ctx = build({ users });
+      const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+      expect(list.rows[0]).toMatchObject({
+        user_id: USER_A,
+        memberName: NO_NAME,
+      });
+    },
+  );
+
+  it('a row that names no member sends no user ID, name or click proof, and reads no username or first link', async () => {
+    const ctx = build({ conversion: heldRow({ user_id: undefined }) });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'no_user',
+      user_id: null,
+      memberName: NO_NAME,
+      click_proof: null,
+    });
+    expect(ctx.userModel.find).not.toHaveBeenCalled();
+    expect(ctx.conversionIngest.earliestIssuedMintAt).not.toHaveBeenCalled();
+  });
+
+  it('takes the member from the aff_sub1 tag, in lower case, when the row has no user_id, as the click proof does', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        user_id: undefined,
+        aff_sub1: `user_id:${USER_B.toUpperCase()}`,
+      }),
+      users: [{ _id: new Types.ObjectId(USER_B), username: 'ploy.s' }],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(ctx.userModel.find).toHaveBeenCalledWith({
+      _id: { $in: [USER_B] },
+    });
+    expect(list.rows[0]).toMatchObject({
+      user_id: USER_B,
+      memberName: { displayName: 'ploy.s', source: 'username' },
+    });
+  });
+
+  it('sends the order date the partner sent, and null when the row has none', async () => {
+    const dated = build({
+      conversion: heldRow({ datetime_conversion: ORDERED, createdAt: HELD }),
+    });
+    const list = await dated.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      ordered_at: ORDERED,
+      held_since: HELD,
+    });
+
+    const undated = build();
+    const bare = await undated.service.listHeldConversions(HQ_ACCESS);
+    expect(bare.rows[0]).toMatchObject({ ordered_at: null });
+  });
+
+  it('asks the held list for the order date and the network and merchant the first link is judged by', async () => {
+    const ctx = build();
+    const selected: Record<string, unknown>[] = [];
+    ctx.conversionModel.find.mockImplementationOnce(() => {
+      const listQuery = query([]) as unknown as Record<string, unknown>;
+      listQuery.select = (projection: Record<string, unknown>) => {
+        selected.push(projection);
+        return listQuery;
+      };
+      return listQuery as never;
+    });
+
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+
+    expect(selected[0]).toEqual(
+      expect.objectContaining({
+        user_id: 1,
+        aff_sub1: 1,
+        datetime_conversion: 1,
+        merchant_id: 1,
+        source: 1,
+      }),
+    );
+  });
+
+  it("counts the clicks on this shop and the other clicks, one per click on each of the member's links", async () => {
+    const ctx = build({
+      links: [
+        { offer_id: 10, click_date: [at(1), at(2), at(3)] },
+        { offer_id: 10, click_date: [at(4)] },
+        { offer_id: 20, click_date: [at(5), at(6), at(7)] },
+        { offer_id: 11, click_date: [] },
+        { offer_id: 21 },
+      ],
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(list.rows[0]).toMatchObject({
+      evidence: 'same_offer',
+      click_proof: { this_shop_clicks: 4, other_clicks: 5 },
+    });
+  });
+
+  it("reads the member's links once per row, with each link's clicks, for the bucket and the counts together", async () => {
+    const ctx = build({ links: [{ offer_id: 10, click_date: [at(1)] }] });
+    await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(ctx.deeplinkFind).toHaveBeenCalledTimes(1);
+    expect(ctx.deeplinkFind.mock.calls[0][1]).toEqual({
+      projection: { offer_id: 1, click_date: 1 },
+    });
+  });
+
+  it("sends as First link the date the predates_mint hold compares with, for the order's network and merchant", async () => {
+    const ctx = build({
+      conversion: heldRow({ merchant_id: 77, source: 'optimise' }),
+      firstLinkAt: FIRST_LINK,
+    });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'optimise',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: { first_link_at: FIRST_LINK },
+    });
+  });
+
+  it('judges a row stored with no network as Involve, and sends no first link when there is none', async () => {
+    const ctx = build({ conversion: heldRow({ merchant_id: 77 }) });
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    expect(ctx.conversionIngest.earliestIssuedMintAt).toHaveBeenCalledWith(
+      USER_A,
+      10,
+      'involve',
+      77,
+    );
+    expect(list.rows[0]).toMatchObject({
+      click_proof: {
+        this_shop_clicks: 0,
+        other_clicks: 0,
+        first_link_at: null,
+      },
+    });
+  });
+
+  it('the preview sends the same member, order date and click proof as the list', async () => {
+    const ctx = build({
+      conversion: heldRow({
+        datetime_conversion: ORDERED,
+        createdAt: HELD,
+        merchant_id: 77,
+      }),
+      users: [{ _id: new Types.ObjectId(USER_A), username: 'nok.p' }],
+      links: [{ offer_id: 10, click_date: [at(1), at(2)] }],
+      firstLinkAt: FIRST_LINK,
+    });
+    const facts = {
+      user_id: USER_A,
+      memberName: { displayName: 'nok.p', source: 'username' },
+      ordered_at: ORDERED,
+      click_proof: {
+        this_shop_clicks: 2,
+        other_clicks: 0,
+        first_link_at: FIRST_LINK,
+      },
+    };
+    const list = await ctx.service.listHeldConversions(HQ_ACCESS);
+    const preview = await ctx.service.previewHeldConversion(
+      '4242',
+      ADMIN,
+      HQ_ACCESS,
+    );
+    expect(list.rows[0]).toMatchObject(facts);
+    expect(preview.summary).toMatchObject(facts);
+  });
+
+  it('keeps the new facts out of what Release and Keep check: a preview made after only they changed has the same state', async () => {
+    const users = [{ _id: new Types.ObjectId(USER_A), username: 'nok.p' }];
+    const options: NonNullable<Parameters<typeof build>[0]> = {
+      users,
+      links: [],
+    };
+    const ctx = build(options);
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS);
+    users[0].username = 'nok.p2';
+    options.links = [{ offer_id: 10, click_date: [at(1)] }];
+    options.firstLinkAt = FIRST_LINK;
+    await ctx.service.previewHeldConversion('4242', ADMIN, HQ_ACCESS);
+
+    const [first, second] = ctx.previews.docs;
+    expect(second.summary).toMatchObject({
+      memberName: { displayName: 'nok.p2', source: 'username' },
+      click_proof: { this_shop_clicks: 1, first_link_at: FIRST_LINK },
+    });
+    expect(second.state_hash).toBe(first.state_hash);
   });
 });
 

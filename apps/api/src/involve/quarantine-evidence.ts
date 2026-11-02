@@ -43,12 +43,32 @@ export type QuarantineEvidenceCollection = {
 };
 
 export type QuarantineEvidenceLookups = {
-  /** offer_id of every deeplink the member (any id form) minted. */
-  linkedOfferIds(candidateUserIds: unknown[]): Promise<unknown[]>;
+  /**
+   * Every deeplink the member (any id form) minted: its offer_id and its
+   * clicks (#5185). Each click adds an entry to the link's `click_date`; a
+   * link that records none counts once, since it was minted on a click.
+   */
+  linkedOffers(
+    candidateUserIds: unknown[],
+  ): Promise<Array<{ offer_id: unknown; clicks: number }>>;
   /** brand_id per offer_id, for the given offers. */
   offerBrands(
     offerIds: unknown[],
   ): Promise<Array<{ offer_id: unknown; brand_id: unknown }>>;
+};
+
+/** #5185: the Held page's click counts, from the read that buckets the row. */
+export type QuarantineClicks = {
+  /** Clicks on the member's links for the row's offer. */
+  this_shop_clicks: number;
+  /** Clicks on the member's links for every other offer. */
+  other_clicks: number;
+};
+
+/** The bucket, and the click counts (null when the row names no member). */
+export type QuarantineEvidence = {
+  bucket: QuarantineEvidenceBucket;
+  clicks: QuarantineClicks | null;
 };
 
 /** Last 6 of an id — enough to look up, not enough to identify. */
@@ -75,7 +95,7 @@ export function collectionQuarantineEvidenceLookups(collections: {
   offers: QuarantineEvidenceCollection;
 }): QuarantineEvidenceLookups {
   return {
-    async linkedOfferIds(candidateUserIds) {
+    async linkedOffers(candidateUserIds) {
       const links = await collections.deeplinks
         .find(
           {
@@ -84,10 +104,16 @@ export function collectionQuarantineEvidenceLookups(collections: {
               { owner_id: { $in: candidateUserIds } },
             ],
           },
-          { projection: { offer_id: 1 } },
+          { projection: { offer_id: 1, click_date: 1 } },
         )
         .toArray();
-      return links.map((link) => link.offer_id);
+      return links.map((link) => ({
+        offer_id: link.offer_id,
+        clicks:
+          Array.isArray(link.click_date) && link.click_date.length > 0
+            ? link.click_date.length
+            : 1,
+      }));
     },
     async offerBrands(offerIds) {
       const rows = await collections.offers
@@ -108,18 +134,38 @@ export async function classifyQuarantineEvidence(
   row: { offer_id?: unknown; user_id?: unknown; aff_sub1?: unknown },
   lookups: QuarantineEvidenceLookups,
 ): Promise<QuarantineEvidenceBucket> {
+  return (await readQuarantineEvidence(row, lookups)).bucket;
+}
+
+/**
+ * The bucket and the click counts (#5185) from ONE read of the member's
+ * links, so the Held page's click proof and its evidence always agree.
+ */
+export async function readQuarantineEvidence(
+  row: { offer_id?: unknown; user_id?: unknown; aff_sub1?: unknown },
+  lookups: QuarantineEvidenceLookups,
+): Promise<QuarantineEvidence> {
   const userId = resolveQuarantineUserId(row);
-  if (!userId) return 'no_user';
+  if (!userId) return { bucket: 'no_user', clicks: null };
 
   const candidateIds: unknown[] = [userId];
   if (Types.ObjectId.isValid(userId) && /^[0-9a-fA-F]{24}$/.test(userId)) {
     candidateIds.push(new Types.ObjectId(userId));
   }
 
-  const linkedOfferIds = await lookups.linkedOfferIds(candidateIds);
-  if (linkedOfferIds.length === 0) return 'no_deeplink';
+  const links = await lookups.linkedOffers(candidateIds);
+  const clicks: QuarantineClicks = { this_shop_clicks: 0, other_clicks: 0 };
+  for (const link of links) {
+    if (String(link.offer_id) === String(row.offer_id)) {
+      clicks.this_shop_clicks += link.clicks;
+    } else {
+      clicks.other_clicks += link.clicks;
+    }
+  }
+  const linkedOfferIds = links.map((link) => link.offer_id);
+  if (linkedOfferIds.length === 0) return { bucket: 'no_deeplink', clicks };
   if (linkedOfferIds.some((id) => String(id) === String(row.offer_id))) {
-    return 'same_offer';
+    return { bucket: 'same_offer', clicks };
   }
 
   const distinct = [...new Set(linkedOfferIds.map((id) => String(id)))].map(
@@ -137,5 +183,8 @@ export async function classifyQuarantineEvidence(
         offer.brand_id != null &&
         String(offer.brand_id) === String(convertingBrand),
     );
-  return sameBrand ? 'same_brand_other_offer' : 'other_brand_only';
+  return {
+    bucket: sameBrand ? 'same_brand_other_offer' : 'other_brand_only',
+    clicks,
+  };
 }

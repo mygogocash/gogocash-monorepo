@@ -10,7 +10,11 @@ import {
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
-import type { AdminV2StrandedAccountsResponse } from '@gogocash/contracts';
+import {
+  adminV2MemberName,
+  type AdminV2MemberName,
+  type AdminV2StrandedAccountsResponse,
+} from '@gogocash/contracts';
 
 import {
   ORDER_NUMBER_KEY_FIELDS,
@@ -38,12 +42,15 @@ import {
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
 import {
-  classifyQuarantineEvidence,
   collectionQuarantineEvidenceLookups,
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
+  readQuarantineEvidence,
+  resolveQuarantineUserId,
+  type QuarantineEvidence,
   type QuarantineEvidenceBucket,
   type QuarantineEvidenceCollection,
+  type QuarantineEvidenceLookups,
 } from 'src/involve/quarantine-evidence';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
@@ -166,6 +173,15 @@ type HeldReleaseRefusal =
   | 'integrity_hold'
   | 'refused_earlier';
 
+/** #5185: what a held row's Review panel shows beside the hold. */
+type HeldReviewFacts = {
+  evidence: QuarantineEvidence;
+  /** The member the row names, 24 hex in lower case; null when none. */
+  memberId: string | null;
+  memberName: AdminV2MemberName;
+  firstLinkAt: Date | null;
+};
+
 type ConfirmFields = {
   reason: string;
   confirm: true;
@@ -275,6 +291,19 @@ function rawOf(row: Record<string, unknown>): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (raw as Record<string, unknown>)
     : {};
+}
+
+/** A member id as the users collection stores it: 24 hex, lower case. */
+const MEMBER_ID = /^[0-9a-f]{24}$/;
+
+/**
+ * #5185: the member a held row names, read as its click proof reads it
+ * (`user_id`, else the `aff_sub1` tag), in lower case. Null when the row
+ * names none, or names something that is not a member id.
+ */
+function heldMemberId(row: Record<string, unknown>): string | null {
+  const id = (resolveQuarantineUserId(row) ?? '').trim().toLowerCase();
+  return MEMBER_ID.test(id) ? id : null;
 }
 
 /** A stored amount as exact decimal text, or null when it is not a plain decimal. */
@@ -442,6 +471,9 @@ export class AdminMoneyOperationsService {
         datetime_conversion: 1,
         hold_release: 1,
         raw: 1,
+        // #5185: the first link is judged by the order's network and merchant.
+        merchant_id: 1,
+        source: 1,
       })
       .sort({ createdAt: 1 })
       .limit(HELD_LIST_LIMIT + 1)
@@ -451,6 +483,7 @@ export class AdminMoneyOperationsService {
     const truncated = rows.length > HELD_LIST_LIMIT;
     const page = rows.slice(0, HELD_LIST_LIMIT);
     const lookups = this.evidenceLookups();
+    const usernames = await this.heldUsernames(page);
     const evidence = Object.fromEntries(
       QUARANTINE_EVIDENCE_BUCKETS.map((bucket) => [bucket, 0]),
     ) as Record<QuarantineEvidenceBucket, number>;
@@ -460,11 +493,11 @@ export class AdminMoneyOperationsService {
 
     const out: Record<string, unknown>[] = [];
     for (const row of page) {
-      const bucket = await classifyQuarantineEvidence(row, lookups);
-      evidence[bucket] += 1;
+      const facts = await this.heldReviewFacts(row, lookups, usernames);
+      evidence[facts.evidence.bucket] += 1;
       const reason = String(row.flag_reason ?? '');
       byReason[reason] = (byReason[reason] ?? 0) + 1;
-      out.push(this.heldRowView(row, bucket));
+      out.push(this.heldRowView(row, facts));
     }
 
     return {
@@ -487,11 +520,12 @@ export class AdminMoneyOperationsService {
     this.assertHq(access);
     const conversionId = conversionIdInput.trim();
     const row = await this.loadConversion(conversionId);
-    const bucket = await classifyQuarantineEvidence(
+    const facts = await this.heldReviewFacts(
       row,
       this.evidenceLookups(),
+      await this.heldUsernames([row]),
     );
-    const view = this.heldRowView(row, bucket);
+    const view = this.heldRowView(row, facts);
     const summary = {
       ...view,
       release: view.release,
@@ -1975,10 +2009,72 @@ export class AdminMoneyOperationsService {
     return null;
   }
 
-  private heldRowView(
+  /**
+   * #5185: the usernames of the members `rows` name, keyed by member id, from
+   * ONE read that asks for the username only (D3, #4348): never an email or
+   * a phone.
+   */
+  private async heldUsernames(
+    rows: Record<string, unknown>[],
+  ): Promise<Map<string, unknown>> {
+    const ids = [
+      ...new Set(
+        rows
+          .map((row) => heldMemberId(row))
+          .filter((id): id is string => id !== null),
+      ),
+    ];
+    const usernames = new Map<string, unknown>();
+    if (ids.length === 0) return usernames;
+    const users = (await this.userModel
+      .find({ _id: { $in: ids } } as never)
+      .select('username')
+      .lean()
+      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+    for (const user of users) {
+      usernames.set(String(user._id).toLowerCase(), user.username);
+    }
+    return usernames;
+  }
+
+  /**
+   * #5185: what the Review panel shows beside a held row. The bucket and the
+   * click counts come from one read of the member's links. The first link is
+   * the date the "Order dated before the member's first link" hold
+   * (`predates_mint`, SEC-9) compares with. None of it is in `heldState`, so
+   * Release and Keep act on the same state as before.
+   */
+  private async heldReviewFacts(
     row: Record<string, unknown>,
-    evidence: QuarantineEvidenceBucket,
-  ) {
+    lookups: QuarantineEvidenceLookups,
+    usernames: Map<string, unknown>,
+  ): Promise<HeldReviewFacts> {
+    const memberId = heldMemberId(row);
+    const offerId = Number(row.offer_id);
+    const evidence = await readQuarantineEvidence(row, lookups);
+    const firstLinkAt =
+      memberId !== null && Number.isSafeInteger(offerId) && offerId > 0
+        ? await this.conversionIngest.earliestIssuedMintAt(
+            memberId,
+            offerId,
+            // A row stored with no network is Involve, the schema's default.
+            typeof row.source === 'string' && row.source !== ''
+              ? row.source
+              : 'involve',
+            Number(row.merchant_id),
+          )
+        : null;
+    return {
+      evidence,
+      memberId,
+      memberName: adminV2MemberName(
+        memberId === null ? undefined : usernames.get(memberId),
+      ),
+      firstLinkAt,
+    };
+  }
+
+  private heldRowView(row: Record<string, unknown>, facts: HeldReviewFacts) {
     const raw = rawOf(row);
     const original = raw.original_conversion_status;
     const openHold =
@@ -1992,6 +2088,12 @@ export class AdminMoneyOperationsService {
       offer_id: row.offer_id ?? null,
       offer_name: row.offer_name ?? null,
       member_ref: maskQuarantineRef(row.user_id ?? row._id),
+      // #5185, D3 (#4348): the member in full for the redesign's member cell
+      // (the conversion lists show the same ID to the same admins), and their
+      // username, trimmed, or null. `member_ref` stays masked for the classic
+      // panel.
+      user_id: facts.memberId,
+      memberName: facts.memberName,
       market: row.market ?? null,
       payout: decimalText(row.payout),
       currency: row.currency ?? null,
@@ -1999,7 +2101,13 @@ export class AdminMoneyOperationsService {
       flag_reason: row.flag_reason ?? null,
       awaiting_fx: row.ingest_fx_pending === true,
       held_since: row.createdAt ?? null,
-      evidence,
+      // #5185: the order date the partner sent.
+      ordered_at: row.datetime_conversion ?? null,
+      evidence: facts.evidence.bucket,
+      // #5185: board 1B's click proof; null when the row names no member.
+      click_proof: facts.evidence.clicks
+        ? { ...facts.evidence.clicks, first_link_at: facts.firstLinkAt }
+        : null,
       open_hold: openHold,
       original_conversion_status: original ?? null,
       release: {
