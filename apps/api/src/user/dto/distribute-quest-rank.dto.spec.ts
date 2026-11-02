@@ -105,7 +105,7 @@ describe('RequestDistributeQuestRank > reason (#4368)', () => {
     ['251 emoji, 502 UTF-16 code units', '\u{1F600}'.repeat(251)],
     [
       '400 letters and 101 variation selectors, 501 code units',
-      `${'x'.repeat(400)}${'️'.repeat(101)}`,
+      `${'x'.repeat(400)}${'\uFE0F'.repeat(101)}`,
     ],
   ])(
     'given %s > then the pipe refuses it in its own words',
@@ -130,8 +130,8 @@ describe('RequestDistributeQuestRank > reason (#4368)', () => {
       '\u{1F600}'.repeat(250),
       '\u{1F600}'.repeat(251),
       `${'x'.repeat(499)}\u{1F600}`,
-      `${'x'.repeat(400)}${'️'.repeat(100)}`,
-      `${'x'.repeat(400)}${'️'.repeat(101)}`,
+      `${'x'.repeat(400)}${'\uFE0F'.repeat(100)}`,
+      `${'x'.repeat(400)}${'\uFE0F'.repeat(101)}`,
       'ก่'.repeat(250),
       `${'ก่'.repeat(250)}ก`,
       '   ',
