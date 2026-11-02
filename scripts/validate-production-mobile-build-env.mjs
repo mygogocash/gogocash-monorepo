@@ -12,11 +12,6 @@ const PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS = {
   "production-closed": "0",
   "production-gogopass": "1",
 };
-// The EAS profiles that produce store binaries. check-expo-sdk-alignment.mjs
-// gates the same set.
-export const PRODUCTION_BUILD_PROFILES = Object.freeze(
-  Object.keys(PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS),
-);
 const EXPECTED_VALUES = {
   EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
   EXPO_PUBLIC_API_URL: "https://api.gogocash.co",

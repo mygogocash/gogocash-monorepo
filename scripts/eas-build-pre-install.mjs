@@ -6,13 +6,11 @@
  * `npm ci` so EBADDEVENGINES cannot fail Install dependencies.
  */
 import { execFileSync } from "node:child_process";
-import { assertExpoSdkAlignedForProductionBuild } from "./check-expo-sdk-alignment.mjs";
 import { validateProductionMobileBuildEnv } from "./validate-production-mobile-build-env.mjs";
 
 const REQUIRED = "12.0.1";
 
 validateProductionMobileBuildEnv({ env: process.env });
-assertExpoSdkAlignedForProductionBuild({ env: process.env });
 
 function currentNpm() {
   try {

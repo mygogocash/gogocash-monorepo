@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -6,12 +7,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * Keeps apps/app/expo-sdk-alignment.json equal to the installed tree (#5161).
- * Every package in Expo's SDK matrix that is installed outside its matrix range
- * must be listed there with a reason, and nothing else may be. The file is what
- * scripts/check-expo-sdk-alignment.mjs reads to refuse production EAS builds
- * before the pending packages are aligned, so a stale file would let a store
- * binary through or block one for nothing.
+ * Keeps apps/app/expo-sdk-alignment.json equal to the lockfile (#5161). Every
+ * package in Expo's SDK matrix that the app resolves outside its matrix range
+ * must be listed there with a reason, nothing else may be, and no matrix
+ * package may have a second copy anywhere in the tree. The eas-build-pre-install
+ * hook in apps/app/package.json runs scripts/check-expo-sdk-alignment.mjs, which
+ * reads the file to refuse release EAS builds before the pending packages are
+ * aligned, so a stale file would let a release binary through or block one for
+ * nothing.
  */
 type ExpoSdkAlignment = {
   expoSdk: string;
@@ -20,34 +23,43 @@ type ExpoSdkAlignment = {
   proofsBeforeProductionBuild: Record<string, string>;
 };
 
+type LockPackages = Record<string, { version?: string }>;
+
 const appRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
 const repoRoot = path.resolve(appRoot, "../..");
 const appRequire = createRequire(path.join(appRoot, "package.json"));
+const guardScript = path.join(repoRoot, "scripts/check-expo-sdk-alignment.mjs");
 
-const alignment = JSON.parse(
-  fs.readFileSync(path.join(appRoot, "expo-sdk-alignment.json"), "utf8"),
-) as ExpoSdkAlignment;
-const matrix = JSON.parse(
-  fs.readFileSync(
-    path.join(
-      path.dirname(appRequire.resolve("expo/package.json")),
-      "bundledNativeModules.json",
-    ),
-    "utf8",
-  ),
-) as Record<string, string>;
+const readJson = <T>(file: string): T =>
+  JSON.parse(fs.readFileSync(file, "utf8")) as T;
 
-/** The version Node loads from apps/app, or null when it is not installed. */
-function installedVersion(name: string): string | null {
-  for (const base of [appRoot, repoRoot]) {
-    const manifest = path.join(base, "node_modules", name, "package.json");
-    if (fs.existsSync(manifest)) {
-      return (JSON.parse(fs.readFileSync(manifest, "utf8")) as { version: string })
-        .version;
-    }
+const alignment = readJson<ExpoSdkAlignment>(
+  path.join(appRoot, "expo-sdk-alignment.json"),
+);
+const lockPackages =
+  readJson<{ packages: LockPackages }>(path.join(repoRoot, "package-lock.json"))
+    .packages;
+const installedExpo = appRequire.resolve("expo/package.json");
+const matrix = readJson<Record<string, string>>(
+  path.join(path.dirname(installedExpo), "bundledNativeModules.json"),
+);
+
+/** Every lockfile copy of a package, nested or hoisted. */
+function lockCopies(name: string): string[] {
+  const suffix = `node_modules/${name}`;
+  return Object.keys(lockPackages).filter(
+    (lockPath) => lockPath === suffix || lockPath.endsWith(`/${suffix}`),
+  );
+}
+
+/** The version the app resolves: its own nested copy first, then the hoisted one. */
+function appVersion(name: string): string | null {
+  for (const lockPath of [`apps/app/node_modules/${name}`, `node_modules/${name}`]) {
+    const version = lockPackages[lockPath]?.version;
+    if (version) return version;
   }
   return null;
 }
@@ -78,7 +90,7 @@ function satisfiesMatrixRange(version: string, range: string): boolean {
 
 const outsideMatrix = Object.entries(matrix)
   .filter(([name, range]) => {
-    const version = installedVersion(name);
+    const version = appVersion(name);
     return version !== null && !satisfiesMatrixRange(version, range);
   })
   .map(([name]) => name)
@@ -89,11 +101,14 @@ const listed = [
 ].sort();
 
 describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
-  it("expoSdk > given the installed expo > then the file names its version", () => {
-    expect(alignment.expoSdk).toBe(installedVersion("expo"));
+  it("expoSdk > given the locked and installed expo > then the file names its version", () => {
+    expect(appVersion("expo")).toBe(alignment.expoSdk);
+    expect(readJson<{ version: string }>(installedExpo).version).toBe(
+      alignment.expoSdk,
+    );
   });
 
-  it("matrix > given every installed package outside its range > then the file lists it", () => {
+  it("matrix > given every package the app resolves outside its range > then the file lists it", () => {
     const unlisted = outsideMatrix.filter((name) => !listed.includes(name));
     expect(
       unlisted,
@@ -101,7 +116,7 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     ).toEqual([]);
   });
 
-  it("matrix > given every listed package > then it is still installed outside its range", () => {
+  it("matrix > given every listed package > then it is still outside its range", () => {
     const stale = listed.filter((name) => !outsideMatrix.includes(name));
     expect(
       stale,
@@ -109,7 +124,27 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     ).toEqual([]);
   });
 
-  it("entries > given the three lists > then no package is both pending and held, and every entry gives a reason", () => {
+  it("matrix > given every matrix package > then the tree holds one copy of it", () => {
+    // A second copy hides behind the first: the alignment check above reads the
+    // copy the app resolves, while a dependent such as expo-router loads its own
+    // nested copy, and autolinking links only one of them.
+    const duplicated = Object.keys(matrix)
+      .map((name) => ({ name, copies: lockCopies(name) }))
+      .filter(({ copies }) => copies.length > 1);
+    expect(
+      duplicated,
+      "a second copy of an Expo SDK matrix package: align its dependents together (#5161)",
+    ).toEqual([]);
+  });
+
+  it("held > given the packages kept below the matrix > then they are the reviewed set", () => {
+    // Moving a pending package here would unblock release builds; it needs a
+    // reviewed reason, not just a different list.
+    expect(Object.keys(alignment.heldBelowMatrix).sort()).toEqual([
+      "react-native-reanimated",
+      "react-native-safe-area-context",
+      "react-native-svg",
+    ]);
     const pendingAndHeld = Object.keys(
       alignment.pendingBeforeProductionBuild,
     ).filter((name) => name in alignment.heldBelowMatrix);
@@ -140,5 +175,42 @@ describe("Expo SDK alignment > apps/app/expo-sdk-alignment.json", () => {
     expect(() => satisfiesMatrixRange("1.0.0", ">=1.0.0")).toThrow(
       /unsupported matrix range/,
     );
+  });
+});
+
+describe("Expo SDK alignment > the release build gate", () => {
+  const profileOutput = (profile: string) =>
+    spawnSync(process.execPath, [guardScript], {
+      cwd: appRoot,
+      encoding: "utf8",
+      env: { ...process.env, EAS_BUILD_PROFILE: profile },
+    });
+
+  it("eas.json > given every build profile > then only the internal, non-production ones skip the gate", () => {
+    const eas = readJson<{ build: Record<string, unknown> }>(
+      path.join(appRoot, "eas.json"),
+    );
+    const ungated = Object.keys(eas.build)
+      .filter((profile) => profileOutput(profile).stdout.includes("not gated"))
+      .sort();
+    expect(
+      ungated,
+      "a new profile skips the release gate: give it store distribution or the production environment, or review it in scripts/check-expo-sdk-alignment.test.mjs (#5161)",
+    ).toEqual(["development", "gototrack", "preview"]);
+  });
+
+  it("eas-build-pre-install > given EAS runs the app's own hook > then the gate runs", () => {
+    // EAS Build runs `npm run eas-build-pre-install` in the app directory and
+    // reads hooks only from this package.json, never the repo root's.
+    const env: NodeJS.ProcessEnv = { ...process.env, EAS_BUILD_PROFILE: "preview" };
+    for (const key of Object.keys(env)) {
+      if (key.startsWith("npm_")) delete env[key];
+    }
+    const output = execFileSync("npm", ["run", "--silent", "eas-build-pre-install"], {
+      cwd: appRoot,
+      encoding: "utf8",
+      env,
+    });
+    expect(output).toContain("[expo-sdk-alignment] preview: not gated");
   });
 });

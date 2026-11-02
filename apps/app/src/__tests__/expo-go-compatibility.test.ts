@@ -71,8 +71,10 @@ describe("mobile Expo SDK target", () => {
     // builds and runs on the iOS simulator with the pod included.
     // 2026-11-01 (#5161): on Expo 58.0.22 and RN 0.88.1 these RN pins stay on
     // the 58.0.7 matrix, below the 58.0.22 one (reanimated 4.7.1,
-    // safe-area-context 5.10.1, screens 4.30.1, svg 15.16.0), until a
-    // device-verified native build. expo-sdk-alignment.json lists them as held.
+    // safe-area-context 5.10.1, screens 4.30.1, svg 15.16.0).
+    // expo-sdk-alignment.json holds reanimated, safe-area-context and svg, and
+    // lists screens as pending: expo-router 58.0.29 depends on screens ^4.30.1,
+    // so screens moves with it, before the first 1.0.13 release binary.
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~8.28.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(

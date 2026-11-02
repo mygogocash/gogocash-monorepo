@@ -37,7 +37,8 @@
     "bug-hunt:maestro": "maestro test .maestro/flows/home.yaml .maestro/flows/auth-guard.yaml .maestro/flows/wallet-profile-auth-guard.yaml",
     "build:preview": "eas build --profile preview",
     "build:production-closed": "eas build --platform android --profile production-closed",
-    "build:production": "eas build --profile production"
+    "build:production": "eas build --profile production",
+    "eas-build-pre-install": "node ../../scripts/check-expo-sdk-alignment.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/anuphan": "^0.4.1",

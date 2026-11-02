@@ -1,5 +1,5 @@
 {
-  "$comment": "Every installed package outside Expo's SDK matrix (node_modules/expo/bundledNativeModules.json), and why. src/__tests__/expo-sdk-alignment.test.ts keeps this file equal to the installed tree. scripts/check-expo-sdk-alignment.mjs refuses production EAS builds while pendingBeforeProductionBuild or proofsBeforeProductionBuild has an entry: a store binary built first would share its runtimeVersion with binaries that carry different native code (#5161). Delete an entry in the same change that aligns the package or records the proof.",
+  "$comment": "Every installed package outside Expo's SDK matrix (node_modules/expo/bundledNativeModules.json), and why. src/__tests__/expo-sdk-alignment.test.ts keeps this file equal to the lockfile. The eas-build-pre-install script in apps/app/package.json runs scripts/check-expo-sdk-alignment.mjs, which refuses release EAS builds (store distribution, or the production environment) while pendingBeforeProductionBuild or proofsBeforeProductionBuild has an entry: a release binary built first would share its runtimeVersion with later binaries whose native code differs (#5161). @expo/metro-runtime (JS only) and expo-dev-client (debug builds only) wait with the rest of the same SDK release. Delete an entry in the same change that aligns the package or records the proof.",
   "expoSdk": "58.0.22",
   "pendingBeforeProductionBuild": {
     "@expo/metro-runtime": "matrix ~58.0.16, published 2026-10-31; clears min-release-age on 2026-11-07",
@@ -11,18 +11,18 @@
     "expo-linking": "matrix ~58.0.15, published 2026-10-28; clears min-release-age on 2026-11-04",
     "expo-notifications": "matrix ~58.1.7, published 2026-10-28; clears min-release-age on 2026-11-04",
     "expo-observe": "matrix ~58.0.17, published 2026-10-31; clears min-release-age on 2026-11-07",
-    "expo-router": "matrix ~58.0.29, published 2026-10-31; clears min-release-age on 2026-11-07",
+    "expo-router": "matrix ~58.0.29, published 2026-10-31; clears min-release-age on 2026-11-07. It depends on react-native-screens ^4.30.1, so screens moves with it",
     "expo-splash-screen": "matrix ~58.0.12, published 2026-10-28; clears min-release-age on 2026-11-04",
     "expo-updates": "matrix ~58.0.20, published 2026-10-31; clears min-release-age on 2026-11-07. The vitest node suite loads it unmocked (apply-ota-update.test.ts): if the new build imports bare \"expo\", stub it like expo-status-bar",
-    "expo-widgets": "matrix ~58.0.26, published 2026-10-31; clears min-release-age on 2026-11-07"
+    "expo-widgets": "matrix ~58.0.26, published 2026-10-31; clears min-release-age on 2026-11-07",
+    "react-native-screens": "matrix ~4.30.1, published 2026-10-28; clears min-release-age on 2026-11-04. Moves with expo-router 58.0.29, which depends on ^4.30.1: update the root devDependency, the apps/app pin and expo-go-compatibility.test.ts together, and device-check tabs and stacks"
   },
   "heldBelowMatrix": {
-    "react-native-reanimated": "4.7.0 shipped in 1.0.12; pinned by expo-go-compatibility.test.ts until a device-verified native build",
-    "react-native-safe-area-context": "5.9.1 shipped in 1.0.12; pinned by expo-go-compatibility.test.ts until a device-verified native build",
-    "react-native-screens": "4.28.0 shipped in 1.0.12; pinned by expo-go-compatibility.test.ts until a device-verified native build",
-    "react-native-svg": "15.15.5 shipped in 1.0.12; pinned by expo-go-compatibility.test.ts and listed in expo.install.exclude"
+    "react-native-reanimated": "4.7.0 shipped in 1.0.12 and is pinned by expo-go-compatibility.test.ts. Moves only with a runtime bump, or before the first 1.0.13 release binary while listed as pending",
+    "react-native-safe-area-context": "5.9.1 shipped in 1.0.12 and is pinned by expo-go-compatibility.test.ts. Moves only with a runtime bump, or before the first 1.0.13 release binary while listed as pending",
+    "react-native-svg": "15.15.5 shipped in 1.0.12, is pinned by expo-go-compatibility.test.ts and is listed in expo.install.exclude. Moves only with a runtime bump, or before the first 1.0.13 release binary while listed as pending"
   },
   "proofsBeforeProductionBuild": {
-    "android-expo-modules-v2-runtime": "expo-application 58.1.2, expo-crypto 58.0.7 and expo-haptics 58.0.7 ship prebuilt Android libraries compiled against Expo Modules v2 runtime 0.2.5, and expo-modules-core 58.0.29 resolves 0.2.7. On an Android build of this tree, either check with javap that io.github.expo:expo-modules-v2-react:0.2.7 keeps every member those libraries call, or run a release (minified) smoke that calls Crypto.randomUUID, Crypto.getRandomBytes, one haptic and Application.nativeApplicationVersion. Record the result on #5161."
+    "android-expo-modules-v2-runtime": "expo-application 58.1.2, expo-crypto 58.0.7 and expo-haptics 58.0.7 ship prebuilt Android libraries compiled against Expo Modules v2 runtime 0.2.5, and expo-modules-core 58.0.29 resolves 0.2.7. On an Android build (a preview build is fine: every profile builds a minified release) of the aligned tree that will produce the first 1.0.13 release binary, run a smoke that calls Crypto.randomUUID, Crypto.getRandomBytes, one haptic, and Application.nativeApplicationVersion, nativeBuildVersion and applicationId. A javap check of io.github.expo:expo-modules-v2-react:0.2.7 is optional extra evidence. Record the EAS build ID and the result on #5161. iOS release builds wait on this too, on purpose, so the first 1.0.13 binaries of both platforms come from one proven tree. That preview build's log also proves the hook is wired: it prints an [expo-sdk-alignment] line"
   }
 }
