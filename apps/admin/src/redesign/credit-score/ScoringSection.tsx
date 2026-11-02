@@ -1,0 +1,296 @@
+"use client";
+
+import {
+  useMutation,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useId, useState, type ChangeEvent } from "react";
+
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import { EMPTY_VALUE } from "../format";
+import Button from "../ui/Button";
+import FormField from "../ui/FormField";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import { saveScoringConfig } from "./creditScoreApi";
+import {
+  CREDIT_QUERY_ROOT,
+  checkDraft,
+  configBody,
+  draftFrom,
+  formatCount,
+  tierWords,
+  type ScoringConfig,
+  type ScoringDraft,
+} from "./creditScoreModel";
+
+/**
+ * The API has no nightly run: a member's score is worked out again when they
+ * open their rating in the app (`getOrRefreshCustomerRating`), and an admin's
+ * change stands until an admin changes it again (#4070).
+ */
+const APPLY_NOTE =
+  "New weights apply the next time each member's score is worked out, which happens when they open their rating in the app. A score an admin changed stays until an admin changes it again.";
+
+const SAVED_NOTE =
+  "Weights saved. They apply the next time each member's score is worked out.";
+
+const COUNT_WORDS: Record<number, string> = {
+  2: "two",
+  3: "three",
+  4: "four",
+  5: "five",
+};
+
+type Props = {
+  configQ: UseQueryResult<ScoringConfig>;
+  /** Save weights is the Super Admin's (`PUT /admin/credit-scores/config`). */
+  canEdit: boolean;
+};
+
+/**
+ * "How a score is worked out": board 1A's one line with Edit, and board 1B's
+ * edit mode with the running total, the tier limits and Save weights.
+ */
+export default function ScoringSection({ configQ, canEdit }: Props) {
+  const headingId = useId();
+  const [draft, setDraft] = useState<ScoringDraft | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  let body;
+  if (configQ.isPending) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={1}
+        label="Loading how a score is worked out"
+      />
+    );
+  } else if (configQ.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="how a score is worked out"
+        reason={getApiErrorMessage(
+          configQ.error,
+          "The server did not answer. Try again in a moment.",
+        )}
+        onRetry={() => void configQ.refetch()}
+      />
+    );
+  } else if (draft) {
+    body = (
+      <EditWeights
+        config={configQ.data}
+        draft={draft}
+        onDraft={setDraft}
+        onCancel={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          setSaved(true);
+        }}
+      />
+    );
+  } else {
+    body = (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          {configQ.data.weights.map((weight) => (
+            <span
+              key={weight.key}
+              className="text-ggc-body text-ggc-ink-muted tabular-nums"
+            >
+              <span>{weight.label}</span>{" "}
+              <b className="text-ggc-ink">{`${formatCount(weight.percent)}%`}</b>
+            </span>
+          ))}
+          {canEdit ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="ml-auto"
+              onClick={() => {
+                setSaved(false);
+                setDraft(draftFrom(configQ.data));
+              }}
+            >
+              Edit
+            </Button>
+          ) : null}
+        </div>
+        {saved ? <Notice tone="confirmation">{SAVED_NOTE}</Notice> : null}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="rounded-ggc-xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-3 border px-5 py-4"
+    >
+      <h2 id={headingId} className="text-ggc-body text-ggc-ink m-0 font-bold">
+        How a score is worked out
+      </h2>
+      {body}
+    </section>
+  );
+}
+
+function EditWeights({
+  config,
+  draft,
+  onDraft,
+  onCancel,
+  onSaved,
+}: {
+  config: ScoringConfig;
+  draft: ScoringDraft;
+  onDraft: (draft: ScoringDraft) => void;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const check = checkDraft(config, draft);
+  const save = useMutation({
+    mutationFn: () => saveScoringConfig(configBody(config, draft)),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: [...CREDIT_QUERY_ROOT, "config"],
+      });
+      onSaved();
+    },
+    onError: (error) => {
+      setRefusal(
+        `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
+      );
+    },
+  });
+
+  const total = check.totalHundredths;
+  const whole = total === 10_000;
+  const totalText =
+    total === null ? EMPTY_VALUE : `${formatCount(total / 100)}%`;
+  const countWord =
+    COUNT_WORDS[config.weights.length] ?? String(config.weights.length);
+  const lastTier = config.tiers.length - 1;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        Edit mode. Save turns on when the weights add up to 100%.
+      </p>
+      <div className="flex flex-wrap items-start gap-3">
+        {config.weights.map((weight) => {
+          const error = check.weightErrors[weight.key];
+          return (
+            <FormField
+              key={weight.key}
+              label={`${weight.label} (%)`}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              step="any"
+              className="w-[180px]"
+              value={draft.weights[weight.key] ?? ""}
+              state={error ? "invalid" : "default"}
+              help={error}
+              disabled={save.isPending}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                onDraft({
+                  ...draft,
+                  weights: {
+                    ...draft.weights,
+                    [weight.key]: event.target.value,
+                  },
+                })
+              }
+            />
+          );
+        })}
+        <div aria-live="polite" className="flex flex-col gap-1 pt-7">
+          <span
+            className={`text-ggc-body font-bold tabular-nums ${
+              whole ? "text-ggc-ink" : "text-ggc-danger"
+            }`}
+          >
+            {`${totalText} of 100%`}
+          </span>
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {`The ${countWord} must add up to 100%`}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-start gap-3">
+        {config.tiers.map((tier, index) => {
+          const label = `${tierWords(tier.name)} up to`;
+          if (index === lastTier) {
+            return (
+              <FormField
+                key={tier.name}
+                label={label}
+                type="number"
+                className="w-[160px]"
+                value={String(config.maxScore)}
+                readOnly
+                help="The top score"
+              />
+            );
+          }
+          const error = check.limitErrors[index];
+          return (
+            <FormField
+              key={tier.name}
+              label={label}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={config.maxScore}
+              step={1}
+              className="w-[160px]"
+              value={draft.limits[index] ?? ""}
+              state={error ? "invalid" : "default"}
+              help={error ?? undefined}
+              disabled={save.isPending}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                const limits = [...draft.limits];
+                limits[index] = event.target.value;
+                onDraft({ ...draft, limits });
+              }}
+            />
+          );
+        })}
+      </div>
+      <p className="rounded-ggc-lg border-ggc-line bg-ggc-subtle text-ggc-body text-ggc-ink-muted m-0 border px-3.5 py-3">
+        {APPLY_NOTE}
+      </p>
+      {refusal ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {refusal}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          disabled={save.isPending}
+          onClick={onCancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          disabled={!check.canSave || save.isPending}
+          onClick={() => {
+            setRefusal(null);
+            save.mutate();
+          }}
+        >
+          Save weights
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,486 @@
+"use client";
+
+import {
+  keepPreviousData,
+  useQuery,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import type {
+  AdminV2CreditScoresSummary,
+  AdminV2SummaryResponse,
+} from "@gogocash/contracts";
+import { useState, type ChangeEvent, type ReactNode } from "react";
+
+import { usePermissions } from "@/hooks/usePermissions";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { getCreditScoresSummary } from "@/lib/api/adminV2SharedApi";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import { EMPTY_VALUE } from "../format";
+import { useDebouncedState } from "../member/useDebounced";
+import PageHeader from "../PageHeader";
+import Button from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DateTimeCell from "../ui/DateTimeCell";
+import DetailPanelDock from "../ui/DetailPanelDock";
+import FilterBar from "../ui/FilterBar";
+import FormField from "../ui/FormField";
+import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
+import StateBlock from "../ui/StateBlock";
+import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
+import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
+import {
+  CREDIT_PAGE_SIZE,
+  CREDIT_QUERY_ROOT,
+  DEFAULT_MAX_SCORE,
+  canChangeScore,
+  canEditScoring,
+  creditListQuery,
+  creditSummaryQuery,
+  emptyWords,
+  formatCount,
+  scoreRange,
+  tierFrames,
+  tierWords,
+  type CreditFilters,
+  type CreditRow,
+  type ScoringConfig,
+  type TierFrame,
+} from "./creditScoreModel";
+import MemberScorePanel, { memberTitle } from "./MemberScorePanel";
+import ScoringSection from "./ScoringSection";
+
+const SUBTITLE =
+  "Each member's score from 0 to 1,000 and the tier it gives them. Scores update on their own; an admin can change one with a reason.";
+
+const LIST_HEADING_ID = "credit-score-members-heading";
+
+/** The two score boxes settle together, so a half-typed range is never read. */
+const RANGE_JOIN = "\u0000";
+
+const CSV_COLUMNS: readonly CsvColumn[] = [
+  { key: "userId", header: "User ID" },
+  { key: "username", header: "Username" },
+  { key: "email", header: "Email" },
+  { key: "score", header: "Score" },
+  { key: "tier", header: "Tier" },
+  { key: "updatedAt", header: "Updated" },
+];
+
+type Summary = AdminV2SummaryResponse<AdminV2CreditScoresSummary>;
+
+function statusOf(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const direct = (error as { status?: unknown }).status;
+  if (typeof direct === "number") return direct;
+  const response = (error as { response?: { status?: unknown } }).response;
+  return typeof response?.status === "number" ? response.status : undefined;
+}
+
+/**
+ * Page 25 · Credit score (#4211). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=credit-score.
+ *
+ * Boards: 1A the four tier frames (each filters the list), how a score is
+ * worked out, and the members highest score first; 1B the weights on edit
+ * mode; 1C one member opened; 1D no match; 1E loading; 1F could not load.
+ * Reads are `viewer`; Save weights is the Super Admin's and Change the score
+ * an Admin's and up, as the API's guards say. The API stays the enforcement.
+ */
+export default function CreditScorePage() {
+  const { apiRole } = usePermissions();
+  const canEdit = canEditScoring(apiRole);
+  const canChange = canChangeScore(apiRole);
+
+  const configQ = useQuery({
+    queryKey: [...CREDIT_QUERY_ROOT, "config"],
+    queryFn: getScoringConfig,
+  });
+  const config = configQ.data ?? null;
+  const maxScore = config?.maxScore ?? DEFAULT_MAX_SCORE;
+
+  // Search, range, tier, page and the open member stay in this component,
+  // never in the URL: the list shows emails.
+  const [searchInput, setSearchInput] = useState("");
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
+  const [fromInput, setFromInput] = useState("");
+  const [toInput, setToInput] = useState("");
+  const [rangeText, settleRange] = useDebouncedState(
+    `${fromInput}${RANGE_JOIN}${toInput}`,
+  );
+  const [fromText = "", toText = ""] = rangeText.split(RANGE_JOIN);
+  const range = scoreRange(fromText, toText, maxScore);
+  // The boxes say what is wrong at once; the list waits for the pause.
+  const typed = scoreRange(fromInput, toInput, maxScore);
+  const [tier, setTier] = useState("");
+  const filters: CreditFilters = {
+    search,
+    tier,
+    minScore: range.min,
+    maxScore: range.max,
+  };
+
+  // Any new filter starts at page 1 (render-time adjust, no effect).
+  const [page, setPage] = useState(1);
+  const filterKey = JSON.stringify(filters);
+  const [pagedFor, setPagedFor] = useState(filterKey);
+  if (pagedFor !== filterKey) {
+    setPagedFor(filterKey);
+    setPage(1);
+  }
+
+  const listQuery = creditListQuery(filters, page);
+  const listQ = useQuery({
+    queryKey: [...CREDIT_QUERY_ROOT, "list", listQuery],
+    queryFn: () => getCreditScorePage(listQuery),
+    placeholderData: keepPreviousData,
+  });
+  const summaryQuery = creditSummaryQuery(filters);
+  const summaryQ = useQuery({
+    queryKey: [...CREDIT_QUERY_ROOT, "summary", summaryQuery],
+    queryFn: () => getCreditScoresSummary(summaryQuery),
+    placeholderData: keepPreviousData,
+  });
+
+  const [openMember, setOpenMember] = useState<CreditRow | null>(null);
+
+  const frames = tierFrames(
+    config,
+    summaryQ.isSuccess ? summaryQ.data.summary.counts : null,
+  );
+  const pressedLabel = frames.find((frame) => frame.key === tier)?.label;
+
+  function clearFilters() {
+    setSearchInput("");
+    settleSearch("");
+    setFromInput("");
+    setToInput("");
+    settleRange(RANGE_JOIN);
+    setTier("");
+  }
+
+  const rows = listQ.data?.rows ?? [];
+  function exportCsv() {
+    downloadCsv(
+      "credit-scores.csv",
+      toCsv(
+        rows.map((row) => ({
+          userId: row.userId,
+          username: row.username ?? "",
+          email: row.email,
+          score: row.score,
+          tier: tierWords(row.tier),
+          updatedAt: row.updatedAt ?? "",
+        })),
+        CSV_COLUMNS,
+      ),
+    );
+  }
+
+  let list: ReactNode;
+  if (listQ.isPending) {
+    list = <RowsLoading />;
+  } else if (listQ.isError) {
+    list = (
+      <StateBlock
+        variant="error"
+        what="the credit scores"
+        reason={getApiErrorMessage(
+          listQ.error,
+          "The server did not answer. Try again in a moment.",
+        )}
+        onRetry={() => void listQ.refetch()}
+      />
+    );
+  } else if (listQ.data.total === 0) {
+    const words = emptyWords(filters, pressedLabel ?? null);
+    list = (
+      <StateBlock
+        variant="empty"
+        title={words.title}
+        text={words.text}
+        onClearFilters={words.filtered ? clearFilters : undefined}
+      />
+    );
+  } else if (listQ.data.rows.length === 0 && listQ.isFetching) {
+    list = <RowsLoading />;
+  } else {
+    list = (
+      <DataTable
+        title="Members by score"
+        columns={memberColumns(maxScore, setOpenMember)}
+        rows={listQ.data.rows}
+        rowKey={(row) => row.userId}
+        selectedKey={openMember?.userId ?? null}
+        minWidth={900}
+        pager={{
+          page,
+          pageSize: CREDIT_PAGE_SIZE,
+          total: listQ.data.total,
+          onPageChange: setPage,
+        }}
+        pagerPlacement="inside"
+      />
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5">
+      <PageHeader
+        title="Credit score"
+        icon="chart"
+        subtitle={SUBTITLE}
+        sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+      />
+
+      <TierFramesPart
+        summaryQ={summaryQ}
+        configQ={configQ}
+        frames={frames}
+        pressed={tier}
+        onToggle={(key) => setTier((current) => (current === key ? "" : key))}
+      />
+
+      <ScoringSection configQ={configQ} canEdit={canEdit} />
+
+      <section
+        aria-labelledby={LIST_HEADING_ID}
+        className="flex min-w-0 flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
+            <h2
+              id={LIST_HEADING_ID}
+              className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+            >
+              Members by score
+            </h2>
+            <span className="text-ggc-body text-ggc-ink-muted">
+              Highest score first.
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            size="header"
+            icon="download"
+            title="Export the members on this page"
+            disabled={rows.length === 0}
+            onClick={exportCsv}
+          >
+            Export (CSV)
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-start gap-3">
+          <FormField
+            label="Score from"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={maxScore}
+            step={1}
+            className="w-[140px]"
+            value={fromInput}
+            state={typed.fromError ? "invalid" : "default"}
+            help={typed.fromError ?? undefined}
+            onChange={(event: ChangeEvent<HTMLInputElement>) =>
+              setFromInput(event.target.value)
+            }
+          />
+          <FormField
+            label="to"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={maxScore}
+            step={1}
+            className="w-[140px]"
+            value={toInput}
+            state={typed.toError ? "invalid" : "default"}
+            help={typed.toError ?? undefined}
+            onChange={(event: ChangeEvent<HTMLInputElement>) =>
+              setToInput(event.target.value)
+            }
+          />
+          <div className="min-w-[220px] flex-[1_1_260px]">
+            <FilterBar
+              searchLabel="Search members"
+              searchPlaceholder="Name or email"
+              searchValue={searchInput}
+              onSearchChange={setSearchInput}
+            />
+          </div>
+        </div>
+        <div aria-busy={listQ.isFetching} className="flex min-w-0 flex-col">
+          {list}
+        </div>
+      </section>
+
+      <DetailPanelDock>
+        <MemberScorePanel
+          member={openMember}
+          config={config}
+          maxScore={maxScore}
+          canChange={canChange}
+          onClose={() => setOpenMember(null)}
+        />
+      </DetailPanelDock>
+    </div>
+  );
+}
+
+function RowsLoading() {
+  return (
+    <StateBlock
+      variant="loading"
+      shape="rows"
+      count={5}
+      label="Loading members"
+    />
+  );
+}
+
+/** The four tier frames: one read for the counts, the set-up for the ranges. */
+function TierFramesPart({
+  summaryQ,
+  configQ,
+  frames,
+  pressed,
+  onToggle,
+}: {
+  summaryQ: UseQueryResult<Summary>;
+  configQ: UseQueryResult<ScoringConfig>;
+  frames: TierFrame[];
+  pressed: string;
+  onToggle: (key: string) => void;
+}) {
+  if (summaryQ.isPending || configQ.isPending) {
+    return (
+      <StateBlock
+        variant="loading"
+        shape="frames"
+        count={4}
+        label="Loading the tier counts"
+      />
+    );
+  }
+  if (summaryQ.isError) {
+    // A 404 is a server without the counts route yet (#4361): drawn, greyed.
+    if (statusOf(summaryQ.error) === 404) {
+      return (
+        <StateBlock variant="waiting">
+          <SummaryFrames totals={[]} types={frames.map(frameType)} />
+        </StateBlock>
+      );
+    }
+    return (
+      <StateBlock
+        variant="error"
+        what="the tier counts"
+        reason={getApiErrorMessage(
+          summaryQ.error,
+          "The server did not answer. Try again in a moment.",
+        )}
+        onRetry={() => void summaryQ.refetch()}
+      />
+    );
+  }
+  return (
+    <SummaryFrames
+      totals={[]}
+      types={frames.map(frameType)}
+      pressedKey={pressed || null}
+      onToggle={onToggle}
+    />
+  );
+}
+
+/** Tiers are plain words, no metal colours: one neutral swatch for all four. */
+function frameType(frame: TierFrame): SummaryType {
+  return {
+    key: frame.key,
+    label: frame.label,
+    color: "grey",
+    value: frame.count === null ? EMPTY_VALUE : formatCount(frame.count),
+    unit: frame.count === 1 ? "member" : "members",
+    sub: frame.range ?? undefined,
+    title: `Show only ${frame.label} members`,
+    pressedTitle: "Show every tier",
+  };
+}
+
+function memberColumns(
+  maxScore: number,
+  onView: (row: CreditRow) => void,
+): DataTableColumn<CreditRow>[] {
+  return [
+    {
+      key: "member",
+      header: "Member",
+      width: "minmax(0, 1.4fr)",
+      cell: (row) =>
+        // D3: the username over the ID; the ID alone when there is none.
+        row.username ? (
+          <MemberCell name={row.username} id={row.userId} />
+        ) : (
+          <IdCopy id={row.userId} copyLabel={`Copy user ID ${row.userId}`} />
+        ),
+    },
+    {
+      key: "email",
+      header: "Email",
+      width: "minmax(0, 1.2fr)",
+      cell: (row) => <TextCell>{row.email || EMPTY_VALUE}</TextCell>,
+    },
+    {
+      key: "score",
+      header: "Score",
+      width: "120px",
+      cell: (row) => (
+        <span className="flex flex-col gap-1">
+          <span className="tabular-nums">{formatCount(row.score)}</span>
+          <span
+            aria-hidden="true"
+            className="rounded-ggc-pill bg-ggc-subtle block h-1.5 w-16 overflow-hidden"
+          >
+            <span
+              className="bg-ggc-accent block h-full"
+              style={{
+                width: `${Math.min(100, Math.max(0, (row.score / maxScore) * 100))}%`,
+              }}
+            />
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "tier",
+      header: "Tier",
+      width: "110px",
+      cell: (row) => <TextCell>{tierWords(row.tier)}</TextCell>,
+    },
+    {
+      key: "updated",
+      header: "Updated",
+      width: "120px",
+      cell: (row) => <DateTimeCell value={row.updatedAt} />,
+    },
+    {
+      key: "view",
+      header: "View",
+      hideHeader: true,
+      width: "96px",
+      align: "end",
+      cell: (row) => (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`View ${memberTitle(row)}`}
+          onClick={() => onView(row)}
+        >
+          View
+        </Button>
+      ),
+    },
+  ];
+}
