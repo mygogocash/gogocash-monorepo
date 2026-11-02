@@ -11,6 +11,7 @@ import { rereadConversion } from "./refreshApi";
 import {
   MAX_REREAD_IDS,
   PARTNER_NAME,
+  batchDoneWords,
   idFailureWords,
   parseConversionIds,
 } from "./refreshModel";
@@ -45,6 +46,10 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
  * shows the server's own words, an ID it cannot read says so in the page's
  * words, and the rest still run. The page keeps this box mounted in every
  * state, so a running batch is never cut short by a preview.
+ *
+ * One live region, always mounted, says how far a batch has got and then how
+ * it ended, so the end is announced. The pressed button is disabled while the
+ * batch runs, so focus moves to that line rather than to the page body.
  */
 export default function RefreshByIds() {
   const headingId = useId();
@@ -55,7 +60,10 @@ export default function RefreshByIds() {
     total: number;
   } | null>(null);
   const [results, setResults] = useState<IdResult[]>([]);
+  const [finished, setFinished] = useState("");
   const alive = useRef(true);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const statusRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -72,7 +80,11 @@ export default function RefreshByIds() {
     if (problem) return;
     const answered: IdResult[] = [];
     setResults([]);
+    setFinished("");
     setRunning({ done: 0, total: ids.length });
+    if (document.activeElement === buttonRef.current) {
+      statusRef.current?.focus();
+    }
     for (const id of ids) {
       try {
         await rereadConversion(id);
@@ -85,7 +97,12 @@ export default function RefreshByIds() {
       setRunning({ done: answered.length, total: ids.length });
     }
     setRunning(null);
+    setFinished(batchDoneWords(answered));
   }
+
+  const statusWords = running
+    ? `Reading ${running.done} of ${running.total}…`
+    : finished;
 
   return (
     <section
@@ -121,6 +138,7 @@ export default function RefreshByIds() {
           onChange={(event) => setText(event.target.value)}
         />
         <Button
+          ref={buttonRef}
           type="submit"
           variant="secondary"
           className="mt-[26px]"
@@ -129,11 +147,20 @@ export default function RefreshByIds() {
           Read these again
         </Button>
       </form>
-      {running ? (
-        <p role="status" className="text-ggc-caption text-ggc-ink-muted m-0">
-          {`Reading ${running.done} of ${running.total}…`}
-        </p>
-      ) : null}
+      {/* Always mounted, so screen readers hear every change to it; empty,
+          it takes no room. */}
+      <p
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className={
+          statusWords
+            ? "text-ggc-caption text-ggc-ink-muted m-0 outline-none"
+            : "sr-only"
+        }
+      >
+        {statusWords}
+      </p>
       {results.length > 0 ? (
         <DataTable
           title="Read again"

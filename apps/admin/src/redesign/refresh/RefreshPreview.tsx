@@ -10,11 +10,11 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
 import {
-  PARTNER_NAME,
   WITHDRAW_WHEN,
   changeRows,
   countWords,
   plural,
+  previewCapWords,
   previewFrames,
   quietLine,
   statusWords,
@@ -83,30 +83,50 @@ function ChangeCell({ row }: { row: ChangeRow }) {
 /**
  * Step 2 of page 22 (board 1A): the three frames, the changes table and the
  * one quiet line. Every number is the server's; money is its exact strings.
+ * A preview that stopped at its page cap gives its counts as the first rows'
+ * only, never as what Apply does: the apply reads further.
  */
 export default function RefreshPreview({ summary, readAt }: Props) {
   const frames = previewFrames(summary);
   const rows = useMemo(() => changeRows(summary), [summary]);
+  const cap = previewCapWords(summary);
+  const capped = cap !== null;
+  const inRowsRead = capped
+    ? `in the first ${countWords(frames.read)} ${plural(frames.read, "row", "rows")}`
+    : undefined;
+  let approvedFoot: string;
+  if (frames.approved === 0) {
+    approvedFoot = capped
+      ? "Nothing in those rows becomes approved"
+      : "Nothing becomes approved";
+  } else {
+    approvedFoot = `Commission ${frames.approvedMoney}${capped ? " in those rows" : ""}; ${WITHDRAW_WHEN}`;
+  }
   const totals: SummaryTotal[] = [
     {
       label: "Will become approved",
       value: countWords(frames.approved),
       unit: plural(frames.approved, "conversion", "conversions"),
-      foot:
-        frames.approved === 0
-          ? "Nothing becomes approved"
-          : `Commission ${frames.approvedMoney}; ${WITHDRAW_WHEN}`,
+      sub: inRowsRead,
+      foot: approvedFoot,
     },
     {
       label: "Other changes",
       value: countWords(frames.other),
       unit: plural(frames.other, "conversion", "conversions"),
-      foot: "Rejected or newly found",
+      sub: inRowsRead,
+      foot:
+        frames.takenBack > 0
+          ? `Rejected or newly found; ${countWords(frames.takenBack)} taken back from approved`
+          : "Rejected or newly found",
     },
     {
       label: "Read from the partner",
       value: countWords(frames.read),
       unit: plural(frames.read, "row", "rows"),
+      sub: capped
+        ? `the first ${countWords(summary.pages_read)} ${plural(summary.pages_read, "page", "pages")} only`
+        : undefined,
       foot: `Read ${formatDateTimeLine(readAt)}`,
     },
   ];
@@ -114,14 +134,10 @@ export default function RefreshPreview({ summary, readAt }: Props) {
   return (
     <div className="flex flex-col gap-4">
       <SummaryFrames totals={totals} />
-      {summary.truncated ? (
-        <Notice tone="rule">
-          {`The preview stopped after ${countWords(summary.pages_read)} pages of ${PARTNER_NAME} rows. Applying reads up to ${countWords(summary.bounds.apply_max_pages)} pages.`}
-        </Notice>
-      ) : null}
+      {cap ? <Notice tone="rule">{cap}</Notice> : null}
       {rows.length > 0 ? (
         <DataTable
-          title="Changes"
+          title={inRowsRead ? `Changes ${inRowsRead}` : "Changes"}
           columns={COLUMNS}
           rows={rows}
           rowKey={(row) => row.key}

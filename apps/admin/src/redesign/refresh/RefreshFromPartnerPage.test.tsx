@@ -19,9 +19,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AdminFeatureKey } from "@/types/adminModules";
+
 import {
   FIXTURE_APPLY_DONE,
   FIXTURE_PREVIEW,
+  FIXTURE_PREVIEW_CAPPED,
   FIXTURE_PREVIEW_NOTHING,
   FIXTURE_SUMMARY,
   apiFailure,
@@ -43,7 +46,8 @@ const http = vi.hoisted(() => ({
 }));
 
 type FeatureRow = {
-  key: string;
+  /** Typed, so a misspelt switch key fails the typecheck here too (L5). */
+  key: AdminFeatureKey;
   label: string;
   enabled: boolean;
   whenOff: string;
@@ -235,7 +239,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
       "Other changes53conversionsRejected or newly found",
     );
     expect(frame("Read from the partner")).toMatch(
-      /^Read from the partner18,417rowsRead \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
+      /^Read from the partner4,417rowsRead \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
     );
 
     const table = screen.getByRole("table", { name: "Changes" });
@@ -250,7 +254,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(within(rows[3]).getByText("Waiting on the server").textContent).toBe(
       "Waiting on the server",
     );
-    expect(screen.getByText("Unchanged: 18,044")).toBeTruthy();
+    expect(screen.getByText("Unchanged: 4,044")).toBeTruthy();
     expect(screen.getByText("Held, our checks decide: 5")).toBeTruthy();
     expect(
       screen.getByText("Skipped, would move a final status back: 3"),
@@ -334,7 +338,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(body.idempotency_key.length).toBeGreaterThan(8);
     expect(
       screen.getByText(
-        "18,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
+        "4,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -609,7 +613,9 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
         "Reading Involve Asia for October 2026. This takes about a minute.",
       ),
     ).toBeTruthy();
-    expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Reading the partner").closest('[role="status"]'),
+    ).not.toBeNull();
     expect(screen.queryByRole("button", { name: /Apply refresh/ })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Preview changes" }),
@@ -625,7 +631,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(await screen.findByText("Nothing would change")).toBeTruthy();
     expect(
       screen.getByText(
-        "Involve Asia reports the same statuses we have for October 2026. 18,417 rows read.",
+        "Involve Asia reports the same statuses we have for October 2026. 4,417 rows read.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Apply refresh/ })).toBeNull();
@@ -655,7 +661,7 @@ describe("RefreshFromPartnerPage: drawn states (#4207)", () => {
     expect(await screen.findByText("Nothing would move forward")).toBeTruthy();
     expect(
       screen.getByText(
-        "No status would move forward for October 2026. 18,417 rows read.",
+        "No status would move forward for October 2026. 4,417 rows read.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/reports the same statuses/)).toBeNull();
@@ -913,17 +919,39 @@ describe("RefreshFromPartnerPage: guards (#4207)", () => {
     expect(screen.queryByText("Will become approved")).toBeNull();
   });
 
-  it("given the preview stopped at its page cap > then the page says the apply reads further", async () => {
-    api.previewPartnerRefresh.mockResolvedValue({
-      ...FIXTURE_PREVIEW,
-      summary: { ...FIXTURE_SUMMARY, truncated: true, pages_read: 40 },
-    });
+  it("given the preview stopped at its page cap > then the frames and the confirm give the counts as the first rows' only, and say the apply reads further (M1)", async () => {
+    // The board's 18,417-row month: the server previews 50 pages of 100 rows.
+    api.previewPartnerRefresh.mockResolvedValue(FIXTURE_PREVIEW_CAPPED);
     const user = userEvent.setup();
     renderPage();
     await previewOctober(user);
+    const capWords =
+      "The preview stopped after the first 5,000 rows (50 pages) from Involve Asia. Applying reads up to 500 pages, so it may approve more conversions and move more commission than the preview shows.";
+    expect(await screen.findByText(capWords)).toBeTruthy();
+    const frame = (label: string) =>
+      screen.getByText(label).parentElement?.textContent;
+    expect(frame("Will become approved")).toBe(
+      "Will become approved312conversionsin the first 5,000 rowsCommission 14,880.40 THB in those rows; members can withdraw their share once it is payable",
+    );
+    expect(frame("Other changes")).toBe(
+      "Other changes53conversionsin the first 5,000 rowsRejected or newly found",
+    );
+    expect(frame("Read from the partner")).toMatch(
+      /^Read from the partner5,000rowsthe first 50 pages onlyRead \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
+    );
+    // The table's counts are the first rows' too, and its name says so.
     expect(
-      await screen.findByText(
-        "The preview stopped after 40 pages of Involve Asia rows. Applying reads up to 200 pages.",
+      screen.getByRole("table", { name: "Changes in the first 5,000 rows" }),
+    ).toBeTruthy();
+
+    // The dialog is where the Super Admin decides: the cap is said there too.
+    await user.click(
+      screen.getByRole("button", { name: "Apply refresh for October 2026" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        `${capWords} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.`,
       ),
     ).toBeTruthy();
   });
@@ -1392,5 +1420,185 @@ describe("RefreshFromPartnerPage: focus and announcements (#4207)", () => {
       '[role="status"]',
     );
     await waitFor(() => expect(document.activeElement).toBe(reading));
+  });
+});
+
+describe("RefreshFromPartnerPage: review round 3 (#4207)", () => {
+  const frame = (label: string) =>
+    screen.getByText(label).parentElement?.textContent;
+  const currentStep = () =>
+    screen
+      .getByRole("list", { name: "Refresh from partner, steps" })
+      .querySelector('[aria-current="step"]');
+
+  it("1A > given nothing becomes approved > then the frame says so, and the confirm too (L3)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: {
+        ...FIXTURE_SUMMARY,
+        transitions: {
+          "pending→rejected": {
+            count: 41,
+            payout_by_currency: { THB: "1920" },
+          },
+        },
+        newly_approved: { count: 0, payout_by_currency: {} },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    expect(frame("Will become approved")).toBe(
+      "Will become approved0conversionsNothing becomes approved",
+    );
+    expect(
+      within(dialog).getByText(
+        "No conversion becomes approved. 53 other changes. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("1A > given a capped preview where nothing becomes approved > then the frame says so for the rows read only (M1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW_CAPPED,
+      summary: {
+        ...FIXTURE_PREVIEW_CAPPED.summary,
+        transitions: {
+          "pending→rejected": {
+            count: 41,
+            payout_by_currency: { THB: "1920" },
+          },
+        },
+        newly_approved: { count: 0, payout_by_currency: {} },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByRole("button", {
+      name: "Apply refresh for October 2026",
+    });
+    expect(frame("Will become approved")).toBe(
+      "Will become approved0conversionsin the first 5,000 rowsNothing in those rows becomes approved",
+    );
+  });
+
+  it("1A and 1B > given approved conversions the partner now rejects > then the frame and the confirm name the take-back (L1)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: {
+        ...FIXTURE_SUMMARY,
+        transitions: {
+          "approved→rejected": {
+            count: 40,
+            payout_by_currency: { THB: "2400.50" },
+          },
+          ...FIXTURE_SUMMARY.transitions,
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openConfirm(user);
+    expect(frame("Other changes")).toBe(
+      "Other changes93conversionsRejected or newly found; 40 taken back from approved",
+    );
+    expect(
+      within(dialog).getByText(
+        "312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. Partner: Involve Asia. Statuses move forward only, and members see the change at once.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("while the session loads, for a Super Admin > then no IDs box yet (L3)", () => {
+    perms.ready = false;
+    renderPage();
+    expect(screen.getByText("Loading your access")).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Refresh these conversion IDs" }),
+    ).toBeNull();
+  });
+
+  it("a viewer > then no step asks for a preview they cannot run, and none is current (L4)", () => {
+    perms.apiRole = "viewer";
+    perms.role = "viewer";
+    perms.denied.add("conversion:manage");
+    renderPage();
+    expect(
+      screen.queryByText("Preview a month to see what would change."),
+    ).toBeNull();
+    expect(
+      screen.getByText("What would change shows here after a preview."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The preview only reads from the partner. Nothing changes until a Super Admin applies.",
+      ),
+    ).toBeTruthy();
+    expect(currentStep()).toBeNull();
+  });
+
+  it("an approver after a preview > then Apply is not drawn as their current step (L4)", async () => {
+    perms.apiRole = "approver";
+    perms.role = "admin";
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByText("Only a Super Admin can apply.");
+    expect(currentStep()).toBeNull();
+  });
+
+  it("a Super Admin with the switch off > then Apply is not drawn as the current step (L4)", async () => {
+    api.previewPartnerRefresh.mockResolvedValue({
+      ...FIXTURE_PREVIEW,
+      summary: { ...FIXTURE_SUMMARY, enabled: false },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByText(/Apply waits until it is back on\./);
+    expect(currentStep()).toBeNull();
+  });
+
+  it("Refresh these conversion IDs > when the batch ends > then it says how many were read again and which were not, and focus never drops to the page body (L2)", async () => {
+    let release: (value: unknown) => void = () => {};
+    http.patch
+      .mockRejectedValueOnce(apiFailure("Internal server error", 500))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const section = screen.getByRole("region", {
+      name: "Refresh these conversion IDs",
+    });
+    await user.type(
+      within(section).getByRole("textbox", {
+        name: "Conversion IDs, one or many",
+      }),
+      "670041412 | 671101377",
+    );
+    const button = within(section).getByRole("button", {
+      name: "Read these again",
+    });
+    await user.click(button);
+    const status = (
+      await within(section).findByText("Reading 1 of 2…")
+    ).closest('[role="status"]');
+    expect(status).not.toBeNull();
+    // The pressed button is disabled while the batch runs, so focus moves to
+    // the line that says how far the batch has got.
+    await waitFor(() => expect(document.activeElement).toBe(status));
+
+    release({ data: { fetched: 1 } });
+    // The same live region says the batch ended, so it is announced.
+    const done = await within(section).findByText(
+      "Finished: 1 of 2 IDs read again. Not read: 670041412.",
+    );
+    expect(done.closest('[role="status"]')).toBe(status);
+    expect(document.activeElement).not.toBe(document.body);
   });
 });

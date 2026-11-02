@@ -180,15 +180,40 @@ function transitionTotal(summary: PartnerRefreshSummary): number {
   );
 }
 
+type TakeBack = { to: string; count: number; money: string };
+
+/**
+ * Moves out of approved: the partner now turns down an order we approved. A
+ * move from a final status back to an open one is skipped before it is
+ * counted, so every move out of approved that reaches the transitions is a
+ * final-to-final move, and the ingest takes the member's cashback on it back
+ * (#3107 D3-B). One entry per status, its money as it came, never summed.
+ */
+function takeBacks(summary: PartnerRefreshSummary): TakeBack[] {
+  return Object.entries(summary.transitions).flatMap(([key, value]) => {
+    const [from, to] = key.split("→");
+    if (from !== "approved" || !to || to === "approved") return [];
+    return [
+      {
+        to,
+        count: value.count,
+        money: moneyWords(value.payout_by_currency),
+      },
+    ];
+  });
+}
+
 /**
  * The three frames. "Will become approved" is the server's own count (moves
  * to approved plus new rows that arrive approved); "Other changes" is every
- * other move or new row, so no row is counted twice.
+ * other move or new row, so no row is counted twice. `takenBack` is the part
+ * of "Other changes" that moves out of approved.
  */
 export function previewFrames(summary: PartnerRefreshSummary): {
   approved: number;
   approvedMoney: string;
   other: number;
+  takenBack: number;
   read: number;
 } {
   const approved = summary.newly_approved.count;
@@ -196,6 +221,10 @@ export function previewFrames(summary: PartnerRefreshSummary): {
     approved,
     approvedMoney: moneyWords(summary.newly_approved.payout_by_currency),
     other: Math.max(0, transitionTotal(summary) + summary.new_rows - approved),
+    takenBack: takeBacks(summary).reduce(
+      (total, back) => total + back.count,
+      0,
+    ),
     read: summary.partner_rows,
   };
 }
@@ -203,6 +232,19 @@ export function previewFrames(summary: PartnerRefreshSummary): {
 /** "conversion" for 1, "conversions" otherwise. */
 export function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
+}
+
+/**
+ * A preview that stopped at its page cap (the server previews 50 pages and
+ * applies up to 500): how far it read, and that the apply reads further. Its
+ * counts and money are then the first rows' only, never what Apply does.
+ * Null when the preview read the whole month.
+ */
+export function previewCapWords(summary: PartnerRefreshSummary): string | null {
+  if (!summary.truncated) return null;
+  const rows = summary.partner_rows;
+  const pages = summary.pages_read;
+  return `The preview stopped after the first ${countWords(rows)} ${plural(rows, "row", "rows")} (${countWords(pages)} ${plural(pages, "page", "pages")}) from ${PARTNER_NAME}. Applying reads up to ${countWords(summary.bounds.apply_max_pages)} pages, so it may approve more conversions and move more commission than the preview shows.`;
 }
 
 /**
@@ -214,14 +256,38 @@ export function plural(count: number, one: string, many: string): string {
 export const WITHDRAW_WHEN =
   "members can withdraw their share once it is payable";
 
-/** Board 1B's facts in one sentence: what moves, the money, the partner. */
+/**
+ * "Of them, 40 approved conversions are now rejected by Involve Asia, with
+ * 2,400.50 THB commission: the members' cashback on them is taken back."
+ * Empty when nothing moves out of approved.
+ */
+function takeBackWords(summary: PartnerRefreshSummary): string {
+  const backs = takeBacks(summary);
+  if (backs.length === 0) return "";
+  const total = backs.reduce((sum, back) => sum + back.count, 0);
+  const moves = backs
+    .map(
+      (back) =>
+        `${countWords(back.count)} approved ${plural(back.count, "conversion is", "conversions are")} now ${statusWords(back.to).label.toLowerCase()} by ${PARTNER_NAME}, with ${back.money} commission`,
+    )
+    .join(", and ");
+  return ` Of them, ${moves}: ${plural(total, "the member's cashback on it", "the members' cashback on them")} is taken back.`;
+}
+
+/**
+ * Board 1B's facts: what moves, the money, the partner. A capped preview says
+ * so first, and its counts are then given as the rows read only: the apply
+ * reads further, so it may approve more and move more money.
+ */
 export function confirmConsequence(summary: PartnerRefreshSummary): string {
   const { approved, approvedMoney, other } = previewFrames(summary);
+  const cap = previewCapWords(summary);
   const approvedPart =
     approved === 0
-      ? "No conversion becomes approved."
+      ? `${cap ? "no" : "No"} conversion becomes approved.`
       : `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
-  return `${approvedPart} ${countWords(other)} other ${plural(other, "change", "changes")}. Partner: ${PARTNER_NAME}. Statuses move forward only, and members see the change at once.`;
+  const opening = cap ? `${cap} In those rows, ${approvedPart}` : approvedPart;
+  return `${opening} ${countWords(other)} other ${plural(other, "change", "changes")}.${takeBackWords(summary)} Partner: ${PARTNER_NAME}. Statuses move forward only, and members see the change at once.`;
 }
 
 /** The one quiet line under the table. */
@@ -476,6 +542,23 @@ export function idFailureWords(error: unknown): string {
     error,
     `${PARTNER_NAME} could not read this conversion.`,
   );
+}
+
+/**
+ * The IDs box's last word on a batch, kept in its live region so the end of
+ * the batch is announced: "Finished: 1 of 2 IDs read again. Not read:
+ * 670041412."
+ */
+export function batchDoneWords(
+  results: readonly { id: string; ok: boolean }[],
+): string {
+  const total = results.length;
+  const read = results.filter((result) => result.ok).length;
+  const failed = results
+    .filter((result) => !result.ok)
+    .map((result) => result.id);
+  const done = `Finished: ${countWords(read)} of ${countWords(total)} ${plural(total, "ID", "IDs")} read again.`;
+  return failed.length > 0 ? `${done} Not read: ${failed.join(", ")}.` : done;
 }
 
 /** Letters, digits, "_" and "-": what a partner conversion ID is made of. */

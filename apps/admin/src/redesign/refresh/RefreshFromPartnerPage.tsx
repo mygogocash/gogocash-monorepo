@@ -60,7 +60,7 @@ const SUBTITLE =
   "Read the partner's statuses again for one month and move ours forward. The same check runs every night on its own; use this when a partner fixed their numbers.";
 
 /** The feature-status key (#4362) for INVOLVE_RECONCILIATION_ENABLED. */
-const RECONCILIATION_FEATURE = "partner_reread" as AdminFeatureKey;
+const RECONCILIATION_FEATURE: AdminFeatureKey = "partner_reread";
 
 /** The switch as the preview names it, when the switch read does not. */
 const RECONCILIATION_SWITCH = "Involve reconciliation";
@@ -299,11 +299,14 @@ export default function RefreshFromPartnerPage() {
       </div>
     );
   } else {
+    // A step is current only for someone who can act on it: a viewer is
+    // never asked to preview, and Apply is never the next step for someone
+    // who may not apply, or while the switch keeps it off.
     const steps: NumberedStep[] = [
       {
         title: "Pick a month",
-        sub: "The preview only reads from the partner. Nothing changes until you apply.",
-        state: summary ? "done" : "current",
+        sub: `The preview only reads from the partner. Nothing changes until ${gates.mayApply ? "you apply" : "a Super Admin applies"}.`,
+        state: summary ? "done" : gates.mayPreview ? "current" : "todo",
         content: gates.mayPreview ? (
           <PickMonth
             months={months}
@@ -323,7 +326,11 @@ export default function RefreshFromPartnerPage() {
         title: summary
           ? `What ${PARTNER_NAME} reports now · ${monthWords(summary.cohort)}`
           : "What the partner reports now",
-        sub: summary ? undefined : "Preview a month to see what would change.",
+        sub: summary
+          ? undefined
+          : gates.mayPreview
+            ? "Preview a month to see what would change."
+            : "What would change shows here after a preview.",
         state: summary ? "done" : "todo",
         content:
           answer && summary ? (
@@ -341,7 +348,7 @@ export default function RefreshFromPartnerPage() {
       {
         title: "Apply",
         sub: "Statuses only move forward. In a month older than 4 months, only orders still open are touched.",
-        state: summary ? "current" : "todo",
+        state: summary && gates.mayApply && !switchOff ? "current" : "todo",
         content: summary ? (
           <ApplyStep
             month={monthWords(summary.cohort)}

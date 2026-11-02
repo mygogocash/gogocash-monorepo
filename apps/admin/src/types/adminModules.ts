@@ -80,7 +80,9 @@ export type AdminFeatureKey =
   | "notification_campaign_sending"
   | "quest_revisions"
   | "brand_affiliate_linking"
-  | "missing_order_evidence";
+  | "missing_order_evidence"
+  /** INVOLVE_RECONCILIATION_ENABLED: page 22, Refresh from partner (#4207). */
+  | "partner_reread";
 
 export interface AdminFeatureStatus {
   key: AdminFeatureKey;

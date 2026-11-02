@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   FIXTURE_APPLY_DONE,
+  FIXTURE_PREVIEW_CAPPED,
   FIXTURE_PREVIEW_NOTHING,
   FIXTURE_SUMMARY,
   apiFailure,
@@ -16,6 +17,7 @@ import {
   MAX_REREAD_IDS,
   applyFailure,
   applyOutcome,
+  batchDoneWords,
   changeRows,
   confirmConsequence,
   idFailureWords,
@@ -24,6 +26,7 @@ import {
   moneyWords,
   nothingWouldChange,
   parseConversionIds,
+  previewCapWords,
   previewFrames,
   quietLine,
   reasonProblem,
@@ -79,7 +82,8 @@ describe("refreshModel: the preview (#4207)", () => {
       approved: 312,
       approvedMoney: "14,880.40 THB",
       other: 53,
-      read: 18417,
+      takenBack: 0,
+      read: 4417,
     });
   });
 
@@ -196,7 +200,7 @@ describe("refreshModel: the preview (#4207)", () => {
 
   it("quietLine > then unchanged, held and skipped; the rarer skips only when there are some", () => {
     expect(quietLine(FIXTURE_SUMMARY)).toEqual([
-      "Unchanged: 18,044",
+      "Unchanged: 4,044",
       "Held, our checks decide: 5",
       "Skipped, would move a final status back: 3",
     ]);
@@ -208,7 +212,7 @@ describe("refreshModel: the preview (#4207)", () => {
         skipped_never_stored_before_floor: 2,
       }),
     ).toEqual([
-      "Unchanged: 18,044",
+      "Unchanged: 4,044",
       "Held, our checks decide: 5",
       "Skipped, would move a final status back: 3",
       "Final rows left alone, month older than 4 months: 7",
@@ -220,7 +224,7 @@ describe("refreshModel: the preview (#4207)", () => {
     expect(
       quietLine({ ...FIXTURE_SUMMARY, in_lookback: true, skipped_final: 7 }),
     ).toEqual([
-      "Unchanged: 18,044",
+      "Unchanged: 4,044",
       "Held, our checks decide: 5",
       "Skipped, would move a final status back: 3",
     ]);
@@ -369,7 +373,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
     expect(applyOutcome(FIXTURE_APPLY_DONE, "2026-10")).toEqual({
       kind: "toast",
       title: "October 2026 refreshed",
-      text: "18,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
+      text: "4,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
     });
   });
 
@@ -379,7 +383,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
     ).toEqual({
       kind: "toast",
       title: "October 2026 was already refreshed",
-      text: "This request ran before, so nothing ran twice. 18,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
+      text: "This request ran before, so nothing ran twice. 4,417 rows read again, 3 skipped, would move a final status back. Saved in Platform activity.",
     });
   });
 
@@ -398,7 +402,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
     ).toEqual({
       kind: "notice",
       title: "October 2026 refreshed in part",
-      text: "This request ran before, so nothing ran twice. 18,417 rows read again, 40 rows failed and are tried again tonight, Involve Asia could not be read; the nightly run tries again. Saved in Platform activity.",
+      text: "This request ran before, so nothing ran twice. 4,417 rows read again, 40 rows failed and are tried again tonight, Involve Asia could not be read; the nightly run tries again. Saved in Platform activity.",
     });
     expect(
       applyOutcome(
@@ -437,7 +441,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
     ).toEqual({
       kind: "notice",
       title: "October 2026 refreshed in part",
-      text: "18,417 rows read again, 4 rows failed and are tried again tonight, stopped at the per-run limit; the nightly run carries on. Saved in Platform activity.",
+      text: "4,417 rows read again, 4 rows failed and are tried again tonight, stopped at the per-run limit; the nightly run carries on. Saved in Platform activity.",
     });
   });
 
@@ -455,7 +459,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
     ).toEqual({
       kind: "toast",
       title: "October 2026 refreshed",
-      text: "18,417 rows read again, 7 final rows left alone, 2 never stored before January 2026, not brought in. Saved in Platform activity.",
+      text: "4,417 rows read again, 7 final rows left alone, 2 never stored before January 2026, not brought in. Saved in Platform activity.",
     });
     expect(
       applyOutcome(
@@ -468,7 +472,7 @@ describe("refreshModel: the confirm step (#4207)", () => {
         "2026-10",
       ).text,
     ).toBe(
-      "18,417 rows read again, 1 never stored before the first month, not brought in. Saved in Platform activity.",
+      "4,417 rows read again, 1 never stored before the first month, not brought in. Saved in Platform activity.",
     );
   });
 
@@ -622,5 +626,116 @@ describe("refreshModel: Refresh these conversion IDs (#4207)", () => {
       ids: [],
       error: `Up to ${MAX_REREAD_IDS} IDs at a time. You entered ${MAX_REREAD_IDS + 1}.`,
     });
+  });
+});
+
+describe("refreshModel: review round 3 (#4207)", () => {
+  const CAPPED = FIXTURE_PREVIEW_CAPPED.summary;
+  const CAP_WORDS =
+    "The preview stopped after the first 5,000 rows (50 pages) from Involve Asia. Applying reads up to 500 pages, so it may approve more conversions and move more commission than the preview shows.";
+  const TAIL =
+    "Partner: Involve Asia. Statuses move forward only, and members see the change at once.";
+  /** Only the 41 rejected and the 12 new rows: nothing becomes approved. */
+  const NONE_APPROVED = {
+    ...FIXTURE_SUMMARY,
+    transitions: {
+      "pending→rejected": {
+        count: 41,
+        payout_by_currency: { THB: "1920" },
+      },
+    },
+    newly_approved: { count: 0, payout_by_currency: {} },
+  };
+
+  it("previewCapWords > given a preview that read the whole month > then nothing to say", () => {
+    expect(previewCapWords(FIXTURE_SUMMARY)).toBeNull();
+  });
+
+  it("previewCapWords > given a preview that stopped at its page cap > then how far it read, and that the apply reads further (M1)", () => {
+    expect(previewCapWords(CAPPED)).toBe(CAP_WORDS);
+  });
+
+  it("confirmConsequence > given a capped preview > then it says so first, and gives the counts as the first rows' only, never as what Apply does (M1)", () => {
+    expect(confirmConsequence(CAPPED)).toBe(
+      `${CAP_WORDS} In those rows, 312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 53 other changes. ${TAIL}`,
+    );
+  });
+
+  it("confirmConsequence > given nothing becomes approved > then it says so, and in a capped preview only for the rows read (L3)", () => {
+    expect(confirmConsequence(NONE_APPROVED)).toBe(
+      `No conversion becomes approved. 53 other changes. ${TAIL}`,
+    );
+    expect(
+      confirmConsequence({
+        ...NONE_APPROVED,
+        partner_rows: 5000,
+        pages_read: 50,
+        truncated: true,
+      }),
+    ).toBe(
+      `${CAP_WORDS} In those rows, no conversion becomes approved. 53 other changes. ${TAIL}`,
+    );
+  });
+
+  it("previewFrames and confirmConsequence > given approved conversions the partner now rejects > then they are named as take-backs, with their commission (L1)", () => {
+    const summary = {
+      ...FIXTURE_SUMMARY,
+      transitions: {
+        "approved→rejected": {
+          count: 40,
+          payout_by_currency: { THB: "2400.50" },
+        },
+        ...FIXTURE_SUMMARY.transitions,
+      },
+    };
+    expect(previewFrames(summary)).toMatchObject({ other: 93, takenBack: 40 });
+    expect(confirmConsequence(summary)).toBe(
+      `312 conversions become approved, with 14,880.40 THB commission; members can withdraw their share once it is payable. 93 other changes. Of them, 40 approved conversions are now rejected by Involve Asia, with 2,400.50 THB commission: the members' cashback on them is taken back. ${TAIL}`,
+    );
+  });
+
+  it("confirmConsequence > given one take-back, or take-backs to two statuses > then each named with its own money, never summed (L1)", () => {
+    const one = {
+      ...FIXTURE_SUMMARY,
+      transitions: {
+        ...FIXTURE_SUMMARY.transitions,
+        "approved→rejected": { count: 1, payout_by_currency: { THB: "60" } },
+      },
+    };
+    expect(confirmConsequence(one)).toContain(
+      "54 other changes. Of them, 1 approved conversion is now rejected by Involve Asia, with 60.00 THB commission: the member's cashback on it is taken back.",
+    );
+    const two = {
+      ...one,
+      transitions: {
+        ...one.transitions,
+        "approved→reversed": {
+          count: 2,
+          payout_by_currency: { THB: "100", USD: "3" },
+        },
+      },
+    };
+    expect(previewFrames(two)).toMatchObject({ other: 56, takenBack: 3 });
+    expect(confirmConsequence(two)).toContain(
+      "56 other changes. Of them, 1 approved conversion is now rejected by Involve Asia, with 60.00 THB commission, and 2 approved conversions are now reversed by Involve Asia, with 100.00 THB · 3.00 USD commission: the members' cashback on them is taken back.",
+    );
+  });
+
+  it("batchDoneWords > then how many IDs were read again, and which were not (L2)", () => {
+    expect(
+      batchDoneWords([
+        { id: "670041412", ok: false },
+        { id: "671101377", ok: true },
+      ]),
+    ).toBe("Finished: 1 of 2 IDs read again. Not read: 670041412.");
+    expect(batchDoneWords([{ id: "670041412", ok: true }])).toBe(
+      "Finished: 1 of 1 ID read again.",
+    );
+    expect(
+      batchDoneWords([
+        { id: "670041412", ok: false },
+        { id: "671101377", ok: false },
+      ]),
+    ).toBe("Finished: 0 of 2 IDs read again. Not read: 670041412, 671101377.");
   });
 });
