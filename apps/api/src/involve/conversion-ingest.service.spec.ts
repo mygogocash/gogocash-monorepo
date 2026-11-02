@@ -3801,7 +3801,13 @@ describe('ConversionIngestService', () => {
 
       await ingest.upsertConversion(pullRow({ market: 'PH' }));
 
-      expect(users.findById).not.toHaveBeenCalled();
+      // #4336 slice C: the owner's row is still read once for its merge
+      // pointer, never for its market.
+      expect(users.findById).toHaveBeenCalledTimes(1);
+      expect(users.findById).toHaveBeenCalledWith(expect.anything(), {
+        _id: 1,
+        merged_into_user_id: 1,
+      });
       expect(persisted[0].market).toBe('PH');
     });
 

@@ -232,6 +232,9 @@ function makeService(seed?: {
     },
     findOne: async (filter: Record<string, unknown>) =>
       applyFind(threads, filter)[0] ?? null,
+    // #4273: the list's newest-message join; these specs read no message
+    // previews, so every chat answers with none.
+    aggregate: async () => [],
     findOneAndUpdate: async (
       filter: Record<string, unknown>,
       update: {

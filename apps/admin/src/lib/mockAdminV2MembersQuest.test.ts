@@ -921,6 +921,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "scheduled",
         deletionScheduledFor: "2026-11-29T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u5")).toEqual({
         deletionRequestedAt: "2026-10-30T05:00:00.000Z",
@@ -934,6 +935,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "already_scheduled",
         deletionScheduledFor: "2026-11-29T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u5").deletionRequestedAt).toBe(
         "2026-10-30T05:00:00.000Z",
@@ -945,11 +947,13 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         status: "already_scheduled",
         deletionScheduledFor: "2026-11-27T05:00:00.000Z",
         anonymizedAt: null,
+        mergedAccountIds: [],
       });
       expect(answer(deletion("u82")).body).toEqual({
         status: "already_deleted",
         deletionScheduledFor: "2026-10-01T05:00:00.000Z",
         anonymizedAt: "2026-10-02T03:00:00.000Z",
+        mergedAccountIds: [],
       });
       expect(mockAdminV2MemberDeletion("u82")).toEqual({
         deletionRequestedAt: "2026-09-01T05:00:00.000Z",

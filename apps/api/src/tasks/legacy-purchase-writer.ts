@@ -1,7 +1,10 @@
 import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
 import { PURCHASE_BALANCE_ONLY_ACTION } from 'src/point/purchase-balance-only';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
-import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
+import {
+  referralFriendOf,
+  resolveConversionUserId,
+} from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
 import {
   purchaseTermsFieldsOf,
@@ -93,6 +96,8 @@ function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
  */
 export type ReferralBonusHook = (input: {
   refereeUserId: string;
+  /** #4336: the other ids the friend is the same person as (see the writer). */
+  refereeSameAs?: readonly string[];
   /**
    * The BRAND's raw cashback on this purchase — the conversion's `payout`,
    * before GoGoCash's fee.
@@ -366,7 +371,13 @@ export async function awardReconciledPurchaseConversion(
         ...(pinnedPercent === undefined
           ? {}
           : { percentOverride: pinnedPercent }),
-        refereeUserId: userId,
+        // #4336 review round 1 money M3: the account whose tag or click made
+        // the order, never the account a merge moved it to.
+        refereeUserId: referralFriendOf(
+          conversion as { merged_from_user_id?: unknown },
+          userId,
+        ),
+        refereeSameAs: [userId],
         sourceRawPayout: Number(conversion.payout ?? 0),
         // Lazy: asked for only once payouts are on (see ReferralBonusHook).
         sourceMaxCap: () =>

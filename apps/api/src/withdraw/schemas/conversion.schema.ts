@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type ConversionDocument = HydratedDocument<Conversion>;
 
@@ -136,6 +136,16 @@ export class Conversion {
   // Parsed user reference (recommended)
   @Prop({ type: Types.ObjectId, required: false, index: true })
   user_id?: Types.ObjectId;
+
+  /**
+   * #4336 review round 1 money M3: the account whose tag or click made this
+   * order, when a member merge moved it (or ingest forwarded it) to the kept
+   * account. Written only by `mergedConversionAttribution`; read by the
+   * inviter bonus (`referralFriendOf`), so a merge pays or takes back no
+   * referral bonus. Declared because the schema is strict.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  merged_from_user_id?: Types.ObjectId;
 
   /** Verified click receipt linkage used to establish catalogue attribution. */
   @Prop({ type: String, required: false })

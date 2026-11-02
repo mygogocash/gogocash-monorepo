@@ -677,6 +677,109 @@ describe('Point TasksService legacy purchase writer', () => {
   });
 
   /*
+   * #4336 review round 2 (L-d, mutants SWEEP1 and SWEEP2): the nightly sweep
+   * asks the bonus about the account whose tag or click made the purchase
+   * (the merge pin), and counts the purchase's owner as the friend too.
+   */
+  describe('a purchase a merge moved to the kept account (#4336)', () => {
+    const KEPT = '507f1f77bcf86cd799439011';
+    const CLOSED = '507f1f77bcf86cd7994390cc';
+    const INVITER = '507f1f77bcf86cd7994390aa';
+
+    const owed = {
+      ...conversion,
+      _id: 'moved-owed-id',
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 2,
+      referral_bonus_dispatch_percent: 15,
+      lifecycle_occurred_at: new Date('2026-09-25T00:00:00.000Z'),
+      merged_from_user_id: CLOSED,
+    };
+
+    function nightlyPass(users: Record<string, Record<string, unknown>>) {
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status ? [owed] : [],
+            ),
+        }),
+      );
+      const userModel = {
+        findById: jest.fn((id: unknown) => ({
+          lean: jest.fn().mockResolvedValue(users[String(id)] ?? null),
+        })),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn() } as never,
+        userModel as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            inviter_bonus_started_at: new Date('2026-09-22T14:27:00.000Z'),
+          }),
+        } as never,
+        noCappedShops() as never,
+      );
+      return { svc, userModel, referralPayoutModel };
+    }
+
+    const planFor = () =>
+      conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { _id?: unknown })?._id === 'moved-owed-id',
+      )?.[1] as { $set: Record<string, unknown> } | undefined;
+
+    it('given a pinned purchase > the sweep reads the closed account as the friend, never the kept owner', async () => {
+      const { svc, userModel } = nightlyPass({
+        [CLOSED]: { referred_by: INVITER, referral_bonus_eligible: false },
+        [KEPT]: { referred_by: INVITER, referral_bonus_eligible: false },
+      });
+
+      await svc.handleCron();
+
+      expect(String(userModel.findById.mock.calls[0][0])).toBe(CLOSED);
+      expect(planFor()?.$set.referral_bonus_dispatch_outcome).toBe(
+        'ineligible',
+      );
+    });
+
+    it('given the closed account was invited by the kept owner > the sweep settles it as a self-referral and pays nobody', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        [CLOSED]: { referred_by: KEPT, referral_bonus_eligible: true },
+        [KEPT]: {},
+      });
+
+      await svc.handleCron();
+
+      expect(planFor()?.$set.referral_bonus_dispatch_outcome).toBe(
+        'self_referral',
+      );
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
    * #3101, coordinator decision: an account with NO stamp is unknown, so a
    * deploy can never be the moment its owed bonus is written off. Its
    * purchases wait — exactly like held ones — until the backfill stamps the
