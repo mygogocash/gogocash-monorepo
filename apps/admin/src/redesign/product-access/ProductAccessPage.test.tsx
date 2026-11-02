@@ -17,9 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   AppChromeView,
+  ProductAccessGrantRow,
   ProductAccessGrantsView,
   ProductAccessView,
 } from "@/lib/api";
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 const api = vi.hoisted(() => ({
   getProductAccess: vi.fn(),
@@ -74,9 +76,10 @@ function view(
   spend: ProductAccessView["spend"]["mode"],
   compare: ProductAccessView["compare"]["mode"],
   apiBrakeOn = true,
+  spendCount = 3,
 ): ProductAccessView {
   return {
-    spend: { product: "spend", mode: spend, grant_count: 3 },
+    spend: { product: "spend", mode: spend, grant_count: spendCount },
     compare: {
       product: "compare",
       mode: compare,
@@ -86,15 +89,18 @@ function view(
   };
 }
 
-function chrome(): AppChromeView {
+function chrome(
+  spendOn: readonly string[] = ["TH"],
+  compareOn: readonly string[] = [],
+): AppChromeView {
   return {
     chrome: Object.fromEntries(
       NINE.map((code) => [
         code,
         {
           features: {
-            spend: code === "TH" ? "live" : "hidden",
-            compare: "hidden",
+            spend: spendOn.includes(code) ? "live" : "hidden",
+            compare: compareOn.includes(code) ? "live" : "hidden",
           },
         },
       ]),
@@ -141,10 +147,42 @@ const FOUND = {
   ambiguous: false,
 };
 
-function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+const ADDED: ProductAccessGrantRow = {
+  user_id: "665f0c0ffee00000000000a1",
+  email: "somchai@example.com",
+  phone: null,
+  granted_by: "admin",
+  granted_at: "2026-11-02T06:00:00.000Z",
+};
+
+function summary(spend: number, compare: number) {
+  return {
+    summary: {
+      counts: {},
+      totals: {},
+      items: {
+        spend: { counts: { everyone_reach: spend } },
+        compare: { counts: { everyone_reach: compare } },
+      },
+      asOf: "2026-11-02T00:00:00.000Z",
+    },
+  };
+}
+
+/** A promise the test settles by hand, to hold a write while it runs. */
+function held<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
   });
+  return { promise, settle };
+}
+
+function renderPage(
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <ProductAccessPage />
@@ -173,17 +211,11 @@ beforeEach(() => {
       Promise.resolve({ product, user_id }),
     );
   api.removeProductAccessGrant.mockReset().mockResolvedValue({ ok: true });
-  shared.getProductAccessSummary.mockReset().mockResolvedValue({
-    summary: {
-      counts: {},
-      totals: {},
-      items: {
-        spend: { counts: { everyone_reach: 41280 } },
-        compare: { counts: { everyone_reach: 41280 } },
-      },
-      asOf: "2026-11-02T00:00:00.000Z",
-    },
-  });
+  // Two different numbers, so a section that reads the other product's
+  // reach is caught (review r1 M3).
+  shared.getProductAccessSummary
+    .mockReset()
+    .mockResolvedValue(summary(41280, 1234));
   shared.lookupMember.mockReset().mockResolvedValue(FOUND);
 });
 
@@ -244,6 +276,9 @@ describe("ProductAccessPage boards", () => {
       }),
     ).toBeTruthy();
     expect(api.getProductAccessGrants).toHaveBeenCalledWith("spend");
+    // The brake belongs to GoGoCompare only; every row is shown, so no note.
+    expect(within(spend).queryByText(/Price check safety brake/)).toBeNull();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
 
     // GoGoCompare is off: no list, all countries off, the brake line.
     const compare = compareSection();
@@ -283,6 +318,63 @@ describe("ProductAccessPage boards", () => {
     expect(
       within(spend).getByText("An empty list means nobody can use GoGoSpend."),
     ).toBeTruthy();
+  });
+
+  it("1A Everyone > no member list, as the list is only drawn while it is in use", async () => {
+    api.getProductAccess.mockResolvedValue(view("everyone", "off"));
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(
+      within(spend)
+        .getByRole("radio", { name: "Everyone" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    expect(within(spend).queryByLabelText("Add a member")).toBeNull();
+    expect(api.getProductAccessGrants).not.toHaveBeenCalled();
+  });
+
+  it("1A a list longer than the rows the server sends > says how many are shown", async () => {
+    // The API sends the newest 200 rows; the heading counts every member.
+    api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 245));
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    expect(within(spend).getByText("245")).toBeTruthy();
+    expect(
+      within(spend).getByText("Showing the newest 3 of 245 members."),
+    ).toBeTruthy();
+  });
+
+  it("1A after a Remove, while the count is still being read > no cut note from the two reads landing apart", async () => {
+    const recount = held<ProductAccessView>();
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      api.getProductAccess.mockReturnValue(recount.promise);
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    // The list has 2 rows while the count still says 3.
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    expect(within(spend).getByText("3")).toBeTruthy();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
+
+    recount.settle(view("allowlist", "off", true, 2));
+    expect(await within(spend).findByText("2")).toBeTruthy();
+    expect(within(spend).queryByText(/Showing the newest/)).toBeNull();
   });
 
   it("1B Confirm everyone > asks first with the countries and the reach; the list stays", async () => {
@@ -369,19 +461,106 @@ describe("ProductAccessPage boards", () => {
     );
   });
 
-  it("Off and Only members on the list > saved at once, no question", async () => {
+  it("1B GoGoCompare > its own countries and its own number, not GoGoSpend's", async () => {
+    api.getAppChrome.mockResolvedValue(chrome(["TH"], ["TH", "VN"]));
+    const user = userEvent.setup();
+    renderPage();
+    const compare = await screen.findByRole("region", { name: "GoGoCompare" });
+    await user.click(within(compare).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open GoGoCompare to everyone?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Members it reaches: 1,234."),
+    );
+    expect(dialog.textContent).toContain(
+      "Every member in Thailand and Vietnam can use GoGoCompare at once.",
+    );
+    expect(dialog.textContent).not.toContain("41,280");
+  });
+
+  it("Off and Only members on the list > saved at once, no question, and the page reads it back", async () => {
+    api.updateProductAccessMode.mockImplementation(
+      (product: string, mode: string) => {
+        api.getProductAccess.mockResolvedValue(view("off", "off"));
+        return Promise.resolve({ product, mode });
+      },
+    );
     const user = userEvent.setup();
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
     await user.click(within(spend).getByRole("radio", { name: "Off" }));
     await waitFor(() =>
       expect(api.updateProductAccessMode).toHaveBeenCalledWith("spend", "off"),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    // The choice and the list follow the server's answer, not the click.
+    await waitFor(() =>
+      expect(
+        within(spend)
+          .getByRole("radio", { name: "Off" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(within(spend).queryByText("Members on the list")).toBeNull();
+    expect(api.getProductAccess).toHaveBeenCalledTimes(2);
   });
 
-  it("1C Remove a member > asks first, then removes", async () => {
+  it("a mode save that is running > the choice is busy and a second pick is not sent", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const group = within(spend).getByRole("radiogroup", {
+      name: "Who can use GoGoSpend",
+    });
+    expect(group.closest("[aria-busy]")).toBeNull();
+
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    await waitFor(() =>
+      expect(group.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe(
+        "true",
+      ),
+    );
+    await user.click(within(group).getByRole("radio", { name: "Off" }));
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    save.settle({ product: "spend", mode: "off" });
+    expect(await screen.findByText("GoGoSpend: Off")).toBeTruthy();
+    await waitFor(() => expect(group.closest("[aria-busy]")).toBeNull());
+  });
+
+  it("1B an Everyone save that is running > the question is busy and cannot be sent twice", async () => {
+    const save = held<{ product: string; mode: string }>();
+    api.updateProductAccessMode.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open to everyone",
+    });
+    await user.click(confirm);
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    expect(confirm).toBeDisabled();
+    expect(api.updateProductAccessMode).toHaveBeenCalledTimes(1);
+
+    save.settle({ product: "spend", mode: "everyone" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("1C Remove a member > asks first, then removes, and the row goes", async () => {
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      api.getProductAccess.mockResolvedValue(view("allowlist", "off", true, 2));
+      return Promise.resolve({ ok: true });
+    });
     const user = userEvent.setup();
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -407,9 +586,39 @@ describe("ProductAccessPage boards", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("Removed from GoGoSpend")).toBeTruthy();
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    expect(within(spend).getByText("+66812345678")).toBeTruthy();
+    expect(within(spend).getByText("2")).toBeTruthy();
   });
 
-  it("1C a member with no email or phone > the question names them plainly", async () => {
+  it("1C a remove that is running > the other Remove buttons are off", async () => {
+    const removal = held<{ ok: boolean }>();
+    api.removeProductAccessGrant.mockReturnValue(removal.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(dialog.getAttribute("aria-busy")).toBe("true"));
+    expect(
+      within(spend).getByRole("button", {
+        name: "Remove +66812345678 from GoGoSpend",
+      }),
+    ).toBeDisabled();
+    expect(api.removeProductAccessGrant).toHaveBeenCalledTimes(1);
+
+    removal.settle({ ok: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("1C a member with no email or phone > the question names their member ID", async () => {
     const user = userEvent.setup();
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -420,7 +629,7 @@ describe("ProductAccessPage boards", () => {
     );
     expect(
       await screen.findByRole("dialog", {
-        name: "Remove this member from GoGoSpend?",
+        name: "Remove member 6498f03c2d7e5a1b9c40e6d3 from GoGoSpend?",
       }),
     ).toBeTruthy();
   });
@@ -467,7 +676,18 @@ describe("ProductAccessPage boards", () => {
     expect(api.addProductAccessGrant).not.toHaveBeenCalled();
   });
 
-  it("Add a found member > adds them by member ID and clears the box", async () => {
+  it("Add a found member > adds them by member ID, clears the box, and the row appears", async () => {
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccessGrants.mockResolvedValue({
+          grants: [ADDED, ...GRANTS.grants],
+        });
+        api.getProductAccess.mockResolvedValue(
+          view("allowlist", "off", true, 4),
+        );
+        return Promise.resolve({ product, user_id });
+      },
+    );
     const user = userEvent.setup();
     renderPage();
     const spend = await screen.findByRole("region", { name: "GoGoSpend" });
@@ -484,6 +704,8 @@ describe("ProductAccessPage boards", () => {
     );
     await waitFor(() => expect((box as HTMLInputElement).value).toBe(""));
     expect(await screen.findByText("Added to GoGoSpend")).toBeTruthy();
+    expect(await within(spend).findByText("somchai@example.com")).toBeTruthy();
+    expect(within(spend).getByText("4")).toBeTruthy();
   });
 
   it("Add a member already on the list > Add stays off and says so", async () => {
@@ -564,16 +786,58 @@ describe("ProductAccessPage boards", () => {
     ).toBeTruthy();
   });
 
-  it("1F the countries do not load > Could not load, not a page without countries", async () => {
+  it("1F the countries do not load > Could not load, not a page without countries; Try again reads them again", async () => {
     api.getAppChrome.mockRejectedValue({ message: "Bad gateway", status: 502 });
+    const user = userEvent.setup();
     renderPage();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not load product access");
     expect(alert.textContent).toContain("Bad gateway");
+
+    api.getAppChrome.mockResolvedValue(chrome());
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    expect(api.getAppChrome).toHaveBeenCalledTimes(2);
+  });
+
+  it("1F the page read is refused (403) > the API's words and no Try again, as a second try reads the same", async () => {
+    // A custom role that holds the route's permission reaches the page, but
+    // the API's `@Roles('viewer')` reads refuse a role with no rank.
+    perms.apiRole = "ops_lead";
+    api.getProductAccess.mockRejectedValue({
+      message:
+        "You don't have permission for this action. Ask an administrator if you need access.",
+      status: 403,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not load product access. You don't have permission for this action. Ask an administrator if you need access.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "GoGoSpend" })).toBeNull();
+  });
+
+  it("1F the countries read is refused (403) > the API's words and no Try again", async () => {
+    api.getAppChrome.mockRejectedValue({
+      message: "Forbidden resource",
+      status: 403,
+    });
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Could not load product access. Forbidden resource",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });
 
 describe("ProductAccessPage permissions", () => {
+  // Today the edge gates /product-access to `adminUsers:manage` (Super Admin
+  // only), so a Viewer or an Admin is sent to /403 before this page draws.
+  // The API's reads allow them (`@Roles('viewer')`), so these two tests keep
+  // the page read-only for them if that route gate is ever opened.
   it("a viewer > the page loads with no edit or decision control", async () => {
     perms.apiRole = "viewer";
     renderPage();
@@ -618,7 +882,9 @@ describe("ProductAccessPage permissions", () => {
     expect(screen.queryByText(/Read only/)).toBeNull();
   });
 
-  it("a custom role > read only, as the API's Super Admin routes refuse it", async () => {
+  it("a custom role > no edit or decision control even if a read were let through", async () => {
+    // The API refuses a custom role's reads today (the 403 test under 1F);
+    // the page still never offers it a write.
     perms.apiRole = "ops_lead";
     renderPage();
     await screen.findByRole("region", { name: "GoGoSpend" });
@@ -680,5 +946,108 @@ describe("ProductAccessPage accessibility", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(remove);
+  });
+
+  it("after a Remove > focus rests on the list heading, not on the page body", async () => {
+    api.removeProductAccessGrant.mockImplementation(() => {
+      api.getProductAccessGrants.mockResolvedValue({
+        grants: GRANTS.grants.slice(1),
+      });
+      return Promise.resolve({ ok: true });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    await user.click(
+      await within(spend).findByRole("button", {
+        name: "Remove nattaya@example.com from GoGoSpend",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(within(spend).queryByText("nattaya@example.com")).toBeNull(),
+    );
+    const heading = within(spend).getByRole("heading", {
+      level: 3,
+      name: /^Members on the list/,
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it("after an Add > focus returns to the Add box for the next member", async () => {
+    api.addProductAccessGrant.mockImplementation(
+      (product: string, user_id: string) => {
+        api.getProductAccessGrants.mockResolvedValue({
+          grants: [ADDED, ...GRANTS.grants],
+        });
+        return Promise.resolve({ product, user_id });
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    const box = within(spend).getByLabelText("Add a member");
+    await user.type(box, "somchai@example.com");
+    const add = within(spend).getByRole("button", { name: "Add to GoGoSpend" });
+    await waitFor(() => expect(add).toBeEnabled(), { timeout: 2000 });
+    await user.click(add);
+    expect(await within(spend).findByText("somchai@example.com")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    expect(box).toBeEnabled();
+  });
+});
+
+describe("ProductAccessPage freshness", () => {
+  // Review r1 M1: the browser client never reads again on mount and keeps
+  // data 30 minutes. Coming back from Markets must show the countries as
+  // they are now, and the 1B question must count again.
+  it("back from Markets with the app's query client > the countries, the list and the reach are read again", async () => {
+    const client = makeQueryClient();
+    const user = userEvent.setup();
+    const first = renderPage(client);
+    const spend = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(spend).getByText("Thailand")).toBeTruthy();
+    await within(spend).findByRole("table", { name: "GoGoSpend list" });
+    await user.click(within(spend).getByRole("radio", { name: "Everyone" }));
+    const ask = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(ask.textContent).toContain("Members it reaches: 41,280."),
+    );
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    first.unmount();
+
+    // On Markets, GoGoSpend moves from Thailand to Vietnam; meanwhile
+    // another admin adds a member and the reach changes.
+    api.getAppChrome.mockResolvedValue(chrome(["VN"]));
+    api.getProductAccessGrants.mockResolvedValue({
+      grants: [ADDED, ...GRANTS.grants],
+    });
+    const recount = held<ReturnType<typeof summary>>();
+    shared.getProductAccessSummary.mockReturnValue(recount.promise);
+
+    renderPage(client);
+    const again = await screen.findByRole("region", { name: "GoGoSpend" });
+    expect(within(again).getByText("Vietnam")).toBeTruthy();
+    expect(within(again).queryByText("Thailand")).toBeNull();
+    expect(await within(again).findByText("somchai@example.com")).toBeTruthy();
+    expect(api.getAppChrome).toHaveBeenCalledTimes(2);
+    expect(api.getProductAccess).toHaveBeenCalledTimes(2);
+
+    await user.click(within(again).getByRole("radio", { name: "Everyone" }));
+    const dialog = await screen.findByRole("dialog");
+    // The last opening's number is not shown while the new count runs.
+    expect(dialog.textContent).toContain("Counting the members it reaches…");
+    expect(dialog.textContent).not.toContain("41,280");
+    expect(shared.getProductAccessSummary).toHaveBeenCalledTimes(2);
+    recount.settle(summary(52003, 1234));
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Members it reaches: 52,003."),
+    );
+    expect(dialog.textContent).toContain(
+      "Every member in Vietnam can use GoGoSpend at once.",
+    );
+    expect(dialog.textContent).not.toContain("41,280");
   });
 });

@@ -1,8 +1,13 @@
 "use client";
 
 import type { AdminV2MemberLookupHit } from "@gogocash/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+  useIsFetching,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
 import {
   apiClient,
@@ -23,6 +28,7 @@ import {
   PRODUCT_ACCESS_KEY,
   PRODUCT_NAME,
   grantLabel,
+  listCutNote,
 } from "./productAccessModel";
 
 type Props = {
@@ -55,12 +61,24 @@ export default function ProductAccessList({
   const [removing, setRemoving] = useState<ProductAccessGrantRow | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const addBoxRef = useRef<HTMLDivElement>(null);
+
   const listQuery = useQuery({
     queryKey: [...PRODUCT_ACCESS_KEY, "grants", product],
     queryFn: () => apiClient.getProductAccessGrants(product),
     retry: false,
+    // Another admin may have changed the list since the last visit.
+    refetchOnMount: "always",
   });
   const grants = listQuery.data?.grants ?? [];
+  // The count comes from the page's read and the rows from this one. After a
+  // write they land apart, so the note waits until no read is running.
+  const reading = useIsFetching({ queryKey: PRODUCT_ACCESS_KEY }) > 0;
+  const cutNote =
+    listQuery.isSuccess && !reading
+      ? listCutNote(grants.length, listCount)
+      : null;
   const alreadyListed =
     member !== null &&
     grants.some(
@@ -103,6 +121,19 @@ export default function ProductAccessList({
       );
     },
   });
+
+  // A write is done once the list has been read again. Then focus moves to a
+  // part that stays: the removed row's button is gone, and the Add button is
+  // off until the next member is found. This runs after the dialog's own
+  // close, which hands focus back to the row it was opened from.
+  const addedAt = addMutation.isSuccess ? addMutation.submittedAt : 0;
+  useEffect(() => {
+    if (addedAt) addBoxRef.current?.querySelector("input")?.focus();
+  }, [addedAt]);
+  const removedAt = removeMutation.isSuccess ? removeMutation.submittedAt : 0;
+  useEffect(() => {
+    if (removedAt) headingRef.current?.focus();
+  }, [removedAt]);
 
   const columns: DataTableColumn<ProductAccessGrantRow>[] = [
     {
@@ -200,7 +231,11 @@ export default function ProductAccessList({
 
   return (
     <div className="flex flex-col gap-3">
-      <h3 className="text-ggc-body text-ggc-ink m-0 font-bold">
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-ggc-body text-ggc-ink m-0 font-bold"
+      >
         Members on the list{" "}
         <span className="text-ggc-ink-muted font-normal tabular-nums">
           {listCount}
@@ -210,7 +245,7 @@ export default function ProductAccessList({
       {canEdit ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-start gap-2">
-            <div className="min-w-[220px] flex-auto">
+            <div ref={addBoxRef} className="min-w-[220px] flex-auto">
               <MemberLookupField
                 label="Add a member"
                 value={text}
@@ -250,11 +285,17 @@ export default function ProductAccessList({
         </div>
       ) : null}
 
+      {cutNote ? (
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">{cutNote}</p>
+      ) : null}
+
       {list}
 
       <ConfirmDialog
         open={removing !== null}
-        title={`Remove ${removingLabel ?? "this member"} from ${name}?`}
+        title={`Remove ${
+          removingLabel ?? `member ${removing?.user_id ?? ""}`
+        } from ${name}?`}
         consequence={`They can no longer use ${name} from their next app open.`}
         confirmLabel="Remove"
         tone="danger"

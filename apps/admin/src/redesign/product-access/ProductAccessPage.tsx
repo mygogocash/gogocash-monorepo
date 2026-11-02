@@ -17,6 +17,7 @@ import {
   PRODUCT_ACCESS_KEY,
   PRODUCTS,
   productCountries,
+  statusOf,
 } from "./productAccessModel";
 
 const SUBTITLE =
@@ -32,7 +33,9 @@ const LOAD_FALLBACK = "The server did not answer. Try again in a moment.";
  * list count per product, the GoGoCompare API brake), GET `/admin/app-chrome`
  * (the countries where each product is on; changed on Markets, read only
  * here), and the list per product. Writes are Super Admin on the API, so
- * every other role reads the page with no edit or decision control.
+ * any other role that reaches the page gets no edit or decision control.
+ * Today the edge gates /product-access to `adminUsers:manage` (Super Admin,
+ * or a custom role that holds it, whose reads the API refuses with 403).
  */
 export default function ProductAccessPage() {
   const { apiRole, ready } = usePermissions();
@@ -41,19 +44,37 @@ export default function ProductAccessPage() {
   const canEdit = meetsApiRoleFloor(apiRole, "superadmin");
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
+  // The browser client keeps reads 30 minutes and does not read again on
+  // mount. The countries change on Markets, one link away, and the 1B
+  // question names them, so every visit reads again.
   const accessQuery = useQuery({
     queryKey: PRODUCT_ACCESS_KEY,
     queryFn: () => apiClient.getProductAccess(),
     retry: false,
+    refetchOnMount: "always",
   });
   const chromeQuery = useQuery({
     queryKey: [...PRODUCT_ACCESS_KEY, "countries"],
     queryFn: () => apiClient.getAppChrome(),
     retry: false,
+    refetchOnMount: "always",
   });
 
+  // A refusal reads the same on a second try, so it gets no Try again.
+  const refused = [accessQuery.error, chromeQuery.error].find(
+    (error) => statusOf(error) === 403,
+  );
+
   let body;
-  if (!ready || accessQuery.isPending || chromeQuery.isPending) {
+  if (
+    !ready ||
+    accessQuery.isPending ||
+    chromeQuery.isPending ||
+    // Cached data from an earlier visit is not drawn until this visit's
+    // read lands, so the page never names countries that have moved.
+    !accessQuery.isFetchedAfterMount ||
+    !chromeQuery.isFetchedAfterMount
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -61,6 +82,15 @@ export default function ProductAccessPage() {
         count={4}
         label="Loading product access"
       />
+    );
+  } else if (refused) {
+    body = (
+      <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        {`Could not load product access. ${getApiErrorMessage(
+          refused,
+          "The server refused it.",
+        )}`}
+      </p>
     );
   } else if (accessQuery.isError || chromeQuery.isError) {
     body = (

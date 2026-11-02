@@ -7,6 +7,7 @@ import {
   everyoneConsequence,
   grantLabel,
   joinNames,
+  listCutNote,
   modeForLabel,
   offCountriesLabel,
   productCountries,
@@ -181,6 +182,33 @@ describe("everyoneConsequence", () => {
       everyoneConsequence("compare", ["Thailand"], { kind: "count", value: 5 }),
     ).toContain(
       "Visitors who are not signed in can use it too; they are not counted.",
+    );
+  });
+
+  // Review r1 L2: `/compare/rank` lets guests in on Everyone with no country
+  // check, so "nobody" is not true for GoGoCompare.
+  it("given GoGoCompare with no country on > then no member in the app, and guests still can", () => {
+    const text = everyoneConsequence("compare", [], {
+      kind: "count",
+      value: 0,
+    });
+    expect(text).not.toContain("nobody");
+    expect(text).toBe(
+      'GoGoCompare is switched on in no country, so no member can use it in the app until a country is switched on in Markets. Visitors who are not signed in can still use it; they are not counted. The member list stays saved. Switch back to "Only members on the list" to use it again.',
+    );
+  });
+});
+
+// Review r1 L4: the API returns the newest 200 rows; the heading counts all.
+describe("listCutNote", () => {
+  it("given every row shown > then no note", () => {
+    expect(listCutNote(3, 3)).toBeNull();
+    expect(listCutNote(0, 0)).toBeNull();
+  });
+
+  it("given fewer rows than the count > then names both numbers", () => {
+    expect(listCutNote(200, 1245)).toBe(
+      "Showing the newest 200 of 1,245 members.",
     );
   });
 });

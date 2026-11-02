@@ -104,6 +104,26 @@ export function grantLabel(grant: ProductAccessGrantRow): string | null {
   return grant.email ?? grant.phone ?? null;
 }
 
+const COUNT = new Intl.NumberFormat("en-US");
+
+/**
+ * The list read sends the newest 200 rows (`product-access.service.ts`), while
+ * the heading counts every member. Null when every row is shown.
+ */
+export function listCutNote(shown: number, total: number): string | null {
+  if (total <= shown) return null;
+  return `Showing the newest ${COUNT.format(shown)} of ${COUNT.format(total)} members.`;
+}
+
+/** The HTTP status on an API client error, when it carries one. */
+export function statusOf(error: unknown): number | undefined {
+  if (error && typeof error === "object" && "status" in error) {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === "number") return status;
+  }
+  return undefined;
+}
+
 /** Where the "Members it reaches" number stands (BE-02, #4906). */
 export type Reach =
   | { kind: "loading" }
@@ -113,8 +133,6 @@ export type Reach =
   /** 404: this API has no reach route yet. */
   | { kind: "waiting" }
   | { kind: "failed"; words: string };
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 function reachLine(reach: Reach): string {
   switch (reach.kind) {
@@ -138,18 +156,28 @@ export function everyoneConsequence(
   reach: Reach,
 ): string {
   const name = PRODUCT_NAME[product];
-  const parts =
-    countriesOn.length === 0
-      ? [
-          `${name} is switched on in no country, so nobody can use it until a country is switched on in Markets.`,
-        ]
-      : [
-          `Every member in ${joinNames(countriesOn)} can use ${name} at once.`,
-          reachLine(reach),
-        ];
+  const parts: string[] = [];
+  if (countriesOn.length > 0) {
+    parts.push(
+      `Every member in ${joinNames(countriesOn)} can use ${name} at once.`,
+      reachLine(reach),
+    );
+  } else if (product === "compare") {
+    // `/compare/rank` lets guests in on Everyone with no country check, so
+    // "nobody" would not be true here.
+    parts.push(
+      `${name} is switched on in no country, so no member can use it in the app until a country is switched on in Markets.`,
+    );
+  } else {
+    parts.push(
+      `${name} is switched on in no country, so nobody can use it until a country is switched on in Markets.`,
+    );
+  }
   if (product === "compare") {
     parts.push(
-      "Visitors who are not signed in can use it too; they are not counted.",
+      countriesOn.length > 0
+        ? "Visitors who are not signed in can use it too; they are not counted."
+        : "Visitors who are not signed in can still use it; they are not counted.",
     );
   }
   parts.push(

@@ -26,6 +26,7 @@ import {
   everyoneConsequence,
   modeForLabel,
   offCountriesLabel,
+  statusOf,
   type ModeChoice,
   type ProductCountries,
   type Reach,
@@ -45,14 +46,6 @@ type Props = {
 };
 
 const SAVE_FALLBACK = "Who can use it could not be changed.";
-
-function statusOf(error: unknown): number | undefined {
-  if (error && typeof error === "object" && "status" in error) {
-    const status = (error as { status?: unknown }).status;
-    if (typeof status === "number") return status;
-  }
-  return undefined;
-}
 
 /**
  * One product's block (board 1A): who can use it, the countries where it is
@@ -95,15 +88,19 @@ export default function ProductAccessSection({
     },
   });
 
-  // BE-02 (#4906): read only while the question is open.
+  // BE-02 (#4906): read only while the question is open, and counted again
+  // on every opening (the app's client would keep a count 2 minutes).
   const reachQuery = useQuery({
     queryKey: [...PRODUCT_ACCESS_KEY, "summary"],
     queryFn: () => getProductAccessSummary(),
     enabled: canEdit && askEveryone,
     retry: false,
+    staleTime: 0,
   });
 
   function reach(): Reach {
+    // An earlier opening's number is not shown while the new count runs.
+    if (reachQuery.isFetching) return { kind: "loading" };
     if (reachQuery.isError) {
       const status = statusOf(reachQuery.error);
       if (status === 404) return { kind: "waiting" };
@@ -157,12 +154,23 @@ export default function ProductAccessSection({
             Who can use it
           </span>
           {canEdit ? (
-            <RangeToggle
-              options={MODE_CHOICES}
-              value={MODE_LABEL[mode]}
-              onChange={choose}
-              label={`Who can use ${name}`}
-            />
+            // RangeToggle has no disabled state: while a save runs the
+            // wrapper says so, dims the choice and takes no pointer.
+            <div
+              aria-busy={modeMutation.isPending || undefined}
+              className={
+                modeMutation.isPending
+                  ? "pointer-events-none opacity-60"
+                  : undefined
+              }
+            >
+              <RangeToggle
+                options={MODE_CHOICES}
+                value={MODE_LABEL[mode]}
+                onChange={choose}
+                label={`Who can use ${name}`}
+              />
+            </div>
           ) : (
             <span className="text-ggc-body text-ggc-ink font-bold">
               {MODE_LABEL[mode]}
