@@ -212,7 +212,8 @@
         "docker-bake.hcl",
         ".depot/workflows/images.yml",
         "docs/posthog-web-sourcemaps.md",
-        "scripts/ops/tiktok-shop-1525*"
+        "scripts/ops/tiktok-shop-1525*",
+        ".claude/skills/gogocash-card-delivery/**"
       ],
       "localCommands": [
         {

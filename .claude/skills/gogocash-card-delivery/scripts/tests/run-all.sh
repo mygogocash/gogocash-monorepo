@@ -1,25 +1,35 @@
 #!/usr/bin/env bash
 # run-all.sh: every offline test for the card-delivery scripts. Throwaway repos and a stub gh
-# only; nothing talks to GitHub. Needs git, jq, python3, node and zsh.
-# It runs under bash or zsh (`zsh run-all.sh`), and runs the closeout, ship and push-coord
-# tests twice: once with the scripts started by bash and once by zsh.
+# only; nothing talks to GitHub. Needs git, jq, python3 and node; zsh when it is installed.
+# It runs under bash or zsh (`zsh run-all.sh`), and runs the closeout, gate, ship and step 0
+# tests twice: once with the scripts started by bash and once by zsh. Without zsh (a CI
+# runner may lack it) the zsh passes print SKIP and the rest still runs.
+# CI runs it in the `delivery scripts · guards` job (.depot/workflows/ci.yml).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 S=$HERE/..
 rc=0
-for f in closeout.sh gate.sh ship.sh push-coord.sh; do
-  if bash -n "$S/$f" && zsh -n "$S/$f"; then echo "PASS  bash -n and zsh -n $f"; else echo "FAIL  syntax $f"; rc=1; fi
+# skip <shell>: true for zsh when it is not installed. (A list in one variable would not
+# split into words under zsh, so each loop names both shells.)
+zsh=1; command -v zsh >/dev/null 2>&1 || { zsh=0; echo "SKIP  zsh passes (zsh is not installed)"; }
+skip() { [ "$1" = zsh ] && [ "$zsh" = 0 ]; }
+for f in closeout.sh gate.sh ship.sh; do
+  for sh in bash zsh; do
+    skip "$sh" && continue
+    if "$sh" -n "$S/$f"; then echo "PASS  $sh -n $f"; else echo "FAIL  $sh -n $f"; rc=1; fi
+  done
 done
 if python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$S/card-check.py"; then echo "PASS  card-check.py parses"; else rc=1; fi
 # summary <label> <exit> <output>: print the failures and the totals line, and record a failure.
 summary() {
   printf '%s\n' "$3" | grep -E '^FAIL' | sed "s/^/[$1] /"
-  printf '%s\n' "$3" | grep -E '^[a-z-]+ tests:' | sed "s/^/[$1] /"
+  printf '%s\n' "$3" | grep -E '^[a-z0-9-]+ tests:' | sed "s/^/[$1] /"
   [ "$2" = 0 ] || rc=1
 }
 out=$("$HERE/test-clean-status.sh" 2>&1); summary bash $? "$out"
 for sh in bash zsh; do
-  for t in test-closeout.sh test-ship.sh test-push-coord.sh; do
+  skip "$sh" && continue
+  for t in test-closeout.sh test-gate.sh test-ship.sh test-skill-step0.sh; do
     out=$(CARD_TEST_SHELL=$sh "$HERE/$t" 2>&1); summary "$sh" $? "$out"
   done
 done

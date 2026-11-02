@@ -76,24 +76,22 @@ rm "$T/gate-fails-rejected"
 git clone -q "$T/origin.git" "$T/other" && (cd "$T/other" && git switch -q feat/x-4365 && g commit -q --allow-empty -m theirs && git push -q --no-verify origin feat/x-4365)
 : > "$T/hook.log"
 check "non-fast-forward is not retried" 3 "$(run 4365 "$T/wt" feat/x-4365)" "after 1 tries"
-# --- Round 3 M1: a fix agent's worktree sits on r<k>-fix-<card>; <branch> is the PR's branch.
+# --- Round 4 (scope): ship.sh has no fix mode. It pushes a worktree's own branch to the same
+# name only. A fix agent's worktree sits on r<k>-fix-<card>; its commit goes to the PR branch
+# with `git push origin HEAD:refs/heads/<pr branch>` (card-fix.js), never through ship.sh.
 git -C "$T/wt" fetch -q origin
 git -C "$T/wt" switch -q --no-track -c r3-fix-4365 origin/feat/x-4365 && (cd "$T/wt" && g commit -q --allow-empty -m fix)
-: > "$T/hook.log"
-check "fix branch pushes HEAD to the PR branch" 0 "$(run 4365 "$T/wt" feat/x-4365)" "PUSH LANDED"
-[ "$(git -C "$T/origin.git" rev-parse feat/x-4365)" = "$(git -C "$T/wt" rev-parse HEAD)" ] && ok "  ...the PR branch on origin is HEAD" || bad "  ...the PR branch on origin did not move"
+PR0=$(git -C "$T/origin.git" rev-parse feat/x-4365); : > "$T/hook.log"
+check "a fix worktree with the PR branch as <branch> refused" 1 "$(run 4365 "$T/wt" feat/x-4365)" "WRONG BRANCH"
+check "the fix branch's own name as <branch> refused" 1 "$(run 4365 "$T/wt" r3-fix-4365)" "fix branch"
+check "any fix-branch name as <branch> refused" 1 "$(run 4365 "$T/wt" r12-fix-77)" "fix branch"
+[ -s "$T/hook.log" ] && bad "  ...a refusal ran the gate" || ok "  ...no refusal ran the gate"
 git -C "$T/origin.git" rev-parse -q --verify refs/heads/r3-fix-4365 >/dev/null && bad "  ...a stray r3-fix-4365 reached origin" || ok "  ...no stray fix branch on origin"
-git -C "$T/wt" rev-parse -q --verify '@{u}' >/dev/null 2>&1 && bad "  ...the fix branch got an upstream" || ok "  ...the fix branch has no upstream"
-[ "$(grep -c hook "$T/hook.log")" = 1 ] && ok "  ...the gate ran once" || bad "  ...gate ran $(grep -c hook "$T/hook.log") times"
-PR0=$(git -C "$T/origin.git" rev-parse feat/x-4365); (cd "$T/wt" && g commit -q --allow-empty -m fix2)
-check "the fix branch's own name as <branch> refused" 1 "$(run 4365 "$T/wt" r3-fix-4365)" "the PR's branch"
-check "any fix-branch name as <branch> refused" 1 "$(run 4365 "$T/wt" r12-fix-77)" "the PR's branch"
-git -C "$T/origin.git" rev-parse -q --verify refs/heads/r3-fix-4365 >/dev/null && bad "  ...a stray r3-fix-4365 reached origin" || ok "  ...still no stray fix branch"
-git -C "$T/wt" switch -q --no-track -c r3-fix-9999
-check "a fix branch of another card refused" 1 "$(run 4365 "$T/wt" feat/x-4365)" "WRONG BRANCH"
-git -C "$T/wt" switch -q --no-track -c xr3-fix-4365
-check "a branch that only contains r3-fix-4365 refused" 1 "$(run 4365 "$T/wt" feat/x-4365)" "WRONG BRANCH"
 [ "$(git -C "$T/origin.git" rev-parse feat/x-4365)" = "$PR0" ] && ok "  ...refusals left the PR branch alone" || bad "  ...a refusal moved the PR branch"
+# Round 4 L2: preview is refused by name, like main and production.
+git -C "$T/wt" switch -q --no-track -c preview
+check "branch preview refused" 1 "$(run 4365 "$T/wt" preview)" "refusing to push to 'preview'"
+git -C "$T/origin.git" rev-parse -q --verify refs/heads/preview >/dev/null && bad "  ...preview reached origin" || ok "  ...preview not pushed"
 echo "ship tests: $pass passed, $failn failed"
 rm -rf "$T"
 [ "$failn" = 0 ]

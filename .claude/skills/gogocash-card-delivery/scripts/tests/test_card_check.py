@@ -4,6 +4,7 @@ usage: python3 test_card_check.py [card-check.py]"""
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import sys
 
@@ -28,7 +29,6 @@ def load(**env):
 
 
 cc = load()
-R = 'mygogocash/gogocash-monorepo'
 bad = 0
 total = 0
 
@@ -40,28 +40,14 @@ def result(ok, name, detail=''):
     print('%s  %s%s' % ('PASS' if ok else 'FAIL', name, (' -> ' + detail) if detail else ''))
 
 
-cases = [
-    # (card, pr, expected truthy?, name)
-    (4365, {'title': 'x', 'body': 'Part of #4365', 'headRefName': 'a'}, True, 'Part of #N'),
-    (4365, {'title': 'x', 'body': 'part of: #4365.', 'headRefName': 'a'}, True, 'part of: #N, any case'),
-    (4365, {'title': 'x', 'body': 'Part of https://github.com/%s/issues/4365' % R, 'headRefName': 'a'}, True, 'Part of /issues/N'),
-    (4365, {'title': 'x', 'body': 'Closes #4365', 'headRefName': 'a'}, True, 'Closes #N'),
-    (4365, {'title': 'x', 'body': 'fixes https://github.com/%s/issues/4365' % R, 'headRefName': 'a'}, True, 'fixes /issues/N'),
-    (4365, {'title': 'feat(x): y (#4365)', 'body': '', 'headRefName': 'a'}, True, '(#N) in title'),
-    (4365, {'title': 'x', 'body': '', 'headRefName': 'cursor/4365-brand-gaps'}, True, 'cursor/N- branch'),
-    (4365, {'title': 'x', 'body': '', 'headRefName': 'feat/admin-brand-gaps-4365'}, True, 'pipeline -N branch'),
-    (4365, {'title': 'x', 'body': '$ python3 card-check.py 4365\nFREE  #4365 [Ready]', 'headRefName': 'a'}, False, 'proof output quoting #N'),
-    (11, {'title': 'x', 'body': 'last: 2026-11-01T02:38:51Z', 'headRefName': 'a'}, False, 'date -11 is not card 11'),
-    (4365, {'title': 'x', 'body': 'Part of #43650', 'headRefName': 'a'}, False, 'Part of a longer number'),
-    (4365, {'title': 'x', 'body': 'see https://github.com/%s/issues/4365' % R, 'headRefName': 'a'}, False, 'bare /issues/N link'),
-    (4365, {'title': 'x', 'body': 'Related: #4365', 'headRefName': 'a'}, False, 'Related mention'),
-    (4365, {'title': 'x', 'body': '', 'headRefName': 'feat/x-43650'}, False, 'branch -N0'),
-    (4365, {'title': 'x', 'body': '', 'headRefName': 'cursor/14365-x'}, False, 'branch 1N-'),
-    (4365, {'title': 'x', 'body': None, 'headRefName': None}, False, 'nulls'),
-]
-for n, pr, want, name in cases:
-    got = cc.pr_claims(n, pr)
-    result(bool(got) == want, name, str(got))
+# Round 4 L3: one citation rule. tests/citations.json is the table that test-closeout.sh runs
+# against closeout.sh's CITES filter too, so the two scripts cannot drift apart.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'citations.json')) as f:
+    citations = json.load(f)
+result(len(citations) >= 20, 'citation table loaded', '%d cases' % len(citations))
+for c in citations:
+    got = cc.pr_claims(c['card'], c)
+    result(bool(got) == c['cites'], 'cites: ' + c['name'], str(got))
 
 
 # --- check() and main(): the FREE or TAKEN decision and the exit code (round 3 M2, L7, L8)

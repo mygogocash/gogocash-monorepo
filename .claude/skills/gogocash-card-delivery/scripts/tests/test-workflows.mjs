@@ -49,7 +49,7 @@ async function dryRun(file, scenario, extra) {
     }
     if (opts.label.startsWith('fix') && !prompt.includes('at most 3 times in total')) problems.push(`${opts.label} lacks the 3-tries rule`)
     if (opts.label.startsWith('fix') && !prompt.includes('HEAD:refs/heads/')) problems.push(`${opts.label} lacks the explicit push target`)
-    // Round 3 M1: after pushed false the main session runs ship.sh in the agent's worktree.
+    // Round 3 M1: after pushed false the main session pushes from the agent's worktree.
     if (!opts.label.startsWith('review') && !prompt.includes('the commit sha, your worktree path')) problems.push(`${opts.label} does not ask for the worktree path`)
     if (opts.label.startsWith('build') || opts.label.startsWith('finish')) {
       return { status: 'pr_open', reason: '', pr: 9999, branch: 'feat/x-1', head: 'abc', worktree: '/wt', summary: 's' }
@@ -83,6 +83,9 @@ const cases = [
   ['card-finish.js', 'fail', finish, (r) => failedRun(r) && fixes(r) === 2],
   ['card-finish.js', 'mismatch', { ...finish, lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 0],
   ['card-fix.js', 'fail', { ...fixArgs, round: 2 }, (r) => failedRun(r) && r.calls.join() === 'fix #4365 r1,review #4365 r2,fix #4365 r2,review #4365 r3'],
+  // Round 4 L2: the fix before review round k answers review round k - 1, in its prompt too.
+  ['card-fix.js', 'fail', { ...fixArgs, round: 3 }, (r) => /^Review round 2 of Draft PR #9999 /.test(r.prompts['fix #4365 r2'] || '')
+    && (r.prompts['fix #4365 r2'] || '').includes('local branch r2-fix-4365') && /^Review round 3 of /.test(r.prompts['fix #4365 r3'] || '')],
   ['card-fix.js', 'fail', { ...fixArgs, round: '2' }, (r) => failedRun(r) && reviews(r) === 2 && fixes(r) === 2],
   ['card-fix.js', 'fail', { ...fixArgs, round: 6 }, (r) => failedRun(r) && reviews(r) === 1 && r.calls.some((c) => c.includes('cap of 6'))],
   ['card-fix.js', 'fail', { ...fixArgs, round: 7 }, (r) => /past the cap of 6/.test(r.error || '')],

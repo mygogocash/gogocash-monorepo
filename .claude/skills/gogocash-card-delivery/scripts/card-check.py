@@ -5,10 +5,10 @@ Prints one line per card: FREE or TAKEN, the board Status, and why it is taken
 (state, board status, another session's claimed:* label, assignees, open PRs
 that claim the card), followed by the latest comment.
 
-An open PR claims card N when its title or body says "Part of #N", "(#N)", or a
-closing keyword ("Closes #N", "Fixes #N", "Resolves #N"), with #N or an
-/issues/N link; or when its branch starts with "N-" after a slash (cursor/N-...)
-or ends with "-N" (this pipeline's branches). A passing mention does not count.
+An open PR claims card N when it cites it by the one rule closeout.sh uses too:
+its body says "Part of #N" or a closing keyword ("Closes #N", "Fixes #N",
+"Resolves #N"), or its title ends with "(#N)". A passing mention, a link or a
+branch name does not count.
 
 Exit code: 0 when every card is FREE, 1 when any card is TAKEN, 2 on an error.
 
@@ -65,19 +65,19 @@ QUERY ='''query($owner:String!, $name:String!, $n:Int!) {
 }'''
 
 
-def pr_claims(n, pr, repo=REPO):
-    """Return why open PR `pr` (number, title, body, headRefName) claims card n, or None."""
-    ref = r'(?:#%d|https://github\.com/%s/issues/%d)(?!\d)' % (n, re.escape(repo), n)
-    text = '%s\n%s' % (pr.get('title') or '', pr.get('body') or '')
-    if re.search(r'\bpart of:?\s*' + ref, text, re.I):
-        return 'Part of'
-    if re.search(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*' + ref, text, re.I):
-        return 'closing keyword'
-    if re.search(r'\(#%d\)' % n, pr.get('title') or ''):
-        return '(#%d) in title' % n
-    branch = pr.get('headRefName') or ''
-    if re.search(r'(?:^|/)%d-' % n, branch) or re.search(r'-%d$' % n, branch):
-        return 'branch'
+def pr_claims(n, pr):
+    """Return why open PR `pr` (title, body) cites card n, or None.
+
+    The one citation rule, the same as closeout.sh's CITES (tests/citations.json pins both):
+    the body says "Part of #N" or "Closes", "Fixes" or "Resolves #N" (any case, an optional
+    colon), or the title ends with "(#N)". Plain mentions, links, branch names and longer
+    numbers do not count."""
+    body = pr.get('body') or ''
+    m = re.search(r'(?i)\b(part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*#%d(?![0-9])' % n, body)
+    if m:
+        return 'Part of' if m.group(1).lower() == 'part of' else 'closing keyword'
+    if re.search(r'\(#%d\)\s*$' % n, pr.get('title') or ''):
+        return '(#%d) ending the title' % n
     return None
 
 
@@ -103,7 +103,7 @@ def open_prs():
     global _OPEN_PRS
     if _OPEN_PRS is None:
         _OPEN_PRS = gh_json('pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '500',
-                            '--json', 'number,headRefName,body,title') or []
+                            '--json', 'number,title,body') or []
     return _OPEN_PRS
 
 

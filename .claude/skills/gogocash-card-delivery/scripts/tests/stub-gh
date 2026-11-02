@@ -9,7 +9,7 @@ upd() { jq "$2" "$S/$1" > "$S/$1.tmp" && mv "$S/$1.tmp" "$S/$1"; }
 behaviour() { cat "$S/$1" 2>/dev/null || echo ok; }
 case "$1 $2" in
   "auth token") echo stubtoken ;;
-  "pr view") jq -r "$jqexpr" "$S/pr.json" ;;
+  "pr view") [ "$(behaviour view)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; jq -r "$jqexpr" "$S/pr.json" ;;
   "pr list")
     # GitHub search lags new PRs: with --search, a PR marked "indexed": false is not found.
     case " $* " in
@@ -49,6 +49,6 @@ case "$1 $2" in
       422) echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1 ;;
       *) echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1 ;;
     esac ;;
-  api\ repos/*) jq -r "$jqexpr" "$S/checks.json" ;;
+  api\ repos/*) [ "$(behaviour checks)" = ok ] || { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }; jq -r "$jqexpr" "$S/checks.json" ;;
   *) echo "stub gh: unhandled $*" >&2; exit 9 ;;
 esac

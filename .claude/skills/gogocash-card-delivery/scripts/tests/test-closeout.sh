@@ -46,6 +46,8 @@ git worktree add -q --detach "$W/wf_deadbeef-abc-7" main
 (cd "$W/wf_deadbeef-abc-7" && exec sleep 600) & BUSY=$!
 git worktree add -q -b r2-fix-4365 "$W/wf_cafebabe-123-1" main
 git worktree add -q -b someone-else "$W/wf_cafebabe-123-2" main
+git worktree add -q -b r2-fix-9999 "$W/wf_cafebabe-123-3" main    # another card's fix branch
+git worktree add -q -b r2-fix-43650 "$W/wf_cafebabe-123-4" main   # a longer card number
 git worktree add -q --detach "$W/agent-0123456789abc" main
 git worktree add -q --detach "$W/agent-0123456789abc-x" main
 git worktree add -q --detach "$W/member-apis" main
@@ -77,6 +79,31 @@ reset; expect "run prefix 'agent' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md
 reset; expect "run prefix 'wf_dead' -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" wf_dead)"
 reset; expect "run with a newline -> usage" 2 "$(run 5313 4365 "$SH" "$T/note.md" $'wf_deadbeef-abc\n../..')"
 reset; expect "reviewed head with a newline -> usage" 2 "$(run 5313 4365 "$SH"$'\nzz' "$T/note.md")"
+# --- Round 4 L3: one citation rule. The same table runs against card-check.py's pr_claims in
+# test_card_check.py, so the two scripts cannot drift apart.
+grep -c '^CITES=' "$CO" | grep -qx 1 || bad "closeout.sh must define CITES on exactly one line"
+while IFS= read -r c; do
+  card=$(printf '%s' "$c" | jq -r .card); want=$(printf '%s' "$c" | jq -r .cites); name=$(printf '%s' "$c" | jq -r .name)
+  eval "$(grep '^CITES=' "$CO")"
+  got=$(printf '%s' "$c" | jq -r "$CITES" 2>&1)
+  [ "$got" = "$want" ] && ok "cites: $name" || bad "cites: $name: got $got, want $want"
+done < <(jq -c '.[]' "$HERE/citations.json")
+unset card
+# --- Round 4 L2: each proof pattern on its own (proof_lines, extracted verbatim). Each line
+# below holds exactly one alternative of the pattern, so dropping any one goes red.
+eval "$(awk '/^proof_lines\(\) \{/,/^\}/' "$CO")"
+if type proof_lines >/dev/null 2>&1; then
+  for s in "- Not done / needs a human: the Pixel" "Awaiting founder" "awaiting-device" "a device check" "the device-test" "Device proof" \
+    "founder proof" "founder-check" "founder sign-off" "founder signoff" "founder approval"; do
+    [ -n "$(proof_lines "$s")" ] && ok "proof owed: $s" || bad "proof not seen: $s"
+  done
+  for s in "- Not done / needs a human: nothing" '- **Not done / needs a human:** "nothing"' "Not done / needs a human: none." \
+    "- Not done / needs a human: N/A" "Merged in #5313. Lows: none." "the founder approved it on 2 Nov"; do
+    [ -z "$(proof_lines "$s")" ] && ok "no proof owed: $s" || bad "proof wrongly seen: $s"
+  done
+else
+  bad "proof_lines not found in $CO"
+fi
 # --- identity guards: nothing written, PR untouched (H1, L7)
 reset; edit pr.json '.title = "feat(x): thing" | .body = "See #4365 for context, and #43650"'
 expect "mention without Part of -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" '!pr ready' '!pr merge' '!issue comment'
@@ -107,6 +134,9 @@ expect "conflicting -> exit 3, never marked ready" 3 "$(run 5313 4365 "$SH" "$T/
 reset; edit checks.json '.check_runs[0].conclusion = "failure"'
 expect "gate red -> exit 3, not merged" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'GATE NOT GREEN' '!pr merge'
 grep -v -- '--undo' "$T/state/calls.log" | grep -q '^gh pr ready' && bad "  ...gate red still marked ready" || ok "  ...gate red never marked ready"
+# Round 4 L7 (sibling of gate.sh): a failed check-runs call is said as such, not as "none".
+reset; echo fail > "$T/state/checks"
+expect "gate unreadable -> exit 3, said so, never ready" 3 "$(run 5313 4365 "$SH" "$T/note.md")" 'cannot read the CI gate' '!gate: none' '!pr ready' '!pr merge'
 reset; echo fail > "$T/state/merge"
 expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'NOT MERGED' 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo'
 [ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...and the stub PR is a Draft" || bad "  ...stub PR left ready"
@@ -118,6 +148,10 @@ for st in CLOSED MERGED; do
   reset; edit pr.json '.isDraft = false'; echo "$st" > "$T/state/undo"
   expect "head moved, PR $st meanwhile -> exit 3, no STILL READY alarm" 3 "$(run 5313 4365 deadbeefcafe "$T/note.md")" '!IS STILL READY' '!pr merge'
 done
+# Round 4 L2: only a MERGED PR with this script's note counts as a rerun. An OPEN PR whose
+# note is somehow on the card still meets the claim guard.
+reset; edit issue.json '.labels += [{name: "claimed:cursor-e278"}] | .comments += [{body: "Merged in #5313.\n\n<!-- card-closeout pr=5313 -->\n"}]'
+expect "OPEN PR with its note on the card, foreign claim -> refused" 5 "$(run 5313 4365 "$SH" "$T/note.md")" 'claimed:cursor-e278' '!pr ready' '!pr merge' '!card steps skipped'
 reset; edit pr.json '.state = "CLOSED"'
 expect "closed PR -> exit 4, nothing written" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'PR 5313 is CLOSED' '!pr ready' '!pr merge' '!issue comment' '!issue edit'
 # --- default close-out: note once, unclaim with the last PR, card stays open In review (M1, M5)
@@ -131,6 +165,16 @@ expect "rerun is idempotent" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'already on
 # --- failures give a non-zero exit (M5)
 reset; echo 403 > "$T/state/delete"
 expect "branch delete 403 -> exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT INCOMPLETE' '!CLOSEOUT DONE'
+# Round 4 L2: the branch deletes refuse each lane branch by name, the remote one and the local
+# one (local preview and production sit at an ancestor of the merged head, so only the name
+# guard keeps them).
+git -C "$T/main" branch -q preview main; git -C "$T/main" branch -q production main
+for lane in main preview production; do
+  reset; edit pr.json ".headRefName = \"$lane\""
+  expect "PR head branch $lane -> never deleted, exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md")" "refusing to delete $lane" "!refs/heads/$lane" "!deleted local $lane" 'CLOSEOUT INCOMPLETE'
+  git -C "$T/main" rev-parse -q --verify "refs/heads/$lane" >/dev/null && ok "  ...local $lane still exists" || bad "  ...local $lane deleted"
+done
+git -C "$T/main" branch -q -D preview production
 reset; echo 422 > "$T/state/delete"
 expect "branch already gone (422) -> exit 0" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'already gone' 'CLOSEOUT DONE'
 reset; echo fail > "$T/state/comment"
@@ -146,6 +190,10 @@ reset; edit issue.json '.comments += [{body: "Merged; awaiting device proof on t
 expect "--close-card, comment awaits device proof -> kept open" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '!issue close'
 reset; jq -n '[{number: 5311, title: "docs: part A", body: "Part of #4365"}, {number: 5313, title: "x", body: "Part of #4365"}]' > "$T/state/prs.json"
 expect "--close-card, another open PR -> kept open" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5311' '!issue close'
+# Round 4 L3: a sibling that only says "Closes #N" reads TAKEN in card-check, so it keeps the
+# card open and the claim on here too.
+reset; jq -n '[{number: 5312, title: "fix: part B", body: "Closes #4365"}]' > "$T/state/prs.json"
+expect "--close-card, sibling with only 'Closes #N' -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5312' 'claim kept' '!issue close' '!removed claimed'
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
 expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
 # Round 3 L5: a sibling PR opened a moment ago is not in GitHub search yet; it still counts.
@@ -185,23 +233,31 @@ if [ -f "$TPL" ]; then
 else
   echo "SKIP  SKILL.md note template (no SKILL.md next to scripts/)"
 fi
-# Round 3 L3: only comments after the newest close-out note count. An earlier PR's resolved
-# proof line (the founder removed the label since) does not re-add it.
+# Round 4 M1: every comment on the card counts, whoever posted it and whenever, and so does this
+# note. Keeping a card open by mistake is cheap; closing it by mistake is not. A proof line
+# before another PR's close-out note still keeps the card open.
+reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel"},
+  {body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"}]'
+expect "--close-card, this PR's proof line before a sibling's close-out note -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close' '!Status Done'
+grep -qF 'device check on the Pixel' "$T/out" && ok "  ...it prints the proof line it found" || bad "  ...the proof line is not printed"
 reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5200**\n- Not done / needs a human: device check on the Pixel"},
   {body: "Merged in #5200. Not done / needs a human: device check\n\n<!-- card-closeout pr=5200 -->\n"}, {body: "Founder: looks good"}]'
-expect "--close-card, proof line only before an earlier close-out -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'issue close 4365' '!awaiting-founder-proof' '!CARD KEPT OPEN'
+expect "--close-card, proof line before an earlier close-out -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '!issue close'
 reset; edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
   {body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel"}]'
-expect "--close-card, proof line after the earlier close-out -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
-# Two earlier close-outs: the boundary is the newest one, not the first.
+expect "--close-card, proof line after an earlier close-out -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
 reset; edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
   {body: "- Not done / needs a human: device check on the Pixel"}, {body: "Merged in #5201.\n\n<!-- card-closeout pr=5201 -->\n"}, {body: "Founder: checked"}]'
-expect "--close-card, proof line between two earlier close-outs -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'issue close 4365' '!awaiting-founder-proof'
-# A rerun: this PR's own note is already posted; it is not the boundary.
+expect "--close-card, proof line between two earlier close-outs -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '!issue close'
+# A rerun: this PR's own note is on the card too; the proof line before it still counts.
 reset; edit pr.json '.state = "MERGED" | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
 edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
   {body: "- Not done / needs a human: device check on the Pixel"}, {body: "Merged in #5313.\n\n<!-- card-closeout pr=5313 -->\n"}]'
 expect "--close-card rerun, proof line before this PR's own note -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'already on #4365' 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
+# Only "nothing" lines everywhere: the card closes.
+reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: nothing"},
+  {body: "Merged in #5200.\n- Not done / needs a human: nothing.\n\n<!-- card-closeout pr=5200 -->\n"}]'
+expect "--close-card, every proof line says nothing -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-nothing.md")" 'issue close 4365' '!awaiting-founder-proof' '!CARD KEPT OPEN'
 # --- two PRs on one card: the claim stays until the last one (M1)
 reset; jq -n '[{number: 5313, title: "a (#4365)", body: "Part of #4365"}, {number: 5315, title: "b (#4365)", body: "Part of #4365"}]' > "$T/state/prs.json"
 expect "first of two PRs -> claim kept" 0 "$(run 5315 4365 "$SH" "$T/note.md")" 'claim kept: open PRs 5313' '!--remove-label'
@@ -215,7 +271,8 @@ expect "first run: delete fails -> exit 6" 6 "$(run 5313 4365 "$SH" "$T/note.md"
 edit issue.json '.labels += [{name: "claimed:cursor-e278"}]'; rm -f "$T/state/delete"; : > "$T/state/calls.log"
 expect "rerun with a new foreign claim -> cleanup only" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'card steps skipped' 'deleted remote' 'CLOSEOUT DONE' '!issue edit' '!project item-edit' '!issue comment'
 # --- a local PR branch holding commits past the merged head is kept (L4)
-c=$(git -C "$T/main" commit-tree -p "$H" -m "local only" "$H^{tree}")
+# g: a runner with no git identity (CI) cannot write a commit otherwise.
+c=$(g -C "$T/main" commit-tree -p "$H" -m "local only" "$H^{tree}") || bad "commit-tree failed"
 git -C "$T/main" branch -q feat/y-4365 "$c"; git -C "$T/main" branch -q feat/z-4365 "$H"
 reset; edit pr.json '.headRefName = "feat/y-4365"'
 expect "local branch with an unpushed commit -> kept" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'local feat/y-4365 kept'
@@ -238,8 +295,20 @@ gone wf_cafebabe-123-1; gone wf_cafebabe-123-2; gone agent-0123456789abc; kept a
 cd "$T/main"
 for b in feat/x-4365 r2-fix-4365; do git rev-parse -q --verify "refs/heads/$b" >/dev/null && bad "  branch $b should be deleted" || ok "  branch $b deleted"; done
 git rev-parse -q --verify refs/heads/someone-else >/dev/null && ok "  branch someone-else kept" || bad "  branch someone-else deleted"
+# Round 4 L2: only this card's fix branches are deleted.
+gone wf_cafebabe-123-3; gone wf_cafebabe-123-4
+for b in r2-fix-9999 r2-fix-43650; do git rev-parse -q --verify "refs/heads/$b" >/dev/null && ok "  branch $b kept (not this card's)" || bad "  branch $b deleted"; done
 cd "$T"
 
+# in_use without lsof: /proc where it exists (Linux CI), otherwise "in use" (cannot tell).
+eval "$(awk '/^in_use\(\) \{/,/^\}/' "$CO")"
+mkdir -p "$T/nolsof"; for t in sed awk readlink; do ln -s "$(command -v "$t")" "$T/nolsof/$t"; done
+if [ -d /proc/self ]; then
+  (PATH=$T/nolsof; in_use "$W/wf_deadbeef-abc-7") && ok "no lsof: /proc sees the busy worktree" || bad "no lsof: busy worktree not seen"
+  (PATH=$T/nolsof; in_use "$T/nope") && bad "no lsof: an idle folder reads in use" || ok "no lsof: an idle folder is not in use"
+else
+  (PATH=$T/nolsof; in_use "$T/nope") && ok "no lsof and no /proc: in use (kept)" || bad "no lsof and no /proc: read as idle"
+fi
 kill "$LIVE" "$BUSY" 2>/dev/null
 echo "closeout tests: $pass passed, $failn failed"
 rm -rf "$T"

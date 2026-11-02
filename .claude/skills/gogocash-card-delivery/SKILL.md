@@ -26,18 +26,28 @@ Scripts and their usage lines: `scripts/README.md`. Evidence: 41 PRs and about
 ## 0. Durable session folder
 
 A reboot wipes `/private/tmp`, and with it the run map and any script a
-resumable run needs. Work from a durable folder:
+resumable run needs. Work from a durable folder. Run this block from the
+primary checkout; it is safe to run again, because it never overwrites
+`env.sh`, the script copy or the run map once they exist:
 
 ```bash
-export CARD_CLAIM_LABEL="claimed:claude-<session>"     # [a-z0-9._-], 50 chars max
-export CARD_SCRATCH="$HOME/gogocash-pipeline/<session>"
-mkdir -p "$CARD_SCRATCH" && cp -R .claude/skills/gogocash-card-delivery/scripts/. "$CARD_SCRATCH/"
-printf 'card\tkind\ttask\trun\tpr\tnote\n' > "$CARD_SCRATCH/card-runs.tsv"   # the run map
+S="$HOME/gogocash-pipeline/<session>"; mkdir -p "$S"
+# env.sh sets the variables again in every later Bash call. The label is [a-z0-9._-], 50 chars max.
+[ -s "$S/env.sh" ] || printf '%s\n' 'export CARD_CLAIM_LABEL="claimed:claude-<session>"' \
+  'export CARD_SCRATCH="$HOME/gogocash-pipeline/<session>"' > "$S/env.sh"
+. "$S/env.sh"
+[ -e "$CARD_SCRATCH/closeout.sh" ] || cp -R .claude/skills/gogocash-card-delivery/scripts/. "$CARD_SCRATCH/"
+[ -s "$CARD_SCRATCH/card-runs.tsv" ] || printf 'card\tkind\ttask\trun\tpr\tnote\n' > "$CARD_SCRATCH/card-runs.tsv"   # the run map
 ```
 
+Exports do not last from one Claude Code Bash call to the next: start each
+call that uses the scripts with `. ~/gogocash-pipeline/<session>/env.sh`.
+
 Launch workflows from the copy, never from the checkout, where a pull changes
-the bytes under a resumable run. Log every launch in the run map (card, version
-and mode such as `fix-v2 resume`, task id, run id, PR, note).
+the bytes under a resumable run. To take a newer script from the checkout,
+copy it in under a new name (`card-build-v2.js`) and record the version in the
+run map. Log every launch in the run map (card, version and mode such as
+`fix-v2 resume`, task id, run id, PR, note).
 
 Cards in view N: read the view's filter, then list its Ready items.
 
@@ -78,8 +88,11 @@ Launch, with absolute paths and `main` set to the primary checkout:
 `Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel}})`.
 For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
 Merge only under the founder's words for this run ("merge when reviews pass")
-or the standing P0/P1 rule in `gogocash-founder-decisions`; otherwise stop at
-PASS and report. Write the card note from this template (keep every line; the
+or a standing rule in `gogocash-founder-decisions`: P0 and P1 PRs, admin
+redesign v2 PRs (R143) and skills PRs (R142) merge on a green `CI / CI gate`
+plus a fresh review with no Critical, High or Medium finding (for a skills PR,
+then one line to the founder on what was added). Otherwise stop at PASS and
+report. Write the card note from this template (keep every line; the
 proof check looks for the last one), then run
 `closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
 
@@ -94,18 +107,25 @@ proof check looks for the last one), then run
   with `final: FAIL`); a head that moved after the PASS needs another review.
   Any refusal after the guards puts the PR back to Draft; if that fails, the
   script says `IS STILL READY` and exits 7: run `gh pr ready <pr> --undo` at once.
-- The PR must say `Part of #<card>` in its body or end its title with
-  `(#<card>)`; a plain mention does not count.
+- The PR must cite the card by the one rule `closeout.sh` and `card-check.py`
+  share (`scripts/tests/citations.json` pins both): its body says
+  `Part of #<card>` or a closing keyword (`Closes`, `Fixes` or
+  `Resolves #<card>`), or its title ends with `(#<card>)`. A plain mention, a
+  link or a branch name does not count.
 - Each `<run>` is a returned run's worktree prefix (`wf_124b419f-dde`) or one
   `agent-<id>`. Dirty, unpushed, locked or busy worktrees are kept.
 - The card stays open by default with Status In review, as the board rule after
   every merge wants. Pass `--close-card` only when this PR finishes the card
-  (the close table in `gogocash-solve-issue`). Either way the card stays open,
-  labelled `awaiting-founder-proof`, when the label is already there or this
-  note, or a comment posted after the card's previous close-out note, owes a
-  founder or device check ("Not done / needs a human:" anything but
-  "nothing"), and while another open PR cites the card. Earlier comments were
-  settled at that close-out.
+  (the close table in `gogocash-solve-issue`). Either way the card stays open
+  while another open PR cites the card. It also stays open, labelled
+  `awaiting-founder-proof`, when the label is already there, or when this note
+  or ANY comment on the card, whoever posted it and whenever, owes a founder
+  or device check (a
+  "Not done / needs a human:" line with anything but "nothing", or "awaiting
+  founder/device", "device check" and the like). No comment counts as settled:
+  keeping a card open by mistake is cheap, closing it by mistake is not. The
+  script prints each `proof owed:` line it found; once the check is done, a
+  human closes the card.
 - The claim stays while another open PR cites the card, and comes off with the
   last one. Every open PR is listed (GitHub search lags new PRs). When none of
   the PRs it names is this session's, remove the claim by hand.
@@ -170,33 +190,34 @@ in `gogocash-admin-redesign-page`.
 - **Never wait for the load to drop.** With a dozen chains it never does, and
   agents that waited deadlocked. `gogocash-ship-pr` says the same since #5311,
   and every workflow prompt repeats it.
-- **Push at most 3 times in total**, 2 minutes apart, and only when the gate
-  fails on timeouts or flaky tests that pass alone (`gogocash-ship-pr`
-  section 2). Then the agent returns `pushed: false` with its commit sha, and
-  the main session pushes it with `ship.sh <card> <worktree> <branch>`, no
-  paths, from a clean tree. `<branch>` is the PR's branch
-  (`gh pr view <pr> --json headRefName`), also for a fix agent, whose worktree
-  sits on `r<k>-fix-<card>` (`git worktree list | grep -- '-fix-<card>'`).
-  ship.sh then pushes HEAD to the PR branch and refuses a fix-branch name as
-  `<branch>`, which would only make a stray remote branch. After a fix push,
-  run `card-fix.js` with `startWithReview: true` and the next round.
-- **Push coordinator.** If this session's agents sit in a load-wait loop anyway,
-  run `push-coord.sh <run>...` in the background with their run prefixes. It
-  acts only in those worktrees, only on a clean branch whose upstream is
-  `origin/<same name>` (never main, preview or production): it releases each
-  agent whose push landed and pushes the rest one at a time. So it covers only
-  a branch already pushed once to its own name, a build's second and later
-  pushes. It skips a build before its first push (no upstream) and every fix
-  branch `r<k>-fix-<card>` (its PR branch has another name). For those, stop
-  the workflow and recover by hand: a fix with `ship.sh` and `card-fix.js` as
-  above, a build with `card-finish.js` (section 5).
+- **Agents push their own work**, at most 3 times in total, 2 minutes apart,
+  and retry only when the gate fails on timeouts or flaky tests that pass
+  alone (`gogocash-ship-pr` section 2). Then the agent stops and returns
+  `pushed: false` with its commit sha and worktree path. Nothing pushes on an
+  agent's behalf while it runs: a background push coordinator was tried and
+  retired as unsafe.
+- **After `pushed: false`** the main session pushes the commit from a clean
+  tree, with the same 3-try limit, to the PR's branch
+  (`gh pr view <pr> --json headRefName`):
+  - a build, whose worktree is on the PR branch:
+    `ship.sh <card> <worktree> <branch>` with no paths. It refuses main,
+    preview, production and any `r<k>-fix-*` name.
+  - a fix, whose worktree sits on `r<k>-fix-<card>`
+    (`git worktree list | grep -- '-fix-<card>'`):
+    `git -C <worktree> push origin HEAD:refs/heads/<PR branch>`. Never push the
+    fix branch's own name, which makes a stray remote branch while the PR head
+    stays where it was.
+
+  Check that `gate.sh <pr>` shows the new head, then run `card-fix.js` with
+  `startWithReview: true` and the next round.
 
 ## 5. Recovery
 
 - **Usage limit ("credit reset", "resume the agents").** Resume one agent first
   and confirm it runs (a tool call lands, not another limit message), then the
   rest. Each resumed agent reads its own `git diff` before acting.
-- **Reboot.** Re-read the run map in `$CARD_SCRATCH`. A build that died with
+- **Reboot.** Source `~/gogocash-pipeline/<session>/env.sh` (step 0) and
+  re-read the run map in `$CARD_SCRATCH`. A build that died with
   work in its worktree: `card-finish.js` with `worktree`, `branch` and a `state`
   paragraph from `git log`. A worktree with nothing in it: claim stays, launch
   `card-build.js` again.
@@ -204,6 +225,21 @@ in `gogocash-admin-redesign-page`.
   prefix of `agent()` calls; the first changed call and all after it run again.
   So never edit a script a resumable run still uses: copy it to
   `card-build-v2.js`, change the copy, and record the version in the run map.
+- **A fix round stopped by a usage limit before its push.** Its worktree
+  (`r<k>-fix-<card>`) still holds the work, often uncommitted. Do not start a
+  new fix round in a fresh worktree; continue in place with a one-off copy of
+  `card-fix.js` (call it `card-continue-fix.js`) that puts one agent first:
+  1. a "continue" agent that works only in that worktree. Its prompt carries
+     the state when it stopped (files changed, HEAD against the PR head) and
+     the findings it was fixing. It re-orients (`git status`, `git diff`,
+     `git diff --cached`, `gh pr view <pr> --json headRefName,headRefOid`,
+     `git fetch origin pull/<pr>/head` and compare), merges the PR head first
+     if someone pushed (never a force-push), keeps the earlier work where it is
+     right, finishes each Critical, High and Medium finding RED then GREEN,
+     verifies, commits `fix(<scope>): review round <k> findings (#<card>)`,
+     pushes `HEAD:refs/heads/<PR branch>` and posts one fix comment;
+  2. only when it returns `pushed: true`, the fresh review of round k + 1 and
+     at most one more fix round, as in `card-fix.js`.
 - **Workflow agents cannot be messaged.** Stop the workflow and relaunch.
 - **Stuck in a load wait after its push landed** (`gate.sh` shows the new
   head): stop the workflow and run `card-fix.js` with `startWithReview: true`
@@ -223,7 +259,7 @@ in `gogocash-admin-redesign-page`.
 
 - Never remove or reuse another session's `claimed:*` label. `card-check.py`
   prints TAKEN for it; skip the card. `closeout.sh` refuses such a card, and
-  `push-coord.sh` and the cleanup touch only the run prefixes you pass.
+  its cleanup touches only the run prefixes you pass.
 - Find live peer sessions with ListAgents where the harness offers it, and
   coordinate with SendMessage. Otherwise, and for sessions not listed, leave a
   dated note at the top of `~/gogocash-pipeline/queue.md`.

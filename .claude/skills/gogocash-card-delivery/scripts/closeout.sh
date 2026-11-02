@@ -7,8 +7,9 @@
 # Guards, checked before anything is written:
 #   - <pr> and <card> are digits; <reviewed-head> is 7 to 40 hex characters;
 #   - the PR targets main from this repo, not a fork;
-#   - its body says "Part of #<card>" (a word boundary after the number), or its title
-#     ends with "(#<card>)";
+#   - it cites the card (CITES below, the rule card-check.py uses too): its body says
+#     "Part of #<card>" or "Closes", "Fixes" or "Resolves #<card>", or its title ends
+#     with "(#<card>)";
 #   - the card carries $CARD_CLAIM_LABEL and no other claimed:* label;
 #   - the PR head is <reviewed-head>, the PR is not CONFLICTING, and `CI / CI gate` is
 #     "completed success" on that head.
@@ -23,9 +24,11 @@
 #     filtered here, since GitHub search lags new PRs); remove it with the last PR, and say
 #     how to remove it by hand when none of those PRs is this session's;
 #   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
-#     awaiting-founder-proof, or this note or a comment after another PR's newest close-out
-#     note says "needs a human" other than "nothing", or awaits a founder or device check)
-#     or another open PR cites the card;
+#     awaiting-founder-proof, or a line in this note or in ANY comment on the card, whoever
+#     posted it and whenever, says "needs a human" other than "nothing", or awaits a founder
+#     or device check) or another open PR cites the card. Keeping a card open by mistake is
+#     cheap and closing it by mistake is not, so no comment counts as settled: once the
+#     check is done, a human closes the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
 #     pending;
 #   - delete the remote branch, and the local one only when it holds nothing past the head.
@@ -77,14 +80,13 @@ fi
 # The token goes to gh calls only, never into the environment of git or its hooks.
 TOK=$(gh auth token --user "${CARD_GH_USER:-KunanonJ}" 2>/dev/null) || TOK=""
 ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
-# CITES: gh --jq test that a PR cites the card: "Part of #<card>" in the body, or the title
-# ending with "(#<card>)". Plain mentions such as "see #<card>" or "(#<card>)" in the body
-# do not count. <card> is digits only, so it is safe inside the filter.
-CITES='(((.body // "") | test("(?i)part of #'"$card"'\\b")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
+# CITES: gh --jq test that a PR cites the card, the one rule card-check.py's pr_claims uses
+# too (tests/citations.json pins both): the body says "Part of #<card>" or "Closes", "Fixes"
+# or "Resolves #<card>" (any case, an optional colon), or the title ends with "(#<card>)".
+# Plain mentions, links, branch names and longer numbers do not count. <card> is digits
+# only, so it is safe inside the filter.
+CITES='(((.body // "") | test("(?i)\\b(part of|close[sd]?|fix(e[sd])?|resolve[sd]?):?\\s*#'"$card"'(?![0-9])")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
 MARK="<!-- card-closeout pr=$pr -->"
-# RECENT: gh --jq filter for the bodies of the comments after the newest close-out note of
-# another PR (this PR's own note, on a rerun, is kept). <pr> is digits only.
-RECENT='[.comments[].body] | (([to_entries[] | select(.value | contains("<!-- card-closeout pr=") and (contains("'"$MARK"'") | not)) | .key] | last) // -1) as $i | .[$i + 1:][]'
 
 pr_open=0; merged=0
 # back_to_draft: on exit without a merge, make sure the PR is a Draft; retry once, then shout.
@@ -113,11 +115,10 @@ EOF
 [ "$BASE" = "main" ] || refuse "PR $pr targets $BASE, not main"
 [ "$CROSS" = "false" ] || refuse "PR $pr comes from a fork"
 cites=$(ghk pr view "$pr" --repo "$R" --json title,body --jq "$CITES") || refuse "cannot read PR $pr text"
-[ "$cites" = "true" ] || refuse "PR $pr neither says 'Part of #$card' in its body nor ends its title with '(#$card)'"
+[ "$cites" = "true" ] || refuse "PR $pr does not cite #$card: its body needs 'Part of #$card' (or Closes, Fixes or Resolves #$card), or its title must end with '(#$card)'"
 
 labels=$(ghk issue view "$card" --repo "$R" --json labels --jq '.labels[].name') || refuse "cannot read #$card"
 comments=$(ghk issue view "$card" --repo "$R" --json comments --jq '.comments[].body') || refuse "cannot read #$card comments"
-recent=$(ghk issue view "$card" --repo "$R" --json comments --jq "$RECENT") || refuse "cannot read #$card comments"
 noted=0; printf '%s\n' "$comments" | grep -qF "$MARK" && noted=1
 other=$(printf '%s\n' "$labels" | grep '^claimed:' | grep -vxF "$CLAIM" | tr '\n' ' ')
 ours=0; printf '%s\n' "$labels" | grep -qxF "$CLAIM" && ours=1
@@ -139,7 +140,9 @@ else
   [ "$STATE" = "OPEN" ] || { echo "PR $pr is $STATE"; exit 4; }
   [ "$MERGEABLE" != "CONFLICTING" ] || { echo "PR $pr conflicts with main; merge main and review again"; exit 3; }
   G=$(ghk api "repos/$R/commits/$H/check-runs?filter=latest&per_page=100" \
-    --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"' | head -1)
+    --jq '.check_runs[] | select(.name=="CI / CI gate") | "\(.status) \(.conclusion)"') \
+    || { echo "cannot read the CI gate on $H; GATE NOT GREEN"; exit 3; }
+  G=$(printf '%s\n' "$G" | head -1)
   echo "head $H branch $BR gate: ${G:-none}"
   [ "$G" = "completed success" ] || { echo "GATE NOT GREEN"; exit 3; }
   if [ "$DRAFT" = "true" ]; then ghk pr ready "$pr" --repo "$R" >/dev/null || { echo "could not mark ready"; exit 4; }; fi
@@ -153,12 +156,12 @@ MS=${ST#MERGED }; MS=${MS:0:9}
 
 fail=0
 failed() { echo "FAILED: $*" >&2; fail=1; }
-# pending_proof <text>: a founder or device check is still owed. A "Not done / needs a
-# human: nothing" line (the gogocash-solve-issue template) does not count.
-pending_proof() {
+# proof_lines <text>: print the lines that owe a founder or device check. A "Not done /
+# needs a human: nothing" line (the gogocash-solve-issue template) does not count.
+proof_lines() {
   printf '%s\n' "$1" \
     | awk '{ l = tolower($0) } l !~ /not done[[:space:]]*\/[[:space:]]*needs a human[*_:"[:space:]]*(nothing|none|n\/a)[*_."[:space:]]*$/' \
-    | grep -Eiq 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
+    | grep -Ei 'needs a human|awaiting[- ](founder|device)|device[- ](check|test|proof)|founder[- ](proof|check|sign-?off|approval)'
 }
 
 if [ "$card_writes" = 1 ]; then
@@ -179,11 +182,13 @@ if [ "$card_writes" = 1 ]; then
   fi
   proof=0
   printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
-  # Only this note and the comments after another PR's newest close-out note count: an
-  # earlier PR's proof line was settled at its close-out (the founder removes the label
-  # once the check is done).
-  if [ "$proof" = 0 ] && pending_proof "$recent
-$(cat "$note")"; then proof=1; fi
+  # Every comment on the card, and this note: no comment counts as settled.
+  owed=$(proof_lines "$comments
+$(cat "$note")")
+  if [ -n "$owed" ]; then
+    proof=1
+    printf '%s\n' "$owed" | head -5 | sed 's/^[[:space:]]*/proof owed: /'
+  fi
 
   closing=0
   if [ "$close_card" = 1 ]; then
@@ -219,11 +224,12 @@ $(cat "$note")"; then proof=1; fi
   fi
 fi
 
-case "$BR" in main|preview|production) failed "refusing to delete $BR";; *)
-  if out=$(ghk api -X DELETE "repos/$R/git/refs/heads/$BR" 2>&1); then echo "deleted remote $BR"
-  elif printf '%s\n' "$out" | grep -Eq 'HTTP (404|422)'; then echo "remote $BR already gone"
-  else failed "delete remote $BR: $(printf '%s' "$out" | tail -1)"; fi;;
-esac
+# lane <branch>: main, preview and production are never deleted, remote or local.
+lane() { case "$1" in main|preview|production) return 0;; esac; return 1; }
+if lane "$BR"; then failed "refusing to delete $BR"
+elif out=$(ghk api -X DELETE "repos/$R/git/refs/heads/$BR" 2>&1); then echo "deleted remote $BR"
+elif printf '%s\n' "$out" | grep -Eq 'HTTP (404|422)'; then echo "remote $BR already gone"
+else failed "delete remote $BR: $(printf '%s' "$out" | tail -1)"; fi
 
 # clean_status <worktree>: porcelain lines other than the untracked .local/ gh state dir.
 # --untracked-files=all lists .local/ files one by one, so the prefix match covers both
@@ -247,9 +253,14 @@ lock_pid() {
     $1 == "locked" && cur == w { l = $0; if (match(l, /\(pid [0-9]+/)) print substr(l, RSTART + 5, RLENGTH - 5); else print "unknown"; found = 1 }
     END { if (!found) print "none" }'
 }
-# in_use <dir>: some live process has its working directory in <dir>.
+# in_use <dir>: some live process has its working directory in <dir>. lsof on macOS; /proc
+# where there is no lsof (Linux CI). With neither, it cannot tell, so it says "in use".
 in_use() {
-  lsof -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' \
+  local cwds
+  if command -v lsof >/dev/null 2>&1; then cwds=$(lsof -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+  elif [ -d /proc/self ]; then cwds=$(for p in /proc/[0-9]*/cwd; do readlink "$p" 2>/dev/null; done)
+  else return 0; fi
+  printf '%s\n' "$cwds" \
     | awk -v w="$1" 'index($0, w) == 1 && (length($0) == length(w) || substr($0, length(w) + 1, 1) == "/") { f = 1 } END { exit !f }'
 }
 
@@ -280,7 +291,9 @@ if [ $# -gt 0 ]; then
       if git -C "$M" worktree remove -f "$w"; then
         echo "removed $w (${b:-detached})"
         if [ -n "$b" ]; then
-          if [ "$b" = "$BR" ] || [ "$b" = "worktree-$name" ] || printf '%s\n' "$b" | grep -Eq "^r[0-9]+-fix-${card}\$"; then
+          if lane "$b"; then
+            echo "branch $b kept (a lane branch)"
+          elif [ "$b" = "$BR" ] || [ "$b" = "worktree-$name" ] || printf '%s\n' "$b" | grep -Eq "^r[0-9]+-fix-${card}\$"; then
             git -C "$M" branch -D "$b" >/dev/null 2>&1 && echo "deleted branch $b"
           else
             echo "branch $b kept (not this card's)"
@@ -293,7 +306,7 @@ if [ $# -gt 0 ]; then
   done
   git -C "$M" worktree prune
 fi
-if git -C "$M" rev-parse --verify -q "refs/heads/$BR" >/dev/null; then
+if ! lane "$BR" && git -C "$M" rev-parse --verify -q "refs/heads/$BR" >/dev/null; then
   if git -C "$M" merge-base --is-ancestor "refs/heads/$BR" "$H" 2>/dev/null; then
     git -C "$M" branch -D "$BR" >/dev/null 2>&1 && echo "deleted local $BR"
   else
