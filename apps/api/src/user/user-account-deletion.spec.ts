@@ -23,6 +23,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -79,6 +80,7 @@ describe('UserService account deletion', () => {
   let campaignInboxData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
   let trackingTapData: { purgeForUser: jest.Mock };
+  let memberSignIns: { purgeForUser: jest.Mock };
   let storedMedia: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
@@ -143,6 +145,9 @@ describe('UserService account deletion', () => {
     };
     trackingTapData = {
       purgeForUser: jest.fn().mockResolvedValue({ taps: 0 }),
+    };
+    memberSignIns = {
+      purgeForUser: jest.fn().mockResolvedValue({ signIns: 0 }),
     };
     storedMedia = {
       replace: jest.fn(),
@@ -241,6 +246,7 @@ describe('UserService account deletion', () => {
           provide: TrackingTapMemberDataService,
           useValue: trackingTapData,
         },
+        { provide: MemberSignInService, useValue: memberSignIns },
         ...extra,
       ],
     }).compile();
@@ -705,6 +711,47 @@ describe('UserService account deletion', () => {
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
     trackingTapData.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // #3478: the sign-in log (time, IP and app build) expires after 90 days,
+  // but expiry is retention, not erasure, so the rows go with the account.
+  // Which rows go (all of the member's) is pinned by
+  // member-sign-in.service.spec.ts.
+  it('purgeDueAccountDeletions > given due accounts > then erases their sign-in log before anonymizing', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockResolvedValue({ signIns: 3 });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(memberSignIns.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(memberSignIns.purgeForUser.mock.invocationCallOrder[0]).toBeLessThan(
+      updateOne.mock.invocationCallOrder[0],
+    );
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the sign-in log purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-sign-in-log-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    memberSignIns.purgeForUser.mockRejectedValue(
       new Error('mongo unreachable'),
     );
 

@@ -89,6 +89,7 @@ import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbo
 import { DailyCheckinDataModule } from 'src/daily-checkin/daily-checkin-data.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-billing-ledger-data.module';
+import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 
 @Module({
   imports: [
@@ -113,6 +114,9 @@ import { GoGoPassBillingLedgerDataModule } from 'src/customer-billing/gogopass-b
     // The member's GoGoPass billing rows (#4069). A Mongoose-only leaf, so
     // this adds no cycle.
     GoGoPassBillingLedgerDataModule,
+    // The member's sign-in log (#3478). A Mongoose-only leaf, so this adds
+    // no cycle.
+    MemberSignInModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },

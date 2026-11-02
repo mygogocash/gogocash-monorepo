@@ -995,12 +995,18 @@ describe('API route inventory', () => {
       //   outside the admin's markets), each answering 200. The v2 inbox's
       //   team flags and the in-app block with a reason; activity events keep
       //   ids and the reason's length only. Not MCP-allowlisted.
-      total: 700,
+      // +1 path / +1 total / +1 role_gated 2026-11-02 (#3478, BE-25): GET
+      //   /admin/members/{userId}/sign-ins on MemberActivityController.
+      //   `viewer` like the billing read beside it, the same member lookup
+      //   and country scope, access-logged as member.sign_ins_viewed (page
+      //   numbers only, never the IP searched), not MCP-allowlisted. Read
+      //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
+      total: 701,
       controllers: 117,
-      paths: 607,
+      paths: 608,
       public: 97,
       authenticated: 149,
-      role_gated: 441,
+      role_gated: 442,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2820,6 +2826,32 @@ describe('API route inventory', () => {
     expect(history).toMatchObject({
       classification: 'role-gated',
       controller: 'CreditScoresController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3478 (BE-25): the sign-ins read carries the billing read's guards and
+  // role; the service applies the same member lookup and country scope.
+  it('classifies the member sign-ins read exactly like the billing read (#3478)', () => {
+    const billing = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/billing',
+    );
+    const signIns = findRoute(
+      inventory,
+      'GET',
+      '/admin/members/{userId}/sign-ins',
+    );
+    expect(signIns).toEqual({
+      ...billing,
+      path: '/admin/members/{userId}/sign-ins',
+      handler: 'signIns',
+    });
+    expect(signIns).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MemberActivityController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });

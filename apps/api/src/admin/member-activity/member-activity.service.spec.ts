@@ -260,6 +260,12 @@ const BILLING_PAGE = {
   recording: false,
 };
 
+/** What the sign-in reader answers in these tests; the service passes it on. */
+const SIGN_INS_PAGE = {
+  data: [],
+  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+};
+
 function fixtures() {
   const users = new FakeModel([
     {
@@ -471,6 +477,9 @@ function fixtures() {
   const billingData = {
     pageForMember: jest.fn().mockResolvedValue(BILLING_PAGE),
   };
+  const signInsData = {
+    pageForMember: jest.fn().mockResolvedValue(SIGN_INS_PAGE),
+  };
   const service = new MemberActivityService(
     users as never,
     myCashback as never,
@@ -480,6 +489,7 @@ function fixtures() {
     points as never,
     feeRates as never,
     billingData as never,
+    signInsData as never,
   );
   return {
     service,
@@ -491,6 +501,7 @@ function fixtures() {
     points,
     feeRates,
     billingData,
+    signInsData,
   };
 }
 
@@ -992,6 +1003,112 @@ describe('MemberActivityService.billing (#4069)', () => {
       BadRequestException,
     );
     expect(billingData.pageForMember).not.toHaveBeenCalled();
+  });
+});
+
+describe('MemberActivityService.signIns (#3478)', () => {
+  it('reads the sign-ins of the member the timeline resolves, with the Bangkok days as instants, the IP and the page asked for', async () => {
+    const { service, signInsData } = fixtures();
+
+    await expect(
+      service.signIns(
+        MEMBER.toHexString(),
+        {
+          from: '2026-10-28',
+          to: '2026-10-28',
+          ip: '203.0.113.',
+          page: 2,
+          limit: 50,
+        },
+        HQ_ACCESS,
+      ),
+    ).resolves.toBe(SIGN_INS_PAGE);
+
+    expect(signInsData.pageForMember).toHaveBeenCalledTimes(1);
+    const [memberId, query] = signInsData.pageForMember.mock.calls[0];
+    expect(String(memberId)).toBe(MEMBER.toHexString());
+    expect(query).toEqual({
+      start: new Date('2026-10-27T17:00:00.000Z'),
+      endExclusive: new Date('2026-10-28T17:00:00.000Z'),
+      ip: '203.0.113.',
+      page: 2,
+      limit: 50,
+    });
+  });
+
+  it('leaves a side of the range open when that day is not given', async () => {
+    const { service, signInsData } = fixtures();
+
+    await service.signIns(
+      MEMBER.toHexString(),
+      { to: '2026-10-28' },
+      HQ_ACCESS,
+    );
+
+    const [, query] = signInsData.pageForMember.mock.calls[0];
+    expect(query.start).toBeUndefined();
+    expect(query.endExclusive).toEqual(new Date('2026-10-28T17:00:00.000Z'));
+  });
+
+  it('reads a linked MyCashback id as the member who holds the link', async () => {
+    const { service, users, signInsData } = fixtures();
+    users.docs[0].mycashback_linked_ids = MCB_UNLINKED;
+
+    await service.signIns(MCB_UNLINKED.toHexString(), {}, HQ_ACCESS);
+
+    expect(String(signInsData.pageForMember.mock.calls[0][0])).toBe(
+      MEMBER.toHexString(),
+    );
+  });
+
+  it('gives an unlinked MyCashback id the empty page and names no account', async () => {
+    const { service, signInsData } = fixtures();
+
+    await service.signIns(
+      MCB_UNLINKED.toHexString(),
+      { page: 1, limit: 10 },
+      HQ_ACCESS,
+    );
+
+    expect(signInsData.pageForMember).toHaveBeenCalledWith(null, {
+      ip: undefined,
+      page: 1,
+      limit: 10,
+    });
+  });
+
+  it('refuses a day that does not exist and a start after the end before looking the member up', async () => {
+    const { service, signInsData } = fixtures();
+    // An unknown member: the lookup would answer 404, so a 400 proves the
+    // day checks ran first.
+    const unknown = '665f0c0ffee00000000000ff';
+
+    await expect(
+      service.signIns(unknown, { from: '2026-02-30' }, HQ_ACCESS),
+    ).rejects.toThrow('Dates must be real calendar days written YYYY-MM-DD.');
+    await expect(
+      service.signIns(
+        unknown,
+        { from: '2026-10-29', to: '2026-10-28' },
+        HQ_ACCESS,
+      ),
+    ).rejects.toThrow('The start date is after the end date.');
+    expect(signInsData.pageForMember).not.toHaveBeenCalled();
+  });
+
+  it('refuses an admin outside the member market, an unknown member and a malformed id before any sign-in read', async () => {
+    const { service, signInsData } = fixtures();
+
+    await expect(
+      service.signIns(MEMBER.toHexString(), {}, COUNTRY),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.signIns('665f0c0ffee00000000000ff', {}, HQ_ACCESS),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.signIns('nope', {}, HQ_ACCESS)).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(signInsData.pageForMember).not.toHaveBeenCalled();
   });
 });
 

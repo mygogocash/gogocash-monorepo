@@ -42,6 +42,7 @@ function makeService(options?: {
   dailyCheckin?: { gatherForUser: jest.Mock };
   trackingTaps?: { gatherForUser: jest.Mock };
   goGoPassBilling?: { gatherForUser: jest.Mock };
+  memberSignIns?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -316,6 +317,7 @@ function makeService(options?: {
     options?.dailyCheckin as never,
     options?.trackingTaps as never,
     options?.goGoPassBilling as never,
+    options?.memberSignIns as never,
   );
 
   return {
@@ -1081,5 +1083,41 @@ describe('PdpaGatherService > GoGoPass billing', () => {
     const bundle = await service.gatherForUser(USER_ID);
 
     expect(bundle.goGoPassBilling).toEqual([]);
+  });
+});
+
+/**
+ * #3478: sign-in log rows (time, IP and app build) are the member's own
+ * security records, so an access (PDPA s.30) or portability (s.31) request
+ * must include them. The owning module allowlists the fields.
+ */
+describe('PdpaGatherService > sign-ins', () => {
+  it('gatherForUser > given sign-in rows > then the bundle carries them', async () => {
+    const row = {
+      at: '2026-10-28T02:15:00.000Z',
+      action: 'sign_in',
+      authMethod: 'line',
+      ip: '203.0.113.24',
+      ipTrusted: true,
+      platform: 'ios',
+      appVersion: '1.0.12',
+    };
+    const memberSignIns = {
+      gatherForUser: jest.fn().mockResolvedValue({ signIns: [row] }),
+    };
+    const { service } = makeService({ memberSignIns });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(memberSignIns.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.signIns).toEqual([row]);
+  });
+
+  it('gatherForUser > given the sign-in log is not wired > then an empty section, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.signIns).toEqual([]);
   });
 });

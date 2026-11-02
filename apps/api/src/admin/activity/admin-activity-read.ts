@@ -61,6 +61,9 @@ export const ADMIN_READ_ACTIONS = [
   // #4364 BE-23: who exported the conversion list as CSV (each row names a
   // member's User ID), how many rows, and the kind of search, never the term.
   'conversion.list_exported',
+  // #3478 BE-25: one member's sign-ins on the member page (time, IP and app
+  // build). The entry holds the page numbers, never the IP searched.
+  'member.sign_ins_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

@@ -103,6 +103,7 @@ import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrit
 import { SavedItemsMemberDataService } from 'src/saved/saved-items-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { TrackingTapMemberDataService } from 'src/tracking-tap/tracking-tap-member-data.service';
+import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
@@ -476,6 +477,13 @@ export class UserService {
      */
     @Optional()
     private readonly userIdentities?: UserIdentityService,
+    /**
+     * #3478: the member's sign-in log rows, erased with the account.
+     * Optional like the rest; the module graph always supplies it (pinned by
+     * member-sign-in.module.spec.ts).
+     */
+    @Optional()
+    private readonly memberSignIns?: MemberSignInService,
   ) {}
 
   /**
@@ -3315,6 +3323,24 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Sign-in identity purge failed for user ${userIdHex}, retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #3478: the member's sign-in log (`member_sign_in_events`: time, IP
+      // and app build). Its 90-day expiry is retention, not erasure, so the
+      // rows go with the account. Same retry rule as every step above.
+      try {
+        const wiped = await this.memberSignIns?.purgeForUser(user._id);
+        if ((wiped?.signIns ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped?.signIns} sign-in log row(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Sign-in log purge failed for user ${userIdHex}, retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;
