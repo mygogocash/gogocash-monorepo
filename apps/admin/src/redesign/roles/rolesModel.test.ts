@@ -28,6 +28,7 @@ import {
   roleUpdateBody,
   ticksChanged,
   toggleCustomRolePermission,
+  withSavedRole,
 } from "./rolesModel";
 
 function inListOrder(permissions: string[]): string[] {
@@ -241,10 +242,17 @@ describe("roleDraftProblems", () => {
     expect(roleDraftProblems({ ...draft, label: "ทีมดูแลสมาชิก" })).toEqual({});
   });
 
-  it("keeps what it is for to 200 characters", () => {
+  it("keeps what it is for to 200 characters after trimming", () => {
     expect(
       roleDraftProblems({ ...draft, description: "a".repeat(201) }).description,
     ).toBe(ADMIN_V2_ROLE_DESCRIPTION_MESSAGE);
+    expect(
+      roleDraftProblems({ ...draft, description: "a".repeat(200) }).description,
+    ).toBeUndefined();
+    expect(
+      roleDraftProblems({ ...draft, description: ` ${"a".repeat(200)} ` })
+        .description,
+    ).toBeUndefined();
   });
 
   it("asks for at least one action, and only allowed ones", () => {
@@ -387,6 +395,19 @@ describe("roleUpdateBody: only what changed", () => {
     ).toEqual({ label: "Legacy two" });
   });
 
+  it("a swap of one tick for another, so the count stays the same, sends the new actions", () => {
+    const original = role();
+    expect(
+      roleUpdateBody(original, {
+        label: original.label,
+        description: original.description,
+        permissions: ["users:view", "inbox:view", "banner:view"],
+      }),
+    ).toEqual({
+      permissions: inListOrder(["users:view", "inbox:view", "banner:view"]),
+    });
+  });
+
   it("a tick change on that role sends only allowed actions, in the list's order", () => {
     expect(
       roleUpdateBody(legacy, {
@@ -410,6 +431,15 @@ describe("ticksChanged: against the ticks the editor started with", () => {
     const legacy = role({ permissions: ["users:view", "fee:manage"] });
     expect(ticksChanged(legacy, [])).toBe(true);
     expect(ticksChanged(legacy, ["users:view", "inbox:view"])).toBe(true);
+  });
+
+  it("is true when one tick was swapped for another, so the count is the same", () => {
+    const original = role({ permissions: ["users:view", "inbox:view"] });
+    expect(ticksChanged(original, ["users:view", "banner:view"])).toBe(true);
+    // The same count with an action outside the list cut away still compares
+    // the actions themselves.
+    const legacy = role({ permissions: ["users:view", "fee:manage"] });
+    expect(ticksChanged(legacy, ["inbox:view"])).toBe(true);
   });
 });
 
@@ -458,5 +488,43 @@ describe("draftChanged: whether closing the editor would lose something", () => 
     expect(draftChanged(start, { ...start, permissions: ["users:view"] })).toBe(
       true,
     );
+  });
+
+  it("is true once one tick was swapped for another, so the count is the same", () => {
+    expect(
+      draftChanged(start, {
+        ...start,
+        permissions: ["users:view", "banner:view"],
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("withSavedRole: the list as the server's answer to a save left it", () => {
+  const list = [
+    role({ id: "content_lead", label: "Content lead", adminCount: 2 }),
+    role(),
+  ];
+
+  it("puts an edited role in its own place, with the server's words", () => {
+    const saved = role({ label: "Late shift", permissions: ["users:view"] });
+    const next = withSavedRole(list, saved);
+    expect(next.map((entry) => entry.id)).toEqual([
+      "content_lead",
+      "night_shift",
+    ]);
+    expect(next[1]).toEqual(saved);
+    expect(next[0]).toBe(list[0]);
+    // The list it was given is left as it was.
+    expect(list[1].label).toBe("Night shift");
+  });
+
+  it("adds a role just made at the end", () => {
+    const made = role({ id: "night_owls", label: "Night owls" });
+    expect(withSavedRole(list, made).map((entry) => entry.id)).toEqual([
+      "content_lead",
+      "night_shift",
+      "night_owls",
+    ]);
   });
 });

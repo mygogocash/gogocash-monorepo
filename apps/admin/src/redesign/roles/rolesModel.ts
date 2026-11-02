@@ -293,6 +293,19 @@ export function heldLeftOutNote(
 }
 
 /**
+ * The role list with the server's answer to a save in it: an edited role takes
+ * its own place, a role just made goes at the end. The page shows this until
+ * the list is read again, so a rename or a new role shows at once.
+ */
+export function withSavedRole(
+  roles: readonly AdminV2Role[],
+  saved: AdminV2Role,
+): AdminV2Role[] {
+  if (!roles.some((role) => role.id === saved.id)) return [...roles, saved];
+  return roles.map((role) => (role.id === saved.id ? saved : role));
+}
+
+/**
  * `PUT /admin/roles/:id`: only the keys that changed, so nothing else is
  * rewritten. A rename alone never sends `permissions`, so it never strips an
  * action the role holds outside the allowed list.

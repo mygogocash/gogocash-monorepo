@@ -35,6 +35,8 @@ const api = vi.hoisted(() => ({
   deleteCustomRole: vi.fn(),
   mutation: { enabled: true },
   permissions: {
+    /** The session's API rank. The server takes role writes from a Super Admin only. */
+    apiRole: "superadmin" as string | undefined,
     can: vi.fn((permission: string) => permission === "adminUsers:manage"),
   },
 }));
@@ -64,6 +66,7 @@ vi.mock("next/link", () => ({
 
 import { ROLES_QUERY_KEY } from "@/hooks/useRoles";
 import { makeQueryClient } from "@/lib/query/queryClient";
+import { PERMISSION_CATALOG } from "@/lib/rbac";
 
 import RolesPage from "./RolesPage";
 
@@ -209,6 +212,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ ok: true, id: "night_shift" });
   api.mutation.enabled = true;
+  api.permissions.apiRole = "superadmin";
   api.permissions.can.mockReset();
   api.permissions.can.mockImplementation(
     (permission: string) => permission === "adminUsers:manage",
@@ -250,6 +254,18 @@ describe("RolesPage boards", () => {
 
     expect(screen.getAllByText("Built in")).toHaveLength(5);
     expect(screen.getByRole("button", { name: "Make a role" })).toBeTruthy();
+
+    // The board's words: the subtitle, and the "Can do" column.
+    expect(
+      screen.getByText(
+        "What each role can see and do. Start a new role from a ready set and tick what to add or take away. Countries are set per admin on Admin users, not on the role.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole("table", { name: "Roles" }))
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["Role", "Can do", "Admins", "Built in or Edit"]);
   });
 
   it("1A while loading > grey rows named for the roles", () => {
@@ -281,7 +297,7 @@ describe("RolesPage boards", () => {
     expect(screen.queryByRole("table", { name: "Roles" })).toBe(null);
   });
 
-  it("1B A built-in role opened > read only, can and cannot by area, and Make a role from it", async () => {
+  it("1B A built-in role opened > read only, can and cannot by area, and Make a role from Admin", async () => {
     const user = userEvent.setup();
     renderPage();
     const opener = within(await findRow("Admin")).getByRole("button", {
@@ -290,6 +306,15 @@ describe("RolesPage boards", () => {
     await user.click(opener);
 
     const panel = await screen.findByRole("dialog", { name: "Admin" });
+    // The opened role's row is marked, and only that row.
+    expect((await findRow("Admin")).getAttribute("aria-current")).toBe("true");
+    expect((await findRow("Super Admin")).getAttribute("aria-current")).toBe(
+      null,
+    );
+    // The close button names the role, not a bare "Close".
+    expect(
+      within(panel).getByRole("button", { name: "Close Admin" }),
+    ).toBeTruthy();
     expect(within(panel).getByText("Built in")).toBeTruthy();
     expect(panel.textContent).toContain(`${B.admin.length} actions · 3 admins`);
     expect(panel.textContent).toContain(
@@ -312,7 +337,7 @@ describe("RolesPage boards", () => {
     expect(within(panel).queryByRole("button", { name: /^Edit/ })).toBe(null);
     expect(within(panel).queryByRole("button", { name: /^Delete/ })).toBe(null);
     expect(
-      within(panel).getByRole("button", { name: "Make a role from it" }),
+      within(panel).getByRole("button", { name: "Make a role from Admin" }),
     ).toBeTruthy();
 
     await user.keyboard("{Escape}");
@@ -322,14 +347,14 @@ describe("RolesPage boards", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("1B Make a role from it > starts from that role's actions, cut down, and names what stays behind", async () => {
+  it("1B Make a role from Admin > starts from that role's actions, cut down, and names what stays behind", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
       within(await findRow("Admin")).getByRole("button", { name: "Admin" }),
     );
     await user.click(
-      await screen.findByRole("button", { name: "Make a role from it" }),
+      await screen.findByRole("button", { name: "Make a role from Admin" }),
     );
 
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
@@ -375,6 +400,25 @@ describe("RolesPage boards", () => {
     await user.click(opener);
 
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    // The board's order: Name, Start from, What it is for, then the ticks.
+    const name = within(editor).getByRole("textbox", { name: "Name" });
+    const start = within(editor).getByRole("combobox", { name: "Start from" });
+    const purpose = within(editor).getByRole("textbox", {
+      name: /What it is for/,
+    });
+    const firstTick = within(editor).getAllByRole("checkbox")[0];
+    for (const [before, after] of [
+      [name, start],
+      [start, purpose],
+      [purpose, firstTick],
+    ]) {
+      expect(
+        before.compareDocumentPosition(after) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    // The running count under the ticks, named for the role being made.
+    expect(within(editor).getByText("New role: 0 actions")).toBeTruthy();
     const offered = tickNames(editor);
     expect(offered.length).toBe(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.length);
     for (const never of [
@@ -405,9 +449,16 @@ describe("RolesPage boards", () => {
     );
 
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Night owls",
     );
+    const ticked = (
+      within(editor).getAllByRole("checkbox") as HTMLInputElement[]
+    ).filter((tick) => tick.checked).length;
+    expect(ticked).toBeGreaterThan(1);
+    expect(
+      within(editor).getByText(`Night owls: ${ticked} actions`),
+    ).toBeTruthy();
     await user.type(
       within(editor).getByRole("textbox", { name: /What it is for/ }),
       "Pays out after hours.",
@@ -447,6 +498,64 @@ describe("RolesPage boards", () => {
     expect(api.createCustomRole).not.toHaveBeenCalled();
   });
 
+  it("1C before the first Make role > an empty editor shows no problem yet", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+
+    expect(editor.textContent).not.toContain(ADMIN_V2_ROLE_LABEL_MESSAGE);
+    expect(editor.textContent).not.toContain(ADMIN_V2_ROLE_PERMISSIONS_MESSAGE);
+    expect(within(editor).queryByRole("alert")).toBe(null);
+    expect(
+      within(editor)
+        .getByRole("textbox", { name: "Name" })
+        .getAttribute("aria-invalid"),
+    ).not.toBe("true");
+  });
+
+  it("1C what it is for over 200 characters > focus goes to that field, and nothing is sent", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.type(
+      within(editor).getByRole("textbox", { name: "Name" }),
+      "Night owls",
+    );
+    await user.click(box(editor, "View customers"));
+    const purpose = within(editor).getByRole("textbox", {
+      name: /What it is for/,
+    });
+    await user.click(purpose);
+    await user.paste("a".repeat(201));
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+
+    expect(document.activeElement).toBe(purpose);
+    expect(purpose.getAttribute("aria-invalid")).toBe("true");
+    expect(api.createCustomRole).not.toHaveBeenCalled();
+  });
+
+  it("1C each tick > is described by what the action does", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    const describedBy = box(editor, "View customers").getAttribute(
+      "aria-describedby",
+    );
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")?.textContent).toBe(
+      PERMISSION_CATALOG["users:view"].description,
+    );
+  });
+
   it("1C a check that fails > focus goes to the first field with a problem, and the actions problem is announced", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -456,7 +565,7 @@ describe("RolesPage boards", () => {
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     const invalidOnFocus: (string | null)[] = [];
     within(editor)
-      .getByRole("textbox", { name: "Role name" })
+      .getByRole("textbox", { name: "Name" })
       .addEventListener("focus", (event) =>
         invalidOnFocus.push(
           (event.target as HTMLElement).getAttribute("aria-invalid"),
@@ -464,7 +573,7 @@ describe("RolesPage boards", () => {
       );
     await user.click(within(editor).getByRole("button", { name: "Make role" }));
 
-    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    const name = within(editor).getByRole("textbox", { name: "Name" });
     expect(document.activeElement).toBe(name);
     expect(name.getAttribute("aria-invalid")).toBe("true");
     // Focus lands once the problem is drawn, so it is read out with the field.
@@ -492,7 +601,7 @@ describe("RolesPage boards", () => {
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Admin team",
     );
     await user.click(
@@ -506,6 +615,29 @@ describe("RolesPage boards", () => {
     expect(screen.getByRole("dialog", { name: "Make a role" })).toBeTruthy();
   });
 
+  it("1C a refused save, then Make role again > the old refusal clears while the second save runs", async () => {
+    const user = userEvent.setup();
+    api.createCustomRole
+      .mockRejectedValueOnce(refusal(409, ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE))
+      .mockReturnValueOnce(new Promise(() => {}));
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.type(
+      within(editor).getByRole("textbox", { name: "Name" }),
+      "Admin team",
+    );
+    await user.click(box(editor, "View customers"));
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+    await within(editor).findByRole("alert");
+
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+    await waitFor(() => expect(api.createCustomRole).toHaveBeenCalledTimes(2));
+    expect(within(editor).queryByRole("alert")).toBe(null);
+  });
+
   it("1C a refused save, then another editor > the new editor starts without the old refusal", async () => {
     const user = userEvent.setup();
     api.createCustomRole.mockRejectedValue(
@@ -517,7 +649,7 @@ describe("RolesPage boards", () => {
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Admin team",
     );
     await user.click(box(editor, "View customers"));
@@ -552,7 +684,7 @@ describe("RolesPage boards", () => {
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Night owls",
     );
     await user.click(box(editor, "View customers"));
@@ -569,6 +701,35 @@ describe("RolesPage boards", () => {
     expect(
       await screen.findByRole("dialog", { name: "Content lead" }),
     ).toBeTruthy();
+  });
+
+  it("1C a role just made, while the list reads again > it opens at once, and its row is in the list", async () => {
+    const user = userEvent.setup();
+    api.createCustomRole.mockImplementation(async () => {
+      // The reread after the save never answers.
+      api.getRoleList.mockReturnValue(new Promise(() => {}));
+      return { ...NIGHT_SHIFT, id: "night_owls", label: "Night owls" };
+    });
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Make a role" }),
+    );
+    const editor = await screen.findByRole("dialog", { name: "Make a role" });
+    await user.type(
+      within(editor).getByRole("textbox", { name: "Name" }),
+      "Night owls",
+    );
+    await user.click(box(editor, "View customers"));
+    await user.click(within(editor).getByRole("button", { name: "Make role" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Night owls" }),
+    ).toBeTruthy();
+    expect((await findRow("Night owls")).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    // The role it was copied from keeps its own row.
+    expect(await findRow("Night shift")).toBeTruthy();
   });
 
   it("1C Escape > closes the panel and focus goes back to Make a role", async () => {
@@ -593,7 +754,7 @@ describe("RolesPage boards", () => {
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Night owls",
     );
     await user.click(
@@ -612,6 +773,13 @@ describe("RolesPage boards", () => {
     const ticks = within(editor).getAllByRole("checkbox") as HTMLInputElement[];
     expect(ticks.length).toBe(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.length);
     for (const tick of ticks) expect(tick.disabled).toBe(true);
+    for (const field of [
+      within(editor).getByRole("textbox", { name: "Name" }),
+      within(editor).getByRole("combobox", { name: "Start from" }),
+      within(editor).getByRole("textbox", { name: /What it is for/ }),
+    ]) {
+      expect((field as HTMLInputElement).disabled).toBe(true);
+    }
     await user.keyboard("{Escape}");
     await user.click(
       within(editor).getByRole("button", { name: "Close without saving" }),
@@ -635,7 +803,7 @@ describe("RolesPage boards", () => {
       await screen.findByRole("button", { name: "Make a role" }),
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
-    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    const name = within(editor).getByRole("textbox", { name: "Name" });
     await user.type(name, "Night owls");
 
     const row = within(await findRow("Night shift")).getByRole("button", {
@@ -697,10 +865,14 @@ describe("RolesPage boards", () => {
     expect(
       (
         within(editor).getByRole("textbox", {
-          name: "Role name",
+          name: "Name",
         }) as HTMLInputElement
       ).value,
     ).toBe("Night shift");
+    // A custom role keeps its own actions: an edit never offers a ready set.
+    expect(within(editor).queryByRole("combobox", { name: "Start from" })).toBe(
+      null,
+    );
     await user.click(
       within(editor).getByRole("checkbox", { name: "Reply in customer inbox" }),
     );
@@ -714,6 +886,141 @@ describe("RolesPage boards", () => {
           ADMIN_V2_CUSTOM_ROLE_PERMISSIONS.indexOf(b),
       ),
     });
+  });
+
+  it("Edit a custom role > swapping one tick for another, so the count stays the same, sends the new actions", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      within(await findRow("Night shift")).getByRole("button", {
+        name: "Edit Night shift",
+      }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Night shift",
+    });
+    await user.click(box(editor, "Reply in customer inbox"));
+    await user.click(box(editor, "View banners"));
+    expect(within(editor).getByText("Night shift: 3 actions")).toBeTruthy();
+    await user.click(within(editor).getByRole("button", { name: "Save role" }));
+
+    await waitFor(() => expect(api.updateCustomRole).toHaveBeenCalledTimes(1));
+    expect(api.updateCustomRole).toHaveBeenCalledWith("night_shift", {
+      permissions: inListOrder(["users:view", "inbox:view", "banner:view"]),
+    });
+  });
+
+  it("Edit a custom role > swapping ticks, then Escape, asks before throwing the change away", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      within(await findRow("Night shift")).getByRole("button", {
+        name: "Edit Night shift",
+      }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Night shift",
+    });
+    await user.click(box(editor, "Reply in customer inbox"));
+    await user.click(box(editor, "View banners"));
+    await user.keyboard("{Escape}");
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Discard your changes to Night shift?",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Edit Night shift" })).toBe(
+      editor,
+    );
+  });
+
+  it("Edit a custom role > Save with no change sends nothing and closes the editor", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      within(await findRow("Night shift")).getByRole("button", {
+        name: "Edit Night shift",
+      }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Night shift",
+    });
+    await user.click(within(editor).getByRole("button", { name: "Save role" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit Night shift" })).toBe(
+        null,
+      ),
+    );
+    expect(api.updateCustomRole).not.toHaveBeenCalled();
+  });
+
+  it("Edit a custom role > after a rename, the panel and the row show the new name at once, while the list reads again", async () => {
+    const user = userEvent.setup();
+    api.updateCustomRole.mockImplementation(
+      async (_id: string, body: Partial<AdminV2Role>) => {
+        // The reread after the save never answers.
+        api.getRoleList.mockReturnValue(new Promise(() => {}));
+        return { ...NIGHT_SHIFT, ...body };
+      },
+    );
+    renderPage();
+    await user.click(
+      within(await findRow("Night shift")).getByRole("button", {
+        name: "Edit Night shift",
+      }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Night shift",
+    });
+    const name = within(editor).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Late shift");
+    await user.click(within(editor).getByRole("button", { name: "Save role" }));
+
+    const panel = await screen.findByRole("dialog", { name: "Late shift" });
+    expect(panel.textContent).toContain("Answers members after hours.");
+    expect(await findRow("Late shift")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Night shift" })).toBe(null);
+    expect(api.getRoleList).toHaveBeenCalledTimes(2);
+  });
+
+  it("Edit on one row while another role is open, then Close > focus goes back to that row's Edit", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openRole("Content lead");
+    const edit = within(await findRow("Night shift")).getByRole("button", {
+      name: "Edit Night shift",
+    });
+    await user.click(edit);
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit Night shift",
+    });
+    await user.click(
+      within(editor).getByRole("button", { name: "Close without saving" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit Night shift" })).toBe(
+        null,
+      ),
+    );
+    expect(document.activeElement).toBe(edit);
+  });
+
+  it("Make a role while a role is open, then Escape > focus goes back to Make a role", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openRole("Content lead");
+    const make = screen.getByRole("button", { name: "Make a role" });
+    await user.click(make);
+    await screen.findByRole("dialog", { name: "Make a role" });
+    await user.keyboard("{Escape}");
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Make a role" })).toBe(null),
+    );
+    expect(document.activeElement).toBe(make);
   });
 
   it("Edit one role, then Edit on another's row > the second editor holds that role's words and ticks, and saves onto it only", async () => {
@@ -741,7 +1048,7 @@ describe("RolesPage boards", () => {
     expect(
       (
         within(editor).getByRole("textbox", {
-          name: "Role name",
+          name: "Name",
         }) as HTMLInputElement
       ).value,
     ).toBe("Content lead");
@@ -811,7 +1118,7 @@ describe("RolesPage boards", () => {
     const editor = await screen.findByRole("dialog", {
       name: "Edit Legacy fees",
     });
-    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    const name = within(editor).getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "Legacy fee desk");
     await user.click(within(editor).getByRole("button", { name: "Save role" }));
@@ -850,7 +1157,7 @@ describe("RolesPage boards", () => {
       "Saving only the name or what it is for keeps them.",
     );
 
-    const name = within(editor).getByRole("textbox", { name: "Role name" });
+    const name = within(editor).getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "Legacy two");
     await user.click(within(editor).getByRole("button", { name: "Save role" }));
@@ -938,6 +1245,51 @@ describe("RolesPage boards", () => {
       screen.getByRole("button", { name: "Make a role" }),
     );
     expect(catalogIsStale(client)).toBe(true);
+  });
+
+  it("1D while the delete is sent > the question's Delete role is off, so a second press sends nothing", async () => {
+    const user = userEvent.setup();
+    api.deleteCustomRole.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const panel = await openRole("Night shift");
+    await user.click(
+      within(panel).getByRole("button", { name: "Delete role" }),
+    );
+    const ask = await screen.findByRole("dialog", {
+      name: "Delete Night shift?",
+    });
+    const confirm = within(ask).getByRole("button", {
+      name: "Delete role",
+    }) as HTMLButtonElement;
+    await user.click(confirm);
+    await waitFor(() => expect(api.deleteCustomRole).toHaveBeenCalledTimes(1));
+
+    expect(confirm.disabled).toBe(true);
+    await user.click(confirm);
+    expect(api.deleteCustomRole).toHaveBeenCalledTimes(1);
+  });
+
+  it("1D a role deleted, while the list reads again > its panel closes at once", async () => {
+    const user = userEvent.setup();
+    api.deleteCustomRole.mockImplementation(async (id: string) => {
+      // The reread after the delete never answers.
+      api.getRoleList.mockReturnValue(new Promise(() => {}));
+      return { ok: true, id };
+    });
+    renderPage();
+    const panel = await openRole("Night shift");
+    await user.click(
+      within(panel).getByRole("button", { name: "Delete role" }),
+    );
+    const ask = await screen.findByRole("dialog", {
+      name: "Delete Night shift?",
+    });
+    await user.click(within(ask).getByRole("button", { name: "Delete role" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /Night shift/ })).toBe(null),
+    );
+    expect(api.deleteCustomRole).toHaveBeenCalledTimes(1);
   });
 
   it("1D a role admins still hold > Delete is off, and the panel says to move them on Admin users first", async () => {
@@ -1181,7 +1533,14 @@ describe("RolesPage boards", () => {
     expect(panel.textContent).toContain("3 actions");
     expect(panel.textContent).toContain("Waiting on the server");
     expect(panel.textContent).not.toContain("No admins");
-    expect(panel.textContent).not.toMatch(/\b0 admins\b/);
+    // No number stands in for the missing count, in the counts line or the
+    // holders line under Delete.
+    expect(panel.textContent).not.toMatch(/(\d+|undefined|NaN) admins?\b/);
+    expect(panel.textContent).not.toContain("has this role");
+    expect(panel.textContent).not.toContain("have this role");
+    expect((await findRow("Night shift")).textContent).not.toMatch(
+      /(\d+|undefined|NaN) admins?\b/,
+    );
   });
 
   it("1B back on Roles after the admins moved on Admin users > the list reads again, and Delete is live", async () => {
@@ -1225,10 +1584,20 @@ describe("RolesPage boards", () => {
     api.getRoleList.mockRejectedValue(refusal(500, "Internal server error"));
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Could not load roles");
+    expect(alert.textContent).toContain("Could not load the roles");
     expect(alert.textContent).toContain("Internal server error");
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(api.getRoleList).toHaveBeenCalledTimes(2));
+  });
+
+  it("1E Could not load, with no reason from the server > the board's words", async () => {
+    api.getRoleList.mockRejectedValue({});
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load the roles");
+    expect(alert.textContent).toContain(
+      "The server did not answer. Try again in a moment.",
+    );
   });
 });
 
@@ -1259,7 +1628,32 @@ describe("RolesPage permissions", () => {
     );
     const viewer = await screen.findByRole("dialog", { name: "Viewer" });
     expect(
-      within(viewer).queryByRole("button", { name: "Make a role from it" }),
+      within(viewer).queryByRole("button", { name: /^Make a role from/ }),
+    ).toBe(null);
+    expect(screen.queryByText("Waiting on the server")).toBe(null);
+  });
+
+  it("a custom role holding adminUsers:manage > reads only, since the server takes role writes from a Super Admin only", async () => {
+    const user = userEvent.setup();
+    // `@Roles('superadmin')` on POST, PUT and DELETE /admin/roles caps a
+    // custom role below it, whatever permission it holds.
+    api.permissions.apiRole = "night_shift";
+    renderPage();
+
+    const night = await findRow("Night shift");
+    expect(api.permissions.can("adminUsers:manage")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Make a role" })).toBe(null);
+    expect(within(night).queryByRole("button", { name: /^Edit / })).toBe(null);
+
+    const custom = await openRole("Night shift");
+    expect(within(custom).queryByRole("button", { name: /^Edit/ })).toBe(null);
+    expect(within(custom).queryByRole("button", { name: /^Delete/ })).toBe(
+      null,
+    );
+    await user.keyboard("{Escape}");
+    const admin = await openRole("Admin");
+    expect(
+      within(admin).queryByRole("button", { name: /^Make a role from/ }),
     ).toBe(null);
     expect(screen.queryByText("Waiting on the server")).toBe(null);
   });
@@ -1272,7 +1666,7 @@ describe("RolesPage permissions", () => {
     );
     const editor = await screen.findByRole("dialog", { name: "Make a role" });
     await user.type(
-      within(editor).getByRole("textbox", { name: "Role name" }),
+      within(editor).getByRole("textbox", { name: "Name" }),
       "Night owls",
     );
     await user.click(box(editor, "View customers"));
