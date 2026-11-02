@@ -6,7 +6,14 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Ref,
+} from "react";
 
 import { decideReferralClaim } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -33,6 +40,7 @@ import {
   decidedByWords,
   decisionBody,
   evidenceWords,
+  hasServerAnswer,
   inviterWord,
   isWaiting,
   namedBy,
@@ -70,21 +78,65 @@ export function AgePill({ age, prefix }: { age: ClaimAge; prefix?: string }) {
   );
 }
 
+/**
+ * A decision's refusal or failure in words: an alert that can take focus, so
+ * focus lands on the words and never falls to the page body.
+ */
+export function AlertLine({
+  text,
+  ref,
+}: {
+  text: string;
+  ref?: Ref<HTMLParagraphElement>;
+}) {
+  return (
+    <p
+      ref={ref}
+      role="alert"
+      tabIndex={-1}
+      className="text-ggc-body text-ggc-danger m-0"
+    >
+      {text}
+    </p>
+  );
+}
+
 function ClaimPill({ claim }: { claim: ReferralClaim }) {
   if (claim.status === "approved") return <StatusPill status="Approved" />;
   if (claim.status === "rejected") return <StatusPill status="Rejected" />;
   return <StatusPill status="Waiting" />;
 }
 
+/**
+ * What came back for a decision: settled one way, refused in words (a 200
+ * refusal or a 4xx, nothing saved), or no clear answer (a 5xx, an edge 502
+ * or 504, or a network failure: it may have been saved).
+ */
+export type ClaimAnswer =
+  | { kind: "settled"; outcome: "approved" | "rejected" }
+  | { kind: "words"; text: string }
+  | { kind: "unknown" };
+
+/**
+ * A refusal, a failure or no clear answer the open panel shows; a new object
+ * for every answer. `unknown` keeps that panel's decision off for good.
+ */
+export type ClaimWords = { text: string; unknown: boolean; n: number };
+
 type Props = {
   /** The claim open in the panel, as its row was when opened; null closes it. */
   claim: ReferralClaim | null;
   canDecide: boolean;
-  /** The page's clock, read once, for the age. */
+  /** The time ages count from: the page's latest list read. */
   nowMs: number;
+  /** The last refusal or failure of the open claim, answered while its panel was open. */
+  words: ClaimWords | null;
   onClose: () => void;
-  /** A decision the server settled: the page closes the panel and says what happened. */
-  onDecided: (claimId: string, outcome: "approved" | "rejected") => void;
+  /**
+   * The server answered a decision, even one whose panel has closed since:
+   * the page closes the panel on a settled answer and says what happened.
+   */
+  onAnswered: (claim: ReferralClaim, answer: ClaimAnswer) => void;
 };
 
 /**
@@ -97,8 +149,9 @@ export default function ClaimReviewPanel({
   claim,
   canDecide,
   nowMs,
+  words,
   onClose,
-  onDecided,
+  onAnswered,
 }: Props) {
   const age = claim && isWaiting(claim) ? claimAge(claim.filedAt, nowMs) : null;
   return (
@@ -118,7 +171,8 @@ export default function ClaimReviewPanel({
           key={claim.id}
           claim={claim}
           canDecide={canDecide}
-          onDecided={onDecided}
+          words={words}
+          onAnswered={onAnswered}
         />
       ) : null}
     </DetailPanel>
@@ -127,14 +181,19 @@ export default function ClaimReviewPanel({
 
 type Step = "review" | "reject";
 
+/** One press of Approve or Reject claim: the body and what the answer is read against. */
+type Sent = { body: DecisionBody; approve: boolean; foundByHand: boolean };
+
 function ClaimBody({
   claim,
   canDecide,
-  onDecided,
+  words,
+  onAnswered,
 }: {
   claim: ReferralClaim;
   canDecide: boolean;
-  onDecided: Props["onDecided"];
+  words: ClaimWords | null;
+  onAnswered: Props["onAnswered"];
 }) {
   const queryClient = useQueryClient();
   const reasonId = useId();
@@ -143,19 +202,58 @@ function ClaimBody({
   const [reason, setReason] = useState("");
   const [lookup, setLookup] = useState("");
   const [member, setMember] = useState<AdminV2MemberLookupHit | null>(null);
-  const [outcome, setOutcome] = useState<string | null>(null);
+  // The words a step change or a new press has moved past.
+  const [past, setPast] = useState<ClaimWords | null>(null);
+  const wordsRef = useRef<HTMLParagraphElement>(null);
+  const shown = words !== null && words !== past ? words.text : null;
 
   // The key names the claim, so a panel reopened while its decision runs sees it.
   const decisionKey = [...CLAIMS_QUERY_ROOT, "decide", claim.id];
   const decide = useMutation({
     mutationKey: decisionKey,
-    mutationFn: (body: DecisionBody) => decideReferralClaim(claim.id, body),
-    // Any answer can move a claim between tabs, a refusal too.
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    mutationFn: (sent: Sent) => decideReferralClaim(claim.id, sent.body),
+    // The answer is handled here, not in mutate(): these run for every call,
+    // even after the panel closed, so the page can still say what happened.
+    onSuccess: (answer, sent) => {
+      onAnswered(
+        claim,
+        answer.settled
+          ? { kind: "settled", outcome: sent.approve ? "approved" : "rejected" }
+          : {
+              kind: "words",
+              text: refusalWords(answer.status, sent.foundByHand),
+            },
+      );
     },
+    // Only a 4xx is the server's answer; a 5xx or no answer may have saved.
+    onError: (error) => {
+      onAnswered(
+        claim,
+        hasServerAnswer(error)
+          ? {
+              kind: "words",
+              text: `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
+            }
+          : { kind: "unknown" },
+      );
+    },
+    // Any answer can move a claim between tabs, a refusal too. Returning the
+    // read keeps this claim's decision running until the list has been read
+    // again: the decide call has no idempotency key, so no panel may decide
+    // the claim again from a row read before the answer.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT }),
   });
   const deciding = useIsMutating({ mutationKey: decisionKey }) > 0;
+  // No clear answer: this panel's row may be out of date, so it decides
+  // nothing more; the claim is opened again from the list.
+  const locked = decide.isPending || deciding || words?.unknown === true;
+
+  // The pressed button was off while the request ran, so focus may have left
+  // the panel: a refusal or a failure moves it to the words, never the body.
+  useEffect(() => {
+    if (words) wordsRef.current?.focus();
+  }, [words]);
 
   // A step change moves focus to the Why box, so focus never falls to the page
   // when the pressed button leaves. Not on open: DetailPanel moves focus in.
@@ -172,34 +270,22 @@ function ClaimBody({
 
   function goTo(next: Step) {
     setStep(next);
-    setOutcome(null);
+    setPast(words);
     setTurns((count) => count + 1);
   }
 
   function send(approve: boolean) {
-    setOutcome(null);
-    decide.mutate(
-      decisionBody({
+    setPast(words);
+    decide.mutate({
+      body: decisionBody({
         approve,
         foundByHand,
         friendId: member?.userId ?? null,
         reason,
       }),
-      {
-        onSuccess: (answer) => {
-          if (answer.settled) {
-            onDecided(claim.id, approve ? "approved" : "rejected");
-            return;
-          }
-          setOutcome(refusalWords(answer.status, foundByHand));
-        },
-        onError: (error) => {
-          setOutcome(
-            `Not saved. ${getApiErrorMessage(error, "The server did not answer.")}`,
-          );
-        },
-      },
-    );
+      approve,
+      foundByHand,
+    });
   }
 
   const named = namedBy(claim);
@@ -266,7 +352,7 @@ function ClaimBody({
             onMemberChange={setMember}
             frozenNote={APPROVE_FROZEN_NOTE}
             hint="An email, a phone number or a member ID. Approving needs the account."
-            disabled={decide.isPending}
+            disabled={locked}
           />
         </DetailPanelSection>
       ) : null}
@@ -286,7 +372,7 @@ function ClaimBody({
               help={step === "reject" ? "Needed to reject." : undefined}
               value={reason}
               maxLength={REASON_MAX_LENGTH}
-              disabled={decide.isPending || deciding}
+              disabled={locked}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                 setReason(event.target.value)
               }
@@ -301,22 +387,18 @@ function ClaimBody({
                 {APPROVE_EFFECT}
               </p>
             ) : null}
-            {outcome ? (
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                {outcome}
-              </p>
-            ) : null}
+            {shown ? <AlertLine ref={wordsRef} text={shown} /> : null}
             {step === "review" ? (
               <div className="flex flex-wrap gap-2">
                 <Button
-                  disabled={decide.isPending || deciding || !canApprove}
+                  disabled={locked || !canApprove}
                   onClick={() => send(true)}
                 >
                   Approve
                 </Button>
                 <Button
                   variant="dangerOutline"
-                  disabled={decide.isPending || deciding}
+                  disabled={locked}
                   onClick={() => goTo("reject")}
                 >
                   Reject
@@ -326,14 +408,14 @@ function ClaimBody({
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="secondary"
-                  disabled={decide.isPending}
+                  disabled={locked}
                   onClick={() => goTo("review")}
                 >
                   Back
                 </Button>
                 <Button
                   variant="danger"
-                  disabled={decide.isPending || reason.trim() === ""}
+                  disabled={locked || reason.trim() === ""}
                   onClick={() => send(false)}
                 >
                   Reject claim

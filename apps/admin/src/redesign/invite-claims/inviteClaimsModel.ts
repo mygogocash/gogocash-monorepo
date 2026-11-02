@@ -43,6 +43,18 @@ export const APPROVED_DONE =
 export const REJECTED_DONE =
   "Rejected. The inviter reads Not found in the app.";
 
+/**
+ * No clear answer to a decision, in its own panel (#5226). The decide call
+ * carries no idempotency key, so this panel never sends it again: the claim
+ * is opened again from the list once the list has been read.
+ */
+export const DECISION_UNKNOWN =
+  "We could not confirm the result, so the decision may have been saved. Close this claim and open it again from the list to see where it stands.";
+
+/** The same, on the page, for a claim whose panel is not showing it. */
+export const DECISION_UNKNOWN_AWAY =
+  "We could not confirm the result, so the decision may have been saved. Open the claim again from the list to see where it stands.";
+
 export const LIST_LINE: Record<ClaimTab, string> = {
   pending:
     "Waiting claims, oldest first. A claim waiting more than 3 days shows its age in amber.",
@@ -164,6 +176,26 @@ export function refusalWords(status: string, foundByHand: boolean): string {
   return (
     REFUSALS.get(status) ?? "The claim was not settled. Nothing was changed."
   );
+}
+
+/**
+ * True when the API itself answered a decision (#5226, as on page 17 in
+ * #5218): a 4xx only, which saved nothing. Any 5xx is no answer, even one in
+ * the API's own `{ statusCode, message }` shape, because it can come after
+ * the decision was written; so is an edge 502 or 504, or a network failure.
+ * Then the decision may have been saved (the page checklist's rule 9). The
+ * admin axios client rejects with the response itself (`status`, `data`); a
+ * raw AxiosError carries `response`.
+ */
+export function hasServerAnswer(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const reply = (
+    typeof (error as { status?: unknown }).status === "number"
+      ? error
+      : (error as { response?: unknown }).response
+  ) as { status?: unknown } | null | undefined;
+  if (typeof reply?.status !== "number") return false;
+  return reply.status >= 400 && reply.status < 500;
 }
 
 const MEMBER_ID = /^[0-9a-f]{24}$/i;

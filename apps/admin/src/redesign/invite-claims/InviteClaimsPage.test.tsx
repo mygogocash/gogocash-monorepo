@@ -37,8 +37,11 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({ apiRole: h.perms.apiRole }),
 }));
 
+import { makeQueryClient } from "@/lib/query/queryClient";
+
 import { EMPTY_VALUE } from "../format";
 import InviteClaimsPage from "./InviteClaimsPage";
+import { CLAIMS_QUERY_ROOT } from "./inviteClaimsModel";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -186,6 +189,21 @@ function renderPage() {
   );
 }
 
+/**
+ * The page on the app's own query client (makeQueryClient: no read on mount or
+ * focus, a 2-minute staleTime, a 30-minute cache), handed back so a test can
+ * read the list again (#5226).
+ */
+function renderOnAppClient() {
+  const client = makeQueryClient();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <InviteClaimsPage />
+    </QueryClientProvider>,
+  );
+  return { client, ...view };
+}
+
 async function openClaim(
   user: ReturnType<typeof userEvent.setup>,
   name: string,
@@ -203,6 +221,365 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+describe("Invite claims: a decision's answer and the list after it (#5226)", () => {
+  const SETTLED_LINE =
+    "Claim from somchai.j: Approved. The inviter earns from this friend's next approved purchase.";
+  const REFUSED_LINE =
+    "Claim from somchai.j: Not approved. This friend gained an inviter while the claim waited. Nothing was changed.";
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Presses Approve on a claim and holds its answer until the test gives it. */
+  async function approveAndHold(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+  ) {
+    let answer: (value: unknown) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    h.decideReferralClaim.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          fail = reject;
+        }),
+    );
+    const dialog = await openClaim(user, `Review claim from ${name}`);
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
+    return {
+      answer: (value: unknown) => answer(value),
+      fail: (error: unknown) => fail(error),
+    };
+  }
+
+  function pager() {
+    return within(
+      screen.getByRole("navigation", { name: "Invite claims pages" }),
+    );
+  }
+
+  function firstRow() {
+    const table = screen.getByRole("table", { name: "Invite claims" });
+    return within(within(table).getAllByRole("row")[1]);
+  }
+
+  /** Waiting claims; a decision takes its claim off the list, as the server does. */
+  function serveDecided(claims: ReferralClaim[]) {
+    const server = { waiting: claims };
+    h.decideReferralClaim.mockImplementation(async (claimId: string) => {
+      server.waiting = server.waiting.filter((row) => row.id !== claimId);
+      return { settled: true, status: "approved" };
+    });
+    return server;
+  }
+
+  it("an approval answered after Escape shows on the page, naming the inviter, and takes focus", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    held.answer({ settled: true, status: "approved" });
+    expect(await screen.findByText(SETTLED_LINE)).toHaveFocus();
+  });
+
+  it("a refusal answered after Escape shows on the page in words, naming the inviter, and takes focus", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    held.answer({ settled: false, status: "already_referred" });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(REFUSED_LINE);
+    expect(alert).toHaveFocus();
+  });
+
+  it("a 500 in the API's own shape, answered after Escape, says the decision may have been saved, naming the inviter", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    await user.keyboard("{Escape}");
+    // What the admin client rejects with: the response, in the API's own shape.
+    held.fail({
+      status: 500,
+      data: { statusCode: 500, message: "Internal server error" },
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Claim from somchai.j: We could not confirm the result, so the decision may have been saved. Open the claim again from the list to see where it stands.",
+    );
+    expect(alert).not.toHaveTextContent("Not saved");
+    expect(alert).toHaveFocus();
+  });
+
+  it("an approval answered while another claim's panel is open leaves that panel open, with its focus", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    const other = await openClaim(user, "Review claim from niran.k");
+    held.answer({ settled: true, status: "approved" });
+    expect(await screen.findByText(SETTLED_LINE)).not.toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Claim from niran.k" })).toBe(
+      other,
+    );
+    expect(other).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("a refusal answered while another claim's panel is open stays out of that panel and leaves its focus", async () => {
+    serve({ pending: WAITING });
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const held = await approveAndHold(user, "somchai.j");
+    const other = await openClaim(user, "Review claim from niran.k");
+    held.answer({ settled: false, status: "already_referred" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED_LINE);
+    expect(within(other).queryByRole("alert")).toBeNull();
+    expect(other).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("a refused Approve, then a 403, move focus to the words in the panel", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim
+      .mockResolvedValueOnce({ settled: false, status: "already_referred" })
+      .mockRejectedValueOnce(serverError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    const approve = within(dialog).getByRole("button", { name: "Approve" });
+    await user.click(approve);
+    const refused = await within(dialog).findByRole("alert");
+    expect(refused).toHaveTextContent(
+      "Not approved. This friend gained an inviter while the claim waited. Nothing was changed.",
+    );
+    expect(refused).toHaveFocus();
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        `Not saved. ${FORBIDDEN}`,
+      ),
+    );
+    expect(within(dialog).getByRole("alert")).toHaveFocus();
+  });
+
+  it("a 502 page from the edge in the open panel says the decision may have been saved, keeps the decision off after the list is read again, and takes focus", async () => {
+    serve({ pending: WAITING });
+    h.decideReferralClaim.mockRejectedValue({
+      status: 502,
+      data: "<html>502 Bad Gateway</html>",
+    });
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from somchai.j");
+    const before = h.getReferralClaims.mock.calls.length;
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "We could not confirm the result, so the decision may have been saved. Close this claim and open it again from the list to see where it stands.",
+    );
+    expect(alert).toHaveFocus();
+    // The list has been read again and the decision is over: this panel's row
+    // may be out of date, so it still decides nothing.
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(h.getReferralClaims.mock.calls.length).toBeGreaterThan(before);
+    for (const name of ["Approve", "Reject"]) {
+      expect(within(dialog).getByRole("button", { name })).toBeDisabled();
+    }
+    expect(
+      within(dialog).getByRole("textbox", { name: "Why (optional)" }),
+    ).toBeDisabled();
+  });
+
+  it("after no answer, a reopened panel stays off until the list has been read again", async () => {
+    let reads: Promise<void> | null = null;
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (reads) await reads;
+      return pageOf(WAITING, params);
+    });
+    h.decideReferralClaim.mockRejectedValue(
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const first = await openClaim(user, "Review claim from somchai.j");
+    let release: () => void = () => undefined;
+    reads = new Promise((resolve) => {
+      release = resolve;
+    });
+    await user.click(within(first).getByRole("button", { name: "Approve" }));
+    expect(await within(first).findByRole("alert")).toHaveTextContent(
+      "We could not confirm the result, so the decision may have been saved.",
+    );
+    await user.keyboard("{Escape}");
+    // The decide call has no idempotency key: no new decision before the read.
+    const again = await openClaim(user, "Review claim from somchai.j");
+    const approve = within(again).getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(
+      within(again).getByRole("button", { name: "Reject" }),
+    ).toBeDisabled();
+    release();
+    await waitFor(() => expect(approve).toBeEnabled());
+  });
+
+  it("ages follow the latest list read: 71 h 59 min turns amber after a read 2 minutes later, in the table and the panel, and paging keeps it", async () => {
+    const start = Date.now();
+    const aging = claim({
+      id: "66f1c2a9e4b07d3a1c5e9b01",
+      claimantId: "66f1c2a9e4b07d3a1c5e7b01",
+      claimantName: "dao.r",
+      inviterId: "66f1c2a9e4b07d3a1c5e8b01",
+      inviterName: "aging.k",
+      namedBy: "user_id",
+      evidence: "route",
+      filedAt: new Date(start - 72 * HOUR + 60_000).toISOString(),
+    });
+    let holdPageTwo = false;
+    h.getReferralClaims.mockImplementation((params: Params) =>
+      holdPageTwo && params.page === "2" && params.limit === "10"
+        ? new Promise(() => undefined)
+        : Promise.resolve(pageOf([aging, ...manyWaiting(10)], params)),
+    );
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    const dialog = await openClaim(user, "Review claim from aging.k");
+    expect(firstRow().getByText("2 days")).toHaveClass("text-ggc-ink-muted");
+    expect(within(dialog).getByText("Waiting 2 days")).toHaveClass(
+      "text-ggc-ink-muted",
+    );
+
+    // Two minutes later the list is read again: the claim is past 3 days.
+    vi.setSystemTime(start + 2 * 60_000);
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    await waitFor(() =>
+      expect(within(dialog).getByText("Waiting 3 days")).toHaveClass(
+        "text-ggc-warning",
+      ),
+    );
+    expect(firstRow().getByText("3 days")).toHaveClass("text-ggc-warning");
+
+    // Next shows these rows until page 2 answers, and they keep their age.
+    await user.keyboard("{Escape}");
+    holdPageTwo = true;
+    await user.click(pager().getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(h.getReferralClaims).toHaveBeenCalledWith({
+        status: "pending",
+        page: "2",
+        limit: "10",
+      }),
+    );
+    expect(firstRow().getByText("3 days")).toHaveClass("text-ggc-warning");
+  });
+
+  it("after a decision moved the list back to page 1, a fuller count lets Next land on page 2", async () => {
+    const server = serveDecided(manyWaiting(11));
+    let pageTwo: Promise<void> | null = null;
+    h.getReferralClaims.mockImplementation(async (params: Params) => {
+      if (params.page === "2" && pageTwo) await pageTwo;
+      return pageOf(server.waiting, params);
+    });
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await screen.findByText("invite.10");
+    await user.click(pager().getByRole("button", { name: "Next" }));
+    const dialog = await openClaim(user, "Review claim from invite.11");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("10 of 10")).toBeInTheDocument();
+
+    // Two claims arrive, and the list is read again: 12 wait.
+    server.waiting = [
+      ...server.waiting,
+      claim({ id: "66f1c2a9e4b07d3a1c5e9c01", inviterName: "late.1" }),
+      claim({ id: "66f1c2a9e4b07d3a1c5e9c02", inviterName: "late.2" }),
+    ];
+    let release: () => void = () => undefined;
+    pageTwo = new Promise((resolve) => {
+      release = resolve;
+    });
+    void client.invalidateQueries({ queryKey: CLAIMS_QUERY_ROOT });
+    expect(await screen.findByText("10 of 12")).toBeInTheDocument();
+    await user.click(pager().getByRole("button", { name: "Next" }));
+    // Page 2 is read again before it is trusted: no move back to page 1,
+    // and the loading block while it loads, not the emptied page.
+    expect(screen.queryByText("invite.1")).toBeNull();
+    expect(screen.getByText("Loading invite claims")).toBeInTheDocument();
+    release();
+    expect(await screen.findByText("2 of 12")).toBeInTheDocument();
+    expect(screen.getByText("late.1")).toBeInTheDocument();
+  });
+
+  it("the loading block, not an empty table, while page 1 loads after a decision moved the list back to it", async () => {
+    const server = serveDecided(manyWaiting(11));
+    let holdPageOne = false;
+    h.getReferralClaims.mockImplementation((params: Params) =>
+      holdPageOne && params.page === "1" && params.limit === "10"
+        ? new Promise(() => undefined)
+        : Promise.resolve(pageOf(server.waiting, params)),
+    );
+    const user = userEvent.setup();
+    const { client } = renderOnAppClient();
+    await screen.findByText("invite.10");
+    await user.click(pager().getByRole("button", { name: "Next" }));
+    const dialog = await openClaim(user, "Review claim from invite.11");
+    // Page 1 has left the cache (its 30 minutes ran out), and its next read is slow.
+    client.removeQueries({
+      queryKey: [...CLAIMS_QUERY_ROOT, "list", "pending", 1],
+    });
+    holdPageOne = true;
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    expect(
+      await screen.findByText("Loading invite claims"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("the lookup box is off in a reopened panel while its decision runs", async () => {
+    serve({ pending: WAITING });
+    h.lookupMember.mockResolvedValue({
+      member: {
+        userId: "665f0c0ffee00000000000a1",
+        name: { displayName: "somchai.k", source: "username" },
+        status: "active",
+        walletFrozen: false,
+        walletFrozenAt: null,
+        matchedBy: "email",
+      },
+      ambiguous: false,
+    });
+    h.decideReferralClaim.mockImplementation(
+      () => new Promise(() => undefined),
+    );
+    const user = userEvent.setup();
+    renderOnAppClient();
+    const first = await openClaim(user, "Review claim from wanida.c");
+    await user.type(
+      within(first).getByRole("textbox", { name: "Friend's account" }),
+      "somchai@example.com",
+    );
+    await within(first).findByText("Member found by email.", undefined, {
+      timeout: 3000,
+    });
+    const approve = within(first).getByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    await user.click(approve);
+    await waitFor(() => expect(h.decideReferralClaim).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Escape}");
+    const again = await openClaim(user, "Review claim from wanida.c");
+    expect(
+      within(again).getByRole("textbox", { name: "Friend's account" }),
+    ).toBeDisabled();
+  });
 });
 
 describe("Invite claims (#4236)", () => {
@@ -664,7 +1041,11 @@ describe("Invite claims (#4236)", () => {
     expect(
       within(again).getByRole("textbox", { name: "Why (optional)" }),
     ).toBeDisabled();
-    settle({ settled: true, status: "approved" });
+    // Its answer lands in the reopened panel, and the controls come back.
+    settle({ settled: false, status: "already_referred" });
+    expect(await within(again).findByRole("alert")).toHaveTextContent(
+      "Not approved. This friend gained an inviter while the claim waited. Nothing was changed.",
+    );
     await waitFor(() =>
       expect(
         within(again).getByRole("button", { name: "Approve" }),

@@ -18,10 +18,18 @@ import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames from "../ui/SummaryFrames";
-import ClaimReviewPanel, { AgePill, MemberName } from "./ClaimReviewPanel";
+import ClaimReviewPanel, {
+  AgePill,
+  AlertLine,
+  MemberName,
+  type ClaimAnswer,
+  type ClaimWords,
+} from "./ClaimReviewPanel";
 import {
   APPROVED_DONE,
   CLAIMS_QUERY_ROOT,
+  DECISION_UNKNOWN,
+  DECISION_UNKNOWN_AWAY,
   EMPTY_TAB,
   LIST_LINE,
   REJECTED_DONE,
@@ -40,7 +48,14 @@ const SUBTITLE =
 
 const PAGE_SIZE = 10;
 
-type Done = { text: string; n: number };
+/** The page's line about a decision: settled (green) or refused or failed (red words). */
+type Said = {
+  text: string;
+  refused: boolean;
+  /** Off when another claim's panel was open: the answer leaves its focus there. */
+  focus: boolean;
+  n: number;
+};
 
 /**
  * Invite claims, redesign page 47 (#4236), behind
@@ -58,19 +73,30 @@ export default function InviteClaimsPage() {
   const { apiRole } = usePermissions();
   const canDecide = canDecideClaims(apiRole);
   const queryClient = useQueryClient();
-  const [nowMs] = useState(() => Date.now());
+  const [clock, setClock] = useState(() => Date.now());
   const [tab, setTab] = useState<ClaimTab>("pending");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<ReferralClaim | null>(null);
-  const [done, setDone] = useState<Done | null>(null);
+  // The open panel's claim, for an answer that lands after its panel closed
+  // or another claim's panel opened.
+  const openId = useRef<string | null>(null);
+  useEffect(() => {
+    openId.current = selected?.id ?? null;
+  }, [selected]);
+  const [said, setSaid] = useState<Said | null>(null);
+  const [words, setWords] = useState<ClaimWords | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
+  const alertRef = useRef<HTMLParagraphElement>(null);
 
   // A settled decision closes the panel and its row may leave the list, so
-  // focus goes to the message instead, which also reads it out.
+  // focus goes to the message instead, which also reads it out. An answer
+  // for another claim leaves an open panel's focus where it is.
   useEffect(() => {
-    if (done) doneRef.current?.focus();
-  }, [done]);
+    if (!said?.focus) return;
+    if (said.refused) alertRef.current?.focus();
+    else doneRef.current?.focus();
+  }, [said]);
 
   const waitingCount = useClaimCount("pending");
   const approvedCount = useClaimCount("approved");
@@ -91,13 +117,25 @@ export default function InviteClaimsPage() {
       previousQuery?.queryKey[4] === tab ? previous : undefined,
   });
 
+  // Ages count from the latest list read, so a claim that passes 3 days turns
+  // amber on the next read. Paging shows the last rows until the next page
+  // answers, with no read time yet, so the clock never goes back.
+  if (listQ.dataUpdatedAt > clock) setClock(listQ.dataUpdatedAt);
+
   // A decision can leave the page past the last page with claims: move back to
   // the last page that has any. Set during render, guarded, and never on
-  // placeholder data, as MissingConversionsPage does.
+  // placeholder data, as MissingConversionsPage does. Never while the page is
+  // read again either: an emptied page stays cached, and a fuller count can
+  // send Next back to it.
   const lastPage = listQ.data
     ? Math.max(1, Math.ceil(listQ.data.total / pageSize))
     : page;
-  if (listQ.data && !listQ.isPlaceholderData && page > lastPage) {
+  if (
+    listQ.data &&
+    !listQ.isPlaceholderData &&
+    !listQ.isFetching &&
+    page > lastPage
+  ) {
     setPage(lastPage);
   }
 
@@ -106,22 +144,47 @@ export default function InviteClaimsPage() {
     setTab(next);
     setPage(1);
     setSelected(null);
-    setDone(null);
+    setSaid(null);
   }
 
   function open(claim: ReferralClaim) {
-    setDone(null);
+    setSaid(null);
+    setWords(null);
     setSelected(claim);
   }
 
-  function decided(claimId: string, outcome: "approved" | "rejected") {
-    setDone((previous) => ({
-      text: outcome === "approved" ? APPROVED_DONE : REJECTED_DONE,
-      n: (previous?.n ?? 0) + 1,
-    }));
-    setSelected((current) =>
-      current && current.id === claimId ? null : current,
-    );
+  function answered(claim: ReferralClaim, answer: ClaimAnswer) {
+    const own = openId.current === claim.id;
+    const focus = own || openId.current === null;
+    // Away from its panel, the line names the claim's inviter.
+    const named = (text: string) =>
+      own ? text : `Claim from ${inviterWord(claim)}: ${text}`;
+    if (answer.kind === "settled") {
+      setSelected((current) => (current?.id === claim.id ? null : current));
+      setSaid((previous) => ({
+        text: named(
+          answer.outcome === "approved" ? APPROVED_DONE : REJECTED_DONE,
+        ),
+        refused: false,
+        focus,
+        n: (previous?.n ?? 0) + 1,
+      }));
+    } else if (own) {
+      setWords((previous) => ({
+        text: answer.kind === "unknown" ? DECISION_UNKNOWN : answer.text,
+        unknown: answer.kind === "unknown",
+        n: (previous?.n ?? 0) + 1,
+      }));
+    } else {
+      setSaid((previous) => ({
+        text: named(
+          answer.kind === "unknown" ? DECISION_UNKNOWN_AWAY : answer.text,
+        ),
+        refused: true,
+        focus,
+        n: (previous?.n ?? 0) + 1,
+      }));
+    }
   }
 
   let body;
@@ -136,7 +199,12 @@ export default function InviteClaimsPage() {
         }
       />
     );
-  } else if (!listQ.data) {
+  } else if (
+    !listQ.data ||
+    // A page with no rows while it or the next page is read, as after a
+    // decision emptied it: the loading block, never an empty table.
+    (listQ.data.items.length === 0 && listQ.isFetching)
+  ) {
     body = (
       <StateBlock
         variant="loading"
@@ -157,7 +225,7 @@ export default function InviteClaimsPage() {
     body = (
       <DataTable
         title="Invite claims"
-        columns={claimColumns({ canDecide, nowMs, onOpen: open })}
+        columns={claimColumns({ canDecide, nowMs: clock, onOpen: open })}
         rows={listQ.data.items}
         rowKey={(claim) => claim.id}
         selectedKey={selected?.id ?? null}
@@ -185,9 +253,11 @@ export default function InviteClaimsPage() {
         subtitle={SUBTITLE}
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
       />
-      {done ? (
+      {said?.refused ? (
+        <AlertLine ref={alertRef} text={said.text} />
+      ) : said ? (
         <Notice ref={doneRef} tabIndex={-1} tone="confirmation">
-          {done.text}
+          {said.text}
         </Notice>
       ) : null}
       <SummaryFrames
@@ -227,9 +297,10 @@ export default function InviteClaimsPage() {
         <ClaimReviewPanel
           claim={selected}
           canDecide={canDecide}
-          nowMs={nowMs}
+          nowMs={clock}
+          words={words}
           onClose={() => setSelected(null)}
-          onDecided={decided}
+          onAnswered={answered}
         />
       </DetailPanelDock>
     </div>
