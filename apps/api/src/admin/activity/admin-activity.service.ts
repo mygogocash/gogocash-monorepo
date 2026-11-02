@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -68,6 +68,12 @@ export type ListActivityQuery = {
   include_reads?: boolean | string;
 };
 
+/**
+ * #4537: hears a saved change (never a read) once it is written; with a
+ * transaction session, once the session ends, so it reads what committed.
+ */
+export type ActivityAppendedListener = (input: AppendActivityInput) => unknown;
+
 /** Payout evidence / media refs must not ship to the activity list UI. */
 const REDACTED_METADATA_KEYS = new Set([
   'slip_file',
@@ -78,10 +84,53 @@ const REDACTED_METADATA_KEYS = new Set([
 
 @Injectable()
 export class AdminActivityService {
+  private readonly logger = new Logger(AdminActivityService.name);
+  private readonly listeners = new Set<ActivityAppendedListener>();
+
   constructor(
     @InjectModel(AdminActivityEvent.name)
     private readonly activityModel: Model<AdminActivityEvent>,
   ) {}
+
+  /**
+   * #4537: `listener` hears every change saved from now on (`append` and
+   * `appendRequired`, not reads). It runs after the write and never holds up
+   * or fails the caller: a listener that throws is logged. Returns a stop
+   * function. The brand program order uses it to notice a takeover from the
+   * pause or switch-off that caused it (`ProgramTakeoverService`).
+   */
+  onAppended(listener: ActivityAppendedListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(input: AppendActivityInput, session?: ClientSession): void {
+    if (this.listeners.size === 0) return;
+    const run = () => {
+      for (const listener of this.listeners) {
+        void Promise.resolve()
+          .then(() => listener(input))
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Activity listener failed on ${input.action}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
+      }
+    };
+    // Inside a transaction the row is not committed yet: wait for the session
+    // to end, so a listener reads the committed state (or, after an abort,
+    // the unchanged one).
+    const once = (session as { once?: unknown } | undefined)?.once;
+    if (session && typeof once === 'function') {
+      session.once('ended', run);
+      return;
+    }
+    run();
+  }
 
   /**
    * Durable standalone append. Failures propagate so a privileged caller can
@@ -90,6 +139,7 @@ export class AdminActivityService {
    */
   async append(input: AppendActivityInput): Promise<void> {
     await this.activityModel.create(this.toDocument(input));
+    this.notify(input);
   }
 
   /**
@@ -130,6 +180,7 @@ export class AdminActivityService {
     // transaction to enlist in. Failures still propagate, so a caller cannot
     // report a clean privileged action with no forensic record.
     await this.activityModel.create([this.toDocument(input)], { session });
+    this.notify(input, session);
   }
 
   async list(query: ListActivityQuery, access: AdminGeoAccess = HQ_ACCESS) {

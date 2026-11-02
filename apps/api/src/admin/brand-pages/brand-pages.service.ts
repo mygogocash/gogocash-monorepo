@@ -1000,9 +1000,11 @@ export class BrandPagesService {
     }
 
     const now = new Date();
+    const inUse = programInUse(next, viewById);
     const orderEntry: BrandProgramOrder = {
       country,
       offer_ids: next.map((offer) => offerById.get(offer)!._id),
+      in_use_offer_id: inUse ? offerById.get(inUse)!._id : null,
       set_by: actor.label,
       set_at: now,
     };
@@ -1088,17 +1090,21 @@ export class BrandPagesService {
     return countries.flatMap((country) => {
       const saved = savedOrderFor(ctx.brand.program_orders, country);
       if (!saved) return [];
-      const order = countryOrder(
-        serving(ctx.views, country),
-        saved.offer_ids ?? [],
-        null,
+      const here = serving(ctx.views, country);
+      const order = moveInOrder(
+        countryOrder(here, saved.offer_ids ?? [], null),
+        idOf(primary),
+        0,
+      );
+      const inUse = programInUse(
+        order,
+        new Map(here.map((v) => [v.offer_id, v])),
       );
       return [
         {
           country,
-          offer_ids: moveInOrder(order, idOf(primary), 0).map((offer) =>
-            ids.get(offer)!,
-          ),
+          offer_ids: order.map((offer) => ids.get(offer)!),
+          in_use_offer_id: inUse ? ids.get(inUse)! : null,
           set_by: actor.label,
           set_at: now,
         },

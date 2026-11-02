@@ -21,6 +21,12 @@ export type BrandMainLink = {
 export type BrandProgramOrder = {
   country: string;
   offer_ids: Types.ObjectId[];
+  /**
+   * The program members got when the order was last saved or checked; null
+   * when none could serve. A change from it is a takeover the system writes
+   * to the brand history (`program-takeover.ts`).
+   */
+  in_use_offer_id?: Types.ObjectId | null;
   set_by?: string;
   set_at?: Date;
 };
@@ -189,6 +195,7 @@ export class Brand {
           type: [{ type: MongooseSchema.Types.ObjectId, ref: 'Offer' }],
           default: undefined,
         },
+        in_use_offer_id: { type: MongooseSchema.Types.ObjectId, ref: 'Offer' },
         set_by: { type: String },
         set_at: { type: Date },
       },

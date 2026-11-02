@@ -384,6 +384,9 @@ describe('BrandPagesService program order (#4537)', () => {
           country: 'TH',
           offer_ids: [APP, CPS, KOL, NEW],
           set_by: 'nok.s',
+          // The program members get after the save, so a later takeover is
+          // told apart from this admin move (program-takeover.ts).
+          in_use_offer_id: APP,
         }),
       ]);
       expect(activity.append).toHaveBeenCalledTimes(1);
@@ -542,6 +545,9 @@ describe('BrandPagesService program order (#4537)', () => {
       const write = brandWrite();
       expect(write.mainLinks).toBeUndefined();
       expect(write.orders?.[0].offer_ids).toEqual([CPS, KOL, APP, NEW]);
+      // The Primary is paused and the new 2nd (KOL) is switched off, so the
+      // 3rd is the one members get.
+      expect(write.orders?.[0].in_use_offer_id).toEqual(APP);
     });
 
     it('given a country with no Primary yet > then only a move to Primary is taken', async () => {
@@ -663,6 +669,7 @@ describe('BrandPagesService program order (#4537)', () => {
       expect(write.mainLinks?.[0]).toMatchObject({ offer_id: APP });
       expect(write.ordersCleared).toEqual(['TH']);
       expect(write.orders?.[0].offer_ids).toEqual([APP, CPS, KOL, NEW]);
+      expect(write.orders?.[0].in_use_offer_id).toEqual(APP);
     });
 
     it('given no saved order > then Make main link saves no order, as before', async () => {
