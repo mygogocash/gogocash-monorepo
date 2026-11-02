@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { downloadCsv, toCsv } from "@/lib/csvExport";
+import type { Referral } from "@/types/adminModules";
+
+import { EMPTY_VALUE, formatMoney } from "../format";
+import Button from "../ui/Button";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DateTimeCell from "../ui/DateTimeCell";
+import FilterBar from "../ui/FilterBar";
+import IdCopy from "../ui/IdCopy";
+import MemberCell from "../ui/MemberCell";
+import StateBlock from "../ui/StateBlock";
+import {
+  CURRENCY,
+  REFERRAL_CSV_COLUMNS,
+  isRefusal,
+  serverWords,
+} from "./referralProgramModel";
+import { useReferralList } from "./useReferralProgramData";
+
+const PAGE_SIZE = 10;
+const SEARCH_DEBOUNCE_MS = 300;
+
+type Props = {
+  /** The friend open in the side panel. */
+  selectedId: string | null;
+  onOpen: (row: Referral) => void;
+};
+
+/** D3 (#4348): a member by username, with the user ID and its Copy. */
+function MemberName({
+  name,
+  id,
+  who,
+}: {
+  name: string;
+  id: string;
+  who: "inviter" | "friend";
+}) {
+  const shown = name.trim();
+  if (shown && id) return <MemberCell name={shown} id={id} />;
+  if (id) {
+    return (
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        <span className="text-ggc-body text-ggc-ink-muted">No username</span>
+        <IdCopy id={id} copyLabel={`Copy ${who} user ID`} />
+      </span>
+    );
+  }
+  return (
+    <span className="text-ggc-body text-ggc-ink-muted">{EMPTY_VALUE}</span>
+  );
+}
+
+function referralColumns(
+  maxConversions: number,
+  onOpen: (row: Referral) => void,
+): DataTableColumn<Referral>[] {
+  return [
+    {
+      key: "inviter",
+      header: "Inviter",
+      width: "204px",
+      cell: (row) => (
+        <MemberName name={row.inviterName} id={row.inviterId} who="inviter" />
+      ),
+    },
+    {
+      key: "friend",
+      header: "Friend",
+      width: "204px",
+      cell: (row) => (
+        <MemberName name={row.friendName} id={row.friendId} who="friend" />
+      ),
+    },
+    {
+      key: "joined",
+      header: "Friend joined",
+      width: "128px",
+      cell: (row) => <DateTimeCell value={row.createdAt} />,
+    },
+    {
+      key: "conversions",
+      header: "Conversions",
+      width: "120px",
+      cell: (row) => (
+        <TextCell>{`${row.conversions} of ${maxConversions}`}</TextCell>
+      ),
+    },
+    {
+      key: "earned",
+      header: "Inviter earned",
+      width: "minmax(0, 1fr)",
+      cell: (row) => (
+        <TextCell
+          strong
+          sub={
+            row.pending > 0
+              ? `${formatMoney(row.pending, CURRENCY)} waiting for the partner`
+              : undefined
+          }
+        >
+          {formatMoney(row.earned, CURRENCY)}
+        </TextCell>
+      ),
+    },
+    {
+      key: "action",
+      header: "Action",
+      hideHeader: true,
+      width: "96px",
+      align: "end",
+      cell: (row) => (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`View referral of ${row.friendName.trim() || "this friend"}`}
+          onClick={() => onOpen(row)}
+        >
+          View
+        </Button>
+      ),
+    },
+  ];
+}
+
+/** Board 1A's Referrals: search, Export CSV, the table and the pager (GET /admin/referrals). */
+export default function ReferralsTable({ selectedId, onOpen }: Props) {
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setSearch(searchInput.trim()),
+      SEARCH_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // A new search starts at page 1 (set during render, guarded, as ConversionListsPage does).
+  const [searched, setSearched] = useState(search);
+  if (searched !== search) {
+    setSearched(search);
+    setPage(1);
+  }
+
+  const listQ = useReferralList(page, pageSize, search);
+  const rows = listQ.data?.data ?? [];
+
+  function exportCsv() {
+    downloadCsv(
+      "referrals.csv",
+      toCsv(
+        rows.map((row) => ({ ...row })),
+        REFERRAL_CSV_COLUMNS,
+      ),
+    );
+  }
+
+  let body;
+  if (listQ.isError) {
+    body = isRefusal(listQ.error) ? (
+      <p className="text-ggc-body text-ggc-ink-muted m-0">
+        {serverWords(listQ.error)}
+      </p>
+    ) : (
+      <StateBlock
+        variant="error"
+        what="referrals"
+        reason={serverWords(listQ.error)}
+        onRetry={() => void listQ.refetch()}
+      />
+    );
+  } else if (!listQ.data) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading referrals"
+      />
+    );
+  } else if (listQ.data.total === 0) {
+    body = search ? (
+      <StateBlock
+        variant="empty"
+        title={`No friend matches "${search}"`}
+        text="Search by the friend's username, email or whole user ID."
+        onClearFilters={() => setSearchInput("")}
+      />
+    ) : (
+      <StateBlock
+        variant="empty"
+        title="No referrals yet"
+        text="Friends who sign up from an invite show here. This list covers Thailand only."
+      />
+    );
+  } else {
+    body = (
+      <DataTable
+        title="Referrals"
+        columns={referralColumns(listQ.data.maxConversions, onOpen)}
+        rows={rows}
+        rowKey={(row) => row.id}
+        selectedKey={selectedId}
+        minWidth={900}
+        pager={{
+          page,
+          pageSize,
+          total: listQ.data.total,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      />
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="referrals-heading"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2
+          id="referrals-heading"
+          className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+        >
+          Referrals
+        </h2>
+        {listQ.data ? (
+          <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
+            {`${rows.length} of ${listQ.data.total}`}
+          </span>
+        ) : null}
+        <div className="ml-auto">
+          <Button
+            variant="secondary"
+            size="header"
+            icon="download"
+            disabled={rows.length === 0}
+            onClick={exportCsv}
+          >
+            Export CSV
+          </Button>
+        </div>
+      </div>
+      <FilterBar
+        searchLabel="Search referrals"
+        searchPlaceholder="Friend's username, email or user ID"
+        searchValue={searchInput}
+        onSearchChange={setSearchInput}
+      />
+      {body}
+    </section>
+  );
+}

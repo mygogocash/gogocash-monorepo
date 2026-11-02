@@ -48,6 +48,15 @@ export type BilingualFieldsProps = {
    * while it is true.
    */
   onProblemsChange?: (hasProblems: boolean) => void;
+  /**
+   * A problem the page found in a box, in the page's words: a rule the kit
+   * cannot see, or the server's reason. The box turns red and points at the
+   * words (`aria-invalid`, `aria-describedby`), and they take the place of
+   * the kit's own sentence under that box. Passing the prop, even empty, makes
+   * the line under each box a polite live region, so a problem that appears
+   * is announced.
+   */
+  errors?: Partial<Record<BilingualLanguage, string | null>>;
 };
 
 const LANGUAGE_NAMES: Record<BilingualLanguage, string> = {
@@ -115,10 +124,11 @@ function checkBox(
   return { count, over, missing, empty };
 }
 
-/** The helper line: the counter, then what is wrong. */
+/** The helper line: the counter, then what is wrong (the page's words first). */
 function boxHelp(
   check: BoxCheck,
   maxCharacters: number | undefined,
+  error: string | null,
 ): string | undefined {
   const parts: string[] = [];
   if (maxCharacters !== undefined) {
@@ -128,7 +138,9 @@ function boxHelp(
       `${NUMBER.format(check.count)} of ${NUMBER.format(maxCharacters)} characters${tooMany}`,
     );
   }
-  if (check.missing.length === 1) {
+  if (error) {
+    parts.push(error);
+  } else if (check.missing.length === 1) {
     parts.push(
       `${check.missing[0]} is missing. Type it back where it belongs.`,
     );
@@ -194,6 +206,7 @@ export default function BilingualFields({
   rows = 3,
   disabled = false,
   onProblemsChange,
+  errors,
 }: BilingualFieldsProps) {
   const labelId = useId();
   const hintId = useId();
@@ -276,10 +289,12 @@ export default function BilingualFields({
       <div className="flex min-w-0 flex-col gap-1">
         <div className={`grid gap-4 ${COLUMNS[Math.min(languages.length, 3)]}`}>
           {boxes.map(({ box, text, check }) => {
+            const error = errors?.[box.code] || null;
             const state =
-              check.over > 0 || check.missing.length > 0
+              error || check.over > 0 || check.missing.length > 0
                 ? "invalid"
                 : "default";
+            const live = errors !== undefined;
             const chips =
               placeholders.length > 0 ? (
                 <LockedWords
@@ -300,7 +315,8 @@ export default function BilingualFields({
                 state={state}
                 helpTone="faint"
                 helpPill={chips}
-                help={boxHelp(check, maxCharacters)}
+                help={boxHelp(check, maxCharacters, error)}
+                live={live}
                 onPaste={() => markPasted(box.code)}
                 onDrop={() => markPasted(box.code)}
                 onKeyDown={clearPasted}
@@ -319,7 +335,8 @@ export default function BilingualFields({
                 state={state}
                 helpTone="faint"
                 helpPill={chips}
-                help={boxHelp(check, maxCharacters)}
+                help={boxHelp(check, maxCharacters, error)}
+                live={live}
                 onPaste={() => markPasted(box.code)}
                 onDrop={() => markPasted(box.code)}
                 onKeyDown={clearPasted}

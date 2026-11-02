@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -66,6 +72,20 @@ async function saveAndReadPayload() {
   >;
 }
 
+/** Saves, waits for the editor to close, and returns every body sent. */
+async function saveAndReadBodies() {
+  await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
+  );
+  return api.default.saveReferralProgramme.mock.calls.map(
+    (call) => call[0] as Record<string, unknown>,
+  );
+}
+
+const setPercent = (value: string) =>
+  fireEvent.change(screen.getByDisplayValue("15"), { target: { value } });
+
 describe("InviterRewardSection payouts control", () => {
   it("given payouts are running > then the switch reads Running, not Pause", async () => {
     await openEditor({ referral_bonus_paused: false });
@@ -116,10 +136,9 @@ describe("InviterRewardSection Referral bonus switch (#3101)", () => {
     await userEvent.click(bonusSwitch());
     const sent = await saveAndReadPayload();
 
-    expect(sent).toMatchObject({
-      referral_bonus_enabled: true,
-      referral_bonus_paused: false,
-    });
+    expect(sent).toMatchObject({ referral_bonus_enabled: true });
+    // #5239: leaving the hold alone means not sending it at all.
+    expect(sent).not.toHaveProperty("referral_bonus_paused");
   });
 
   it("given the bonus is turned off > then it saves referral_bonus_enabled false, a boolean", async () => {
@@ -168,5 +187,142 @@ describe("InviterRewardSection Referral bonus switch (#3101)", () => {
     const text = document.body.textContent ?? "";
     expect(text).toMatch(/sign up from now on/);
     expect(text).toMatch(/invitations are tracked either way/);
+  });
+});
+
+describe("InviterRewardSection saves the payouts hold on its own (#5239)", () => {
+  it("given a form opened before a hold was set elsewhere > when only a rule changes > then the save never carries the hold", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: REWARD });
+    await openEditor({ referral_bonus_paused: false });
+
+    setPercent("12");
+    const bodies = await saveAndReadBodies();
+
+    expect(bodies).toEqual([
+      {
+        inviter_reward_percent: 12,
+        inviter_max_cap: 0,
+        inviter_max_conversions: 10,
+        friend_purchase_window_days: 90,
+        referral_bonus_enabled: false,
+      },
+    ]);
+  });
+
+  it("given only the hold is switched on > then it is sent alone", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({
+      reward: { ...REWARD, referral_bonus_paused: true },
+    });
+    await openEditor({ referral_bonus_paused: false });
+
+    await userEvent.click(payoutsSwitch());
+
+    expect(await saveAndReadBodies()).toEqual([
+      { referral_bonus_paused: true },
+    ]);
+  });
+
+  it("given a rule change and the hold switched on > then the hold goes first and alone, then the rules without it", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({
+      reward: { ...REWARD, referral_bonus_paused: true },
+    });
+    await openEditor({ referral_bonus_paused: false });
+
+    await userEvent.click(payoutsSwitch());
+    setPercent("12");
+    const bodies = await saveAndReadBodies();
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toEqual({ referral_bonus_paused: true });
+    expect(bodies[1]).not.toHaveProperty("referral_bonus_paused");
+    expect(bodies[1]).toMatchObject({ inviter_reward_percent: 12 });
+  });
+
+  it("given the hold released with a rule change > then the rules go first and the release last", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: REWARD });
+    await openEditor({ referral_bonus_paused: true });
+
+    await userEvent.click(payoutsSwitch());
+    setPercent("12");
+    const bodies = await saveAndReadBodies();
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toHaveProperty("referral_bonus_paused");
+    expect(bodies[1]).toEqual({ referral_bonus_paused: false });
+  });
+
+  it("given the hold is refused > then the rules are not sent", async () => {
+    api.default.saveReferralProgramme.mockRejectedValueOnce(
+      new Error("refused"),
+    );
+    await openEditor({ referral_bonus_paused: false });
+
+    await userEvent.click(payoutsSwitch());
+    setPercent("12");
+    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(),
+    );
+
+    expect(api.default.saveReferralProgramme).toHaveBeenCalledTimes(1);
+    expect(api.default.saveReferralProgramme.mock.calls[0]?.[0]).toEqual({
+      referral_bonus_paused: true,
+    });
+  });
+
+  it("given the hold was saved and the rules then failed > when the editor saves again > then the hold is not sent again", async () => {
+    const rulesAt12 = {
+      inviter_reward_percent: 12,
+      inviter_max_cap: 0,
+      inviter_max_conversions: 10,
+      friend_purchase_window_days: 90,
+      referral_bonus_enabled: false,
+    };
+    api.default.saveReferralProgramme
+      .mockResolvedValueOnce({
+        reward: { ...REWARD, referral_bonus_paused: true },
+      })
+      .mockRejectedValueOnce(new Error("refused"))
+      .mockResolvedValue({
+        reward: {
+          ...REWARD,
+          referral_bonus_paused: true,
+          inviter_reward_percent: 12,
+        },
+      });
+    await openEditor({ referral_bonus_paused: false });
+
+    await userEvent.click(payoutsSwitch());
+    setPercent("12");
+    await userEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() =>
+      expect(api.default.saveReferralProgramme).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeTruthy(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
+    );
+
+    expect(
+      api.default.saveReferralProgramme.mock.calls.map(
+        (call) => call[0] as Record<string, unknown>,
+      ),
+    ).toEqual([{ referral_bonus_paused: true }, rulesAt12, rulesAt12]);
+  });
+
+  it("given payouts are released and no rule changed > then the release is sent alone and the view reads Running", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: REWARD });
+    await openEditor({ referral_bonus_paused: true });
+
+    await userEvent.click(payoutsSwitch());
+
+    expect(await saveAndReadBodies()).toEqual([
+      { referral_bonus_paused: false },
+    ]);
+    expect(screen.getByText("Running")).toBeTruthy();
   });
 });

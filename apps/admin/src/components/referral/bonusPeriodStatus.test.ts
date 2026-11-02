@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bangkokDayEnd,
+  bangkokDayOf,
+  bangkokDayStart,
   describeBonusPeriod,
   formatDay,
   fromDateInput,
@@ -116,5 +119,47 @@ describe("formatDay", () => {
     // Locked deliberately. Every other month abbreviates to three letters and
     // September does not, so a tile width tuned to "Nov" has to survive "Sept".
     expect(formatDay(new Date(2026, 8, 15))).toBe("15 Sept 2026");
+  });
+});
+
+describe("Bangkok days", () => {
+  it("given a stored boundary > names its Bangkok day, never the UTC one (#5239)", () => {
+    expect(bangkokDayOf("2026-10-31T17:00:00.000Z")).toBe("2026-11-01");
+    expect(bangkokDayOf("2026-11-01T00:00:00.000+07:00")).toBe("2026-11-01");
+    expect(bangkokDayOf("2026-11-30T16:59:59.999Z")).toBe("2026-11-30");
+    expect(bangkokDayOf("2026-11-30T17:00:00.000Z")).toBe("2026-12-01");
+    expect(bangkokDayOf(new Date("2026-10-31T17:00:00.000Z"))).toBe(
+      "2026-11-01",
+    );
+  });
+
+  it("PIN: given nothing readable > an empty box (#5239)", () => {
+    expect(bangkokDayOf(null)).toBe("");
+    expect(bangkokDayOf(undefined)).toBe("");
+    expect(bangkokDayOf("not a date")).toBe("");
+    expect(bangkokDayOf(20261101)).toBe("");
+  });
+
+  it("given a typed day > the instants the API stores for it (#5239)", () => {
+    expect(bangkokDayStart("2026-11-01")?.toISOString()).toBe(
+      "2026-10-31T17:00:00.000Z",
+    );
+    expect(bangkokDayEnd("2026-11-30")?.toISOString()).toBe(
+      "2026-11-30T16:59:59.999Z",
+    );
+    expect(bangkokDayStart("")).toBeNull();
+    expect(bangkokDayEnd("30/11/2026")).toBeNull();
+    expect(bangkokDayStart("2026-02-30")).toBeNull();
+  });
+
+  it("given a period that ended > names the Bangkok day it ended on (#5239)", () => {
+    // 03:00 on 30 Nov in Bangkok is still 29 Nov in UTC and west of it.
+    const status = describeBonusPeriod({
+      startsAt: new Date("2026-11-01T00:00:00.000+07:00"),
+      endsAt: new Date("2026-11-30T03:00:00.000+07:00"),
+      now: new Date("2026-12-05T00:00:00.000+07:00"),
+    });
+
+    expect(status.label).toBe("Ended 30 Nov 2026");
   });
 });

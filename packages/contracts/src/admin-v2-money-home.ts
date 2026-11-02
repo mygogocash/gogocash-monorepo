@@ -27,8 +27,11 @@
  * only: the API loads this file at Node runtime.
  *
  * BE-27's GoGoCash share joins the insights types once #4366 defines it.
- * BE-06 (the Cash flow feed) and BE-12 (batch and scheduled rewards) wait on
- * open decisions recorded on #4378.
+ * BE-06 (the Cash flow feed) waits on open decisions recorded on #4378.
+ * BE-12 (a list of rewards in one give, a later payout and its cancel) was
+ * decided on #3504 (decision A, 1 Nov 2026) and is typed in
+ * `admin-v2-rewards.ts`, its own file so this one's insights work does not
+ * share lines with it.
  */
 import type { WithdrawRejectionCode } from "./withdraw-rejection-code.ts";
 

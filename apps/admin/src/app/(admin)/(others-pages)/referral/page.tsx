@@ -1,6 +1,8 @@
 import ReferralManagement from "@/components/referral/ReferralManagement";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import UsersManagementTabs from "@/components/user/UsersManagementTabs";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import ReferralProgramRoute from "@/redesign/referral-program/ReferralProgramPage";
 import { Metadata } from "next";
 import { Suspense } from "react";
 import {
@@ -14,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function ReferralPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign page 44 (#4233), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=referral-program.
+  if (isAdminDesignMixOn("referral-program")) return <ReferralProgramRoute />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

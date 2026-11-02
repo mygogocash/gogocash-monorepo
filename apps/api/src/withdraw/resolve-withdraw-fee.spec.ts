@@ -615,6 +615,18 @@ describe('applyWithdrawFeeCouponDiscount', () => {
         });
       });
 
+      // The stored edges count too (#5222): reading either edge as a calendar
+      // day must not shrink this window and overcharge the member.
+      it('applyWithdrawFeeCouponDiscount > given now is exactly a UTC-day start, 07:00 on 1 Nov in Bangkok > then the coupon applies', () => {
+        const when = new Date('2026-11-01T00:00:00.000Z');
+        expect(applyUtcDayCouponAt(when)).toEqual(applied);
+      });
+
+      it('applyWithdrawFeeCouponDiscount > given now is exactly a UTC-day end, 06:59:59 on 1 Dec in Bangkok > then the coupon applies', () => {
+        const when = new Date('2026-11-30T23:59:59.000Z');
+        expect(applyUtcDayCouponAt(when)).toEqual(applied);
+      });
+
       it('applyWithdrawFeeCouponDiscount > given 1 s after a UTC-day end, the same Bangkok day (1 Dec) > then coupon_expired', () => {
         const when = new Date('2026-12-01T00:00:00.000Z');
         expect(applyUtcDayCouponAt(when)).toEqual({
