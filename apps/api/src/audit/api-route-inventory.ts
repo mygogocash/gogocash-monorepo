@@ -32,6 +32,7 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.guard';
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
 import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.guard';
+import { MemberMergeSwitchGuard } from '../admin/member-merge/member-merge-switch';
 import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-readiness.guard';
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
@@ -103,6 +104,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [GoLinkPreviewSignInGuard, 'GoLinkPreviewSignInGuard'],
   [ImpactPostbackTokenGuard, 'ImpactPostbackTokenGuard'],
   [InvolvePostbackTokenGuard, 'InvolvePostbackTokenGuard'],
+  [MemberMergeSwitchGuard, 'MemberMergeSwitchGuard'],
   [MyCashbackLinkingClosedGuard, 'MyCashbackLinkingClosedGuard'],
   [OptimisePostbackTokenGuard, 'OptimisePostbackTokenGuard'],
   [OptionalFirebaseAuthGuard, 'OptionalFirebaseAuthGuard'],
@@ -143,6 +145,9 @@ const OPTIONAL_AUTH_GUARDS = new Set<GuardConstructor>([
 const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   CategoryIntegrityReadinessGuard,
   DailyCheckinEnabledGuard,
+  // #4336: refuses the member merge write while MEMBER_MERGE_ENABLED is off.
+  // It authorizes nobody; AuthAdminGuard and RolesGuard do.
+  MemberMergeSwitchGuard,
   MyCashbackLinkingClosedGuard,
   PlayIntegrityGuard,
   PolicyQaFailureInjectionGuard,

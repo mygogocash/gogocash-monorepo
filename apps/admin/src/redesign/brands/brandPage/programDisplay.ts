@@ -1,31 +1,75 @@
 import { countryLabel } from "@/components/brand/brandPageDisplay";
+import { formatDate } from "@/lib/dateFormat";
 import type { BrandProgramme, ProgrammeState } from "@/types/brandPages";
 
 import type { StatusName } from "../../ui/statusTones";
 
 /**
  * A program's pill and the reason under it (owner, 22 Oct 2026): Live,
- * Waiting for review, Paused, or Inactive with why. The API has no date for
- * "Applied" or "Since" yet, so those lines are left out.
+ * Waiting for review, Paused, or Inactive with why. #3980 — Waiting shows
+ * "Applied (date)" and Paused shows "Since (date)" when the API sent one.
  */
-export function programStatus(state: ProgrammeState): {
+export function programStatus(
+  state: ProgrammeState,
+  stateAt?: string | null,
+): {
   pill: StatusName;
   sub?: string;
 } {
+  const day = stateAt ? formatDate(stateAt, "") : "";
   switch (state) {
     case "live":
       return { pill: "Live" };
     case "pending_review":
-      return { pill: "Waiting for review" };
+      return {
+        pill: "Waiting for review",
+        sub: day ? `Applied ${day}` : undefined,
+      };
     case "hidden_by_partner":
-      return { pill: "Paused" };
+      return {
+        pill: "Paused",
+        sub: day ? `Since ${day}` : undefined,
+      };
     case "cashback_not_allowed":
       return { pill: "Inactive", sub: "Cashback not allowed" };
     case "rejected":
       return { pill: "Inactive", sub: "Not approved by the partner" };
     case "inactive":
       return { pill: "Inactive", sub: "Switched off" };
+    default: {
+      const _exhaustive: never = state;
+      throw new Error(`Unhandled programme state: ${String(_exhaustive)}`);
+    }
   }
+}
+
+/** Approval column: total days, with "N to confirm · M to pay" under when known. */
+export function programApprovalSub(
+  program: BrandProgramme,
+): string | undefined {
+  if (program.approval_is_default) return "Default period";
+  if (
+    program.flow_type === "two_step" ||
+    program.tracking_days == null ||
+    program.confirm_days == null
+  ) {
+    return undefined;
+  }
+  return `${program.tracking_days} to confirm · ${program.confirm_days} to pay`;
+}
+
+/** Cap under the rate: "Max 500.00 THB" or "No max cap". */
+export function programMaxCapLabel(
+  program: BrandProgramme,
+): string | undefined {
+  if (program.max_cap == null) {
+    return program.highest_rate == null ? undefined : "No max cap";
+  }
+  const currency = program.currency?.trim() || "THB";
+  return `Max ${program.max_cap.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ${currency}`;
 }
 
 /** The board's order: Live, Inactive, Paused, Waiting for review. */

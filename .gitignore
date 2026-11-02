@@ -71,6 +71,10 @@ apps/app/public/_md/
 *.bak
 *.orig
 
+# Per-PR local verification proof (screenshots, video, verdict). Attach to the
+# PR — never commit. Owned by .cursor/skills/verify-gogocash/.
+.verify-evidence/
+
 # misc
 .worktrees/
 .superpowers/

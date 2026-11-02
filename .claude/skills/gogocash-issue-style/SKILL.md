@@ -40,6 +40,11 @@ afterward.
 - `## Pre-existing` — whether a recent PR introduced it
 - `## Related` — cross-linked issue numbers, one line each
 
+Ready cards (`.github/ISSUE_TEMPLATE/work-item.md`) also include **Decision
+needed (founder)?**, **Design source (link + exported spec text)**, and
+**Protected path? (withdraw / rewards / referral / auto-pick / prod-env-DB)**.
+Answering the protected-path question does not relax those gates.
+
 Add `## Classification`: source and evidence reference, primary area and its
 reason, secondary areas. Keep references redacted; no customer identifiers,
 IPs, contact details or sensitive screenshots in classification artifacts.
@@ -111,6 +116,10 @@ change organisation issue types/settings for this convention.
   human does an external step), `solve: human` (needs dashboard/credentials/live QA)
 - **Roadmap:** `phase-1` … `phase-4`
 - **Workflow/state:** `automerge`, `awaiting-founder-proof`
+- **Claim lock:** `claimed:<agent-or-session>` — one per card. Add it before
+  starting work; remove it when the PR merges or the claim is abandoned.
+  Convention: [docs/agents/claim-lock.md](../../../docs/agents/claim-lock.md).
+  Do not remove another session's claim.
 - **GitHub defaults** (present, rarely used): `good first issue`, `help wanted`,
   `duplicate`, `invalid`, `wontfix`
 

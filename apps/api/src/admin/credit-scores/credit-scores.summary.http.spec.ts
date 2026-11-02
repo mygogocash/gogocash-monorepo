@@ -11,6 +11,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
@@ -51,6 +52,8 @@ describe('GET /admin/credit-scores/summary over HTTP (#4361)', () => {
     })),
     getAudit: jest.fn(async () => []),
     summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+    // #5041: the summary handler also reads the members a search matched.
+    summaryMatchedIds: jest.fn(async () => [] as string[]),
   };
   // Answers by the request it is given, like the real service: this admin's
   // token resolves to TH; a request with no admin resolves to head office.
@@ -77,6 +80,7 @@ describe('GET /admin/credit-scores/summary over HTTP (#4361)', () => {
       providers: [
         Reflector,
         { provide: CreditScoresService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         { provide: AdminScopeService, useValue: scope },
       ],
     })
@@ -176,6 +180,8 @@ describe('CreditScoresController.summary (#4361)', () => {
     const req = { user: { sub: 'th-admin' } };
     const service = {
       summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+      // #5041: the summary handler also reads the members a search matched.
+      summaryMatchedIds: jest.fn(async () => [] as string[]),
     };
     // Answers by the request object it is given; any other object (an empty
     // one, a copy) resolves to head office, as the real service does.
@@ -186,6 +192,7 @@ describe('CreditScoresController.summary (#4361)', () => {
     };
     const controller = new CreditScoresController(
       service as never,
+      { appendRead: jest.fn() } as never,
       scope as never,
     );
     const query = { search: 'ann', tier: 'Gold' };
@@ -202,6 +209,8 @@ describe('GET /admin/credit-scores/summary with the real AdminScopeService (#436
   let app: INestApplication;
   const service = {
     summary: jest.fn(async (_query: unknown, _access: unknown) => ANSWER),
+    // #5041: the summary handler also reads the members a search matched.
+    summaryMatchedIds: jest.fn(async () => [] as string[]),
   };
   // The admin_regions store behind the real AdminScopeService: the boot seed
   // (updateOne) and listRegions (find). No rows are stored, so listRegions
@@ -236,6 +245,7 @@ describe('GET /admin/credit-scores/summary with the real AdminScopeService (#436
         Reflector,
         AdminScopeService,
         { provide: CreditScoresService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,

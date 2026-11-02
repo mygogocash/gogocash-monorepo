@@ -241,6 +241,13 @@ export interface AllConversion {
    * otherwise.
    */
   partner_reversal_open?: true;
+  /**
+   * 18B (#4812, R119): `"referral_bonus"` only on a take-back or give-back line
+   * (`row_kind: "partner_reversal"`, appended to this list on the admin
+   * route) that takes back or gives back the member's referral bonus as an
+   * inviter. Absent on a partner's line and on every order.
+   */
+  partner_reversal_subject?: "referral_bonus";
   createdAt: Date;
   currency: Currency;
   datetime_conversion: Date;

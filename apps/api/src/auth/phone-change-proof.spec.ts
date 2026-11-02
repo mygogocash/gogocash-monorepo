@@ -30,6 +30,7 @@ import { AuthModule } from './auth.module';
 import { AuthService, CURRENT_PHONE_CODE_MAX_AGE_MS } from './auth.service';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
+import { setSharedRateLimitStore } from './rate-limit.store';
 import { ReauthProofService } from './reauth-proof.service';
 import { REAUTH_PROOF_TTL_MS } from './schemas/reauth-proof.schema';
 
@@ -43,10 +44,15 @@ import { REAUTH_PROOF_TTL_MS } from './schemas/reauth-proof.schema';
 
 const MEMBER_A = new Types.ObjectId('64b0000000000000000000a1');
 const MEMBER_B = new Types.ObjectId('64b0000000000000000000b2');
-const MEMBER_NO_PHONE = new Types.ObjectId('64b0000000000000000000c3');
+/** Legacy verified phone stored only as Thai local `mobile` (pre mid-2026). */
+const MEMBER_LEGACY_MOBILE = new Types.ObjectId('64b0000000000000000000c3');
+/** Truly no phone: add-phone path. */
+const MEMBER_NO_PHONE = new Types.ObjectId('64b0000000000000000000d4');
 const PHONE_A = '+66811111111';
 const PHONE_B = '+66822222222';
 const NEW_PHONE = '+66833333333';
+const LEGACY_LOCAL = '0899999999';
+const LEGACY_E164 = '+66899999999';
 
 type Row = Record<string, unknown>;
 
@@ -120,8 +126,10 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
       verified_phone_e164: PHONE_B,
       mobile: PHONE_B,
     },
-    // Legacy `mobile` without a verified number: today's add-phone path.
-    { _id: MEMBER_NO_PHONE, id_firebase: 'line_c', mobile: '0899999999' },
+    // #3665: phone verified before verified_phone_e164 existed — only `mobile`.
+    { _id: MEMBER_LEGACY_MOBILE, id_firebase: 'line_c', mobile: LEGACY_LOCAL },
+    // No phone at all: still the add-phone path.
+    { _id: MEMBER_NO_PHONE, id_firebase: 'line_d' },
   ];
   const findOne = jest.fn(async (filter: Row) => {
     const [[key, value]] = Object.entries(filter);
@@ -196,6 +204,7 @@ beforeEach(() => {
   useTokens({
     'current-a': phoneLogin(PHONE_A),
     'current-b': phoneLogin(PHONE_B),
+    'legacy-mobile': phoneLogin(LEGACY_E164),
     'new-number': phoneLogin(NEW_PHONE),
     'same-a': phoneLogin(PHONE_A),
   });
@@ -377,13 +386,13 @@ describe('POST /auth/firebase: replacing a verified phone (#3665)', () => {
 });
 
 describe('POST /auth/firebase: members who need no proof (#3665)', () => {
-  it('adds a first phone with no proof (the add-phone path from #3691)', async () => {
+  it('adds a first phone with no proof when the account has no mobile either', async () => {
     const { service, members, proofModel } = makeHarness();
 
     await expect(
       service.verifyPhone('new-number', MEMBER_NO_PHONE.toHexString()),
     ).resolves.toMatchObject({ user: { verified_phone_e164: NEW_PHONE } });
-    expect(members[2].verified_phone_e164).toBe(NEW_PHONE);
+    expect(members[3].verified_phone_e164).toBe(NEW_PHONE);
     expect(proofModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
@@ -398,6 +407,67 @@ describe('POST /auth/firebase: members who need no proof (#3665)', () => {
       `phone-uid-${PHONE_A}`,
     );
     expect(proofModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('backfills verified_phone_e164 from a legacy mobile with no proof when the code is for that number', async () => {
+    const { service, members, proofModel } = makeHarness();
+
+    await expect(
+      service.verifyPhone('legacy-mobile', MEMBER_LEGACY_MOBILE.toHexString()),
+    ).resolves.toMatchObject({ user: { verified_phone_e164: LEGACY_E164 } });
+    expect(members[2].verified_phone_e164).toBe(LEGACY_E164);
+    expect(proofModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('legacy mobile-only phone change (#3665)', () => {
+  it('issues a proof when the code is for the normalised legacy mobile', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const result = await service.proveCurrentPhone(
+      'legacy-mobile',
+      MEMBER_LEGACY_MOBILE.toHexString(),
+    );
+
+    expect(result).toEqual({
+      reauth_proof: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      purpose: 'phone_change',
+      expires_at: expect.any(String),
+    });
+    expect(proofModel.rows).toHaveLength(1);
+  });
+
+  it('refuses a different number without a proof of the legacy mobile', async () => {
+    const { service, members, claimVerifiedPhone } = makeHarness();
+
+    const error = await refusal(
+      service.verifyPhone('new-number', MEMBER_LEGACY_MOBILE.toHexString()),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PHONE_PROOF_REQUIRED',
+    });
+    expect(claimVerifiedPhone).not.toHaveBeenCalled();
+    expect(members[2].verified_phone_e164).toBeUndefined();
+    expect(members[2].mobile).toBe(LEGACY_LOCAL);
+  });
+
+  it('replaces the legacy mobile on the same account with a proof of it', async () => {
+    const { service, members } = makeHarness();
+    const { reauth_proof } = await service.proveCurrentPhone(
+      'legacy-mobile',
+      MEMBER_LEGACY_MOBILE.toHexString(),
+    );
+
+    await expect(
+      service.verifyPhone(
+        'new-number',
+        MEMBER_LEGACY_MOBILE.toHexString(),
+        reauth_proof,
+      ),
+    ).resolves.toMatchObject({ user: { verified_phone_e164: NEW_PHONE } });
+    expect(members[2].verified_phone_e164).toBe(NEW_PHONE);
+    expect(members[2].mobile).toBe(NEW_PHONE);
   });
 });
 
@@ -450,7 +520,7 @@ describe('POST /auth/reauth/phone: proving the current number (#3665)', () => {
     expect(proofModel.create).not.toHaveBeenCalled();
   });
 
-  it('refuses a member with no verified phone', async () => {
+  it('refuses a member with no verified phone and no normalisable mobile', async () => {
     const { service } = makeHarness();
 
     const error = await refusal(
@@ -458,6 +528,22 @@ describe('POST /auth/reauth/phone: proving the current number (#3665)', () => {
     );
 
     expect(error.getResponse()).toMatchObject({ code: 'NO_CURRENT_PHONE' });
+  });
+
+  it('refuses a code that is not the normalised legacy mobile', async () => {
+    const { service, proofModel } = makeHarness();
+
+    const error = await refusal(
+      service.proveCurrentPhone(
+        'new-number',
+        MEMBER_LEGACY_MOBILE.toHexString(),
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'CURRENT_PHONE_MISMATCH',
+    });
+    expect(proofModel.create).not.toHaveBeenCalled();
   });
 
   it('refuses a phone login made before the last sign out everywhere', async () => {
@@ -503,6 +589,23 @@ describe('route wiring and rate limits (#3665)', () => {
     (...args: unknown[]) => unknown
   >;
 
+  // Cloud / e2e shells export E2E_DISABLE_RATE_LIMIT=1; the pin asserts the
+  // real budget, so clear it for this describe only (same pattern as
+  // member-lookup.http.spec).
+  const savedE2eDisable = process.env.E2E_DISABLE_RATE_LIMIT;
+
+  beforeAll(() => {
+    delete process.env.E2E_DISABLE_RATE_LIMIT;
+  });
+
+  afterAll(() => {
+    if (savedE2eDisable === undefined) {
+      delete process.env.E2E_DISABLE_RATE_LIMIT;
+    } else {
+      process.env.E2E_DISABLE_RATE_LIMIT = savedE2eDisable;
+    }
+  });
+
   it('AuthModule provides the proof store, so production never fails closed', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AuthModule) as unknown[],
@@ -526,7 +629,19 @@ describe('route wiring and rate limits (#3665)', () => {
   ] as const)(
     '%s allows %d calls a minute per member, then answers 429',
     (handler, max) => {
-      const guard = new RateLimitGuard(new Reflector());
+      // Fresh memory store; mirror rate-limit.guard.spec's Reflector mock so the
+      // pin does not depend on Nest metadata wiring in this harness (#2068).
+      setSharedRateLimitStore(undefined);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[handler])).toMatchObject(
+        { windowMs: 60_000, max },
+      );
+      const guard = new RateLimitGuard({
+        getAllAndOverride: jest.fn().mockReturnValue({
+          windowMs: 60_000,
+          max,
+          authenticatedPrincipal: { maxPerClient: 30 },
+        }),
+      } as unknown as Reflector);
       const context = (sub: string) =>
         ({
           switchToHttp: () => ({
@@ -542,20 +657,17 @@ describe('route wiring and rate limits (#3665)', () => {
           getClass: () => AuthController,
         }) as unknown as ExecutionContext;
 
-      expect(Reflect.getMetadata(RATE_LIMIT_KEY, proto[handler])).toMatchObject(
-        { windowMs: 60_000, max },
-      );
       for (let call = 0; call < max; call += 1) {
         expect(guard.canActivate(context(MEMBER_A.toHexString()))).toBe(true);
       }
-      let limited: unknown;
+      expect(() => guard.canActivate(context(MEMBER_A.toHexString()))).toThrow(
+        HttpException,
+      );
       try {
         guard.canActivate(context(MEMBER_A.toHexString()));
       } catch (error) {
-        limited = error;
+        expect((error as HttpException).getStatus()).toBe(429);
       }
-      expect(limited).toBeInstanceOf(HttpException);
-      expect((limited as HttpException).getStatus()).toBe(429);
       // Another member behind the same address keeps their own budget.
       expect(guard.canActivate(context(MEMBER_B.toHexString()))).toBe(true);
     },

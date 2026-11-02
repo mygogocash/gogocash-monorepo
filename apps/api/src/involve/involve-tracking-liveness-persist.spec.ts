@@ -209,8 +209,7 @@ describe('persistHopObservationAndMaybeHide', () => {
           actor_id: 'cron:offer-sync',
           action: 'catalogue.brand_hidden',
           entity_id: String(offerId),
-          summary:
-            'Hid Double A Thailand: its link reaches a pause page, not the shop',
+          summary: 'monthly-findAll hid Double A Thailand · Partner sync',
           metadata: expect.objectContaining({
             reason: 'link_paused',
             was_live: true,

@@ -19,9 +19,13 @@ import { cutMoney2 } from '@gogocash/contracts';
  *   customers can see it needs a member rate on the row
  *   (`assertMemberRateForGoLive`, 409 `MEMBER_RATE_MISSING`). Without one the
  *   app's shop page falls back to the partner's full rate.
- * - FLAG, NOT BLOCK. A member rate above the ceiling is saved as the admin
- *   typed it, flagged in the admin activity log and shown on the brand page.
- *   Nothing here changes a stored rate or a payout.
+ * - FLAG, THEN REFUSE (D10). A member rate above the ceiling is flagged in
+ *   the admin activity log and shown on the brand page. While
+ *   MEMBER_RATE_CEILING_REFUSE_ENABLED is off (the default) it is saved as
+ *   the admin typed it; at `1` an admin save that raises one is refused
+ *   (`member-rate-refusal.ts`, #4939). Nothing here changes a stored rate or
+ *   a payout. Upsize rates and Xtra shops are flagged the same way (#3129
+ *   item 4): the stored partner fraction on an Xtra shop is never rewritten.
  *
  * Everything in this file is pure. The read-only audit
  * (`scripts/audit-member-rate-over-partner.ts`) imports the classifier from
@@ -49,6 +53,16 @@ export type PartnerRate =
   | { kind: 'percent'; value: number }
   | { kind: 'amount'; currency: string; value: number };
 
+/** One Involve Xtra shop, as the audit and the save warning read it. */
+export type XtraShopMemberRateRow = {
+  shopId?: unknown;
+  shopName?: unknown;
+  /** Partner fraction (`0.015` = 1.5%). Not a member rate. */
+  cashbackRate?: unknown;
+  /** Partner `commission_rate` when it was kept apart from `cashbackRate`. */
+  commissionRateRaw?: unknown;
+};
+
 export type MemberRateOfferRow = {
   source?: unknown;
   offer_id?: unknown;
@@ -57,6 +71,12 @@ export type MemberRateOfferRow = {
   commission_store?: unknown;
   commissions?: unknown;
   product_type?: unknown;
+  /** All-product upsize headline, the member percent, same as Cashback. */
+  upsize_special_commission?: unknown;
+  /** Per-product upsize rows, same shape as `product_type`. */
+  upsize_product_types?: unknown;
+  /** Linked Xtra shops. Absent means this check is not looking at shops. */
+  xtra_shops?: unknown;
 };
 
 export type MemberRateStatus =
@@ -120,6 +140,37 @@ export function memberCeiling(partner: number, feePercent: number): number {
   return cutMoney2(partner * (1 - fee / 100));
 }
 
+/**
+ * #3129 item 4. Involve Xtra stores `cashbackRate` as a partner fraction
+ * (`0.015` is 1.5%). The member rate is that percent times (1 - fee), cut to
+ * 2 decimals, returned as a fraction again so `rate * 100` shows the member
+ * percent. A 0% fee still cuts the percent to 2 decimals. Never rounds, and
+ * never a reason to rewrite the stored fraction.
+ */
+export function xtraMemberRate(
+  partnerFraction: number,
+  feePercent: number,
+): number {
+  if (!Number.isFinite(partnerFraction) || partnerFraction <= 0) return 0;
+  return memberCeiling(partnerFraction * 100, feePercent) / 100;
+}
+
+/**
+ * Lowest stored partner fraction whose member rate is at least
+ * `memberFraction`. `cutMoney2(x) >= T` for a cent-aligned T exactly when
+ * `x >= T`, so the explore min-rate filter can bound the stored fraction
+ * without a second pass. An unusable fee counts as 30%.
+ */
+export function xtraPartnerFractionFloor(
+  memberFraction: number,
+  feePercent: number,
+): number {
+  if (!Number.isFinite(memberFraction) || memberFraction <= 0) return 0;
+  const share = 1 - resolveMemberRateFeePercent(feePercent) / 100;
+  if (share <= 0) return Number.POSITIVE_INFINITY;
+  return memberFraction / share;
+}
+
 function partnerRates(commissions: unknown): PartnerRate[] {
   if (!Array.isArray(commissions)) return [];
   const rates: PartnerRate[] = [];
@@ -149,6 +200,104 @@ function memberPercent(value: unknown): number | null {
   return rate?.kind === 'percent' ? rate.value : null;
 }
 
+/** A partner fraction: `0.015` or `"0.0150"`. Not a percent and not an amount. */
+function nonNegativeFraction(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text) return null;
+  const parsed = Number.parseFloat(text);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
+ * Product rows and upsize rows share a shape. `fieldPrefix` keeps the finding
+ * pointed at the box the admin actually saved.
+ */
+function inspectShownRates(
+  rows: unknown,
+  fieldPrefix: string,
+  amountCeilings: Record<string, number>,
+  checkPercent: (field: string, value: number) => void,
+  findings: MemberRateFinding[],
+  state: { unchecked: boolean },
+): void {
+  const productRows = Array.isArray(rows) ? rows : [];
+  for (const raw of productRows) {
+    if (!raw || typeof raw !== 'object') continue;
+    const product = raw as Record<string, unknown>;
+    // A tagline is a heading with no rate; the app never shows it as one.
+    if (product.is_tagline === true) continue;
+    const name = String(product.name ?? '').trim() || '(unnamed)';
+    const field = `${fieldPrefix}:${name}`;
+    if (product.pay_in === 'cash') {
+      const amount = Number(product.amount);
+      const currency = String(product.currency ?? '')
+        .trim()
+        .toUpperCase();
+      if (!Number.isFinite(amount) || amount <= 0 || !currency) continue;
+      const ceiling = amountCeilings[currency];
+      if (ceiling === undefined) {
+        state.unchecked = true;
+        findings.push({
+          field,
+          member: amountText(currency, amount),
+          ceiling: null,
+          fix: `The partner pays no ${currency} amount: check the partner terms by hand.`,
+        });
+      } else if (amount > ceiling) {
+        findings.push({
+          field,
+          member: amountText(currency, amount),
+          ceiling: amountText(currency, ceiling),
+          fix: `Enter the member amount: at most ${amountText(currency, ceiling)}.`,
+        });
+      }
+      continue;
+    }
+    // The app reads `commission_info`, then the feed key `minimum` (#516).
+    const percent =
+      memberPercent(product.commission_info) ?? memberPercent(product.minimum);
+    if (percent !== null) checkPercent(field, percent);
+  }
+}
+
+/**
+ * An Xtra shop is above the ceiling when the member rate of its stored
+ * fraction is above the member rate of the partner fraction on
+ * `commissionRateRaw`. In sync, those are the same number and nothing is
+ * flagged. The stored fraction is not changed.
+ */
+function inspectXtraShops(
+  shops: unknown,
+  feePercent: number,
+  findings: MemberRateFinding[],
+): void {
+  if (!Array.isArray(shops)) return;
+  for (const raw of shops) {
+    if (!raw || typeof raw !== 'object') continue;
+    const shop = raw as XtraShopMemberRateRow;
+    const stored = nonNegativeFraction(shop.cashbackRate);
+    if (stored == null || stored <= 0) continue;
+    const recorded = nonNegativeFraction(shop.commissionRateRaw);
+    const partner = recorded ?? stored;
+    const shown = memberCeiling(stored * 100, feePercent);
+    const ceiling = memberCeiling(partner * 100, feePercent);
+    if (shown <= ceiling) continue;
+    const name =
+      String(shop.shopName ?? '').trim() ||
+      (shop.shopId == null ? '(unnamed)' : String(shop.shopId));
+    findings.push({
+      field: `xtra:${name}`,
+      member: percentText(shown),
+      ceiling: percentText(ceiling),
+      fix: `Leave the stored partner rate. Members should see at most ${percentText(ceiling)}.`,
+    });
+  }
+}
+
 /** Classify one offer's member rates against its partner rates. Pure. */
 export function classifyMemberRates(
   row: MemberRateOfferRow,
@@ -172,13 +321,13 @@ export function classifyMemberRates(
   }
 
   const findings: MemberRateFinding[] = [];
-  let unchecked = false;
+  const state = { unchecked: false };
   let headlineLooksLikeAmount = false;
 
   const checkPercent = (field: string, value: number) => {
     if (value <= 0) return;
     if (percent_ceiling === null) {
-      unchecked = true;
+      state.unchecked = true;
       findings.push({
         field,
         member: percentText(value),
@@ -203,45 +352,29 @@ export function classifyMemberRates(
   const store = memberPercent(row.commission_store);
   if (store !== null) checkPercent('commission_store', store);
 
-  const productRows = Array.isArray(row.product_type) ? row.product_type : [];
-  for (const raw of productRows) {
-    if (!raw || typeof raw !== 'object') continue;
-    const product = raw as Record<string, unknown>;
-    // A tagline is a heading with no rate; the app never shows it as one.
-    if (product.is_tagline === true) continue;
-    const name = String(product.name ?? '').trim() || '(unnamed)';
-    const field = `product_type:${name}`;
-    if (product.pay_in === 'cash') {
-      const amount = Number(product.amount);
-      const currency = String(product.currency ?? '')
-        .trim()
-        .toUpperCase();
-      if (!Number.isFinite(amount) || amount <= 0 || !currency) continue;
-      const ceiling = amount_ceilings[currency];
-      if (ceiling === undefined) {
-        unchecked = true;
-        findings.push({
-          field,
-          member: amountText(currency, amount),
-          ceiling: null,
-          fix: `The partner pays no ${currency} amount: check the partner terms by hand.`,
-        });
-      } else if (amount > ceiling) {
-        findings.push({
-          field,
-          member: amountText(currency, amount),
-          ceiling: amountText(currency, ceiling),
-          fix: `Enter the member amount: at most ${amountText(currency, ceiling)}.`,
-        });
-      }
-      continue;
-    }
-    // The app reads `commission_info`, then the feed key `minimum` (#516).
-    const percent =
-      memberPercent(product.commission_info) ?? memberPercent(product.minimum);
-    if (percent !== null) checkPercent(field, percent);
-  }
+  inspectShownRates(
+    row.product_type,
+    'product_type',
+    amount_ceilings,
+    checkPercent,
+    findings,
+    state,
+  );
 
+  // Upsize is a member percent, same ceiling as Cashback. Flag only.
+  const upsize = memberPercent(row.upsize_special_commission);
+  if (upsize !== null) checkPercent('upsize_special_commission', upsize);
+  inspectShownRates(
+    row.upsize_product_types,
+    'upsize_product_type',
+    amount_ceilings,
+    checkPercent,
+    findings,
+    state,
+  );
+  inspectXtraShops(row.xtra_shops, feePercent, findings);
+
+  const unchecked = state.unchecked;
   const over = findings.some((finding) => finding.ceiling !== null);
   const status: MemberRateStatus = headlineLooksLikeAmount
     ? 'fixed_amount_shown_as_percent'

@@ -126,8 +126,40 @@ else
   log "keeping existing apps/app/.env"
 fi
 
+# ── gitleaks (pinned to the same version Depot DevSecOps uses) ────────────────
+# pre-commit hard-fails without gitleaks on PATH. Pin 8.30.1 + checksum so the
+# agent VM matches CI instead of whatever brew/apt would float to.
+GITLEAKS_VERSION=8.30.1
+GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+if ! command -v gitleaks >/dev/null 2>&1 || \
+   ! gitleaks version 2>/dev/null | grep -q "$GITLEAKS_VERSION"; then
+  log "installing gitleaks ${GITLEAKS_VERSION}"
+  curl -fsSL \
+    "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+    -o /tmp/gitleaks.tgz
+  printf '%s  %s\n' "$GITLEAKS_SHA256" /tmp/gitleaks.tgz | sha256sum -c -
+  tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+  mkdir -p "$HOME/minio-bin"
+  mv /tmp/gitleaks "$HOME/minio-bin/gitleaks"
+  chmod +x "$HOME/minio-bin/gitleaks"
+  export PATH="$HOME/minio-bin:$PATH"
+  if ! grep -q 'GOGOCASH_GITLEAKS_PATH' "$HOME/.bashrc" 2>/dev/null; then
+    {
+      printf '\n# GOGOCASH_GITLEAKS_PATH: pinned gitleaks for pre-commit\n'
+      printf 'export PATH="%s:$PATH"\n' "$HOME/minio-bin"
+    } >> "$HOME/.bashrc"
+  fi
+fi
+log "gitleaks $(gitleaks version 2>/dev/null || echo missing)"
+
 # ── Dependencies ──────────────────────────────────────────────────────────────
 log "npm ci (workspaces)"
 npm ci
+# Stamp the lockfile hash so cloud-start.sh can skip a redundant npm ci when the
+# lockfile has not changed since this install (see scripts/agent-doctor.mjs).
+LOCK_HASH="$(sha256sum "$REPO_ROOT/package-lock.json" | awk '{print $1}')"
+mkdir -p "$REPO_ROOT/node_modules"
+printf '%s\n' "$LOCK_HASH" > "$REPO_ROOT/node_modules/.lock-hash"
+log "wrote node_modules/.lock-hash"
 
 log "install complete"

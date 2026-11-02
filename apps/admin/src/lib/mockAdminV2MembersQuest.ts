@@ -11,6 +11,9 @@
  *   POST   /point/admin-create-point              key point-grant
  *   POST   /withdraw/delete-user-data             key member-deletion
  *   POST   /withdraw/distribute-quest-rank        key quest-prize
+ *   GET    /admin/gogopass                        key gogopass-summary
+ *   GET    /admin/gogopass/members                key gogopass-members
+ *   GET    /admin/gogopass/members/:userId        key gogopass-member
  * The tier delete reads and changes the classic tier list only through
  * `tryMockAdminFeaturesRequest`, the classic module's own entry, so the
  * classic Membership page and this route see the same tiers and members.
@@ -31,6 +34,11 @@
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Writes ignore "empty". Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="member-sign-ins:empty,score-history:error" npm run dev
+ * Board 1D (no members yet) is
+ *   gogopass-summary:empty,gogopass-members:empty
+ * Empty on gogopass-member answers 404 "This member has no GoGoPass
+ * membership." after the id checks. Empty on the summary keeps the fixed
+ * benefits and the cap of 100, with every count at 0.
  * Unset: every route answers success. Tests set it with vi.stubEnv.
  * The refusals drawn with their own words come from the data: deleting
  * either classic tier answers the 409 (both have active members), and the
@@ -48,8 +56,10 @@
  * admin, an editor and a viewer are refused. The mock models that switch-off
  * state. With the variable set to `1` the API admits only `withdraw:approve`
  * holders and refuses a Super Admin with the money-approval words; the mock
- * does not model that. The two reads are viewer and not checked. The admin's
- * country scope is an API concern this mock does not model.
+ * does not model that. The score history, the sign-ins and the three
+ * GoGoPass reads are viewer and not checked. The admin's country scope is an
+ * API concern this mock does not model. The GoGoPass reads do not write the
+ * access log.
  * The member deletion is superadmin: an admin, an editor, a viewer and the
  * Accountant are refused here. mockApiCore skips its withdraw:manage check
  * for this POST, so they get this module's envelope, not the classic body.
@@ -80,6 +90,15 @@
  *   so the NOT_AUTHORITATIVE refusal never shows; the paid ranks keep no
  *   amount, so a prize changed after its credit is answered again instead of
  *   refused.
+ * - GoGoPass is five fixed memberships (u1, u2, u4, u7, u8). Usernames come
+ *   from the mock users. The benefit month matches
+ *   `adminV2GoGoPassBenefitWindow`, anchored on the fixture's joined date;
+ *   the API anchors on `original_purchase_at`. A waiver marked previous, and
+ *   any waiver of a member who is not in the pilot, does not count as this
+ *   month. `renewalsRecorded` is true only when
+ *   `GOGOPASS_BILLING_LEDGER_ENABLED` is exactly "1" (unset is false, so the
+ *   page says "Not recorded yet"). u82 is anonymized, so opening it is
+ *   "User not found".
  * - No nightly purge runs: a member scheduled here stays scheduled, and only
  *   u82 is anonymized. The deletion race (409) cannot happen. Other classic
  *   routes (the Users list, the withdrawal queue) still show u82's fixture
@@ -88,6 +107,20 @@
  *   reads as opened after it was erased.
  */
 import {
+  ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+  ADMIN_V2_GOGOPASS_DEFAULT_LIMIT,
+  ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
+  ADMIN_V2_GOGOPASS_MAX_LIMIT,
+  ADMIN_V2_GOGOPASS_MAX_PAGE,
+  ADMIN_V2_GOGOPASS_MEMBER_STATUSES,
+  ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE,
+  ADMIN_V2_GOGOPASS_PILOT_CAP,
+  ADMIN_V2_GOGOPASS_QUERY_MAX_LENGTH,
+  ADMIN_V2_GOGOPASS_QUERY_MESSAGE,
+  ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
+  ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
+  ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
+  ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
   ADMIN_V2_MEMBER_DELETION_GRACE_DAYS,
   ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
@@ -120,8 +153,22 @@ import {
   ADMIN_V2_SIGN_INS_MAX_LIMIT,
   ADMIN_V2_SIGN_INS_MAX_PAGE,
   BANGKOK_UTC_OFFSET_MS,
+  adminV2GoGoPassBenefitWindow,
+  adminV2GoGoPassNetPoints,
+  adminV2MemberName,
   adminV2MembershipTierInUseMessage,
   bangkokDayKey,
+  cutMoney2,
+  cutMoneyToMinor,
+  fromMinorUnits,
+  sumByCurrency,
+  type AdminV2GoGoPassMember,
+  type AdminV2GoGoPassMemberResponse,
+  type AdminV2GoGoPassMemberStatus,
+  type AdminV2GoGoPassMembersResponse,
+  type AdminV2GoGoPassMoney,
+  type AdminV2GoGoPassStore,
+  type AdminV2GoGoPassSummaryResponse,
   type AdminV2MemberDeletionResponse,
   type AdminV2MemberDeletionState,
   type AdminV2MemberSignIn,
@@ -1086,11 +1133,324 @@ function creditQuestPrize(
   return { status: 201, body: answer };
 }
 
+/* ---------- GoGoPass admin reads ---------- */
+
+type GoGoPassPoint = { type: "add" | "remove"; point: number };
+type GoGoPassFixture = {
+  userId: string;
+  store: AdminV2GoGoPassStore;
+  status: AdminV2GoGoPassMemberStatus;
+  joinedAt: string;
+  endsAt: string;
+  willRenew: boolean;
+  benefitKey: typeof ADMIN_V2_GOGOPASS_BENEFIT_KEY;
+  /** Discounts in the benefit month that contains now. Ignored unless in the pilot. */
+  currentDiscounts: readonly number[];
+  /** Discounts in the month before that. Never "this month". */
+  previousDiscounts: readonly number[];
+  points: readonly GoGoPassPoint[];
+};
+
+/**
+ * Five memberships. Dates are fixed so a frozen clock of November 2026 still
+ * has u2 inside its period and u8 already ended.
+ */
+const GOGOPASS_MEMBERS: readonly GoGoPassFixture[] = [
+  {
+    userId: "u1",
+    store: "app_store",
+    status: "active",
+    joinedAt: "2026-01-15T00:00:00.000Z",
+    endsAt: "2027-01-15T00:00:00.000Z",
+    willRenew: true,
+    benefitKey: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+    currentDiscounts: [15.5],
+    previousDiscounts: [9],
+    points: [
+      { type: "add", point: 40 },
+      { type: "remove", point: 10 },
+    ],
+  },
+  {
+    userId: "u2",
+    store: "play_store",
+    status: "cancelled",
+    joinedAt: "2026-03-01T00:00:00.000Z",
+    endsAt: "2026-12-01T00:00:00.000Z",
+    willRenew: false,
+    benefitKey: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+    currentDiscounts: [20, 12.4],
+    previousDiscounts: [],
+    points: [{ type: "add", point: 8 }],
+  },
+  {
+    userId: "u4",
+    store: "app_store",
+    status: "billing_issue",
+    joinedAt: "2026-06-01T00:00:00.000Z",
+    endsAt: "2027-06-01T00:00:00.000Z",
+    willRenew: true,
+    benefitKey: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+    currentDiscounts: [],
+    previousDiscounts: [],
+    points: [
+      { type: "add", point: 1 },
+      { type: "remove", point: 3 },
+    ],
+  },
+  {
+    userId: "u7",
+    store: "play_store",
+    status: "grace_period",
+    joinedAt: "2026-08-01T00:00:00.000Z",
+    endsAt: "2027-08-01T00:00:00.000Z",
+    willRenew: true,
+    benefitKey: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+    currentDiscounts: [],
+    previousDiscounts: [],
+    points: [],
+  },
+  {
+    userId: "u8",
+    store: "app_store",
+    status: "expired",
+    joinedAt: "2025-12-01T00:00:00.000Z",
+    endsAt: "2026-06-01T00:00:00.000Z",
+    willRenew: false,
+    benefitKey: ADMIN_V2_GOGOPASS_BENEFIT_KEY,
+    currentDiscounts: [20],
+    previousDiscounts: [],
+    points: [
+      { type: "add", point: 5 },
+      { type: "remove", point: 5 },
+    ],
+  },
+];
+
+function renewalsRecorded(): boolean {
+  return process.env.GOGOPASS_BILLING_LEDGER_ENABLED === "1";
+}
+
+function isGoGoPassStatus(value: string): value is AdminV2GoGoPassMemberStatus {
+  return (ADMIN_V2_GOGOPASS_MEMBER_STATUSES as readonly string[]).includes(
+    value,
+  );
+}
+
+function money(amount: number): AdminV2GoGoPassMoney {
+  return { amount: cutMoney2(amount), currency: "THB" };
+}
+
+/** Sum already-cut THB discounts in satang, then read them back as major units. */
+function waivedThb(discounts: readonly number[]): AdminV2GoGoPassMoney {
+  const [total] = sumByCurrency(
+    discounts.map((discount) => ({
+      amount: cutMoneyToMinor(discount),
+      currency: "THB",
+    })),
+  );
+  return {
+    amount: total ? fromMinorUnits(total.amount) : 0,
+    currency: "THB",
+  };
+}
+
+function inPilot(row: GoGoPassFixture, now: number): boolean {
+  return row.status !== "expired" && Date.parse(row.endsAt) > now;
+}
+
+function memberName(userId: string): AdminV2GoGoPassMember["memberName"] {
+  const user = mockUsers.find((row) => row._id === userId);
+  return adminV2MemberName(user?.username);
+}
+
+/**
+ * Discounts that count as this month: the current benefit window, and only
+ * while the member is still in the pilot. `benefit_key` is the contract's
+ * waiver key; the fixture has no other kind.
+ */
+function countedDiscounts(row: GoGoPassFixture, now: Date): number[] {
+  if (row.benefitKey !== ADMIN_V2_GOGOPASS_BENEFIT_KEY) return [];
+  if (!inPilot(row, now.getTime())) return [];
+  const anchor = new Date(row.joinedAt);
+  const current = adminV2GoGoPassBenefitWindow(anchor, now);
+  if (!current) return [];
+  const previous = adminV2GoGoPassBenefitWindow(
+    anchor,
+    new Date(current.start.getTime() - 1),
+  );
+  const placed = [
+    { window: current, discounts: row.currentDiscounts },
+    ...(previous
+      ? [{ window: previous, discounts: row.previousDiscounts }]
+      : []),
+  ];
+  const amounts: number[] = [];
+  for (const item of placed) {
+    const at = now.getTime();
+    if (at >= item.window.start.getTime() && at < item.window.end.getTime())
+      amounts.push(...item.discounts);
+  }
+  return amounts;
+}
+
+function toListMember(row: GoGoPassFixture, now: Date): AdminV2GoGoPassMember {
+  const discounts = countedDiscounts(row, now);
+  return {
+    userId: row.userId,
+    memberName: memberName(row.userId),
+    joinedAt: row.joinedAt,
+    store: row.store,
+    status: row.status,
+    freeWithdrawalsUsed: discounts.length,
+  };
+}
+
+function benefits(): AdminV2GoGoPassSummaryResponse["benefits"] {
+  return {
+    questBoostPercent: ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
+    freeWithdrawalsPerMonth: ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+    waiverCap: money(ADMIN_V2_GOGOPASS_WAIVER_CAP_THB),
+  };
+}
+
+function goGoPassSummary(state: MockState | null, now: Date): MockApiResult {
+  const rows = state === "empty" ? [] : GOGOPASS_MEMBERS;
+  const pilot = rows.filter((row) => inPilot(row, now.getTime()));
+  const discounts = pilot.flatMap((row) => countedDiscounts(row, now));
+  const answer: AdminV2GoGoPassSummaryResponse = {
+    entitlementId: ADMIN_V2_GOGOPASS_ENTITLEMENT_ID,
+    pilotMembers: pilot.length,
+    pilotCap: ADMIN_V2_GOGOPASS_PILOT_CAP,
+    freeWithdrawalsUsed: discounts.length,
+    feesWaived: waivedThb(discounts),
+    extraQuestPoints: rows.reduce(
+      (sum, row) => sum + adminV2GoGoPassNetPoints(row.points),
+      0,
+    ),
+    benefits: benefits(),
+    renewalsRecorded: renewalsRecorded(),
+  };
+  return ok(answer);
+}
+
+function goGoPassMembers(
+  searchParams: URLSearchParams,
+  state: MockState | null,
+  path: string,
+  now: Date,
+): MockApiResult {
+  const rawQuery = searchParams.get("q");
+  const query = rawQuery === null ? "" : rawQuery.trim();
+  const status = searchParams.get("status");
+  const messages = [
+    ...(query.length > ADMIN_V2_GOGOPASS_QUERY_MAX_LENGTH ||
+    hasControlCharacter(query)
+      ? [ADMIN_V2_GOGOPASS_QUERY_MESSAGE]
+      : []),
+    ...(status !== null && !isGoGoPassStatus(status)
+      ? [ADMIN_V2_GOGOPASS_STATUS_MESSAGE]
+      : []),
+    ...intMessages(
+      "page",
+      searchParams.get("page"),
+      1,
+      ADMIN_V2_GOGOPASS_MAX_PAGE,
+    ),
+    ...intMessages(
+      "limit",
+      searchParams.get("limit"),
+      1,
+      ADMIN_V2_GOGOPASS_MAX_LIMIT,
+    ),
+  ];
+  if (messages.length > 0) return apiError(400, messages, path);
+  const page = Number(searchParams.get("page") ?? 1);
+  const limit = Number(
+    searchParams.get("limit") ?? ADMIN_V2_GOGOPASS_DEFAULT_LIMIT,
+  );
+  const needle = query.toLowerCase();
+  const rows =
+    state === "empty"
+      ? []
+      : GOGOPASS_MEMBERS.filter((row) => {
+          if (mockAdminV2MemberDeletion(row.userId).anonymizedAt) return false;
+          if (status !== null && row.status !== status) return false;
+          if (!needle) return true;
+          if (row.userId.toLowerCase() === needle) return true;
+          const name = memberName(row.userId).displayName ?? "";
+          return name.toLowerCase().includes(needle);
+        })
+          .map((row) => toListMember(row, now))
+          .sort((a, b) => {
+            const byJoined = b.joinedAt.localeCompare(a.joinedAt);
+            return byJoined === 0 ? a.userId.localeCompare(b.userId) : byJoined;
+          });
+  const answer: AdminV2GoGoPassMembersResponse = {
+    data: rows.slice((page - 1) * limit, page * limit),
+    meta: {
+      total: rows.length,
+      page,
+      limit,
+      totalPages: Math.ceil(rows.length / limit),
+    },
+  };
+  return ok(answer);
+}
+
+function goGoPassMember(
+  userId: string,
+  state: MockState | null,
+  path: string,
+  now: Date,
+): MockApiResult {
+  if (!isMemberId(userId)) return apiError(400, MEMBER_NOT_FOUND_MESSAGE, path);
+  if (
+    !mockUsers.some((user) => user._id === userId) ||
+    mockAdminV2MemberDeletion(userId).anonymizedAt
+  ) {
+    return apiError(404, MEMBER_NOT_FOUND_MESSAGE, path);
+  }
+  const row =
+    state === "empty"
+      ? undefined
+      : GOGOPASS_MEMBERS.find((member) => member.userId === userId);
+  if (!row) return apiError(404, ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE, path);
+  const listed = toListMember(row, now);
+  const recorded = renewalsRecorded();
+  const answer: AdminV2GoGoPassMemberResponse = {
+    ...listed,
+    renewsAt: recorded && row.willRenew ? row.endsAt : null,
+    renewalsRecorded: recorded,
+    feesWaived: waivedThb(countedDiscounts(row, now)),
+    extraQuestPoints: adminV2GoGoPassNetPoints(row.points),
+  };
+  return ok(answer);
+}
+
 /* ---------- dispatch ---------- */
 
+type RouteKey =
+  | "score-history"
+  | "member-sign-ins"
+  | "tier-delete"
+  | "point-grant"
+  | "member-deletion"
+  | "quest-prize"
+  | "gogopass-summary"
+  | "gogopass-members"
+  | "gogopass-member";
+
 /** The mock key of a route this module owns, or null for every other route. */
-function routeKey(method: string, path: string[]): string | null {
+function routeKey(method: string, path: string[]): RouteKey | null {
   const [root, section, id, action] = path;
+  if (method === "GET" && root === "admin" && section === "gogopass") {
+    if (path.length === 2) return "gogopass-summary";
+    if (path.length === 3 && id === "members") return "gogopass-members";
+    if (path.length === 4 && id === "members" && action)
+      return "gogopass-member";
+    return null;
+  }
   if (root === "admin" && path.length === 4 && id && action) {
     if (section === "credit-scores" && action === "history")
       return method === "GET" ? "score-history" : null;
@@ -1158,7 +1518,15 @@ export function tryMockAdminV2MembersQuestRequest(
       return deleteMemberData(input.body, path);
     case "quest-prize":
       return creditQuestPrize(input.body, quests, path);
-    default:
-      return null;
+    case "gogopass-summary":
+      return goGoPassSummary(state, new Date());
+    case "gogopass-members":
+      return goGoPassMembers(input.searchParams, state, path, new Date());
+    case "gogopass-member":
+      return goGoPassMember(action, state, path, new Date());
+    default: {
+      const unreachable: never = key;
+      return unreachable;
+    }
   }
 }

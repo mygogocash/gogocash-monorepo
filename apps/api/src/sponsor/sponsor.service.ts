@@ -13,6 +13,10 @@ import { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  isPartnerTrackingUrl,
+  partnerTrackingUrlRefusal,
+} from 'src/affiliate/partner-tracking-url';
 
 import {
   assertMissionLiveGate,
@@ -359,6 +363,18 @@ export class SponsorService {
   async createMission(
     input: CreateSponsoredMissionInput,
   ): Promise<SponsoredMissionDocument> {
+    // #4938 (founder decision D12): members open this link through GET /go/:code
+    // for a SaaS (`saas_redirect`) link, so a partner tracking link here would
+    // bypass our own minting. It is refused when the mission is created, before
+    // any link kind is attached. An affiliate mission that needs the offer's
+    // own tracking link puts it in the campaign's `deeplink` (set when the
+    // campaign is created), which the affiliate mint reads before this field
+    // (sponsor-go.service.ts mintAndOverlay).
+    if (isPartnerTrackingUrl(input.destination_url)) {
+      throw new BadRequestException(
+        `destination_url ${partnerTrackingUrlRefusal(input.destination_url)}`,
+      );
+    }
     const campaign = await this.requireCampaign(input.campaign_id);
     if (input.multiplier > campaign.multiplier_cap) {
       throw new BadRequestException(

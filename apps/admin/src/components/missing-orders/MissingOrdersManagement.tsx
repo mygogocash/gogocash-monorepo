@@ -300,6 +300,10 @@ export default function MissingOrdersManagement() {
         ...(noAnswerOnly ? { stage: "no_answer" } : {}),
       }),
     enabled: canFetch,
+    // #3115 review LOW: keep the date-range (and brand) row mounted while the
+    // no-answer frame reloads. Without this, listQ.isLoading flips true and the
+    // page swaps to AdminTableSkeleton, which drops the Insight time range.
+    placeholderData: keepPreviousData,
   });
   const detailQ = useQuery({
     queryKey: ["admin", "mo", "detail", claimId, countrySet],

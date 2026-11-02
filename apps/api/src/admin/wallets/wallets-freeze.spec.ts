@@ -477,7 +477,10 @@ describe('WalletsController freeze routes (#3479)', () => {
       freeze: jest.fn().mockResolvedValue({}),
       unfreeze: jest.fn().mockResolvedValue({}),
     };
-    const controller = new WalletsController(walletsService as never);
+    const controller = new WalletsController(
+      walletsService as never,
+      { appendRead: jest.fn() } as never,
+    );
     const req = { user: { sub: 'admin-7', username: 'ops', role: 'approver' } };
 
     await controller.freeze('u1', { reason: REASON }, req as never);

@@ -4,7 +4,8 @@ export const TRACKING_LIVENESS_ERROR = {
   NOT_INVOLVE_OFFER: {
     status: HttpStatus.CONFLICT,
     code: 'NOT_INVOLVE_OFFER',
-    message: 'This brand is not an Involve catalog card.',
+    message:
+      'This brand is not on a partner network with hop probes (Involve, AccessTrade, Optimise, or Impact).',
   },
   TRACKING_LINK_UNSAFE: {
     status: HttpStatus.BAD_REQUEST,

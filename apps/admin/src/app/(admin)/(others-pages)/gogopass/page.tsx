@@ -6,6 +6,8 @@ import {
 } from "@/lib/nextAppPageProps";
 import { notFound } from "next/navigation";
 import { isGoGoPassEnabled } from "@/config/featureFlags";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import GoGoPassRedesignPage from "@/redesign/gogopass/GoGoPassPage";
 
 export const metadata: Metadata = {
   title: "GoGoPass | GoGoCash Admin",
@@ -15,6 +17,8 @@ export const metadata: Metadata = {
 export default async function GoGoPassPage(props: DefaultAppPageProps) {
   if (!isGoGoPassEnabled()) notFound();
   await awaitPageDynamicProps(props);
+  // Redesign tab 28 (#4214), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=gogopass.
+  if (isAdminDesignMixOn("gogopass")) return <GoGoPassRedesignPage />;
   return (
     <div>
       <PageBreadcrumb

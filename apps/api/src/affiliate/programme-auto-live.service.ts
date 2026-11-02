@@ -17,16 +17,27 @@ import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.servi
 import { involveTermsAllowCashback } from './programme-intake-rules';
 
 const PROGRAMME_AUTO_LIVE_ENV = 'PROGRAMME_AUTO_LIVE_ENABLED';
-export type ProgrammeAutoLiveMode = 'off' | 'dry-run';
+export type ProgrammeAutoLiveMode = 'off' | 'dry-run' | 'apply';
 
-/** Fail-closed: only the literal `dry-run` runs the step (report-only). `1` arrives with slice 2b. */
+/**
+ * Fail-closed. Only the literal `dry-run` reports without writing. Only the
+ * literal `1` writes. Unset, `0`, `true` and any other value keep it off.
+ */
 export function programmeAutoLiveMode(
   raw: string | undefined = process.env[PROGRAMME_AUTO_LIVE_ENV],
 ): ProgrammeAutoLiveMode {
-  return raw === 'dry-run' ? 'dry-run' : 'off';
+  if (raw === 'dry-run') return 'dry-run';
+  if (raw === '1') return 'apply';
+  return 'off';
 }
 
 const AUTO_LIVE_MAX_PER_RUN = 20;
+
+const AUTO_LIVE_ACTOR = {
+  type: 'system' as const,
+  id: 'programme-auto-live:involve',
+  label: 'Programme auto-live',
+};
 
 /** As the sync made it, never reviewed by a person. `null` matches a missing field. */
 const WAITING_ROW = {
@@ -52,10 +63,17 @@ const BRAND_LOGO_FIELDS =
 export type ProgrammeAutoLiveReport = {
   mode: ProgrammeAutoLiveMode;
   candidates: number;
+  /** Dry-run only: ids the step would take live. Empty in apply mode. */
   wouldGoLive: number[];
-  /** wouldGoLive ids that passed the rules gate on partner terms alone. */
+  /** Apply mode only: ids the compare-and-set write took live. Empty in dry-run. */
+  wentLive: number[];
+  /** Live (or would-go-live) ids that passed the rules gate on partner terms alone. */
   viaPartnerTerms: number[];
-  /** wouldGoLive ids whose feed row did not carry both partner statuses, so the approval check could not confirm them. */
+  /**
+   * Live (or would-go-live) ids whose feed row did not carry both partner
+   * statuses. After slice 2b the Involve provider stamps the sync filter onto
+   * the auto-live copy, so a normal sync leaves this empty.
+   */
   approvalUnchecked: number[];
   kept: { offerId: number; why: string }[];
 };
@@ -87,8 +105,10 @@ type BrandLogoRow = { _id: Types.ObjectId; disabled?: boolean } & Record<
  * Founder rule (28 Oct 2026): a programme goes live only once it is attached to
  * a brand that has a logo, so members never see an unbranded shop card.
  *
- * This build is dry-run only. It logs the counts and offer ids it would take
- * live, and writes nothing. Slice 2b adds the write behind the literal `1`.
+ * Modes: off (default) reads nothing; `dry-run` logs only; `1` compare-and-sets
+ * waiting rows to approved + on. A person's own approve path is unchanged. The
+ * write never stamps `reviewed_at` and never files `brand.integration.*`, so a
+ * later person decision still wins.
  */
 @Injectable()
 export class ProgrammeAutoLiveService {
@@ -113,6 +133,7 @@ export class ProgrammeAutoLiveService {
       mode: programmeAutoLiveMode(),
       candidates: 0,
       wouldGoLive: [],
+      wentLive: [],
       viaPartnerTerms: [],
       approvalUnchecked: [],
       kept: [],
@@ -147,14 +168,78 @@ export class ProgrammeAutoLiveService {
       const gate = await this.check(row, feed.get(offerId), brands);
       if (gate.why !== null) {
         report.kept.push({ offerId, why: gate.why });
-      } else if (report.wouldGoLive.length >= AUTO_LIVE_MAX_PER_RUN) {
+        continue;
+      }
+      const taken =
+        report.mode === 'apply'
+          ? report.wentLive.length
+          : report.wouldGoLive.length;
+      if (taken >= AUTO_LIVE_MAX_PER_RUN) {
         report.kept.push({ offerId, why: 'run_cap' });
-      } else {
+        continue;
+      }
+      if (report.mode === 'dry-run') {
         report.wouldGoLive.push(offerId);
         if (gate.viaPartnerTerms) report.viaPartnerTerms.push(offerId);
         if (!gate.statusCarried) report.approvalUnchecked.push(offerId);
+        continue;
       }
+      const applied = await this.applyLive(row, offerId, gate);
+      if (applied !== null) {
+        report.kept.push({ offerId, why: applied });
+        continue;
+      }
+      report.wentLive.push(offerId);
+      if (gate.viaPartnerTerms) report.viaPartnerTerms.push(offerId);
+      if (!gate.statusCarried) report.approvalUnchecked.push(offerId);
     }
+  }
+
+  /**
+   * Compare-and-set a still-waiting row to approved + on. Returns a keep
+   * reason when the write did not land; null when it did. Never throws.
+   */
+  private async applyLive(
+    row: Candidate,
+    offerId: number,
+    gate: { viaPartnerTerms: boolean; statusCarried: boolean },
+  ): Promise<string | null> {
+    let matched = false;
+    try {
+      const result = await this.offerModel.updateOne(
+        { _id: row._id, ...WAITING_ROW } as never,
+        { $set: { status: 'approved', disabled: false } },
+      );
+      matched = (result?.matchedCount ?? 0) > 0;
+    } catch (error) {
+      this.logger.warn(
+        `Programme auto-live could not take ${offerId} live: ${errorMessage(error)}`,
+      );
+      return 'write_failed';
+    }
+    if (!matched) return 'changed_meanwhile';
+    try {
+      await this.adminActivity.append({
+        actor_type: AUTO_LIVE_ACTOR.type,
+        actor_id: AUTO_LIVE_ACTOR.id,
+        actor_label: AUTO_LIVE_ACTOR.label,
+        action: 'programme.auto_live.applied',
+        entity_type: 'offer',
+        entity_id: String(row._id),
+        summary: 'Took waiting programme live after partner approval',
+        metadata: {
+          offer_id: offerId,
+          via_partner_terms: gate.viaPartnerTerms,
+          approval_unchecked: !gate.statusCarried,
+        },
+      });
+    } catch (error) {
+      // The row is already live; do not roll it back for an audit miss.
+      this.logger.warn(
+        `Programme auto-live wrote ${offerId} live but could not audit: ${errorMessage(error)}`,
+      );
+    }
+    return null;
   }
 
   /** The first failing check's reason, or null when the row passes every check. */
@@ -252,15 +337,28 @@ export class ProgrammeAutoLiveService {
     const counts = [...reasons]
       .map(([why, ids]) => `${why}=${ids.length}`)
       .join(' ');
+    const liveCount =
+      report.mode === 'apply'
+        ? report.wentLive.length
+        : report.wouldGoLive.length;
+    const liveKey = report.mode === 'apply' ? 'went_live' : 'would_go_live';
     this.logger.log(
-      `Programme auto-live (involve, ${report.mode}): candidates=${report.candidates} would_go_live=${report.wouldGoLive.length} via_partner_terms=${report.viaPartnerTerms.length} approval_unchecked=${report.approvalUnchecked.length} kept=${report.kept.length}${counts ? ` (${counts})` : ''}`,
+      `Programme auto-live (involve, ${report.mode}): candidates=${report.candidates} ${liveKey}=${liveCount} via_partner_terms=${report.viaPartnerTerms.length} approval_unchecked=${report.approvalUnchecked.length} kept=${report.kept.length}${counts ? ` (${counts})` : ''}`,
     );
-    if (report.wouldGoLive.length === 0 && report.kept.length === 0) return;
+    if (
+      report.wouldGoLive.length === 0 &&
+      report.wentLive.length === 0 &&
+      report.kept.length === 0
+    ) {
+      return;
+    }
+    const liveIds =
+      report.mode === 'apply' ? report.wentLive : report.wouldGoLive;
     const keptIds = [...reasons]
       .map(([why, ids]) => ` ${why}=${idList(ids)}`)
       .join('');
     this.logger.log(
-      `Programme auto-live (involve, ${report.mode}) offer ids: would_go_live=${idList(report.wouldGoLive)} via_partner_terms=${idList(report.viaPartnerTerms)}${keptIds}`,
+      `Programme auto-live (involve, ${report.mode}) offer ids: ${liveKey}=${idList(liveIds)} via_partner_terms=${idList(report.viaPartnerTerms)}${keptIds}`,
     );
   }
 }

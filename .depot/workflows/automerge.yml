@@ -13,6 +13,11 @@
 #   - The `CI gate` check must EXIST and pass on the head SHA. "Every check
 #     green" alone would merge a PR whose checks never started.
 #   - Drafts, non-main bases, and conflicting PRs are skipped, not forced.
+#   - Founder-locked paths never automerge. The job checks out `main` and runs
+#     that copy of `scripts/risk-tier.mjs --founder-locked` before `gh pr merge`.
+#     A founderLocked glob, `.depot/**`, `scripts/risk-tier.*`, an unreadable
+#     changed-file list, or more than 100 changed files logs and comments
+#     "founder-locked path; founder merges" and leaves the PR open.
 name: Automerge
 
 on:
@@ -32,10 +37,12 @@ concurrency:
 # "Checks" permission to grant. The PAT is used ONLY for the merge itself,
 # where it matters: a PAT-authored merge triggers the downstream main-push
 # workflows that an app-token merge can be suppressed from.
+# pull-requests: write is only the refusal comment. contents stays read, so
+# the app token still cannot merge.
 permissions:
   contents: read
   checks: read
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   merge:
@@ -45,6 +52,18 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Checkout automerge policy from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          # Classifier is dependency-free (node:fs / child_process only).
+          package-manager-cache: false
       - name: Merge every green automerge PR
         env:
           # App token for reads; PAT only for the merge (see header comment).
@@ -81,6 +100,21 @@ jobs:
                [ "$(printf '%s' "$meta" | jq -r '.base')" != "main" ] ||
                [ "$(printf '%s' "$meta" | jq -r '.labeled')" != "true" ]; then
               echo "skip: not an open, non-draft, automerge-labeled PR into main"
+              continue
+            fi
+
+            # Refuse founder-locked paths before any merge. The script is the
+            # copy checked out from main, so this PR cannot neuter the check
+            # by editing scripts/risk-tier.* and still be merged by that edit.
+            # Non-zero (locked, unreadable list, or more than 100 files) blocks.
+            lock_status=0
+            lock_out="$(node scripts/risk-tier.mjs --founder-locked --repo "$REPO" --pr "$pr" 2>&1)" || lock_status=$?
+            if [ "$lock_status" -ne 0 ]; then
+              echo "founder-locked path; founder merges"
+              printf '%s\n' "$lock_out"
+              gh pr comment "$pr" --repo "$REPO" --body "founder-locked path; founder merges" || echo "::warning::PR #$pr refusal comment was not posted"
+              echo "::error::PR #$pr founder-locked path; founder merges"
+              any_unmerged=1
               continue
             fi
 

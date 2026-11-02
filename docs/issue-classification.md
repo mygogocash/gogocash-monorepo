@@ -168,3 +168,11 @@ The legacy manual Linear-sync script is unrelated, capped at 100 open issues
 and should not be used for this inventory. GitHub remains the live tracker.
 
 Validation: `node --test scripts/ops/issue-classification.test.mjs`.
+
+## Claim lock (not a source or area label)
+
+`claimed:<agent-or-session>` is a workflow lock, not a `source:` or `area:`
+value. The convention, including when to add and remove it, is
+[docs/agents/claim-lock.md](agents/claim-lock.md). Classification inventory
+and apply do not create, rename, or remove `claimed:` labels. This section
+does not change source/area rules or any check.

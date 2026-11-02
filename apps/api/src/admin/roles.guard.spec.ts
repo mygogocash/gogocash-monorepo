@@ -171,6 +171,30 @@ describe('RolesGuard', () => {
       ),
     ).toThrow(ForbiddenException);
   });
+
+  it('does not let a custom role skip a superadmin floor via fee:manage (#4262)', () => {
+    const guard = guardRequiring(['superadmin'], ['fee:manage']);
+    expect(() =>
+      guard.canActivate(
+        makeContext({
+          role: 'ops_lead',
+          permissions: ['fee:manage', 'adminUsers:manage'],
+        }),
+      ),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('still lets a custom role through an approver floor with the matching permission (#4262)', () => {
+    const guard = guardRequiring(['approver'], ['users:manage']);
+    expect(
+      guard.canActivate(
+        makeContext({
+          role: 'ops_lead',
+          permissions: ['users:manage'],
+        }),
+      ),
+    ).toBe(true);
+  });
 });
 
 /**

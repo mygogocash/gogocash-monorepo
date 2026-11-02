@@ -11,6 +11,7 @@ import { AdminRoleModule } from '../admin/roles/admin-role.module';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { MediaModule } from '../media/media.module';
 import { User, UserSchema } from '../user/schemas/user.schema';
 import {
   AdminCatalogController,
@@ -49,6 +50,7 @@ import {
     AdminScopeModule,
     AdminRoleModule,
     AdminActivityModule,
+    MediaModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },

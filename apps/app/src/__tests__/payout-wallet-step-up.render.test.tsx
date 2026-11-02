@@ -1,0 +1,331 @@
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * #4661 slice 2: the manual MiniPay withdrawal answers the payout wallet
+ * codes of #4901. The page's "Confirm it's you" requester is replaced by a
+ * spy (the sheet has its own tests), the backend by a mocked POST and Play
+ * Integrity by a stub, as in play-integrity-withdraw.render.test.tsx.
+ */
+const backend = vi.hoisted(() => ({ post: vi.fn() }));
+const integrity = vi.hoisted(() => ({
+  getPlayIntegrityHeaders: vi.fn(),
+  maybeShowPlayIntegrityRemediation: vi.fn(),
+}));
+const stepUp = vi.hoisted(() => ({ requestProof: vi.fn() }));
+const auth = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  session: {
+    _id: "customer-1",
+    access_token: "private-backend-jwt",
+    // VN is stablecoin-only, so the manual (crypto) rail is the one offered.
+    market: "VN",
+  },
+}));
+const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
+const analytics = vi.hoisted(() => ({
+  trackWithdrawBlocked: vi.fn(),
+  trackWithdrawFailed: vi.fn(),
+  trackWithdrawFormError: vi.fn(),
+  trackWithdrawMethodSelected: vi.fn(),
+  trackWithdrawStarted: vi.fn(),
+}));
+
+vi.mock("expo-localization", () => ({
+  getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+
+vi.mock("expo-router", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>("expo-router");
+  return { ...actual, useLocalSearchParams: () => ({}) };
+});
+
+vi.mock("@mobile/config/env", () => ({
+  getMobileEnv: () => ({
+    accountDataSource: "backend",
+    apiUrl: "https://api.example.com",
+  }),
+}));
+
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: async () => ({
+    get: vi.fn(),
+    patch: vi.fn(),
+    post: backend.post,
+  }),
+}));
+
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession: auth.getSession }),
+}));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => auth.session,
+}));
+
+vi.mock("@mobile/observability/client", () => ({
+  captureHandledException: observability.captureHandledException,
+}));
+
+vi.mock("@mobile/analytics/events", () => analytics);
+
+vi.mock("@mobile/account/customerAccountResource", () => ({
+  useCustomerAccountResource: () => ({
+    data: {
+      fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 300 },
+      netAmount: 3_000,
+      netAmountTHB: 3_000,
+      totalPayoutTHB: 0,
+      totalPayoutUSD: 0,
+    },
+    status: "ready",
+  }),
+}));
+
+vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
+  usePayoutMethods: () => ({
+    findMethodById: vi.fn(),
+    methods: [
+      {
+        accountName: "Ada Lovelace",
+        accountNo: "1234567890",
+        bankName: "Bangkok Bank",
+        id: "bank-1",
+        isDefault: true,
+        type: "bank" as const,
+      },
+    ],
+    saveMethod: vi.fn(),
+    status: "ready",
+  }),
+}));
+
+vi.mock("@mobile/account/invalidateCustomerWalletQueries", () => ({
+  invalidateCustomerWalletQueries: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("@mobile/withdraw/playIntegrity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/withdraw/playIntegrity")>()),
+  getPlayIntegrityHeaders: integrity.getPlayIntegrityHeaders,
+  maybeShowPlayIntegrityRemediation:
+    integrity.maybeShowPlayIntegrityRemediation,
+}));
+
+vi.mock("@mobile/screens/guide/profileInfo/useAddSignInStepUp", () => ({
+  useAddSignInStepUp: () => ({
+    requestProof: stepUp.requestProof,
+    requestTelegramAgain: vi.fn(),
+    sheet: null,
+  }),
+}));
+
+import { ApiError } from "@mobile/api/client";
+import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
+
+const OTHER_WALLET = `0x${"b".repeat(40)}`;
+// Obviously fake values; real tokens and proofs never belong in fixtures.
+const FAKE_PROOF = "fake-payout-wallet-proof-1";
+const INTEGRITY_RESULT = {
+  handle: "fake-handle-1",
+  headers: {
+    "X-Play-Integrity-Nonce": "FAKEnonceFAKEnonceFAKEnonceFAKEnonceFAKEnon",
+    "X-Play-Integrity-Token": "fake.integrity.token",
+  },
+};
+const ACCEPTED = {
+  data: { _id: "withdraw-manual-1", status: "pending" },
+  success: true,
+};
+const NOT_SIGN_IN_WORDS =
+  "You can only withdraw to the MiniPay wallet you sign in with.";
+const CONFIRM_FIRST_WORDS =
+  "For your security, confirm it's you first, then try again.";
+const COOLDOWN_WORDS =
+  "For your safety, we wait 72 hours before paying a withdrawal to a different wallet.";
+
+const proofRequired = () =>
+  new ApiError(
+    "To withdraw to a different wallet, first confirm it is you, then try again.",
+    400,
+    "PAYOUT_WALLET_PROOF_REQUIRED",
+  );
+const notSignInWallet = () =>
+  new ApiError(
+    "This withdrawal can only be paid to the MiniPay wallet you sign in with.",
+    403,
+    "PAYOUT_WALLET_NOT_SIGN_IN_WALLET",
+  );
+
+/** The words inside a banner line ("• {words}") or the success line. */
+function containing(words: string): RegExp {
+  return new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+}
+
+function renderScreen() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(CustomerMoneyActionScreen, { mode: "withdraw" }),
+    ),
+  );
+}
+
+async function submitManualWithdrawal() {
+  fireEvent.change(screen.getByPlaceholderText("0.00"), {
+    target: { value: "25" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("0x… MiniPay wallet address"), {
+    target: { value: OTHER_WALLET },
+  });
+  // #2219: let the just-enabled Withdraw button settle before the click.
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+}
+
+function manualCalls() {
+  return backend.post.mock.calls.filter(
+    ([path]) => path === "/withdraw/request-manual",
+  );
+}
+
+/** Answers each manual POST in turn; the last answer repeats. */
+function answerManual(...answers: Array<() => Promise<unknown>>) {
+  let call = 0;
+  backend.post.mockImplementation((path: string) => {
+    if (path !== "/withdraw/request-manual") {
+      return Promise.reject(new Error(`Unexpected POST ${path}`));
+    }
+    const answer = answers[Math.min(call, answers.length - 1)];
+    call += 1;
+    return answer();
+  });
+}
+
+describe("manual MiniPay withdrawal > the payout wallet rule (#4661)", () => {
+  beforeEach(() => {
+    backend.post.mockReset();
+    auth.getSession.mockReset();
+    auth.getSession.mockResolvedValue(auth.session);
+    observability.captureHandledException.mockReset();
+    integrity.getPlayIntegrityHeaders.mockReset();
+    integrity.getPlayIntegrityHeaders.mockResolvedValue(INTEGRITY_RESULT);
+    integrity.maybeShowPlayIntegrityRemediation.mockReset();
+    integrity.maybeShowPlayIntegrityRemediation.mockResolvedValue(false);
+    stepUp.requestProof.mockReset();
+    for (const spy of Object.values(analytics)) spy.mockReset();
+    globalThis.localStorage.clear();
+  });
+
+  it("PIN (#4661): the server accepts the request > one request with no proof, no sheet, no cool-down words", async () => {
+    answerManual(() => Promise.resolve(ACCEPTED));
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(
+      await screen.findByText(/to MiniPay submitted successfully!/),
+    ).toBeTruthy();
+    expect(manualCalls()).toHaveLength(1);
+    expect(manualCalls()[0][1]).not.toHaveProperty("reauth_proof");
+    expect(stepUp.requestProof).not.toHaveBeenCalled();
+    expect(screen.queryByText(containing(COOLDOWN_WORDS))).toBeNull();
+  });
+
+  it("#4661: PAYOUT_WALLET_PROOF_REQUIRED > opens the sheet with purpose payout_wallet, sends the same request once more with the proof, and says the payout waits 72 hours", async () => {
+    answerManual(
+      () => Promise.reject(proofRequired()),
+      () => Promise.resolve(ACCEPTED),
+    );
+    stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(await screen.findByText(containing(COOLDOWN_WORDS))).toBeTruthy();
+    expect(screen.getByText(/to MiniPay submitted successfully!/)).toBeTruthy();
+    expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
+    expect(stepUp.requestProof).toHaveBeenCalledWith({
+      again: false,
+      purpose: "payout_wallet",
+      support: false,
+    });
+    expect(manualCalls()).toHaveLength(2);
+    const [[, firstBody, firstHeaders], [, retryBody, retryHeaders]] =
+      manualCalls();
+    expect(firstBody).toEqual({
+      address: OTHER_WALLET,
+      amount: 25,
+      currency: expect.any(String),
+    });
+    expect(retryBody).toEqual({
+      ...(firstBody as object),
+      reauth_proof: FAKE_PROOF,
+    });
+    const key = (firstHeaders as Record<string, string>)["Idempotency-Key"];
+    expect(key).toEqual(expect.any(String));
+    expect(retryHeaders).toEqual({
+      "Idempotency-Key": key,
+      ...INTEGRITY_RESULT.headers,
+    });
+    // A nonce is single use: each attempt gets its own challenge, for the same command key.
+    expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledTimes(2);
+    expect(integrity.getPlayIntegrityHeaders).toHaveBeenNthCalledWith(2, {
+      action: "withdraw.manual",
+      idempotencyKey: key,
+      post: expect.any(Function),
+    });
+  });
+
+  it("#4661: a refused proof > shows the confirm-first words and sends nothing more (one retry only)", async () => {
+    answerManual(() => Promise.reject(proofRequired()));
+    stepUp.requestProof.mockResolvedValue(FAKE_PROOF);
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(
+      await screen.findByText(containing(CONFIRM_FIRST_WORDS)),
+    ).toBeTruthy();
+    expect(manualCalls()).toHaveLength(2);
+    expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+  });
+
+  it("#4661: the sheet closed > sends nothing more and shows the confirm-first words", async () => {
+    answerManual(() => Promise.reject(proofRequired()));
+    stepUp.requestProof.mockResolvedValue(null);
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(
+      await screen.findByText(containing(CONFIRM_FIRST_WORDS)),
+    ).toBeTruthy();
+    expect(stepUp.requestProof).toHaveBeenCalledTimes(1);
+    expect(manualCalls()).toHaveLength(1);
+  });
+
+  it("#4661: PAYOUT_WALLET_NOT_SIGN_IN_WALLET (step-up off) > shows the sign-in wallet words and opens no sheet", async () => {
+    const refusal = notSignInWallet();
+    answerManual(() => Promise.reject(refusal));
+
+    renderScreen();
+    await submitManualWithdrawal();
+
+    expect(await screen.findByText(containing(NOT_SIGN_IN_WORDS))).toBeTruthy();
+    expect(stepUp.requestProof).not.toHaveBeenCalled();
+    expect(manualCalls()).toHaveLength(1);
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+    // An expected 4xx stays out of error tracking, as today.
+    expect(observability.captureHandledException).not.toHaveBeenCalledWith(
+      refusal,
+      expect.anything(),
+    );
+  });
+});

@@ -21,6 +21,10 @@ export type CatalogBrand = {
   showGrabCoupon: boolean;
   /** #724-adjacent — "Expire in {n} days" tag; null when the admin toggle is off. */
   expireInDays: number | null;
+  /** #3885 — Brand info "Platform brand"; false when the list payload omits it. */
+  isPlatform: boolean;
+  /** #3885 — Brand info "Top brand" (`extra_store`). */
+  isTopBrand: boolean;
   logo?: string;
   tint: string;
   countries?: string;
@@ -92,6 +96,10 @@ export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBr
         // the coupon toggle OFF was falsely showing "Grab Coupon".
         showGrabCoupon: offer.offer_display_tags?.grab_coupon_tag === true,
         expireInDays: resolveExpireInDays(offer),
+        // #3885 — Brand info tags. List may omit is_platform until the public
+        // allowlist includes it; treat missing as off.
+        isPlatform: offer.is_platform === true,
+        isTopBrand: offer.extra_store === true,
         logo: resolveLogo(offer),
         tint: deriveCatalogTint(name),
         countries: offer.countries?.trim() || undefined,

@@ -97,7 +97,73 @@ The 13 Aug 2026 4.8 / 5.1.2(i) notes still matter historically. This IPA hid
 Google rather than adding Sign in with Apple. Never paste the Apple/Google
 paragraph into Review Notes for 0.7.0 (20) — that binary cannot honour it.
 
-### Active: 1.0.8 (AdMob + ATT)
+### Active: 1.0.12 (50) (ATT at launch)
+
+Use this block for 1.0.12 (50) and later. App Review rejected 1.0.12 (49) on
+1 Nov 2026 (submission `dc3b314b-fba9-4ac5-9e62-e3fc4fdf54b8`, #5116) under
+2.3.10, 5.1.2(i) and 2.1. Before pasting, check:
+
+- the app-open popup with the App Store and Google Play badges is switched
+  off in Admin;
+- `https://gogocash.gitbook.io/doc` no longer loads the Google Analytics
+  integration (`integrations/googleanalytics` is absent from the page);
+  shows no cookie notice (`CookiesToast` is absent);
+- App Privacy declares Device ID and Advertising Data as used for tracking.
+
+```text
+WHAT CHANGED SINCE THE 1 NOV 2026 REVIEW
+
+1. App Tracking Transparency: the permission request now appears on first
+   launch, about one second after the first screen opens. Google AdMob
+   rewarded video is the only feature that uses tracking data, and the ads
+   SDK starts only when a member taps Watch now on Daily Bonus, after the
+   request has been answered. If the member declines, ads load without the
+   advertising identifier.
+2. The notice at the bottom of Home is Thailand PDPA consent for
+   first-party in-app analytics. It is not a cookie prompt and not a
+   tracking prompt: these analytics are not linked with other companies'
+   data, and we never sell data to data brokers. The app's own screens set
+   no cookies.
+3. The "GoGoCash has an app" announcement with App Store and Google Play
+   badges was a web campaign image sent by our server. It has been removed
+   and no longer appears in the app.
+4. The Learn Center opens our help guide (gogocash.gitbook.io) in a private
+   in-app web view that keeps no cookies or website data after it closes.
+   The guide no longer loads Google Analytics and no longer shows a cookie
+   notice.
+
+SIGN-IN (required, Guideline 2.1)
+
+1. First launch shows the App Tracking Transparency request, then may show
+   the analytics notice. Either choice continues.
+2. Open the Profile tab; it shows Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers and Daily Bonus.
+   Wallet, GoGoLink, Quest, and Profile are in the tab bar.
+
+This is version 1.0.12, bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
+Sign-in options on iOS include Sign in with Apple, phone number with SMS
+one-time code, and email with password. Sign in with Apple requests only
+name and email and fully supports Hide My Email: an account created from a
+private relay address works normally.
+```
+
+### Historical: 1.0.8 (AdMob + ATT)
+
+Kept for the review history. Its step 1 is wrong for 1.0.12 and later: the app
+has a WebView (the Learn Center guide), and ATT is asked at launch.
 
 Use this block for the 1.0.8 IPA and anything after it. Native AdMob + ATT
 ship in this runtime. Builds from the store profiles carry

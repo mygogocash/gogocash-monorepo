@@ -44,6 +44,7 @@ const get = (
     bonusEarned: 0,
     bonusPending: 0,
     bonusPendingCount: 0,
+    bonusTakenBackCount: 0,
   };
 
 describe('summariseReferralFriends > given an approved purchase > then the friend has shopped', () => {
@@ -103,6 +104,7 @@ describe('summariseReferralFriends > given referral payouts > then it counts and
       bonusEarned: 0,
       bonusPending: 0,
       bonusPendingCount: 0,
+      bonusTakenBackCount: 0,
     });
   });
 
@@ -167,6 +169,7 @@ describe('summariseReferralFriends > given bonuses waiting for the partner > the
       bonusEarned: 10,
       bonusPending: 25.5,
       bonusPendingCount: 1,
+      bonusTakenBackCount: 0,
     });
   });
 

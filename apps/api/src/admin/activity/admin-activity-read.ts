@@ -38,6 +38,26 @@ export const ADMIN_READ_ACTIONS = [
   // #4361 BE-02: the MyCashback users counts (page 24). A search makes a
   // count an existence check, so every view is logged, like the list's.
   'usermycashback.summary_viewed',
+  // #4703: the member lists the viewer tier reads with each member's email
+  // (credit scores, wallets, referrals) or email and phone (product access
+  // grants), logged like the customer list.
+  'credit_score.list_viewed',
+  'wallet.list_viewed',
+  'referral.list_viewed',
+  'product_access.grant_list_viewed',
+  // #5041: the missing-order claims list and one claim (each claimant's email
+  // and phone), and the credit score counts (a search makes a count an
+  // existence check).
+  'missing_order.list_viewed',
+  'missing_order.detail_viewed',
+  'credit_score.summary_viewed',
+  // #4209 BE-10: the GoGoPass members table and one member's GoGoPass panel
+  // (page 28). Each row shows a username; the summary counts are not logged.
+  'gogopass.members_viewed',
+  'gogopass.member_viewed',
+  // #4336 slice A: the merge compare sheet, two members' email and phone side
+  // by side (Super Admin). The entry names both members, never their data.
+  'member.merge_preview_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
@@ -76,7 +96,8 @@ const READ_METADATA_KEYS = new Set([
   'market',
 ]);
 
-const MAX_SUBJECT_IDS = 100;
+// #4703: the grants list shows up to 200 members; a referral page logs up to 100 members plus their inviters.
+const MAX_SUBJECT_IDS = 200;
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 

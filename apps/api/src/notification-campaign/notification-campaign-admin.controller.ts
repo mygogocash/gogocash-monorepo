@@ -33,6 +33,8 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 import {
   ApproveNotificationCampaignDto,
@@ -112,6 +114,13 @@ export class NotificationCampaignAdminController {
   @Post('preview')
   @Roles('viewer')
   @RequirePermission('notification:view')
+  // #5041: with list_emails this pages through every deliverable member
+  // email, 50 a call. The admin asks once per "Check recipient count" click
+  // (NotificationCampaignComposer onPreview), so 10 a minute per client never
+  // slows staff and holds a cursor walk to 500 emails a minute. The class
+  // guards are unchanged; the email read is still logged below.
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiOperation({
     summary:
       'Resolve an audience to a recipient count without saving anything.',

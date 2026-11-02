@@ -294,6 +294,24 @@ function socialProviderLabel(providerId: string): string {
   }
 }
 
+/**
+ * #4430: the API refuses a social sign-in whose Firebase login another
+ * GoGoCash account already holds with EMAIL_LINK_REQUIRED, which the exchange
+ * maps to "phone-link-required". That kind's own copy is about a phone
+ * number, so a social sign-in says what happened and what to do instead.
+ * Google and Facebook can be linked from Profile; other providers cannot.
+ */
+function socialLoginHeldCopy(providerId: string): string {
+  switch (providerId) {
+    case "google":
+      return "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.";
+    case "facebook":
+      return "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.";
+    default:
+      return "This sign-in is already used by a GoGoCash account. Sign in with your original method.";
+  }
+}
+
 function formatOtpCountdown(totalSeconds: number) {
   const clampedSeconds = Math.max(0, totalSeconds);
   const minutes = Math.floor(clampedSeconds / 60);
@@ -2181,11 +2199,13 @@ export function CustomerAuthScreen({
         // internals (including HostFunction messages) never reach the member.
         // Exchange errors keep their typed backend message.
         const body =
-          exchangeKind !== null
-            ? error instanceof Error && error.message.trim()
-              ? error.message
-              : sendErrorCopy[kind]
-            : sendErrorCopy[kind];
+          exchangeKind === "phone-link-required"
+            ? socialLoginHeldCopy(provider.id)
+            : exchangeKind !== null
+              ? error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind]
+              : sendErrorCopy[kind];
         setProviderError({
           body,
           kind: exchangeKind ?? kind,
@@ -2278,9 +2298,11 @@ export function CustomerAuthScreen({
             );
             const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
             const body =
-              error instanceof Error && error.message.trim()
-                ? error.message
-                : sendErrorCopy[toSendErrorKind(error)];
+              exchangeKind === "phone-link-required"
+                ? socialLoginHeldCopy(busyProviderId)
+                : error instanceof Error && error.message.trim()
+                  ? error.message
+                  : sendErrorCopy[toSendErrorKind(error)];
             setProviderError({
               body,
               kind: exchangeKind ?? toSendErrorKind(error),

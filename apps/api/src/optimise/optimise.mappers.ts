@@ -127,6 +127,14 @@ export function mapOptimiseCampaignToOffer(
   const validationTerms = asFiniteNumber(campaign.validationWindow);
   if (validationTerms !== undefined) offer.validation_terms = validationTerms;
 
+  // #3890: Get Campaign exposes `cashback` (boolean). Pass it through for the
+  // Find live lookup (`findOfferByOfferId`). Sync never writes it —
+  // `cashback` is not in AFFILIATE_COMMERCIAL_SYNC_FIELDS or $setOnInsert, and
+  // `cashback_allowed` stays admin-owned / insert-null.
+  if (typeof campaign.cashback === 'boolean') {
+    offer.cashback = campaign.cashback;
+  }
+
   return offer;
 }
 

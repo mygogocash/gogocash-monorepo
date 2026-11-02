@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_V2_BRAND_LIST_BAD_COUNTRY_MESSAGE,
   ADMIN_V2_CATEGORY_ORDER_CHANGED_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+  ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
 } from "@gogocash/contracts";
 import { mockCreatedCategories } from "@/app/api/mock/data";
 import { handleMockApiRequest, type MockApiResult } from "@/lib/mockApiCore";
@@ -796,5 +799,226 @@ describe("fixture switch (NEXT_PUBLIC_ADMIN_V2_MOCK)", () => {
     expect(call("PATCH", "admin/brand-pages/b1/TH", {}, {})).toBeNull();
     expect(call("POST", ORDER, {}, { order: [] })).toBeNull();
     expect(call("GET", "offer/admin/category/list/summary")).toBeNull();
+  });
+});
+
+describe("brand switch (#3981)", () => {
+  const SHOPEE = id("1001");
+  const SWITCH = `brand/${SHOPEE}/switch`;
+  const REASON_REQUIRED = "Say why the brand is switched off.";
+  const flip = (body: unknown, role = "super_admin") =>
+    answer(call("PATCH", SWITCH, {}, body, role));
+
+  it("switches a brand off with the trimmed reason, then on again with the same programs", () => {
+    const off = flip({ on: false, reason: "  Partner contract paused  " });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    expect(off.body).toEqual({
+      id: SHOPEE,
+      on: false,
+      programs: expect.any(Number),
+      switched_off: {
+        reason: "Partner contract paused",
+        by: expect.any(String),
+        at: expect.any(String),
+        program_count: (off.body as { programs: number }).programs,
+      },
+    });
+    expect((off.body as { programs: number }).programs).toBeGreaterThan(0);
+
+    const on = flip({ on: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body).toEqual({
+      id: SHOPEE,
+      on: true,
+      programs: (off.body as { programs: number }).programs,
+      switched_off: null,
+    });
+  });
+
+  it("asks why before it switches off, in the API's words", () => {
+    // A missing reason answers every check the pipe runs on it, in its order.
+    expect(flip({ on: false })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        `reason must be shorter than or equal to 500 characters, ${REASON_REQUIRED}, reason must be a string`,
+        `/${SWITCH}`,
+      ),
+    });
+    for (const body of [
+      { on: false, reason: "" },
+      { on: false, reason: "   " },
+    ]) {
+      expect(flip(body), JSON.stringify(body)).toEqual({
+        status: 400,
+        body: apiError(400, REASON_REQUIRED, `/${SWITCH}`),
+      });
+    }
+    expect(flip({ on: false, reason: "x".repeat(501) })).toEqual({
+      status: 400,
+      body: apiError(
+        400,
+        "reason must be shorter than or equal to 500 characters",
+        `/${SWITCH}`,
+      ),
+    });
+    expect(flip({ on: "false", reason: "Paused" }).status).toBe(400);
+  });
+
+  it("refuses a second switch-off, and a switch-on of a brand that is on, as the API", () => {
+    expect(flip({ on: true })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already on.", `/${SWITCH}`),
+    });
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    expect(flip({ on: false, reason: "Again" })).toEqual({
+      status: 409,
+      body: apiError(409, "Shopee is already switched off.", `/${SWITCH}`),
+    });
+  });
+
+  it("an unknown brand is 404", () => {
+    const path = `brand/${id("9999")}/switch`;
+    expect(
+      answer(call("PATCH", path, {}, { on: false, reason: "Paused" })),
+    ).toEqual({
+      status: 404,
+      body: apiError(404, "Brand not found.", `/${path}`),
+    });
+  });
+
+  it("only support and up with brands:manage switch, as the API's @Roles and @RequirePermission", () => {
+    for (const role of ["viewer", "accountant"]) {
+      expect(flip({ on: false, reason: "Paused" }, role), role).toEqual({
+        status: 403,
+        body: apiError(403, FORBIDDEN, `/${SWITCH}`),
+      });
+    }
+    const reader = createRole({
+      label: "Brand Reader",
+      permissions: ["brands:view"],
+    });
+    expect(flip({ on: false, reason: "Paused" }, reader.id).status).toBe(403);
+    expect(flip({ on: false, reason: "Paused" }, "editor").status).toBe(200);
+  });
+
+  it("forgets every switch on reset", () => {
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+    __resetMockAdminV2BrandsMarketingForTest();
+    expect(flip({ on: false, reason: "Paused" }).status).toBe(200);
+  });
+
+  it("draws the error and refused states", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:refused");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 403,
+      body: apiError(403, OUT_OF_MARKETS, `/${SWITCH}`),
+    });
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-switch:error");
+    expect(flip({ on: false, reason: "Paused" })).toEqual({
+      status: 500,
+      body: apiError(500, INTERNAL_MESSAGE, `/${SWITCH}`),
+    });
+  });
+
+  it("leaves every other brand route to mockApiCore", () => {
+    expect(call("GET", `brand/${SHOPEE}`)).toBeNull();
+    expect(call("DELETE", `brand/${SHOPEE}`)).toBeNull();
+    expect(
+      call("PATCH", `brand/${SHOPEE}`, {}, { brand_name: "x" }),
+    ).toBeNull();
+  });
+});
+
+describe("Find campaign (#3890)", () => {
+  const FIND = "admin/find-campaign";
+  const involveLink = "https://invl.me/aff_c?offer_id=4242";
+
+  function find(body: unknown, role = "super_admin"): MockApiResult {
+    return answer(call("POST", FIND, {}, body, role));
+  }
+
+  it("matches a stored Involve link when the paste carries extra tracking params", () => {
+    expect(
+      find({
+        partner: "involve",
+        link: `${involveLink}&aff_sub=user_id:99`,
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "4242",
+      name: "Shopee TH - CPS",
+      cashback_rule: "allowed",
+    });
+  });
+
+  it("does not match another campaign's link", () => {
+    expect(
+      find({
+        partner: "involve",
+        link: "https://invl.me/aff_c?offer_id=9999",
+      }).body,
+    ).toEqual({
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    });
+  });
+
+  it("leaves AccessTrade countries, days and cashback empty", () => {
+    expect(
+      find({
+        partner: "accesstrade",
+        link: "https://atth.me/x?mcn=9001&uid=1",
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "9001",
+      countries: [],
+      tracking_days: null,
+      confirm_days: null,
+      cashback_rule: null,
+      cashback_rule_note: null,
+    });
+  });
+
+  it("answers not_supported for Impact", () => {
+    expect(
+      find({
+        partner: "impact",
+        link: "https://sjv.io/c/1",
+      }).body,
+    ).toEqual({
+      status: "not_supported",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE,
+    });
+  });
+
+  it("says so when Optimise cashback is unavailable", () => {
+    expect(
+      find({
+        partner: "optimise",
+        link: "https://omgt1.com/c/1001?cashback_unavailable=1",
+      }).body,
+    ).toMatchObject({
+      status: "found",
+      campaign_id: "1001",
+      cashback_rule: null,
+      cashback_rule_note: ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE,
+    });
+  });
+
+  it("refuses a viewer without brands:manage", () => {
+    expect(find({ partner: "involve", link: involveLink }, "viewer")).toEqual({
+      status: 403,
+      body: apiError(403, FORBIDDEN, `/${FIND}`),
+    });
+  });
+
+  it("draws empty as not_found", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "find-campaign:empty");
+    expect(find({ partner: "involve", link: involveLink }).body).toEqual({
+      status: "not_found",
+      message: ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE,
+    });
   });
 });

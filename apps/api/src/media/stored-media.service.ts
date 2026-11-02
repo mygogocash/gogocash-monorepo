@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
@@ -40,6 +41,10 @@ export type StoredMediaAsset =
       original_name?: string;
       content_type?: string;
       uploaded_at?: Date;
+      /** #3980 — stored-byte facts for admin file details; omit when unknown. */
+      width?: number;
+      height?: number;
+      size_bytes?: number;
     }
   | {
       provider: 'legacy-unverified';
@@ -154,6 +159,16 @@ export class StoredMediaService {
       originalName,
     );
     const planned = this.r2ObjectStorage.describeUploadAtKey(objectKey, access);
+    let width: number | undefined;
+    let height: number | undefined;
+    try {
+      const meta = await sharp(buffer).metadata();
+      if (typeof meta.width === 'number' && meta.width > 0) width = meta.width;
+      if (typeof meta.height === 'number' && meta.height > 0)
+        height = meta.height;
+    } catch {
+      // Non-image or unreadable bytes: leave pixels unset rather than invent.
+    }
     const asset: CommandOwnedStoredMediaAsset = {
       provider: 'r2',
       ownership: 'command-owned',
@@ -167,6 +182,10 @@ export class StoredMediaService {
       // lets strict deletion recompute and verify the object key later.
       original_name: originalName,
       content_type: contentType,
+      uploaded_at: new Date(),
+      size_bytes: buffer.length,
+      ...(width != null ? { width } : {}),
+      ...(height != null ? { height } : {}),
     };
     return { asset, file: optimized, access };
   }

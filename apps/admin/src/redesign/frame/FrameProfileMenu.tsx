@@ -30,7 +30,8 @@ function initials(name: string | null | undefined): string {
  * The frame's account button and its menu (#4354). Escape closes the menu and
  * returns focus to the button; a press outside or following an entry closes
  * it. Sign out is the classic header's transport-aware sign-out. No theme
- * switch: the frame stays light until D2 (#4358).
+ * switch here: light and dark are chosen on Account settings and on the sign-in
+ * page (pages 83 and 81), and the frame follows the choice (D2, #4358).
  */
 export default function FrameProfileMenu() {
   const { data: session } = useSession();

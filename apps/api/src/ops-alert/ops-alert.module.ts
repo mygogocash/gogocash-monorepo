@@ -59,6 +59,11 @@ import { OverdueConfirmationService } from './overdue-confirmation.service';
 import { PartnerOrderNoticeService } from './partner-order-notice.service';
 import { UntaggedOrdersWeeklyCron } from './untagged-orders-weekly.cron';
 import { UntaggedOrdersWeeklyService } from './untagged-orders-weekly.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
+import {
+  UntaggedOrderAlertSettings,
+  UntaggedOrderAlertSettingsSchema,
+} from './schemas/untagged-order-alert-settings.schema';
 import { TapsVsConversionsWeeklyCron } from './taps-vs-conversions-weekly.cron';
 import { TapsVsConversionsWeeklyService } from './taps-vs-conversions-weekly.service';
 import { ShopOrdersWatchCron } from './shop-orders-watch.cron';
@@ -132,6 +137,11 @@ import {
       // #3133 F2: one saved record per shop orders watch day. Its only index
       // is `_id` (`autoIndex` is off), so there is no migration.
       { name: ShopOrdersWatchRun.name, schema: ShopOrdersWatchRunSchema },
+      // #4955 — admin-editable untagged alert level / on-off (env fallback).
+      {
+        name: UntaggedOrderAlertSettings.name,
+        schema: UntaggedOrderAlertSettingsSchema,
+      },
     ]),
   ],
   providers: [
@@ -170,6 +180,7 @@ import {
     OverdueConfirmationCron,
     // #3130 slice C: untagged orders per shop per Bangkok ISO week. The
     // service also backs the admin page, so it is exported below.
+    UntaggedOrderAlertSettingsService,
     UntaggedOrdersWeeklyService,
     UntaggedOrdersWeeklyCron,
     // #3096: last week's recorded taps vs tracked conversions. Taps are read
@@ -193,8 +204,9 @@ import {
     ScheduledFlowHealthService,
     // #3133 — the Involve postback (InvolveModule) records every notice.
     PartnerOrderNoticeService,
-    // #3130: Conversion management → Untagged orders reads the same counts.
+    // #3130 / #4955: Untagged orders weekly + alert settings for admin.
     UntaggedOrdersWeeklyService,
+    UntaggedOrderAlertSettingsService,
     // #3133 F2: Conversion management → Shop orders watch reads the saved runs.
     ShopOrdersWatchRunsService,
   ],

@@ -214,6 +214,8 @@ export function CustomerBrandDirectoryScreen() {
         logoUri={store.logoUri}
         showGrabCoupon={store.showGrabCoupon}
         expireInDays={store.expireInDays}
+        isPlatform={store.isPlatform}
+        isTopBrand={store.isTopBrand}
         scaleWithWidth={Boolean(cardScaleOptions)}
         size="L"
         testID={`brand-directory-card-${store.id}`}

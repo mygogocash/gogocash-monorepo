@@ -1,3 +1,7 @@
+import type {
+  AdminV2ActivityChange,
+  AdminV2ActivityValue,
+} from '@gogocash/contracts';
 import { csvCell } from 'src/common/csv-cell';
 
 /**
@@ -36,6 +40,44 @@ export type ActivityExportRow = {
  */
 export function renderActivityCsv(rows: readonly ActivityExportRow[]): string {
   return '\uFEFF' + [HEADER, ...rows.map(activityLine)].join('\n') + '\n';
+}
+
+/**
+ * The structured "before → after" clauses for one activity row (#3960). Used by
+ * `GET /admin/activity` (`changes[]`) and by the CSV export's changes column,
+ * so the page and the file agree. Empty when the action stores only a summary.
+ * A pair whose before and after values are equal is dropped (#4176 LOW).
+ */
+export function parseActivityChanges(
+  metadata: Record<string, unknown>,
+): AdminV2ActivityChange[] {
+  const changes = metadata.changes;
+  if (Array.isArray(changes)) {
+    return changes.flatMap((entry) => {
+      if (!isRecord(entry) || typeof entry.field !== 'string') return [];
+      const change = asChange({
+        field: entry.field,
+        country: typeof entry.country === 'string' ? entry.country : null,
+        before: activityValue(entry.from),
+        after: activityValue(entry.to),
+        before_unit: unitOf(entry.from_unit),
+        after_unit: unitOf(entry.to_unit),
+      });
+      return change ? [change] : [];
+    });
+  }
+  if ('from' in metadata || 'to' in metadata) {
+    const change = asChange({
+      field: null,
+      country: null,
+      before: activityValue(metadata.from),
+      after: activityValue(metadata.to),
+      before_unit: null,
+      after_unit: null,
+    });
+    return change ? [change] : [];
+  }
+  return Object.keys(metadata).flatMap((key) => keyChanges(key, metadata));
 }
 
 function activityLine(row: ActivityExportRow): string {
@@ -80,33 +122,17 @@ function marketText(metadata: Record<string, unknown>): string {
 }
 
 /**
- * The "before -> after" text (#3960). A `changes` array (fee and referral
- * changes) is one clause per entry; a bare `from` and `to` (status changes) is
- * one clause; a `previous` record is one clause per field it shares with the
- * row (see `previousClauses`); any other before and after pair that an action
- * stores under its own key names is one clause per pair (see `pairClause`).
+ * The "before -> after" text (#3960). Built from {@link parseActivityChanges}
+ * so the CSV and the list's `changes[]` stay in lockstep.
  */
 function changesText(metadata: Record<string, unknown>): string {
-  const changes = metadata.changes;
-  if (Array.isArray(changes)) {
-    return changes
-      .filter(
-        (entry): entry is Record<string, unknown> =>
-          isRecord(entry) && typeof entry.field === 'string',
-      )
-      .map((entry) => {
-        const country = entry.country ? ` (${String(entry.country)})` : '';
-        const before = valueText(entry.from, entry.from_unit);
-        const after = valueText(entry.to, entry.to_unit);
-        return `${String(entry.field)}${country}: ${before} -> ${after}`;
-      })
-      .join('; ');
-  }
-  if ('from' in metadata || 'to' in metadata) {
-    return `${valueText(metadata.from)} -> ${valueText(metadata.to)}`;
-  }
-  return Object.keys(metadata)
-    .flatMap((key) => keyClauses(key, metadata))
+  return parseActivityChanges(metadata)
+    .map((change) => {
+      const field = change.field ?? '';
+      const country = change.country ? ` (${change.country})` : '';
+      const prefix = field ? `${field}${country}: ` : '';
+      return `${prefix}${valueText(change.before, change.before_unit)} -> ${valueText(change.after, change.after_unit)}`;
+    })
     .join('; ');
 }
 
@@ -114,10 +140,13 @@ function changesText(metadata: Record<string, unknown>): string {
  * The clauses one key of a row gives (#3960). `previous` is read as a whole
  * record; every other key gives at most one pair clause.
  */
-function keyClauses(key: string, metadata: Record<string, unknown>): string[] {
-  if (key === 'previous') return previousClauses(metadata);
-  const clause = pairClause(key, metadata);
-  return clause === undefined ? [] : [clause];
+function keyChanges(
+  key: string,
+  metadata: Record<string, unknown>,
+): AdminV2ActivityChange[] {
+  if (key === 'previous') return previousChanges(metadata);
+  const change = pairChange(key, metadata);
+  return change ? [change] : [];
 }
 
 /**
@@ -125,17 +154,25 @@ function keyClauses(key: string, metadata: Record<string, unknown>): string[] {
  * the before value from the record, the after value from the row. This is the
  * flash sale window, kept beside the new values. A field the row lacks gives no
  * clause. `market` is skipped, because activityGeoMetadata rewrites the row's
- * market.
+ * market. Equal sides are dropped (#4176 LOW).
  */
-function previousClauses(metadata: Record<string, unknown>): string[] {
+function previousChanges(
+  metadata: Record<string, unknown>,
+): AdminV2ActivityChange[] {
   const previous = metadata.previous;
   if (!isRecord(previous)) return [];
   return Object.keys(previous)
     .filter((field) => field !== 'market' && hasKey(metadata, field))
-    .map((field) => {
-      const before = valueText(previous[field]);
-      const after = valueText(metadata[field]);
-      return `${field}: ${before} -> ${after}`;
+    .flatMap((field) => {
+      const change = asChange({
+        field,
+        country: null,
+        before: activityValue(previous[field]),
+        after: activityValue(metadata[field]),
+        before_unit: null,
+        after_unit: null,
+      });
+      return change ? [change] : [];
     });
 }
 
@@ -143,22 +180,36 @@ function previousClauses(metadata: Record<string, unknown>): string[] {
  * One clause for a before and after pair under the action's own keys (#3960):
  * `before` with `after`, or a `previous_<f>`, `from_<f>` or `<f>_before` key
  * with the field's after value (see `afterKey`). A key with no partner gives no
- * clause, so a one-sided field never reads as a change.
+ * clause, so a one-sided field never reads as a change. Equal sides are
+ * dropped (#4176 LOW).
  */
-function pairClause(
+function pairChange(
   key: string,
   metadata: Record<string, unknown>,
-): string | undefined {
+): AdminV2ActivityChange | undefined {
   if (key === 'before') {
-    return hasKey(metadata, 'after')
-      ? `${valueText(metadata.before)} -> ${valueText(metadata.after)}`
-      : undefined;
+    if (!hasKey(metadata, 'after')) return undefined;
+    return asChange({
+      field: null,
+      country: null,
+      before: activityValue(metadata.before),
+      after: activityValue(metadata.after),
+      before_unit: null,
+      after_unit: null,
+    });
   }
   const field = beforeField(key);
   if (field === undefined) return undefined;
   const after = afterKey(field, metadata);
   if (after === undefined) return undefined;
-  return `${field}: ${valueText(metadata[key])} -> ${valueText(metadata[after])}`;
+  return asChange({
+    field,
+    country: null,
+    before: activityValue(metadata[key]),
+    after: activityValue(metadata[after]),
+    before_unit: null,
+    after_unit: null,
+  });
 }
 
 /**
@@ -194,10 +245,44 @@ function hasKey(metadata: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(metadata, key);
 }
 
-function valueText(value: unknown, unit?: unknown): string {
-  if (value === null || value === undefined) return '(none)';
-  if (value === '') return '(empty)';
+function asChange(
+  change: AdminV2ActivityChange,
+): AdminV2ActivityChange | undefined {
+  if (sameActivityValue(change.before, change.after)) return undefined;
+  return change;
+}
+
+function sameActivityValue(
+  before: AdminV2ActivityValue,
+  after: AdminV2ActivityValue,
+): boolean {
+  return Object.is(before, after);
+}
+
+/**
+ * A stored value as the contract's `AdminV2ActivityValue`: objects and lists
+ * arrive as their JSON text (#3960).
+ */
+function activityValue(value: unknown): AdminV2ActivityValue {
+  if (value === null || value === undefined) return null;
   if (value instanceof Date) return dateText(value);
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+function unitOf(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function valueText(value: AdminV2ActivityValue, unit?: string | null): string {
+  if (value === null) return '(none)';
+  if (value === '') return '(empty)';
   if (typeof value === 'string' || typeof value === 'boolean') {
     return String(value);
   }
@@ -205,7 +290,7 @@ function valueText(value: unknown, unit?: unknown): string {
     if (typeof unit !== 'string' || unit === '') return String(value);
     return unit === '%' ? `${value}%` : `${value} ${unit}`;
   }
-  return JSON.stringify(value);
+  return String(value);
 }
 
 function metadataText(metadata: Record<string, unknown>): string {

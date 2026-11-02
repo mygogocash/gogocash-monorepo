@@ -5,11 +5,18 @@ import {
   ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER,
   ADMIN_V2_QUEST_PRIZE_KEY_HEADER,
   ADMIN_V2_QUEST_PRIZE_PATH,
+  ADMIN_V2_GOGOPASS_MEMBERS_PATH,
+  ADMIN_V2_GOGOPASS_PATH,
+  adminV2GoGoPassMemberPath,
   adminV2MemberSignInsPath,
   adminV2MembershipTierPath,
   adminV2ScoreHistoryPath,
 } from "@gogocash/contracts";
 import type {
+  AdminV2GoGoPassMemberResponse,
+  AdminV2GoGoPassMembersQuery,
+  AdminV2GoGoPassMembersResponse,
+  AdminV2GoGoPassSummaryResponse,
   AdminV2MemberDeletionRequest,
   AdminV2MemberDeletionResponse,
   AdminV2MemberSignInsQuery,
@@ -111,6 +118,35 @@ export async function creditQuestPrize(
         [ADMIN_V2_QUEST_PRIZE_ACTOR_HEADER]: headers.expectedAdminId,
       },
     },
+  );
+  return data;
+}
+
+/** The three frames and the fixed benefits. Renewals stay unrecorded until the ledger is on. */
+export async function getGoGoPassSummary(): Promise<AdminV2GoGoPassSummaryResponse> {
+  const { data } = await client.get<AdminV2GoGoPassSummaryResponse>(
+    ADMIN_V2_GOGOPASS_PATH,
+  );
+  return data;
+}
+
+/** The pilot table. `q` matches a username or a member id. */
+export async function getGoGoPassMembers(
+  query: AdminV2GoGoPassMembersQuery = {},
+): Promise<AdminV2GoGoPassMembersResponse> {
+  const { data } = await client.get<AdminV2GoGoPassMembersResponse>(
+    ADMIN_V2_GOGOPASS_MEMBERS_PATH,
+    { params: query },
+  );
+  return data;
+}
+
+/** One member's side panel. The id is encoded in the path. */
+export async function getGoGoPassMember(
+  userId: string,
+): Promise<AdminV2GoGoPassMemberResponse> {
+  const { data } = await client.get<AdminV2GoGoPassMemberResponse>(
+    adminV2GoGoPassMemberPath(userId),
   );
   return data;
 }

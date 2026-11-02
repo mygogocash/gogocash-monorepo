@@ -172,7 +172,7 @@ afterEach(() => {
 });
 
 describe('programmeAutoLiveMode (#3884 slice 2)', () => {
-  it.each(['', '0', '1', 'true', ' dry-run ', 'DRY-RUN'])(
+  it.each(['', '0', 'true', ' dry-run ', 'DRY-RUN', 'apply'])(
     'is off for %j',
     (raw) => {
       expect(programmeAutoLiveMode(raw)).toBe('off');
@@ -187,6 +187,10 @@ describe('programmeAutoLiveMode (#3884 slice 2)', () => {
   it('runs dry-run only for the literal dry-run', () => {
     expect(programmeAutoLiveMode('dry-run')).toBe('dry-run');
   });
+
+  it('runs apply only for the literal 1 (#3884 slice 2b)', () => {
+    expect(programmeAutoLiveMode('1')).toBe('apply');
+  });
 });
 
 describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () => {
@@ -200,6 +204,7 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       mode: 'off',
       candidates: 0,
       wouldGoLive: [],
+      wentLive: [],
       viaPartnerTerms: [],
       approvalUnchecked: [],
       kept: [],
@@ -224,6 +229,7 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
       mode: 'dry-run',
       candidates: 1,
       wouldGoLive: [5116],
+      wentLive: [],
       viaPartnerTerms: [5116],
       approvalUnchecked: [5116],
       kept: [],
@@ -508,12 +514,125 @@ describe('ProgrammeAutoLiveService.goLiveApprovedInvolve (#3884 slice 2)', () =>
 
     await expect(
       s.service.goLiveApprovedInvolve([feedRow(5116)]),
-    ).resolves.toMatchObject({ candidates: 0, wouldGoLive: [] });
+    ).resolves.toMatchObject({ candidates: 0, wouldGoLive: [], wentLive: [] });
 
     expect(s.errorSpy).toHaveBeenCalledWith(
       'Programme auto-live failed: db down',
     );
     expect(s.logSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProgrammeAutoLiveService.apply (#3884 slice 2b)', () => {
+  it('with PROGRAMME_AUTO_LIVE_ENABLED=1, takes a clean waiting row live and audits it', async () => {
+    process.env.PROGRAMME_AUTO_LIVE_ENABLED = '1';
+    const row = waitingRow(5116);
+    const s = setup({ rows: [row] });
+    s.offerModel.updateOne.mockResolvedValue({
+      matchedCount: 1,
+      modifiedCount: 1,
+    });
+
+    await expect(
+      s.service.goLiveApprovedInvolve([
+        feedRow(5116, {
+          application_status: 'Approved',
+          offer_status: 'Active',
+        }),
+      ]),
+    ).resolves.toEqual({
+      mode: 'apply',
+      candidates: 1,
+      wouldGoLive: [],
+      wentLive: [5116],
+      viaPartnerTerms: [5116],
+      approvalUnchecked: [],
+      kept: [],
+    });
+
+    expect(s.offerModel.updateOne).toHaveBeenCalledWith(
+      {
+        _id: row._id,
+        source: 'involve',
+        sync_mode: 'managed',
+        status: 'pending_review',
+        disabled: true,
+        reviewed_at: null,
+      },
+      { $set: { status: 'approved', disabled: false } },
+    );
+    expect(s.adminActivity.append).toHaveBeenCalledWith({
+      actor_type: 'system',
+      actor_id: 'programme-auto-live:involve',
+      actor_label: 'Programme auto-live',
+      action: 'programme.auto_live.applied',
+      entity_type: 'offer',
+      entity_id: String(row._id),
+      summary: 'Took waiting programme live after partner approval',
+      metadata: {
+        offer_id: 5116,
+        via_partner_terms: true,
+        approval_unchecked: false,
+      },
+    });
+    expect(s.logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Programme auto-live (involve, apply):'),
+    );
+  });
+
+  it('keeps a row that changed meanwhile and does not audit it', async () => {
+    process.env.PROGRAMME_AUTO_LIVE_ENABLED = '1';
+    const row = waitingRow(5116);
+    const s = setup({ rows: [row] });
+    s.offerModel.updateOne.mockResolvedValue({
+      matchedCount: 0,
+      modifiedCount: 0,
+    });
+
+    const report = await s.service.goLiveApprovedInvolve([
+      feedRow(5116, {
+        application_status: 'Approved',
+        offer_status: 'Active',
+      }),
+    ]);
+
+    expect(report.wentLive).toEqual([]);
+    expect(report.kept).toEqual([{ offerId: 5116, why: 'changed_meanwhile' }]);
+    expect(s.adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('keeps a row whose write throws as write_failed', async () => {
+    process.env.PROGRAMME_AUTO_LIVE_ENABLED = '1';
+    const row = waitingRow(5116);
+    const s = setup({ rows: [row] });
+    s.offerModel.updateOne.mockRejectedValue(new Error('mongo down'));
+
+    const report = await s.service.goLiveApprovedInvolve([
+      feedRow(5116, {
+        application_status: 'Approved',
+        offer_status: 'Active',
+      }),
+    ]);
+
+    expect(report.wentLive).toEqual([]);
+    expect(report.kept).toEqual([{ offerId: 5116, why: 'write_failed' }]);
+    expect(s.adminActivity.append).not.toHaveBeenCalled();
+  });
+
+  it('still writes nothing in dry-run even when updateOne would succeed', async () => {
+    process.env.PROGRAMME_AUTO_LIVE_ENABLED = 'dry-run';
+    const s = setup({ rows: [waitingRow(5116)] });
+    s.offerModel.updateOne.mockResolvedValue({
+      matchedCount: 1,
+      modifiedCount: 1,
+    });
+
+    const report = await s.service.goLiveApprovedInvolve([feedRow(5116)]);
+
+    expect(report.mode).toBe('dry-run');
+    expect(report.wouldGoLive).toEqual([5116]);
+    expect(report.wentLive).toEqual([]);
+    expectNoWrites(s);
   });
 });
 

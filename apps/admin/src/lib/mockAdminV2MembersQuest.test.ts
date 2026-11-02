@@ -6,6 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE,
+  ADMIN_V2_GOGOPASS_PILOT_CAP,
+  ADMIN_V2_GOGOPASS_QUERY_MESSAGE,
+  ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
+  ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
+  ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
+  ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
   ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE,
   ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE,
   ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE,
@@ -14,6 +21,9 @@ import {
   ADMIN_V2_SCORE_HISTORY_ORDER_MESSAGE,
   ADMIN_V2_SCORE_HISTORY_RANGE_MESSAGE,
   ADMIN_V2_SIGN_INS_IP_MESSAGE,
+  adminV2GoGoPassBenefitWindow,
+  adminV2GoGoPassNetPoints,
+  adminV2MemberName,
   adminV2MembershipTierInUseMessage,
   bangkokDayKey,
   ADMIN_V2_QUEST_PRIZE_ALREADY_PAID_MESSAGE,
@@ -25,6 +35,9 @@ import {
   ADMIN_V2_QUEST_PRIZE_OTHER_RANK_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_ROUND_RUNNING_MESSAGE,
   ADMIN_V2_QUEST_PRIZE_SETTLING_MESSAGE,
+  type AdminV2GoGoPassMemberResponse,
+  type AdminV2GoGoPassMembersResponse,
+  type AdminV2GoGoPassSummaryResponse,
   type AdminV2MemberSignInsResponse,
   type AdminV2PointGrantResponse,
   type AdminV2QuestPrizeResponse,
@@ -1321,5 +1334,221 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         ADMIN_V2_QUEST_PRIZE_NO_QUEST_MESSAGE,
       );
     });
+  });
+});
+
+describe("GoGoPass admin reads (#4379 slice 3)", () => {
+  const AT = new Date("2026-11-01T04:00:00.000Z");
+  const summary = (role = "viewer") =>
+    answer(call("GET", "admin/gogopass", {}, undefined, role));
+  const members = (query: Record<string, string> = {}, role = "viewer") =>
+    answer(call("GET", "admin/gogopass/members", query, undefined, role));
+  const member = (id: string, role = "viewer") =>
+    answer(call("GET", `admin/gogopass/members/${id}`, {}, undefined, role));
+  const bodyOf = <T>(result: ReturnType<typeof answer>): T => result.body as T;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(AT);
+  });
+
+  it("the benefit window matches the API's published anniversary example", () => {
+    expect(
+      adminV2GoGoPassBenefitWindow(
+        new Date("2026-01-31T10:30:00.000Z"),
+        new Date("2026-02-28T12:00:00.000Z"),
+      ),
+    ).toEqual({
+      start: new Date("2026-02-28T10:30:00.000Z"),
+      end: new Date("2026-03-31T10:30:00.000Z"),
+    });
+    expect(
+      adminV2GoGoPassBenefitWindow(
+        new Date("2026-03-01T00:00:00.000Z"),
+        new Date("2026-02-01T00:00:00.000Z"),
+      ),
+    ).toBeNull();
+    expect(adminV2GoGoPassNetPoints([{ type: "add", point: Number.NaN }])).toBe(
+      0,
+    );
+  });
+
+  it("the summary counts the pilot, this benefit month, and net bonus points", () => {
+    const { status, body } = summary();
+    expect(status).toBe(200);
+    const page = bodyOf<AdminV2GoGoPassSummaryResponse>({ status, body });
+    expect(page).toMatchObject({
+      entitlementId: "gogopass",
+      pilotMembers: 4,
+      pilotCap: ADMIN_V2_GOGOPASS_PILOT_CAP,
+      freeWithdrawalsUsed: 3,
+      feesWaived: { amount: 47.9, currency: "THB" },
+      extraQuestPoints: 38,
+      renewalsRecorded: false,
+      benefits: {
+        questBoostPercent: ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT,
+        freeWithdrawalsPerMonth: ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH,
+        waiverCap: {
+          amount: ADMIN_V2_GOGOPASS_WAIVER_CAP_THB,
+          currency: "THB",
+        },
+      },
+    });
+    expect(answer(summary("accountant")).status).toBe(200);
+  });
+
+  it("lists newest first, including an expired member, and opens one", () => {
+    const listed = bodyOf<AdminV2GoGoPassMembersResponse>(members());
+    expect(listed.data.map((row) => row.userId)).toEqual([
+      "u7",
+      "u4",
+      "u2",
+      "u1",
+      "u8",
+    ]);
+    expect(listed.meta).toEqual({
+      total: 5,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
+    const u7 = mockUsers.find((user) => user._id === "u7");
+    expect(listed.data[0]?.memberName).toEqual(adminV2MemberName(u7?.username));
+    expect(listed.data[0]).toMatchObject({
+      store: "play_store",
+      status: "grace_period",
+      freeWithdrawalsUsed: 0,
+    });
+    const opened = bodyOf<AdminV2GoGoPassMemberResponse>(member("u1"));
+    expect(opened).toMatchObject({
+      userId: "u1",
+      store: "app_store",
+      status: "active",
+      joinedAt: "2026-01-15T00:00:00.000Z",
+      freeWithdrawalsUsed: 1,
+      feesWaived: { amount: 15.5, currency: "THB" },
+      extraQuestPoints: 30,
+      renewalsRecorded: false,
+      renewsAt: null,
+    });
+    expect(
+      bodyOf<AdminV2GoGoPassMemberResponse>(member("u4")).extraQuestPoints,
+    ).toBe(0);
+    expect(bodyOf<AdminV2GoGoPassMemberResponse>(member("u8"))).toMatchObject({
+      status: "expired",
+      freeWithdrawalsUsed: 0,
+      feesWaived: { amount: 0, currency: "THB" },
+      extraQuestPoints: 0,
+    });
+  });
+
+  it("filters by status and by username or member id, and pages", () => {
+    expect(
+      bodyOf<AdminV2GoGoPassMembersResponse>(
+        members({ status: "cancelled" }),
+      ).data.map((row) => row.userId),
+    ).toEqual(["u2"]);
+    const name = mockUsers.find((user) => user._id === "u7")?.username ?? "";
+    expect(
+      bodyOf<AdminV2GoGoPassMembersResponse>(
+        members({ q: name.toUpperCase() }),
+      ).data.map((row) => row.userId),
+    ).toEqual(["u7"]);
+    expect(
+      bodyOf<AdminV2GoGoPassMembersResponse>(members({ q: "U1" })).data.map(
+        (row) => row.userId,
+      ),
+    ).toEqual(["u1"]);
+    expect(
+      bodyOf<AdminV2GoGoPassMembersResponse>(members({ q: "*" })).data,
+    ).toEqual([]);
+    const page = bodyOf<AdminV2GoGoPassMembersResponse>(
+      members({ page: "2", limit: "1" }),
+    );
+    expect(page.data.map((row) => row.userId)).toEqual(["u4"]);
+    expect(page.meta).toEqual({ total: 5, page: 2, limit: 1, totalPages: 5 });
+  });
+
+  it("refuses a bad query before the read, and redacts the search text", () => {
+    expectRefusal(
+      call("GET", "admin/gogopass/members", { page: "0" }),
+      400,
+      "page must not be less than 1",
+    );
+    expectRefusal(
+      call("GET", "admin/gogopass/members", { limit: "101" }),
+      400,
+      "limit must not be greater than 100",
+    );
+    expectRefusal(
+      call("GET", "admin/gogopass/members", { status: "paused" }),
+      400,
+      ADMIN_V2_GOGOPASS_STATUS_MESSAGE,
+    );
+    expectRefusal(
+      call("GET", "admin/gogopass/members", { q: "a".repeat(81) }),
+      400,
+      ADMIN_V2_GOGOPASS_QUERY_MESSAGE,
+    );
+    expectRefusal(
+      call("GET", "admin/gogopass/members", { q: "Ang\u009f" }),
+      400,
+      ADMIN_V2_GOGOPASS_QUERY_MESSAGE,
+    );
+    const refused = answer(
+      call("GET", "admin/gogopass/members", { q: "secret-name", page: "0" }),
+    );
+    expect((refused.body as { path: string }).path).toBe(
+      "/admin/gogopass/members?q=[redacted]&page=[redacted]",
+    );
+    expect(JSON.stringify(refused.body)).not.toContain("secret-name");
+  });
+
+  it("answers the member lookup words, and hides an anonymized member", () => {
+    expectRefusal(member("nope"), 400, "User not found");
+    expectRefusal(member("u99999"), 404, "User not found");
+    expectRefusal(member("u82"), 404, "User not found");
+    expectRefusal(member("u5"), 404, ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE);
+    expect(mockAdminV2MemberDeletion("u82").anonymizedAt).toBeTruthy();
+  });
+
+  it("records a renewal date only when the billing ledger switch is exactly 1", () => {
+    vi.stubEnv("GOGOPASS_BILLING_LEDGER_ENABLED", "true");
+    expect(
+      bodyOf<AdminV2GoGoPassMemberResponse>(member("u1")).renewalsRecorded,
+    ).toBe(false);
+    vi.stubEnv("GOGOPASS_BILLING_LEDGER_ENABLED", "1");
+    expect(
+      bodyOf<AdminV2GoGoPassSummaryResponse>(summary()).renewalsRecorded,
+    ).toBe(true);
+    expect(bodyOf<AdminV2GoGoPassMemberResponse>(member("u1")).renewsAt).toBe(
+      "2027-01-15T00:00:00.000Z",
+    );
+    expect(bodyOf<AdminV2GoGoPassMemberResponse>(member("u2"))).toMatchObject({
+      renewalsRecorded: true,
+      renewsAt: null,
+    });
+  });
+
+  it("reaches empty, could not load, and refused through the fixture switch", () => {
+    setState("gogopass-summary", "empty");
+    expect(bodyOf<AdminV2GoGoPassSummaryResponse>(summary())).toMatchObject({
+      pilotMembers: 0,
+      pilotCap: 100,
+      freeWithdrawalsUsed: 0,
+      feesWaived: { amount: 0, currency: "THB" },
+      extraQuestPoints: 0,
+      benefits: { questBoostPercent: 20 },
+    });
+    setState("gogopass-members", "empty");
+    expect(bodyOf<AdminV2GoGoPassMembersResponse>(members()).data).toEqual([]);
+    setState("gogopass-member", "empty");
+    expectRefusal(member("u1"), 404, ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE);
+    setState("gogopass-summary", "error");
+    expectRefusal(summary(), 500, "Internal server error");
+    setState("gogopass-members", "refused");
+    expectRefusal(members(), 403, FORBIDDEN);
+    expect(call("POST", "admin/gogopass")).toBeNull();
+    expect(call("GET", "admin/feature-status")).toBeNull();
   });
 });

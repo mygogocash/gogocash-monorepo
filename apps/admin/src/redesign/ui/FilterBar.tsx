@@ -36,9 +36,10 @@ type Props = {
    */
   divider?: boolean;
   /**
-   * 40 (the default) is the row the Rewards and Missing builds use. 36 is the
-   * Withdraw board's row: 36px controls, 170px selects, a search that starts
-   * at 280px, the browser's placeholder grey and 12px between everything.
+   * Row layout. Both values paint 36px-tall controls (D1 / #4348). `36` is the
+   * Withdraw board's tighter widths (170px selects, 280px search start); `40`
+   * (the default) is the card's 160px / 240px widths — its old 40px height is
+   * remapped to 36px.
    */
   height?: 36 | 40;
 };
@@ -46,12 +47,11 @@ type Props = {
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-focus";
 
-// The guide's `control-height` (40px), not the legacy ladder.
-// control-ok: guide control-height, see above.
-const SELECT = `box-border h-10 min-w-40 rounded-ggc-md border border-ggc-line bg-ggc-field px-2.5 font-ggc text-ggc-body text-ggc-ink ${FOCUS}`;
-// control-ok: guide control-height, see above.
+// control-ok: D1 control-height 36px (h-9); 40 is remapped to this.
+const SELECT = `box-border h-9 min-w-40 rounded-ggc-md border border-ggc-line bg-ggc-field px-2.5 font-ggc text-ggc-body text-ggc-ink ${FOCUS}`;
+// control-ok: D1 control-height 36px, see above.
 const SEARCH_BOX =
-  "box-border flex h-10 items-center gap-2 rounded-ggc-md border border-ggc-line bg-ggc-field px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ggc-focus";
+  "box-border flex h-9 items-center gap-2 rounded-ggc-md border border-ggc-line bg-ggc-field px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ggc-focus";
 
 const FIELD_LABEL = "font-ggc text-ggc-caption text-ggc-ink-muted";
 
@@ -70,7 +70,8 @@ const ROW_36 = {
  * The FilterBar card: the row above a list, in `role="search"`, with up to
  * three labelled selects, a search box that grows to fill the free width
  * (240px start, never under 200px) and More filters last. No card around it;
- * items wrap in source order and the row never scrolls sideways.
+ * items wrap in source order and the row never scrolls sideways. Every control
+ * is 36px high (D1); `height={40}` is ignored for height.
  */
 export default function FilterBar({
   searchLabel,
@@ -82,6 +83,8 @@ export default function FilterBar({
   divider = false,
   height = 40,
 }: Props) {
+  // Withdraw boards pass 36 for the tighter select/search widths; default 40
+  // keeps the card's 160px / 240px widths — both at 36px high.
   const tight = height === 36;
   return (
     <div

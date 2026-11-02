@@ -537,6 +537,7 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - support_chat: SUPPORT_CHAT_ENABLED, in-app chat (page 12)
  * - gogopass: REVENUECAT_ENTITLEMENTS_ENABLED (page 28)
  * - mycashback_adjudication: MYCASHBACK_ADJUDICATION_ENABLED (page 14)
+ * - auto_brand_card_tags: AUTO_BRAND_CARD_TAGS_ENABLED (#3984, page 6)
  */
 export const ADMIN_V2_FEATURE_KEYS = [
   "notification_campaign_sending",
@@ -549,6 +550,7 @@ export const ADMIN_V2_FEATURE_KEYS = [
   "support_chat",
   "gogopass",
   "mycashback_adjudication",
+  "auto_brand_card_tags",
 ] as const;
 export type AdminV2FeatureKey = (typeof ADMIN_V2_FEATURE_KEYS)[number];
 

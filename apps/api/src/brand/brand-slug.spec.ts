@@ -1,6 +1,12 @@
+import { Types } from 'mongoose';
+
 import {
+  brandSlugConflictMessage,
+  brandSlugTakenFilter,
   lookupStemFromBrand,
   normalizeBrandSlugInput,
+  shopSlugConflictMessage,
+  shopSlugTakenFilter,
   slugifyBrandForLookup,
   slugifyBrandName,
 } from './brand-slug';
@@ -53,5 +59,20 @@ describe('lookupStemFromBrand', () => {
     expect(
       lookupStemFromBrand({ brandName: '', brandSlug: 'adguard-vpn' }),
     ).toBe('adguard_vpn');
+  });
+});
+
+describe('slug taken filters (#3980 / #4365)', () => {
+  it('given a brand slug > then current and former slugs both count as taken', () => {
+    const exclude = new Types.ObjectId();
+    expect(brandSlugTakenFilter('shopee-th', exclude)).toEqual({
+      $or: [{ brand_slug: 'shopee-th' }, { former_slugs: 'shopee-th' }],
+      _id: { $ne: exclude },
+    });
+    expect(shopSlugTakenFilter('shopee-shop')).toEqual({
+      shop_slug: 'shopee-shop',
+    });
+    expect(brandSlugConflictMessage('taken')).toContain('"taken"');
+    expect(shopSlugConflictMessage('taken')).toContain('"taken"');
   });
 });

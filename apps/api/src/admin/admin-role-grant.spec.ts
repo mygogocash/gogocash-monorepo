@@ -69,8 +69,11 @@ describe('admin role grant ceiling (#3113)', () => {
   );
 
   it('refuses a target role that has no rank, even for a Super Admin', () => {
+    // Sync ceiling stays fail-closed for custom ids; AdminService.assign
+    // resolves custom catalog rows separately (#4262).
     expect(canGrantAdminRole('superadmin', 'custom-role-id')).toBe(false);
     expect(canGrantAdminRole('superadmin', 'constructor')).toBe(false);
+    expect(canGrantAdminRole('superadmin', 'ops_lead')).toBe(false);
   });
 
   it('refuses a target role that is not a string', () => {

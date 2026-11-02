@@ -1,6 +1,8 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import BannerTable from "@/components/banner/BannerTable";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import RedesignedHomeBannerPage from "@/redesign/home-banner/HomeBannerPage";
 import { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -8,17 +10,16 @@ import {
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Category | TailAdmin - Next.js Dashboard Template",
+  title: "Home page banner | GoGoCash Admin",
 };
 
 /**
- * BannerPage is a page that renders a PageBreadcrumb and a CategoryTable component.
- * It is used to display a list of categories in the admin dashboard.
- *
- * @returns {JSX.Element} A JSX element representing the BannerPage.
+ * Home Page Banner — classic table, or redesign tab 52 (#4241) when
+ * `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `home-banner`.
  */
 export default async function BannerPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("home-banner")) return <RedesignedHomeBannerPage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="Home Page Banner" />

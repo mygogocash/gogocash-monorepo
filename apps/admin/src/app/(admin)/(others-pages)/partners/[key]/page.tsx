@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import { Suspense } from "react";
 
 import PartnerDetail from "@/components/partners/PartnerDetail";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import PartnerAppPage from "@/redesign/partner-apps/PartnerAppPage";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -39,6 +41,10 @@ export default async function PartnerDetailPage(props: DefaultAppPageProps) {
   const params = await props.params;
   const rawKey = params.key;
   const key = Array.isArray(rawKey) ? (rawKey[0] ?? "") : (rawKey ?? "");
+  // Redesign page 75 · 1B (#4267), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=partner-apps.
+  if (isAdminDesignMixOn("partner-apps")) {
+    return <PartnerAppPage partnerKey={key} />;
+  }
   return (
     <Suspense fallback={<PartnerDetailFallback />}>
       <PartnerDetail partnerKey={key} />

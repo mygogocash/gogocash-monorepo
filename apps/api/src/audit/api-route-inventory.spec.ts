@@ -661,6 +661,12 @@ describe('API route inventory', () => {
     //   /admin/rejection-reasons/map (`approver` + conversion:manage) (+2
     //   paths, +2 total, +2 role_gated), both HQ-only. The team list of
     //   partner notes the rules could not sort into a reason type.
+    // 2026-11-01 (#4201 BE-15): GET /admin/rejection-reasons/mapped on the
+    //   same controller (+1 path, +1 total, +1 role_gated). `viewer`,
+    //   HQ-only. Saved note→type rows for the redesign Rejection notes page.
+    // 2026-11-01 (#4246 BE-14): GET /point/admin-quest/{id}/live-scoring on
+    //   PointController (+1 path, +1 total, +1 role_gated). `viewer`. Quest
+    //   home live-scoring flag; same 400/404/503 words as score-status.
     // 2026-10-21 (#3132, ports archive d2bb9ff1a): UniversalSearchController
     //   (+1 controller) with GET /admin/universal-search (+1 path, +1 total,
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
@@ -682,6 +688,9 @@ describe('API route inventory', () => {
     //   `viewer`, HQ-only in the controller. Counts of orders with no member
     //   tag per shop per Bangkok ISO week; no order number, no member. Read
     //   only.
+    // 2026-11-01 (#4955): GET+PATCH /admin/untagged-orders/settings on the
+    //   same controller (+2 paths); GET held-conversion-rules and POST
+    //   partner-refresh/preview|apply on money-operations (+3 paths).
     // 2026-10-21 (#3130 slice D): ProgrammeRulesController (+1 controller)
     //   with GET /admin/programme-rules/report, GET and POST
     //   /admin/programme-rules/offer/{offerId} (+2 paths, +3 total, +3
@@ -719,6 +728,27 @@ describe('API route inventory', () => {
     //   `essential`, and like the member's other withdraw reads not rate
     //   limited. Read only: the member's own closure payout plan for the
     //   app's "withdraw first" step (balance, minimum, reason, bank last 4).
+    // 2026-10-31 (#3981): PATCH /brand/{id}/switch on BrandController (+1
+    //   path, +1 total, +1 role_gated). `support` with brands:manage and the
+    //   admin's markets, like DELETE /brand/{id}. Switches a brand off with a
+    //   required reason (its programs that were on are hidden and recorded)
+    //   or back on (exactly those programs are shown again); each switch is
+    //   one admin activity event. Not MCP-allowlisted.
+    // 2026-11-01 (#4209, BE-10): AdminGoGoPassController (+1 controller)
+    //   with GET /admin/gogopass, GET /admin/gogopass/members and GET
+    //   /admin/gogopass/members/{userId} (+3 paths, +3 total, +3
+    //   role_gated). All `viewer`, country scoped, not MCP-allowlisted, no
+    //   rate limit (no email or phone in any row). The list and the member
+    //   read are access-logged as gogopass.members_viewed and
+    //   gogopass.member_viewed; the summary is counts only. Read only: the
+    //   GoGoPass pilot members, their fee waivers and Quest bonus points.
+    // 2026-11-01 (#4336 slice A, BE-09): MemberMergeController (+1
+    //   controller) with GET /admin/member-merges/preview and POST
+    //   /admin/member-merges (+2 paths, +2 total, +2 role_gated). Both
+    //   `superadmin` on the handler, not MCP-allowlisted. The preview is
+    //   country scoped and access-logged as member.merge_preview_viewed; read
+    //   only. The write is a stub behind MEMBER_MERGE_ENABLED (403 while off,
+    //   501 while on) that reads and moves nothing until slice B.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -877,18 +907,64 @@ describe('API route inventory', () => {
       //   route's lookup and market scope. One member's credit score by
       //   Bangkok month, from creditscoreaudits. Read only, no read row, not
       //   MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#3981): PATCH
+      //   /brand/{id}/switch, described above.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#3890):
+      //   FindCampaignController with POST /admin/find-campaign. `support` +
+      //   brands:manage like POST /brand. Reads synced partner campaigns by
+      //   pasted tracking link; Optimise cashback from one live lookup. No
+      //   write, not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#3971): GET
+      //   /admin/brand-pages/summary on BrandPagesController. `viewer` and
+      //   market-scoped like GET /admin/brand-pages. Count frames by brand
+      //   status and programme state, plus a brand count per country tab.
+      //   Read only, not MCP-allowlisted.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4201): GET
+      //   /admin/rejection-reasons/mapped, described above.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4246 BE-14): GET
+      //   /point/admin-quest/{id}/live-scoring, `viewer`. The Quest home
+      //   live-scoring flag (configured + mode + live). Same 400/404/503
+      //   words as score-status; that Super Admin route keeps job counts.
+      //   Read only, not MCP-allowlisted.
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-11-01 (#4216):
+      //   CategoryOrderController with PUT /admin/category-order. `support` +
+      //   brands:manage and head office only, like PATCH
+      //   /admin/update-category/:id. Writes Category.sort_order; one Platform
+      //   activity per save. Not MCP-allowlisted.
+      // +0 controllers / +1 path / +1 total / +1 role_gated 2026-11-01 (#4216):
+      //   POST /admin/search/rules/clash-check on SearchController. `support` +
+      //   brands:manage like createRule; market-scoped via the offer. Dry-run;
+      //   no write, not MCP-allowlisted.
+      // +4 paths / +5 total / +5 role_gated 2026-11-01 (#4955):
+      //   GET /admin/money-operations/held-conversion-rules (`viewer`);
+      //   GET+PATCH /admin/untagged-orders/settings share one path
+      //   (`viewer` / `approver`+conversion:manage); POST
+      //   partner-refresh/preview|apply. Apply fail-closed behind
+      //   ADMIN_PARTNER_REFRESH_APPLY_ENABLED.
+      // +1 path / +1 total / +1 role_gated 2026-11-01 (#4255): GET
+      //   /admin/catalog/shops/slug-check on AdminCatalogController. `viewer`
+      //   like GET /admin/catalog/shops. Shop link name availability for the
+      //   redesign shops form; no personal data, not MCP-allowlisted.
+      // +1 path / +3 total / +3 role_gated 2026-11-01 (#4262): POST
+      //   /admin/roles and PUT|DELETE /admin/roles/{id} on AdminController.
+      //   `superadmin` + adminUsers:manage. GET /admin/roles already counted.
+      //   Unique path +1 is /admin/roles/{id}.
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-01
+      //   (#4209): AdminGoGoPassController, described above.
+      // +1 controller / +2 paths / +2 total / +2 role_gated 2026-11-01
+      //   (#4336 slice A): MemberMergeController, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 7a): GET
       //   /admin/market-availability/summary, `viewer` and MCP-readable like
       //   GET /admin/market-availability. Per country the list shows: the
       //   members, the sign-ups in 7 days and the withdrawals waiting for
       //   review, each admin its own countries only (403 for an assignment
       //   with no country). Read only, no read row.
-      total: 669,
-      controllers: 113,
-      paths: 580,
+      total: 690,
+      controllers: 117,
+      paths: 598,
       public: 97,
       authenticated: 149,
-      role_gated: 410,
+      role_gated: 431,
       partner_scoped: 1,
       internal: 12,
     });
@@ -908,6 +984,24 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #4336 slice A: both merge routes are Super Admin only on the handler. The
+  // write sits behind the switch guard too, and is the exact path the #5129
+  // 6 MiB parser keys on.
+  it('classifies the member merge preview and write as Super Admin routes (#4336)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/member-merges/preview'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/member-merges')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'MemberMergeSwitchGuard'],
+      roles: ['superadmin'],
+    });
   });
 
   // #3133 F2: the saved shop-orders-watch runs are a viewer read, HQ only in
@@ -996,6 +1090,8 @@ describe('API route inventory', () => {
     const admin = ['AuthAdminGuard', 'RolesGuard'];
     for (const [method, path, role] of [
       ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      // #4955: SEC-9 hold rule metadata (auto_enabled false).
+      ['GET', '/admin/money-operations/held-conversion-rules', 'viewer'],
       // #3108 slice 3: the read-only Unclaimed list.
       ['GET', '/admin/money-operations/unclaimed', 'viewer'],
       ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
@@ -1005,6 +1101,9 @@ describe('API route inventory', () => {
       ['POST', '/admin/money-operations/mycashback/adjudicate', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/preview', 'approver'],
       ['POST', '/admin/money-operations/involve-refresh/apply', 'superadmin'],
+      // #4955: multi-partner refresh (apply kill-switched).
+      ['POST', '/admin/money-operations/partner-refresh/preview', 'approver'],
+      ['POST', '/admin/money-operations/partner-refresh/apply', 'superadmin'],
       // #3103: changes who a held untagged Involve order is credited to.
       ['POST', '/admin/money-operations/claim-attach/preview', 'approver'],
       ['POST', '/admin/money-operations/claim-attach', 'approver'],
@@ -1022,6 +1121,7 @@ describe('API route inventory', () => {
   it('classifies the admin rejection-reason routes', () => {
     for (const [method, path, role] of [
       ['GET', '/admin/rejection-reasons/unmapped', 'viewer'],
+      ['GET', '/admin/rejection-reasons/mapped', 'viewer'],
       ['POST', '/admin/rejection-reasons/map', 'approver'],
     ] as const) {
       expect(findRoute(inventory, method, path)).toMatchObject({
@@ -1032,15 +1132,28 @@ describe('API route inventory', () => {
     }
   });
 
-  // #3130 slice C: the untagged-order weekly counts are a `viewer` read;
-  // the controller refuses anyone below head office.
-  it('classifies the untagged-orders weekly route', () => {
+  // #3130 / #4955: weekly counts + alert settings.
+  it('classifies the untagged-orders routes', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/untagged-orders/weekly'),
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/untagged-orders/settings'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/untagged-orders/settings'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
     });
   });
 
@@ -1110,6 +1223,22 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+  });
+
+  // #4209: the GoGoPass admin reads. `viewer`, like the member billing read;
+  // no rate limit, so only the two admin guards.
+  it('classifies the GoGoPass admin reads (#4209)', () => {
+    for (const path of [
+      '/admin/gogopass',
+      '/admin/gogopass/members',
+      '/admin/gogopass/members/{userId}',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
+    }
   });
 
   // #4363: the member lookup. `viewer` on the guard; the handler then admits
@@ -1295,6 +1424,25 @@ describe('API route inventory', () => {
         classification: 'role-gated',
       });
     }
+  });
+
+  it('classifies admin role mutations as role-gated superadmin (#4262)', () => {
+    expect(findRoute(inventory, 'GET', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/roles')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'PUT', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'DELETE', '/admin/roles/{id}')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
   });
 
   // #2464 / #2465 / #2467: Sponsor MVP-E board + MVP-S OpenQuok webhook.
@@ -1649,6 +1797,39 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['superadmin'],
     });
+    // #3981: switching a brand off and on has the delete's bar.
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}/switch')).toMatchObject({
+      classification: 'role-gated',
+      roles: findRoute(inventory, 'DELETE', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'DELETE', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'POST', '/admin/find-campaign')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    // #4216: category order and search clash-check take brands:manage writes.
+    expect(findRoute(inventory, 'PUT', '/admin/category-order')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/search/rules/clash-check'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    // #3971: Brands list summary has the list's viewer bar and market check.
+    expect(
+      findRoute(inventory, 'GET', '/admin/brand-pages/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
+      'viewer',
+    ]);
     expect(
       findRoute(
         inventory,
@@ -2571,18 +2752,66 @@ describe('API route inventory', () => {
   });
 
   // #4361 (BE-02 slice 1): the count summaries are viewer reads with their
-  // list's guards; the services apply the country scope.
+  // list's guards; the services apply the country scope. #4703: the credit
+  // score list carries GET /user's rate limit, so its summary does too.
   it('classifies the BE-02 list summaries as viewer reads (#4361)', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/credit-scores/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/customer-inbox/summary'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #4703: the viewer member lists carry GET /user's guards, its rate limit
+  // included (on the handler; their class guards are unchanged).
+  it('classifies the viewer member lists exactly like GET /user (#4703)', () => {
+    const memberList = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    };
+    expect(findRoute(inventory, 'GET', '/user')).toMatchObject(memberList);
     for (const path of [
-      '/admin/credit-scores/summary',
-      '/admin/customer-inbox/summary',
+      '/admin/credit-scores',
+      '/admin/wallets',
+      '/admin/referrals',
+      '/admin/product-access/{product}/grants',
     ]) {
-      expect(findRoute(inventory, 'GET', path)).toMatchObject({
-        classification: 'role-gated',
-        guards: ['AuthAdminGuard', 'RolesGuard'],
-        roles: ['viewer'],
-      });
+      expect(findRoute(inventory, 'GET', path)).toMatchObject(memberList);
     }
+  });
+
+  // #5041: the missing-order claims list and one claim carry GET /user's
+  // guards, rate limit included. The campaign preview and the deliverable
+  // email list, which can page through member emails, are rate limited too.
+  // All four are on the handler; the class guards are unchanged.
+  it('classifies the #5041 viewer reads with their rate limit (#5041)', () => {
+    const rateLimitedViewerRead = {
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    };
+    expect(findRoute(inventory, 'GET', '/admin/missing-orders')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/missing-orders/{id}'),
+    ).toMatchObject(rateLimitedViewerRead);
+    expect(findRoute(inventory, 'GET', '/admin/emails/members')).toMatchObject(
+      rateLimitedViewerRead,
+    );
+    expect(
+      findRoute(inventory, 'POST', '/admin/notification-campaigns/preview'),
+    ).toMatchObject(rateLimitedViewerRead);
   });
 
   // #4361 (BE-02 slice 2): the MyCashback users counts carry the list's

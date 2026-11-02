@@ -19,25 +19,6 @@ vulnerabilities:
       grpc-js line or the Firebase client major migration lands; replace
       this entry with the upstream pin then, do not extend it without
       re-deriving reachability.
-  - id: CVE-2026-85393
-    purls:
-      - "pkg:npm/node-forge@1.4.0"
-    expired_at: 2026-11-15
-    statement: >-
-      Security/CTO reviewed 2026-10-16: node-forge RSA PKCS#1 v1.5
-      signature verification accepts extra nested DigestAlgorithm elements.
-      There is no fixed release: the advisory covers every version through
-      1.4.0, which is the latest, and @expo/code-signing-certificates still
-      depends on node-forge ^1.4.0. The only copy is required through
-      @expo/cli and @expo/code-signing-certificates, used only in developer
-      and build tooling; neither app enables expo-updates code signing, so
-      no update manifest signature is verified with node-forge, and no app
-      runtime, API, or admin code imports it. Residual risk accepted: a
-      forged signature could pass verification inside local or CI Expo
-      tooling only. Re-review by 2026-11-15, or immediately if node-forge
-      publishes a fix, a dependent changes, or expo-updates code signing is
-      enabled; replace this entry with an override pin once a fixed version
-      clears min-release-age=7.
   - id: CVE-2026-93687
     purls:
       - "pkg:npm/braces@3.0.3"
@@ -77,6 +58,15 @@ vulnerabilities:
       slowed by its own caller. Re-review by 2026-11-24, or immediately when
       @expo/cli moves to zod 4; replace this entry with an override then.
 
+# CVE-2026-85393, CVE-2026-118779, CVE-2026-118782, CVE-2026-119187,
+# CVE-2026-119188 and CVE-2026-119190 (node-forge 1.4.0) and CVE-2026-116689
+# (follow-redirects 1.16.1) retired 2026-11-01. #4924 moved the lockfile to
+# node-forge 1.4.1 and follow-redirects 1.16.2, so neither waived purl is in
+# the tree. node-forge 1.4.1 carries the CVE-2026-85393 fix (upstream 1.4.1
+# changelog) and the five TLS and certificate fixes; 1.4.2 only restores
+# pem.decode() for Buffer input and can follow as a plain lockfile update once
+# it clears min-release-age=7 on 2026-11-03T14:09:15Z.
+#
 # CVE-2026-111181 (body-parser 2.3.0) and CVE-2026-113872 (multer 2.4.0) retired
 # 2026-10-25 by a one-time min-release-age exception that the founder approved for
 # these two packages only. The lockfile now pins body-parser 2.4.0 (Express 5 path)

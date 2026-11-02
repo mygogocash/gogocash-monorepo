@@ -1,9 +1,12 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { Metadata } from "next";
+
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import AdminGuidePage from "@/redesign/admin-guide/AdminGuidePage";
 
 export const metadata: Metadata = {
   title: "Support | GoGoCash Admin",
@@ -13,6 +16,8 @@ export const metadata: Metadata = {
 
 export default async function SupportPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign tab 80 (#4272), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=admin-guide.
+  if (isAdminDesignMixOn("admin-guide")) return <AdminGuidePage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

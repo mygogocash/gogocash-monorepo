@@ -542,7 +542,9 @@ describe('AdminMoneyOperationsController.listStranded (#4195 BE-29)', () => {
     ).not.toContain('nobody');
   });
 
-  it('logs the match count from total, not from the 200 rows sent, and at most 100 matched ids', async () => {
+  // #4703: the access log keeps up to 200 member ids, so every account a
+  // 200-row page shows is named (it kept the first 100 before).
+  it('logs the match count from total, not from the 200 rows sent, and every matched id on the page', async () => {
     const ids = Array.from({ length: 200 }, (_, i) =>
       (i + 1).toString(16).padStart(24, '0'),
     );
@@ -574,7 +576,7 @@ describe('AdminMoneyOperationsController.listStranded (#4195 BE-29)', () => {
         result_count: 250,
         query_kind: 'text',
         query_len: 1,
-        subject_ids: ids.slice(0, 100),
+        subject_ids: ids,
       },
     });
   });

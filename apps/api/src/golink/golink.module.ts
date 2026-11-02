@@ -13,6 +13,7 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GolinkController } from './golink.controller';
 import { GoLinkPreviewSignInGuard } from './golink-preview-sign-in.guard';
@@ -34,6 +35,8 @@ import { GolinkResolveService } from './golink-resolve.service';
     // it, the whole Involve sync/mint graph.
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
+      // Read only: an Xtra shop's member rate uses Fee Structure's system percent.
+      { name: FeeRate.name, schema: FeeRateSchema },
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
       { name: User.name, schema: UserSchema },

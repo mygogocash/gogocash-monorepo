@@ -319,10 +319,18 @@ test("remediate CLI > given --apply to a foreign API origin > then exits 1", () 
 test("delivery suite registers the TikTok Shop #1525 contract", () => {
   const ci = readFileSync(resolve(here, "../../.depot/workflows/ci.yml"), "utf8");
   const prePush = readFileSync(resolve(here, "../../.githooks/pre-push"), "utf8");
+  const areas = JSON.parse(
+    readFileSync(resolve(here, "../ci/areas.json"), "utf8"),
+  );
+  const delivery = areas.areas.find((area) => area.id === "delivery");
   assert.match(
     packageJson.scripts["test:delivery-scripts"],
     /scripts\/ops\/tiktok-shop-1525\.test\.mjs/,
   );
   assert.match(ci, /scripts\/ops\/tiktok-shop-1525\*/);
-  assert.match(prePush, /scripts\/ops\/tiktok-shop-1525/);
+  assert.ok(
+    delivery.paths.includes("scripts/ops/tiktok-shop-1525*"),
+    "shared delivery area must cover the TikTok Shop #1525 scripts",
+  );
+  assert.match(prePush, /node scripts\/ci\/touched-areas\.mjs --shell/);
 });

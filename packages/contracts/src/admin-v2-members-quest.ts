@@ -19,14 +19,19 @@
  * - BE-33 (#4368): credit a quest prize to the wallet as the API does it
  *   today, plus the reason #4368 adds (page 61, board 1C).
  *
- * Held, not typed here: BE-13's "Give later" date and the status the system
- * sets (until #4246 agrees the grants list and its switch), and BE-09 merge
- * (D9, #4348). BE-10 comes in a later slice of #4379.
+ * Slice 3:
+ * - BE-10 (#4209): GoGoPass admin reads for page 28 (#4214). Read only.
+ *   Whether GoGoPass is switched on stays `GET /admin/feature-status` key
+ *   `gogopass` (#4362). This slice does not type that switch again.
+ *
+ * Held, not typed here: BE-13's "Give later" (#4246) and BE-09 merge. Slice
+ * 4 of #4379.
  *
  * Field case follows the API module a route lives in (points and membership
  * answer in snake_case); brand-new shapes use camelCase. Erasable TypeScript
  * only: the API loads this file at Node runtime.
  */
+import type { AdminV2MemberName } from "./admin-v2-shared.ts";
 
 /* ---------- Errors (every route below) ---------- */
 
@@ -246,6 +251,9 @@ export interface AdminV2MembershipTierDeleteResponse {
  * grant again is 409 `ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE`; with it, the
  * same key replays the first grant with `duplicate: true`. The ledger row and
  * its Platform activity event (`point.admin_granted`) commit together.
+ * A frozen wallet is 403 `MEMBER_WALLET_FROZEN`, and an anonymized account or
+ * one scheduled for deletion is 403 `MEMBER_ACCOUNT_CLOSED`; both write
+ * nothing (#5124).
  *
  * Held, not in these types: "Give later" (a date and time) and the status the
  * system sets ("Could not give"). The API grants at once and keeps no status;
@@ -531,4 +539,291 @@ export interface AdminV2QuestPrizeErrorBody {
   code?: typeof ADMIN_V2_QUEST_PRIZE_ACTOR_CODE;
   timestamp: string;
   path: string;
+}
+
+/* ---------- BE-10 (#4209): GoGoPass admin reads (page 28) ---------- */
+
+/**
+ * NEW reads for page 28 (#4214). `viewer`, like `GET /admin/members/:userId/
+ * billing`. Head office sees every market; a country-scoped admin sees only
+ * members in their countries (the one-member read answers 403 "This record is
+ * outside your assigned markets." and the list omits them). The summary is
+ * counts only. The list and the one-member read show a username, so each is
+ * one personal-data read (`ADMIN_V2_GOGOPASS_MEMBERS_READ_ACTION`,
+ * `ADMIN_V2_GOGOPASS_MEMBER_READ_ACTION`; entity `user` on the one-member
+ * read, the page numbers on the list, never the search text). Not admin-MCP
+ * tools. Nothing here writes.
+ *
+ * Paths #4209 implements:
+ * - `GET /admin/gogopass` — the three frames and the fixed benefits.
+ * - `GET /admin/gogopass/members` — the table (search, status, pager).
+ * - `GET /admin/gogopass/members/:userId` — the side panel.
+ * The billing history stays `GET /admin/members/:userId/billing` (#4069).
+ * Switched off (board 1C) is `GET /admin/feature-status` key `gogopass`, not
+ * these routes: the page then shows no counts.
+ *
+ * Who is listed: a RevenueCat membership (`source` "revenuecat") whose
+ * `provider_entitlement_id` is `gogopass`, whose `provider_environment` is
+ * the accepted one (production, unless this process is not production and
+ * `REVENUECAT_ACCEPTED_ENVIRONMENT` is sandbox), whose `provider_status` is
+ * one of `ADMIN_V2_GOGOPASS_MEMBER_STATUSES`, and whose account is not
+ * anonymized. Any other status is left out.
+ *
+ * `pilotMembers` is that set with `provider_status` not "expired" and
+ * `end_date` still ahead: active, cancelled, billing_issue and grace_period
+ * all count while the period has not ended. The cap is
+ * `GOGOPASS_PILOT_MEMBER_CAP` (100), fixed in code.
+ *
+ * "This month" is the member's benefit month (`adminV2GoGoPassBenefitWindow`,
+ * the same window as `resolveGoGoPassBenefitMonth`), not a Bangkok calendar
+ * month. A waiver counts when `now` is in `[start, end)`, its `benefit_key`
+ * is `withdraw_fee_waiver_v1`, and its slot is 1 or 2. Only a member who
+ * counts toward `pilotMembers` contributes. `feesWaived` is the sum of those
+ * rows' `discount_amount` (each already cut, at most 20 THB).
+ *
+ * Extra Quest points are rows in `points` with action
+ * `quest_task_v2_gogopass_bonus`: added minus taken back, per member, never
+ * negative (`adminV2GoGoPassNetPoints`). The frame sums the members, expired
+ * ones included.
+ *
+ * Renewals come from the billing ledger (#4069). `renewalsRecorded` is true
+ * only when `GOGOPASS_BILLING_LEDGER_ENABLED` is exactly "1". While it is
+ * false the page says "Not recorded yet" and `renewsAt` is null. While it is
+ * true, `renewsAt` is `end_date` when `will_renew` is true, and null when the
+ * membership will not renew.
+ */
+export const ADMIN_V2_GOGOPASS_PATH = "/admin/gogopass";
+export const ADMIN_V2_GOGOPASS_MEMBERS_PATH = "/admin/gogopass/members";
+
+export function adminV2GoGoPassMemberPath(userId: string): string {
+  return `${ADMIN_V2_GOGOPASS_MEMBERS_PATH}/${encodeURIComponent(userId)}`;
+}
+
+/** Frozen. `REVENUECAT_ENTITLEMENT_ID` defaults to this and eligibility fails closed on any other id. */
+export const ADMIN_V2_GOGOPASS_ENTITLEMENT_ID = "gogopass";
+/** `GOGOPASS_BOOST_PERCENT`. The page says "20% more Quest points". */
+export const ADMIN_V2_GOGOPASS_QUEST_BOOST_PERCENT = 20;
+/** `GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH`. */
+export const ADMIN_V2_GOGOPASS_WAIVERS_PER_MONTH = 2;
+/** `GOGOPASS_WITHDRAW_WAIVER_CAP_THB`. One waiver, major units. */
+export const ADMIN_V2_GOGOPASS_WAIVER_CAP_THB = 20;
+/** `GOGOPASS_PILOT_MEMBER_CAP`. */
+export const ADMIN_V2_GOGOPASS_PILOT_CAP = 100;
+/** `GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY` on `gogopass_benefit_redemptions`. */
+export const ADMIN_V2_GOGOPASS_BENEFIT_KEY = "withdraw_fee_waiver_v1";
+/** `points.action` for the Quest boost ledger row. */
+export const ADMIN_V2_GOGOPASS_BONUS_ACTION = "quest_task_v2_gogopass_bonus";
+
+export const ADMIN_V2_GOGOPASS_MEMBERS_READ_ACTION = "gogopass.members_viewed";
+export const ADMIN_V2_GOGOPASS_MEMBER_READ_ACTION = "gogopass.member_viewed";
+
+export const ADMIN_V2_GOGOPASS_DEFAULT_LIMIT = 20;
+export const ADMIN_V2_GOGOPASS_MAX_LIMIT = 100;
+export const ADMIN_V2_GOGOPASS_MAX_PAGE = 1000;
+export const ADMIN_V2_GOGOPASS_QUERY_MAX_LENGTH = 80;
+export const ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE =
+  "This member has no GoGoPass membership.";
+/** Too long, or a control character. Empty after trimming is no search. */
+export const ADMIN_V2_GOGOPASS_QUERY_MESSAGE =
+  "Search by a username or a member id, up to 80 characters.";
+
+/**
+ * `provider_status`, as the RevenueCat mapper names it. The page shows these
+ * in words.
+ */
+export const ADMIN_V2_GOGOPASS_MEMBER_STATUSES = [
+  "active",
+  "billing_issue",
+  "cancelled",
+  "expired",
+  "grace_period",
+] as const;
+export type AdminV2GoGoPassMemberStatus =
+  (typeof ADMIN_V2_GOGOPASS_MEMBER_STATUSES)[number];
+
+/** The pipe's words for a status outside the list. */
+export const ADMIN_V2_GOGOPASS_STATUS_MESSAGE = `status must be one of the following values: ${ADMIN_V2_GOGOPASS_MEMBER_STATUSES.join(", ")}`;
+
+/**
+ * `provider_store`, lower case. Anything else the API stored is "unknown".
+ * The page says "App Store" for app_store and mac_app_store, and "Google
+ * Play" for play_store.
+ */
+export const ADMIN_V2_GOGOPASS_STORES = [
+  "app_store",
+  "mac_app_store",
+  "play_store",
+  "stripe",
+  "rc_billing",
+  "amazon",
+  "promotional",
+  "unknown",
+] as const;
+export type AdminV2GoGoPassStore = (typeof ADMIN_V2_GOGOPASS_STORES)[number];
+
+/** A THB amount in major units, already cut to 2 decimals. */
+export interface AdminV2GoGoPassMoney {
+  amount: number;
+  currency: "THB";
+}
+
+/** What a member gets. Fixed in server code. The page shows it read-only. */
+export interface AdminV2GoGoPassBenefits {
+  questBoostPercent: number;
+  freeWithdrawalsPerMonth: number;
+  /** The most one waiver takes off, 20.00 THB. */
+  waiverCap: AdminV2GoGoPassMoney;
+}
+
+/**
+ * `GET /admin/gogopass`. `benefits` and `pilotCap` stay when the pilot is
+ * empty. `renewalsRecorded` follows the billing ledger switch, not how many
+ * members there are.
+ */
+export interface AdminV2GoGoPassSummaryResponse {
+  entitlementId: typeof ADMIN_V2_GOGOPASS_ENTITLEMENT_ID;
+  pilotMembers: number;
+  pilotCap: number;
+  /** Waiver rows in the current benefit month, across members in the pilot. */
+  freeWithdrawalsUsed: number;
+  feesWaived: AdminV2GoGoPassMoney;
+  /** Sum of each member's net bonus, expired members included. */
+  extraQuestPoints: number;
+  benefits: AdminV2GoGoPassBenefits;
+  renewalsRecorded: boolean;
+}
+
+/**
+ * `q`, `status`, `page`, `limit`, in that order, checked before the read.
+ * `q`: trimmed; empty is no search; longer than 80 characters, or a control
+ * character (U+0000–U+001F, U+007F, U+0080–U+009F), is 400
+ * `ADMIN_V2_GOGOPASS_QUERY_MESSAGE`. It matches a member id exactly (case
+ * ignored) or a username by substring (case ignored), and `*` and `%` are
+ * ordinary characters. `status` outside the list is 400
+ * `ADMIN_V2_GOGOPASS_STATUS_MESSAGE`. `page` 1 to 1000 (default 1) and
+ * `limit` 1 to 100 (default 20) use the pipe's words ("page must not be less
+ * than 1"). Unknown query keys are the pipe's 400.
+ */
+export interface AdminV2GoGoPassMembersQuery {
+  q?: string;
+  status?: AdminV2GoGoPassMemberStatus;
+  page?: number;
+  limit?: number;
+}
+
+/** One table row. `joinedAt` is the membership `start_date` (ISO 8601, UTC). */
+export interface AdminV2GoGoPassMember {
+  userId: string;
+  /** D3: the username. Null display name when the account has none. */
+  memberName: AdminV2MemberName;
+  joinedAt: string;
+  store: AdminV2GoGoPassStore;
+  status: AdminV2GoGoPassMemberStatus;
+  /** 0, 1 or 2. Waivers in this member's current benefit month. */
+  freeWithdrawalsUsed: number;
+}
+
+export interface AdminV2GoGoPassMembersMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+/** `GET /admin/gogopass/members`, newest `joinedAt` first, then user id. */
+export interface AdminV2GoGoPassMembersResponse {
+  data: AdminV2GoGoPassMember[];
+  meta: AdminV2GoGoPassMembersMeta;
+}
+
+/**
+ * `GET /admin/gogopass/members/:userId`. The member lookup uses the member
+ * page's words: an id that is not 24 hex characters is 400 "User not found",
+ * an unknown or anonymized member is 404 "User not found", and a member with
+ * no GoGoPass row is 404 `ADMIN_V2_GOGOPASS_NO_MEMBERSHIP_MESSAGE`. This
+ * route takes no query.
+ */
+export interface AdminV2GoGoPassMemberResponse {
+  userId: string;
+  memberName: AdminV2MemberName;
+  joinedAt: string;
+  store: AdminV2GoGoPassStore;
+  status: AdminV2GoGoPassMemberStatus;
+  freeWithdrawalsUsed: number;
+  /**
+   * `end_date` when renewals are recorded and `will_renew` is true; otherwise
+   * null. False `renewalsRecorded` means the page says "Not recorded yet".
+   */
+  renewsAt: string | null;
+  renewalsRecorded: boolean;
+  feesWaived: AdminV2GoGoPassMoney;
+  /** This member's net bonus, expired members included. Never negative. */
+  extraQuestPoints: number;
+}
+
+/**
+ * The member's benefit month containing `at`, anchored on the original
+ * purchase (the read falls back to `start_date` when that is missing). Same
+ * window as `resolveGoGoPassBenefitMonth`. Null when either instant is not a
+ * real date or `at` is before the anchor; the API helper throws on that.
+ */
+export function adminV2GoGoPassBenefitWindow(
+  anchor: Date,
+  at: Date,
+): { start: Date; end: Date } | null {
+  if (
+    Number.isNaN(anchor.getTime()) ||
+    Number.isNaN(at.getTime()) ||
+    at.getTime() < anchor.getTime()
+  ) {
+    return null;
+  }
+  let elapsed =
+    (at.getUTCFullYear() - anchor.getUTCFullYear()) * 12 +
+    at.getUTCMonth() -
+    anchor.getUTCMonth();
+  let start = addUtcMonths(anchor, elapsed);
+  if (start.getTime() > at.getTime()) {
+    elapsed -= 1;
+    start = addUtcMonths(anchor, elapsed);
+  }
+  return { start, end: addUtcMonths(anchor, elapsed + 1) };
+}
+
+function daysInUtcMonth(year: number, monthIndex: number): number {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+function addUtcMonths(anchor: Date, months: number): Date {
+  const absolute = anchor.getUTCFullYear() * 12 + anchor.getUTCMonth() + months;
+  const year = Math.floor(absolute / 12);
+  const month = absolute - year * 12;
+  const day = Math.min(anchor.getUTCDate(), daysInUtcMonth(year, month));
+  return new Date(
+    Date.UTC(
+      year,
+      month,
+      day,
+      anchor.getUTCHours(),
+      anchor.getUTCMinutes(),
+      anchor.getUTCSeconds(),
+      anchor.getUTCMilliseconds(),
+    ),
+  );
+}
+
+/**
+ * Added minus taken back for one member's `quest_task_v2_gogopass_bonus`
+ * rows. A non-finite amount is skipped. The result is never negative.
+ */
+export function adminV2GoGoPassNetPoints(
+  rows: readonly { type: "add" | "remove"; point: number }[],
+): number {
+  let net = 0;
+  for (const row of rows) {
+    if (!Number.isFinite(row.point)) continue;
+    net += row.type === "remove" ? -row.point : row.point;
+  }
+  if (!(net > 0)) return 0;
+  return Math.trunc(net);
 }

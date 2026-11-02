@@ -108,15 +108,14 @@ const STATE_HELP: Record<FormFieldState, string> = {
   invalid: "text-ggc-danger",
 };
 
-// The guide's `control-height` is 40px with 12px sides (10px on a select),
-// the redesign's own ladder rather than the legacy one.
-const INPUT_BOX = "h-10";
-// control-ok: guide control-height, see above.
-const SELECT_BOX = "h-10 px-2.5";
+// D1 (#4348 / #4350): control-height is 36px with 12px sides (10px on a select).
+const INPUT_BOX = "h-9";
+// control-ok: D1 control-height 36px, see above.
+const SELECT_BOX = "h-9 px-2.5";
 const TEXTAREA_BOX = "px-3 py-2.5 resize-y";
 
 /**
- * The FormField card: a visible label 6px above a 40px input, select or
+ * The FormField card: a visible label 6px above a 36px input, select or
  * textarea, an optional 20px icon, and a helper line. Invalid is a `danger`
  * border with a 1px ring and a red helper; valid (checked) is the same in
  * `accent`. Read-only takes the `subtle` fill; `mono` sets IDs in `id-body`.
@@ -202,7 +201,7 @@ export default function FormField(props: FormFieldProps) {
         {icon ? (
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute top-2.5 right-3 flex h-5 w-5 items-center justify-center ${STATE_ICON[state]}`}
+            className={`pointer-events-none absolute top-2 right-3 flex h-5 w-5 items-center justify-center ${STATE_ICON[state]}`}
           >
             <FrameIcon name={icon} size={20} strokeWidth={2} />
           </span>

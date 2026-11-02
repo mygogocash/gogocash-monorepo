@@ -380,7 +380,8 @@ export type AffiliateIntegrationCandidate = {
  * #3112 S4: the member-rate rule for one programme, read only
  * (`GET /admin/offer/:id/member-rate-check`). The ceiling is partner x
  * (1 - Fee Structure fee), cut to 2 decimals (70% of the partner rate by
- * default). A rate above it is saved as typed and flagged, never blocked.
+ * default). A rate above it is flagged, and refused on save while
+ * `refuses_above` is true (#4939).
  */
 export type MemberRateCheck = {
   fee_percent: number;
@@ -397,6 +398,14 @@ export type MemberRateCheck = {
     ceiling: string | null;
     fix: string;
   }>;
+  /**
+   * #4939, #5176: true when the API refuses a save on this programme that
+   * raises a member rate above the ceiling (409 MEMBER_RATE_ABOVE_PARTNER):
+   * the refusal is on, the programme is not a Create Brand one, and a rate an
+   * admin saves is above the ceiling (Xtra shops are never refused). Absent on
+   * an older API.
+   */
+  refuses_above?: boolean;
 };
 
 export type AffiliateIntegrationSyncResult = {
@@ -1628,6 +1637,8 @@ class ApiClient {
       market: string;
       launched?: boolean;
       withdrawalsEnabled?: boolean;
+      /** Close / pause reason — stored and shown on the Platform activity row (#3960). */
+      holdReason?: string;
     },
     token?: string,
   ): Promise<MarketAvailabilityView> {
@@ -2189,6 +2200,10 @@ class ApiClient {
     if (query.search) params.append("search", query.search);
     if (query.multi) params.append("multi", query.multi);
     if (query.status) params.append("status", query.status);
+    // #3971: programme-state frame, partner source key, live-then-rate sort.
+    if (query.state) params.append("state", query.state);
+    if (query.partner) params.append("partner", query.partner);
+    if (query.sort) params.append("sort", query.sort);
     if (query.page) params.append("page", String(query.page));
     if (query.limit) params.append("limit", String(query.limit));
     return this.request<BrandPagesResponse>(
