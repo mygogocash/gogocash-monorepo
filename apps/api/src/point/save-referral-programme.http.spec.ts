@@ -904,5 +904,101 @@ describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', 
         $set: { inviter_max_cap: 5, updated_by: ACTOR_LABEL },
       });
     });
+
+    describe('the period dates are one unit (review L1)', () => {
+      it("given one save sends only a new start and another only a new end, interleaved > then the stored pair is the held save's complete pair", async () => {
+        const { store } = arrange({ ...STORED_PERIOD });
+        const held = holdNextWrite(store);
+
+        const startSave = current.service.save(
+          { bonus_period_starts_at: '2026-11-05' } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, startSave]);
+        await current.service.save(
+          { bonus_period_ends_at: '2026-11-20' } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await startSave;
+
+        // The start save's own pair: 5 Nov from its write, and the end it read.
+        expect(store.state.doc).toMatchObject({
+          bonus_period_starts_at: new Date('2026-11-04T17:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
+        });
+      });
+
+      it("given the same two saves the other way round > then the stored pair is the held save's complete pair", async () => {
+        const { store } = arrange({ ...STORED_PERIOD });
+        const held = holdNextWrite(store);
+
+        const endSave = current.service.save(
+          { bonus_period_ends_at: '2026-11-20' } as never,
+          ACTOR_LABEL,
+        );
+        await Promise.race([held.reached, endSave]);
+        await current.service.save(
+          { bonus_period_starts_at: '2026-11-05' } as never,
+          ACTOR_LABEL,
+        );
+        held.release();
+        await endSave;
+
+        // The end save's own pair: the start it read, and 20 Nov from its write.
+        expect(store.state.doc).toMatchObject({
+          bonus_period_starts_at: new Date('2026-10-31T17:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-20T16:59:59.999Z'),
+        });
+      });
+    });
+
+    describe('a save with no period field is never refused by the stored period (review B)', () => {
+      it.each<[string, Doc]>([
+        [
+          'an inverted period',
+          {
+            ...STORED_PERIOD,
+            bonus_period_starts_at: new Date('2026-12-01T00:00:00.000Z'),
+            bonus_period_ends_at: new Date('2026-11-15T00:00:00.000Z'),
+          },
+        ],
+        [
+          'a half period',
+          { bonus_period_starts_at: new Date('2026-11-01T00:00:00.000Z') },
+        ],
+      ])(
+        'given %s stored > then a Pause saved alone is saved, and so is a rules save with no period field',
+        async (_case, stored) => {
+          const { store } = arrange(stored);
+
+          const pause = await patch({ referral_bonus_paused: true });
+          expect(pause.status).toBe(200);
+          expect(store.state.doc).toMatchObject({
+            referral_bonus_paused: true,
+          });
+
+          const rules = await patch({ inviter_max_cap: 5 });
+          expect(rules.status).toBe(200);
+          expect(store.state.doc).toMatchObject({ inviter_max_cap: 5 });
+        },
+      );
+
+      it('PIN: given a save that carries a period field > then the stored period is still judged', async () => {
+        const { store } = arrange({
+          ...STORED_PERIOD,
+          bonus_period_starts_at: new Date('2026-12-01T00:00:00.000Z'),
+          bonus_period_ends_at: new Date('2026-11-15T00:00:00.000Z'),
+        });
+
+        const response = await patch({ bonus_period_max_cap: 10 });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(
+          `${NOT_SAVED} The period cannot end before it starts.`,
+        );
+        expect(store.updateOne).not.toHaveBeenCalled();
+      });
+    });
   });
 });

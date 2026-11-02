@@ -248,4 +248,59 @@ describe("BonusPeriodSection, whole Bangkok days", () => {
     expect(sent?.bonus_period_starts_at).toBeUndefined();
     expect(sent?.bonus_period_ends_at).toBeUndefined();
   });
+
+  it("given a boundary saved with its own time > then the pill reads the engine's state, not the whole day (review L2)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T20:00:00.000+07:00"));
+
+    await show({
+      bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+      bonus_period_ends_at: "2026-11-30T18:00:00.000+07:00",
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
+    });
+
+    expect(await screen.findByText("Ended 30 Nov 2026")).toBeTruthy();
+  });
+
+  it("given 03:00 Bangkok time on the first day > then the pill reads Running, not Starts (review L3)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-01T03:00:00.000+07:00"));
+
+    await show({
+      bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+      bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
+    });
+
+    expect(await screen.findByText("Running · 30 days left")).toBeTruthy();
+  });
+
+  it("given a launched period and both boxes emptied > then the save sends both dates as null, so Clear works (review L3)", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: {} });
+    await show({
+      bonus_period_starts_at: "2026-11-01T00:00:00.000+07:00",
+      bonus_period_ends_at: "2026-11-30T23:59:59.999+07:00",
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText(/^Starts/), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Ends/), {
+      target: { value: "" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(api.default.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    const sent = api.default.saveReferralProgramme.mock.calls[0]?.[0] as
+      Record<string, unknown> | undefined;
+    expect(sent?.bonus_period_starts_at).toBeNull();
+    expect(sent?.bonus_period_ends_at).toBeNull();
+  });
 });

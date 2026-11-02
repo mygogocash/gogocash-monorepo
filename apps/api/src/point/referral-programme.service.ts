@@ -697,11 +697,22 @@ export class ReferralProgrammeService implements OnModuleInit {
       }
     }
 
-    campaignErrors.push(
-      ...validateBonusPeriodPatch(
-        mergedCampaign as Partial<InviterRewardSettings>,
-      ),
+    /*
+     * #5239 (review B): the period is judged only when this save carries one of
+     * its fields. A save with none (a Pause, a rules save) is never refused by a
+     * stored period that a racing save left half or inverted, so the payouts
+     * hold can always be saved.
+     */
+    const carriesPeriod = REFERRAL_CAMPAIGN_FIELDS.some(
+      (field) => (input as Record<string, unknown>)[field] !== undefined,
     );
+    if (carriesPeriod) {
+      campaignErrors.push(
+        ...validateBonusPeriodPatch(
+          mergedCampaign as Partial<InviterRewardSettings>,
+        ),
+      );
+    }
     if (campaignErrors.length) {
       throw new BadRequestException({
         // The global filter passes `message` alone to the admin, so the
@@ -734,6 +745,27 @@ export class ReferralProgrammeService implements OnModuleInit {
       updated_by: updatedBy.trim(),
     };
     const unset = [...cleared, ...clearedCampaign];
+    /*
+     * #5239 (review L1): the two dates are one unit. A save that carries or
+     * clears either one writes both from the merged record, so two racing saves
+     * can never leave half a period or an inverted pair: the stored pair is
+     * always one save's validated pair. A date this save did not send is the
+     * stored instant itself, never a re-parsed day, so its zone is kept.
+     */
+    const periodDates = [
+      'bonus_period_starts_at',
+      'bonus_period_ends_at',
+    ] as const;
+    const carriesEitherDate = periodDates.some(
+      (field) => (input as Record<string, unknown>)[field] !== undefined,
+    );
+    if (carriesEitherDate) {
+      for (const field of periodDates) {
+        const at = mergedCampaign[field];
+        if (at instanceof Date) set[field] = at;
+        else if (!unset.includes(field)) unset.push(field);
+      }
+    }
     /*
      * #5239: Mongo refuses an update that names one path in both `$set` and
      * `$unset` ("would create a conflict"). `set` and `unset` never share a
