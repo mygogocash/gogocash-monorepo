@@ -1,4 +1,10 @@
 import {
+  isHqCountrySet,
+  isSuperadminApiRole,
+  meetsApiRoleFloor,
+  type AdminCountrySet,
+} from "@/lib/rbac";
+import {
   changedFeeCouponFields,
   feeCouponDayOf,
   feeCouponEndAt,
@@ -72,6 +78,88 @@ export function twelveFreeWithdrawalsForm(
   };
 }
 
+/**
+ * What Add opens with below Super Admin (#5158): a percent off with a total
+ * uses limit, the one kind the API takes from an Admin.
+ */
+export function boundedFeeCouponForm(now = new Date()): FeeCouponForm {
+  return {
+    ...emptyFeeCouponForm(now),
+    discount_mode: "percent",
+    discount_value: "10",
+    unlimited_quantity: false,
+    quantity: "100",
+  };
+}
+
+/** The one market fee coupons run in, as the API's `FEE_COUPON_MARKET`. */
+const FEE_COUPON_MARKET = "TH";
+
+/**
+ * Who the API takes a fee coupon write from (#5158), so Add, Edit and Switch
+ * show only to them. `withdraw-fee-coupons.service.ts` refuses a country team
+ * (`assertCanMutateGlobal`), markets without Thailand (`assertInScope`) and
+ * any role below approver (`roleHasAccess`). That rank check knows the
+ * built-in roles only, so a custom role is refused whatever it holds: no
+ * permission stands in for rank here. A waiver, a fixed amount, 100% or no
+ * limit also needs a Super Admin (`mayManageElevated`).
+ */
+export function feeCouponWriteAccess({
+  apiRole,
+  canMutateGlobal,
+  countrySet,
+}: {
+  apiRole: unknown;
+  canMutateGlobal: boolean;
+  countrySet: AdminCountrySet;
+}): { mayWrite: boolean; mayManageElevated: boolean } {
+  const inMarket =
+    isHqCountrySet(countrySet) || countrySet.includes(FEE_COUPON_MARKET);
+  const mayWrite =
+    canMutateGlobal && inMarket && meetsApiRoleFloor(apiRole, "approver");
+  return {
+    mayWrite,
+    mayManageElevated: mayWrite && isSuperadminApiRole(apiRole),
+  };
+}
+
+/**
+ * True when only a Super Admin may save a coupon of this shape: the API's
+ * `isElevatedCouponPrivilege`. The API checks the coupon as it will be after
+ * the write, so this also covers switching such a coupon on. A write that
+ * only switches one off skips that check (#5216, `feeCouponRowControls`).
+ */
+export function feeCouponNeedsSuperadmin(shape: {
+  discount_mode: FeeDiscountMode;
+  discount_value: number;
+  unlimited_quantity: boolean;
+}): boolean {
+  if (shape.unlimited_quantity) return true;
+  if (shape.discount_mode === "waive") return true;
+  if (shape.discount_mode === "fixed") return true;
+  return shape.discount_mode === "percent" && shape.discount_value >= 100;
+}
+
+/**
+ * The row controls the API takes from this admin. Edit, and Switch on for a
+ * coupon that is off, follow the write rule on the coupon's shape (#5158).
+ * Switch off sends `{ disabled: true }` alone, which the API takes from any
+ * admin who may write, whatever the coupon's kind (#5216, `isSwitchOffOnly`
+ * in withdraw-fee-coupons.service.ts).
+ */
+export function feeCouponRowControls(
+  access: { mayWrite: boolean; mayManageElevated: boolean },
+  row: Pick<
+    FeeCoupon,
+    "disabled" | "discount_mode" | "discount_value" | "unlimited_quantity"
+  >,
+): { mayEdit: boolean; maySwitch: boolean } {
+  const mayEdit =
+    access.mayWrite &&
+    (access.mayManageElevated || !feeCouponNeedsSuperadmin(row));
+  return { mayEdit, maySwitch: row.disabled ? mayEdit : access.mayWrite };
+}
+
 export function feeCouponToForm(row: FeeCoupon): FeeCouponForm {
   return {
     code: row.code,
@@ -85,7 +173,15 @@ export function feeCouponToForm(row: FeeCoupon): FeeCouponForm {
     end_at: feeCouponDayOf(row.end_at),
     usage_per_user: String(row.usage_per_user),
     unlimited_quantity: row.unlimited_quantity,
-    quantity: String(row.quantity ?? 100),
+    // A limited coupon stored without a total is used up for members (the fee
+    // engine refuses it), so its box starts empty and a save needs a real
+    // total. A coupon with no limit keeps 100 for when No limit is unticked.
+    quantity:
+      typeof row.quantity === "number"
+        ? String(row.quantity)
+        : row.unlimited_quantity
+          ? "100"
+          : "",
     disabled: row.disabled,
   };
 }
@@ -105,10 +201,11 @@ export function feeCouponStatusWords(
   if (row.disabled) return "Off";
   if (now.getTime() < new Date(row.start_at).getTime()) return "Starts later";
   if (now.getTime() > new Date(row.end_at).getTime()) return "Ended";
+  // A limited coupon with no total is used up, as the fee engine treats it
+  // (`resolve-withdraw-fee.ts`), so it never reads Live.
   if (
     !row.unlimited_quantity &&
-    row.quantity !== undefined &&
-    row.quantity_used >= row.quantity
+    (typeof row.quantity !== "number" || row.quantity_used >= row.quantity)
   ) {
     return "Run out";
   }
@@ -155,9 +252,12 @@ export function isFeeCouponEnded(row: FeeCoupon, now = new Date()): boolean {
 
 export function randomFeeCouponCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  // A code is a bearer key to a fee cut, so it comes from the CSPRNG. The 32
+  // letters divide 256, so `byte % 32` favours none of them.
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
   let out = "GGC";
-  for (let i = 0; i < 6; i += 1) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)]!;
+  for (const byte of bytes) {
+    out += alphabet[byte % alphabet.length]!;
   }
   return out;
 }
@@ -232,18 +332,50 @@ export function buildFeeCouponEditBody(
   return changedFeeCouponFields(next, feeCouponEditFields(from, editingId));
 }
 
+/** A money box: digits, and at most 2 decimals. */
+const MONEY_BOX = /^\d+(\.\d{1,2})?$/;
+/** A count box: a whole number. */
+const WHOLE_BOX = /^\d+$/;
+
+/**
+ * True when Save may send the form (#5158). It refuses what the API refuses:
+ * a percent over 100, total uses that are not a whole number of at least 1,
+ * uses per member that are not a whole number from 1 to 1000, an end before
+ * the start and, below Super Admin, any kind only a Super Admin may save. It
+ * also refuses more than 2 decimals: 10.554 would list as 10.55 THB off while
+ * the fee engine takes 10.56.
+ */
 export function formCanSave(
   form: FeeCouponForm,
   editingId: string | null,
+  { mayManageElevated }: { mayManageElevated: boolean },
 ): boolean {
   if (!form.name.trim()) return false;
   if (!form.start_at || !form.end_at) return false;
+  // Both boxes are YYYY-MM-DD, so text order is day order. One day is fine:
+  // it runs from 00:00 to the last millisecond of that Bangkok day.
+  if (form.end_at < form.start_at) return false;
   if (!editingId && form.codeSource === "custom" && !form.code.trim()) {
     return false;
   }
-  if (form.discount_mode !== "waive" && !(Number(form.discount_value) > 0)) {
-    return false;
+  if (form.discount_mode !== "waive") {
+    const value = form.discount_value.trim();
+    if (!MONEY_BOX.test(value) || !(Number(value) > 0)) return false;
+    if (form.discount_mode === "percent" && Number(value) > 100) return false;
   }
-  if (!(Number(form.usage_per_user) >= 1)) return false;
-  return true;
+  const perMember = form.usage_per_user.trim();
+  if (!WHOLE_BOX.test(perMember)) return false;
+  if (Number(perMember) < 1 || Number(perMember) > 1000) return false;
+  if (!form.unlimited_quantity) {
+    const total = form.quantity.trim();
+    if (!WHOLE_BOX.test(total) || Number(total) < 1) return false;
+  }
+  return (
+    mayManageElevated ||
+    !feeCouponNeedsSuperadmin({
+      discount_mode: form.discount_mode,
+      discount_value: Number(form.discount_value),
+      unlimited_quantity: form.unlimited_quantity,
+    })
+  );
 }

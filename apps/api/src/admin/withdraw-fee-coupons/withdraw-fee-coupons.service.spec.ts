@@ -469,6 +469,404 @@ describe('WithdrawFeeCouponsService', () => {
   });
 
   /*
+   * #5216: an Admin may switch off any coupon. A write whose only key is
+   * `disabled: true` skips the Super Admin rule, whatever the coupon's kind.
+   * Switching on, and a write that sends any other key (even one equal to
+   * the stored value, or null), keep it. Rank and scope still refuse first.
+   */
+  describe('switch off by any admin who may write (#5216)', () => {
+    const couponId = new Types.ObjectId().toHexString();
+    const SUPERADMIN_WORDS =
+      'Unlimited, waive, fixed, and 100% fee coupons require a superadmin.';
+    const NO_PERMISSION =
+      "You don't have permission to manage withdraw fee coupons.";
+    const COUNTRY_TEAMS =
+      'Country teams cannot change worldwide brand settings.';
+    const WAIVER_NO_LIMIT: Partial<WithdrawFeeCoupon> = {
+      discount_mode: 'waive',
+      discount_value: 0,
+      unlimited_quantity: true,
+      quantity: undefined,
+    };
+    const FIXED: Partial<WithdrawFeeCoupon> = {
+      discount_mode: 'fixed',
+      discount_value: 10,
+    };
+    // Every kind only a Super Admin may save (isElevatedCouponPrivilege).
+    const ELEVATED: Array<[string, Partial<WithdrawFeeCoupon>]> = [
+      ['a waiver with no limit', WAIVER_NO_LIMIT],
+      ['a fixed amount with a limit', FIXED],
+      [
+        'a percent with no limit',
+        { unlimited_quantity: true, quantity: undefined },
+      ],
+      ['100% with a limit', { discount_value: 100 }],
+    ];
+    const SEA_REGION: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'],
+    };
+    const TH_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const VN_ONLY: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['VN'] },
+      countrySet: ['VN'],
+    };
+    const EMPTY_ASSIGNMENT: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: [] },
+      countrySet: [],
+    };
+    const REGION_WITHOUT_TH: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['mekong'] },
+      countrySet: ['VN', 'LA'],
+    };
+
+    /** What a promise rejects with, or 'resolved'. */
+    const refusalOf = (promise: Promise<unknown>): Promise<unknown> =>
+      promise.then(
+        () => 'resolved',
+        (error: unknown) => error,
+      );
+
+    async function expectSuperadminRule(promise: Promise<unknown>) {
+      const refusal = await refusalOf(promise);
+      expect(refusal).toBeInstanceOf(ForbiddenException);
+      expect((refusal as Error).message).toBe(SUPERADMIN_WORDS);
+    }
+
+    // ST1
+    it.each(ELEVATED)(
+      'lets an Admin switch off %s: only disabled changes, saved and logged with the actor',
+      async (_label, kind) => {
+        const service = await buildService();
+        // Values that differ from every default, so any reset shows.
+        const coupon = existingCoupon({
+          ...kind,
+          description: 'Team code',
+          quantity_used: 7,
+          usage_per_user: 12,
+          applies_to: ['bank_transfer', 'promptpay'],
+        });
+        const before = { ...coupon };
+        findById.mockResolvedValue(coupon);
+
+        await expect(
+          service.update(
+            couponId,
+            { disabled: true },
+            approverActor,
+            HQ_ACCESS,
+          ),
+        ).resolves.toMatchObject({ code: 'SAVE10' });
+
+        expect(coupon).toStrictEqual({ ...before, disabled: true });
+        expect(findById).toHaveBeenCalledWith(couponId, null, { session });
+        expect(coupon.save).toHaveBeenCalledWith({ session });
+        expect(appendRequired.mock.calls).toStrictEqual([
+          [
+            {
+              actor_type: 'admin',
+              actor_id: 'admin-1',
+              actor_label: 'ops@gogocash.co',
+              action: 'fee_coupon.updated',
+              entity_type: 'withdraw_fee_coupon',
+              entity_id: String(before._id),
+              summary: 'Updated fee coupon SAVE10',
+              metadata: {
+                code: 'SAVE10',
+                disabled: true,
+                discount_mode: before.discount_mode,
+              },
+            },
+            session,
+          ],
+        ]);
+        expect(withTransaction).toHaveBeenCalledTimes(1);
+        expect(endSession).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    // ST2
+    it.each<
+      [string, { id: string; label: string; role: string }, AdminGeoAccess]
+    >([
+      [
+        'an invited Admin (role admin) at head office',
+        { ...actor, role: 'admin' },
+        HQ_ACCESS,
+      ],
+      ['an Admin in a region with Thailand', approverActor, SEA_REGION],
+    ])(
+      'lets %s switch off a waiver with no limit',
+      async (_label, who, access) => {
+        const service = await buildService();
+        const coupon = existingCoupon(WAIVER_NO_LIMIT);
+        findById.mockResolvedValue(coupon);
+
+        await expect(
+          service.update(couponId, { disabled: true }, who, access),
+        ).resolves.toMatchObject({ code: 'SAVE10' });
+
+        expect(coupon.disabled).toBe(true);
+        expect(coupon.save).toHaveBeenCalledWith({ session });
+        expect(appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'fee_coupon.updated',
+            actor_id: 'admin-1',
+          }),
+          session,
+        );
+      },
+    );
+
+    // ST3: rank, then scope, as before, for every scope kind.
+    it.each<
+      [
+        string,
+        { id: string; label: string; role: string },
+        AdminGeoAccess,
+        string,
+      ]
+    >([
+      ['an Editor', supportActor, HQ_ACCESS, NO_PERMISSION],
+      [
+        'an invited Editor',
+        { ...actor, role: 'editor' },
+        HQ_ACCESS,
+        NO_PERMISSION,
+      ],
+      ['a viewer', { ...actor, role: 'viewer' }, HQ_ACCESS, NO_PERMISSION],
+      [
+        'a custom role',
+        { ...actor, role: 'coupon_manager' },
+        HQ_ACCESS,
+        NO_PERMISSION,
+      ],
+      [
+        'an Admin in a country team in Thailand',
+        approverActor,
+        TH_ONLY,
+        COUNTRY_TEAMS,
+      ],
+      [
+        'an Admin in a country team elsewhere',
+        approverActor,
+        VN_ONLY,
+        COUNTRY_TEAMS,
+      ],
+      [
+        'an Admin with an empty assignment',
+        approverActor,
+        EMPTY_ASSIGNMENT,
+        COUNTRY_TEAMS,
+      ],
+      [
+        'an Admin in a region without Thailand',
+        approverActor,
+        REGION_WITHOUT_TH,
+        ADMIN_GEO_OUT_OF_SCOPE,
+      ],
+    ])(
+      'refuses %s a switch off, before any read, transaction or activity row',
+      async (_label, who, access, message) => {
+        const service = await buildService();
+        findById.mockImplementation(() => {
+          throw new Error('a refused admin reached the store');
+        });
+
+        const refusal = await refusalOf(
+          service.update(couponId, { disabled: true }, who, access),
+        );
+
+        expect(refusal).toBeInstanceOf(ForbiddenException);
+        expect((refusal as Error).message).toBe(message);
+        expect(startSession).not.toHaveBeenCalled();
+        expect(findById).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // ST4
+    it.each(ELEVATED)(
+      "refuses an Admin's switch on of %s, and a write that sends nothing, with the Super Admin rule",
+      async (_label, kind) => {
+        const service = await buildService();
+        const bodies: UpdateWithdrawFeeCouponDto[] = [
+          { disabled: false },
+          {},
+          { disabled: undefined },
+        ];
+        for (const dto of bodies) {
+          const coupon = existingCoupon({ ...kind, disabled: true });
+          const before = { ...coupon };
+          findById.mockResolvedValue(coupon);
+          await expectSuperadminRule(
+            service.update(couponId, dto, approverActor, HQ_ACCESS),
+          );
+          expect(coupon).toStrictEqual(before);
+          expect(coupon.save).not.toHaveBeenCalled();
+        }
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // ST5: every other key the update DTO takes, sent with the value the
+    // coupon already stores (description '' stores none), and a new amount.
+    it.each<[string, UpdateWithdrawFeeCouponDto]>([
+      ['name', { name: 'Save ten' }],
+      ['description', { description: '' }],
+      ['discount_mode', { discount_mode: 'fixed' }],
+      ['discount_value', { discount_value: 10 }],
+      ['currency', { currency: 'THB' }],
+      ['start_at', { start_at: '2026-01-01T00:00:00.000Z' }],
+      ['end_at', { end_at: '2026-12-31T00:00:00.000Z' }],
+      ['quantity', { quantity: 100 }],
+      ['unlimited_quantity', { unlimited_quantity: false }],
+      ['usage_per_user', { usage_per_user: 1 }],
+      ['applies_to', { applies_to: ['bank_transfer'] }],
+      ['min_withdraw_amount', { min_withdraw_amount: 0 }],
+      ['a new discount_value', { discount_value: 5 }],
+    ])(
+      "refuses an Admin's switch off of a fixed amount that also sends %s, with the Super Admin rule",
+      async (_key, extra) => {
+        const service = await buildService();
+        const coupon = existingCoupon(FIXED);
+        const before = { ...coupon };
+        findById.mockResolvedValue(coupon);
+
+        await expectSuperadminRule(
+          service.update(
+            couponId,
+            { disabled: true, ...extra },
+            approverActor,
+            HQ_ACCESS,
+          ),
+        );
+
+        expect(coupon).toStrictEqual(before);
+        expect(coupon.save).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // ST5b: a write with another key keeps today's rule both ways, so an
+    // Admin may still switch off a coupon in the write that makes it a
+    // limited percent below 100 (k5158 review L4).
+    it("still takes an Admin's switch off that also makes a waiver a limited percent below 100", async () => {
+      const service = await buildService();
+      const coupon = existingCoupon(WAIVER_NO_LIMIT);
+      findById.mockResolvedValue(coupon);
+
+      await expect(
+        service.update(
+          couponId,
+          {
+            disabled: true,
+            discount_mode: 'percent',
+            discount_value: 1,
+            unlimited_quantity: false,
+            quantity: 1,
+          },
+          approverActor,
+          HQ_ACCESS,
+        ),
+      ).resolves.toMatchObject({ code: 'SAVE10' });
+
+      expect(coupon).toMatchObject({
+        disabled: true,
+        discount_mode: 'percent',
+        discount_value: 1,
+        unlimited_quantity: false,
+        quantity: 1,
+      });
+    });
+
+    // ST6: a key sent as null counts as sent.
+    it.each<[string, UpdateWithdrawFeeCouponDto]>([
+      ['min_withdraw_amount', { min_withdraw_amount: null }],
+      ['applies_to', { applies_to: null }],
+      ['unlimited_quantity', { unlimited_quantity: null }],
+    ])(
+      "refuses an Admin's switch off of a fixed amount that also sends %s as null",
+      async (_key, extra) => {
+        const service = await buildService();
+        const coupon = existingCoupon(FIXED);
+        const before = { ...coupon };
+        findById.mockResolvedValue(coupon);
+
+        await expectSuperadminRule(
+          service.update(
+            couponId,
+            { disabled: true, ...extra },
+            approverActor,
+            HQ_ACCESS,
+          ),
+        );
+
+        expect(coupon).toStrictEqual(before);
+        expect(coupon.save).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // ST7
+    it.each(ELEVATED)(
+      'still lets a Super Admin switch %s back on, and switch it off with a new name',
+      async (_label, kind) => {
+        const service = await buildService();
+        const paused = existingCoupon({ ...kind, disabled: true });
+        findById.mockResolvedValue(paused);
+        await expect(
+          service.update(
+            couponId,
+            { disabled: false },
+            superadminActor,
+            HQ_ACCESS,
+          ),
+        ).resolves.toMatchObject({ code: 'SAVE10' });
+        expect(paused.disabled).toBe(false);
+
+        const live = existingCoupon(kind);
+        findById.mockResolvedValue(live);
+        await expect(
+          service.update(
+            couponId,
+            { disabled: true, name: 'Paused' },
+            superadminActor,
+            HQ_ACCESS,
+          ),
+        ).resolves.toMatchObject({ code: 'SAVE10' });
+        expect(live).toMatchObject({ disabled: true, name: 'Paused' });
+        expect(appendRequired).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    // ST8
+    it("aborts an Admin's switch off when the required activity row cannot be written", async () => {
+      const service = await buildService();
+      const coupon = existingCoupon(WAIVER_NO_LIMIT);
+      findById.mockResolvedValue(coupon);
+      appendRequired.mockRejectedValueOnce(new Error('audit unavailable'));
+
+      await expect(
+        service.update(couponId, { disabled: true }, approverActor, HQ_ACCESS),
+      ).rejects.toThrow('audit unavailable');
+      expect(coupon.save).toHaveBeenCalledWith({ session });
+      expect(appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'fee_coupon.updated',
+          actor_id: 'admin-1',
+        }),
+        session,
+      );
+      expect(withTransaction).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /*
    * #4361: create and update (an edit, or a switch off) refuse by scope
    * before any read, transaction or activity row: never a country team, TH
    * included, as before; never markets without Thailand, as the list.

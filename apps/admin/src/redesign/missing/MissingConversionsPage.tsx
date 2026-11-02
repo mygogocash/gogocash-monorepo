@@ -1,6 +1,5 @@
 "use client";
 
-import type { MissingOrderStatus } from "@gogocash/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
@@ -32,29 +31,20 @@ import SummaryFrames, {
 } from "../ui/SummaryFrames";
 import ClaimPanel, { CLAIM_QUERY_ROOT } from "./ClaimPanel";
 import {
+  PARTNER_FILTER_OPTIONS,
+  STAGE_FILTER_OPTIONS,
   STAGE_PILL,
   TRACKING_NOTE_TEXT,
   claimStage,
   partnerName,
   purchaseDay,
+  stageCounts,
+  stageFilterCaption,
   statusSub,
   trackingNote,
+  type PartnerFilter,
+  type StageFilter,
 } from "./claimView";
-
-/** The list's status filter: the API's stored status, or "" for all. */
-type StatusFilter = "" | MissingOrderStatus;
-
-const STATUS_LABEL: Record<StatusFilter, string> = {
-  "": "All",
-  pending: "To send",
-  under_review: "Submitted",
-  approved: "Approved",
-  rejected: "Rejected",
-};
-
-const STATUS_OPTIONS = (
-  ["", "pending", "under_review", "approved", "rejected"] as const
-).map((value) => ({ value, label: STATUS_LABEL[value] }));
 
 const RANGE_PRESET = {
   "7D": "7d",
@@ -95,14 +85,17 @@ export default function MissingConversionsRoute() {
 }
 
 /**
- * Missing conversions (redesign Page 5, #3512; board `Missing.dc.html`,
+ * Missing conversions (redesign Page 5, #3512, #4371; board `Missing.dc.html`,
  * approved 15 Oct 2026). Members' claims for purchases that never tracked.
  * Same data, permissions and react-query keys as the old page; the only
- * write besides notes is the one-way submit tick in the claim panel.
+ * write besides notes is the one-way submit tick in the claim panel, and
+ * both need `brands:manage` (the API's submit and note routes), so a viewer
+ * reads only.
  */
 function MissingConversionsPage() {
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", can } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
+  const canWrite = can("brands:manage");
   const { data: session } = useSession();
   const adminName =
     session?.user?.name?.trim() || session?.user?.email?.trim() || null;
@@ -117,7 +110,8 @@ function MissingConversionsPage() {
     () => searchParams?.get("search")?.trim() ?? "",
   );
   const search = useDebounced(searchInput.trim(), SEARCH_DEBOUNCE_MS);
-  const [status, setStatus] = useState<StatusFilter>("");
+  const [stage, setStage] = useState<StageFilter>("");
+  const [partner, setPartner] = useState<PartnerFilter>("");
   const [range, setRange] = useState<FiledRange>("All");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -144,7 +138,8 @@ function MissingConversionsPage() {
       {
         page,
         pageSize,
-        status,
+        stage,
+        partner,
         search,
         from: ranged ? from : "",
         to: ranged ? to : "",
@@ -155,7 +150,8 @@ function MissingConversionsPage() {
       getMissingOrders({
         page,
         limit: pageSize,
-        status: status || undefined,
+        stage: stage || undefined,
+        partner: partner || undefined,
         search: search || undefined,
         from: ranged ? from : undefined,
         to: ranged ? to : undefined,
@@ -167,9 +163,15 @@ function MissingConversionsPage() {
   const rows = listQ.data?.data ?? [];
   const total = listQ.data?.total ?? 0;
   const row = rows.find((claim) => claim.id === claimId);
+  const noAnswer = statsQ.data ? stageCounts(statsQ.data).noAnswer : null;
+  const stageOptions = STAGE_FILTER_OPTIONS.map((option) =>
+    option.value === "no_answer" && noAnswer != null
+      ? { ...option, label: `${option.label} · ${noAnswer}` }
+      : option,
+  );
 
-  const pickStatus = (next: StatusFilter) => {
-    setStatus(next);
+  const pickStage = (next: StageFilter) => {
+    setStage(next);
     setPage(1);
   };
 
@@ -187,10 +189,8 @@ function MissingConversionsPage() {
         loading={statsQ.isLoading}
         error={statsQ.isError ? statsQ.error : null}
         onRetry={() => void statsQ.refetch()}
-        pressed={status}
-        onToggle={(key) =>
-          pickStatus(status === key ? "" : (key as StatusFilter))
-        }
+        pressed={stage}
+        onToggle={(key) => pickStage(stage === key ? "" : key)}
       />
 
       <section
@@ -222,7 +222,10 @@ function MissingConversionsPage() {
           </div>
         </div>
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          {`${STATUS_LABEL[status]} claims${ranged ? ` filed in the last ${range.replace("D", " days")}` : ""}, newest filed first. Sale amounts are what the member paid the shop, not cashback.`}
+          {stageFilterCaption(
+            stage,
+            ranged ? range.replace("D", " days") : null,
+          )}
         </p>
 
         <FilterBar
@@ -233,9 +236,18 @@ function MissingConversionsPage() {
           filters={[
             {
               label: "Status",
-              value: status,
-              options: STATUS_OPTIONS,
-              onChange: (value) => pickStatus(value as StatusFilter),
+              value: stage,
+              options: stageOptions,
+              onChange: (value) => pickStage(value as StageFilter),
+            },
+            {
+              label: "Partner",
+              value: partner,
+              options: PARTNER_FILTER_OPTIONS,
+              onChange: (value) => {
+                setPartner(value as PartnerFilter);
+                setPage(1);
+              },
             },
           ]}
         />
@@ -258,7 +270,7 @@ function MissingConversionsPage() {
           </p>
         ) : rows.length === 0 ? (
           <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
-            {search || status || ranged
+            {search || stage || partner || ranged
               ? "No claims match these filters."
               : "No missing conversion claims yet."}
           </p>
@@ -290,6 +302,7 @@ function MissingConversionsPage() {
           row={row}
           countrySet={countrySet}
           canFetch={canFetch}
+          canWrite={canWrite}
           adminName={adminName}
           onClose={() => setClaimId(null)}
         />
@@ -381,10 +394,15 @@ function columns(
 
 type Stats = Awaited<ReturnType<typeof getMissingOrderStats>>;
 
+/** A small frame's key is the API stage it filters by, so a wrong key does not compile. */
+type FrameStage = Exclude<StageFilter, "" | "no_answer">;
+type StageFrame = SummaryType & { key: FrameStage };
+
 /**
- * The summary frames. The API counts claims by stored status, all time, and
- * cannot tell Paid from Approved yet (#3502), so the frames are the four
- * stages it can count, and no frame claims a claim is unpaid.
+ * The summary frames (#3502 `byStage`, all time; they ignore the list's
+ * filters). Open is to send, submitted and approved but not paid yet;
+ * Closed is paid and rejected. Each small frame filters the list by its
+ * stage, the same rule the API counts with.
  */
 function Counts({
   stats,
@@ -398,8 +416,8 @@ function Counts({
   loading: boolean;
   error: unknown;
   onRetry: () => void;
-  pressed: StatusFilter;
-  onToggle: (key: string) => void;
+  pressed: StageFilter;
+  onToggle: (stage: FrameStage) => void;
 }) {
   if (error) {
     return (
@@ -413,58 +431,75 @@ function Counts({
       </div>
     );
   }
-  const by = stats?.byStatus ?? {};
-  const toSend = by.pending ?? 0;
-  const sent = by.under_review ?? 0;
-  const approved = by.approved ?? 0;
-  const rejected = by.rejected ?? 0;
-  const shown = (count: number) => (loading || !stats ? "—" : String(count));
-  const open = toSend + sent;
-  const answered = approved + rejected;
+  const { toSend, submitted, approved, paid, rejected, noAnswer, capped } =
+    stageCounts(stats ?? {});
+  const known = !loading && Boolean(stats);
+  const shown = (count: number | null) =>
+    known && count != null ? String(count) : "—";
+  const unit = (count: number | null) => claims(count ?? 0);
+  const open = approved == null ? null : toSend + submitted + approved;
+  const closed = paid == null ? null : paid + rejected;
+  // Past the API's cap the paid check read only the newest 200 approved
+  // claims and counts every other approved claim as not paid: approved (and
+  // so Open) is at most, paid (and so Closed) at least the true count.
+  const atMost = capped ? "at most " : "";
+  const atLeast = capped ? "at least " : "";
+  const approvedWord = approved == null ? "not known" : `${atMost}${approved}`;
+  const paidWord = paid == null ? "not known" : `${atLeast}${paid}`;
 
   const totals: SummaryTotal[] = [
     {
-      label: "Not answered yet",
+      label: "Open claims",
       value: shown(open),
-      unit: claims(open),
-      sub: stats ? `${toSend} to send · ${sent} submitted` : undefined,
-      barLabel: `To send ${toSend}, submitted ${sent}`,
+      unit: unit(open),
+      sub:
+        known && approved != null
+          ? `${toSend} to send · ${submitted} submitted · ${approvedWord} approved`
+          : undefined,
+      barLabel: `To send ${toSend}, submitted ${submitted}, approved ${approvedWord}`,
       segments: [
         { value: toSend, color: "blue" },
-        { value: sent, color: "grey" },
+        { value: submitted, color: "grey" },
+        { value: approved ?? 0, color: "mint" },
       ],
     },
     {
-      label: "Answered by the partner",
-      value: shown(answered),
-      unit: claims(answered),
-      sub: stats ? `${approved} approved · ${rejected} rejected` : undefined,
-      barLabel: `Approved ${approved}, rejected ${rejected}`,
+      label: "Closed claims",
+      value: shown(closed),
+      unit: unit(closed),
+      sub:
+        known && paid != null
+          ? `${paidWord} paid · ${rejected} rejected`
+          : undefined,
+      barLabel: `Paid ${paidWord}, rejected ${rejected}`,
       segments: [
-        { value: approved, color: "mint" },
+        { value: paid ?? 0, color: "green" },
         { value: rejected, color: "red" },
       ],
     },
   ];
   const oldest = stats?.oldestPendingAt;
-  const types: SummaryType[] = [
+  const types: StageFrame[] = [
     {
-      key: "pending",
+      key: "to_send",
       label: "To send",
       color: "blue",
       value: shown(toSend),
-      unit: claims(toSend),
+      unit: unit(toSend),
       sub: oldest ? `oldest filed ${formatDateTimeLine(oldest)}` : undefined,
       title: "Show only claims to send",
       pressedTitle: "Show all claims",
     },
     {
-      key: "under_review",
+      key: "submitted",
       label: "Submitted",
       color: "grey",
-      value: shown(sent),
-      unit: claims(sent),
-      sub: "no answer yet",
+      value: shown(submitted),
+      unit: unit(submitted),
+      sub:
+        known && noAnswer != null
+          ? `no answer yet · ${noAnswer} over 30 days`
+          : "no answer yet",
       title: "Show only submitted claims",
       pressedTitle: "Show all claims",
     },
@@ -473,9 +508,23 @@ function Counts({
       label: "Approved",
       color: "mint",
       value: shown(approved),
-      unit: claims(approved),
-      sub: "partner approved the order",
+      unit: unit(approved),
+      sub: capped
+        ? "not paid yet · at most: paid was checked on the newest 200 approved"
+        : "not paid yet",
       title: "Show only approved claims",
+      pressedTitle: "Show all claims",
+    },
+    {
+      key: "paid",
+      label: "Paid",
+      color: "green",
+      value: shown(paid),
+      unit: unit(paid),
+      sub: capped
+        ? "partner paid GoGoCash · at least: checked on the newest 200 approved"
+        : "partner paid GoGoCash",
+      title: "Show only paid claims",
       pressedTitle: "Show all claims",
     },
     {
@@ -483,7 +532,7 @@ function Counts({
       label: "Rejected",
       color: "red",
       value: shown(rejected),
-      unit: claims(rejected),
+      unit: unit(rejected),
       sub: "partner's reason on each claim",
       title: "Show only rejected claims",
       pressedTitle: "Show all claims",
@@ -495,7 +544,10 @@ function Counts({
       types={types}
       typeMinWidth={180}
       pressedKey={pressed || null}
-      onToggle={onToggle}
+      onToggle={(key) => {
+        const frame = types.find((type) => type.key === key);
+        if (frame) onToggle(frame.key);
+      }}
     />
   );
 }

@@ -399,8 +399,11 @@ export type MemberRateCheck = {
     fix: string;
   }>;
   /**
-   * #4939: true while the API refuses a save that raises a member rate above
-   * the ceiling (409 MEMBER_RATE_ABOVE_PARTNER). Absent on an older API.
+   * #4939, #5176: true when the API refuses a save on this programme that
+   * raises a member rate above the ceiling (409 MEMBER_RATE_ABOVE_PARTNER):
+   * the refusal is on, the programme is not a Create Brand one, and a rate an
+   * admin saves is above the ceiling (Xtra shops are never refused). Absent on
+   * an older API.
    */
   refuses_above?: boolean;
 };

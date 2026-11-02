@@ -458,9 +458,10 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
     <div
       ref={wrapRef}
       className="relative"
-      // Tab or Shift+Tab out of the menu closes it (the menu-button pattern).
-      // A blur with no new target (a click on nothing, the window losing
-      // focus) is left to the click-outside and Esc handlers above.
+      // Tab out of the menu closes it (the menu-button pattern; Shift+Tab is
+      // on the menu below). A blur with no new target (a click on nothing,
+      // the window losing focus, a click on More actions in Safari) is left
+      // to the click-outside and Esc handlers above.
       onBlur={(event) => {
         const next = event.relatedTarget;
         if (next && !wrapRef.current?.contains(next)) setOpen(false);
@@ -481,6 +482,16 @@ function MoreActions({ mergeHref }: { mergeHref: string | null }) {
         <div
           role="menu"
           aria-label="More actions"
+          // Shift+Tab from the item lands on More actions, still inside the
+          // wrapper, so the blur above keeps the menu open. Close it here and
+          // move focus where Shift+Tab goes. Tab forward leaves the wrapper,
+          // and the blur closes it.
+          onKeyDown={(event) => {
+            if (event.key !== "Tab" || !event.shiftKey) return;
+            event.preventDefault();
+            setOpen(false);
+            buttonRef.current?.focus();
+          }}
           className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
         >
           <Link

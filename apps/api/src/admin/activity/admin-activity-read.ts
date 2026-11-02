@@ -58,6 +58,9 @@ export const ADMIN_READ_ACTIONS = [
   // #4336 slice A: the merge compare sheet, two members' email and phone side
   // by side (Super Admin). The entry names both members, never their data.
   'member.merge_preview_viewed',
+  // #4364 BE-23: who exported the conversion list as CSV (each row names a
+  // member's User ID), how many rows, and the kind of search, never the term.
+  'conversion.list_exported',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

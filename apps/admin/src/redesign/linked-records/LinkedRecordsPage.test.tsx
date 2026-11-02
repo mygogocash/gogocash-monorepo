@@ -1,0 +1,400 @@
+// @vitest-environment happy-dom
+/**
+ * Find linked records (#4208): one render test per board, 1A to 1E; the
+ * address search the top search box and ⌘K send; "click", never "tap"; read
+ * only for every role; accessible names and no panel. The fetch is mocked per
+ * test, so the loading, error and partial states really render.
+ */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  emptyUniversalSearchResult,
+  type UniversalSearchResult,
+} from "@/lib/api/universalSearchApi";
+import { opsSearchHref } from "@/lib/globalDashboardSearch";
+import {
+  LINKED_RECORDS_SAMPLE_1A,
+  LINKED_RECORDS_SAMPLE_1E,
+  LINKED_RECORDS_SAMPLE_MEMBER_ID,
+  LINKED_RECORDS_SAMPLE_PARTIAL_QUERY,
+} from "@/lib/mockLinkedRecords";
+
+import { formatDateTimeLine } from "../format";
+import LinkedRecordsRoute from "./LinkedRecordsPage";
+import { KINDS_LINE, ORDER_RULE, SHORTCUT_LINE } from "./linkedRecordsModel";
+
+const api = vi.hoisted(() => ({ universalSearch: vi.fn() }));
+vi.mock("@/lib/api/universalSearchApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/universalSearchApi")>()),
+  universalSearch: api.universalSearch,
+}));
+
+const navigation = vi.hoisted(() => ({ search: "", push: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(navigation.search),
+  useRouter: () => ({ push: navigation.push }),
+}));
+
+// Every test runs as the mock viewer (analyst@gogocash.co). The page reads
+// no role today; if a role check is ever added, it reads a viewer here.
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    role: "viewer",
+    apiRole: "viewer",
+    countrySet: "all",
+    isHq: true,
+    can: (permission: string) => permission.endsWith(":view"),
+    canAny: (permissions: string[]) =>
+      permissions.some((permission) => permission.endsWith(":view")),
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+const SEARCH_LABEL = "ID, email, phone or order number";
+const FORBIDDEN =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+
+/** The address the top search box and ⌘K send (FrameTopBar.tsx:65). */
+function addressFor(typed: string): string {
+  return new URL(opsSearchHref(typed), "http://admin.test").search;
+}
+
+function renderAt(search: string) {
+  navigation.search = search;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const tree = () => (
+    <QueryClientProvider client={client}>
+      <LinkedRecordsRoute />
+    </QueryClientProvider>
+  );
+  const view = render(tree());
+  return {
+    rerenderAt(next: string) {
+      navigation.search = next;
+      view.rerender(tree());
+    },
+  };
+}
+
+function searchBox(): HTMLInputElement {
+  return screen.getByRole("searchbox", {
+    name: SEARCH_LABEL,
+  }) as HTMLInputElement;
+}
+
+beforeEach(() => {
+  api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1A);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  navigation.search = "";
+});
+
+describe("LinkedRecordsPage: the boards", () => {
+  it("1A Find linked records: the member card and the chain, oldest first", async () => {
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "somchai.j" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Find linked records" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 member found")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy user ID of somchai.j" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("s***@example.com")).toBeInTheDocument();
+    expect(screen.getByText("***5678")).toBeInTheDocument();
+    expect(screen.getByText("Thailand")).toBeInTheDocument();
+    expect(screen.getByText("Matched by")).toBeInTheDocument();
+    expect(screen.getByText("member")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open member somchai.j" }),
+    ).toHaveAttribute(
+      "href",
+      `/users?search=${LINKED_RECORDS_SAMPLE_MEMBER_ID}`,
+    );
+
+    const timeline = screen.getByRole("list", {
+      name: "Linked records of somchai.j, oldest first",
+    });
+    const rows = within(timeline).getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    ["Click", "Partner record", "Claim", "Compensation", "Payout"].forEach(
+      (label, index) => {
+        expect(within(rows[index]).getByText(label)).toBeInTheDocument();
+      },
+    );
+    expect(within(rows[0]).getByText("Link made")).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByText("Involve · offer 5031"),
+    ).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByRole("button", {
+        name: "Copy click ID t_66f1c2a9e4b07d3a1c5e8f40",
+      }),
+    ).toBeInTheDocument();
+    expect(within(rows[0]).queryByRole("link")).toBeNull();
+    const when = formatDateTimeLine("2026-10-14T12:58:00.000Z");
+    expect(when).toMatch(/^\d{2}\/\d{2}\/2026 · \d{2}:\d{2}$/);
+    expect(within(rows[0]).getByText(when)).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Approved")).toBeInTheDocument();
+    expect(
+      within(rows[1]).getByRole("link", {
+        name: "Open partner record 763322654",
+      }),
+    ).toHaveAttribute("href", "/conversion?key=conversion_id&search=763322654");
+    expect(within(rows[2]).getByText("Submitted")).toBeInTheDocument();
+    expect(
+      within(rows[2]).getByRole("link", {
+        name: "Open claim 66f1c2a9e4b07d3a1c5e8f01",
+      }),
+    ).toHaveAttribute("href", "/missing-orders?claim=66f1c2a9e4b07d3a1c5e8f01");
+    expect(
+      within(rows[3]).getByText(
+        "50.00 THB · order 1234567890120001 · Shopee TH · Involve",
+      ),
+    ).toBeInTheDocument();
+    expect(within(rows[3]).queryByRole("link")).toBeNull();
+    expect(within(rows[4]).getByText("Paid")).toBeInTheDocument();
+    expect(within(rows[4]).getByText("Net 1,290.00 THB")).toBeInTheDocument();
+    expect(
+      within(rows[4]).getByRole("link", {
+        name: "Open payout 66f1c2a9e4b07d3a1c5e8f60",
+      }),
+    ).toHaveAttribute("href", "/withdraw/66f1c2a9e4b07d3a1c5e8f60");
+  });
+
+  it("1B Before a search: the box, the kinds of ID and the ⌘K line, nothing asked", () => {
+    renderAt("");
+    expect(searchBox().value).toBe("");
+    expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
+    expect(screen.getByText(KINDS_LINE)).toBeInTheDocument();
+    expect(screen.getByText(SHORTCUT_LINE)).toBeInTheDocument();
+    expect(api.universalSearch).not.toHaveBeenCalled();
+  });
+
+  it("1C Searching: grey rows while the search runs", () => {
+    api.universalSearch.mockReturnValue(new Promise(() => {}));
+    renderAt(addressFor("5001"));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      'Searching for "5001"',
+    );
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+
+  it("1D Nothing found: the order-number rule says why", async () => {
+    const none: UniversalSearchResult = {
+      ...emptyUniversalSearchResult("order_9999"),
+      searched_as: ["order_number"],
+    };
+    api.universalSearch.mockResolvedValue(none);
+    renderAt(addressFor("order_9999"));
+    expect(
+      await screen.findByText('Nothing found for "order_9999"'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(ORDER_RULE)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("1D Nothing found: text the search cannot read says so", async () => {
+    api.universalSearch.mockResolvedValue(emptyUniversalSearchResult("Shopee"));
+    renderAt(addressFor("Shopee"));
+    expect(
+      await screen.findByText('Nothing found for "Shopee"'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This is not an ID, email, phone number or order number the search can match. Check what you typed.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("1E Could not search: names the part of the chain that could not be read, and still shows the rest", async () => {
+    const user = userEvent.setup();
+    api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1E);
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load clicks and claims");
+    expect(alert).toHaveTextContent(
+      "Clicks and claims could not be read just now, so the chain below is missing them. Try again in a moment.",
+    );
+    // Partial, not a full error and not empty: what was read still shows.
+    expect(
+      screen.getByRole("heading", { level: 2, name: "mali.t" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open partner record 763322688" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 member found")).toBeInTheDocument();
+    expect(screen.getByText(`· ${ORDER_RULE}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.universalSearch).toHaveBeenCalledTimes(2));
+  });
+
+  it("1E Could not search: a refused search shows the server's words", async () => {
+    api.universalSearch.mockRejectedValue({
+      status: 403,
+      data: { message: FORBIDDEN },
+    });
+    renderAt(addressFor("5001"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load linked records");
+    expect(alert).toHaveTextContent(FORBIDDEN);
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+});
+
+describe("LinkedRecordsPage: the address is the search", () => {
+  it("runs the search from the address at once, as ⌘K sends it", async () => {
+    const typed = "somchai+th@example.com";
+    renderAt(addressFor(typed));
+    await waitFor(() =>
+      expect(api.universalSearch).toHaveBeenCalledWith(typed, { limit: 10 }),
+    );
+    expect(api.universalSearch).toHaveBeenCalledTimes(1);
+    expect(searchBox().value).toBe(typed);
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "somchai.j" }),
+    ).toBeInTheDocument();
+  });
+
+  it("a new address from the top search box runs that search and fills the box", async () => {
+    const page = renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1E);
+    page.rerenderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "mali.t" }),
+    ).toBeInTheDocument();
+    expect(api.universalSearch).toHaveBeenLastCalledWith(
+      LINKED_RECORDS_SAMPLE_PARTIAL_QUERY,
+      { limit: 10 },
+    );
+    expect(searchBox().value).toBe(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY);
+  });
+
+  it("Find writes a new search into the address", async () => {
+    const user = userEvent.setup();
+    renderAt("");
+    await user.type(searchBox(), "  5001 ");
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(navigation.push).toHaveBeenCalledWith("/ops-search?q=5001");
+    expect(api.universalSearch).not.toHaveBeenCalled();
+  });
+
+  it("Find with the same search asks the server again", async () => {
+    const user = userEvent.setup();
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    await waitFor(() => expect(api.universalSearch).toHaveBeenCalledTimes(2));
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("an empty box does nothing", async () => {
+    const user = userEvent.setup();
+    renderAt("");
+    await user.click(screen.getByRole("button", { name: "Find" }));
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(api.universalSearch).not.toHaveBeenCalled();
+  });
+});
+
+describe("LinkedRecordsPage: words", () => {
+  it('says "click" everywhere, never "tap"', async () => {
+    const seen: string[] = [];
+    const collect = () => {
+      // Each text node on its own: body.textContent runs neighbouring
+      // labels together ("Matched bymemberClick"), which hides word edges.
+      const walker = document.createTreeWalker(document.body, 4); // SHOW_TEXT
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        seen.push(node.textContent ?? "");
+      }
+      for (const element of Array.from(
+        document.querySelectorAll("[aria-label], [title], [placeholder]"),
+      )) {
+        for (const name of ["aria-label", "title", "placeholder"]) {
+          seen.push(element.getAttribute(name) ?? "");
+        }
+      }
+    };
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    collect();
+    cleanup();
+    api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1E);
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    await screen.findByRole("alert");
+    collect();
+    cleanup();
+    renderAt("");
+    collect();
+    const all = seen.join("\n");
+    expect(all).toMatch(/\bClick\b/);
+    expect(all).toMatch(/\bclicks\b/);
+    expect(all).not.toMatch(/\btap/i);
+  });
+});
+
+describe("LinkedRecordsPage: read only for every role", () => {
+  it("viewer analyst@gogocash.co: no edit or decision control, only Find, Copy, Try again and Open", async () => {
+    api.universalSearch.mockResolvedValue(LINKED_RECORDS_SAMPLE_1E);
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_PARTIAL_QUERY));
+    await screen.findByRole("alert");
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAccessibleName(/^(Find|Try again|Copy .+)$/);
+    }
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAccessibleName(/^Open /);
+    }
+  });
+});
+
+describe("LinkedRecordsPage: accessibility", () => {
+  it("names every control", async () => {
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    const controls = [
+      ...screen.getAllByRole("button"),
+      ...screen.getAllByRole("link"),
+      searchBox(),
+    ];
+    for (const control of controls) {
+      expect(control).toHaveAccessibleName();
+    }
+  });
+
+  it("opens no panel or dialog, so Escape leaves focus where it was", async () => {
+    const user = userEvent.setup();
+    renderAt(addressFor(LINKED_RECORDS_SAMPLE_MEMBER_ID));
+    await screen.findByRole("heading", { level: 2, name: "somchai.j" });
+    const box = searchBox();
+    await user.click(box);
+    await user.keyboard("{Escape}");
+    expect(box).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

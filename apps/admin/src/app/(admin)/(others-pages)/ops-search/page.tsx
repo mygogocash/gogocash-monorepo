@@ -2,6 +2,8 @@ import { Metadata } from "next";
 import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import OpsSearchClient from "@/components/search/OpsSearchClient";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import LinkedRecordsRoute from "@/redesign/linked-records/LinkedRecordsPage";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
@@ -19,6 +21,8 @@ export const metadata: Metadata = {
  */
 export default async function OpsSearchPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  // Redesign page 23 (#4208), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=linked-records.
+  if (isAdminDesignMixOn("linked-records")) return <LinkedRecordsRoute />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb
