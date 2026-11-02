@@ -1,0 +1,542 @@
+import 'reflect-metadata';
+import {
+  ExecutionContext,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { PointController } from './point.controller';
+import { PointService } from './point.service';
+import { QuestMediaQaService } from './quest-media-qa.service';
+import { QuestRevisionService } from './quest-revision.service';
+import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { ReferralProgrammeService } from './referral-programme.service';
+import { TasksService } from './tasksService';
+
+/**
+ * #5239: the admin Referral programme save, over HTTP through the real global
+ * pipe and filter, into the real ReferralProgrammeService over an in-memory
+ * settings record. The special bonus period's four fields were refused by the
+ * pipe ("should not exist"), and a rules form opened before a pause could
+ * release it.
+ *
+ * The record refuses an update that names one path in both $set and $unset,
+ * as Mongo does (code 40). A fake that applied both in turn would agree with
+ * a write that fails in production.
+ */
+
+type Doc = Record<string, unknown>;
+type Update = { $set?: Doc; $unset?: Doc };
+
+function programmeStore(initial: Doc | null) {
+  const state: { doc: Doc | null } = { doc: initial ? { ...initial } : null };
+  const updateOne = jest.fn(
+    async (_filter: Doc, update: Update, _options?: Doc) => {
+      const conflict = Object.keys(update.$set ?? {}).find(
+        (field) => field in (update.$unset ?? {}),
+      );
+      if (conflict) {
+        throw Object.assign(
+          new Error(
+            `Updating the path '${conflict}' would create a conflict at '${conflict}'`,
+          ),
+          { code: 40 },
+        );
+      }
+      const next: Doc = { ...(state.doc ?? {}), ...(update.$set ?? {}) };
+      for (const field of Object.keys(update.$unset ?? {})) delete next[field];
+      state.doc = next;
+      return { acknowledged: true };
+    },
+  );
+  const model = {
+    findOne: jest.fn(() => ({
+      lean: async () => (state.doc ? { ...state.doc } : null),
+    })),
+    updateOne,
+    db: {
+      startSession: async () => ({
+        withTransaction: async (work: () => Promise<unknown>) => {
+          await work();
+        },
+        endSession: async () => undefined,
+      }),
+    },
+  };
+  return { model, state, updateOne };
+}
+
+const feeRateModel = {
+  findOne: jest.fn(() => ({
+    select: () => ({ lean: async () => ({ referral_bonus_percent: 10 }) }),
+    lean: async () => ({ referral_bonus_percent: 10 }),
+  })),
+};
+
+type Arranged = {
+  service: ReferralProgrammeService;
+  store: ReturnType<typeof programmeStore>;
+  audit: { appendRequired: jest.Mock };
+};
+let current: Arranged;
+
+function arrange(stored: Doc | null = null): Arranged {
+  const store = programmeStore(stored);
+  const audit = {
+    appendRequired: jest.fn(
+      async (_event: Record<string, unknown>, _session?: unknown) => undefined,
+    ),
+  };
+  current = {
+    service: new ReferralProgrammeService(
+      feeRateModel as never,
+      store.model as never,
+      audit as never,
+    ),
+    store,
+    audit,
+  };
+  return current;
+}
+
+const ACTOR_LABEL = 'ops@gogocash.co';
+
+const PERIOD = {
+  bonus_period_starts_at: '2026-11-01',
+  bonus_period_ends_at: '2026-11-30T16:59:59.999Z',
+  bonus_period_max_conversions: 25,
+  bonus_period_max_cap: 200.5,
+};
+
+const STORED_PERIOD = {
+  bonus_period_starts_at: new Date('2026-11-01T00:00:00.000Z'),
+  bonus_period_ends_at: new Date('2026-11-30T16:59:59.999Z'),
+  bonus_period_max_conversions: 25,
+  bonus_period_max_cap: 200.5,
+};
+
+const STARTS_WORDS =
+  'bonus_period_starts_at must be a date like 2026-11-01, or null to clear it';
+const ENDS_WORDS =
+  'bonus_period_ends_at must be a date like 2026-11-30, or null to clear it';
+const CONVERSIONS_WORDS =
+  'bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null';
+const CONVERSIONS_CEILING_WORDS =
+  'bonus_period_max_conversions cannot be more than 1000';
+const CAP_WORDS =
+  'bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null';
+const CAP_DECIMALS_WORDS =
+  'bonus_period_max_cap can have at most 2 decimal places';
+const CAP_NEGATIVE_WORDS =
+  'bonus_period_max_cap cannot be negative. Use 0 for no ceiling.';
+const CAP_CEILING_WORDS = 'bonus_period_max_cap cannot be more than 100000000';
+const HOLD_WORDS =
+  'Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.';
+const NOT_SAVED = 'The special bonus period was not saved.';
+
+/** What the classic Inviter reward form sent on every save before #5239. */
+const STALE_RULES_FORM = {
+  inviter_reward_percent: 12,
+  inviter_max_cap: 0,
+  inviter_max_conversions: 10,
+  friend_purchase_window_days: 90,
+  referral_bonus_enabled: false,
+  referral_bonus_paused: false,
+};
+
+describe('PATCH /point/admin-referral-programme through the real pipe (#5239)', () => {
+  let app: INestApplication;
+  const passThrough = { canActivate: () => true };
+  const signedInSuperadmin = {
+    canActivate: (context: ExecutionContext) => {
+      context.switchToHttp().getRequest<{ user?: unknown }>().user = {
+        sub: 'admin-1',
+        username: ACTOR_LABEL,
+        role: 'superadmin',
+      };
+      return true;
+    },
+  };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [PointController],
+      providers: [
+        { provide: PointService, useValue: {} },
+        { provide: TasksService, useValue: {} },
+        { provide: QuestMediaQaService, useValue: {} },
+        { provide: QuestTaskCatalogService, useValue: {} },
+        { provide: QuestRevisionService, useValue: {} },
+        {
+          provide: ReferralProgrammeService,
+          // Each test arranges its own record; the controller reaches it here.
+          useValue: {
+            save: (dto: never, actor: never) =>
+              current.service.save(dto, actor),
+            getForAdmin: () => current.service.getForAdmin(),
+          },
+        },
+      ],
+    })
+      // Nest instantiates every guard the controller references.
+      .overrideGuard(AuthAdminGuard)
+      .useValue(signedInSuperadmin)
+      .overrideGuard(RolesGuard)
+      .useValue(passThrough)
+      .overrideGuard(FirebaseAuthGuard)
+      .useValue(passThrough)
+      .overrideGuard(RateLimitGuard)
+      .useValue(passThrough)
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue(passThrough)
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new SanitisedExceptionFilter());
+    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  const patch = (body: Record<string, unknown>) =>
+    request(app.getHttpServer())
+      .patch('/point/admin-referral-programme')
+      .send(body);
+
+  describe('the special bonus period', () => {
+    it('given all four period fields > then it saves them and answers the period back', async () => {
+      const { store } = arrange();
+
+      const response = await patch(PERIOD);
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject(STORED_PERIOD);
+      expect(response.body.reward).toMatchObject({
+        bonus_period_starts_at: '2026-11-01T00:00:00.000Z',
+        bonus_period_ends_at: '2026-11-30T16:59:59.999Z',
+        bonus_period_max_conversions: 25,
+        bonus_period_max_cap: 200.5,
+      });
+    });
+
+    it.each<[string, unknown, unknown]>([
+      [
+        'bonus_period_starts_at',
+        '2026-11-15',
+        new Date('2026-11-15T00:00:00.000Z'),
+      ],
+      [
+        'bonus_period_ends_at',
+        '2026-12-31T16:59:59.999+00:00',
+        new Date('2026-12-31T16:59:59.999Z'),
+      ],
+      // Zero is "no limit" to the engine, and the classic Unlimited button sends it.
+      ['bonus_period_max_conversions', 0, 0],
+      // Zero is "no ceiling" while the period runs.
+      ['bonus_period_max_cap', 0, 0],
+    ])(
+      'given only %s > then it saves that field and keeps the stored other three',
+      async (field, sent, stored) => {
+        const { store } = arrange({ ...STORED_PERIOD });
+
+        const response = await patch({ [field]: sent });
+
+        expect(response.status).toBe(200);
+        expect(store.state.doc).toEqual({
+          ...STORED_PERIOD,
+          [field]: stored,
+          updated_by: ACTOR_LABEL,
+        });
+      },
+    );
+
+    it.each<[string, Record<string, unknown>, string]>([
+      [
+        'a number for a date',
+        { bonus_period_starts_at: 20261101 },
+        STARTS_WORDS,
+      ],
+      [
+        'a day that does not exist',
+        { bonus_period_starts_at: '2026-02-30' },
+        STARTS_WORDS,
+      ],
+      [
+        'words for a date',
+        { bonus_period_ends_at: 'end of the month' },
+        ENDS_WORDS,
+      ],
+      [
+        'a time with no zone',
+        { bonus_period_ends_at: '2026-11-30T23:59' },
+        ENDS_WORDS,
+      ],
+      ['an empty date', { bonus_period_ends_at: '' }, ENDS_WORDS],
+      [
+        'a fractional count',
+        { bonus_period_max_conversions: 2.5 },
+        CONVERSIONS_WORDS,
+      ],
+      [
+        'a negative count',
+        { bonus_period_max_conversions: -1 },
+        CONVERSIONS_WORDS,
+      ],
+      [
+        'a count as text',
+        { bonus_period_max_conversions: '25' },
+        CONVERSIONS_WORDS,
+      ],
+      [
+        'a count over the ceiling',
+        { bonus_period_max_conversions: 1001 },
+        CONVERSIONS_CEILING_WORDS,
+      ],
+      ['a negative cap', { bonus_period_max_cap: -1 }, CAP_NEGATIVE_WORDS],
+      [
+        'a cap with 3 decimals',
+        { bonus_period_max_cap: 50.555 },
+        CAP_DECIMALS_WORDS,
+      ],
+      [
+        'a cap in exponent notation past 2 decimals',
+        { bonus_period_max_cap: 1e-7 },
+        CAP_DECIMALS_WORDS,
+      ],
+      ['a cap as text', { bonus_period_max_cap: '200' }, CAP_WORDS],
+      [
+        'a cap over the ceiling',
+        { bonus_period_max_cap: 100000000.5 },
+        CAP_CEILING_WORDS,
+      ],
+    ])(
+      'given %s > then it answers 400 in the field words and writes nothing',
+      async (_case, body, words) => {
+        const { store, audit } = arrange({ ...STORED_PERIOD });
+
+        const response = await patch(body);
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toContain(words);
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(audit.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('given an end before the start > then it answers 400 with the reason and writes nothing', async () => {
+      const { store } = arrange();
+
+      const response = await patch({
+        ...PERIOD,
+        bonus_period_starts_at: '2026-12-01',
+        bonus_period_ends_at: '2026-11-01',
+      });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        `${NOT_SAVED} The period cannot end before it starts.`,
+      );
+      expect(store.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a new end before the stored start > then it judges it against the stored start', async () => {
+      const { store } = arrange({ ...STORED_PERIOD });
+
+      const response = await patch({ bonus_period_ends_at: '2026-10-15' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        `${NOT_SAVED} The period cannot end before it starts.`,
+      );
+      expect(store.state.doc).toEqual(STORED_PERIOD);
+    });
+
+    it('given one date alone with nothing stored > then it refuses half a period', async () => {
+      arrange();
+
+      const response = await patch({ bonus_period_starts_at: '2026-11-01' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        `${NOT_SAVED} A special bonus period needs both dates. One on its own does nothing at all.`,
+      );
+    });
+
+    it('PIN: given a save without the period fields > then the stored period stays as it was', async () => {
+      const { store } = arrange({ ...STORED_PERIOD });
+
+      const response = await patch({ inviter_max_cap: 50 });
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({
+        ...STORED_PERIOD,
+        inviter_max_cap: 50,
+      });
+    });
+
+    it('given null for all four > then it clears the stored period', async () => {
+      const { store } = arrange({ ...STORED_PERIOD });
+
+      const response = await patch({
+        bonus_period_starts_at: null,
+        bonus_period_ends_at: null,
+        bonus_period_max_conversions: null,
+        bonus_period_max_cap: null,
+      });
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toEqual({ updated_by: ACTOR_LABEL });
+      expect(response.body.reward).toMatchObject({
+        bonus_period_starts_at: null,
+        bonus_period_ends_at: null,
+        bonus_period_max_conversions: null,
+        bonus_period_max_cap: null,
+      });
+    });
+
+    it('given a new period > then the admin activity record names each field, from and to', async () => {
+      const { audit } = arrange();
+
+      const response = await patch(PERIOD);
+
+      expect(response.status).toBe(200);
+      expect(audit.appendRequired).toHaveBeenCalledTimes(1);
+      const [event] = audit.appendRequired.mock.calls[0] as [
+        {
+          action: string;
+          actor_id: string;
+          metadata: { changes: unknown[] };
+        },
+      ];
+      expect(event).toMatchObject({
+        action: 'referral_programme.updated',
+        actor_id: 'admin-1',
+      });
+      expect(event.metadata.changes).toEqual([
+        {
+          field: 'bonus_period_starts_at',
+          from: null,
+          to: '2026-11-01T00:00:00.000Z',
+        },
+        {
+          field: 'bonus_period_ends_at',
+          from: null,
+          to: '2026-11-30T16:59:59.999Z',
+        },
+        { field: 'bonus_period_max_conversions', from: null, to: 25 },
+        { field: 'bonus_period_max_cap', from: null, to: 200.5 },
+      ]);
+    });
+  });
+
+  describe('the payouts hold', () => {
+    it('given a rules form opened before payouts were put on hold > then its save cannot release the hold', async () => {
+      const { store, audit } = arrange({
+        referral_bonus_paused: true,
+        inviter_reward_percent: 10,
+      });
+
+      const response = await patch(STALE_RULES_FORM);
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(HOLD_WORDS);
+      expect(store.state.doc).toEqual({
+        referral_bonus_paused: true,
+        inviter_reward_percent: 10,
+      });
+      expect(store.updateOne).not.toHaveBeenCalled();
+      expect(audit.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['a rule', { referral_bonus_paused: true, inviter_max_cap: 5 }],
+      [
+        'the card wording',
+        {
+          referral_bonus_paused: false,
+          cash_tag_en: 'Always earning',
+          cash_tag_th: 'ได้ตลอด',
+        },
+      ],
+      [
+        'a cleared period field',
+        { referral_bonus_paused: true, bonus_period_max_cap: null },
+      ],
+    ])(
+      'given the hold with %s > then nothing is saved',
+      async (_case, body) => {
+        const { store } = arrange({ referral_bonus_paused: false });
+
+        const response = await patch(body);
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(HOLD_WORDS);
+        expect(store.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[boolean, boolean]>([
+      [false, true],
+      [true, false],
+    ])(
+      'PIN: given the hold alone (stored %s) > then it saves %s',
+      async (before, after) => {
+        const { store } = arrange({ referral_bonus_paused: before });
+
+        const response = await patch({ referral_bonus_paused: after });
+
+        expect(response.status).toBe(200);
+        expect(store.state.doc).toMatchObject({ referral_bonus_paused: after });
+        expect(response.body.reward.referral_bonus_paused).toBe(after);
+      },
+    );
+
+    it('PIN: given a rules save without the hold > then a stored hold stays on', async () => {
+      const { store } = arrange({ referral_bonus_paused: true });
+      const { referral_bonus_paused: _omitted, ...rules } = STALE_RULES_FORM;
+
+      const response = await patch(rules);
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({
+        referral_bonus_paused: true,
+        inviter_reward_percent: 12,
+      });
+    });
+  });
+
+  describe('the wording page', () => {
+    // The wording page sends the eight copy boxes and no period field at all.
+    const WORDING = {
+      cash_tag_en: 'Always earning',
+      cash_tag_th: 'ได้ตลอด',
+      cash_lead_en: "of your friend's cashback",
+      cash_lead_th: 'ของเงินคืนที่เพื่อนได้รับ',
+      cash_body_en: "Earn {percent} of your friend's cashback",
+      cash_body_th: 'รับ {percent} ของเงินคืนที่เพื่อนได้รับ',
+      cash_fine_en: 'Up to {limit} for each friend',
+      cash_fine_th: 'สูงสุด {limit} ต่อเพื่อน',
+    };
+
+    it('given the eight copy boxes and no period field > then the wording is saved and the stored period stays as it was', async () => {
+      const { store } = arrange({ ...STORED_PERIOD });
+
+      const response = await patch(WORDING);
+
+      expect(response.status).toBe(200);
+      expect(store.state.doc).toMatchObject({ ...STORED_PERIOD, ...WORDING });
+    });
+  });
+});
