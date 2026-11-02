@@ -148,9 +148,14 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
 
   const name = getOfferDisplayName(offer, "Program");
   const brand = brandQuery.data;
-  const main = brand?.programmes.some(
+  // #4537: the Primary is the first in the country's order; a program that
+  // took over while the Primary cannot serve is "In use", not the Primary.
+  const inUse = brand?.programmes.some(
     (program) => program.offer_id === offer._id && program.is_main,
   );
+  const primary = brand?.program_order
+    ? brand.program_order.primary_offer_id === offer._id
+    : inUse;
   const brandHref = brand
     ? `/brands/brand/${brand.brand._id}/${brand.view}`
     : "";
@@ -198,7 +203,11 @@ export default function ProgramPage({ offerId }: { offerId: string }) {
           <>
             <StatusPill status={headerStatus(offer)} />
             {/* #4537: "Main link" is now the Primary. */}
-            {main ? <StatusPill label="Primary" tone="dark" /> : null}
+            {primary ? (
+              <StatusPill label="Primary" tone="dark" />
+            ) : inUse ? (
+              <StatusPill label="In use" tone="neutral" />
+            ) : null}
           </>
         }
         subtitle={

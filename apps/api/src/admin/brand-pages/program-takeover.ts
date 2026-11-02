@@ -16,8 +16,13 @@
  * snapshot is moved on only where it still holds the old program, so two
  * processes hearing the same pause write one line between them.
  *
- * Not heard: taps failing below the circuit's hide (no activity row), so such
- * a takeover is written with the next change the brand hears.
+ * Taps failing write no activity row: the mint circuit opens after 10
+ * failures in a row (a timeout does not hide the row), lets a trial tap
+ * through 6 hours after the last one, and closes on a success. A sweep every
+ * 10 minutes checks every brand with a saved order, so such a takeover, and
+ * the Primary working again, reach the history within 10 minutes (#4537
+ * review). The line names every program it passed over with its own reason,
+ * so a switch is never put down to the wrong program.
  */
 import {
   Injectable,
@@ -26,9 +31,11 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Cron } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 
 import { Brand, type BrandProgramOrder } from 'src/brand/schemas/brand.schema';
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -43,6 +50,7 @@ import {
 import {
   countryName,
   countryOrder,
+  joinNames,
   placeWord,
   programInUse,
   savedOrderFor,
@@ -95,9 +103,17 @@ const WHY: Partial<Record<TakeoverReason, (program: string) => string>> = {
   waiting_for_review: (p) => `${p} is waiting for review`,
 };
 
+/** A reason in the middle of a sentence: "the partner …", "taps on …". */
+function midSentence(why: string): string {
+  return why.replace(/^(The|Taps) /, (word) => word.toLowerCase());
+}
+
 /**
  * The line in the drawing's words: "Shopee TH - App was paused by the
- * partner, so Shopee TH - CPS (2nd) took over in Thailand".
+ * partner, so Shopee TH - CPS (2nd) took over in Thailand". Programs passed
+ * over between the two are named too: "Taps on Shopee TH - App kept failing
+ * and Shopee TH - CPS was paused by the partner, so Shopee TH - KOL (3rd)
+ * took over in Thailand".
  */
 export function takeoverSummary(input: {
   country: string;
@@ -107,6 +123,8 @@ export function takeoverSummary(input: {
   next: string | null;
   nextPlace: number | null;
   reason: TakeoverReason;
+  /** Programs between the two in the order that cannot serve either. */
+  skipped?: ReadonlyArray<{ name: string | null; reason: TakeoverReason }>;
 }): string {
   const where = countryName(input.country);
   const before = input.previous ?? 'The program in use';
@@ -126,10 +144,17 @@ export function takeoverSummary(input: {
         ? `${before} no longer works in ${where}, so ${now} took over`
         : `${before} no longer works in ${where}, and ${nobody}`;
     default: {
-      const why = (WHY[input.reason] ?? ((p: string) => p))(before);
-      return now
-        ? `${why}, so ${now} took over in ${where}`
-        : `${why}, and ${nobody}`;
+      const whyOf = (reason: TakeoverReason, program: string) =>
+        (WHY[reason] ?? ((p: string) => p))(program);
+      const why = whyOf(input.reason, before);
+      if (!now) return `${why}, and ${nobody}`;
+      const all = [
+        why,
+        ...(input.skipped ?? []).map((s) =>
+          midSentence(whyOf(s.reason, s.name ?? 'a program')),
+        ),
+      ];
+      return `${joinNames(all)}, so ${now} took over in ${where}`;
     }
   }
 }
@@ -148,6 +173,14 @@ function reasonFor(
   if (nextId && order.indexOf(nextId) < order.indexOf(previousId)) {
     return 'works_again';
   }
+  return whyNotServing(before, hiddenReason);
+}
+
+/** Why a program in the order cannot serve members. */
+function whyNotServing(
+  before: ProgrammeView,
+  hiddenReason: unknown,
+): TakeoverReason {
   if (before.state === 'hidden_by_partner') {
     return hiddenReason === 'mint_failures'
       ? 'taps_failing'
@@ -191,12 +224,15 @@ type TakeoverOffer = ProgrammeOffer & {
   partner_hidden_reason?: unknown;
 };
 
+/** A check in progress for one brand; `again` asks for one more after it. */
+type RunningCheck = { again: boolean; done: Promise<void> };
+
 @Injectable()
 export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ProgramTakeoverService.name);
   private stopListening: (() => void) | null = null;
   /** Brands being checked; `again` asks for one more check after this one. */
-  private readonly running = new Map<string, { again: boolean }>();
+  private readonly running = new Map<string, RunningCheck>();
   private readonly pending = new Set<Promise<void>>();
 
   constructor(
@@ -219,11 +255,35 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
   /** An activity row was saved: check the brands it can have changed. */
   heard(event: TakeoverEvent): void {
     if (!TAKEOVER_TRIGGERS.has(event.action)) return;
-    this.track(
+    void this.track(
       this.brandsOf(event).then((ids) => {
-        for (const id of ids) this.schedule(id);
+        for (const id of ids) void this.schedule(id);
       }),
     );
+  }
+
+  /**
+   * Every 10 minutes (off the minute, clear of the jobs on the hour): checks
+   * every brand with a saved order, one at a time. Failing taps and their
+   * recovery write no activity row, so this is how such a takeover reaches
+   * the history. Single-owned like the other legacy jobs (CRON_ENABLED); the
+   * snapshot's conditional write keeps a second runner from a second line.
+   */
+  @Cron('45 */10 * * * *')
+  async sweep(): Promise<void> {
+    if (!isLegacyCronEnabled()) return;
+    try {
+      const brands = (await this.brandModel
+        .find({ 'program_orders.0': { $exists: true } }, '_id')
+        .lean()) as unknown as Array<{ _id: unknown }>;
+      for (const brand of brands) await this.schedule(String(brand._id));
+    } catch (error) {
+      this.logger.error(
+        `Program takeover sweep failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /** Resolves once every check started so far has finished (tests, shutdown). */
@@ -306,6 +366,17 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
       );
       const nameOf = (id: string | null) =>
         id ? (views.find((v) => v.offer_id === id)?.name ?? null) : null;
+      // The programs passed over between the one members got and the one
+      // they get now: each cannot serve either, and the line says why.
+      const from = previous ? order.indexOf(previous) : -1;
+      const skipped =
+        inUse && from >= 0 && reason !== 'works_again'
+          ? order.slice(from + 1, order.indexOf(inUse)).map((id) => ({
+              offer_id: id,
+              name: nameOf(id),
+              reason: whyNotServing(byId.get(id)!, hiddenWhy.get(id)),
+            }))
+          : [];
       const place = (id: string | null) => {
         const at = id ? order.indexOf(id) : -1;
         return at >= 0 ? at : null;
@@ -324,6 +395,7 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
             next: nameOf(inUse),
             nextPlace: place(inUse),
             reason,
+            skipped,
           }),
           metadata: {
             ...activityGeoMetadata([country], HQ_ACCESS),
@@ -335,6 +407,10 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
             place: place(inUse),
             previous_offer_id: previous,
             previous_place: place(previous),
+            skipped: skipped.map(({ offer_id, reason: why }) => ({
+              offer_id,
+              reason: why,
+            })),
           },
         });
       } catch (error) {
@@ -347,7 +423,11 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** The brands an activity row is about. */
+  /**
+   * The brands an activity row is about. A grouping also changes the brands
+   * its programs left (`moved_from`) or, undone, went back to: their program
+   * in use may have been one of them (#4537 review).
+   */
   private async brandsOf(event: TakeoverEvent): Promise<string[]> {
     const ids = new Set<string>();
     if (event.entity_type === 'brand' && event.entity_id) {
@@ -355,6 +435,27 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
     }
     const brandId = event.metadata?.brand_id;
     if (brandId) ids.add(String(brandId));
+    const movedFrom = event.metadata?.moved_from;
+    if (Array.isArray(movedFrom)) {
+      for (const moved of movedFrom as Array<{ brand_id?: unknown } | null>) {
+        if (moved?.brand_id) ids.add(String(moved.brand_id));
+      }
+    }
+    const reverted = event.metadata?.reverted;
+    if (event.action === 'brand.grouping.undone' && Array.isArray(reverted)) {
+      const offerIds = reverted
+        .map((id) => String(id))
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+      if (offerIds.length) {
+        const back = (await this.offerModel
+          .find({ _id: { $in: offerIds } }, 'brand_id')
+          .lean()) as unknown as Array<{ brand_id?: unknown }>;
+        for (const offer of back) {
+          if (offer.brand_id) ids.add(String(offer.brand_id));
+        }
+      }
+    }
     const offerId = event.entity_id;
     if (
       !ids.size &&
@@ -381,16 +482,19 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
     return [...ids].filter((id) => Types.ObjectId.isValid(id));
   }
 
-  /** One check per brand at a time; a burst of rows asks for one more. */
-  private schedule(brandId: string): void {
+  /**
+   * One check per brand at a time; a burst of rows asks for one more.
+   * Resolves when the brand's checks are done (and never rejects).
+   */
+  private schedule(brandId: string): Promise<void> {
     const running = this.running.get(brandId);
     if (running) {
       running.again = true;
-      return;
+      return running.done;
     }
-    const state = { again: false };
+    const state: RunningCheck = { again: false, done: Promise.resolve() };
     this.running.set(brandId, state);
-    this.track(
+    state.done = this.track(
       (async () => {
         try {
           do {
@@ -402,9 +506,10 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
         }
       })(),
     );
+    return state.done;
   }
 
-  private track(work: Promise<void>): void {
+  private track(work: Promise<void>): Promise<void> {
     const tracked: Promise<void> = work
       .catch((error: unknown) => {
         this.logger.error(
@@ -417,5 +522,6 @@ export class ProgramTakeoverService implements OnModuleInit, OnModuleDestroy {
         this.pending.delete(tracked);
       });
     this.pending.add(tracked);
+    return tracked;
   }
 }

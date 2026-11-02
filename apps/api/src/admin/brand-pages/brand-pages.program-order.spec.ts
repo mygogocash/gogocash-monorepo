@@ -118,6 +118,10 @@ const SG_ONLY: AdminGeoAccess = {
   scope: { kind: 'country', countries: ['SG'] } as never,
   countrySet: ['SG'],
 };
+const TH_ONLY: AdminGeoAccess = {
+  scope: { kind: 'country', countries: ['TH'] } as never,
+  countrySet: ['TH'],
+};
 
 describe('BrandPagesService program order (#4537)', () => {
   let offers: Row[];
@@ -288,6 +292,15 @@ describe('BrandPagesService program order (#4537)', () => {
       expect(page.main_link?.offer_id).toBe(String(APP));
       expect(page.customer_rate).toBe(3.5);
       expect(page.countries_without_main).toEqual([]);
+      // The Primary stays the Primary; the 2nd is only in use (#4537 review).
+      expect(
+        page.programmes
+          .slice(0, 2)
+          .map((p) => [p.name, p.primary_in, p.main_in]),
+      ).toEqual([
+        ['Shopee TH - CPS', ['TH'], []],
+        ['Shopee TH - App', [], ['TH']],
+      ]);
     });
 
     it('given the Primary’s taps failing > then the next live program takes over', async () => {
@@ -334,6 +347,21 @@ describe('BrandPagesService program order (#4537)', () => {
         primary_offer_id: null,
       });
       expect(page.programmes.every((p) => !p.is_main)).toBe(true);
+    });
+
+    it('given a saved order where no program can serve but two are live > then the country is not listed as having no Primary (#4537 review)', async () => {
+      saveOrder(LAZADA, 'TH', [LAZ_INV, LAZ_AT]);
+      patchOffer(LAZ_INV, { consecutive_mint_failures: 10 });
+      patchOffer(LAZ_AT, { consecutive_mint_failures: 10 });
+
+      const page = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
+
+      expect(page.main_link).toBeNull();
+      expect(page.program_order).toMatchObject({
+        saved: true,
+        primary_offer_id: String(LAZ_INV),
+      });
+      expect(page.countries_without_main).toEqual([]);
     });
 
     it('given the All tab > then programs have no place, since an order is per country', async () => {
@@ -581,7 +609,9 @@ describe('BrandPagesService program order (#4537)', () => {
       );
     });
 
-    it('given the program already in that place > then nothing is written or logged', async () => {
+    it('given a saved order and the program already in that place > then nothing is written or logged', async () => {
+      saveOrder(SHOPEE, 'TH', [CPS, APP, KOL, NEW]);
+
       const page = await service.setOrder(
         String(SHOPEE),
         'TH',
@@ -594,6 +624,103 @@ describe('BrandPagesService program order (#4537)', () => {
       expect(brandModel.updateOne).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
       expect(page.programmes[1].offer_id).toBe(String(APP));
+    });
+
+    it('given a country with no Primary yet and Make primary on the first program listed > then it is saved as the Primary (#4537 review)', async () => {
+      // Today's list order puts the best rate first: Lazada TH - CPS (8.5).
+      const before = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
+      expect(before.programmes[0].offer_id).toBe(String(LAZ_INV));
+
+      await service.setOrder(
+        String(LAZADA),
+        'TH',
+        String(LAZ_INV),
+        0,
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const write = brandWrite();
+      expect(write.mainLinks).toEqual([
+        expect.objectContaining({ country: 'TH', offer_id: LAZ_INV }),
+      ]);
+      expect(write.orders).toEqual([
+        expect.objectContaining({
+          country: 'TH',
+          offer_ids: [LAZ_INV, LAZ_AT],
+          in_use_offer_id: LAZ_INV,
+        }),
+      ]);
+      expect(activity.append).toHaveBeenCalledTimes(1);
+      expect(activity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary: 'Made Lazada TH - CPS primary in Thailand',
+          metadata: expect.objectContaining({
+            place: 0,
+            previous_place: 0,
+            primary_offer_id: String(LAZ_INV),
+            previous_primary_offer_id: null,
+          }),
+        }),
+      );
+    });
+
+    it('given an order not saved yet and a program kept in its place > then the order is saved as shown, so a takeover can follow it', async () => {
+      await service.setOrder(
+        String(SHOPEE),
+        'TH',
+        String(APP),
+        1,
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      const write = brandWrite();
+      // The Primary does not change, so the main link is not written again.
+      expect(write.mainLinks).toBeUndefined();
+      expect(write.orders).toEqual([
+        expect.objectContaining({
+          offer_ids: [CPS, APP, KOL, NEW],
+          in_use_offer_id: CPS,
+        }),
+      ]);
+      expect(activity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand.program_order.set',
+          summary:
+            'Saved the order in Thailand as shown, with Shopee TH - CPS primary',
+        }),
+      );
+    });
+
+    it('given an order not saved yet whose Primary has no "Partner allows cashback" answer > then saving it is refused, naming the Primary', async () => {
+      // A main-link pick from before the question: kept, but an order saved
+      // now must pass the Primary's checks.
+      patchOffer(CPS, { cashback_allowed: null });
+
+      const attempt = service.setOrder(
+        String(SHOPEE),
+        'TH',
+        String(NEW),
+        1,
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      await expect(attempt).rejects.toThrow(
+        'Shopee TH - CPS is the Primary. Answer "Partner allows cashback" (Yes or No) on this programme before it can be the Primary.',
+      );
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given an admin limited to Thailand moving the Primary down onto a program that also works in Singapore > then it is refused, since that program would be the Primary', async () => {
+      saveOrder(SHOPEE, 'TH', [CPS, APP, KOL, NEW]);
+      patchOffer(APP, { countries_iso: ['TH', 'SG'] });
+
+      await expect(
+        service.setOrder(String(SHOPEE), 'TH', String(CPS), 2, TH_ONLY, ACTOR),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
     });
 
     it('given a place past the last program > then it is refused', async () => {
@@ -670,6 +797,42 @@ describe('BrandPagesService program order (#4537)', () => {
       expect(write.ordersCleared).toEqual(['TH']);
       expect(write.orders?.[0].offer_ids).toEqual([APP, CPS, KOL, NEW]);
       expect(write.orders?.[0].in_use_offer_id).toEqual(APP);
+    });
+
+    it('given Make main link on a country tab > then the history says it in the drawing’s words, naming the old Primary', async () => {
+      await service.setMainLink(
+        String(SHOPEE),
+        'TH',
+        String(APP),
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      expect(activity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'brand.main_link.set',
+          summary:
+            'Made Shopee TH - App primary in Thailand (was Shopee TH - CPS)',
+        }),
+      );
+    });
+
+    it('given Make main link on the All tab > then the history names every country it is primary in', async () => {
+      patchOffer(APP, { countries_iso: ['TH', 'SG'] });
+
+      await service.setMainLink(
+        String(SHOPEE),
+        'ALL',
+        String(APP),
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      expect(activity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary: 'Made Shopee TH - App primary in Singapore and Thailand',
+        }),
+      );
     });
 
     it('given no saved order > then Make main link saves no order, as before', async () => {

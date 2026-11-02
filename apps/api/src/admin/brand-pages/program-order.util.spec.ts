@@ -247,6 +247,14 @@ describe('savedOrderFor', () => {
     };
     const sg = { country: 'SG', offer_ids: ['c'] };
     expect(savedOrderFor([newer, sg, older], 'TH')).toBe(newer);
+    // The latest wins wherever it sits: first, last or in between.
+    const middle = {
+      country: 'TH',
+      offer_ids: ['m'],
+      set_at: new Date('2026-10-01T12:00:00Z'),
+    };
+    expect(savedOrderFor([older, newer, middle], 'TH')).toBe(newer);
+    expect(savedOrderFor([older, middle, newer], 'TH')).toBe(newer);
     expect(savedOrderFor([sg], 'TH')).toBeNull();
     expect(savedOrderFor(undefined, 'TH')).toBeNull();
   });

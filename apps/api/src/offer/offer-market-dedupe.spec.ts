@@ -421,6 +421,70 @@ describe('selectMarketDuplicateLosers: the saved program order (#4537)', () => {
     ]);
   });
 
+  it('gives the Primary back once the taps circuit cooldown has passed (#4537 review)', () => {
+    const { main, kol } = shopeeTh();
+    const now = new Date('2026-11-02T12:00:00.000Z');
+    const brands = brandWith([
+      { country: 'TH', offer_ids: [main._id, kol._id] },
+    ]);
+    const failing = (at: string) => ({
+      ...main,
+      consecutive_mint_failures: 12,
+      mint_circuit_last_failure_at: new Date(at),
+    });
+    // Within the 6-hour cooldown the 2nd takes over.
+    expect(
+      selectMarketDuplicateLosers(
+        [failing('2026-11-02T07:00:00.000Z'), kol],
+        'TH',
+        brands,
+        now,
+      ),
+    ).toEqual([main._id]);
+    // After it, the circuit lets a trial tap through: the Primary serves.
+    expect(
+      selectMarketDuplicateLosers(
+        [failing('2026-01-01T00:00:00.000Z'), kol],
+        'TH',
+        brands,
+        now,
+      ),
+    ).toEqual([kol._id]);
+  });
+
+  it('reads the latest order saved for the market, wherever it sits in the list', () => {
+    const { main, kol } = shopeeTh();
+    const at = (iso: string) => new Date(iso);
+    const brands = new Map([
+      [
+        'brand-shopee',
+        {
+          brand_name: 'Shopee',
+          program_orders: [
+            {
+              country: 'TH',
+              offer_ids: [kol._id, main._id],
+              set_at: at('2026-10-01T00:00:00Z'),
+            },
+            {
+              country: 'TH',
+              offer_ids: [main._id, kol._id],
+              set_at: at('2026-10-03T00:00:00Z'),
+            },
+            {
+              country: 'TH',
+              offer_ids: [kol._id, main._id],
+              set_at: at('2026-10-02T00:00:00Z'),
+            },
+          ],
+        },
+      ],
+    ]);
+    expect(selectMarketDuplicateLosers([main, kol], 'TH', brands)).toEqual([
+      kol._id,
+    ]);
+  });
+
   it('skips a program with no "Partner allows cashback" answer', () => {
     const { main, kol } = shopeeTh();
     const unanswered = { ...kol, cashback_allowed: null };

@@ -139,6 +139,44 @@ describe("mock brand page and program order (#4537)", () => {
     });
   });
 
+  it("makes the first program listed Primary where a country has none, as the API (#4537 review)", () => {
+    const view = page(call("GET", `admin/brand-pages/${ZALORA}/TH`));
+    // Today's order lists the best rate first.
+    expect(view.programmes[0].offer_id).toBe(id("0016"));
+    const picked = call("PUT", `admin/brand-pages/${ZALORA}/TH/order`, {
+      offer_id: id("0016"),
+      place: 0,
+    });
+    expect(page(picked).program_order).toMatchObject({
+      saved: true,
+      primary_offer_id: id("0016"),
+    });
+    expect(page(picked).countries_without_main).toEqual([]);
+  });
+
+  it("saves an order not saved yet as shown, and leaves a saved one alone", () => {
+    const sg = page(call("GET", `admin/brand-pages/${SHOPEE}/SG`));
+    expect(sg.program_order).toMatchObject({
+      saved: false,
+      primary_offer_id: id("0015"),
+    });
+    const kept = call("PUT", `admin/brand-pages/${SHOPEE}/SG/order`, {
+      offer_id: id("0015"),
+      place: 0,
+    });
+    expect(page(kept).program_order).toMatchObject({
+      saved: true,
+      primary_offer_id: id("0015"),
+      set_by: "admin.ad",
+    });
+
+    const th = call("PUT", `admin/brand-pages/${SHOPEE}/TH/order`, {
+      offer_id: id("0002"),
+      place: 1,
+    });
+    expect(page(th).program_order?.set_by).toBe("nok.s");
+  });
+
   it("draws the Primary paused, with the 2nd in use", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "brand-page:primary-paused");
     const view = page(call("GET", `admin/brand-pages/${SHOPEE}/TH`));
@@ -147,6 +185,12 @@ describe("mock brand page and program order (#4537)", () => {
       ["Shopee TH - App", 1, true],
     ]);
     expect(view.programmes[0].state).toBe("hidden_by_partner");
+    // The 2nd is in use in Thailand; the Primary is still the Primary.
+    expect(view.programmes[0].primary_in).toEqual(["TH"]);
+    expect(view.programmes[1]).toMatchObject({
+      main_in: ["TH"],
+      primary_in: [],
+    });
   });
 
   it("draws the read failing and the save refused", () => {

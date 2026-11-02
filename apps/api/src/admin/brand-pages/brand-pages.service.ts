@@ -92,8 +92,10 @@ import {
   countryName,
   countryOrder,
   defaultOrder,
+  joinNames,
   moveInOrder,
   orderChangeSummary,
+  orderSavedSummary,
   placeWord,
   programInUse,
   savedOrderFor,
@@ -917,7 +919,7 @@ export class BrandPagesService {
       action: 'brand.main_link.set',
       entity_type: 'brand',
       entity_id: String(ctx.brand._id),
-      summary: `Main link for ${tab === ALL_VIEW ? 'all countries' : tab}: ${targetView.name}`,
+      summary: this.madePrimarySummary(ctx, affected, targetView),
       metadata: {
         ...activityGeoMetadata(affected, access),
         offer_id: idOf(target),
@@ -969,7 +971,11 @@ export class BrandPagesService {
       );
     }
     const from = order.indexOf(id);
-    if (from === place) return this.present(ctx);
+    // A program kept in its place changes nothing once the order is saved.
+    // Until then the page shows today's order, and keeping a program where it
+    // is saves that order: Make primary on the first program listed in a
+    // country with no Primary, or Save this order (#4537 review).
+    if (from === place && saved) return this.present(ctx);
     // #3883: a country with two live programs and no choice waits for an
     // admin, so its first move picks the Primary, never a 2nd by itself.
     if (!saved && !primaryId && place !== 0) {
@@ -1052,14 +1058,17 @@ export class BrandPagesService {
       action: 'brand.program_order.set',
       entity_type: 'brand',
       entity_id: String(ctx.brand._id),
-      summary: orderChangeSummary({
-        name: nameOf(id),
-        country,
-        from,
-        to: place,
-        previousPrimary: primaryId ? nameOf(primaryId) : null,
-        newPrimary: nameOf(newPrimaryId),
-      }),
+      summary:
+        from === place && !primaryChanges
+          ? orderSavedSummary(country, nameOf(newPrimaryId))
+          : orderChangeSummary({
+              name: nameOf(id),
+              country,
+              from,
+              to: place,
+              previousPrimary: primaryId ? nameOf(primaryId) : null,
+              newPrimary: nameOf(newPrimaryId),
+            }),
       metadata: {
         ...activityGeoMetadata([country], access),
         view: country,
@@ -1073,6 +1082,34 @@ export class BrandPagesService {
       },
     });
     return this.get(brandId, view, access);
+  }
+
+  /**
+   * #4537: the main-link save's history line in the drawing's words: "Made
+   * Shopee TH - App primary in Thailand (was Shopee TH - CPS)". The All tab
+   * names every country the pick applies to; "was" is said when those
+   * countries had one Primary before.
+   */
+  private madePrimarySummary(
+    ctx: PageContext,
+    affected: readonly string[],
+    target: ProgrammeView,
+  ): string {
+    const where = affected.length
+      ? joinNames(affected.map(countryName).sort((a, b) => a.localeCompare(b)))
+      : 'every country';
+    const before = [
+      ...new Set(
+        affected.map(
+          (c) => programOrderIn(ctx.brand, serving(ctx.views, c), c).primaryId,
+        ),
+      ),
+    ];
+    const was =
+      before.length === 1 && before[0] && before[0] !== target.offer_id
+        ? ctx.views.find((v) => v.offer_id === before[0])?.name
+        : undefined;
+    return `Made ${target.name} primary in ${where}${was ? ` (was ${was})` : ''}`;
   }
 
   /**
@@ -1329,9 +1366,20 @@ export class BrandPagesService {
     }
 
     const mainByCountry = mainsByCountry(brand, plain, countries);
+    // #4537: the Primary of each country's order. It differs from the
+    // program in use (`main_in`) while another program took over.
+    const primaryByCountry = new Map(
+      countries.map((c) => [
+        c,
+        programOrderIn(brand, serving(plain, c), c).primaryId,
+      ]),
+    );
     const views = plain.map((v) => ({
       ...v,
       main_in: countries.filter((c) => mainByCountry.get(c) === v.offer_id),
+      primary_in: countries.filter(
+        (c) => primaryByCountry.get(c) === v.offer_id,
+      ),
     }));
     const shown = view === ALL_VIEW ? views : serving(views, view);
     const mainId =
@@ -1455,6 +1503,7 @@ export class BrandPagesService {
         ...p,
         countries: inScope(p.countries),
         main_in: inScope(p.main_in),
+        primary_in: inScope(p.primary_in ?? []),
       })),
       main_link: mainId ? this.mainLinkInfo(brand, country, mainId) : null,
       // #4537: this country tab's order; null on the All tab.
@@ -1476,9 +1525,13 @@ export class BrandPagesService {
       max_cap: mainView?.max_cap ?? null,
       max_cap_currency: mainView?.currency ?? null,
       link_suggestions: this.suggestions(ctx),
+      // A country with a saved order has a Primary even when no program in
+      // it can serve right now (#4537 review): only a country still waiting
+      // for its first pick is listed.
       countries_without_main: ctx.visible.filter(
         (c) =>
           !ctx.mainByCountry.get(c) &&
+          !savedOrderFor(brand.program_orders, c) &&
           serving(views, c).filter((v) => v.state === 'live').length > 1,
       ),
     };

@@ -7,7 +7,7 @@
  * main link: the one the app opens for the brand. These helpers are pure so the
  * list, the page and the writes agree on the same rules.
  */
-import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from 'src/involve/brand-mint-circuit';
+import { brandMintCircuitIsOpen } from 'src/involve/brand-mint-circuit';
 import {
   isCashbackAllowedAnswered,
   isCashbackAllowedOffer,
@@ -66,12 +66,18 @@ export type ProgrammeView = {
   /** Countries where this link is the main link (filled on the brand page). */
   main_in: string[];
   /**
+   * #4537: countries where it is the Primary of the order (filled on the
+   * brand page). Differs from `main_in` while another program took over.
+   */
+  primary_in?: string[];
+  /**
    * #4537: "Partner allows cashback" answered (Yes or No). A program takes
    * over from the Primary only when answered Yes (live), as Make main link.
    */
   cashback_answered?: boolean;
   /**
-   * #4537: its Involve taps fail in a row at the mint circuit's threshold, so
+   * #4537: its Involve taps failed in a row at the mint circuit's threshold
+   * and the circuit is still open (its 6-hour cooldown has not passed), so
    * the next program in the order is used instead.
    */
   taps_failing?: boolean;
@@ -94,6 +100,7 @@ export type ProgrammeOffer = TrackingPeriodFields & {
   currency?: unknown;
   partner_hidden_at?: unknown;
   consecutive_mint_failures?: unknown;
+  mint_circuit_last_failure_at?: unknown;
   createdAt?: unknown;
   created_at?: unknown;
   /** #3984 — Brand info Upsize rollup. */
@@ -338,7 +345,10 @@ export function linkCountries(offer: ProgrammeOffer): string[] {
   ].sort();
 }
 
-export function programmeView(offer: ProgrammeOffer): ProgrammeView {
+export function programmeView(
+  offer: ProgrammeOffer,
+  now: Date = new Date(),
+): ProgrammeView {
   const approval = totalApproval(offer);
   const period = resolveTrackingPeriod(offer);
   const id = String(offer._id ?? '');
@@ -363,17 +373,12 @@ export function programmeView(offer: ProgrammeOffer): ProgrammeView {
     countries: linkCountries(offer),
     main_in: [],
     cashback_answered: isCashbackAllowedAnswered(offer.cashback_allowed),
-    taps_failing: tapsFailing(offer),
+    // Taps fail while the mint circuit is open (#2162). Once its cooldown
+    // has passed a trial tap may run, so the program serves again: a Primary
+    // is never skipped for good because members stopped reaching it. The
+    // customer list reads the same rule (`offer-market-dedupe.ts`).
+    taps_failing: brandMintCircuitIsOpen(offer, now),
   };
-}
-
-/** Failed taps in a row at the mint circuit's threshold (#2162). */
-function tapsFailing(offer: { consecutive_mint_failures?: unknown }): boolean {
-  const failures = Number(offer.consecutive_mint_failures);
-  return (
-    Number.isFinite(failures) &&
-    failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD
-  );
 }
 
 /** Same order as the admin's country tabs; other countries follow A–Z. */
@@ -468,8 +473,10 @@ export const BRAND_PAGE_OFFER_FIELDS = [
   'max_cap',
   'currency',
   'partner_hidden_at',
-  // #4537: a Primary whose taps fail hands over to the next in the order.
+  // #4537: a Primary whose taps fail hands over to the next in the order,
+  // until the mint circuit's cooldown has passed.
   'consecutive_mint_failures',
+  'mint_circuit_last_failure_at',
   'createdAt',
   'countries',
   'countries_iso',

@@ -249,21 +249,58 @@ export default function BrandPage({
       place,
     );
     settle(next);
+    // The toast says what the server saved, never only what was asked.
     const where = countryLabel(next.view);
     const saved = next.program_order;
     const recorded =
       saved?.set_by && saved.set_at
         ? ` Recorded as ${saved.set_by} · ${formatDateTimeLine(saved.set_at)}.`
         : "";
+    const now = next.programmes.find((p) => p.offer_id === program.offer_id);
+    if (saved?.primary_offer_id === program.offer_id) {
+      setToast({
+        title: `${program.name} is primary in ${where}`,
+        text: `${where} customers now see ${formatRate(next.customer_rate)}.${recorded}`,
+      });
+    } else if (typeof now?.place === "number" && now.place > 0) {
+      setToast({
+        title: `${program.name} is ${placeWord(now.place)} in ${where}`,
+        text: `Customers get it only when every live program above it stops working.${recorded}`,
+      });
+    } else {
+      setToast({
+        title: `The order in ${where} did not change`,
+        text: "Open the brand page again to see the order as it is now.",
+      });
+    }
+  };
+
+  // #4537: save an order the page shows but no admin saved, as it is.
+  const saveShownOrder = async () => {
+    const primaryId = page.program_order?.primary_offer_id;
+    if (!primaryId) return;
+    const next = await apiClient.setBrandProgramOrder(
+      brandId,
+      country,
+      primaryId,
+      0,
+    );
+    settle(next);
+    const where = countryLabel(next.view);
+    const saved = next.program_order;
     setToast(
-      place === 0
+      saved?.saved
         ? {
-            title: `${program.name} is primary in ${where}`,
-            text: `${where} customers now see ${formatRate(next.customer_rate)}.${recorded}`,
+            title: `The order in ${where} is saved`,
+            text: `When the Primary stops working, the next live program in the order takes over.${
+              saved.set_by && saved.set_at
+                ? ` Recorded as ${saved.set_by} · ${formatDateTimeLine(saved.set_at)}.`
+                : ""
+            }`,
           }
         : {
-            title: `${program.name} is ${placeWord(place)} in ${where}`,
-            text: `Customers get it only when every live program above it stops working.${recorded}`,
+            title: `The order in ${where} was not saved`,
+            text: "Open the brand page again to see the order as it is now.",
           },
     );
   };
@@ -347,6 +384,7 @@ export default function BrandPage({
         canEdit={canPickPrimary}
         onMakeMain={makeMain}
         onMove={moveProgram}
+        onSaveOrder={saveShownOrder}
         onAddProgram={canAddProgram ? () => setAddProgramOpen(true) : undefined}
       />
       <BrandInfoSection

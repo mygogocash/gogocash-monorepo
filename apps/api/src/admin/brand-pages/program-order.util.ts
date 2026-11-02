@@ -149,6 +149,21 @@ export function countryName(code: string): string {
   }
 }
 
+/** "Thailand", "Singapore and Thailand", "Malaysia, Singapore and Thailand". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The brand history line when an admin saves a country's first order as the
+ * page showed it, the Primary unchanged: "Saved the order in Thailand as
+ * shown, with Shopee TH - CPS primary".
+ */
+export function orderSavedSummary(country: string, primary: string): string {
+  return `Saved the order in ${countryName(country)} as shown, with ${primary} primary`;
+}
+
 /**
  * The brand history line for an admin's move, in the drawing's words:
  * "Made Shopee TH - App primary in Thailand (was Shopee TH - CPS)", or

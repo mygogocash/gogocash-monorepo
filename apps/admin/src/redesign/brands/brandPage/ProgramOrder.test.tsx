@@ -195,6 +195,12 @@ const rowOf = async (name: string) => {
 };
 const placeOf = (name: string) =>
   screen.getByRole("combobox", { name: `Place of ${name} in Thailand` });
+const dialog = () => screen.findByRole("dialog");
+/** Picks a place, then confirms it in the dialog with its named button. */
+const pickAndConfirm = async (name: string, place: string, button: string) => {
+  fireEvent.change(placeOf(name), { target: { value: place } });
+  fireEvent.click(within(await dialog()).getByRole("button", { name: button }));
+};
 
 beforeEach(() => {
   for (const fn of [
@@ -292,6 +298,20 @@ describe("brand page program order (#4537)", () => {
     await rowOf("Shopee TH - App");
     await act(async () => {});
     fireEvent.change(placeOf("Shopee TH - App"), { target: { value: "0" } });
+    // Nothing is saved before the confirm.
+    const ask = await dialog();
+    expect(mocks.setBrandProgramOrder).not.toHaveBeenCalled();
+    expect(
+      within(ask).getByText("Make Shopee TH - App primary in Thailand?"),
+    ).toBeInTheDocument();
+    expect(
+      within(ask).getByText(
+        "Thailand customers get Shopee TH - App instead of Shopee TH - CPS. The main link and Top Brands follow it.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(ask).getByRole("button", { name: "Make Shopee TH - App primary" }),
+    );
 
     await waitFor(() =>
       expect(mocks.setBrandProgramOrder).toHaveBeenCalledWith(
@@ -339,7 +359,7 @@ describe("brand page program order (#4537)", () => {
     renderPage();
     await rowOf("Shopee TH NEW");
     await act(async () => {});
-    fireEvent.change(placeOf("Shopee TH NEW"), { target: { value: "1" } });
+    await pickAndConfirm("Shopee TH NEW", "1", "Move to 2nd");
 
     await waitFor(() =>
       expect(mocks.setBrandProgramOrder).toHaveBeenCalledWith(
@@ -372,14 +392,258 @@ describe("brand page program order (#4537)", () => {
     renderPage();
     await rowOf("Shopee TH - App");
     await act(async () => {});
-    fireEvent.change(placeOf("Shopee TH - App"), { target: { value: "0" } });
+    await pickAndConfirm(
+      "Shopee TH - App",
+      "0",
+      "Make Shopee TH - App primary",
+    );
 
+    // The refusal stays in the dialog, so the admin reads it before closing.
     expect(
-      await screen.findByText(
+      await within(await dialog()).findByText(
         'Answer "Partner allows cashback" (Yes or No) on this programme before it can be the Primary.',
       ),
     ).toHaveAttribute("role", "alert");
+    fireEvent.click(
+      within(await dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((placeOf("Shopee TH - App") as HTMLSelectElement).value).toBe("1");
+  });
+
+  it("asks before a pick is saved: a change alone saves nothing, Cancel keeps the place, and focus comes back to the picker after the save", async () => {
+    let finish!: (value: BrandPageView) => void;
+    mocks.setBrandProgramOrder.mockReturnValue(
+      new Promise<BrandPageView>((resolve) => (finish = resolve)),
+    );
+    renderPage();
+    await rowOf("Shopee TH - App");
+    await act(async () => {});
+    const app = placeOf("Shopee TH - App") as HTMLSelectElement;
+
+    // An arrow key on a closed select fires change: it only asks.
+    app.focus();
+    fireEvent.change(app, { target: { value: "0" } });
+    fireEvent.click(
+      within(await dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.setBrandProgramOrder).not.toHaveBeenCalled();
+    expect(app.value).toBe("1");
+    expect(document.activeElement).toBe(app);
+
+    fireEvent.change(app, { target: { value: "3" } });
+    fireEvent.click(
+      within(await dialog()).getByRole("button", { name: "Move to 4th" }),
+    );
+    // While the save runs, the pickers are off, so a second pick cannot start.
+    await waitFor(() => expect(app).toBeDisabled());
+    expect(placeOf("Shopee TH - KOL")).toBeDisabled();
+    await act(async () => {
+      finish(
+        view({
+          programmes: [
+            CPS,
+            { ...KOL, place: 1 },
+            { ...NEW, place: 2 },
+            { ...APP, place: 3 },
+          ],
+        }),
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.setBrandProgramOrder).toHaveBeenCalledTimes(1);
+    const moved = placeOf("Shopee TH - App") as HTMLSelectElement;
+    expect(moved.value).toBe("3");
+    expect(moved).not.toBeDisabled();
+    expect(document.activeElement).toBe(moved);
+  });
+
+  it("offers every place in the picker even when a filter hides rows", async () => {
+    renderPage();
+    await rowOf("Shopee TH - App");
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "live" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Shopee TH NEW")).not.toBeInTheDocument(),
+    );
+    expect(
+      [...(placeOf("Shopee TH - App") as HTMLSelectElement).options].map(
+        (o) => o.text,
+      ),
+    ).toEqual(["Primary", "2nd", "3rd", "4th"]);
+  });
+
+  it("lists the rows in the API's order even where the board would sort them otherwise", async () => {
+    // A switched-off program saved 2nd, above a live one: the board's own
+    // order (live first) must not win over the saved order.
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [
+          { ...NEW, place: 3 },
+          { ...APP, place: 2 },
+          CPS,
+          { ...KOL, place: 1 },
+        ],
+      }),
+    );
+    renderPage();
+    const table = await programsTable();
+    const names = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.querySelector(".font-bold")?.textContent);
+    expect(names).toEqual([
+      "Shopee TH - CPS",
+      "Shopee TH - KOL",
+      "Shopee TH - App",
+      "Shopee TH NEW",
+    ]);
+  });
+
+  it("says why the Primary is not used when its taps fail", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [
+          { ...CPS, is_main: false, main_in: [], taps_failing: true },
+          { ...APP, is_main: true, main_in: ["TH"] },
+          KOL,
+          NEW,
+        ],
+        customer_rate: 3.5,
+      }),
+    );
+    renderPage();
+    const cps = await rowOf("Shopee TH - CPS");
+    expect(
+      within(cps).getByText("Taps failing · the next live one is used"),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf("Shopee TH - App")).getByText(
+        "In use · the Primary is not working",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says when a saved order has no live program, rather than asking for a Primary", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [
+          { ...CPS, is_main: false, main_in: [], taps_failing: true },
+          { ...APP, is_main: false, main_in: [], taps_failing: true },
+          KOL,
+          NEW,
+        ],
+        main_link: null,
+        customer_rate: null,
+        partner_rate: null,
+        max_cap: null,
+        countries_without_main: [],
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText("No live program in the order"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No Primary yet")).toBeNull();
+    expect(screen.queryByText(/^No Primary in Thailand yet/)).toBeNull();
+  });
+
+  it("says an order not saved yet is not used, and saves it as shown", async () => {
+    const unsaved = {
+      country: "TH",
+      saved: false,
+      primary_offer_id: CPS.offer_id,
+      set_by: null,
+      set_at: null,
+    };
+    mocks.getBrandPage.mockResolvedValue(view({ program_order: unsaved }));
+    mocks.setBrandProgramOrder.mockResolvedValue(
+      view({
+        program_order: {
+          ...unsaved,
+          saved: true,
+          set_by: "admin.ad",
+          set_at: "2026-10-15T02:30:00.000Z",
+        },
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(
+        "This order in Thailand is not saved yet, so it is not used: when the Primary stops working, the 2nd does not take over. Save it to use it.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save this order" }));
+    await waitFor(() =>
+      expect(mocks.setBrandProgramOrder).toHaveBeenCalledWith(
+        "brand-1",
+        "TH",
+        CPS.offer_id,
+        0,
+      ),
+    );
+    const toast = (
+      await screen.findByText("The order in Thailand is saved")
+    ).closest('[role="status"]') as HTMLElement;
+    expect(
+      within(toast).getByText(
+        /^When the Primary stops working, the next live program in the order takes over\. Recorded as admin\.ad · /,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("hides Save this order from a viewer, and shows no notice once the order is saved", async () => {
+    mocks.apiRole = "viewer";
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        program_order: {
+          country: "TH",
+          saved: false,
+          primary_offer_id: CPS.offer_id,
+          set_by: null,
+          set_at: null,
+        },
+      }),
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/^This order in Thailand is not saved yet/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save this order" }),
+    ).toBeNull();
+    cleanup();
+    mocks.apiRole = "superadmin";
+    mocks.getBrandPage.mockResolvedValue(view());
+    renderPage();
+    await rowOf("Shopee TH - App");
+    expect(screen.queryByText(/is not saved yet/)).toBeNull();
+  });
+
+  it("names the other countries where a program is the Primary, and where it only took over", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [
+          CPS,
+          {
+            ...APP,
+            countries: ["TH", "SG", "MY"],
+            main_in: ["SG", "MY"],
+            primary_in: ["SG"],
+          },
+          KOL,
+          NEW,
+        ],
+      }),
+    );
+    renderPage();
+    const app = await rowOf("Shopee TH - App");
+    expect(
+      within(app).getByText("Primary in Singapore · In use in Malaysia"),
+    ).toBeInTheDocument();
   });
 
   it("says when the Primary is not live and which program customers get instead", async () => {
@@ -454,6 +718,96 @@ describe("brand page program order (#4537)", () => {
         0,
       ),
     );
+  });
+
+  it("makes the first program listed Primary where a country has none, and says so from the answer (#4537 review)", async () => {
+    const none = {
+      programmes: [{ ...CPS, is_main: false, main_in: [] }, APP, KOL, NEW],
+      main_link: null,
+      customer_rate: null,
+      partner_rate: null,
+      max_cap: null,
+      countries_without_main: ["TH"],
+      program_order: {
+        country: "TH",
+        saved: false,
+        primary_offer_id: null,
+        set_by: null,
+        set_at: null,
+      },
+    };
+    mocks.getBrandPage.mockResolvedValue(view(none));
+    mocks.setBrandProgramOrder.mockResolvedValue(
+      view({
+        program_order: {
+          country: "TH",
+          saved: true,
+          primary_offer_id: CPS.offer_id,
+          set_by: "admin.ad",
+          set_at: "2026-10-15T02:30:00.000Z",
+        },
+      }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Make primary Shopee TH - CPS",
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.setBrandProgramOrder).toHaveBeenCalledWith(
+        "brand-1",
+        "TH",
+        CPS.offer_id,
+        0,
+      ),
+    );
+    expect(
+      await screen.findByText("Shopee TH - CPS is primary in Thailand"),
+    ).toBeInTheDocument();
+  });
+
+  it("does not claim a change the answer does not show", async () => {
+    mocks.getBrandPage.mockResolvedValue(
+      view({
+        programmes: [{ ...CPS, is_main: false, main_in: [] }, APP, KOL, NEW],
+        main_link: null,
+        customer_rate: null,
+        countries_without_main: ["TH"],
+        program_order: {
+          country: "TH",
+          saved: false,
+          primary_offer_id: null,
+          set_by: null,
+          set_at: null,
+        },
+      }),
+    );
+    // An older API answered the page as it was: still no Primary.
+    mocks.setBrandProgramOrder.mockResolvedValue(
+      view({
+        programmes: [{ ...CPS, is_main: false, main_in: [] }, APP, KOL, NEW],
+        program_order: {
+          country: "TH",
+          saved: false,
+          primary_offer_id: null,
+          set_by: null,
+          set_at: null,
+        },
+      }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Make primary Shopee TH - CPS",
+      }),
+    );
+    expect(
+      await screen.findByText("The order in Thailand did not change"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Shopee TH - CPS is primary in Thailand"),
+    ).toBeNull();
   });
 
   it("shows a viewer the places in words, with no control to change them", async () => {

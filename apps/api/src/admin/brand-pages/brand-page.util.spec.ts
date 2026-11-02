@@ -188,6 +188,41 @@ describe('programmeView', () => {
     ).toMatchObject({ cashback_answered: true, taps_failing: false });
   });
 
+  it('given failing taps whose circuit cooldown has passed > then taps count as working again, so a Primary is not skipped for good (#4537 review)', () => {
+    const now = new Date('2026-11-02T12:00:00.000Z');
+    const failing = {
+      _id: 'x4',
+      cashback_allowed: true,
+      consecutive_mint_failures: 14,
+    };
+    // Last failure 5h59m ago: the circuit is still open.
+    expect(
+      programmeView(
+        {
+          ...failing,
+          mint_circuit_last_failure_at: new Date('2026-11-02T06:01:00.000Z'),
+        },
+        now,
+      ).taps_failing,
+    ).toBe(true);
+    // Six hours on, the circuit lets a trial tap through: it serves again.
+    expect(
+      programmeView(
+        {
+          ...failing,
+          mint_circuit_last_failure_at: new Date('2026-11-02T06:00:00.000Z'),
+        },
+        now,
+      ).taps_failing,
+    ).toBe(false);
+    expect(
+      programmeView(
+        { ...failing, mint_circuit_last_failure_at: '2026-01-01T00:00:00Z' },
+        now,
+      ).taps_failing,
+    ).toBe(false);
+  });
+
   it('given a max cap and currency > then both sit on the programme (#3980)', () => {
     expect(
       programmeView({

@@ -268,6 +268,7 @@ function countriesOf(brand: string): string[] {
 function programme(
   p: Seed,
   inUse: Map<string, string | null>,
+  primaries: Map<string, string | null>,
   place: number | null,
   isMain: boolean,
 ): BrandProgramme {
@@ -296,6 +297,7 @@ function programme(
     is_worldwide: false,
     countries: [p.country],
     main_in: [...inUse].filter(([, id]) => id === p.id).map(([c]) => c),
+    primary_in: [...primaries].filter(([, id]) => id === p.id).map(([c]) => c),
     place,
     cashback_answered: true,
     taps_failing: false,
@@ -307,16 +309,19 @@ function pageFor(brand: string, view: string): BrandPageView {
   const inUse = new Map(
     countries.map((c) => [c, countryOrder(brand, c).inUseId]),
   );
+  const primaries = new Map(
+    countries.map((c) => [c, countryOrder(brand, c).primaryId]),
+  );
   const isAll = view === ALL_TAB;
   const tab = isAll ? null : countryOrder(brand, view);
   const byId = new Map(programsOf(brand).map((p) => [p.id, p]));
   const mainId = tab ? tab.inUseId : (inUse.get(countries[0]) ?? null);
   const programmes = tab
     ? tab.order.map((id, place) =>
-        programme(byId.get(id) as Seed, inUse, place, id === mainId),
+        programme(byId.get(id) as Seed, inUse, primaries, place, id === mainId),
       )
     : defaultOrder(programsOf(brand), mainId).map((id) =>
-        programme(byId.get(id) as Seed, inUse, null, id === mainId),
+        programme(byId.get(id) as Seed, inUse, primaries, null, id === mainId),
       );
   const main = mainId ? (byId.get(mainId) ?? null) : null;
   const rate = main?.rate ?? null;
@@ -391,6 +396,7 @@ function pageFor(brand: string, view: string): BrandPageView {
     countries_without_main: countries.filter(
       (c) =>
         !inUse.get(c) &&
+        !orders.has(`${brand}:${c}`) &&
         programsOf(brand, c).filter((p) => stateOf(p) === "live").length > 1,
     ),
     media_edit: { logo: true, cover: true },
@@ -442,7 +448,12 @@ function moveOrder(
     );
   }
   const from = order.indexOf(offerId);
-  if (from === place) return { status: 200, body: pageFor(brand, country) };
+  // As the API: a program kept in its place changes nothing once the order is
+  // saved; until then it saves the order as shown (Make primary on the first
+  // program listed, or Save this order).
+  if (from === place && saved) {
+    return { status: 200, body: pageFor(brand, country) };
+  }
   if (!saved && !primaryId && place !== 0) {
     return envelope(
       409,

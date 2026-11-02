@@ -1,4 +1,4 @@
-import { BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD } from '../involve/brand-mint-circuit';
+import { brandMintCircuitIsOpen } from '../involve/brand-mint-circuit';
 import { toIso2Server } from '../utils/country';
 import { isCashbackAllowedAnswered } from './cashback-allowed';
 import {
@@ -61,8 +61,12 @@ export type MarketDedupeCandidate = {
   commission_store?: unknown;
   /** #4537: a takeover needs "Partner allows cashback" answered Yes. */
   cashback_allowed?: unknown;
-  /** #4537: a program whose taps fail hands over to the next in the order. */
+  /**
+   * #4537: a program whose taps fail hands over to the next in the order,
+   * while the mint circuit is open (until its cooldown has passed).
+   */
   consecutive_mint_failures?: unknown;
+  mint_circuit_last_failure_at?: unknown;
 };
 
 /** An enabled Brand: its name, its main-link picks and program orders. */
@@ -74,7 +78,7 @@ export type MarketDedupeBrand = {
 
 /** Fields `selectMarketDuplicateLosers` reads, for a Mongo projection. */
 export const MARKET_DEDUPE_SELECT =
-  '_id offer_id merchant_id source brand_id offer_name offer_name_display commission_store cashback_allowed consecutive_mint_failures';
+  '_id offer_id merchant_id source brand_id offer_name offer_name_display commission_store cashback_allowed consecutive_mint_failures mint_circuit_last_failure_at';
 
 /** Brand fields `selectMarketDuplicateLosers` reads. */
 export const MARKET_DEDUPE_BRAND_SELECT =
@@ -141,13 +145,16 @@ function latestOrder(programOrders: unknown, market: string): string[] | null {
   return found?.ids ?? null;
 }
 
-/** Live in this list, taps working, "Partner allows cashback" answered Yes. */
-function canServe(row: MarketDedupeCandidate): boolean {
-  const failures = Number(row.consecutive_mint_failures);
-  const tapsFailing =
-    Number.isFinite(failures) &&
-    failures >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD;
-  return !tapsFailing && isCashbackAllowedAnswered(row.cashback_allowed);
+/**
+ * Live in this list, taps working, "Partner allows cashback" answered Yes.
+ * Taps fail while the mint circuit is open; once its cooldown has passed the
+ * program serves again, as on the brand page (`tapsFailing`).
+ */
+function canServe(row: MarketDedupeCandidate, now: Date): boolean {
+  return (
+    !brandMintCircuitIsOpen(row, now) &&
+    isCashbackAllowedAnswered(row.cashback_allowed)
+  );
 }
 
 function nameOf(row: MarketDedupeCandidate): string {
@@ -161,6 +168,7 @@ function nameOf(row: MarketDedupeCandidate): string {
 function orderInUse(
   order: readonly string[],
   brandRows: readonly MarketDedupeCandidate[],
+  now: Date,
 ): string | null {
   const byId = new Map(brandRows.map((row) => [String(row._id), row]));
   const saved = new Set(order);
@@ -176,7 +184,7 @@ function orderInUse(
     .map((row) => String(row._id));
   for (const id of [...order, ...joined]) {
     const row = byId.get(id);
-    if (row && canServe(row)) return id;
+    if (row && canServe(row, now)) return id;
   }
   return null;
 }
@@ -186,6 +194,7 @@ function mainLinkIds(
   rows: readonly MarketDedupeCandidate[],
   market: string,
   brands: ReadonlyMap<string, MarketDedupeBrand>,
+  now: Date,
 ): Set<string> {
   const rowsByBrand = new Map<string, MarketDedupeCandidate[]>();
   for (const row of rows) {
@@ -199,7 +208,7 @@ function mainLinkIds(
     const brand = brands.get(brandId);
     const order = latestOrder(brand?.program_orders, market);
     if (order) {
-      const inUse = orderInUse(order, brandRows);
+      const inUse = orderInUse(order, brandRows, now);
       if (inUse) out.add(inUse);
       continue;
     }
@@ -279,10 +288,11 @@ export function selectMarketDuplicateLosers(
   rows: readonly MarketDedupeCandidate[],
   country: string | null | undefined,
   brands: ReadonlyMap<string, MarketDedupeBrand> = new Map(),
+  now: Date = new Date(),
 ): string[] {
   const market = toIso2Server(country);
   if (!market) return [];
-  const mains = mainLinkIds(rows, market, brands);
+  const mains = mainLinkIds(rows, market, brands, now);
   const groups = new Map<string, Ranked[]>();
   for (const row of rows) {
     const candidate = rank(row, market, brands, mains);

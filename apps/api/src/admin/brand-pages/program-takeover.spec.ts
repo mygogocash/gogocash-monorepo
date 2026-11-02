@@ -64,6 +64,36 @@ describe('takeoverSummary (#4537)', () => {
     expect(takeoverSummary({ ...base, reason })).toBe(line);
   });
 
+  it('given programs between that cannot serve either > then each is named with its reason, so no program is blamed for another’s switch (#4537 review)', () => {
+    expect(
+      takeoverSummary({
+        country: 'TH',
+        previous: 'Shopee TH - App',
+        next: 'Shopee TH - KOL',
+        nextPlace: 2,
+        reason: 'taps_failing',
+        skipped: [{ name: 'Shopee TH - CPS', reason: 'paused_by_partner' }],
+      }),
+    ).toBe(
+      'Taps on Shopee TH - App kept failing and Shopee TH - CPS was paused by the partner, so Shopee TH - KOL (3rd) took over in Thailand',
+    );
+    expect(
+      takeoverSummary({
+        country: 'TH',
+        previous: 'Shopee TH - App',
+        next: 'Shopee TH - KOL',
+        nextPlace: 3,
+        reason: 'switched_off',
+        skipped: [
+          { name: 'Shopee TH - CPS', reason: 'taps_failing' },
+          { name: 'Shopee TH - Mall', reason: 'cashback_not_allowed' },
+        ],
+      }),
+    ).toBe(
+      'Shopee TH - App was switched off, taps on Shopee TH - CPS kept failing and the partner does not allow cashback on Shopee TH - Mall, so Shopee TH - KOL (4th) took over in Thailand',
+    );
+  });
+
   it('given no program left to take over > then the line says so', () => {
     expect(
       takeoverSummary({
@@ -246,6 +276,59 @@ describe('ProgramTakeoverService (#4537)', () => {
       );
     });
 
+    it('given the Primary’s taps failing with the row still live (a timeout does not hide it) > then the reason is the taps', async () => {
+      patch(APP, {
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date(),
+      });
+
+      await service.check(String(SHOPEE));
+
+      expect(activity.append.mock.calls[0][0]).toMatchObject({
+        summary:
+          'Taps on Shopee TH - App kept failing, so Shopee TH - CPS (2nd) took over in Thailand',
+        metadata: { reason: 'taps_failing' },
+      });
+    });
+
+    it('given the Primary’s taps failing and the 2nd paused too > then the line names both, not only the Primary (#4537 review)', async () => {
+      patch(APP, {
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date(),
+      });
+      patch(CPS, {
+        partner_availability: 'unavailable',
+        partner_hidden_reason: 'link_paused',
+      });
+
+      await service.check(String(SHOPEE));
+
+      expect(activity.append.mock.calls[0][0]).toMatchObject({
+        summary:
+          'Taps on Shopee TH - App kept failing and Shopee TH - CPS was paused by the partner, so Shopee TH - KOL (3rd) took over in Thailand',
+        metadata: {
+          reason: 'taps_failing',
+          offer_id: String(KOL),
+          skipped: [{ offer_id: String(CPS), reason: 'paused_by_partner' }],
+        },
+      });
+    });
+
+    it('given the Primary’s taps circuit cooldown passed > then it works again and takes back over (#4537 review)', async () => {
+      order(CPS);
+      patch(APP, {
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date(Date.now() - 7 * 60 * 60 * 1000),
+      });
+
+      await service.check(String(SHOPEE));
+
+      expect(activity.append.mock.calls[0][0]).toMatchObject({
+        summary:
+          'Shopee TH - App (Primary) works again, so it took over from Shopee TH - CPS in Thailand',
+      });
+    });
+
     it('given the Primary switched off and the 2nd not answered > then the 3rd takes over', async () => {
       patch(APP, { disabled: true });
       patch(CPS, { cashback_allowed: null });
@@ -256,7 +339,7 @@ describe('ProgramTakeoverService (#4537)', () => {
         $set: { 'program_orders.$[o].in_use_offer_id': KOL },
       });
       expect(activity.append.mock.calls[0][0].summary).toBe(
-        'Shopee TH - App was switched off, so Shopee TH - KOL (3rd) took over in Thailand',
+        'Shopee TH - App was switched off and "Partner allows cashback" is not answered on Shopee TH - CPS, so Shopee TH - KOL (3rd) took over in Thailand',
       );
     });
 
@@ -418,6 +501,80 @@ describe('ProgramTakeoverService (#4537)', () => {
       );
     });
 
+    it.each([
+      'catalogue.brand_hidden',
+      'catalogue.brand_returned',
+      'offer.updated',
+      'offer.approved',
+      'offer.rejected',
+      'offer.deleted',
+      'offer.cashback_allowed.updated',
+      'programme.auto_live.applied',
+      'brand.switched_off',
+      'brand.switched_on',
+      'brand.grouping.applied',
+      'brand.grouping.undone',
+    ])('given %s > then the brand is checked', async (action) => {
+      service.heard({
+        action,
+        entity_type: 'offer',
+        entity_id: String(APP),
+        metadata: { brand_id: String(SHOPEE) },
+      });
+      await service.idle();
+
+      expect(brandModel.findById).toHaveBeenCalledWith(
+        String(SHOPEE),
+        expect.any(String),
+      );
+    });
+
+    it('given a grouping that moved programs out of other brands > then those brands are checked too, since their program in use may have left (#4537 review)', async () => {
+      const TARGET = new Types.ObjectId();
+      const OTHER = new Types.ObjectId();
+
+      service.heard({
+        action: 'brand.grouping.applied',
+        entity_type: 'brand',
+        entity_id: String(TARGET),
+        metadata: {
+          moved_from: [
+            { offer_id: String(APP), brand_id: String(SHOPEE) },
+            { offer_id: String(CPS), brand_id: String(OTHER) },
+            { offer_id: String(KOL), brand_id: String(SHOPEE) },
+          ],
+        },
+      });
+      await service.idle();
+
+      const checked = brandModel.findById.mock.calls.map(([id]) => String(id));
+      expect(checked.sort()).toEqual(
+        [String(TARGET), String(SHOPEE), String(OTHER)].sort(),
+      );
+    });
+
+    it('given a grouping undone > then the brands its programs went back to are checked too', async () => {
+      const TARGET = new Types.ObjectId();
+      offerModel.find.mockReturnValueOnce(
+        lean([{ _id: APP, brand_id: SHOPEE }]),
+      );
+
+      service.heard({
+        action: 'brand.grouping.undone',
+        entity_type: 'brand',
+        entity_id: String(TARGET),
+        metadata: { reverted: [String(APP)] },
+      });
+      await service.idle();
+
+      expect(offerModel.find).toHaveBeenCalledWith(
+        { _id: { $in: [APP] } },
+        'brand_id',
+      );
+      const checked = brandModel.findById.mock.calls.map(([id]) => String(id));
+      expect(checked.sort()).toEqual([String(TARGET), String(SHOPEE)].sort());
+    });
+
     it('given the brand switched off > then the brand itself is checked', async () => {
       service.heard({
         action: 'brand.switched_off',
@@ -482,6 +639,55 @@ describe('ProgramTakeoverService (#4537)', () => {
       });
 
       await expect(service.idle()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('the sweep (failing taps write no activity row)', () => {
+    const cronEnabled = process.env.CRON_ENABLED;
+    afterEach(() => {
+      if (cronEnabled === undefined) delete process.env.CRON_ENABLED;
+      else process.env.CRON_ENABLED = cronEnabled;
+    });
+
+    it('checks every brand with a saved order, one at a time, so a takeover by failing taps reaches the history', async () => {
+      delete process.env.CRON_ENABLED;
+      const OTHER = new Types.ObjectId();
+      brandModel.find.mockReturnValue(lean([{ _id: SHOPEE }, { _id: OTHER }]));
+      patch(APP, {
+        consecutive_mint_failures: 10,
+        mint_circuit_last_failure_at: new Date(),
+      });
+
+      await service.sweep();
+
+      expect(brandModel.find).toHaveBeenCalledWith(
+        { 'program_orders.0': { $exists: true } },
+        '_id',
+      );
+      expect(brandModel.findById.mock.calls.map(([id]) => String(id))).toEqual([
+        String(SHOPEE),
+        String(OTHER),
+      ]);
+      expect(activity.append.mock.calls[0][0].summary).toBe(
+        'Taps on Shopee TH - App kept failing, so Shopee TH - CPS (2nd) took over in Thailand',
+      );
+    });
+
+    it('given the stack that does not own the jobs (CRON_ENABLED=false) > then it does nothing', async () => {
+      process.env.CRON_ENABLED = 'false';
+
+      await service.sweep();
+
+      expect(brandModel.find).not.toHaveBeenCalled();
+    });
+
+    it('given a read that fails > then the sweep does not throw', async () => {
+      delete process.env.CRON_ENABLED;
+      brandModel.find.mockImplementation(() => ({
+        lean: jest.fn().mockRejectedValue(new Error('mongo down')),
+      }));
+
+      await expect(service.sweep()).resolves.toBeUndefined();
     });
   });
 });

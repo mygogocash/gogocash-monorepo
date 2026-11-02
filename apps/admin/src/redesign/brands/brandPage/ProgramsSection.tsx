@@ -11,6 +11,7 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { BrandPageView, BrandProgramme } from "@/types/brandPages";
 
 import Button, { ButtonLink } from "../../ui/Button";
+import ConfirmDialog from "../../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../../ui/DataTable";
 import FilterBar from "../../ui/FilterBar";
 import FormField from "../../ui/FormField";
@@ -53,16 +54,21 @@ const NOT_LIVE_TITLE = "Only a live program can be Primary";
  * #4537 (canvas page 2A): "Main link" is now the Primary. On a country tab the
  * rows follow the country's order (Primary, 2nd, 3rd …) and every other
  * program has a picker that moves it (`PUT .../order`, superadmin on the
- * server). Customers get the Primary; when it stops working, the next live
- * program in the order takes over. A country with no Primary yet offers Make
- * primary on its live programs. The All tab, and an API from before the
- * order, keep the brand-wide pick (`PUT .../main-link`).
+ * server). A pick asks first and saves only on the confirm, so an arrow key
+ * on the picker never moves a program by itself, and focus goes back to the
+ * picker after the save (WCAG 3.2.2, 2.4.3). Customers get the Primary; when
+ * it stops working, the next live program in the order takes over, once the
+ * order is saved: an order not saved yet says so, with Save this order. A
+ * country with no Primary yet offers Make primary on its live programs. The
+ * All tab, and an API from before the order, keep the brand-wide pick
+ * (`PUT .../main-link`).
  */
 export default function ProgramsSection({
   page,
   canEdit,
   onMakeMain,
   onMove,
+  onSaveOrder,
   onAddProgram,
 }: {
   page: BrandPageView;
@@ -72,6 +78,11 @@ export default function ProgramsSection({
   onMakeMain: (program: BrandProgramme) => Promise<void>;
   /** #4537: the order save. Resolves after the save; throws with the API's error. */
   onMove: (program: BrandProgramme, place: number) => Promise<void>;
+  /**
+   * #4537: saves this country's order as shown (an order not saved yet).
+   * Resolves after the save; throws with the API's error.
+   */
+  onSaveOrder?: () => Promise<void>;
   /**
    * Superadmin-only (#3983). Opens the Add program panel. Omit for viewers
    * and other roles so the button never shows.
@@ -83,6 +94,12 @@ export default function ProgramsSection({
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** A pick waiting for its confirm: nothing is saved before it. */
+  const [pending, setPending] = useState<{
+    program: BrandProgramme;
+    place: number;
+  } | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
 
   const isAll = page.view === ALL_TAB;
   const order = isAll ? null : (page.program_order ?? null);
@@ -106,6 +123,8 @@ export default function ProgramsSection({
   const needsPick = isAll
     ? page.countries_without_main
     : page.countries_without_main.filter((c) => c === page.view);
+  // An order the page shows but no admin saved: it is not followed yet.
+  const unsaved = Boolean(order && !order.saved && primaryId);
 
   const run = async (
     program: BrandProgramme,
@@ -134,6 +153,31 @@ export default function ProgramsSection({
       () => onMove(program, place),
       "The order could not be changed.",
     );
+  const saveOrder = (save: () => Promise<void>) =>
+    primary
+      ? run(primary, save, "The order could not be saved.")
+      : Promise.resolve();
+
+  /** The confirm of a pick: the save, and the dialog closes only on success. */
+  const confirmPending = async () => {
+    if (!pending) return;
+    const { program, place } = pending;
+    setBusyId(program.offer_id);
+    setPendingError(null);
+    try {
+      await onMove(program, place);
+      // Closing hands focus back to the picker that asked (ConfirmDialog).
+      setBusyId(null);
+      setPending(null);
+    } catch (e) {
+      setBusyId(null);
+      setPendingError(getApiErrorMessage(e, "The order could not be changed."));
+    }
+  };
+  const cancelPending = () => {
+    setPending(null);
+    setPendingError(null);
+  };
 
   const makePrimaryButton = (
     p: BrandProgramme,
@@ -156,6 +200,31 @@ export default function ProgramsSection({
     if (p.taps_failing) return "Taps failing · the next live one is used";
     return "Not in use · the next live one is used";
   };
+  /** The words of the confirm before a pick is saved. */
+  const pendingWords = (() => {
+    if (!pending) return null;
+    const { program, place } = pending;
+    const notSaved = unsaved
+      ? " This also saves the order, so from now on the next live program takes over when the Primary stops working."
+      : "";
+    if (place === 0) {
+      return {
+        title: `Make ${program.name} primary in ${where}?`,
+        consequence: `${where} customers get ${program.name}${
+          primary ? ` instead of ${primary.name}` : ""
+        }. The main link and Top Brands follow it.${notSaved}`,
+        confirmLabel: `Make ${program.name} primary`,
+      };
+    }
+    return {
+      title: `Move ${program.name} to ${placeWord(place)} in ${where}?`,
+      consequence: `${program.name} moves from ${placeWord(
+        program.place ?? 0,
+      )} to ${placeWord(place)}. Customers get it only when every live program above it stops working.${notSaved}`,
+      confirmLabel: `Move to ${placeWord(place)}`,
+    };
+  })();
+
   /** A program further down that customers get because the Primary can't serve. */
   const inUseSub = (p: BrandProgramme) => {
     if (!p.is_main || p.offer_id === primaryId) return undefined;
@@ -199,7 +268,13 @@ export default function ProgramsSection({
           label: placeWord(i),
           disabled: i === 0 && p.state !== "live",
         }))}
-        onChange={(e) => void move(p, Number(e.target.value))}
+        onChange={(e) => {
+          const to = Number(e.target.value);
+          if (to === place) return;
+          setError(null);
+          setPendingError(null);
+          setPending({ program: p, place: to });
+        }}
       />
     );
   };
@@ -264,14 +339,25 @@ export default function ProgramsSection({
       header: "Country",
       width: "minmax(0, 1fr)",
       cell: (p) => {
-        const elsewhere = p.main_in.filter((c) => c !== page.view);
+        // `main_in` is where it is in use; `primary_in` where it is the
+        // Primary of the order (absent on an older API: the same list).
+        const primaryIn = (p.primary_in ?? p.main_in).filter(
+          (c) => c !== page.view,
+        );
+        const inUseIn = p.main_in.filter(
+          (c) => c !== page.view && !primaryIn.includes(c),
+        );
+        const where = [
+          primaryIn.length
+            ? `Primary in ${joinNames(primaryIn.map(countryLabel))}`
+            : "",
+          inUseIn.length
+            ? `In use in ${joinNames(inUseIn.map(countryLabel))}`
+            : "",
+        ].filter(Boolean);
         return (
           <TextCell
-            sub={
-              !p.is_main && elsewhere.length
-                ? `Primary in ${joinNames(elsewhere.map(countryLabel))}`
-                : undefined
-            }
+            sub={!p.is_main && where.length ? where.join(" · ") : undefined}
           >
             {programCountries(p)}
           </TextCell>
@@ -337,6 +423,25 @@ export default function ProgramsSection({
           of the live programs with Make primary.
         </Notice>
       ) : null}
+      {unsaved ? (
+        <div className="flex flex-col items-start gap-2">
+          <Notice tone="rule">
+            This order in {where} is not saved yet, so it is not used: when the
+            Primary stops working, the 2nd does not take over. Save it to use
+            it.
+          </Notice>
+          {canEdit && onSaveOrder ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busyId !== null}
+              onClick={() => void saveOrder(onSaveOrder)}
+            >
+              Save this order
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       <FilterBar
         searchLabel="Search programs"
@@ -387,6 +492,16 @@ export default function ProgramsSection({
           minWidth={1000}
         />
       )}
+      <ConfirmDialog
+        open={pending !== null}
+        title={pendingWords?.title ?? ""}
+        consequence={pendingWords?.consequence ?? ""}
+        confirmLabel={pendingWords?.confirmLabel ?? ""}
+        busy={busyId !== null}
+        error={pendingError}
+        onConfirm={() => void confirmPending()}
+        onCancel={cancelPending}
+      />
     </section>
   );
 }

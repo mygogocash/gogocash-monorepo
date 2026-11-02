@@ -97,8 +97,13 @@ export type BrandProgramme = {
   is_worldwide: boolean;
   /** Countries this link works in; empty when worldwide. */
   countries: string[];
-  /** Countries where this link is the main link. */
+  /** Countries where this link is the main link: the one customers get. */
   main_in: string[];
+  /**
+   * #4537: countries where it is the Primary of the order. Differs from
+   * `main_in` while another program took over. Absent on an older API.
+   */
+  primary_in?: string[];
   /**
    * #4537: its place in this country's order (0 = Primary, 1 = 2nd …); null
    * on the All tab. Absent on an older API.

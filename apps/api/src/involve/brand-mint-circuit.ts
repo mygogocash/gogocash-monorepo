@@ -46,6 +46,35 @@ export function brandMintCircuitState(
   return 'open';
 }
 
+/**
+ * #4537: whether a stored row's taps fail right now, read from its raw
+ * fields: the circuit is open (failed in a row at the threshold, the last
+ * failure within the cooldown). Once the cooldown has passed a trial tap may
+ * run, so the row serves again. The brand page's program order and the
+ * customer list both read it, so they agree on who serves.
+ */
+export function brandMintCircuitIsOpen(
+  row: {
+    consecutive_mint_failures?: unknown;
+    mint_circuit_last_failure_at?: unknown;
+  },
+  now: Date,
+): boolean {
+  const failures = Number(row.consecutive_mint_failures);
+  if (!Number.isFinite(failures)) return false;
+  const last = row.mint_circuit_last_failure_at;
+  return (
+    brandMintCircuitState(
+      {
+        consecutive_mint_failures: failures,
+        mint_circuit_last_failure_at:
+          last instanceof Date || typeof last === 'string' ? last : null,
+      },
+      now,
+    ) === 'open'
+  );
+}
+
 export function assertBrandMintCircuitAllowsAttempt(
   snapshot: BrandMintCircuitSnapshot | null | undefined,
   now: Date = new Date(),
