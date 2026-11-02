@@ -178,6 +178,17 @@ Framing rules:
 - a sweep OK carried into a new sweep;
 - silence.
 
+## After he answers a batch
+
+Do these in order, before you start new work:
+
+1. **Record each decision on its card.** One comment per ticket: his words, the option they map to, and the date.
+2. **File the server tickets the defaults call for.** When a picked default leaves a server gap (a missing field, guard or scope), file it in the house style (`gogocash-issue-style`), add it to Project 17, and set Status to Ready. His answer covers only the tickets the batch named.
+3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page.
+4. **Add precedent rows** to `references/precedents.md`, as in "Keep this skill true".
+
+Production steps in the batch still need their own go (pattern 2).
+
 ## Gaps: no precedent, so ask neutrally
 
 - **When he will override a recommendation.** Only 3 cases, all leaning toward keeping members served and revenue flowing.
