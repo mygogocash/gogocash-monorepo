@@ -554,16 +554,29 @@ export function buildChart(
       : " Amounts in THB.";
   }
 
-  const empty =
-    sent && !bars.some((bar) => bar.value !== 0)
-      ? {
-          title: EMPTY_TITLE[key],
-          text:
-            key === "newMembers"
-              ? `No one joined between ${span(answer.period, "and")}.`
-              : `No partner sent a sale between ${span(answer.period, "and")}.`,
-        }
-      : null;
+  const between = span(answer.period, "and");
+  let empty: ChartView["empty"] = null;
+  if (sent && !bars.some((bar) => bar.value !== 0)) {
+    // The money chart is THB only: when sales came in another currency, or
+    // conversions came with no THB money, it must not say no sale came in.
+    const otherMoney = isMoney && hasOtherMoney(answer);
+    if (otherMoney || (isMoney && answer.kpis.current.conversionCount > 0)) {
+      empty = {
+        title: "No THB sales in this period",
+        text: otherMoney
+          ? `No sale in THB between ${between}. Other currencies are not in this chart.`
+          : `No sale in THB between ${between}.`,
+      };
+    } else {
+      empty = {
+        title: EMPTY_TITLE[key],
+        text:
+          key === "newMembers"
+            ? `No one joined between ${between}.`
+            : `No partner sent a sale between ${between}.`,
+      };
+    }
+  }
 
   return {
     title,
@@ -728,9 +741,21 @@ function thbSales(row: Parameters<typeof rowMoney>[0]): number {
 }
 
 /**
+ * What the brand table lists, said under its title and in the export. The
+ * server picks its brands by conversions (eight at most), not by sales, so a
+ * brand with high sales and few conversions can be missing: the page says
+ * so rather than claim a ranking by sales it cannot make.
+ */
+export function brandsSentence(sent: number): string {
+  const brands = sent > 1 ? `the ${formatCount(sent)} brands` : "the brands";
+  return `Ranked by THB sales, among ${brands} with the most conversions.`;
+}
+
+/**
  * The server sends its eight brands with the most conversions; the board
  * ranks them by sales, so they are put in order of their THB sales (each
  * currency's money is never compared with another's) and the top five kept.
+ * `brandsSentence` says this on the page.
  */
 export function buildBrands(answer: Answer): BrandRow[] {
   const totals = salesTotals(answer);
@@ -837,10 +862,28 @@ export function buildRisks(
 /* Export                                                              */
 /* ------------------------------------------------------------------ */
 
-/** "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G). */
-export function exportFileName(period: { from: string; to: string }): string {
+/**
+ * "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G). All starts
+ * at the server's 01/01/1970, which is no date anyone picked, so it is named
+ * "all-time", as the page says "All time".
+ */
+export function exportFileName(
+  range: ExecPeriod,
+  period: { from: string; to: string },
+): string {
   const dashed = (value: string) => day(value).replace(/\//g, "-");
-  return `executive-overview-${dashed(period.from)}-to-${dashed(period.to)}.csv`;
+  const from = range === "All" ? "all-time" : dashed(period.from);
+  return `executive-overview-${from}-to-${dashed(period.to)}.csv`;
+}
+
+/** The report's Period line: the dates, or "All time, to 02/11/2026". */
+function periodLine(
+  range: ExecPeriod,
+  period: { from: string; to: string },
+): string {
+  return range === "All"
+    ? `All time, to ${day(period.to)}`
+    : `${day(period.from)} to ${day(period.to)}`;
 }
 
 const CSV_COLUMNS = [
@@ -863,15 +906,18 @@ function plain(value: string): string {
  * the server does not send as "Not available yet", never 0.
  */
 export function buildExportCsv(input: {
+  range: ExecPeriod;
   period: { from: string; to: string };
   cards: readonly ScoreCard[];
   partners: PartnerList;
   brands: readonly BrandRow[];
+  /** Which brands the table lists (`brandsSentence`), as the page says. */
+  brandsSentence: string;
 }): string {
   const rows: CsvRow[] = [
     {
       section: "Period",
-      item: `${day(input.period.from)} to ${day(input.period.to)}`,
+      item: periodLine(input.range, input.period),
       value: "",
       unit: "",
       note: "",
@@ -907,6 +953,7 @@ export function buildExportCsv(input: {
     add("By partner", "Total", plain(line.value), line.unit);
   }
   const brands = "Top brands by sales";
+  if (input.brands.length > 0) add(brands, input.brandsSentence, "");
   for (const brand of input.brands) {
     for (const line of brand.sales) {
       add(

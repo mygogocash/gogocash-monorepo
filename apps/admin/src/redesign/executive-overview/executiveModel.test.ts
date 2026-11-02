@@ -10,6 +10,7 @@ import {
   buildExportCsv,
   buildPartners,
   buildRisks,
+  brandsSentence,
   chartTitle,
   exportFileName,
   loadingSentence,
@@ -62,6 +63,30 @@ describe("the scorecard sentence", () => {
     const answer = executiveAnswer();
     expect(scorecardSentence("30D", answer)).toBe(
       `${day(answer.period.from).slice(0, 5)} to ${day(answer.period.to)}, against the 30 days before. Pick a number to chart it.`,
+    );
+  });
+
+  it("says a one-day window is against the day before", () => {
+    const answer = executiveAnswer({
+      period: {
+        from: "2026-10-31T17:00:00.000Z",
+        to: "2026-11-01T16:59:59.999Z",
+      },
+    });
+    expect(scorecardSentence("This month", answer)).toBe(
+      "01/11 to 01/11/2026, against the day before. Pick a number to chart it.",
+    );
+  });
+
+  it("names no window before when the server sends none", () => {
+    const answer = executiveAnswer();
+    expect(
+      scorecardSentence("30D", {
+        ...answer,
+        kpis: { ...answer.kpis, prior: null },
+      }),
+    ).toBe(
+      `${day(answer.period.from).slice(0, 5)} to ${day(answer.period.to)}. Pick a number to chart it.`,
     );
   });
 
@@ -161,6 +186,48 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "newMembers"))).toEqual(["4 Down 33.3%"]);
   });
 
+  it("This month and Last month compare with the same number of days before", () => {
+    for (const period of ["This month", "Last month"] as const) {
+      const cards = buildCards(executiveAnswer(), period);
+      expect(read(card(cards, "sales"))).toEqual(["2,480,320.00 THB Up 8.2%"]);
+      expect(read(card(cards, "conversions"))).toEqual(["1,284 Up 16.5%"]);
+      expect(read(card(cards, "newMembers"))).toEqual(["312 Down 8.5%"]);
+      expect(read(card(cards, "members"))).toEqual(["18,240 Up 1.7%"]);
+    }
+  });
+
+  it("a currency only the period before had shows 0.00 in it, against what it had", () => {
+    const cards = buildCards(
+      executiveAnswer({
+        currencyBreakdown: [THB_NOW],
+        priorCurrencyBreakdown: [{ ...THB_NOW, gmv: 2292348 }, USD_BEFORE],
+      }),
+      "30D",
+    );
+    expect(read(card(cards, "sales"))).toEqual([
+      "2,480,320.00 THB Up 8.2%",
+      "0.00 USD Down 100.0%",
+    ]);
+  });
+
+  it("draws no trend line from a single point", () => {
+    const answer = executiveAnswer();
+    const cards = buildCards(
+      executiveAnswer({
+        statistics: {
+          ...answer.statistics,
+          day: {
+            description: "",
+            categories: ["2026-10-15"],
+            series: [{ name: "Sale Amount", data: [76000] }],
+          },
+        },
+      }),
+      "30D",
+    );
+    expect(card(cards, "sales")?.trend).toBeNull();
+  });
+
   it("All has no period before, so no card shows a change", () => {
     const cards = buildCards(executiveAnswer({ range: "all" }), "All");
     for (const c of cards) {
@@ -220,6 +287,20 @@ describe("buildChart", () => {
     );
   });
 
+  it("leaves out the other-currencies note when another currency has no money", () => {
+    const chart = buildChart(
+      executiveAnswer({
+        currencyBreakdown: [
+          THB_NOW,
+          { currency: "USD", conversions: 2, gmv: 0, payout: 0 },
+        ],
+      }),
+      "30D",
+      "sales",
+    );
+    expect(chart.sentence).toMatch(/ Amounts in THB\.$/);
+  });
+
   it("draws a short window by day, a bar for every day", () => {
     const answer = executiveAnswer({
       period: {
@@ -235,6 +316,68 @@ describe("buildChart", () => {
       ["15/10", 39],
     ]);
     expect(chart.bars[0].value).toBe(0);
+  });
+
+  it("draws every day of a calendar month: 31, 30 or 28 bars, with no figures over them", () => {
+    const months = [
+      ["2026-09-30T17:00:00.000Z", "2026-10-31T16:59:59.999Z", 31, "31/10"],
+      ["2026-08-31T17:00:00.000Z", "2026-09-30T16:59:59.999Z", 30, "30/09"],
+      ["2026-01-31T17:00:00.000Z", "2026-02-28T16:59:59.999Z", 28, "28/02"],
+    ] as const;
+    for (const [from, to, days, last] of months) {
+      const chart = buildChart(
+        executiveAnswer({ period: { from, to } }),
+        "Last month",
+        "sales",
+      );
+      expect(chart.bars).toHaveLength(days);
+      expect(chart.bars[chart.bars.length - 1].label).toBe(last);
+      expect(chart.showValues).toBe(false);
+    }
+  });
+
+  it("says so far only of a month the window stops inside", () => {
+    const answer = executiveAnswer({
+      period: {
+        from: "2026-08-02T17:00:00.000Z",
+        to: "2026-10-31T16:59:59.999Z",
+      },
+    });
+    const chart = buildChart(answer, "90D", "sales");
+    expect(chart.bars.map((b) => b.label)).toEqual(["Sep", "Oct"]);
+    expect(chart.sentence).not.toMatch(/runs to/);
+  });
+
+  it("1F: sales in another currency only: the THB chart says no THB sales, never that no partner sent a sale", () => {
+    const answer = executiveAnswer();
+    const stats = answer.statistics as NonNullable<typeof answer.statistics>;
+    const zero = (bundle: typeof stats.day) => ({
+      ...bundle,
+      series: bundle.series.map((s) => ({ ...s, data: s.data.map(() => 0) })),
+    });
+    const myrOnly = executiveAnswer({
+      kpis: {
+        ...answer.kpis,
+        current: {
+          ...answer.kpis.current,
+          conversionCount: 10,
+          conversionTotalSaleAmount: 0,
+          conversionTotalPayout: 0,
+        },
+      },
+      currencyBreakdown: [
+        { currency: "MYR", conversions: 10, gmv: 12000, payout: 300 },
+      ],
+      statistics: { ...stats, day: zero(stats.day), month: zero(stats.month) },
+    });
+    for (const key of ["sales", "commission"] as const) {
+      const chart = buildChart(myrOnly, "30D", key);
+      expect(chart.empty?.title).toBe("No THB sales in this period");
+      expect(chart.empty?.text).not.toMatch(/No partner sent a sale/);
+      expect(chart.empty?.text).toMatch(
+        /other currencies are not in this chart/i,
+      );
+    }
   });
 
   it("counts new members from the registrations, by month", () => {
@@ -338,9 +481,70 @@ describe("buildPartners", () => {
       "1,520.40 USD",
     ]);
   });
+
+  it("a currency with no money is not counted, so the shares stay of all sales", () => {
+    const partners = buildPartners(
+      executiveAnswer({
+        currencyBreakdown: [
+          THB_NOW,
+          { currency: "USD", conversions: 3, gmv: 0, payout: 0 },
+        ],
+      }),
+    );
+    expect(partners.rows[0].lines.map((l) => l.share)).toEqual([
+      "55% of sales",
+    ]);
+  });
 });
 
 describe("buildBrands", () => {
+  it("says the server picks the brands by conversions, and the page orders them by THB sales", () => {
+    expect(brandsSentence(8)).toBe(
+      "Ranked by THB sales, among the 8 brands with the most conversions.",
+    );
+    expect(brandsSentence(1)).toBe(
+      "Ranked by THB sales, among the brands with the most conversions.",
+    );
+  });
+
+  it("orders brands with the same THB sales by their conversions", () => {
+    const answer = executiveAnswer();
+    const [first] = answer.topOffers;
+    const same = (offerId: number, name: string, conversions: number) => ({
+      ...first,
+      offerId,
+      offerName: name,
+      conversions,
+      moneyByCurrency: [
+        { currency: "THB", conversions, gmv: 1000, payout: 10 },
+      ],
+    });
+    const brands = buildBrands({
+      ...answer,
+      topOffers: [same(1, "Fewer", 3), same(2, "More", 9)],
+    });
+    expect(brands.map((b) => b.name)).toEqual(["More", "Fewer"]);
+  });
+
+  it("pairs a brand's money with the page's by currency code, whatever its case", () => {
+    const answer = executiveAnswer();
+    const [first, second] = answer.topOffers;
+    const brands = buildBrands({
+      ...answer,
+      topOffers: [
+        second,
+        {
+          ...first,
+          moneyByCurrency: [
+            { currency: " thb ", conversions: 412, gmv: 806104, payout: 30580 },
+          ],
+        },
+      ],
+    });
+    expect(brands[0].name).toBe("Shopee TH");
+    expect(brands[0].sales.map((l) => l.share)).toEqual(["32.5%"]);
+  });
+
   it("shows the top five by sales, with commission and conversions", () => {
     const brands = buildBrands(executiveAnswer());
     expect(brands.map((b) => b.name)).toEqual([
@@ -408,6 +612,22 @@ describe("buildRisks", () => {
     expect(risks[0].link?.href).toBe("/withdraw?status=pending");
   });
 
+  it("reads a severity it does not know as Low, never High", () => {
+    const [risk] = buildRisks(
+      [
+        {
+          id: "odd",
+          severity: "critical" as "high",
+          title: "Odd",
+          body: "",
+          href: "/brands",
+        },
+      ],
+      () => true,
+    );
+    expect([risk.severity, risk.tone]).toEqual(["Low", "neutral"]);
+  });
+
   it("offers no link to a page the admin may not open, and never one off the admin", () => {
     const risks = buildRisks(
       [
@@ -436,21 +656,53 @@ describe("export", () => {
   it("names the file after the period", () => {
     const answer = executiveAnswer();
     const dash = (iso: string) => day(iso).replace(/\//g, "-");
-    expect(exportFileName(answer.period)).toBe(
+    expect(exportFileName("30D", answer.period)).toBe(
       `executive-overview-${dash(answer.period.from)}-to-${dash(answer.period.to)}.csv`,
     );
+  });
+
+  it("names All as all time, never as starting on 01/01/1970", () => {
+    const answer = executiveAnswer({
+      range: "all",
+      period: {
+        from: "1970-01-01T00:00:00.000Z",
+        to: "2026-11-02T05:00:00.000Z",
+      },
+    });
+    expect(exportFileName("All", answer.period)).toBe(
+      "executive-overview-all-time-to-02-11-2026.csv",
+    );
+    const csv = buildExportCsv({
+      range: "All",
+      period: answer.period,
+      cards: buildCards(answer, "All"),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    });
+    expect(csv.split("\r\n")[1]).toBe('Period,"All time, to 02/11/2026",,,');
+    expect(csv).not.toContain("1970");
   });
 
   it("writes every number the page shows, Not available yet included, one line per currency", () => {
     const answer = executiveAnswer({ currencyBreakdown: [THB_NOW, USD_NOW] });
     const csv = buildExportCsv({
+      range: "30D",
       period: answer.period,
       cards: buildCards(answer, "30D"),
       partners: buildPartners(answer),
       brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
     });
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("Section,Item,Value,Unit,Change or note");
+    expect(lines[1]).toBe(
+      `Period,${day(answer.period.from)} to ${day(answer.period.to)},,,`,
+    );
+    // The report says which brands it lists, as the page does.
+    expect(lines).toContain(
+      'Top brands by sales,"Ranked by THB sales, among the 6 brands with the most conversions.",,,',
+    );
     expect(lines).toContain(
       "Scorecard,Sales through GoGoCash,2480320.00,THB,Up 8.2%",
     );

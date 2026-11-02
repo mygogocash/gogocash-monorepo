@@ -527,9 +527,12 @@ const BRAND_COLUMNS: DataTableColumn<BrandRow>[] = [
 
 export function TopBrands({
   brands,
+  sentence,
   viewAllHref,
 }: {
   brands: readonly BrandRow[];
+  /** Which brands are listed: the server picks them by conversions. */
+  sentence: string;
   viewAllHref?: string;
 }) {
   const title = "Top brands by sales";
@@ -539,12 +542,17 @@ export function TopBrands({
       className="flex min-w-0 flex-col gap-2.5"
     >
       <div className="flex min-h-8 items-center gap-2">
-        <h2
-          id="exec-brands-title"
-          className="text-ggc-card-title text-ggc-ink m-0 flex-auto font-bold"
-        >
-          {title}
-        </h2>
+        <div className="flex min-w-0 flex-auto flex-col gap-0.5">
+          <h2
+            id="exec-brands-title"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            {title}
+          </h2>
+          {brands.length > 0 ? (
+            <p className="text-ggc-body text-ggc-ink-muted m-0">{sentence}</p>
+          ) : null}
+        </div>
         {viewAllHref && brands.length > 0 ? (
           <ButtonLink
             href={viewAllHref}

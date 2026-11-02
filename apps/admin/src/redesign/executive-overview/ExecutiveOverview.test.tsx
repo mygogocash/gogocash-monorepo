@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
+import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
 import { formatDateTimeLine, formatDateTimeParts } from "../format";
 import {
   THB_NOW,
@@ -63,10 +64,11 @@ import ExecutiveOverview from "./ExecutiveOverview";
 
 const day = (iso: string) => formatDateTimeParts(iso).date;
 
-function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function newClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderPage(client = newClient()) {
   return render(
     <QueryClientProvider client={client}>
       <ExecutiveOverview />
@@ -100,6 +102,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("ExecutiveOverview", () => {
@@ -110,6 +113,9 @@ describe("ExecutiveOverview", () => {
     });
     expect(sales).toHaveAttribute("aria-pressed", "true");
     expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
+    expect(document.body.textContent).toContain(
+      `Updated ${formatDateTimeLine(executiveAnswer().lastUpdated)}.`,
+    );
 
     expect(cardText("Sales through GoGoCash")).toContain(
       "2,480,320.00THBUp 8.2%",
@@ -134,6 +140,13 @@ describe("ExecutiveOverview", () => {
     expect(within(partners).getByText("55% of sales")).toBeTruthy();
 
     const brands = screen.getByRole("region", { name: "Top brands by sales" });
+    // The server picks the brands with the most conversions; the page only
+    // orders them, and says so.
+    expect(
+      within(brands).getByText(
+        "Ranked by THB sales, among the 6 brands with the most conversions.",
+      ),
+    ).toBeTruthy();
     expect(within(brands).getByText("Shopee TH")).toBeTruthy();
     expect(within(brands).queryByText("Tops Online")).toBeNull();
     expect(within(brands).getByText("Commission")).toBeTruthy();
@@ -222,6 +235,62 @@ describe("ExecutiveOverview", () => {
       await screen.findByRole("button", { name: /^Sales through GoGoCash/ }),
     ).toBeTruthy();
     expect(api.getDashboardInsights).toHaveBeenCalledTimes(2);
+  });
+
+  it("1D: a failed read over numbers already loaded shows none of them, and export is off", async () => {
+    // Open the page, leave it (a risk link), and come back while the
+    // numbers are still cached: the read runs again and fails.
+    const client = newClient();
+    const first = renderPage(client);
+    await screen.findByRole("region", { name: "By partner" });
+    first.unmount();
+
+    api.getDashboardInsights.mockRejectedValue(
+      new Error("Your session has ended. Sign in again."),
+    );
+    renderPage(client);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your session has ended. Sign in again.",
+    );
+    expect(screen.getAllByText("Not loaded")).toHaveLength(8);
+    for (const name of [
+      "By partner",
+      "Top brands by sales",
+      "Risks to look at",
+    ]) {
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    }
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(document.body.textContent).not.toContain("Updated ");
+    const exportButton = screen.getByRole("button", {
+      name: "Export numbers (CSV)",
+    });
+    expect(exportButton).toBeDisabled();
+    fireEvent.click(exportButton);
+    expect(api.downloadCsv).not.toHaveBeenCalled();
+  });
+
+  it("never shows sample numbers on a production build with no API", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Dashboard API is not configured for this production deployment.",
+    );
+    expect(api.getDashboardInsights).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "By partner" })).toBeNull();
+  });
+
+  it("an answer missing what the page reads is an error, never a broken page", async () => {
+    api.getDashboardInsights.mockResolvedValue({});
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      DASHBOARD_ANSWER_INCOMPLETE,
+    );
+    expect(screen.getAllByText("Not loaded")).toHaveLength(8);
+    expect(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    ).toBeDisabled();
   });
 
   it("a server refusal shows its own words", async () => {
@@ -321,10 +390,60 @@ describe("ExecutiveOverview", () => {
     for (const track of tracks) expect(track).not.toMatch(/content/);
   });
 
-  it("the custom range waits for the period picker: greyed, it cannot be used", async () => {
+  it("the custom range waits for the period picker: greyed, it cannot be used, and says why in words on the page", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    expect(screen.getByRole("button", { name: "Custom range" })).toBeDisabled();
+    const custom = screen.getByRole("button", { name: "Custom range" });
+    expect(custom).toBeDisabled();
+    // A disabled button takes no focus and a title shows on no touch
+    // screen, so the reason is visible text the button points at.
+    const reason = "Custom range comes with the new period picker.";
+    expect(screen.getByText(reason).tagName).not.toBe("BUTTON");
+    expect(custom).toHaveAccessibleDescription(reason);
+    expect(custom).not.toHaveAttribute("title");
+  });
+
+  it("View all opens the conversion list only for an admin who may open it", async () => {
+    renderPage();
+    const brands = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    expect(
+      within(brands).getByRole("link", {
+        name: "View all: Top brands by sales",
+      }),
+    ).toHaveAttribute("href", "/conversion");
+    cleanup();
+
+    permissions.can = (permission) =>
+      permission.endsWith(":view") && permission !== "conversion:view";
+    renderPage();
+    const hidden = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    expect(within(hidden).queryByRole("link")).toBeNull();
+  });
+
+  it("a brand logo that fails to load is replaced by the brand's initial", async () => {
+    const answer = executiveAnswer();
+    const [shopee, ...rest] = answer.topOffers;
+    api.getDashboardInsights.mockResolvedValue({
+      ...answer,
+      topOffers: [
+        { ...shopee, logoUrl: "https://cdn.example.com/shopee.png" },
+        ...rest,
+      ],
+    });
+    renderPage();
+    const brands = await screen.findByRole("region", {
+      name: "Top brands by sales",
+    });
+    const logo = brands.querySelector("img");
+    expect(logo).toHaveAttribute("src", "https://cdn.example.com/shopee.png");
+    expect(within(brands).queryByText("S")).toBeNull();
+    fireEvent.error(logo as HTMLImageElement);
+    expect(brands.querySelector("img")).toBeNull();
+    expect(within(brands).getByText("S")).toBeTruthy();
   });
 
   it("an admin who may not open withdrawals gets no link to them", async () => {

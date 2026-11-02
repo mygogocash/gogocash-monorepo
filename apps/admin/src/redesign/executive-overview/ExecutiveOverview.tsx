@@ -35,6 +35,7 @@ import {
   buildChart,
   buildExportCsv,
   buildPartners,
+  brandsSentence,
   buildRisks,
   chartTitle,
   exportFileName,
@@ -52,6 +53,8 @@ const VIEW_ALL_HREF = "/conversion";
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 const PURPOSE =
   "How the business did over a period: sales, money paid back, members and risks.";
+const CUSTOM_RANGE_NOTE_ID = "exec-custom-range-note";
+const CUSTOM_RANGE_NOTE = "Custom range comes with the new period picker.";
 
 /**
  * Home › Executive overview, the redesign (page 10, approved 24 Oct 2026,
@@ -94,27 +97,33 @@ export default function ExecutiveOverview() {
     return permission === null || can(permission);
   };
 
-  const data = query.data;
+  // A failed read keeps the numbers it had cached (React Query holds on to
+  // `data`), but those are not this read's numbers: none are drawn or
+  // exported under "Could not load" (board 1D).
+  const data = query.isError ? undefined : query.data;
   const loaded = data
     ? {
         cards: buildCards(data, period),
         chart: buildChart(data, period, picked),
         partners: buildPartners(data),
         brands: buildBrands(data),
+        brandsSentence: brandsSentence(data.topOffers.length),
         risks: buildRisks(data.alerts ?? [], mayOpen),
       }
     : null;
 
   function exportNumbers() {
     if (!data || !loaded) return;
-    const name = exportFileName(data.period);
+    const name = exportFileName(period, data.period);
     downloadCsv(
       name,
       buildExportCsv({
+        range: period,
         period: data.period,
         cards: loaded.cards,
         partners: loaded.partners,
         brands: loaded.brands,
+        brandsSentence: loaded.brandsSentence,
       }),
     );
     setToast({
@@ -191,13 +200,15 @@ export default function ExecutiveOverview() {
               onChange={setPeriod}
               label="Period"
             />
-            {/* A free range waits for the period picker of #4350: drawn greyed. */}
+            {/* A free range waits for the period picker of #4350: drawn
+                greyed, its reason in words below (a disabled button takes
+                no focus, and a title shows on no touch screen). */}
             <Button
               variant="secondary"
               size="header"
               icon="calendar"
               disabled
-              title="Not ready yet: it comes with the new period picker."
+              aria-describedby={CUSTOM_RANGE_NOTE_ID}
             >
               Custom range
             </Button>
@@ -211,6 +222,12 @@ export default function ExecutiveOverview() {
               Export numbers (CSV)
             </Button>
           </div>
+          <p
+            id={CUSTOM_RANGE_NOTE_ID}
+            className="text-ggc-caption text-ggc-ink-muted m-0 basis-full text-right"
+          >
+            {CUSTOM_RANGE_NOTE}
+          </p>
         </div>
         {body}
       </section>
@@ -227,6 +244,7 @@ export default function ExecutiveOverview() {
           </div>
           <TopBrands
             brands={loaded.brands}
+            sentence={loaded.brandsSentence}
             viewAllHref={mayOpen(VIEW_ALL_HREF) ? VIEW_ALL_HREF : undefined}
           />
           <Risks risks={loaded.risks} lastUpdated={data.lastUpdated} />
