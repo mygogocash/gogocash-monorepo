@@ -429,6 +429,37 @@ describe("termsModel: a save starts from the server's copy (review round 1)", ()
     });
   });
 
+  it("refuses a save after the saved terms were deleted since Edit (review round 2, finding 3)", () => {
+    const deleted = {
+      ok: false,
+      message:
+        "The saved terms were deleted after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.",
+    };
+    // Delete content on the classic tab: the server has no policy any more.
+    const baseline = draftFromPolicy(OLD);
+    expect(
+      buildTermsSavePlan({
+        categoryId: "cat-fashion",
+        policy: undefined,
+        baseline,
+        draft: { ...baseline, banner: { ...baseline.banner, th: "โปร" } },
+      }),
+    ).toEqual(deleted);
+    // Banner text alone was enough to have something to lose.
+    const bannerOnly = draftFromPolicy({
+      category_id: "cat-fashion",
+      banner: { primary_locale: "en", translations: { en: "Shop" } },
+    });
+    expect(
+      buildTermsSavePlan({
+        categoryId: "cat-fashion",
+        policy: undefined,
+        baseline: bannerOnly,
+        draft: { ...bannerOnly, terms: { th: "", en: "First terms" } },
+      }),
+    ).toEqual(deleted);
+  });
+
   it("a box the server changed to the same text is not a conflict", () => {
     const baseline = draftFromPolicy(OLD);
     const plan = buildTermsSavePlan({

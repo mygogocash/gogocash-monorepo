@@ -284,16 +284,27 @@ export function termsNameProblem(name: string): string | null {
   return `Saving terms here would rename “${name}” to “${normalized}”. Rename it on Category first.`;
 }
 
+function hasAnyText(draft: TermsDraft): boolean {
+  return TERMS_EDIT_LOCALES.some(
+    (code) => draft.terms[code] !== "" || draft.banner[code] !== "",
+  );
+}
+
 /**
  * A box this admin changed that the server changed too since Edit: saving
  * would overwrite someone else's newer text, so the save is refused. A box
- * the server changed to the very same text is not a conflict.
+ * the server changed to the very same text is not a conflict. Terms deleted
+ * since Edit (Delete content on the classic tab) are refused too, rather than
+ * asking for terms that are still on screen (review round 2, finding 3).
  */
 function saveConflict(
   policy: CategoryPolicyEntry | undefined,
   baseline: TermsDraft,
   draft: TermsDraft,
 ): string | null {
+  if (!policy && hasAnyText(baseline)) {
+    return "The saved terms were deleted after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.";
+  }
   const saved = draftFromPolicy(policy);
   for (const field of ["terms", "banner"] as const) {
     for (const code of changedLocales(draft[field], baseline[field])) {

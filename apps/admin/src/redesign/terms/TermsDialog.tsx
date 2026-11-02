@@ -93,6 +93,9 @@ function brandCountLine(state: BrandCountState): string {
  * list with the language switch, the terms in Markdown with the server's
  * character count, the banner text and the banner picture. Focus moves in on
  * open, Tab stays inside, Escape closes, and focus goes back to the opener.
+ *
+ * The shell (portal, trap, Escape, focus) is page code until the kit has a
+ * general Dialog; #5210 moves it there with ConfirmDialog and BestRateDialog.
  */
 export default function TermsDialog(props: TermsDialogProps) {
   const mounted = useSyncExternalStore(
@@ -126,6 +129,8 @@ function OpenTermsDialog({
   const bannerId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const wasBusy = useRef(false);
   const lastTooLong = useRef<TooLongField | null>(null);
   const returnFocusRef = useRef(returnFocus);
   useEffect(() => {
@@ -167,6 +172,22 @@ function OpenTermsDialog({
         ?.focus();
     }
   }, [tooLong, termsId, bannerId]);
+
+  // A save turns off the focused Save, and a browser then drops focus to
+  // <body>, outside the trap. Focus waits on the pop-up while it saves and
+  // goes back to Save after a refusal (review round 2, finding 4).
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === dialog;
+    if (busy) {
+      if (lost || dialog.contains(active)) dialog.focus();
+    } else if (wasBusy.current && lost) {
+      saveRef.current?.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy]);
 
   // Capture phase: runs before any handler on the page behind.
   useEffect(() => {
@@ -375,7 +396,11 @@ function OpenTermsDialog({
               <Button variant="secondary" disabled={busy} onClick={onClose}>
                 Cancel
               </Button>
-              <Button disabled={busy || changes === 0} onClick={onSave}>
+              <Button
+                ref={saveRef}
+                disabled={busy || changes === 0}
+                onClick={onSave}
+              >
                 {busy ? "Saving…" : "Save terms"}
               </Button>
             </div>

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import CategoryIcon, {
   resolveCategoryIconKey,
@@ -167,7 +167,8 @@ export default function TermsPage() {
   const [search, setSearch] = useState("");
   const visibleRows = filterTermsRows(rows, { frame, search });
 
-  const [opening, setOpening] = useState(false);
+  // The category whose Edit is reading the server's copy (finding 5, round 2).
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [locale, setLocale] = useState<TermsLocale>("th");
   const [tooLong, setTooLong] = useState<TooLongField | null>(null);
@@ -182,6 +183,11 @@ export default function TermsPage() {
   const barRef = useRef<HTMLDivElement>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const lastEdited = useRef<string | null>(null);
+  // The edit as last drawn, for a save that ends after the page moved on.
+  const editingRef = useRef<Editing | null>(editing);
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
 
   const categoryById = (id: string | null | undefined) =>
     id ? (categories.find((row) => row._id === id) ?? null) : null;
@@ -245,27 +251,36 @@ export default function TermsPage() {
     },
     // The save stays running, and Edit off, until the list shows the saved
     // copy; the brand count does not change with terms and is not read again.
-    onSuccess: async (result) => {
+    onSuccess: async (result, { categoryId }) => {
       request.current = null;
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CATEGORIES_KEY }),
         queryClient.invalidateQueries({ queryKey: POLICIES_KEY }),
       ]);
-      setEditing(null);
-      setDialogOpen(false);
-      setTooLong(null);
-      setSaveError(null);
+      // A save closes only the edit it wrote, never one opened since
+      // (review round 2, finding 2).
+      if (editingRef.current?.categoryId === categoryId) {
+        setEditing(null);
+        setDialogOpen(false);
+        setTooLong(null);
+        setSaveError(null);
+      }
       setToast({
         title: `Terms saved for ${result.categoryName}`,
         text: `${result.languages ? `In ${result.languages}. ` : ""}Brands that picked this category earlier keep their saved copy.`,
       });
     },
-    onError: (error) => {
-      setSaveError(
+    onError: (error, { categoryId }) => {
+      const message =
         error instanceof TermsSaveRefused
           ? error.message
-          : getApiErrorMessage(error, "The terms could not be saved."),
-      );
+          : getApiErrorMessage(error, "The terms could not be saved.");
+      // Never shown in another category's pop-up.
+      if (editingRef.current?.categoryId !== categoryId) {
+        setToast({ title: "The terms were not saved", text: message });
+        return;
+      }
+      setSaveError(message);
       setDialogOpen(true);
     },
   });
@@ -273,7 +288,7 @@ export default function TermsPage() {
   async function startEdit(id: string) {
     request.current = null;
     lastEdited.current = id;
-    setOpening(true);
+    setOpeningId(id);
     // Edit starts from the server's copy. If it cannot be read, the copy on
     // screen is used; the save reads the server again either way.
     let category = categoryById(id);
@@ -285,7 +300,7 @@ export default function TermsPage() {
     } catch {
       // Keep the copy on screen.
     }
-    setOpening(false);
+    setOpeningId(null);
     if (!category) {
       setToast({
         title: "This category is no longer active",
@@ -312,7 +327,7 @@ export default function TermsPage() {
   }
 
   function onEdit(id: string) {
-    if (opening) return;
+    if (openingId !== null) return;
     setToast(null);
     if (editing && changes > 0) {
       if (editing.categoryId === id) {
@@ -405,6 +420,9 @@ export default function TermsPage() {
       hideHeader: true,
       width: "88px",
       align: "end",
+      // While one Edit reads the server's copy it says so, and no other Edit
+      // can start (review round 2, finding 5). The pressed one stays on so it
+      // keeps focus (finding 4); onEdit ignores a second press.
       cell: (row) => (
         <Button
           ref={(node: HTMLButtonElement | null) => {
@@ -414,11 +432,14 @@ export default function TermsPage() {
           variant="secondary"
           size="sm"
           aria-label={`Edit terms for ${row.name}`}
-          aria-busy={opening || undefined}
-          disabled={saveMutation.isPending}
+          aria-busy={openingId === row.id || undefined}
+          disabled={
+            saveMutation.isPending ||
+            (openingId !== null && openingId !== row.id)
+          }
           onClick={() => onEdit(row.id)}
         >
-          Edit
+          {openingId === row.id ? "Opening…" : "Edit"}
         </Button>
       ),
     });
@@ -629,6 +650,9 @@ export default function TermsPage() {
         onConfirm={() => {
           const next = pendingEdit;
           setPendingEdit(null);
+          // The draft goes now, not when the next one opens, so the bar
+          // cannot save it in between (review round 2, finding 2).
+          discard();
           if (next) void startEdit(next);
         }}
         onCancel={() => setPendingEdit(null)}

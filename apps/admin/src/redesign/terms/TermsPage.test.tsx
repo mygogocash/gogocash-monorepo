@@ -932,3 +932,302 @@ describe("TermsPage: the classic tab stays one press away (review round 1, findi
     expect(link.getAttribute("href")).toBe("/brands?tab=policy&classic=1");
   });
 });
+
+describe("TermsPage: each round-1 rule has its own test (review round 2, finding 1)", () => {
+  it("R1 a picture-only save sends the picked file as the banner", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    const file = new File([new Uint8Array([1, 2, 3])], "banner.png", {
+      type: "image/png",
+    });
+    await user.upload(
+      within(dialog).getByLabelText("Banner picture") as HTMLInputElement,
+      file,
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(1);
+    });
+    expect(api.saveCategoryTerms.mock.calls[0][0].defaultBanner).toBe(file);
+    expect(await screen.findByText("Terms saved for Fashion")).toBeTruthy();
+  });
+
+  it("R8 after a save there is nothing left to save", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(await screen.findByText("Terms saved for Fashion")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBe(
+      null,
+    );
+  });
+
+  it("R12 R13 R16 while a save runs, nothing in the pop-up can change", async () => {
+    api.saveCategoryTerms.mockReturnValue(new Promise(() => {}));
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await within(dialog).findByRole("button", { name: "Saving…" });
+    expect(
+      within(dialog).getByRole("button", { name: "Close" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "ไทย · Thai" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "English" }),
+    ).toBeDisabled();
+    expect(termsBox(dialog)).toBeDisabled();
+    expect(within(dialog).getByLabelText("Banner text")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Banner picture")).toBeDisabled();
+    expect(
+      within(dialog).queryByRole("button", { name: /banner picture/ }),
+    ).toBeNull();
+  });
+
+  it("R14 a retry with changed text gets a new request key", async () => {
+    api.saveCategoryTerms.mockRejectedValueOnce(new Error("Network Error"));
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await within(dialog).findByRole("alert");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่กว่า" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(2);
+    });
+    const [first, second] = api.saveCategoryTerms.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(second.policy.terms.translations.th).toBe("ใหม่กว่า");
+    expect(second.requestKey).toMatch(/^policy-save-/);
+    expect(second.requestKey).not.toBe(first.requestKey);
+  });
+
+  it("R3 opening moves focus to the terms box", async () => {
+    const { dialog } = await openEditor("Fashion");
+    expect(termsBox(dialog)).toHaveFocus();
+  });
+
+  it("R2 Tab and Shift+Tab stay inside the pop-up", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    const save = within(dialog).getByRole("button", { name: "Save terms" });
+    save.focus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(save).toHaveFocus();
+  });
+
+  it("R18 when Edit cannot read the server, it opens on the copy on screen", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    api.listCategoryPolicies.mockRejectedValueOnce(new Error("Network Error"));
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Fashion" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Terms: Fashion",
+    });
+    expect(termsBox(dialog).value).toBe("ต้องรอร้านค้าอนุมัติ");
+  });
+
+  it("R4 every Edit starts in Thai", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    await user.click(within(dialog).getByRole("button", { name: "English" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Travel" }),
+    );
+    const travel = await screen.findByRole("dialog", {
+      name: "Terms: Travel",
+    });
+    expect(
+      within(travel)
+        .getByRole("button", { name: "ไทย · Thai" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("R5 typing clears a refusal that no longer applies", async () => {
+    api.saveCategoryTerms.mockRejectedValueOnce({
+      response: { status: 409, data: { message: "Category is busy." } },
+    });
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    expect(await within(dialog).findByText("Category is busy.")).toBeTruthy();
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่อีก" } });
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("TermsPage: the lower findings of review round 2", () => {
+  it("finding 5 (and R7): the pressed Edit says Opening…, and no other Edit can start", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("table", { name: "Terms by category" });
+    let release: () => void = () => {};
+    api.listCategoryPolicies.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(POLICIES.map((policy) => ({ ...policy })));
+        }),
+    );
+    const fashion = screen.getByRole("button", {
+      name: "Edit terms for Fashion",
+    });
+    const travel = screen.getByRole("button", {
+      name: "Edit terms for Travel",
+    });
+    await user.click(fashion);
+    expect(fashion.textContent).toBe("Opening…");
+    expect(fashion.getAttribute("aria-busy")).toBe("true");
+    // The pressed Edit stays on, so a browser keeps focus on it (finding 4).
+    expect(fashion).not.toBeDisabled();
+    expect(fashion).toHaveFocus();
+    expect(travel.textContent).toBe("Edit");
+    expect(travel.getAttribute("aria-busy")).toBeNull();
+    expect(travel).toBeDisabled();
+    // A second press on the opening Edit, and a press on another, do nothing.
+    await user.click(fashion);
+    fireEvent.click(travel);
+
+    release();
+    expect(
+      await screen.findByRole("dialog", { name: "Terms: Fashion" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Terms: Travel" })).toBeNull();
+    // Read on load and once for the one Edit.
+    expect(api.listCategoryPolicies).toHaveBeenCalledTimes(2);
+    expect(fashion.textContent).toBe("Edit");
+  });
+
+  it("finding 2: Discard and edit drops the old draft at once, so the bar cannot save it", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "DISCARDED" } });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    let release: () => void = () => {};
+    api.listCategoryPolicies.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(POLICIES.map((policy) => ({ ...policy })));
+        }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Edit terms for Travel" }),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Discard the unsaved terms?" }),
+      ).getByRole("button", { name: "Discard and edit Travel" }),
+    );
+    // Travel's read is still out: the discarded Fashion draft is gone already.
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBe(
+      null,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Save terms for Fashion" }),
+    ).toBeNull();
+
+    release();
+    const travel = await screen.findByRole("dialog", {
+      name: "Terms: Travel",
+    });
+    fireEvent.change(termsBox(travel), { target: { value: "Travel draft" } });
+    expect(termsBox(travel).value).toBe("Travel draft");
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+  });
+
+  it("finding 3: terms deleted on the classic tab after Edit are named, not 'write the terms'", async () => {
+    const { user, dialog } = await openEditor("Fashion");
+    api.listCategoryPolicies.mockResolvedValue(
+      POLICIES.filter((policy) => policy.category_id !== "cat-fashion").map(
+        (policy) => ({ ...policy }),
+      ),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Banner text"), {
+      target: { value: "ช้อปรับเงินคืน" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "The saved terms were deleted after you pressed Edit. Copy your text, press Discard, and press Edit again to start from the saved copy.",
+    );
+    expect(api.saveCategoryTerms).not.toHaveBeenCalled();
+  });
+
+  it("finding 4: focus stays in the pop-up while it saves and comes back to Save after a refusal", async () => {
+    let refuse: (reason: unknown) => void = () => {};
+    api.saveCategoryTerms.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    const { user, dialog } = await openEditor("Fashion");
+    fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    );
+    await waitFor(() => {
+      expect(api.saveCategoryTerms).toHaveBeenCalledTimes(1);
+    });
+    // The pressed Save is off now; focus is on the pop-up, not a dead button.
+    expect(dialog).toHaveFocus();
+
+    refuse({
+      response: { status: 409, data: { message: "Category is busy." } },
+    });
+    expect(await within(dialog).findByText("Category is busy.")).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: "Save terms" }),
+    ).toHaveFocus();
+  });
+
+  it("finding 4: after a save, focus goes back to the row's Edit once it is on again", async () => {
+    const { user, dialog, edit } = await openEditor("Fashion");
+    const disabledWhenFocused: boolean[] = [];
+    const focus = HTMLElement.prototype.focus;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "focus")
+      .mockImplementation(function (this: HTMLElement, options) {
+        if (this === edit) {
+          disabledWhenFocused.push((this as HTMLButtonElement).disabled);
+        }
+        return focus.call(this, options);
+      });
+    try {
+      fireEvent.change(termsBox(dialog), { target: { value: "ใหม่" } });
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save terms" }),
+      );
+      expect(await screen.findByText("Terms saved for Fashion")).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+    // A browser will not focus a disabled button: focus would land on <body>.
+    expect(disabledWhenFocused).toEqual([false]);
+    expect(edit).toHaveFocus();
+  });
+});
