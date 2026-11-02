@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+
+import type { AppChromeView, ProductAccessGrantRow } from "@/lib/api";
+
+import {
+  brakeWord,
+  everyoneConsequence,
+  grantLabel,
+  joinNames,
+  modeForLabel,
+  offCountriesLabel,
+  productCountries,
+} from "./productAccessModel";
+
+/** A chrome matrix with only the parts this page reads. */
+function chrome(
+  live: Record<string, Array<"spend" | "compare">>,
+  codes: readonly string[],
+): AppChromeView["chrome"] {
+  return Object.fromEntries(
+    codes.map((code) => [
+      code,
+      {
+        features: {
+          spend: live[code]?.includes("spend") ? "live" : "hidden",
+          compare: live[code]?.includes("compare") ? "live" : "hidden",
+        },
+      },
+    ]),
+  ) as unknown as AppChromeView["chrome"];
+}
+
+const NINE = ["TH", "VN", "PH", "LA", "MY", "ID", "SG", "KH", "MM"];
+
+describe("productCountries", () => {
+  it("given Thailand on of nine > then Thailand on and 8 off", () => {
+    const countries = productCountries(
+      chrome({ TH: ["spend"] }, NINE),
+      "spend",
+    );
+    expect(countries.on).toEqual(["Thailand"]);
+    expect(countries.offCount).toBe(8);
+    expect(countries.total).toBe(9);
+  });
+
+  it("given a feature that is only hidden > then it is not on", () => {
+    const countries = productCountries(
+      chrome({ TH: ["spend"] }, NINE),
+      "compare",
+    );
+    expect(countries.on).toEqual([]);
+    expect(countries.offCount).toBe(9);
+  });
+});
+
+describe("offCountriesLabel", () => {
+  it("names the rest after the ones that are on", () => {
+    expect(offCountriesLabel({ on: ["Thailand"], offCount: 8, total: 9 })).toBe(
+      "The other 8 countries",
+    );
+    expect(offCountriesLabel({ on: ["Thailand"], offCount: 1, total: 2 })).toBe(
+      "The other country",
+    );
+  });
+
+  it("says all when none is on, and nothing when all are on", () => {
+    expect(offCountriesLabel({ on: [], offCount: 9, total: 9 })).toBe(
+      "All 9 countries",
+    );
+    expect(offCountriesLabel({ on: [], offCount: 1, total: 1 })).toBe(
+      "The one country",
+    );
+    expect(
+      offCountriesLabel({ on: ["Thailand"], offCount: 0, total: 1 }),
+    ).toBeNull();
+  });
+});
+
+describe("joinNames", () => {
+  it("joins one, two and three names in sentence form", () => {
+    expect(joinNames(["Thailand"])).toBe("Thailand");
+    expect(joinNames(["Thailand", "Vietnam"])).toBe("Thailand and Vietnam");
+    expect(joinNames(["Thailand", "Vietnam", "Laos"])).toBe(
+      "Thailand, Vietnam and Laos",
+    );
+  });
+});
+
+describe("modeForLabel", () => {
+  it("maps each drawn choice to the API mode", () => {
+    expect(modeForLabel("Off")).toBe("off");
+    expect(modeForLabel("Only members on the list")).toBe("allowlist");
+    expect(modeForLabel("Everyone")).toBe("everyone");
+  });
+});
+
+describe("brakeWord", () => {
+  it("given COMPARE_ENABLED=1 (api_brake_on true) > then the brake is off", () => {
+    expect(brakeWord(true)).toBe("off");
+  });
+
+  it("given the API brake closed > then the brake is on", () => {
+    expect(brakeWord(false)).toBe("on");
+  });
+});
+
+describe("grantLabel", () => {
+  const row: ProductAccessGrantRow = {
+    user_id: "64f2a1c9e3b07d5a1c2e9f40",
+    email: "nattaya@example.com",
+    phone: "+66812345678",
+    granted_by: "admin",
+    granted_at: "2026-10-12T03:00:00.000Z",
+  };
+
+  it("prefers the email, then the phone", () => {
+    expect(grantLabel(row)).toBe("nattaya@example.com");
+    expect(grantLabel({ ...row, email: null })).toBe("+66812345678");
+  });
+
+  it("is null when the row has neither", () => {
+    expect(grantLabel({ ...row, email: null, phone: null })).toBeNull();
+  });
+});
+
+describe("everyoneConsequence", () => {
+  it("given the count > then the countries and the number, and the list stays", () => {
+    const text = everyoneConsequence("spend", ["Thailand"], {
+      kind: "count",
+      value: 41280,
+    });
+    expect(text).toContain(
+      "Every member in Thailand can use GoGoSpend at once.",
+    );
+    expect(text).toContain("Members it reaches: 41,280.");
+    expect(text).toContain("The member list stays saved.");
+  });
+
+  it("given a refusal (R112) > then the API's words and no number", () => {
+    const text = everyoneConsequence("spend", ["Thailand", "Vietnam"], {
+      kind: "refused",
+      words: "This record is outside your assigned markets.",
+    });
+    expect(text).toContain("Thailand and Vietnam");
+    expect(text).toContain(
+      "Members it reaches: not shown. This record is outside your assigned markets.",
+    );
+    expect(text).not.toMatch(/\d/);
+  });
+
+  it("given no route yet > then waiting on the server", () => {
+    expect(
+      everyoneConsequence("spend", ["Thailand"], { kind: "waiting" }),
+    ).toContain("Members it reaches: waiting on the server.");
+  });
+
+  it("given the count is running > then counting", () => {
+    expect(
+      everyoneConsequence("spend", ["Thailand"], { kind: "loading" }),
+    ).toContain("Counting the members it reaches…");
+  });
+
+  it("given a failed count > then could not count with the words", () => {
+    expect(
+      everyoneConsequence("spend", ["Thailand"], {
+        kind: "failed",
+        words: "Internal server error",
+      }),
+    ).toContain("Members it reaches: could not count. Internal server error");
+  });
+
+  it("given no country is on > then nobody until Markets switches one on", () => {
+    const text = everyoneConsequence("spend", [], { kind: "count", value: 0 });
+    expect(text).toContain(
+      "GoGoSpend is switched on in no country, so nobody can use it until a country is switched on in Markets.",
+    );
+  });
+
+  it("given GoGoCompare > then visitors who are not signed in are named", () => {
+    expect(
+      everyoneConsequence("compare", ["Thailand"], { kind: "count", value: 5 }),
+    ).toContain(
+      "Visitors who are not signed in can use it too; they are not counted.",
+    );
+  });
+});

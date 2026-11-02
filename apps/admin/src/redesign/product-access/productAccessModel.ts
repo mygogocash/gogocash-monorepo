@@ -1,0 +1,159 @@
+import type {
+  AppChromeView,
+  ProductAccessGrantRow,
+  ProductAccessMode,
+  ProductAccessProduct,
+} from "@/lib/api";
+import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
+
+/**
+ * Page 29, Members > Product access (#4215): the words and the small sums the
+ * page draws. Wording from the boards `Access*.dc.html` (27 Oct 2026).
+ */
+
+/** Every product-access read and write lives under this query key. */
+export const PRODUCT_ACCESS_KEY = ["product-access"] as const;
+
+export const PRODUCTS: readonly ProductAccessProduct[] = ["spend", "compare"];
+
+export const PRODUCT_NAME: Record<ProductAccessProduct, string> = {
+  spend: "GoGoSpend",
+  compare: "GoGoCompare",
+};
+
+export const PRODUCT_JOB: Record<ProductAccessProduct, string> = {
+  spend: "Track daily spending in the app.",
+  compare: "Compare one product's price across shops.",
+};
+
+/** The three choices in the board's order. */
+export const MODE_CHOICES = [
+  "Off",
+  "Only members on the list",
+  "Everyone",
+] as const;
+
+export type ModeChoice = (typeof MODE_CHOICES)[number];
+
+export const MODE_LABEL: Record<ProductAccessMode, ModeChoice> = {
+  off: "Off",
+  allowlist: "Only members on the list",
+  everyone: "Everyone",
+};
+
+export function modeForLabel(label: ModeChoice): ProductAccessMode {
+  if (label === MODE_LABEL.everyone) return "everyone";
+  if (label === MODE_LABEL.allowlist) return "allowlist";
+  return "off";
+}
+
+/**
+ * Where a product's app menu switch is live (Markets owns it; read only
+ * here). Every country the matrix knows counts, in the Markets order.
+ */
+export type ProductCountries = {
+  /** The names of the countries where it is on. */
+  on: string[];
+  offCount: number;
+  total: number;
+};
+
+export function productCountries(
+  chrome: AppChromeView["chrome"],
+  product: ProductAccessProduct,
+): ProductCountries {
+  const codes = orderedMarketCodes(Object.keys(chrome));
+  const on = codes.filter(
+    (code) => chrome[code]?.features?.[product] === "live",
+  );
+  return {
+    on: on.map((code) => marketDisplayName(code)),
+    offCount: codes.length - on.length,
+    total: codes.length,
+  };
+}
+
+/** The grey entry after the green ones; null when no country is off. */
+export function offCountriesLabel(countries: ProductCountries): string | null {
+  const { on, offCount, total } = countries;
+  if (offCount === 0) return null;
+  if (on.length === 0) {
+    return total === 1 ? "The one country" : `All ${total} countries`;
+  }
+  return offCount === 1
+    ? "The other country"
+    : `The other ${offCount} countries`;
+}
+
+/** "Thailand", "Thailand and Vietnam", "Thailand, Vietnam and Laos". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The price check safety brake as the board words it. `api_brake_on` is
+ * `COMPARE_ENABLED=1` on the API: price checks run, so the brake is off.
+ */
+export function brakeWord(apiBrakeOn: boolean): "on" | "off" {
+  return apiBrakeOn ? "off" : "on";
+}
+
+/** How a listed member is named: the email, else the phone, else null. */
+export function grantLabel(grant: ProductAccessGrantRow): string | null {
+  return grant.email ?? grant.phone ?? null;
+}
+
+/** Where the "Members it reaches" number stands (BE-02, #4906). */
+export type Reach =
+  | { kind: "loading" }
+  | { kind: "count"; value: number }
+  /** 403: the admin does not see every country where it is on (R112). */
+  | { kind: "refused"; words: string }
+  /** 404: this API has no reach route yet. */
+  | { kind: "waiting" }
+  | { kind: "failed"; words: string };
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+function reachLine(reach: Reach): string {
+  switch (reach.kind) {
+    case "loading":
+      return "Counting the members it reaches…";
+    case "count":
+      return `Members it reaches: ${COUNT.format(reach.value)}.`;
+    case "refused":
+      return `Members it reaches: not shown. ${reach.words}`;
+    case "waiting":
+      return "Members it reaches: waiting on the server.";
+    case "failed":
+      return `Members it reaches: could not count. ${reach.words}`;
+  }
+}
+
+/** The 1B question's one paragraph: who it opens to, how many, the list stays. */
+export function everyoneConsequence(
+  product: ProductAccessProduct,
+  countriesOn: readonly string[],
+  reach: Reach,
+): string {
+  const name = PRODUCT_NAME[product];
+  const parts =
+    countriesOn.length === 0
+      ? [
+          `${name} is switched on in no country, so nobody can use it until a country is switched on in Markets.`,
+        ]
+      : [
+          `Every member in ${joinNames(countriesOn)} can use ${name} at once.`,
+          reachLine(reach),
+        ];
+  if (product === "compare") {
+    parts.push(
+      "Visitors who are not signed in can use it too; they are not counted.",
+    );
+  }
+  parts.push(
+    `The member list stays saved. Switch back to "${MODE_LABEL.allowlist}" to use it again.`,
+  );
+  return parts.join(" ");
+}
