@@ -244,4 +244,207 @@ describe("CreateBrandForm policy behavior", () => {
       expect(submitted.get("custom_terms")).toBe("");
     },
   );
+
+  async function listsLoaded(queryClient: QueryClient) {
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState(["policyList", "create-brand"])?.status,
+      ).toBe("success");
+      expect(
+        queryClient.getQueryState(["getCategory", "create-brand-policy"])
+          ?.status,
+      ).toBe("success");
+    });
+  }
+
+  async function createBrand(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByLabelText(/Brand name/i), "Terms Brand");
+    await user.type(
+      screen.getByLabelText(/Affiliate tracking URL/i),
+      "https://merchant.example/track",
+    );
+    await user.click(screen.getByRole("button", { name: "Create brand" }));
+    await waitFor(() => {
+      expect(mocks.createBrandFromAffiliate).toHaveBeenCalledTimes(1);
+    });
+    return mocks.createBrandFromAffiliate.mock.calls[0]?.[0] as FormData;
+  }
+
+  // #4968 H1: the member app shows a category's English text first and never
+  // its extra terms. A Thai-first preview with extra terms is what members
+  // read only when it is stored, so it is.
+  it(
+    "creates a brand on an untouched template the app would show differently with that text stored (H1)",
+    { timeout: 15_000 },
+    async () => {
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/offer/admin/category/list") {
+          return Promise.resolve([
+            {
+              _id: "shopping",
+              name: "Shopping",
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+            },
+          ]);
+        }
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "th",
+                translations: { th: "ข้อกำหนดช้อปปิ้ง", en: "Shopping terms" },
+                additional_terms: { th: "ไม่รวมค่าส่ง" },
+              },
+            },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const user = userEvent.setup({ delay: null });
+
+      renderForm(queryClient);
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue(
+          "ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง",
+        );
+      });
+      const submitted = await createBrand(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe(
+        "ข้อกำหนดช้อปปิ้ง\n\nไม่รวมค่าส่ง",
+      );
+    },
+  );
+
+  // #4968 F5: with no pick, a new brand follows its brand-category label's
+  // category, so the preview and the comparison use that category.
+  it(
+    "previews and follows the brand-category label's category, not Shopping (F5)",
+    { timeout: 15_000 },
+    async () => {
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/offer/admin/category/list") {
+          return Promise.resolve([
+            {
+              _id: "shopping",
+              name: "Shopping",
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+            },
+            {
+              _id: "travel",
+              name: "Travel",
+              createdAt: "2026-01-02",
+              updatedAt: "2026-01-02",
+            },
+          ]);
+        }
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "en",
+                translations: { en: "Shopping terms" },
+              },
+            },
+            {
+              category_id: "travel",
+              terms: {
+                primary_locale: "en",
+                translations: { en: "Travel terms" },
+              },
+            },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const user = userEvent.setup({ delay: null });
+
+      renderForm(queryClient);
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Shopping terms");
+      });
+      await user.click(screen.getByRole("switch", { name: "Brand category" }));
+      const label = await waitFor(() => {
+        const select = document.getElementById(
+          "create-brand-tag-brand-category",
+        );
+        if (!(select instanceof HTMLSelectElement)) {
+          throw new Error("Expected the brand category tag select");
+        }
+        expect(select).not.toBeDisabled();
+        return select;
+      });
+      await user.selectOptions(label, "Travel");
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Travel terms");
+      });
+      const submitted = await createBrand(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
+      expect(JSON.parse(String(submitted.get("offer_display_tags")))).toEqual(
+        expect.objectContaining({
+          brand_category_enabled: true,
+          brand_category_label: "Travel",
+        }),
+      );
+    },
+  );
+
+  // #4968 F3 (founder invariant): a brand on its own custom terms never loses
+  // them, even when they equal its category's text.
+  it(
+    "creates a Custom Writing brand with its text as typed, even when it equals the category's text (F3)",
+    { timeout: 15_000 },
+    async () => {
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/offer/admin/category/list") {
+          return Promise.resolve([
+            {
+              _id: "shopping",
+              name: "Shopping",
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+            },
+          ]);
+        }
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "en",
+                translations: { en: "Configured policy" },
+              },
+            },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const user = userEvent.setup({ delay: null });
+
+      renderForm(queryClient);
+      await listsLoaded(queryClient);
+      await user.click(screen.getByRole("button", { name: "Custom Writing" }));
+      await user.type(policyTextarea(), "Configured policy");
+      const submitted = await createBrand(user);
+
+      expect(submitted.get("policy_category_id")).toBe("custom");
+      expect(submitted.get("custom_terms")).toBe("Configured policy");
+    },
+  );
 });

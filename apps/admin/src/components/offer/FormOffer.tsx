@@ -21,6 +21,7 @@ import { SUPPORT_BUTTON_CLASS } from "../ui/button/SupportButton";
 import ProductTypeTable from "./ProductTypeTable";
 import {
   OFFER_MOCK_TERMS,
+  memberShownTermsMapFromCategoryList,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
   resolveOfferGoGoCashCategoryName,
@@ -1093,11 +1094,22 @@ const FormOffer = ({
 
   const savePolicyEdit = async () => {
     if (!form.id) return;
-    // #4968: a template brand stores no copy of the category's own terms, so
-    // it follows the category; edited text is stored as the brand's own.
+    // #4968 (founder decision, 1 Nov 2026): a template brand follows its
+    // category instead of storing a copy, and no save may change the terms
+    // members read (H1). A brand with no text of its own, saved untouched on
+    // the same category, keeps following it. Any other text is stored unless
+    // it is exactly what the member app shows for the category.
+    const untouchedFollowing =
+      policySnapshot !== null &&
+      !templateTermsTouched &&
+      !policySnapshot.custom_terms.trim() &&
+      (form.policy_category_id ?? "") === policySnapshot.policy_category_id;
+    const templateTermsToSave = untouchedFollowing
+      ? ""
+      : templateTermsToStore(effectiveTemplateTerms, memberShownTemplateTerms);
     const policyTermsToSave =
       inferOfferPolicyMode(form.policy_category_id) === "template"
-        ? templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms)
+        ? templateTermsToSave
         : (form.custom_terms ?? "");
     setSavingPolicy(true);
     setPolicySaveError(null);
@@ -2226,6 +2238,18 @@ const FormOffer = ({
     select: policyTermsMapFromCategoryList,
     staleTime: 30_000,
   });
+  // #4968 H1: the same cached list, read as what the member app shows for
+  // each category (English first, never the extra terms).
+  const { data: memberShownPoliciesList = {} } = useQuery<
+    unknown,
+    Error,
+    Record<string, string>
+  >({
+    queryKey: ["policyList"],
+    queryFn: () => fetcher("/policy/category-list"),
+    select: memberShownTermsMapFromCategoryList,
+    staleTime: 30_000,
+  });
 
   const policyMode = inferOfferPolicyMode(form.policy_category_id);
   const configuredTemplateTerms = resolveConfiguredOfferPolicyTerms(
@@ -2235,6 +2259,23 @@ const FormOffer = ({
     gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
+  );
+  // #4968: with no pick the API follows the category of the SAVED
+  // brand-category label, so the Terms save compares against that one, never
+  // a label still being edited in Brand info.
+  const savedPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    formBaseline.snapshot.offer_display_tags.brand_category_label,
+    offer?.categories,
+  );
+  // #4968 H1: what the member app shows for the brand's terms category once
+  // the brand stores no text (English first, never the extra terms).
+  const memberShownTemplateTerms = resolveConfiguredOfferPolicyTerms(
+    policyMode === "template"
+      ? (form.policy_category_id ?? "")
+      : templatePolicyCategoryId,
+    savedPolicyCategoryName,
+    policyCategories,
+    memberShownPoliciesList,
   );
   const effectiveTemplateTerms =
     policyMode === "template" &&
@@ -5694,7 +5735,7 @@ const FormOffer = ({
                     <div>
                       <FieldLabel
                         label="Template preview (editable)"
-                        description="Left as it is, the brand follows this category's terms, later edits included. Edited text becomes this brand's own terms."
+                        description="Left untouched on a brand with no text of its own, or saved as exactly the text the app shows for the category, the brand follows the category, later edits included. Otherwise this text is saved as the brand's own terms."
                       />
                       <TextArea
                         rows={12}

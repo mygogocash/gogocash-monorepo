@@ -49,8 +49,10 @@ import {
   type OfferPolicyMode,
 } from "@/lib/offerPolicyMode";
 import {
+  memberShownTermsMapFromCategoryList,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
   templateTermsToStore,
 } from "@/lib/offerPolicyTerms";
 import {
@@ -493,6 +495,18 @@ export default function CreateBrandForm() {
     select: policyTermsMapFromCategoryList,
     staleTime: 30_000,
   });
+  // #4968 H1: the same cached list, read as what the member app shows for
+  // each category (English first, never the extra terms).
+  const { data: memberShownPoliciesList = {} } = useQuery<
+    unknown,
+    Error,
+    Record<string, string>
+  >({
+    queryKey: ["policyList", "create-brand"],
+    queryFn: () => fetcher("/policy/category-list"),
+    select: memberShownTermsMapFromCategoryList,
+    staleTime: 30_000,
+  });
 
   const categoriesSortedForTags = useMemo(
     () => [...policyCategories].sort((a, b) => a.name.localeCompare(b.name)),
@@ -516,15 +530,32 @@ export default function CreateBrandForm() {
     [policyCategories],
   );
 
+  // #4968 F5: with no pick, a new brand follows the category the API reads
+  // for it: the brand-category label when the tag is on (the create sends no
+  // label otherwise), else the partner feed category the create stores.
+  const createOwnCategoryName = resolveOfferGoGoCashCategoryName(
+    offerDisplayTags.brand_category_enabled
+      ? offerDisplayTags.brand_category_label
+      : "",
+    CREATE_BRAND_INITIAL_CATEGORY,
+  );
   const configuredTemplateTerms = useMemo(
     () =>
       resolveConfiguredOfferPolicyTerms(
         policyCategoryId,
-        CREATE_BRAND_INITIAL_CATEGORY,
+        createOwnCategoryName,
         policyCategories,
         policiesList,
       ),
-    [policyCategoryId, policyCategories, policiesList],
+    [policyCategoryId, createOwnCategoryName, policyCategories, policiesList],
+  );
+  // #4968 H1: what the member app shows for that category once the brand
+  // stores no text (English first, never the extra terms).
+  const memberShownTemplateTerms = resolveConfiguredOfferPolicyTerms(
+    policyCategoryId,
+    createOwnCategoryName,
+    policyCategories,
+    memberShownPoliciesList,
   );
   const effectiveTemplateTerms = templateTermsTouched
     ? templateTerms
@@ -689,13 +720,18 @@ export default function CreateBrandForm() {
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
     );
-    // #4968: a new brand on a category's terms stores no copy of them, so it
-    // follows the category; edited text is stored as the brand's own.
+    // #4968: a new brand on a category's terms stores nothing when the text is
+    // exactly what the member app shows for the category, so it follows the
+    // category. Any other text (an edit, or a preview the app would show in
+    // another language or without its extra terms) is the brand's own (H1).
     formData.append(
       "custom_terms",
       policyMode === "custom"
         ? customTerms
-        : templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms),
+        : templateTermsToStore(
+            effectiveTemplateTerms,
+            memberShownTemplateTerms,
+          ),
     );
     const persistGlobal = mayMutateGlobal && isGlobal;
     formData.append("is_global", String(persistGlobal));
@@ -1853,7 +1889,7 @@ export default function CreateBrandForm() {
                     setTemplateTerms(
                       resolveConfiguredOfferPolicyTerms(
                         nextCategoryId,
-                        CREATE_BRAND_INITIAL_CATEGORY,
+                        createOwnCategoryName,
                         policyCategories,
                         policiesList,
                       ),
@@ -1861,8 +1897,7 @@ export default function CreateBrandForm() {
                   }}
                 >
                   <option value="">
-                    Automatic — use offer category (
-                    {CREATE_BRAND_INITIAL_CATEGORY})
+                    Automatic — use offer category ({createOwnCategoryName})
                   </option>
                   {policyCategoriesSorted.map((cat) => {
                     const hasPolicy = Boolean(policiesList[cat._id]?.trim());
@@ -1884,7 +1919,7 @@ export default function CreateBrandForm() {
                   <div>
                     <FieldLabel
                       label="Template preview (editable)"
-                      description="Left as it is, the brand follows this category's terms, later edits included. Edited text becomes this brand's own terms."
+                      description="If this is exactly the text the app shows for the category, nothing is saved and the brand follows the category, later edits included. Otherwise this text is saved as the brand's own terms."
                     />
                     <TextArea
                       rows={8}

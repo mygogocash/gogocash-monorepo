@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   OFFER_MOCK_TERMS,
   CATEGORY_MOCK_TERMS,
+  memberShownCategoryTerms,
+  memberShownTermsMapFromCategoryList,
   resolveGoGoCashCategory,
   resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
@@ -168,5 +170,89 @@ describe("templateTermsToStore (#4968 brands follow the category)", () => {
   it("stores nothing for blank text", () => {
     expect(templateTermsToStore("   ", categoryTerms)).toBe("");
     expect(templateTermsToStore("", "")).toBe("");
+  });
+
+  it("keeps the preview when the app shows the category differently (H1)", () => {
+    expect(templateTermsToStore("ไทย\n\nเพิ่มเติม", "Travel terms")).toBe(
+      "ไทย\n\nเพิ่มเติม",
+    );
+  });
+});
+
+// #4968 H1: what the member app shows once a brand stores no text
+// (apps/app/src/account/policyResource.ts, called with no language, so "en").
+// The API's twin is pinned by the same cases in
+// apps/api/src/offer/category-terms.spec.ts.
+describe("memberShownCategoryTerms (#4968 H1, the app's reading)", () => {
+  it("shows the English text first, trimmed, whatever the primary language", () => {
+    expect(
+      memberShownCategoryTerms({
+        primary_locale: "th",
+        translations: { th: "ไทย", en: "  English terms  " },
+      }),
+    ).toBe("English terms");
+  });
+
+  it("else the first language with text, in stored order", () => {
+    expect(
+      memberShownCategoryTerms({
+        translations: { th: "   ", ja: "日本", zh: "中文" },
+      }),
+    ).toBe("日本");
+  });
+
+  it("never adds the extra terms", () => {
+    expect(
+      memberShownCategoryTerms({
+        translations: { en: "Base" },
+        additional_terms: { en: "Extra" },
+      }),
+    ).toBe("Base");
+  });
+
+  it.each([
+    null,
+    undefined,
+    "legacy text",
+    {},
+    { translations: null },
+    { translations: {} },
+    { translations: { en: "  " } },
+    { translations: ["x"] },
+  ])("is empty when the app shows no category text (%j)", (terms) => {
+    expect(memberShownCategoryTerms(terms)).toBe("");
+  });
+
+  it("is empty when the app would fail on a value that is not text", () => {
+    expect(memberShownCategoryTerms({ translations: { en: 5 } })).toBe("");
+    expect(
+      memberShownCategoryTerms({ translations: { th: null, ja: "J" } }),
+    ).toBe("");
+  });
+});
+
+describe("memberShownTermsMapFromCategoryList (#4968 H1)", () => {
+  it("maps each listed category to the text the app shows for it", () => {
+    expect(
+      memberShownTermsMapFromCategoryList([
+        {
+          category_id: " travel ",
+          terms: {
+            primary_locale: "th",
+            translations: { th: "ไทย", en: "Travel terms" },
+            additional_terms: { th: "เพิ่มเติม" },
+          },
+        },
+        { category_id: "blank", terms: { translations: { en: "  " } } },
+        { category_id: "", terms: { translations: { en: "No id" } } },
+        null,
+      ]),
+    ).toEqual({ travel: "Travel terms" });
+  });
+
+  it("reads nothing from an older string map, so nothing is blanked against it", () => {
+    expect(
+      memberShownTermsMapFromCategoryList({ travel: "Travel terms" }),
+    ).toEqual({});
   });
 });

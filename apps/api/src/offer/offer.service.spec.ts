@@ -61,6 +61,7 @@ function makeQuery(result: unknown) {
     'select',
     'session',
     'read',
+    'maxTimeMS',
   ]) {
     q[m] = jest.fn().mockReturnValue(q);
   }
@@ -2622,6 +2623,8 @@ describe('OfferService', () => {
           ],
           name: { $regex: '^\\s*travel\\s*$', $options: 'i' },
         });
+        // #4968 F8: a slow read names no category instead of slowing the page.
+        expect(categoryQuery.maxTimeMS).toHaveBeenCalledWith(2_000);
       });
 
       it('findOne > given no pick and a blank label > then the partner feed category decides, first in display order', async () => {
@@ -2654,6 +2657,11 @@ describe('OfferService', () => {
 
       it.each([
         ['a picked category', PICKED_ID],
+        // #4968 F7: older rows store the pick as an ObjectId.
+        [
+          'a picked category stored as an ObjectId',
+          new Types.ObjectId(PICKED_ID),
+        ],
         ['custom terms', 'custom'],
       ])(
         'findOne > given %s > then the stored pick is returned and no category is looked up',
@@ -2686,6 +2694,22 @@ describe('OfferService', () => {
 
         expect(result).not.toBeNull();
         expect(result?.policy_category_id).toBeUndefined();
+      });
+
+      it('findOne > given no pick and stored text of its own > then no category is named or looked up (F8)', async () => {
+        offerModel.findOne.mockReturnValue(
+          makeQuery(
+            liveOffer({ categories: 'Travel', custom_terms: 'Own terms' }),
+          ),
+        );
+
+        const result = await service.findOne(String(new Types.ObjectId()));
+
+        expect(result).toEqual(
+          expect.objectContaining({ custom_terms: 'Own terms' }),
+        );
+        expect(result?.policy_category_id).toBeUndefined();
+        expect(categoryModel.find).not.toHaveBeenCalled();
       });
 
       it('findOne > given no pick and no category at all > then no category is looked up', async () => {

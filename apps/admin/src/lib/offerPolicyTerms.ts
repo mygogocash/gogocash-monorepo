@@ -234,20 +234,81 @@ function comparableTerms(text: string): string {
 }
 
 /**
+ * #4968 H1: the category terms the member app shows for a brand that stores
+ * no text of its own (apps/app/src/account/policyResource.ts,
+ * `mapBackendCategoryPolicy`, called with no language, so "en"): the English
+ * text when it has any, else the first language with text in stored order,
+ * trimmed, and never the extra terms. `""` when the app would show no
+ * category text, or would fail on a value that is not text. Mirrors
+ * `memberShownCategoryTerms` in apps/api/src/offer/category-terms.ts.
+ */
+export function memberShownCategoryTerms(terms: unknown): string {
+  if (!terms || typeof terms !== "object" || Array.isArray(terms)) return "";
+  const translations = (terms as { translations?: unknown }).translations;
+  if (
+    !translations ||
+    typeof translations !== "object" ||
+    Array.isArray(translations)
+  ) {
+    return "";
+  }
+  const byLocale = translations as Record<string, unknown>;
+  const english = byLocale.en;
+  if (typeof english === "string" && english.trim()) return english.trim();
+  if (
+    english !== undefined &&
+    english !== null &&
+    typeof english !== "string"
+  ) {
+    return "";
+  }
+  for (const value of Object.values(byLocale)) {
+    if (typeof value !== "string") return "";
+    if (value.trim()) return value.trim();
+  }
+  return "";
+}
+
+/**
+ * #4968 H1: `GET /policy/category-list` as a category-to-text map of what the
+ * member app shows for each category (`memberShownCategoryTerms`). Only the
+ * current list shape is read: an older string map gives `{}`, so nothing is
+ * blanked against it.
+ */
+export function memberShownTermsMapFromCategoryList(
+  payload: unknown,
+): Record<string, string> {
+  if (!Array.isArray(payload)) return {};
+  const shown: Record<string, string> = {};
+  for (const value of payload) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const entry = value as Record<string, unknown>;
+    const categoryId =
+      typeof entry.category_id === "string" ? entry.category_id.trim() : "";
+    if (!categoryId) continue;
+    const text = memberShownCategoryTerms(entry.terms);
+    if (text) shown[categoryId] = text;
+  }
+  return shown;
+}
+
+/**
  * #4968 (founder decision, 1 Nov 2026): the terms a brand on a category's
- * terms ("Provided Template") stores. Text that is the category's own terms
- * (`resolveConfiguredOfferPolicyTerms`) is not stored, so the brand keeps
- * following the category, later edits included: the API names that category
- * on the shop page and the app reads its current terms. Edited text is the
- * brand's own terms and is stored as typed. The API's cleanup of older copies
- * uses the same comparison (apps/api/src/offer/category-terms.ts).
+ * terms ("Provided Template") stores. Text that is exactly what the member
+ * app shows for the category once the brand stores nothing
+ * (`memberShownCategoryTerms`) is not stored, so the brand follows the
+ * category, later edits included, and members read the same words. Any other
+ * text is stored as typed, so members keep reading exactly it: an edit, or
+ * the admin's preview of a category the app shows in another language or
+ * without its extra terms (H1). The API's cleanup of older copies uses the
+ * same rule (`sameTermsAsShown`, apps/api/src/offer/category-terms.ts).
  */
 export function templateTermsToStore(
   terms: string,
-  categoryTerms: string,
+  memberShownTerms: string,
 ): string {
   const own = comparableTerms(terms);
   if (!own) return "";
-  const category = comparableTerms(categoryTerms);
-  return category && own === category ? "" : terms;
+  const shown = comparableTerms(memberShownTerms);
+  return shown && own === shown ? "" : terms;
 }

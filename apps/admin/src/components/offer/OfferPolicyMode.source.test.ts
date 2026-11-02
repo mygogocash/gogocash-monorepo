@@ -41,10 +41,10 @@ describe("offer policy authoring mode (#310, source signals)", () => {
       /const effectiveTemplateTerms =\s*templateTermsTouched\s*\? templateTerms\s*: configuredTemplateTerms;/,
     );
     expect(createSource).toContain("value={effectiveTemplateTerms}");
-    // #4968: text left as the category's own terms is not stored, so the
-    // brand follows the category.
+    // #4968: text that is exactly what the app shows for the category is not
+    // stored, so the brand follows the category (H1).
     expect(createSource).toMatch(
-      /policyMode === "custom"\s*\? customTerms\s*: templateTermsToStore\(effectiveTemplateTerms, configuredTemplateTerms\)/,
+      /policyMode === "custom"\s*\? customTerms\s*: templateTermsToStore\(\s*effectiveTemplateTerms,\s*memberShownTemplateTerms,?\s*\)/,
     );
     expect(createSource).not.toMatch(
       /useEffect\(\(\) => \{[\s\S]{0,200}?setTemplateTerms\(configuredTemplateTerms\)/,
@@ -56,8 +56,8 @@ describe("offer policy authoring mode (#310, source signals)", () => {
       /const effectiveTemplateTerms =\s*policyMode === "template" &&[\s\S]{0,220}?\? configuredTemplateTerms\s*: \(form\.custom_terms \?\? ""\);/,
     );
     expect(editSource).toContain("value={effectiveTemplateTerms}");
-    expect(editSource).toContain(
-      "templateTermsToStore(effectiveTemplateTerms, configuredTemplateTerms)",
+    expect(editSource).toMatch(
+      /templateTermsToStore\(\s*effectiveTemplateTerms,\s*memberShownTemplateTerms,?\s*\)/,
     );
     expect(editSource).toContain(
       'fd.append("custom_terms", policyTermsToSave);',

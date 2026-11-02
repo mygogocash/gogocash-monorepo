@@ -643,6 +643,215 @@ describe("FormOffer behavior", () => {
       expect(submitted.get("policy_category_id")).toBe("travel");
       expect(submitted.get("custom_terms")).toBe("");
     });
+
+    // #4968 H1: the member app shows a category's English text first and
+    // never its extra terms, so a Thai-first copy with extra terms is what
+    // members read only while it is stored.
+    const THAI_COPY = "ข้อกำหนดท่องเที่ยว\n\nไม่รวมค่าธรรมเนียม";
+
+    function thaiFirstTravel(path: string) {
+      if (path === "/policy/category-list") {
+        return Promise.resolve([
+          {
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Shopping terms" },
+            },
+          },
+          {
+            category_id: "travel",
+            terms: {
+              primary_locale: "th",
+              translations: { th: "ข้อกำหนดท่องเที่ยว", en: "Travel terms" },
+              additional_terms: { th: "ไม่รวมค่าธรรมเนียม" },
+            },
+          },
+        ]);
+      }
+      return categoriesAndPolicies(path);
+    }
+
+    async function listsLoaded(queryClient: QueryClient) {
+      await waitFor(() => {
+        expect(queryClient.getQueryState(["policyList"])?.status).toBe(
+          "success",
+        );
+        expect(
+          queryClient.getQueryState(["getCategory", "form-offer-policy"])
+            ?.status,
+        ).toBe("success");
+      });
+    }
+
+    it("keeps a stored copy the app would show in another language and without its extra terms (H1)", async () => {
+      mocks.fetcher.mockImplementation(thaiFirstTravel);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          { ...form(), policy_category_id: "travel", custom_terms: THAI_COPY },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await listsLoaded(queryClient);
+      expect(policyTextarea()).toHaveValue(THAI_COPY);
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe(THAI_COPY);
+    });
+
+    it("leaves a brand with no text of its own following when it is saved untouched, whatever the preview shows (H1)", async () => {
+      mocks.fetcher.mockImplementation(thaiFirstTravel);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          { ...form(), policy_category_id: "travel", custom_terms: "" },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue(THAI_COPY);
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("travel");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("keeps an untouched brand following when the category text changes while Terms is open (F4)", async () => {
+      let shoppingTerms = "Shopping terms v1";
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/policy/category-list") {
+          return Promise.resolve([
+            {
+              category_id: "shopping",
+              terms: {
+                primary_locale: "en",
+                translations: { en: shoppingTerms },
+              },
+            },
+          ]);
+        }
+        return categoriesAndPolicies(path);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(root(queryClient, form(), offer()));
+      // Both lists are in once the read view shows the category's text.
+      await waitFor(() => {
+        expect(section("offer-section-policy")).toHaveTextContent(
+          "Shopping terms v1",
+        );
+      });
+      const user = await openPolicyEditor();
+      // Opening the editor pre-fills the category text into the form.
+      await waitFor(() => {
+        expect(screen.getByTestId("custom-terms")).toHaveTextContent(
+          "Shopping terms v1",
+        );
+      });
+      shoppingTerms = "Shopping terms v2";
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ["policyList"] });
+      });
+      await waitFor(() => {
+        expect(
+          JSON.stringify(queryClient.getQueryData(["policyList"])),
+        ).toContain("Shopping terms v2");
+      });
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("");
+    });
+
+    it("compares against the saved brand category, not one still being edited in Brand info (F4)", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      // No pick, no saved label, partner feed "Shopping": the brand follows
+      // Shopping, so its stored copy of Travel's text is its own terms.
+      render(
+        root(queryClient, { ...form(), custom_terms: "Travel terms" }, offer()),
+      );
+      const user = userEvent.setup();
+      await user.click(
+        within(section("offer-section-brand")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      const label = await waitFor(() => {
+        const select = document.getElementById("offer_tag_brand_category");
+        if (!(select instanceof HTMLSelectElement)) {
+          throw new Error("Expected the brand category select");
+        }
+        expect(select).not.toBeDisabled();
+        expect(
+          within(select).getByRole("option", { name: "Travel" }),
+        ).toBeInTheDocument();
+        return select;
+      });
+      // Picked in Brand info, never saved.
+      await user.selectOptions(label, "Travel");
+      await user.click(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Edit",
+        }),
+      );
+      await listsLoaded(queryClient);
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("");
+      expect(submitted.get("custom_terms")).toBe("Travel terms");
+    });
+
+    // #4968 F3 (founder invariant): a brand on its own custom terms never
+    // loses them, even when they equal its category's text.
+    it("saves Custom Writing text as typed, even when it equals the category's text (F3)", async () => {
+      mocks.fetcher.mockImplementation(categoriesAndPolicies);
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      render(
+        root(
+          queryClient,
+          {
+            ...form(),
+            policy_category_id: "custom",
+            custom_terms: "Shopping terms",
+          },
+          offer(),
+        ),
+      );
+      const user = await openPolicyEditor();
+      await listsLoaded(queryClient);
+      expect(
+        within(section("offer-section-policy")).getByRole("button", {
+          name: "Custom Writing",
+        }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(policyTextarea()).toHaveValue("Shopping terms");
+
+      const submitted = await savePolicy(user);
+
+      expect(submitted.get("policy_category_id")).toBe("custom");
+      expect(submitted.get("custom_terms")).toBe("Shopping terms");
+    });
   });
 
   it("surfaces the media API error inline and preserves the saved banner after a failed replacement", async () => {

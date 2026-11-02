@@ -1,9 +1,12 @@
+import { ObjectId } from 'mongodb';
 import {
   CUSTOM_TERMS_CATEGORY_ID,
   categoryTermsCopyMatch,
+  memberShownCategoryTerms,
   ownTermsCategoryName,
   pickedTermsCategoryId,
   sameCategoryNameFilter,
+  sameTermsAsShown,
 } from './category-terms';
 import { termsBrandsOfCategoryFilter } from './offer-category-filters';
 
@@ -34,6 +37,16 @@ describe('category terms rule (#4968)', () => {
         expect(pickedTermsCategoryId({ policy_category_id: value })).toBe('');
       },
     );
+
+    // #4968 F7: older rows store the pick as an ObjectId; the admin and the
+    // app read it as that category, so the shop page and the cleanup must too.
+    it('reads a pick stored as an ObjectId as that category id', () => {
+      expect(
+        pickedTermsCategoryId({
+          policy_category_id: new ObjectId('6720f0c1a1b2c3d4e5f60711'),
+        }),
+      ).toBe('6720f0c1a1b2c3d4e5f60711');
+    });
   });
 
   describe('ownTermsCategoryName', () => {
@@ -145,6 +158,75 @@ describe('category terms rule (#4968)', () => {
       expect(
         categoryTermsCopyMatch('', { translations: { ja: '' } }),
       ).toBeNull();
+    });
+  });
+
+  // #4968 H1: what the member app shows once a brand stores no text
+  // (apps/app/src/account/policyResource.ts, called with no language, so
+  // "en"). The admin's twin is pinned by the same cases in
+  // apps/admin/src/lib/offerPolicyTerms.test.ts.
+  describe('memberShownCategoryTerms', () => {
+    it('shows the English text first, trimmed, whatever the primary language', () => {
+      expect(
+        memberShownCategoryTerms({
+          primary_locale: 'th',
+          translations: { th: 'ไทย', en: '  English terms  ' },
+        }),
+      ).toEqual({ locale: 'en', text: 'English terms' });
+    });
+
+    it('else the first language with text, in stored order', () => {
+      expect(
+        memberShownCategoryTerms({
+          translations: { th: '   ', ja: '日本', zh: '中文' },
+        }),
+      ).toEqual({ locale: 'ja', text: '日本' });
+    });
+
+    it('never adds the extra terms', () => {
+      expect(
+        memberShownCategoryTerms({
+          translations: { en: 'Base' },
+          additional_terms: { en: 'Extra' },
+        }),
+      ).toEqual({ locale: 'en', text: 'Base' });
+    });
+
+    it.each([
+      null,
+      undefined,
+      'legacy text',
+      {},
+      { translations: null },
+      { translations: {} },
+      { translations: { en: '  ' } },
+      { translations: ['x'] },
+    ])('is null when the app shows no category text (%p)', (terms) => {
+      expect(memberShownCategoryTerms(terms)).toBeNull();
+    });
+
+    it('is null when the app would fail on a value that is not text', () => {
+      expect(memberShownCategoryTerms({ translations: { en: 5 } })).toBeNull();
+      expect(
+        memberShownCategoryTerms({ translations: { th: null, ja: 'J' } }),
+      ).toBeNull();
+    });
+  });
+
+  describe('sameTermsAsShown', () => {
+    const shown = { locale: 'en', text: 'Line 1\nLine 2' };
+
+    it('is true for exactly the shown text, apart from outer space and Windows line ends', () => {
+      expect(sameTermsAsShown('Line 1\nLine 2', shown)).toBe(true);
+      expect(sameTermsAsShown('  Line 1\r\nLine 2 \n', shown)).toBe(true);
+    });
+
+    it('is false for any other text, for blank text, or when the app shows none', () => {
+      expect(sameTermsAsShown('Line 1\n\nLine 2', shown)).toBe(false);
+      expect(sameTermsAsShown('line 1\nLine 2', shown)).toBe(false);
+      expect(sameTermsAsShown('   ', shown)).toBe(false);
+      expect(sameTermsAsShown(null, shown)).toBe(false);
+      expect(sameTermsAsShown('Line 1\nLine 2', null)).toBe(false);
     });
   });
 });

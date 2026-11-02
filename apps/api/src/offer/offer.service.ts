@@ -817,6 +817,9 @@ function parseProductTypeRows(value: unknown): any[] {
 const MY_OFFERS_DEFAULT_LIMIT = 10;
 const MY_OFFERS_MAX_LIMIT = 50;
 
+/** #4968: the shop detail's terms category read; a slow read names none. */
+const TERMS_CATEGORY_READ_MAX_TIME_MS = 2_000;
+
 /**
  * #3130 — `POST /offer/my-offers` lists the member's own links, and the
  * profile's My offers screen lets them copy one. A minted row's `deeplink` is
@@ -1466,12 +1469,22 @@ export class OfferService implements OnApplicationBootstrap {
    * the active category of its own name (`ownTermsCategoryName`), first in
    * display order, and the app then reads that category's current terms. A
    * picked category or custom terms is returned as stored; nothing is
-   * written. A failed category read leaves the shop page as it was before.
+   * written. A failed or slow category read leaves the shop page as it was
+   * before.
    */
   private async followedTermsCategoryId(
     offer: Record<string, any>,
   ): Promise<string | null> {
     if (pickedTermsCategoryId(offer)) return null;
+    // The app shows a brand's own text before any category terms, so a brand
+    // with text names no category: no read here, and no extra call from the
+    // app to the rate-limited GET /policy/category/:id (#4968 F8).
+    if (
+      typeof offer.custom_terms === 'string' &&
+      offer.custom_terms.trim() !== ''
+    ) {
+      return null;
+    }
     const name = ownTermsCategoryName(offer);
     if (!name) return null;
     try {
@@ -1485,6 +1498,7 @@ export class OfferService implements OnApplicationBootstrap {
           name: sameCategoryNameFilter(name),
         })
         .select('_id name sort_order createdAt')
+        .maxTimeMS(TERMS_CATEGORY_READ_MAX_TIME_MS)
         .lean();
       const [first] = [...matches].sort(compareCategoriesByDisplayOrder);
       return first ? String(first._id) : null;
