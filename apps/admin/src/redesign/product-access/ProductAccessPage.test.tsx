@@ -1397,6 +1397,8 @@ describe("ProductAccessPage permissions", () => {
         "Read only. Changing who can use GoGoSpend and GoGoCompare needs a Super Admin.",
       ),
     ).toBeTruthy();
+    // #5326 review r1 L1: the head-office note is for a Super Admin only.
+    expect(screen.queryByText(/set by head office/)).toBeNull();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(within(spend).getByText("Only members on the list")).toBeTruthy();
@@ -1418,6 +1420,8 @@ describe("ProductAccessPage permissions", () => {
     await screen.findByRole("region", { name: "GoGoSpend" });
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByLabelText("Add a member")).toBeNull();
+    expect(screen.getByText(/needs a Super Admin/)).toBeTruthy();
+    expect(screen.queryByText(/set by head office/)).toBeNull();
   });
 
   it("a Super Admin in the UI vocabulary (super_admin) > the controls show", async () => {
@@ -1489,6 +1493,7 @@ describe("ProductAccessPage permissions", () => {
     await screen.findByRole("region", { name: "GoGoSpend" });
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.getByText(/Read only/)).toBeTruthy();
+    expect(screen.queryByText(/set by head office/)).toBeNull();
   });
 
   it("a refused mode change > the server's words under the choice", async () => {
