@@ -370,9 +370,10 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
 
   /**
    * #4336, founder answer 3 B (1 Nov 2026), replacing "both ways" from the
-   * #5165 L8 note. Deleting the KEPT account also schedules every live
-   * account merged into it, and the answer names them (review round 1 money
-   * L6). Deleting a CLOSED account deletes only it.
+   * #5165 L8 note, and review round 2 (MR2-1, L-a, L-c). Deleting the KEPT
+   * account also schedules the live accounts merged into it, read by id
+   * from its `merged_account_ids` list, as its followers; the answer names
+   * them. Deleting a CLOSED account deletes only it.
    */
   describe('merged accounts (#4336, founder answer 3 B)', () => {
     const KEPT = '69520564e1e210338c1d2b88';
@@ -380,50 +381,46 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     const CLOSED_OF_CLOSED = '69520564e1e210338c1d2b8a';
     let rows: Record<string, unknown>[];
 
-    /** `findById` answers by id; `find` answers the merged-into lookup. */
+    /**
+     * `findById` answers by id; `find` answers reads by `_id` only. Review
+     * round 2 MR2-1: any other `find` would search the whole collection, so
+     * the fake refuses it.
+     */
     function accounts(list: Record<string, unknown>[]) {
       rows = list;
       userModel.findById.mockImplementation((id: unknown) =>
         chain(rows.find((row) => String(row._id) === String(id)) ?? null),
       );
       userModel.find.mockImplementation((filter: Record<string, unknown>) => {
-        const clauses = filter.$or as [
-          { merged_into_user_id: { $in: Types.ObjectId[] } },
-          { $expr: { $in: [string, string[]] } },
-        ];
-        const wanted = new Set([
-          ...clauses[0].merged_into_user_id.$in.map((id) => id.toHexString()),
-          ...clauses[1].$expr.$in[1],
-        ]);
-        const hits = rows.filter(
-          (row) =>
-            row.merged_into_user_id != null &&
-            wanted.has(String(row.merged_into_user_id).toLowerCase()) &&
-            (filter.anonymized_at !== null || !row.anonymized_at),
+        const ids = (filter._id as { $in?: unknown[] } | undefined)?.$in;
+        if (!ids || Object.keys(filter).length !== 1) {
+          throw new Error(`unexpected users scan: ${JSON.stringify(filter)}`);
+        }
+        const hits = rows.filter((row) =>
+          ids.some((id) => String(id) === String(row._id)),
         );
         return { exec: jest.fn().mockResolvedValue(hits) };
       });
     }
 
-    it('given the requested account is the kept one > then the accounts merged into it (straight and along a chain) are scheduled in the same transaction, and the answer and the event name them', async () => {
+    it('given the requested account is the kept one > then the accounts merged into it (straight and along a chain, read by id from its list) are scheduled as its followers in the same transaction, and the answer and the event name them', async () => {
       accounts([
-        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED)],
+        },
         {
           ...untouched,
           _id: new Types.ObjectId(CLOSED),
           merged_into_user_id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED_OF_CLOSED)],
         },
         {
           ...untouched,
           _id: new Types.ObjectId(CLOSED_OF_CLOSED),
-          // #2867: a pointer stored as the hex string is found too.
+          // #2867: a pointer stored as the hex string counts too.
           merged_into_user_id: CLOSED,
-        },
-        {
-          ...untouched,
-          _id: new Types.ObjectId(),
-          merged_into_user_id: new Types.ObjectId(KEPT),
-          anonymized_at: new Date('2026-09-01T00:00:00.000Z'),
         },
       ]);
 
@@ -454,6 +451,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
         $set: {
           deletion_requested_at: NOW,
           deletion_scheduled_for: new Date(IN_30_DAYS),
+          deletion_follows_user_id: new Types.ObjectId(KEPT),
         },
       });
       expect(manyOptions).toEqual({ session });
@@ -471,9 +469,23 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       );
     });
 
+    it('given the kept account lists nothing (before B2 writes the lists) > then only it is scheduled, with no read of other accounts', async () => {
+      accounts([{ ...untouched, _id: new Types.ObjectId(KEPT) }]);
+
+      await expect(
+        service.scheduleErasure(KEPT, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toMatchObject({ status: 'scheduled', mergedAccountIds: [] });
+      expect(userModel.find).not.toHaveBeenCalled();
+      expect(userModel.updateMany).not.toHaveBeenCalled();
+    });
+
     it('given the requested account is a closed one > then only it is scheduled, never the account it was merged into', async () => {
       accounts([
-        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED)],
+        },
         {
           ...untouched,
           _id: new Types.ObjectId(CLOSED),
@@ -500,12 +512,37 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       );
     });
 
-    it('given the requested closed account holds a malformed pointer > then only it is scheduled (nothing is forwarded)', async () => {
+    // Review round 2 L-c: A into C, then C into K. Deleting C deletes only C.
+    it('given the requested closed account has an account merged into it (a chain) > then only it is scheduled, not the account below it', async () => {
+      accounts([
+        { ...untouched, _id: new Types.ObjectId(KEPT) },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED_OF_CLOSED)],
+        },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED_OF_CLOSED),
+          merged_into_user_id: new Types.ObjectId(CLOSED),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(CLOSED, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toMatchObject({ status: 'scheduled', mergedAccountIds: [] });
+      expect(userModel.find).not.toHaveBeenCalled();
+      expect(userModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('given the requested closed account holds a malformed pointer > then only it is scheduled (nothing is forwarded or cascaded)', async () => {
       accounts([
         {
           ...untouched,
           _id: new Types.ObjectId(CLOSED),
           merged_into_user_id: 'Somchai',
+          merged_account_ids: [new Types.ObjectId(CLOSED_OF_CLOSED)],
         },
       ]);
 
@@ -516,9 +553,37 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
         NOW,
       );
 
-      expect(result.status).toBe('scheduled');
+      expect(result).toMatchObject({
+        status: 'scheduled',
+        mergedAccountIds: [],
+      });
       const [filter] = userModel.findOneAndUpdate.mock.calls[0];
       expect(String(filter._id)).toBe(CLOSED);
+      expect(userModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('given an account listed on the kept one that does not point at it > then it is not scheduled with it', async () => {
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      accounts([
+        {
+          ...untouched,
+          _id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED)],
+        },
+        {
+          ...untouched,
+          _id: new Types.ObjectId(CLOSED),
+          merged_into_user_id: new Types.ObjectId(),
+        },
+      ]);
+
+      await expect(
+        service.scheduleErasure(KEPT, ACTOR, HQ_ACCESS, NOW),
+      ).resolves.toMatchObject({ status: 'scheduled', mergedAccountIds: [] });
+      expect(userModel.updateMany).not.toHaveBeenCalled();
+      errors.mockRestore();
     });
 
     it('given the kept account deletion already started > then its date is reported with the accounts merged into it, and nothing is written', async () => {
@@ -528,6 +593,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
           _id: new Types.ObjectId(KEPT),
           deletion_requested_at: new Date('2026-10-20T00:00:00.000Z'),
           deletion_scheduled_for: new Date('2026-11-19T00:00:00.000Z'),
+          merged_account_ids: [new Types.ObjectId(CLOSED)],
         },
         {
           ...untouched,
@@ -548,8 +614,14 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       expect(userModel.updateMany).not.toHaveBeenCalled();
     });
 
-    it('given the merged-into lookup fails > then the call fails and nothing is scheduled', async () => {
-      accounts([{ ...untouched, _id: new Types.ObjectId(KEPT) }]);
+    it('given the closed-account read fails > then the call fails and nothing is scheduled', async () => {
+      accounts([
+        {
+          ...untouched,
+          _id: new Types.ObjectId(KEPT),
+          merged_account_ids: [new Types.ObjectId(CLOSED)],
+        },
+      ]);
       userModel.find.mockReturnValue({
         exec: jest.fn().mockRejectedValue(new Error('mongo down')),
       });

@@ -183,21 +183,83 @@ export async function resolveMergedUserId(
   return kept;
 }
 
+/** The fields a walk of a kept account's closed accounts reads, raw. */
+export const MERGED_LIST_PROJECTION = {
+  _id: 1,
+  merged_into_user_id: 1,
+  merged_account_ids: 1,
+  deletion_requested_at: 1,
+  anonymized_at: 1,
+} as const;
+
+/** A row that walk reads: its pointer, its own list, its deletion state. */
+export type MergedListRow = MergeLinkRow & {
+  merged_account_ids?: unknown;
+  deletion_requested_at?: unknown;
+  anonymized_at?: unknown;
+};
+
 /**
- * Accounts merged straight into any of `ids`, in both stored forms.
- * `merged_into_user_id` is a real ObjectId path, so Mongoose casts a hex
- * string in a plain filter to an ObjectId and would never match a pointer
- * stored as a string (#2867). `$expr` is not cast, so its branch does.
+ * #4336 review round 2 (MR2-1): the live (not erased) closed accounts merged
+ * into `kept`, straight or along a chain, found by `_id` ONLY.
+ *
+ * Nothing searches for "who points at the kept account": `merged_into_user_id`
+ * has no index, so that search read the whole `users` collection on every
+ * member's deletion cancel. Instead each kept account lists the accounts
+ * merged straight into it (`users.merged_account_ids`, written by slice B2's
+ * merge), and the walk reads those rows by `_id`. Until B2 writes the lists,
+ * every walk ends at once, with no read at all.
+ *
+ * A listed row counts only when its own raw pointer names the account that
+ * lists it (`onMismatch` hears about any other). An erased row is not
+ * returned, but the walk goes on through its own list, so an account merged
+ * into it is still found. Walks at most {@link MERGE_CHAIN_MAX_HOPS} levels.
+ * `readByIds` must read raw rows (`lean`).
  */
-export function mergedIntoAnyFilter(ids: readonly Types.ObjectId[]) {
-  return {
-    $or: [
-      { merged_into_user_id: { $in: [...ids] } },
-      {
-        $expr: {
-          $in: ['$merged_into_user_id', ids.map((id) => id.toHexString())],
-        },
-      },
-    ],
-  };
+export async function closedAccountsOf(
+  kept: { _id: unknown; merged_account_ids?: unknown },
+  readByIds: (ids: Types.ObjectId[]) => Promise<MergedListRow[]>,
+  onMismatch?: (listedId: string, listedBy: string) => void,
+): Promise<MergedListRow[]> {
+  const keptId = storedObjectId(kept._id);
+  if (!keptId) return [];
+  const found: MergedListRow[] = [];
+  const seen = new Set<string>([keptId.toHexString()]);
+  let frontier: { id: Types.ObjectId; listed: unknown }[] = [
+    { id: keptId, listed: kept.merged_account_ids },
+  ];
+  for (
+    let hop = 0;
+    frontier.length > 0 && hop < MERGE_CHAIN_MAX_HOPS;
+    hop += 1
+  ) {
+    const listedBy = new Map<string, Types.ObjectId>();
+    for (const parent of frontier) {
+      const listed = Array.isArray(parent.listed) ? parent.listed : [];
+      for (const value of listed) {
+        const id = storedObjectId(value);
+        if (!id || seen.has(id.toHexString())) continue;
+        seen.add(id.toHexString());
+        listedBy.set(id.toHexString(), parent.id);
+      }
+    }
+    if (listedBy.size === 0) break;
+    const rows = await readByIds(
+      [...listedBy.keys()].map((hex) => new Types.ObjectId(hex)),
+    );
+    frontier = [];
+    for (const row of rows) {
+      const id = storedObjectId(row._id);
+      const parent = id ? listedBy.get(id.toHexString()) : undefined;
+      if (!id || !parent) continue;
+      const pointer = readMergedPointer(row.merged_into_user_id);
+      if (pointer.state !== 'merged' || !pointer.into.equals(parent)) {
+        onMismatch?.(id.toHexString(), parent.toHexString());
+        continue;
+      }
+      if (!row.anonymized_at) found.push(row);
+      frontier.push({ id, listed: row.merged_account_ids });
+    }
+  }
+  return found;
 }

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import mongoose, { Types } from 'mongoose';
 import { UserSchema } from 'src/user/schemas/user.schema';
 
@@ -165,6 +165,7 @@ function makeHarness(
   return {
     service,
     findOne,
+    findMergeLink,
     update,
     jwtService,
     handoffModel,
@@ -250,8 +251,8 @@ describe('Firebase sign-in to a closed account (#4336 AC 12)', () => {
     expect(h.sessionsFor()).toEqual([kept._id.toHexString()]);
   });
 
-  it('given the closed account password login (id_password) > then the kept account', async () => {
-    const kept = member({ id_firebase: 'uid-kept' });
+  it('given the closed account password login (id_password), and the kept account has no Firebase login (a LINE account) > then the kept account', async () => {
+    const kept = member({ id_firebase: 'line_U-kept', id_line: 'U-kept' });
     const closed = member({
       id_firebase: 'uid-closed-main',
       id_password: 'uid-closed-password',
@@ -618,7 +619,9 @@ describe('Telegram, LINE and email sign-in to a closed account (#4336 AC 12)', (
     expect(h.update).not.toHaveBeenCalled();
   });
 
-  it('given the closed account email (email code sign-in) > then the kept account', async () => {
+  // Review round 2 R2-1: the closed account's email is never a way into the
+  // kept account.
+  it('given the closed account email (email code sign-in) > then refused, no session, no write', async () => {
     const kept = member({ id_firebase: 'uid-kept' });
     const closed = member({
       email: 'closed@example.com',
@@ -626,9 +629,13 @@ describe('Telegram, LINE and email sign-in to a closed account (#4336 AC 12)', (
     });
     const h = makeHarness([closed, kept]);
 
-    const result = await h.service.signInWithEmailOtp('closed@example.com');
+    const error = await refusal(
+      h.service.signInWithEmailOtp('closed@example.com'),
+    );
 
-    expect(String(result.user._id)).toBe(kept._id.toHexString());
+    expect(error.getStatus()).toBe(401);
+    expect(error.message).toContain("can't sign you in");
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
   });
 });
@@ -835,7 +842,7 @@ describe('a closed account phone or password opening the kept account (review ro
     expect(h.jwtService.sign).not.toHaveBeenCalled();
   });
 
-  it('merged: the closed account holds OLD, the kept account NEW > then the next holder of OLD gets PHONE_LINK_REQUIRED, not the kept account', async () => {
+  it('merged: the closed account holds OLD, the kept account NEW > then the next holder of OLD is refused (MERGED_SIGN_IN_REFUSED), not the kept account', async () => {
     const kept = member({
       id_firebase: 'uid-new-phone',
       provider: 'phone',
@@ -855,7 +862,9 @@ describe('a closed account phone or password opening the kept account (review ro
     );
 
     expect(error.getStatus()).toBe(401);
-    expect(error.getResponse()).toMatchObject({ code: 'PHONE_LINK_REQUIRED' });
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
     expect(h.jwtService.sign).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
   });
@@ -878,7 +887,7 @@ describe('a closed account phone or password opening the kept account (review ro
     expect(String(result.user._id)).toBe(kept._id.toHexString());
   });
 
-  it('merged: the #2816 holder of the number is closed, and the kept account has another verified phone > then PHONE_LINK_REQUIRED', async () => {
+  it('merged: the #2816 holder of the number is closed, and the kept account has another verified phone > then MERGED_SIGN_IN_REFUSED', async () => {
     const kept = member({ id_firebase: 'uid-kept', verified_phone_e164: NEW });
     const holder = member({
       id_firebase: 'uid-holder',
@@ -896,11 +905,13 @@ describe('a closed account phone or password opening the kept account (review ro
       h.service.signInFirebase(phoneToken('uid-p', OLD), {} as never),
     );
 
-    expect(error.getResponse()).toMatchObject({ code: 'PHONE_LINK_REQUIRED' });
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
     expect(h.jwtService.sign).not.toHaveBeenCalled();
   });
 
-  it('merged: the closed account password login, and the kept account has its own > then EMAIL_LINK_REQUIRED', async () => {
+  it('merged: the closed account password login, and the kept account has its own > then MERGED_SIGN_IN_REFUSED', async () => {
     const kept = member({
       id_firebase: 'uid-kept-main',
       id_password: 'uid-kept-password',
@@ -923,11 +934,13 @@ describe('a closed account phone or password opening the kept account (review ro
     );
 
     expect(error.getStatus()).toBe(401);
-    expect(error.getResponse()).toMatchObject({ code: 'EMAIL_LINK_REQUIRED' });
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
     expect(h.jwtService.sign).not.toHaveBeenCalled();
   });
 
-  it('merged: the closed account password sign-up, and the kept account has a password sign-up of its own > then EMAIL_LINK_REQUIRED', async () => {
+  it('merged: the closed account password sign-up, and the kept account has a password sign-up of its own > then MERGED_SIGN_IN_REFUSED', async () => {
     const kept = member({ id_firebase: 'uid-kept-pw', provider: 'password' });
     const closed = member({
       id_firebase: 'uid-closed-pw',
@@ -946,7 +959,9 @@ describe('a closed account phone or password opening the kept account (review ro
       ),
     );
 
-    expect(error.getResponse()).toMatchObject({ code: 'EMAIL_LINK_REQUIRED' });
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
   });
 
   it('merged: a Google login of the closed account > then still the kept account (only phone and password are checked)', async () => {
@@ -998,9 +1013,9 @@ describe('the closed account refusals and the kept account checks on every path 
   });
 
   it('given a password login the closed account retired on an email change (#3664) > then EMAIL_LINK_REQUIRED', async () => {
-    // The kept account has no password login, so only the closed row's own
-    // #3664 check can refuse this.
-    const kept = member({ id_firebase: 'uid-kept' });
+    // The kept account has no Firebase login (a LINE account), so only the
+    // closed row's own #3664 check can refuse this.
+    const kept = member({ id_firebase: 'line_U-kept', id_line: 'U-kept' });
     const closed = member({
       id_firebase: 'uid-closed',
       provider: 'google.com',
@@ -1296,7 +1311,7 @@ describe('registration hand-backs and the email code path (review round 1 F3, F4
     expect(h.sessionsFor()).toEqual([kept._id.toHexString()]);
   });
 
-  it('given an email code registration hands back a closed account (created: false) > then the kept account', async () => {
+  it('given an email code registration hands back a closed account (created: false) > then refused, never forwarded (review round 2 R2-1)', async () => {
     const kept = member({ id_firebase: 'uid-kept' });
     const raced = member({
       id_firebase: 'email_moved@example.com',
@@ -1308,13 +1323,12 @@ describe('registration hand-backs and the email code path (review round 1 F3, F4
       enabled: true,
     });
 
-    const result = await h.service.signInWithEmailOtp(
-      'moved@example.com',
-      true,
+    const error = await refusal(
+      h.service.signInWithEmailOtp('moved@example.com', true),
     );
 
-    expect(String(result.user._id)).toBe(kept._id.toHexString());
-    expect(h.sessionsFor()).toEqual([kept._id.toHexString()]);
+    expect(error.getStatus()).toBe(401);
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
   });
 
   it('given the closed account found by the email code is disabled > then 403 before forwarding, no session', async () => {
@@ -1331,5 +1345,184 @@ describe('registration hand-backs and the email code path (review round 1 F3, F4
     );
     expect(error.getStatus()).toBe(403);
     expect(h.jwtService.sign).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Review round 2: R2-1 (LINE by the closed account's email), R2-3 (the kept
+ * account's password logins from stable fields), R2-4 (the code and copy)
+ * and the surviving mutants A7 and A14.
+ */
+describe('review round 2: email, password and the forwarded refusals', () => {
+  function lineHarness(rows: Row[], profileId: string, email: string) {
+    const h = makeHarness(rows);
+    Object.assign(h.service as object, {
+      verifyLineAccessToken: jest.fn(async () => ({
+        client_id: 'line-channel',
+      })),
+      assertLineTokenChannel: jest.fn(),
+      getLineProfile: jest.fn(async () => ({ userId: profileId })),
+      verifyTempToken: jest.fn(() => ({ email })),
+    });
+    return h;
+  }
+
+  it('R2-1: given a LINE sign-in that proves the closed account email > then refused with the link-LINE-from-Profile answer, never the kept account', async () => {
+    const kept = member({ id_firebase: 'uid-kept' });
+    const closed = member({
+      email: 'closed@example.com',
+      email_verified: true,
+      merged_into_user_id: kept._id,
+    });
+    const h = lineHarness([closed, kept], 'U-stranger', 'closed@example.com');
+
+    const error = await refusal(
+      h.service.signInLine(
+        { id_line: 'U-stranger', email: 'closed@example.com' } as never,
+        'line-access-token',
+        'email-code-temp-token',
+      ),
+    );
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.message).toContain('link LINE from your profile');
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+  });
+
+  it('R2-1 control: a LINE sign-in that proves a never-merged account email > then that account, LINE attached as before', async () => {
+    const live = member({
+      id_firebase: 'uid-live',
+      email: 'live@example.com',
+      email_verified: true,
+    });
+    const h = lineHarness([live], 'U-new', 'live@example.com');
+
+    const result = await h.service.signInLine(
+      { id_line: 'U-new', email: 'live@example.com' } as never,
+      'line-access-token',
+      'email-code-temp-token',
+    );
+
+    expect(String(result.user._id)).toBe(live._id.toHexString());
+    expect(h.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('R2-3: given the kept account is a password sign-up whose last sign-in was Google (provider reads google.com) > then the closed account password is still refused', async () => {
+    const kept = member({ id_firebase: 'uid-kept-pw', provider: 'google.com' });
+    const closed = member({
+      id_firebase: 'uid-closed-pw',
+      provider: 'password',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+
+    const error = await refusal(
+      h.service.signInFirebase(
+        firebaseToken({
+          uid: 'uid-closed-pw',
+          firebase: { sign_in_provider: 'password' },
+        }),
+        {} as never,
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+  });
+
+  it('R2-3: given the kept account own password login on its main login > then a password sign-in with it is not refused by this rule', async () => {
+    const kept = member({ id_firebase: 'uid-kept-pw', provider: 'google.com' });
+    const h = makeHarness([kept]);
+
+    const result = await h.service.signInFirebase(
+      firebaseToken({
+        uid: 'uid-kept-pw',
+        firebase: { sign_in_provider: 'password' },
+      }),
+      {} as never,
+    );
+
+    expect(String(result.user._id)).toBe(kept._id.toHexString());
+  });
+
+  it('R2-4: the forwarded refusal never tells the member to link from Profile', async () => {
+    const kept = member({
+      id_firebase: 'uid-new-phone',
+      verified_phone_e164: '+66822222222',
+    });
+    const closed = member({
+      id_firebase: 'uid-old-phone',
+      provider: 'phone',
+      verified_phone_e164: '+66811111111',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([closed, kept]);
+
+    const error = await refusal(
+      h.service.signInFirebase(
+        firebaseToken({
+          uid: 'uid-old-phone',
+          phone_number: '+66811111111',
+          firebase: { sign_in_provider: 'phone' },
+        }),
+        {} as never,
+      ),
+    );
+
+    const answer = error.getResponse() as { code: string; message: string };
+    expect(answer.code).toBe('MERGED_SIGN_IN_REFUSED');
+    expect(answer.message).not.toMatch(/profile/i);
+    expect(answer.message).not.toMatch(/\blink/i);
+    expect(answer.message).toContain('other sign-in method');
+  });
+
+  it('A14: given a registration race hands back a closed account, and the password login is not one of the kept account > then refused (the kept account check runs on the race path)', async () => {
+    const kept = member({ id_firebase: 'uid-kept' });
+    const raced = member({
+      id_firebase: 'uid-raced-pw',
+      provider: 'password',
+      merged_into_user_id: kept._id,
+    });
+    const h = makeHarness([kept], { raced });
+
+    const error = await refusal(
+      h.service.signInFirebase(
+        firebaseToken({
+          uid: 'uid-raced-pw',
+          firebase: { sign_in_provider: 'password' },
+        }),
+        { age_attested: true } as never,
+        // The register route: a password sign-in may create an account.
+        { allowPasswordRegistration: true },
+      ),
+    );
+
+    expect(error.getResponse()).toMatchObject({
+      code: 'MERGED_SIGN_IN_REFUSED',
+    });
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+  });
+
+  it('A7: given a refresh token whose account cannot be read back by the raw read > then refused', async () => {
+    const warns = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const live = member();
+    const h = makeHarness([live]);
+    h.findMergeLink.mockResolvedValueOnce(null);
+    h.jwtService.verify.mockReturnValue({
+      typ: 'refresh',
+      userId: live._id.toHexString(),
+      session_version: 0,
+    });
+
+    const error = await refusal(h.service.refreshSession('refresh-token'));
+
+    expect(error.getStatus()).toBe(401);
+    expect(h.jwtService.sign).not.toHaveBeenCalled();
+    warns.mockRestore();
   });
 });

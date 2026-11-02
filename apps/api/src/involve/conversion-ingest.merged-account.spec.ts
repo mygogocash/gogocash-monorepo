@@ -244,6 +244,21 @@ describe('conversion ingest > orders for a merged account (#4336 slice C)', () =
     errors.mockRestore();
   });
 
+  // Review round 2 L-d (mutant ING3): only a merge link that cannot be
+  // followed is refused quietly. Any other failure (the database is down)
+  // still throws, so a pull retries it and a postback is answered 5xx, never
+  // acknowledged and dropped.
+  it('given the owner lookup fails for another reason (the database is down) > then the write throws, it is not acknowledged and dropped', async () => {
+    userModel.findById.mockImplementationOnce(() => {
+      throw new Error('mongo down');
+    });
+
+    await expect(
+      makeService().upsertConversion(pulledRow(new Types.ObjectId())),
+    ).rejects.toThrow('mongo down');
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
   // Review round 1 money M3: a forwarded row is pinned to the account whose
   // tag or click made it, for the inviter bonus.
   it('given a forwarded row > then it is pinned to the closed account (merged_from_user_id); a never-merged row carries no pin', async () => {
@@ -433,6 +448,25 @@ describe('conversion ingest > a re-pull of an order the merge moved (#4336 revie
 
     expect(last().conversion_status).toBe('pending');
     expect(String(last().user_id)).toBe(kept._id.toHexString());
+  });
+
+  // Review round 2 L-d (mutant ING4): a stored owner whose merge link cannot
+  // be followed is no receipt (fail closed), never a match.
+  it('a claim-attached row whose stored owner has a broken merge link > then no receipt for C (held)', async () => {
+    const broken = {
+      _id: new Types.ObjectId(),
+      market: 'TH',
+      merged_into_user_id: 'Somchai',
+    } as Row;
+    users = [neverMerged, broken];
+    storedRow = claimStored(broken._id);
+
+    await makeService().upsertFromAuthoritativePull(
+      partnerRow(closed._id),
+      'involve',
+    );
+
+    expect(last().conversion_status).toBe('quarantined');
   });
 
   it('a claim-attached row of ANOTHER member > then it is still no receipt for C (held, as before)', async () => {

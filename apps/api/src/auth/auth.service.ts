@@ -299,26 +299,33 @@ function sessionRevoked(): UnauthorizedException {
 }
 
 /**
- * #4336 F1: the #2816 answer for a forwarded phone sign-in whose number is
- * not the kept account's verified phone. Same body as the closed row's own.
+ * #4336 review round 2 (R2-1): the email code answer for an email held by an
+ * account merged into another one. Never forwarded; the member signs in with
+ * the kept account's own method.
  */
-function phoneLinkRequired(): UnauthorizedException {
-  return new UnauthorizedException({
-    code: 'PHONE_LINK_REQUIRED',
-    message:
-      'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
-  });
+function mergedEmailSignInRefused(): UnauthorizedException {
+  return new UnauthorizedException(
+    "This email can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
+  );
 }
 
 /**
- * #4336 F1: the #3664 answer for a forwarded password sign-in that is not the
- * kept account's password login. Same body as the closed row's own.
+ * #4336 F1 and review round 2 R2-4: the answer for a closed (merged)
+ * account's phone or password that does not pass the kept account's own
+ * check. Not PHONE_LINK_REQUIRED or EMAIL_LINK_REQUIRED: those tell the
+ * member to link the number or address from Profile, and that answers 409,
+ * because the closed account still holds it. The member signs in with the
+ * kept account's own method instead.
  */
-function emailLinkRequired(): UnauthorizedException {
+function mergedSignInRefused(
+  what: 'phone_not_linked' | 'email_not_linked',
+): UnauthorizedException {
   return new UnauthorizedException({
-    code: 'EMAIL_LINK_REQUIRED',
+    code: 'MERGED_SIGN_IN_REFUSED',
     message:
-      'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
+      what === 'phone_not_linked'
+        ? "This phone number can't sign you in any more. Sign in with your GoGoCash account's other sign-in method."
+        : "This email and password can't sign you in any more. Sign in with your GoGoCash account's other sign-in method.",
   });
 }
 
@@ -4320,9 +4327,7 @@ export class AuthService {
       this.logger.warn(
         `Sign-in refused for merged user=${closedId}: the login is not one of kept user=${kept._id.toString()} (${loginRefusal}, #4336)`,
       );
-      throw loginRefusal === 'phone_not_linked'
-        ? phoneLinkRequired()
-        : emailLinkRequired();
+      throw mergedSignInRefused(loginRefusal);
     }
     if (
       refusal.authTime !== undefined &&
@@ -4352,6 +4357,19 @@ export class AuthService {
   }
 
   /**
+   * #4336 review round 2 (R2-1): whether an account was merged into another
+   * one, read raw. A malformed pointer counts as merged (refused, never
+   * read as "not merged"). An account that cannot be read back does not.
+   */
+  private async isMergedAccount(userId: unknown): Promise<boolean> {
+    const link = await this.userService.findMergeLink(userId);
+    return (
+      Boolean(link) &&
+      readMergedPointer(link?.merged_into_user_id).state !== 'none'
+    );
+  }
+
+  /**
    * #4336 slice C: whether an account holds no session because it was merged
    * into another one. Reads the pointer raw (review round 1 F2): a merged or
    * broken pointer, or an account that cannot be read back, is true. Refresh
@@ -4359,9 +4377,15 @@ export class AuthService {
    */
   private async closedByMerge(userId: unknown): Promise<boolean> {
     const link = await this.userService.findMergeLink(userId);
-    return (
-      !link || readMergedPointer(link.merged_into_user_id).state !== 'none'
-    );
+    if (!link) {
+      // Review round 2 R2-2: the account was read a moment ago, so a missing
+      // raw read is worth a line, not a silent stream of 401s.
+      this.logger.warn(
+        `Merge link read found no account for user=${String(userId)}; the session is refused (#4336)`,
+      );
+      return true;
+    }
+    return readMergedPointer(link.merged_into_user_id).state !== 'none';
   }
 
   private async resolveSessionVersion(userId: string): Promise<number> {
@@ -5125,6 +5149,7 @@ export class AuthService {
       // refuse to fall through to registration (prod carries a unique sparse
       // `email_1` index, so a duplicate insert would E11000 anyway). Require
       // the member to sign in through their original provider first.
+      let foundByEmail = false;
       if (!userExist && payload.email) {
         const emailMatch = await this.userService.findOne({
           email: payload.email,
@@ -5149,12 +5174,31 @@ export class AuthService {
           });
         }
         userExist = emailMatch;
+        foundByEmail = Boolean(emailMatch);
       }
 
       if (userExist) {
         if (userExist.disabled) {
           throw new ForbiddenException(
             'This account is disabled. Contact support.',
+          );
+        }
+
+        // #4336 review round 2 (R2-1): an account found by its EMAIL (no row
+        // holds this LINE id) that was merged into another one is never
+        // forwarded. Proving the closed account's inbox is not a way into
+        // the kept account (founder answer 1 A: the closed account's email
+        // opens it only through the kept account's own checks, and LINE has
+        // none). The member gets the same answer as any address under another
+        // method: sign in to the kept account and link LINE from Profile,
+        // which works, since no account holds this LINE id.
+        if (foundByEmail && (await this.isMergedAccount(userExist._id))) {
+          this.logger.warn(
+            `LINE sign-in refused for merged user=${userExist._id.toString()}: found by its email (#4336)`,
+          );
+          throw new UnauthorizedException(
+            'An account already exists for this email under a different sign-in method. ' +
+              'Please sign in with your original method, then link LINE from your profile.',
           );
         }
 
@@ -5480,20 +5524,10 @@ export class AuthService {
             'This account is disabled. Contact support.',
           );
         }
-        // #4336 slice C: a merged account's email opens the kept account,
-        // before any write.
-        const forwarded = await this.forwardMergedSignIn(userExist, {
-          disabled: () =>
-            new ForbiddenException(
-              'This account is disabled. Contact support.',
-            ),
-        });
-        if (forwarded) {
-          return {
-            user: forwarded.user,
-            token: forwarded.token,
-            refresh_token: forwarded.refresh_token,
-          };
+        // #4336 review round 2 (R2-1): a merged account's email is never
+        // forwarded to the kept account (founder answer 1 A; see signInLine).
+        if (await this.isMergedAccount(userExist._id)) {
+          throw mergedEmailSignInRefused();
         }
         // Update existing user - mark email as verified
         const user = await this.userService.update(userExist._id, {
@@ -5550,23 +5584,14 @@ export class AuthService {
           'This account is disabled. Contact support.',
         );
       }
-      // #4336 review round 1 F3: an EXISTING account handed back by
-      // registration (created: false, found by `email_<address>`) can be a
-      // merged one; the sign-in then opens the kept account.
-      if (registration.created === false) {
-        const forwarded = await this.forwardMergedSignIn(user, {
-          disabled: () =>
-            new ForbiddenException(
-              'This account is disabled. Contact support.',
-            ),
-        });
-        if (forwarded) {
-          return {
-            user: forwarded.user,
-            token: forwarded.token,
-            refresh_token: forwarded.refresh_token,
-          };
-        }
+      // #4336 review rounds 1 (F3) and 2 (R2-1): an EXISTING account handed
+      // back by registration (created: false, found by `email_<address>`)
+      // that was merged is refused, never forwarded: it was found by email.
+      if (
+        registration.created === false &&
+        (await this.isMergedAccount(user._id))
+      ) {
+        throw mergedEmailSignInRefused();
       }
 
       const tokens = await this.issueSessionTokens({

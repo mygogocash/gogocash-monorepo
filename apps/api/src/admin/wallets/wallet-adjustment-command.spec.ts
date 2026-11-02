@@ -446,4 +446,24 @@ describe('a merged account takes no credit (#4336 review round 1 money L7)', () 
       expect(h.deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
     },
   );
+
+  // Review round 2 R2-6 (mutant W5): a take-back still works on a merged
+  // account; only credits are refused.
+  it('given the member is merged into another account > a debit (a take-back) still commits, with its audit row', async () => {
+    const h = harness({
+      lockedUser: { merged_into_user_id: new Types.ObjectId() },
+    });
+
+    await adjust(h, { type: 'debit', reward_kind: undefined }, 'key-debit');
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({
+        type: 'debit',
+        amount: 50,
+        currency: 'THB',
+        idempotency_key: 'key-debit',
+      }),
+    ]);
+    expect(h.activity).toHaveLength(1);
+  });
 });

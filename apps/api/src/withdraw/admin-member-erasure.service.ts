@@ -23,9 +23,10 @@ import {
   accountDeletionRequestUpdate,
 } from 'src/user/account-deletion-schedule';
 import {
-  MERGE_CHAIN_MAX_HOPS,
-  mergedIntoAnyFilter,
-  storedObjectId,
+  MERGED_LIST_PROJECTION,
+  closedAccountsOf,
+  readMergedPointer,
+  type MergedListRow,
 } from 'src/user/merged-account';
 import { User } from 'src/user/schemas/user.schema';
 
@@ -52,6 +53,8 @@ type ErasureStateRow = {
   deletion_requested_at?: Date | null;
   deletion_scheduled_for?: Date | null;
   anonymized_at?: Date | null;
+  merged_into_user_id?: unknown;
+  merged_account_ids?: unknown;
 };
 
 function isoOrNull(value: Date | null | undefined): string | null {
@@ -94,12 +97,13 @@ export class AdminMemberErasureService {
     assertInScope(marketCodesOf(before), access.countrySet);
     // #4336, founder answer 3 B (1 Nov 2026), replacing "both ways" from the
     // #5165 L8 note: deleting a CLOSED (merged) account deletes only it and
-    // never schedules the account it was merged into. Deleting the KEPT
-    // account also schedules every live account merged into it, and the
-    // answer names them (review round 1 money L6). The nightly purge erases
-    // them after the kept account (`UserService.purgeDueAccountDeletions`).
+    // never schedules the account it was merged into, nor the accounts
+    // merged into it (review round 2 L-c). Deleting the KEPT account also
+    // schedules every live account merged into it, and the answer names them
+    // (review round 1 money L6). The nightly purge erases them after the kept
+    // account (`UserService.purgeDueAccountDeletions`).
     if (before.anonymized_at) return this.existingResult(before, []);
-    const mergedAccountIds = await this.mergedInto(userId);
+    const mergedAccountIds = await this.mergedInto(before);
     if (before.deletion_requested_at) {
       return this.existingResult(before, mergedAccountIds);
     }
@@ -116,8 +120,10 @@ export class AdminMemberErasureService {
           { returnDocument: 'after', session },
         );
         if (!updated) return;
-        // The accounts merged into this one go on the same dates; one with
-        // its own deletion already started keeps it.
+        // The accounts merged into this one go on the same dates, marked as
+        // following it, so the purge erases them after it and takes the
+        // stamp back if this deletion is cancelled (review round 2 L-a). One
+        // with its own deletion already started keeps it (answer 3 B).
         if (mergedAccountIds.length > 0) {
           await this.userModel.updateMany(
             {
@@ -127,7 +133,7 @@ export class AdminMemberErasureService {
               deletion_requested_at: null,
               anonymized_at: null,
             },
-            { $set: update },
+            { $set: { ...update, deletion_follows_user_id: userId } },
             { session },
           );
         }
@@ -214,43 +220,35 @@ export class AdminMemberErasureService {
     return this.userModel
       .findById(userId)
       .select(
-        '_id market deletion_requested_at deletion_scheduled_for anonymized_at',
+        '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id merged_account_ids',
       )
       .lean<ErasureStateRow>()
       .exec();
   }
 
   /**
-   * #4336: the live (not yet erased) accounts merged into `keptId`, straight
-   * or along a chain, oldest link first. The pointer is matched in both
-   * stored forms (`mergedIntoAnyFilter`), and only `_id` is read.
+   * #4336: the live (not yet erased) accounts merged into `account`, straight
+   * or along a chain, oldest link first. None for an account that is itself
+   * closed, or whose pointer is malformed: answer 3 B deletes only it. Found
+   * by `_id` from the kept account's `merged_account_ids` (slice B2 writes
+   * it), never by a scan (review round 2 MR2-1); until B2, none.
    */
-  private async mergedInto(keptId: Types.ObjectId): Promise<string[]> {
-    const found: string[] = [];
-    const seen = new Set<string>([keptId.toHexString()]);
-    let frontier = [keptId];
-    for (
-      let hop = 0;
-      frontier.length > 0 && hop < MERGE_CHAIN_MAX_HOPS;
-      hop += 1
-    ) {
-      const rows = (await this.userModel
-        .find(
-          { ...mergedIntoAnyFilter(frontier), anonymized_at: null },
-          { _id: 1 },
-          { lean: true },
-        )
-        .exec()) as unknown as { _id: unknown }[];
-      frontier = [];
-      for (const row of rows) {
-        const id = storedObjectId(row._id);
-        if (!id || seen.has(id.toHexString())) continue;
-        seen.add(id.toHexString());
-        found.push(id.toHexString());
-        frontier.push(id);
-      }
+  private async mergedInto(account: ErasureStateRow): Promise<string[]> {
+    if (readMergedPointer(account.merged_into_user_id).state !== 'none') {
+      return [];
     }
-    return found;
+    const rows = await closedAccountsOf(
+      account,
+      async (ids) =>
+        (await this.userModel
+          .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
+          .exec()) as unknown as MergedListRow[],
+      (listedId, listedBy) =>
+        this.logger.error(
+          `Account ${listedId} is listed as merged into ${listedBy} but does not point there; not scheduled with it (#4336)`,
+        ),
+    );
+    return rows.map((row) => String(row._id));
   }
 
   private existingResult(

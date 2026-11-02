@@ -310,6 +310,19 @@ describe('the referral bonus and a merged inviter (#4336 slice C)', () => {
       expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
     });
 
+    // Review round 2 L-d (mutant HK1): the friend's own kept account counts
+    // as the friend even when the caller names no other id.
+    it('merged: C was invited by K, and the caller passes no other id > then self_referral through the friend kept account', async () => {
+      const { kept, closed } = accounts();
+      closed.referred_by = kept._id.toHexString();
+      const { hook, referralPayoutModel } = hookOver([kept, closed]);
+
+      const result = await hook(purchaseBy(closed._id));
+
+      expect(result).toEqual({ status: 'self_referral' });
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
     it("merged: a purchase on K's own account still pays Y (unchanged)", async () => {
       const { x, y, kept, closed } = accounts();
       const { hook } = hookOver([x, y, kept, closed]);

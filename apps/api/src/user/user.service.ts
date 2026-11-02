@@ -117,14 +117,13 @@ import {
 } from './account-deletion-schedule';
 import { User, type UserDocument } from './schemas/user.schema';
 import {
-  MERGE_CHAIN_MAX_HOPS,
-  MergedAccountUnresolvedError,
-  followMergedAccount,
-  mergedIntoAnyFilter,
+  MERGED_LIST_PROJECTION,
+  closedAccountsOf,
   rawMergeLinkLoader,
   readMergedPointer,
   storedObjectId,
   type MergeLinkRow,
+  type MergedListRow,
 } from './merged-account';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -2101,54 +2100,18 @@ export class UserService {
   }
 
   async cancelAccountDeletion(id: string) {
+    // #4336 review round 2 (MR2-1, L-b): one write, nothing after it. A closed
+    // account whose deletion follows this one (`deletion_follows_user_id`)
+    // is not touched here: the nightly purge takes its stamp back once it
+    // sees this account is no longer being deleted, and a closed account's
+    // own deletion stays its own (founder answer 3 B).
     await this.userModel.findOneAndUpdate(
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
       { returnDocument: 'after' },
     );
-    await this.cancelMergedAccountDeletions(new Types.ObjectId(id));
     return { cancelled: true };
-  }
-
-  /**
-   * #4336 review round 1 money M2 (founder answer 3 B): a cancel on the kept
-   * account also cancels the pending deletion of every account merged into
-   * it, straight or along a chain, so the nightly purge can never erase the
-   * closed account alone after the member kept their account. Accounts
-   * already erased are left alone. A failure throws: the member's cancel is
-   * answered with an error and can be sent again (it changes nothing twice).
-   */
-  private async cancelMergedAccountDeletions(
-    keptId: Types.ObjectId,
-  ): Promise<void> {
-    const seen = new Set<string>([keptId.toHexString()]);
-    let frontier = [keptId];
-    for (
-      let hop = 0;
-      frontier.length > 0 && hop < MERGE_CHAIN_MAX_HOPS;
-      hop += 1
-    ) {
-      const merged = (await this.userModel
-        .find(
-          { ...mergedIntoAnyFilter(frontier), anonymized_at: null },
-          { _id: 1 },
-          { lean: true },
-        )
-        .exec()) as unknown as { _id: unknown }[];
-      frontier = merged
-        .map((row) => storedObjectId(row._id))
-        .filter((rowId): rowId is Types.ObjectId => {
-          if (!rowId || seen.has(rowId.toHexString())) return false;
-          seen.add(rowId.toHexString());
-          return true;
-        });
-      if (frontier.length === 0) break;
-      await this.userModel.updateMany(
-        { _id: { $in: frontier }, anonymized_at: null },
-        { $set: { deletion_requested_at: null, deletion_scheduled_for: null } },
-      );
-    }
   }
 
   /**
@@ -2686,26 +2649,24 @@ export class UserService {
 
   /**
    * #4336 slice C: which merged (closed) accounts the nightly purge erases,
-   * and after which account. Review round 1 (money M2 and L4) and the
-   * founder's answer 3 B of 1 Nov 2026, which replaces "both ways" from the
-   * #5165 L8 note:
+   * and after which account. Review rounds 1 and 2 (money M2, L4, MR2-1,
+   * L-a, L-b) and the founder's answer 3 B of 1 Nov 2026:
    *
-   * - Erasing the KEPT account erases the accounts merged into it too
-   *   (straight or along a chain): one person. Each is erased in the same
-   *   run, only AFTER the kept account's anonymizing write succeeded, so a
-   *   failure never leaves the closed account erased while the kept one is
-   *   live. It is stamped due first, so a run that stops in between finds it
-   *   again; if the kept account's deletion was cancelled meanwhile, the stamp
-   *   is taken back and neither account is erased tonight.
-   * - Deleting the CLOSED account erases only it. A merged account due on
-   *   its own is erased alone and never schedules the account it was merged
-   *   into (no new 30-day clock, ever). When that account is due tonight
-   *   too, the merged one still waits for its erasure.
-   * - Pointers are read raw (`lean`): a full document drops a pointer it
-   *   cannot cast. A due account whose link cannot be followed (malformed, a
-   *   loop, too deep, a kept account that is gone) is not erased tonight. It
-   *   is logged as an error, by id and reason only, and counted in the
-   *   nightly alert, never read as "not merged".
+   * - Erasing a KEPT account erases the closed accounts merged into it
+   *   (straight or along a chain), each only AFTER the kept account's
+   *   anonymizing write succeeded in this run. They are found by `_id` from
+   *   the kept account's `merged_account_ids` (slice B2 writes it), never by
+   *   a scan. One with no deletion of its own is stamped due first, marked
+   *   `deletion_follows_user_id: <kept>`, so a run that stops in between finds
+   *   it again; one with its own deletion keeps its stamp untouched.
+   * - A closed account due with that mark waits for its kept account: it is
+   *   erased once that account is anonymized, waits while that account's
+   *   deletion is pending, and has its stamp taken back once that deletion
+   *   was cancelled. So a cancel on the kept account needs no cascade.
+   * - A closed account due on its own (no mark: an admin deleted it) is
+   *   erased alone and never schedules the kept account (answer 3 B).
+   * - Pointers are read raw. A due account whose pointer is malformed is not
+   *   erased tonight: logged by id only and counted in the nightly alert.
    *
    * Money records stay, as for every erasure.
    */
@@ -2716,7 +2677,7 @@ export class UserService {
     queue: UserDocument[];
     /** Merged account id → the kept account id it must wait for tonight. */
     waitsFor: Map<string, string>;
-    /** Merged account ids whose link cannot be followed. */
+    /** Merged account ids whose pointer is malformed. */
     refused: Set<string>;
   }> {
     const waitsFor = new Map<string, string>();
@@ -2726,143 +2687,201 @@ export class UserService {
     const links = (await this.userModel
       .find(
         { _id: { $in: due.map((user) => user._id) } },
-        { _id: 1, merged_into_user_id: 1 },
+        {
+          _id: 1,
+          merged_into_user_id: 1,
+          merged_account_ids: 1,
+          deletion_follows_user_id: 1,
+        },
         { lean: true },
       )
-      .exec()) as unknown as MergeLinkRow[];
-    const pointerOf = new Map(
-      links.map((link) => [String(link._id), link.merged_into_user_id]),
-    );
+      .exec()) as unknown as (MergeLinkRow & {
+      merged_account_ids?: unknown;
+      deletion_follows_user_id?: unknown;
+    })[];
+    const linkOf = new Map(links.map((link) => [String(link._id), link]));
     const roots: UserDocument[] = [];
     const mergedDue: UserDocument[] = [];
     for (const user of due) {
-      const pointer = readMergedPointer(pointerOf.get(String(user._id)));
+      const pointer = readMergedPointer(
+        linkOf.get(String(user._id))?.merged_into_user_id,
+      );
       (pointer.state === 'none' ? roots : mergedDue).push(user);
     }
     const rootIds = new Set(roots.map((user) => String(user._id)));
-    const seen = new Set(due.map((user) => String(user._id)));
+    const dueIds = new Set(due.map((user) => String(user._id)));
+    const readByIds = async (ids: Types.ObjectId[]) =>
+      (await this.userModel
+        .find({ _id: { $in: ids } }, MERGED_LIST_PROJECTION, { lean: true })
+        .exec()) as unknown as MergedListRow[];
 
-    // Down the link: the accounts merged into a due kept account.
-    const rootOf = new Map<string, string>(
-      [...rootIds].map((idHex) => [idHex, idHex]),
-    );
+    // Down the link: the closed accounts each due kept account lists.
     const withRoot = new Map<string, UserDocument[]>();
-    let frontier = roots.map((user) => new Types.ObjectId(String(user._id)));
-    try {
-      for (
-        let hop = 0;
-        frontier.length > 0 && hop < MERGE_CHAIN_MAX_HOPS;
-        hop += 1
-      ) {
-        const merged = (await this.userModel
-          .find({ ...mergedIntoAnyFilter(frontier), anonymized_at: null })
-          .exec()) as UserDocument[];
-        frontier = [];
-        for (const account of merged) {
-          const idHex = String(account._id);
-          if (seen.has(idHex)) continue;
-          const into = storedObjectId(account.merged_into_user_id);
-          const root = into ? rootOf.get(into.toHexString()) : undefined;
-          if (!root) continue;
-          seen.add(idHex);
-          rootOf.set(idHex, root);
-          const requestedAt = account.deletion_requested_at ?? now;
+    const stamped = new Map<string, Types.ObjectId[]>();
+    for (const root of roots) {
+      const rootHex = String(root._id);
+      const listed = linkOf.get(rootHex)?.merged_account_ids;
+      if (!Array.isArray(listed) || listed.length === 0) continue;
+      try {
+        const closed = (
+          await closedAccountsOf(
+            { _id: root._id, merged_account_ids: listed },
+            readByIds,
+            (listedId, listedBy) =>
+              this.deletionLogger.error(
+                `Account ${listedId} is listed as merged into ${listedBy} but does not point there; not erased with it (#4336)`,
+              ),
+          )
+        ).filter((row) => !dueIds.has(String(row._id)));
+        if (closed.length === 0) continue;
+        for (const row of closed) {
+          if (row.deletion_requested_at != null) continue;
           await this.userModel.updateOne(
-            { _id: account._id, anonymized_at: null },
+            { _id: row._id, anonymized_at: null, deletion_requested_at: null },
             {
               $set: {
-                deletion_requested_at: requestedAt,
+                deletion_requested_at: now,
                 deletion_scheduled_for: now,
+                deletion_follows_user_id: root._id,
               },
             },
           );
-          account.deletion_requested_at = requestedAt;
-          account.deletion_scheduled_for = now;
-          withRoot.set(root, [...(withRoot.get(root) ?? []), account]);
-          frontier.push(new Types.ObjectId(idHex));
+          stamped.set(rootHex, [
+            ...(stamped.get(rootHex) ?? []),
+            new Types.ObjectId(String(row._id)),
+          ]);
         }
+        const accounts = (await this.userModel
+          .find({
+            _id: { $in: closed.map((row) => row._id) },
+            anonymized_at: null,
+          })
+          .exec()) as UserDocument[];
+        withRoot.set(rootHex, accounts);
+      } catch (error) {
+        this.deletionLogger.error(
+          `Merged-account lookup failed for account ${rootHex}; it is still erased, its merged accounts next run (#4336)`,
+          error instanceof Error ? error.stack : String(error),
+        );
       }
-    } catch (error) {
-      this.deletionLogger.error(
-        'Merged-account erasure lookup failed; the due accounts are still erased, the merged ones next run (#4336)',
-        error instanceof Error ? error.stack : String(error),
-      );
     }
 
     // A kept account whose deletion was cancelled since the due read above:
-    // its merged accounts' stamps are taken back, and neither is erased.
+    // the stamps written for it are taken back, and neither is erased.
     const cancelled = new Set<string>();
-    for (const [root, accounts] of withRoot) {
-      // `deletion_scheduled_for` is what made it due, and a cancel clears it.
-      const state = (await this.userModel.findById(
-        root,
+    for (const rootHex of withRoot.keys()) {
+      if (!(await this.deletionStillPending(rootHex))) {
+        cancelled.add(rootHex);
+        await this.takeBackFollowerStamps(stamped.get(rootHex) ?? [], rootHex);
+        this.deletionLogger.warn(
+          `Deletion of account ${rootHex} was cancelled during the run; it and its merged accounts are not erased (#4336)`,
+        );
+      }
+    }
+
+    const downTheLink: UserDocument[] = [];
+    for (const [rootHex, accounts] of withRoot) {
+      if (cancelled.has(rootHex)) continue;
+      for (const account of accounts) {
+        waitsFor.set(String(account._id), rootHex);
+        this.deletionLogger.log(
+          `Erasing merged account ${String(account._id)} after the account it was merged into, ${rootHex} (#4336)`,
+        );
+        downTheLink.push(account);
+      }
+    }
+
+    // Closed accounts due themselves: as their kept account's followers, or
+    // on their own (founder answer 3 B).
+    const mergedQueue: UserDocument[] = [];
+    for (const user of mergedDue) {
+      const userIdHex = String(user._id);
+      const link = linkOf.get(userIdHex);
+      if (readMergedPointer(link?.merged_into_user_id).state === 'malformed') {
+        refused.add(userIdHex);
+        mergedQueue.push(user);
+        this.deletionLogger.error(
+          `Merged account ${userIdHex} is not erased: its merge link cannot be followed (malformed) — needs engineering (#4336)`,
+        );
+        continue;
+      }
+      const follows = storedObjectId(link?.deletion_follows_user_id);
+      if (!follows) {
+        mergedQueue.push(user);
+        continue;
+      }
+      const followsHex = follows.toHexString();
+      if (rootIds.has(followsHex) && !cancelled.has(followsHex)) {
+        waitsFor.set(userIdHex, followsHex);
+        mergedQueue.push(user);
+        continue;
+      }
+      const kept = (await this.userModel.findById(
+        follows,
         { deletion_scheduled_for: 1, anonymized_at: 1 },
         { lean: true },
       )) as {
         deletion_scheduled_for?: unknown;
         anonymized_at?: unknown;
       } | null;
-      if (state?.deletion_scheduled_for || state?.anonymized_at) continue;
-      cancelled.add(root);
-      for (const account of accounts) {
-        await this.userModel.updateOne(
-          { _id: account._id, anonymized_at: null },
-          {
-            $set: { deletion_requested_at: null, deletion_scheduled_for: null },
-          },
-        );
+      if (kept?.anonymized_at) {
+        mergedQueue.push(user);
+        continue;
       }
-      this.deletionLogger.warn(
-        `Deletion of account ${root} was cancelled during the run; it and its ${accounts.length} merged account(s) are not erased (#4336)`,
-      );
-    }
-
-    const downTheLink: UserDocument[] = [];
-    for (const [root, accounts] of withRoot) {
-      if (cancelled.has(root)) continue;
-      for (const account of accounts) {
-        waitsFor.set(String(account._id), root);
+      if (kept?.deletion_scheduled_for && !cancelled.has(followsHex)) {
         this.deletionLogger.log(
-          `Erasing merged account ${String(account._id)} after the account it was merged into, ${root} (#4336)`,
+          `Merged account ${userIdHex} waits for account ${followsHex}, whose deletion is not due yet (#4336)`,
         );
-        downTheLink.push(account);
+        continue;
       }
-    }
-
-    // Merged accounts due on their own (founder answer 3 B), or stamped by
-    // an earlier run whose kept account did not finish.
-    const load = rawMergeLinkLoader(this.userModel);
-    for (const user of mergedDue) {
-      const userIdHex = String(user._id);
-      try {
-        const start = await load(new Types.ObjectId(userIdHex));
-        if (!start)
-          throw new MergedAccountUnresolvedError('missing', userIdHex);
-        const { account: kept } = await followMergedAccount(start, load);
-        const keptHex = String(kept._id);
-        if (rootIds.has(keptHex) && !cancelled.has(keptHex)) {
-          waitsFor.set(userIdHex, keptHex);
-        }
-      } catch (error) {
-        refused.add(userIdHex);
-        this.deletionLogger.error(
-          error instanceof MergedAccountUnresolvedError
-            ? `Merged account ${userIdHex} is not erased: its merge link cannot be followed (${error.reason}) — needs engineering (#4336)`
-            : `Merged account ${userIdHex} is not erased: its merge link could not be read — retrying next run (#4336)`,
-          error instanceof Error ? error.stack : String(error),
-        );
-      }
+      await this.takeBackFollowerStamps([user._id], followsHex);
+      this.deletionLogger.warn(
+        `Merged account ${userIdHex} is not erased: the deletion of account ${followsHex}, which it follows, was cancelled (#4336)`,
+      );
     }
 
     return {
       queue: [
         ...roots.filter((user) => !cancelled.has(String(user._id))),
         ...downTheLink,
-        ...mergedDue,
+        ...mergedQueue,
       ],
       waitsFor,
       refused,
     };
+  }
+
+  /** Whether an account's deletion is still pending (not cancelled). */
+  private async deletionStillPending(idHex: string): Promise<boolean> {
+    const state = (await this.userModel.findById(
+      new Types.ObjectId(idHex),
+      { deletion_scheduled_for: 1, anonymized_at: 1 },
+      { lean: true },
+    )) as { deletion_scheduled_for?: unknown; anonymized_at?: unknown } | null;
+    return Boolean(state?.deletion_scheduled_for || state?.anonymized_at);
+  }
+
+  /**
+   * #4336 review round 2 (L-a, L-b): takes back the deletion stamps written
+   * because `keptHex` was being deleted. Only a stamp that names it is
+   * cleared: a closed account's own deletion is never touched.
+   */
+  private async takeBackFollowerStamps(
+    ids: readonly unknown[],
+    keptHex: string,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    await this.userModel.updateMany(
+      {
+        _id: { $in: [...ids] },
+        anonymized_at: null,
+        deletion_follows_user_id: new Types.ObjectId(keptHex),
+      },
+      {
+        $set: { deletion_requested_at: null, deletion_scheduled_for: null },
+        $unset: { deletion_follows_user_id: '' },
+      },
+    );
   }
 
   async purgeDueAccountDeletions(now: Date): Promise<number> {

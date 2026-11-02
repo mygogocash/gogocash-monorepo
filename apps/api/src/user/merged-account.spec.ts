@@ -3,8 +3,8 @@ import { Types } from 'mongoose';
 import {
   MERGE_CHAIN_MAX_HOPS,
   MergedAccountUnresolvedError,
+  closedAccountsOf,
   followMergedAccount,
-  mergedIntoAnyFilter,
   readMergedPointer,
   resolveMergedUserId,
   type MergeLinkRow,
@@ -273,20 +273,100 @@ describe('resolveMergedUserId (#4336 slice C)', () => {
   });
 });
 
-describe('mergedIntoAnyFilter (#4336 slice C)', () => {
-  it('given ids > then it matches the ObjectId form and, past Mongoose casting, the hex string form', () => {
-    const a = oid();
-    const b = oid();
+/**
+ * #4336 review round 2 (MR2-1): a kept account's closed accounts are found
+ * by `_id` from its own `merged_account_ids` list (slice B2 writes it), never
+ * by a search for who points at it.
+ */
+describe('closedAccountsOf (#4336 review round 2)', () => {
+  type Row = Record<string, unknown> & { _id: Types.ObjectId };
 
-    expect(mergedIntoAnyFilter([a, b])).toEqual({
-      $or: [
-        { merged_into_user_id: { $in: [a, b] } },
-        {
-          $expr: {
-            $in: ['$merged_into_user_id', [a.toHexString(), b.toHexString()]],
-          },
-        },
-      ],
-    });
+  function reader(rows: Row[]) {
+    return jest.fn(async (ids: Types.ObjectId[]) =>
+      rows.filter((row) => ids.some((id) => id.equals(row._id))),
+    );
+  }
+
+  it('given a kept account with no list (before B2) > then none, and nothing is read', async () => {
+    const read = reader([]);
+
+    await expect(closedAccountsOf({ _id: oid() }, read)).resolves.toEqual([]);
+    await expect(
+      closedAccountsOf({ _id: oid(), merged_account_ids: [] }, read),
+    ).resolves.toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('given A into B, then B into K (one pointer stored as a string) > then B and A, read by id one level at a time', async () => {
+    const k = oid();
+    const b: Row = { _id: oid(), merged_into_user_id: k.toHexString() };
+    const a: Row = { _id: oid(), merged_into_user_id: b._id };
+    b.merged_account_ids = [a._id];
+    const read = reader([a, b]);
+
+    const found = await closedAccountsOf(
+      { _id: k, merged_account_ids: [b._id] },
+      read,
+    );
+
+    expect(found.map((row) => String(row._id))).toEqual([
+      b._id.toHexString(),
+      a._id.toHexString(),
+    ]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[0][0].map(String)).toEqual([b._id.toHexString()]);
+  });
+
+  it('given a listed account that does not point at the account listing it > then it is left out and reported', async () => {
+    const k = oid();
+    const stranger: Row = { _id: oid(), merged_into_user_id: oid() };
+    const unmerged: Row = { _id: oid() };
+    const broken: Row = { _id: oid(), merged_into_user_id: 'Somchai' };
+    const mismatch = jest.fn();
+
+    const found = await closedAccountsOf(
+      {
+        _id: k,
+        merged_account_ids: [stranger._id, unmerged._id, broken._id],
+      },
+      reader([stranger, unmerged, broken]),
+      mismatch,
+    );
+
+    expect(found).toEqual([]);
+    expect(mismatch).toHaveBeenCalledTimes(3);
+  });
+
+  it('given an erased closed account with an account merged into it > then the erased one is skipped and the one below it is still found', async () => {
+    const k = oid();
+    const b: Row = {
+      _id: oid(),
+      merged_into_user_id: k,
+      anonymized_at: new Date('2026-10-01T00:00:00Z'),
+    };
+    const a: Row = { _id: oid(), merged_into_user_id: b._id };
+    b.merged_account_ids = [a._id];
+
+    const found = await closedAccountsOf(
+      { _id: k, merged_account_ids: [b._id] },
+      reader([a, b]),
+    );
+
+    expect(found.map((row) => String(row._id))).toEqual([a._id.toHexString()]);
+  });
+
+  it('given a loop in the lists > then each account is read once and the walk ends', async () => {
+    const k = oid();
+    const b: Row = { _id: oid(), merged_into_user_id: k };
+    b.merged_account_ids = [k, b._id];
+    const read = reader([b]);
+
+    const found = await closedAccountsOf(
+      { _id: k, merged_account_ids: [b._id] },
+      read,
+    );
+
+    expect(found.map((row) => String(row._id))).toEqual([b._id.toHexString()]);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

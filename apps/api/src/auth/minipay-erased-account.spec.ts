@@ -154,7 +154,12 @@ function makeIdentityService(rows: IdentityRow[]) {
   };
 }
 
-function makeHarness() {
+function makeHarness(
+  options: {
+    /** An account a registration raced and got back (`created: false`). */
+    raced?: Member;
+  } = {},
+) {
   const erasedFirebaseId = (id: Types.ObjectId) =>
     `deleted:${id.toHexString()}`;
   const members: Member[] = [
@@ -269,8 +274,8 @@ function makeHarness() {
   });
   // #4336 review round 1 F2: the raw merge-link read.
   const findMergeLink = jest.fn(async (id: unknown) => {
-    const member = members.find((candidate) =>
-      candidate._id.equals(String(id)),
+    const member = [...members, ...(options.raced ? [options.raced] : [])].find(
+      (candidate) => candidate._id.equals(String(id)),
     );
     return member
       ? { _id: member._id, merged_into_user_id: member.merged_into_user_id }
@@ -289,6 +294,7 @@ function makeHarness() {
     unused,
     {
       registerVerified: jest.fn(async () => {
+        if (options.raced) return { user: options.raced, created: false };
         throw new Error('This spec never creates an account.');
       }),
     } as never,
@@ -326,6 +332,20 @@ function signInWith(harness: Harness, signer: ethers.Wallet) {
     address,
     message,
     signature: signer.signMessageSync(message),
+  } as never);
+}
+
+/** A MiniPay sign-in that may register (it carries the age attestation). */
+function registerWith(harness: Harness, signer: ethers.Wallet) {
+  const address = lower(signer);
+  const nonce = randomBytes(16).toString('hex');
+  harness.nonceModel.rows.push({ nonce, address, createdAt: new Date() });
+  const message = siweMessage(address, nonce);
+  return harness.service.signInMiniPaySiwe({
+    address,
+    message,
+    signature: signer.signMessageSync(message),
+    age_attested: true,
   } as never);
 }
 
@@ -492,4 +512,31 @@ describe('MiniPay sign-in to a disabled merged account (#4336 review round 1 F7)
       expect(harness.jwtSign).not.toHaveBeenCalled();
     },
   );
+});
+
+// Review round 2 R2-6 (mutant A23): the MiniPay registration hand-back.
+describe('MiniPay registration that hands back a merged account (#4336 review round 2)', () => {
+  it('given a registration race returns a closed account (created: false) > then the kept account, and the wallet identity is not linked to the closed one', async () => {
+    const wallet = testWallet('c8');
+    const raced: Member = {
+      _id: oid('e8'),
+      id_firebase: `minipay:${lower(wallet)}`,
+      provider: 'minipay',
+      address: lower(wallet),
+      disabled: false,
+      anonymized_at: null,
+      merged_into_user_id: MEMBER_LIVE,
+    };
+    const harness = makeHarness({ raced });
+
+    const session = await registerWith(harness, wallet);
+
+    expect(session.user._id.equals(MEMBER_LIVE)).toBe(true);
+    expect(session.is_new_user).toBe(false);
+    expect(harness.identities.link).not.toHaveBeenCalled();
+    const minted = harness.jwtSign.mock.calls.map(
+      (call) => (call as unknown as [{ userId?: unknown }])[0].userId,
+    );
+    expect(new Set(minted)).toEqual(new Set([MEMBER_LIVE.toHexString()]));
+  });
 });
