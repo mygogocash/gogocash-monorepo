@@ -1,5 +1,11 @@
+import { EventEmitter } from 'node:events';
 import { gzipSync } from 'node:zlib';
-import express from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import {
   ADMIN_V2_MEMBER_MERGE_FILE_NAME_MAX_LENGTH,
@@ -14,7 +20,9 @@ import request from 'supertest';
 import {
   MEMBER_MERGE_JSON_LIMIT_BYTES,
   MEMBER_MERGE_MAX_CONCURRENT_PARSES,
+  MEMBER_MERGE_PARSE_SLOT_LIMIT_MS,
   memberMergeJsonLimitApplies,
+  memberMergeJsonParser,
   memberMergeParseSlots,
   registerApiBodyParsers,
 } from './register-api-body-parsers';
@@ -194,6 +202,227 @@ describe('member-merge parse slots (#5129)', () => {
     expect(slots.tryAcquire()).toEqual(expect.any(Function));
     expect(slots.tryAcquire()).toBeNull();
   });
+});
+
+/**
+ * #4336 slice B1 (#5139 prerequisite 1, review L1 and L2 on #5139): a slot
+ * is freed only when both the parse and the response have ended, a body
+ * whose client has gone is dropped, and every slot has a time limit. Driven
+ * with a stand-in parse and a stand-in response, so each order of events can
+ * be forced.
+ */
+describe('member-merge parse slot lifetime (#4336 slice B1)', () => {
+  type FakeRes = EventEmitter & {
+    writableFinished: boolean;
+    destroyed: boolean;
+    setHeader: jest.Mock;
+    destroy: jest.Mock;
+  };
+  const savedSwitch = process.env.MEMBER_MERGE_ENABLED;
+  const savedSecret = process.env.ADMIN_FORWARDER_SECRET;
+
+  beforeEach(() => {
+    process.env.MEMBER_MERGE_ENABLED = '1';
+    delete process.env.ADMIN_FORWARDER_SECRET;
+  });
+  afterAll(() => {
+    if (savedSwitch === undefined) delete process.env.MEMBER_MERGE_ENABLED;
+    else process.env.MEMBER_MERGE_ENABLED = savedSwitch;
+    if (savedSecret === undefined) delete process.env.ADMIN_FORWARDER_SECRET;
+    else process.env.ADMIN_FORWARDER_SECRET = savedSecret;
+  });
+
+  /**
+   * How `res.destroy()` behaves (#5199 security review S1):
+   * - 'sync': emits 'close' at once (a response that has its socket).
+   * - 'node26': a pipelined answer queued behind another has no socket yet;
+   *   Node 26.1 and later emit 'close' on the next tick.
+   * - 'node24': the same on Node 24 and 26.0, which emit nothing at all.
+   */
+  type DestroyMode = 'sync' | 'node26' | 'node24';
+
+  function fakeRes(mode: DestroyMode = 'sync'): FakeRes {
+    const res = Object.assign(new EventEmitter(), {
+      writableFinished: false,
+      destroyed: false,
+      setHeader: jest.fn(),
+      destroy: jest.fn(() => {
+        res.destroyed = true;
+        if (mode === 'sync') res.emit('close');
+        else if (mode === 'node26') process.nextTick(() => res.emit('close'));
+      }),
+    });
+    return res;
+  }
+
+  /** The response is sent: 'finish', then 'close', as Node orders them. */
+  function answer(res: FakeRes): void {
+    res.writableFinished = true;
+    res.emit('finish');
+    res.emit('close');
+  }
+
+  /** A parse that sets the body and then waits until the test lets it end. */
+  function deferredParse() {
+    let finish: (error?: unknown) => void = () => undefined;
+    const parse: RequestHandler = (req, _res, next) => {
+      finish = (error?: unknown) => {
+        if (!error) req.body = { pictures: ['a large body'] };
+        next(error);
+      };
+    };
+    return { parse, end: (error?: unknown) => finish(error) };
+  }
+
+  function start(
+    holdLimitMs = MEMBER_MERGE_PARSE_SLOT_LIMIT_MS,
+    mode: DestroyMode = 'sync',
+  ) {
+    const slots = memberMergeParseSlots(
+      MEMBER_MERGE_MAX_CONCURRENT_PARSES,
+      holdLimitMs,
+    );
+    const parse = deferredParse();
+    const socket = { destroy: jest.fn() };
+    const req = {
+      method: 'POST',
+      path: ADMIN_V2_MEMBER_MERGE_PATH,
+      headers: {},
+      body: undefined,
+      socket,
+    } as unknown as Request;
+    const res = fakeRes(mode);
+    const next = jest.fn() as unknown as jest.Mock & NextFunction;
+    memberMergeJsonParser(slots, parse.parse)(
+      req,
+      res as unknown as Response,
+      next,
+    );
+    return { slots, req, res, socket, next, end: parse.end };
+  }
+
+  it('has a time limit of 60 s by default', () => {
+    expect(MEMBER_MERGE_PARSE_SLOT_LIMIT_MS).toBe(60_000);
+    expect(memberMergeParseSlots().holdLimitMs).toBe(60_000);
+  });
+
+  it('holds the slot through the handler and frees it when the answer is sent', () => {
+    const run = start();
+    expect(run.slots.inFlight).toBe(1);
+    run.end();
+    expect(run.next).toHaveBeenCalledWith(undefined);
+    expect(run.req.body).toEqual({ pictures: ['a large body'] });
+    expect(run.slots.inFlight).toBe(1);
+    answer(run.res);
+    expect(run.slots.inFlight).toBe(0);
+  });
+
+  it('a client that leaves during the parse keeps the slot until the parse ends, then the body is dropped and nothing runs', () => {
+    const run = start();
+    run.res.emit('close');
+    expect(run.slots.inFlight).toBe(1);
+    run.end();
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.req.body).toBeUndefined();
+    expect(run.next).not.toHaveBeenCalled();
+  });
+
+  it('a client that leaves after the parse frees the slot and drops the parsed body', () => {
+    const run = start();
+    run.end();
+    expect(run.req.body).toBeDefined();
+    run.res.emit('close');
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.req.body).toBeUndefined();
+  });
+
+  it('a parse refusal (413, 400, 415) goes on to the filter and frees the slot once answered', () => {
+    const run = start();
+    const tooLarge = Object.assign(new Error('request entity too large'), {
+      status: 413,
+    });
+    run.end(tooLarge);
+    expect(run.next).toHaveBeenCalledWith(tooLarge);
+    expect(run.slots.inFlight).toBe(1);
+    answer(run.res);
+    expect(run.slots.inFlight).toBe(0);
+  });
+
+  it('frees a slot held past its time limit, drops the body and closes the connection', async () => {
+    const run = start(20);
+    run.end();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.res.destroy).toHaveBeenCalledTimes(1);
+    expect(run.req.body).toBeUndefined();
+    // A later answer or close does not free a second slot.
+    const other = run.slots.tryAcquire();
+    expect(other).toEqual(expect.any(Function));
+    answer(run.res);
+    expect(run.slots.inFlight).toBe(1);
+  });
+
+  it('a slot freed in time stops its timer', async () => {
+    const run = start(20);
+    run.end();
+    answer(run.res);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(run.res.destroy).not.toHaveBeenCalled();
+    expect(run.socket.destroy).not.toHaveBeenCalled();
+  });
+
+  // #5199 review round 2, F4 (T1): a write whose body was parsed in time but
+  // whose guards are still running at the limit loses its body there. With a
+  // `destroy()` that emits no 'close' (Node 24, 26.0; a queued pipelined
+  // answer), only the timer itself can drop it.
+  it('drops a parsed body still waiting on its guards at the time limit, even when destroy emits nothing', async () => {
+    const run = start(20, 'node24');
+    run.end();
+    expect(run.next).toHaveBeenCalledWith(undefined);
+    expect(run.req.body).toEqual({ pictures: ['a large body'] });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(run.req.body).toBeUndefined();
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.socket.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // #5199 security review S2: the limit runs from the gate, so a client that
+  // is still sending its body cannot hold a slot past it.
+  it('frees a slot whose body is still arriving at the time limit: slot 0, connection closed, nothing runs', async () => {
+    const run = start(20);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(run.slots.inFlight).toBe(0);
+    expect(run.socket.destroy).toHaveBeenCalledTimes(1);
+    expect(run.res.destroy).toHaveBeenCalledTimes(1);
+    expect(run.next).not.toHaveBeenCalled();
+  });
+
+  // #5199 security review S1: a pipelined write whose answer is queued
+  // behind another has no socket on `res`. Node 24 and 26.0 emit no 'close'
+  // for its `res.destroy()`; 26.1 and later emit it on the next tick. Under
+  // both, a body that finishes after the limit is dropped and runs nothing,
+  // and the connection itself is closed at the limit.
+  it.each<DestroyMode>(['node24', 'node26'])(
+    'a body that finishes after the time limit is dropped and runs nothing (%s destroy)',
+    async (mode) => {
+      const run = start(20, mode);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(run.slots.inFlight).toBe(0);
+      expect(run.socket.destroy).toHaveBeenCalledTimes(1);
+
+      // The rest of the body arrives after the limit.
+      run.end();
+
+      expect(run.next).not.toHaveBeenCalled();
+      expect(run.req.body).toBeUndefined();
+      expect(run.slots.inFlight).toBe(0);
+      // Its late end frees nothing else: another write still gets a slot,
+      // and the cap of two still holds.
+      expect(run.slots.tryAcquire()).toEqual(expect.any(Function));
+      expect(run.slots.tryAcquire()).toEqual(expect.any(Function));
+      expect(run.slots.tryAcquire()).toBeNull();
+    },
+  );
 });
 
 describe('registerApiBodyParsers', () => {

@@ -119,11 +119,10 @@ describe("mockReferralProgram (#4233)", () => {
     ).toBe(false);
   });
 
-  it("board: a Super Admin's save keeps the switches and the window, and the next read shows them", () => {
+  it("board: a Super Admin's save keeps the switches and the window, the hold goes on its own, and the next read shows them", () => {
     mockState("board");
     const saved = tryMockReferralProgramRequest(
       request("PATCH", PROGRAMME, "super_admin", {
-        referral_bonus_paused: true,
         referral_bonus_enabled: true,
         friend_purchase_window_days: 60,
         inviter_max_cap: 12.5,
@@ -131,38 +130,265 @@ describe("mockReferralProgram (#4233)", () => {
     );
     expect(saved?.status).toBe(200);
     expect((saved?.body as ProgrammeBody | undefined)?.reward).toMatchObject({
-      referral_bonus_paused: true,
+      referral_bonus_paused: false,
       referral_bonus_enabled: true,
       friend_purchase_window_days: 60,
       inviter_max_cap: 12.5,
       inviter_reward_percent: 10,
     });
+    const held = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        referral_bonus_paused: true,
+      }),
+    );
+    expect(held?.status).toBe(200);
     const read = tryMockReferralProgramRequest(
       request("GET", PROGRAMME, "super_admin"),
     );
+    expect((read?.body as ProgrammeBody | undefined)?.reward).toMatchObject({
+      referral_bonus_paused: true,
+      referral_bonus_enabled: true,
+    });
+  });
+
+  it("board: a Super Admin saves a bonus period as the API does since #5239: whole Bangkok days answered in +07:00, and the next read shows them", () => {
+    mockState("board");
+    const saved = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: "2026-11-01",
+        bonus_period_ends_at: "2026-11-30",
+        bonus_period_max_conversions: 25,
+        bonus_period_max_cap: 200.5,
+      }),
+    );
+    expect(saved?.status).toBe(200);
+    const reward = (saved?.body as ProgrammeBody | undefined)?.reward;
+    expect(reward?.bonus_period_starts_at).toBe(
+      "2026-11-01T00:00:00.000+07:00",
+    );
+    expect(reward?.bonus_period_ends_at).toBe("2026-11-30T23:59:59.999+07:00");
+    expect(reward?.bonus_period_max_conversions).toBe(25);
+    expect(reward?.bonus_period_max_cap).toBe(200.5);
+    expect(reward?.referral_bonus_paused).toBe(false);
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect((read?.body as ProgrammeBody | undefined)?.reward).toEqual(reward);
+    const timed = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: "2026-11-01T09:30:00+07:00",
+      }),
+    );
     expect(
-      (read?.body as ProgrammeBody | undefined)?.reward.referral_bonus_paused,
+      (timed?.body as ProgrammeBody | undefined)?.reward.bonus_period_starts_at,
+    ).toBe("2026-11-01T09:30:00.000+07:00");
+  });
+
+  it("board: a null clears each period field, and four nulls clear the period", () => {
+    mockState("board");
+    tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: "2026-11-01",
+        bonus_period_ends_at: "2026-11-30",
+        bonus_period_max_conversions: 0,
+        bonus_period_max_cap: 500,
+      }),
+    );
+    const cleared = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: null,
+        bonus_period_ends_at: null,
+        bonus_period_max_conversions: null,
+        bonus_period_max_cap: null,
+      }),
+    );
+    expect(cleared?.status).toBe(200);
+    expect((cleared?.body as ProgrammeBody | undefined)?.reward).toEqual(
+      liveReferralReward(),
+    );
+  });
+
+  it("board: the DTO refuses a bad period field in its own words, and nothing is saved", () => {
+    mockState("board");
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [
+        { bonus_period_starts_at: "" },
+        "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+      ],
+      [
+        { bonus_period_starts_at: "2026-11-01T09:30" },
+        "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+      ],
+      [
+        { bonus_period_ends_at: "2026-02-30" },
+        "bonus_period_ends_at must be a date like 2026-11-30, or null to clear it",
+      ],
+      [
+        { bonus_period_max_conversions: 2.5 },
+        "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+      ],
+      [
+        { bonus_period_max_conversions: -1 },
+        "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+      ],
+      [
+        { bonus_period_max_conversions: 1001 },
+        "bonus_period_max_conversions cannot be more than 1000",
+      ],
+      [
+        { bonus_period_max_cap: 12.345 },
+        "bonus_period_max_cap can have at most 2 decimal places",
+      ],
+      [
+        { bonus_period_max_cap: 100000000.01 },
+        "bonus_period_max_cap cannot be more than 100000000",
+      ],
+      [
+        { bonus_period_max_cap: -1 },
+        "bonus_period_max_cap cannot be negative. Use 0 for no ceiling.",
+      ],
+      [
+        { bonus_period_max_cap: "12.50" },
+        "bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null",
+      ],
+    ];
+    for (const [body, words] of cases) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(400);
+      expect((result?.body as Envelope | undefined)?.message).toBe(words);
+    }
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect((read?.body as ProgrammeBody | undefined)?.reward).toEqual(
+      liveReferralReward(),
+    );
+  });
+
+  it("board: the payouts hold is saved on its own, in the service's words", () => {
+    mockState("board");
+    for (const body of [
+      { referral_bonus_paused: true, bonus_period_max_cap: 5 },
+      { referral_bonus_paused: false, bonus_period_starts_at: null },
+      { referral_bonus_paused: true, inviter_reward_percent: 12 },
+    ]) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(400);
+      expect((result?.body as Envelope | undefined)?.message).toBe(
+        "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.",
+      );
+    }
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect((read?.body as ProgrammeBody | undefined)?.reward).toEqual(
+      liveReferralReward(),
+    );
+  });
+
+  it("board: the period is judged on the record the save would leave, equal days are one whole day, and a Pause is never judged by it", () => {
+    mockState("board");
+    const half = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: "2026-11-01",
+      }),
+    );
+    expect(half?.status).toBe(400);
+    expect((half?.body as Envelope | undefined)?.message).toBe(
+      "The special bonus period was not saved. A special bonus period needs both dates. One on its own does nothing at all.",
+    );
+    expect(
+      tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", {
+          bonus_period_starts_at: "2026-11-01",
+          bonus_period_ends_at: "2026-11-30",
+        }),
+      )?.status,
+    ).toBe(200);
+    const inverted = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_ends_at: "2026-10-15",
+      }),
+    );
+    expect(inverted?.status).toBe(400);
+    expect((inverted?.body as Envelope | undefined)?.message).toBe(
+      "The special bonus period was not saved. The period cannot end before it starts.",
+    );
+    const oneDay = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        bonus_period_starts_at: "2026-11-05",
+        bonus_period_ends_at: "2026-11-05",
+      }),
+    );
+    expect(oneDay?.status).toBe(200);
+    expect((oneDay?.body as ProgrammeBody | undefined)?.reward).toMatchObject({
+      bonus_period_starts_at: "2026-11-05T00:00:00.000+07:00",
+      bonus_period_ends_at: "2026-11-05T23:59:59.999+07:00",
+    });
+    const paused = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        referral_bonus_paused: true,
+      }),
+    );
+    expect(paused?.status).toBe(200);
+    expect(
+      (paused?.body as ProgrammeBody | undefined)?.reward.referral_bonus_paused,
     ).toBe(true);
   });
 
-  it("board: the global pipe refuses every bonus period field, so nothing is saved", () => {
+  it("refused: every save is refused in RolesGuard's words while the reads still answer", () => {
+    mockState("refused");
+    expect(
+      tryMockReferralProgramRequest(request("GET", PROGRAMME, "super_admin"))
+        ?.status,
+    ).toBe(200);
+    for (const body of [
+      { referral_bonus_paused: true },
+      { bonus_period_max_cap: 5 },
+      { inviter_reward_percent: 12 },
+    ]) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(403);
+      expect((result?.body as Envelope | undefined)?.message).toBe(FORBIDDEN);
+    }
+    expect(
+      tryMockReferralProgramRequest(request("GET", LIST, "viewer")),
+    ).toBeNull();
+  });
+
+  it("board: a hold saved alone is not judged on stored numbers that break today's rules, as the API does since #5255, while any other save still is", () => {
     mockState("board");
-    const result = tryMockReferralProgramRequest(
+    resetMockReferralProgram({ inviter_max_conversions: 0 });
+    const paused = tryMockReferralProgramRequest(
       request("PATCH", PROGRAMME, "super_admin", {
-        bonus_period_starts_at: "2026-11-10T00:00:00.000Z",
-        bonus_period_max_cap: 50,
+        referral_bonus_paused: true,
       }),
     );
-    expect(result?.status).toBe(400);
-    expect((result?.body as Envelope | undefined)?.message).toBe(
-      "property bonus_period_starts_at should not exist, property bonus_period_max_cap should not exist",
-    );
-    const read = tryMockReferralProgramRequest(
-      request("GET", PROGRAMME, "super_admin"),
-    );
+    expect(paused?.status).toBe(200);
     expect(
-      (read?.body as ProgrammeBody | undefined)?.reward.bonus_period_starts_at,
-    ).toBeNull();
+      (paused?.body as ProgrammeBody | undefined)?.reward.referral_bonus_paused,
+    ).toBe(true);
+    for (const body of [
+      { friend_purchase_window_days: 60 },
+      {
+        bonus_period_starts_at: "2026-11-01",
+        bonus_period_ends_at: "2026-11-30",
+      },
+    ]) {
+      const result = tryMockReferralProgramRequest(
+        request("PATCH", PROGRAMME, "super_admin", body),
+      );
+      expect(result?.status).toBe(400);
+      expect((result?.body as Envelope | undefined)?.message).toBe(
+        "The inviter reward was not saved.",
+      );
+    }
   });
 
   it("board: a rule out of range is refused in the service's words and changes nothing", () => {

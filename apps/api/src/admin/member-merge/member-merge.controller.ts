@@ -76,9 +76,17 @@ export class MemberMergeController {
       entity_type: 'user',
       entity_id: response.member.userId,
       summary: 'Compared two members for an account merge',
-      // buildReadMetadata reads `_id`: both members, never their data.
+      // buildReadMetadata reads `_id`: both members, never their data, and
+      // (#5165 review L5) each account one of them was merged into, whose
+      // name the sheet may show.
       result: {
-        data: [{ _id: response.member.userId }, { _id: response.other.userId }],
+        data: [
+          response.member.userId,
+          response.other.userId,
+          ...[response.member, response.other]
+            .map((account) => account.mergedInto?.userId ?? '')
+            .filter((id) => id !== ''),
+        ].map((_id) => ({ _id })),
       },
     });
     return response;

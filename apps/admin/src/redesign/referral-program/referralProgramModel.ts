@@ -339,7 +339,7 @@ export function periodLines(
     period.maxConversions === null
       ? "The usual limit"
       : period.maxConversions === 0
-        ? "Unlimited"
+        ? "No limit"
         : `First ${period.maxConversions} approved per friend`;
   return [
     {
@@ -514,3 +514,258 @@ export const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
   { key: "earned", header: `earned_${CURRENCY}` },
   { key: "pending", header: `pending_${CURRENCY}` },
 ];
+
+/*
+ * #5244: board 1C's save, and how a save with no answer reports itself.
+ */
+
+/** A Pause, Resume, rules or bonus period save with no answer by then is not confirmed (#5244). */
+export const SAVE_TIMEOUT_MS = 30_000;
+
+/** The save had no answer in time. The request may still reach the server and save. */
+export class SaveNotConfirmedError extends Error {
+  constructor() {
+    super(
+      `The server did not answer within ${SAVE_TIMEOUT_MS / 1000} seconds.`,
+    );
+    this.name = "SaveNotConfirmedError";
+  }
+}
+
+/**
+ * Only a 4xx answer proves nothing was saved: on this route every refusal (the
+ * global pipe, RolesGuard, the hold-alone rule, the rule checks) comes before
+ * the write (referral-programme.service.ts save). No answer, a 5xx or the
+ * deadline may follow a committed write.
+ */
+export function saveRefused(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** A save that is not confirmed, in words: never "not saved" (#5244). */
+export function unconfirmedWords(action: string, error: unknown): string {
+  return `${action} is not confirmed. ${sentence(serverWords(error))} It may still have been saved. The cards below show the server's latest answer.`;
+}
+
+/** Board 1C as SaveReferralProgrammeDto takes it (#5239). A null clears that field. */
+export type PeriodPayload = {
+  bonus_period_starts_at?: string | null;
+  bonus_period_ends_at?: string | null;
+  bonus_period_max_conversions?: number | null;
+  bonus_period_max_cap?: number | null;
+};
+
+/** Every save the page sends. The pause only ever goes on its own. */
+export type SavePayload = RulesPayload | PausePayload | PeriodPayload;
+
+/** Clear: the four fields as null, and nothing else (#5244). */
+export const CLEAR_PERIOD_PAYLOAD: PeriodPayload = {
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
+};
+
+/** The conversions that count: the everyday number (null), no limit (0), or a number. */
+type PeriodLimit = "usual" | "none" | "number";
+
+/** Board 1C's boxes. Days are Bangkok days (YYYY-MM-DD) or "". An empty cap is the usual cap. */
+export type PeriodDraft = {
+  starts: string;
+  ends: string;
+  limit: PeriodLimit;
+  count: string;
+  cap: string;
+};
+
+type PeriodBox = "starts" | "ends" | "count" | "cap";
+
+/** Each box's help line, and the words of each refusal (the API's own where it has them). */
+export const PERIOD_HELP = {
+  starts: "The first day. It starts at 00:00, Bangkok time.",
+  ends: "The last day, which counts. It ends at 23:59, Bangkok time.",
+  bothDates:
+    "A special bonus period needs both dates. One on its own does nothing at all.",
+  realDate: "Choose a date that exists.",
+  endBeforeStart: "The period cannot end before it starts.",
+  limit:
+    "How many approved conversions of each friend earn while the period runs.",
+  count: "A whole number from 1 to 1000. For no limit, choose No limit.",
+  cap: "0 or more, up to 100,000,000, with at most 2 decimals. 0 means no cap. Leave it empty for the usual cap.",
+} as const;
+
+const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+const COUNT_TEXT = /^\d{1,4}$/;
+const CAP_TEXT = /^\d+(?:\.\d{1,2})?$/;
+/** MAX_ADMIN_MONEY_AMOUNT (apps/api/src/common/admin-money-amount.ts), as digits. */
+const CAP_CEILING = "100000000";
+
+function isDay(text: string): boolean {
+  if (!DAY_TEXT.test(text)) return false;
+  const [year, month, day] = text.split("-").map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return (
+    at.getUTCFullYear() === year &&
+    at.getUTCMonth() === month - 1 &&
+    at.getUTCDate() === day
+  );
+}
+
+/** At most 100000000, judged on the digits, never through floating point. */
+function capWithinCeiling(text: string): boolean {
+  const [whole, fraction = ""] = text.split(".");
+  const digits = whole.replace(/^0+(?=\d)/, "");
+  if (digits.length !== CAP_CEILING.length) {
+    return digits.length < CAP_CEILING.length;
+  }
+  if (digits !== CAP_CEILING) return digits < CAP_CEILING;
+  return /^0*$/.test(fraction);
+}
+
+function bangkokDayOf(value: string | null): string {
+  if (value === null) return "";
+  return bangkokDayKey(Date.parse(value)) ?? "";
+}
+
+/**
+ * The stored period as 1C's boxes. Each date is read back as its Bangkok day,
+ * so the API's +07:00 answer shows the day that was typed, on any machine.
+ */
+export function periodDraftFrom(period: BonusPeriod | null): PeriodDraft {
+  const conversions = period?.maxConversions ?? null;
+  const cap = period?.maxCap ?? null;
+  return {
+    starts: bangkokDayOf(period?.startsAt ?? null),
+    ends: bangkokDayOf(period?.endsAt ?? null),
+    limit:
+      conversions === null ? "usual" : conversions === 0 ? "none" : "number",
+    count: conversions !== null && conversions > 0 ? String(conversions) : "",
+    cap: cap === null ? "" : String(cap),
+  };
+}
+
+function countOf(d: PeriodDraft): number | null {
+  if (d.limit === "usual") return null;
+  if (d.limit === "none") return 0;
+  return Number(d.count.trim());
+}
+
+/**
+ * Whether any box differs from the period the form was opened on. A new
+ * choice of conversions counts as a change even before its box is filled, so
+ * an empty number box is marked (and never sent as 0).
+ */
+export function periodChanged(d: PeriodDraft, base: PeriodDraft): boolean {
+  return (
+    d.starts.trim() !== base.starts ||
+    d.ends.trim() !== base.ends ||
+    d.limit !== base.limit ||
+    (d.limit === "number" && d.count.trim() !== base.count) ||
+    d.cap.trim() !== base.cap
+  );
+}
+
+/**
+ * Every box the server would refuse (save-referral-programme.dto.ts and
+ * validateBonusPeriodPatch), judged before anything is sent.
+ */
+export function periodErrors(
+  d: PeriodDraft,
+): Partial<Record<PeriodBox, string>> {
+  const errors: Partial<Record<PeriodBox, string>> = {};
+  const starts = d.starts.trim();
+  const ends = d.ends.trim();
+  if (starts === "") errors.starts = PERIOD_HELP.bothDates;
+  else if (!isDay(starts)) errors.starts = PERIOD_HELP.realDate;
+  if (ends === "") errors.ends = PERIOD_HELP.bothDates;
+  else if (!isDay(ends)) errors.ends = PERIOD_HELP.realDate;
+  // Equal days are one whole day. YYYY-MM-DD text sorts as the days do.
+  if (!errors.starts && !errors.ends && ends < starts) {
+    errors.ends = PERIOD_HELP.endBeforeStart;
+  }
+  if (d.limit === "number") {
+    const count = d.count.trim();
+    if (!COUNT_TEXT.test(count) || Number(count) < 1 || Number(count) > 1000) {
+      errors.count = PERIOD_HELP.count;
+    }
+  }
+  const cap = d.cap.trim();
+  if (cap !== "" && !(CAP_TEXT.test(cap) && capWithinCeiling(cap))) {
+    errors.cap = PERIOD_HELP.cap;
+  }
+  return errors;
+}
+
+/**
+ * 1C's body: only what changed against the period the form was opened on.
+ * The two days go together as date-only strings (the API stores a start at
+ * 00:00 and an end at 23:59:59.999 Bangkok time), so the saved pair is the
+ * whole days the form shows. Never the pause: the API refuses a save that
+ * carries it with anything else (#5239). null when nothing changed or a box
+ * is wrong.
+ */
+export function periodPayload(
+  d: PeriodDraft,
+  base: PeriodDraft,
+): PeriodPayload | null {
+  if (!periodChanged(d, base)) return null;
+  if (Object.keys(periodErrors(d)).length > 0) return null;
+  const payload: PeriodPayload = {};
+  const starts = d.starts.trim();
+  const ends = d.ends.trim();
+  if (starts !== base.starts || ends !== base.ends) {
+    payload.bonus_period_starts_at = starts;
+    payload.bonus_period_ends_at = ends;
+  }
+  const count = countOf(d);
+  if (count !== countOf(base)) payload.bonus_period_max_conversions = count;
+  const cap = d.cap.trim();
+  // The number is made from the checked text only here: String(Number(cap))
+  // gives the same digits back for every value the check accepts.
+  if (cap !== base.cap) {
+    payload.bonus_period_max_cap = cap === "" ? null : Number(cap);
+  }
+  return Object.keys(payload).length > 0 ? payload : null;
+}
+
+/** Whether the server holds any period field: Clear is offered only then. */
+export function hasStoredPeriod(period: BonusPeriod): boolean {
+  return (
+    period.startsAt !== null ||
+    period.endsAt !== null ||
+    period.maxConversions !== null ||
+    period.maxCap !== null
+  );
+}
+
+/** The start the server will store for a day, in the page's Bangkok format. */
+export function periodStartsHelp(day: string): string {
+  const text = day.trim();
+  return isDay(text)
+    ? `From ${periodBoundaryLine(`${text}T00:00:00.000+07:00`)}, Bangkok time.`
+    : PERIOD_HELP.starts;
+}
+
+/** The end the server will store for a day: the last millisecond of that Bangkok day. */
+export function periodEndsHelp(day: string): string {
+  const text = day.trim();
+  return isDay(text)
+    ? `Until ${periodBoundaryLine(`${text}T23:59:59.999+07:00`)}, Bangkok time. The last day counts.`
+    : PERIOD_HELP.ends;
+}
+
+/** A stalled save that answered after its deadline (#5244 review R3). */
+export function lateWords(action: string): string {
+  return `${action} was not confirmed, and has now answered. The cards show the server's latest answer.`;
+}
+
+/** The name of a line's Dismiss button: "Dismiss the note on pausing payouts". */
+export function dismissLabel(action: string): string {
+  return `Dismiss the note on ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+}

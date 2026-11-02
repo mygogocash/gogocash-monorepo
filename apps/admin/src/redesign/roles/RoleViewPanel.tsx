@@ -73,7 +73,7 @@ function holdersLine(count: number): string {
 
 /**
  * Board 1B, one role opened: what it can and cannot do, by area. Read only for
- * every role. A built-in role offers "Make a role from it"; a custom role
+ * every role. A built-in role offers "Make a role from <role>"; a custom role
  * offers Edit and Delete. Only an admin who manages the admin team sees those,
  * and they are greyed with "Waiting on the server" until the server takes
  * role writes. Delete stays off while admins hold the role, since the server
@@ -102,7 +102,7 @@ export default function RoleViewPanel({
     // already a dialog named by the role.
     const buttons = role.system ? (
       <Button variant="secondary" onClick={() => onMakeFrom(role)}>
-        Make a role from it
+        {`Make a role from ${role.label}`}
       </Button>
     ) : (
       <div className="flex flex-col gap-2">

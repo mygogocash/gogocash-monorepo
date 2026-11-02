@@ -36,6 +36,12 @@ type Props = {
   /** Super Admin only: the route is `@Roles('superadmin')` (point.controller.ts). */
   canChange: boolean;
   onSaved: () => void;
+  /** The rules save had no answer in time, no answer at all, or a 5xx (#5244). */
+  onRulesUnconfirmed: (error: unknown) => void;
+  /** A rules save was refused (4xx) (#5244 review R1). */
+  onRulesRefused: () => void;
+  /** A rules save answered after its deadline (#5244 review R3). */
+  onRulesLate: () => void;
   onPlan: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -84,6 +90,9 @@ export default function ProgrammeCards({
   onRetry,
   canChange,
   onSaved,
+  onRulesUnconfirmed,
+  onRulesRefused,
+  onRulesLate,
   onPlan,
   onPause,
   onResume,
@@ -148,6 +157,12 @@ export default function ProgrammeCards({
             setEditing(false);
             onSaved();
           }}
+          onUnconfirmed={(error) => {
+            setEditing(false);
+            onRulesUnconfirmed(error);
+          }}
+          onRefused={onRulesRefused}
+          onLate={onRulesLate}
         />
       ) : (
         <KeyValueList
@@ -204,12 +219,14 @@ export default function ProgrammeCards({
         Edit
       </Button>
     ) : undefined;
+  // Plan stays off during any read, even with the editor open: the form takes its opening copy from the read (#5244 review R2).
   const planButton =
     canChange && programme ? (
       <Button
         variant="secondary"
         size="header"
         icon="calendar"
+        disabled={fetching}
         onClick={onPlan}
       >
         Plan a bonus period

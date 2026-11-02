@@ -15,7 +15,11 @@ import {
 } from "@/components/notification/campaignComposerModel";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { marketDisplayName } from "@/lib/marketFilter";
-import { meetsApiRoleFloor, type Permission } from "@/lib/rbac";
+import {
+  isSuperadminApiRole,
+  meetsApiRoleFloor,
+  type Permission,
+} from "@/lib/rbac";
 
 import { EMPTY_VALUE } from "../format";
 import type { BilingualBox, BilingualValue } from "../ui/BilingualFields";
@@ -710,4 +714,22 @@ export function scheduleDialog(
     confirmLabel: "Send for approval",
     tone: "primary",
   };
+}
+
+/* ---------- 1E Member emails (slice 2) ---------- */
+
+/** The API's default page of deliverable member emails (admin-emails.service.ts). */
+export const MEMBER_EMAILS_PAGE_SIZE = 50;
+
+/** Board 1E is Super Admin only on this page; the API still serves every role until #4232. */
+export function canSeeMemberEmails(apiRole: string | undefined): boolean {
+  return isSuperadminApiRole(apiRole);
+}
+
+/** "a***@example.test": the first character of the name and the domain, never the whole address. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at <= 0 || at === email.length - 1) return "Hidden address";
+  const first = Array.from(email.slice(0, at))[0] ?? "";
+  return `${first}***${email.slice(at)}`;
 }

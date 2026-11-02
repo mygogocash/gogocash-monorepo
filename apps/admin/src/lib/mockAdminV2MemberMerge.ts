@@ -22,7 +22,8 @@
  * Drawn stories (Super Admin, switch on):
  * - u1 Alice Smith and u4 Ben Lee: a merge. Alice renews GoGoPass, Ben does
  *   not. Alice's balance is 1375.509 (cut to 1375.50) and Ben's is 10.239
- *   (cut to 10.23); the kept balance is 1385.73.
+ *   (cut to 10.23); the kept balance is 1385.73 (the API's wallet itself
+ *   then reads 1385.74: the contract's money note).
  * - u2 Nok P.: wallet frozen by krit.n on 11 Oct 2026 (board 10C).
  * - u5 also renews GoGoPass: merging with u1 is blocked (decision A).
  * - u6 has a cancelled GoGoPass: merging it into u1 keeps Alice's renewal

@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isRoleMutationEnabled } from "@/lib/rbac/roleMutationAvailability";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -32,6 +33,7 @@ import {
   adminCountLine,
   roleCreateBody,
   roleUpdateBody,
+  withSavedRole,
   type RoleDraft,
 } from "./rolesModel";
 
@@ -41,11 +43,23 @@ const ROLES_V2_KEY = ["admin", "v2", "roles"] as const;
 const DELETE_CONSEQUENCE =
   "This cannot be undone. A role an admin still has is not deleted: move them to another role first.";
 
-/** Where the page goes when the open editor closes for something else. */
+/**
+ * Where the page goes when the open editor closes for something else. An
+ * editor remembers the control that opened it, so closing it hands focus back
+ * there, not to a role panel the editor replaced.
+ */
 type Leave =
   | { to: "close" }
   | { to: "view"; roleId: string }
-  | { to: "editor"; target: RoleEditorTarget };
+  | { to: "editor"; target: RoleEditorTarget; opener: HTMLElement | null };
+
+/** The control that has focus now, if any. */
+function focusedControl(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body
+    ? active
+    : null;
+}
 
 /**
  * Page 77, Roles (#4269): decide what each role can see and do. Behind
@@ -53,16 +67,19 @@ type Leave =
  *
  * Boards: 1A the role list, 1B a role opened (read only), 1C make a role,
  * 1D delete a role (asks first), 1E could not load. Built-in roles never
- * change here. Only an admin holding `adminUsers:manage` makes, edits or
- * deletes a custom role (the server also requires Super Admin); everyone else
- * reads. Until the server takes role writes (`isRoleMutationEnabled`), those
- * controls are drawn greyed with "Waiting on the server". Closing an editor
- * that holds typed words or ticks asks first.
+ * change here. Only a Super Admin holding `adminUsers:manage` makes, edits or
+ * deletes a custom role, as the server requires; everyone else reads. Until
+ * the server takes role writes (`isRoleMutationEnabled`), those controls are
+ * drawn greyed with "Waiting on the server". Closing an editor that holds
+ * typed words or ticks asks first.
  */
 export default function RolesPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("adminUsers:manage");
+  const { can, apiRole } = usePermissions();
+  // POST, PUT and DELETE /admin/roles take `@Roles('superadmin')` with
+  // `@RequirePermission('adminUsers:manage')`, and a custom role is capped
+  // below Super Admin: one that holds the permission would only get a 403.
+  const canManage = can("adminUsers:manage") && isSuperadminApiRole(apiRole);
   const writesLive = isRoleMutationEnabled();
   const canWrite = canManage && writesLive;
 
@@ -75,8 +92,12 @@ export default function RolesPage() {
   const [leave, setLeave] = useState<Leave | null>(null);
   /** A refused delete whose question closed: the server's words stay on the page. */
   const [deleteRefusal, setDeleteRefusal] = useState<string | null>(null);
-  /** Bumped when the control that had focus leaves the page. */
-  const [focusMakeTick, setFocusMakeTick] = useState(0);
+  /** Bumped when focus must move once the panels have closed. */
+  const [focusTick, setFocusTick] = useState(0);
+  /** Where that focus goes. */
+  const focusTarget = useRef<HTMLElement | null>(null);
+  /** The control that opened the editor now open. */
+  const editorOpener = useRef<HTMLElement | null>(null);
   const editorRef = useRef<RoleEditorHandle>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
   /** The role the delete question asks about, for callbacks that outlive a render. */
@@ -84,13 +105,21 @@ export default function RolesPage() {
 
   // A deleted role's row, or a question with nothing left to send, leaves the
   // page, and focus would fall to the page body: hand it to Make a role,
-  // which stays. This runs after the panel and the question hand focus back
-  // to their openers, so it has the last word.
+  // which stays. A closed editor hands focus to the control that opened it,
+  // even when it replaced a role's panel, which hands focus to its own
+  // opener as it goes. This runs after the panels and the question hand
+  // focus back to their openers, so it has the last word.
   useEffect(() => {
-    if (focusMakeTick === 0) return;
-    makeRef.current?.focus();
-  }, [focusMakeTick]);
-  const focusMake = () => setFocusMakeTick((tick) => tick + 1);
+    if (focusTick === 0) return;
+    const target = focusTarget.current;
+    focusTarget.current = null;
+    if (target?.isConnected) target.focus();
+  }, [focusTick]);
+  const focusOnceClosed = (target: HTMLElement | null) => {
+    focusTarget.current = target;
+    setFocusTick((tick) => tick + 1);
+  };
+  const focusMake = () => focusOnceClosed(makeRef.current);
 
   const rolesQuery = useQuery({
     queryKey: ROLES_V2_KEY,
@@ -156,7 +185,19 @@ export default function RolesPage() {
     onSuccess: (saved) => {
       setEditorError(null);
       setEditor(null);
-      if (saved) setViewId(saved.id);
+      editorOpener.current = null;
+      if (saved) {
+        // The server's answer shows at once (a rename, a role just made),
+        // and stays if the reread fails; the reread then replaces it.
+        queryClient.setQueryData<AdminV2RolesResponse>(
+          ROLES_V2_KEY,
+          (current) =>
+            current
+              ? { ...current, data: withSavedRole(current.data, saved) }
+              : current,
+        );
+        setViewId(saved.id);
+      }
       void refreshRoles();
     },
     onError: (error) => {
@@ -185,12 +226,15 @@ export default function RolesPage() {
   const go = (next: Leave) => {
     setDeleteRefusal(null);
     if (next.to === "editor") {
+      editorOpener.current = next.opener;
       setViewId(null);
       setEditorError(null);
       setEditorKey((key) => key + 1);
       setEditor(next.target);
       return;
     }
+    if (next.to === "close") focusOnceClosed(editorOpener.current);
+    editorOpener.current = null;
     setEditor(null);
     if (next.to === "view") setViewId(next.roleId);
   };
@@ -207,7 +251,7 @@ export default function RolesPage() {
 
   const openEditor = (target: RoleEditorTarget) => {
     if (!canWrite) return;
-    leaveEditor({ to: "editor", target });
+    leaveEditor({ to: "editor", target, opener: focusedControl() });
   };
 
   const openView = (roleId: string) => leaveEditor({ to: "view", roleId });
@@ -253,7 +297,7 @@ export default function RolesPage() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: "Can do",
       width: "minmax(100px, 0.7fr)",
       cell: (role) => (
         <TextCell>{actionCountLine(role.permissions.length)}</TextCell>
@@ -315,10 +359,10 @@ export default function RolesPage() {
     body = (
       <StateBlock
         variant="error"
-        what="roles"
+        what="the roles"
         reason={getApiErrorMessage(
           rolesQuery.error,
-          "the server did not answer.",
+          "The server did not answer. Try again in a moment.",
         )}
         onRetry={() => void rolesQuery.refetch()}
       />
@@ -351,7 +395,7 @@ export default function RolesPage() {
         title="Roles"
         icon="shield"
         tile="info"
-        subtitle="Decide what each role can see and do. Which countries an admin sees is set per admin on Admin users."
+        subtitle="What each role can see and do. Start a new role from a ready set and tick what to add or take away. Countries are set per admin on Admin users, not on the role."
         actions={
           canManage ? (
             writesLive ? (

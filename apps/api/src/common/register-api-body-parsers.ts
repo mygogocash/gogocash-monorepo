@@ -1,4 +1,8 @@
-import { ADMIN_V2_MEMBER_MERGE_PATH } from '@gogocash/contracts';
+import {
+  ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE,
+  ADMIN_V2_MEMBER_MERGE_PATH,
+  ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS,
+} from '@gogocash/contracts';
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
@@ -39,30 +43,44 @@ export const MEMBER_MERGE_JSON_LIMIT_BYTES = 6 * 1024 * 1024;
 
 /**
  * At most this many requests on the merge path may be read at the 6 MiB
- * limit at once, counted from the gate to the end of the response. Merges are
- * rare Super Admin actions, so two is plenty; a third is refused with 503
- * before any byte of its body is read.
+ * limit at once, counted from the gate until both the parse and the response
+ * have ended. Merges are rare Super Admin actions, so two is plenty; a third
+ * is refused with 503 before any byte of its body is read.
  */
 export const MEMBER_MERGE_MAX_CONCURRENT_PARSES = 2;
-const MEMBER_MERGE_BUSY_RETRY_AFTER_SECONDS = 5;
-const MEMBER_MERGE_BUSY_MESSAGE =
-  'The server is busy receiving another account merge. Try again in a few seconds.';
+
+/**
+ * #4336 slice B1 (#5139 review L2): the longest a slot is held, counted from
+ * the gate, so it covers the body still arriving, the guards and the answer.
+ * A held slot is freed at this limit and its connection closed, so a
+ * connection that never lets its answer finish (a pipelined request behind
+ * an unread one, a stalled client, a body trickled in) cannot hold a slot
+ * for ever. A merge write may still be running when its connection is cut
+ * (the driver's `withTransaction` retries a transient error for up to 120 s),
+ * and it may still finish; the page keeps its `mergeId` after a network
+ * error, and a retry gets the replay or the 503 "still running" (contract
+ * rules 2 and 4).
+ */
+export const MEMBER_MERGE_PARSE_SLOT_LIMIT_MS = 60_000;
 
 /** In-flight 6 MiB parses on the merge path, one counter per app. */
 export interface MemberMergeParseSlots {
   readonly inFlight: number;
+  readonly holdLimitMs: number;
   /** A release that frees the slot once, or null when every slot is taken. */
   tryAcquire(): (() => void) | null;
 }
 
 export function memberMergeParseSlots(
   max: number = MEMBER_MERGE_MAX_CONCURRENT_PARSES,
+  holdLimitMs: number = MEMBER_MERGE_PARSE_SLOT_LIMIT_MS,
 ): MemberMergeParseSlots {
   let inFlight = 0;
   return {
     get inFlight() {
       return inFlight;
     },
+    holdLimitMs,
     tryAcquire() {
       if (inFlight >= max) return null;
       inFlight += 1;
@@ -84,8 +102,9 @@ export function memberMergeParseSlots(
  * - The exact path and method: the preview, a trailing slash, another case,
  *   other methods and every other route are not widened.
  * - The contract's switch (`ADMIN_V2_MEMBER_MERGE_SWITCH`, D9): only the
- *   literal `1` turns it on. Read on every request, so unsetting it also
- *   stops the large parse at once.
+ *   literal `1` turns it on. Read on every request, so unsetting it stops
+ *   the large parse as soon as the redeploy that drops the variable is live
+ *   (an environment change takes effect only on the next deploy).
  * - Guards run after the body is parsed, so this check is what stops a caller
  *   on the open internet from making the API read and parse 6 MiB. The admin
  *   server sends `x-admin-forwarder` on every call it proxies, after checking
@@ -111,13 +130,15 @@ export function memberMergeJsonLimitApplies(
   return adminForwarderSecretProblem(env) === null;
 }
 
-function memberMergeJsonParser(slots: MemberMergeParseSlots): RequestHandler {
+export function memberMergeJsonParser(
+  slots: MemberMergeParseSlots,
   // No rawBody here: nothing on this route verifies a signature, and keeping
   // a copy would double the memory each request holds.
-  const parse = json({
+  parse: RequestHandler = json({
     limit: MEMBER_MERGE_JSON_LIMIT_BYTES,
     inflate: false,
-  });
+  }),
+): RequestHandler {
   // Not "jsonParser": Nest's registerParserMiddleware looks for that name,
   // and it must keep finding the global parser below.
   return function memberMergeJsonParser(
@@ -135,20 +156,83 @@ function memberMergeJsonParser(slots: MemberMergeParseSlots): RequestHandler {
       // body after the answer; nothing is buffered or parsed.
       res.setHeader(
         'Retry-After',
-        String(MEMBER_MERGE_BUSY_RETRY_AFTER_SECONDS),
+        String(ADMIN_V2_MEMBER_MERGE_RETRY_AFTER_SECONDS),
       );
-      next(new ServiceUnavailableException(MEMBER_MERGE_BUSY_MESSAGE));
+      next(new ServiceUnavailableException(ADMIN_V2_MEMBER_MERGE_BUSY_MESSAGE));
       return;
     }
-    // 'close' follows 'finish' on a completed answer and also fires when the
-    // client aborts, so success, refusal and abort all free the slot. The
-    // release is one-shot.
-    res.once('finish', release);
-    res.once('close', release);
-    // A body read here is finished, so the global parser below skips it. A
-    // refusal (413, 415, 400) goes to SanitisedExceptionFilter like theirs.
-    parse(req, res, next);
+    parseInSlot(release, slots.holdLimitMs, parse, req, res, next);
   };
+}
+
+/**
+ * #4336 slice B1 (#5139 prerequisite 1; review L1 and L2 on #5139): how long
+ * one acquired slot is held.
+ *
+ * - Freed only when both the parse and the response have ended. 'close'
+ *   follows 'finish' on an answered request and also fires when the client
+ *   goes, so success, refusal and abort all end the response.
+ * - A client that has gone loses its body: dropped from the request at once,
+ *   so a pipeline still in its guards (AuthAdminGuard's admin lookup) hands
+ *   the handler nothing, and the next 6 MiB body is never parsed while this
+ *   one is still held. If the client went before the parse ended, nothing
+ *   after the parse runs.
+ * - A time limit (`holdLimitMs`), started at the gate, frees the slot, drops
+ *   the body, marks the response ended and closes the connection, whatever
+ *   else is still waiting (a body still arriving included). It closes the
+ *   socket itself and sets `ended` itself (#5199 security review S1): for a
+ *   pipelined write whose answer is queued behind an earlier one, `res` has
+ *   no socket yet, and `res.destroy()` emits no 'close' on Node 24 and 26.0
+ *   (only 26.1 and later emit it), so a body that finished after the limit
+ *   would otherwise reach the guards and the handler with no slot.
+ * The release is one-shot, so the three paths can never free two slots.
+ */
+function parseInSlot(
+  release: () => void,
+  holdLimitMs: number,
+  parse: RequestHandler,
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  let parsed = false;
+  let ended = false;
+  const free = (): void => {
+    clearTimeout(limit);
+    release();
+  };
+  const dropBodyIfClientGone = (): void => {
+    if (!res.writableFinished) req.body = undefined;
+  };
+  const limit = setTimeout(() => {
+    // Not left to Node's 'close' (see above): a parse that ends after this
+    // drops its body and runs nothing.
+    ended = true;
+    req.body = undefined;
+    free();
+    req.socket?.destroy();
+    res.destroy();
+  }, holdLimitMs);
+  limit.unref();
+  const responseEnded = (): void => {
+    ended = true;
+    dropBodyIfClientGone();
+    if (parsed) free();
+  };
+  res.once('finish', responseEnded);
+  res.once('close', responseEnded);
+  // A body read here is finished, so the global parser below skips it. A
+  // refusal (413, 415, 400) goes to SanitisedExceptionFilter like theirs.
+  parse(req, res, (error?: unknown) => {
+    parsed = true;
+    if (ended) {
+      dropBodyIfClientGone();
+      free();
+      // The client is gone: no guard, pipe or handler runs for it.
+      if (!res.writableFinished) return;
+    }
+    next(error);
+  });
 }
 
 /**
