@@ -116,6 +116,7 @@ import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import { tryMockCampaignsRequest } from "@/lib/mockCampaigns";
+import { tryMockContestedRequest } from "@/lib/mockContested";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7457,6 +7458,12 @@ export async function handleMockApiRequest(
   // handler, which answers the classic page.
   const campaignsPageHit = tryMockCampaignsRequest(input);
   if (campaignsPageHit) return campaignsPageHit;
+
+  // #4197: MyCashback contested, the preview and Link (adjudicate) for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=contested-link:<state>). Nothing
+  // else answers these two writes; the list stays with mockAdminV2MoneyHome.
+  const contestedHit = tryMockContestedRequest(input);
+  if (contestedHit) return contestedHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;

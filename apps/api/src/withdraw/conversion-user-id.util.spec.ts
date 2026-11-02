@@ -12,7 +12,9 @@ import {
   buildUserConversionScopeFilter,
   buildWithdrawableUserConversionsFilter,
   enrichConversionWithUserId,
+  mergedConversionAttribution,
   parseUserIdFromAffSub1,
+  referralFriendOf,
   resolveBackfillUserObjectId,
 } from './conversion-user-id.util';
 import { heldOrderMongoExclusion } from './held-order-withdrawable';
@@ -306,5 +308,122 @@ describe('buildWithdrawableUserConversionsFilter (#3107 D3)', () => {
         process.env.HELD_ORDERS_NOT_WITHDRAWABLE_ENABLED = previous;
       }
     }
+  });
+});
+
+describe('mergedConversionAttribution (#4336)', () => {
+  const from = new Types.ObjectId();
+  const to = new Types.ObjectId();
+  const other = new Types.ObjectId();
+
+  it('given a row owned and tagged by the closed account > then both fields name the kept account', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: from, aff_sub1: affSub1ForUserId(from) },
+        from,
+        to,
+      ),
+    ).toEqual({
+      user_id: to,
+      aff_sub1: affSub1ForUserId(to),
+      merged_from_user_id: from,
+    });
+  });
+
+  it('given an aff_sub1-only row (no user_id) tagged by the closed account > then both fields name the kept account', () => {
+    expect(
+      mergedConversionAttribution(
+        { aff_sub1: `user_id:${from.toHexString().toUpperCase()}` },
+        from,
+        to,
+      ),
+    ).toEqual({
+      user_id: to,
+      aff_sub1: affSub1ForUserId(to),
+      merged_from_user_id: from,
+    });
+  });
+
+  it('given a user_id stored as the hex string (#2867) and no tag > then only user_id moves', () => {
+    expect(
+      mergedConversionAttribution({ user_id: from.toHexString() }, from, to),
+    ).toEqual({ user_id: to, merged_from_user_id: from });
+  });
+
+  it('given a row owned by the closed account but tagged for someone else > then only user_id moves', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: from, aff_sub1: affSub1ForUserId(other) },
+        from,
+        to,
+      ),
+    ).toEqual({ user_id: to, merged_from_user_id: from });
+  });
+
+  it('given a row of another member > then nothing moves', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: other, aff_sub1: affSub1ForUserId(other) },
+        from,
+        to,
+      ),
+    ).toEqual({});
+  });
+
+  // Review round 1 money L8: the owner wins over the tag. A row owned by
+  // another member but tagged for the closed account must not hand that
+  // member's order to the kept account; only the tag moves.
+  it('given a row owned by another member but tagged by the closed account > then user_id stays, only the tag moves, and no pin', () => {
+    expect(
+      mergedConversionAttribution(
+        { user_id: other, aff_sub1: affSub1ForUserId(from) },
+        from,
+        to,
+      ),
+    ).toEqual({ aff_sub1: affSub1ForUserId(to) });
+  });
+
+  // Review round 1 money M3: the first pin stays through a later merge.
+  it('given a row already pinned by an earlier merge (A into B, then B into C) > then the pin still names A', () => {
+    const a = new Types.ObjectId();
+    expect(
+      mergedConversionAttribution(
+        {
+          user_id: from,
+          aff_sub1: affSub1ForUserId(from),
+          merged_from_user_id: a,
+        },
+        from,
+        to,
+      ),
+    ).toEqual({ user_id: to, aff_sub1: affSub1ForUserId(to) });
+  });
+});
+
+describe('referralFriendOf (#4336 review round 1 money M3)', () => {
+  const owner = new Types.ObjectId().toHexString();
+
+  it('given a row never moved by a merge > then the friend is its owner', () => {
+    expect(referralFriendOf({}, owner)).toBe(owner);
+    expect(referralFriendOf({ merged_from_user_id: null }, owner)).toBe(owner);
+  });
+
+  it('given a row a merge moved > then the friend is the account whose tag or click made it', () => {
+    const closed = new Types.ObjectId();
+    expect(referralFriendOf({ merged_from_user_id: closed }, owner)).toBe(
+      closed.toHexString(),
+    );
+    expect(
+      referralFriendOf(
+        { merged_from_user_id: closed.toHexString().toUpperCase() },
+        owner,
+      ),
+    ).toBe(closed.toHexString());
+  });
+
+  it('given a pin that is not an account id > then it throws (the bonus stays owed)', () => {
+    expect(() =>
+      referralFriendOf({ merged_from_user_id: 'Somchai' }, owner),
+    ).toThrow('merge pin');
   });
 });

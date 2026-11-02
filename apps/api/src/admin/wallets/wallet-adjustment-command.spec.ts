@@ -459,6 +459,13 @@ describe('a merged account takes no adjustment (#4336)', () => {
       expect(refusal).toEqual(
         new ConflictException(MERGED_ACCOUNT_REFUSED_MESSAGE),
       );
+      // #4336 review round 3 MR3-5: the one refusal contract, through the
+      // real lock path (the lock filter, then refuseIfMerged).
+      expect(refusal.getStatus()).toBe(409);
+      expect(refusal.getResponse()).toEqual({
+        code: 'MEMBER_ACCOUNT_MERGED',
+        message: MERGED_ACCOUNT_REFUSED_MESSAGE,
+      });
       expect(h.adjustments).toEqual([]);
       expect(h.activity).toEqual([]);
       expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledWith(

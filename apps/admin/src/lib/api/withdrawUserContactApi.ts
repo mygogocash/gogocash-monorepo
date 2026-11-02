@@ -41,12 +41,15 @@ export async function updateWithdrawUserProfile(body: {
  * What POST /withdraw/delete-user-data answers (#4066,
  * AdminMemberErasureService). Only `scheduled` started a deletion.
  * `deletionScheduledFor` is when the nightly purge anonymizes the account;
- * `anonymizedAt` is set once it has.
+ * `anonymizedAt` is set once it has. `mergedAccountIds` names the closed
+ * accounts merged into this one that are erased with it (#4336); empty when
+ * there are none.
  */
 export type DeleteWithdrawUserDataResult = {
   status: "scheduled" | "already_scheduled" | "already_deleted";
   deletionScheduledFor: string | null;
   anonymizedAt: string | null;
+  mergedAccountIds: string[];
 };
 
 /**

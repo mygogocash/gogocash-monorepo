@@ -350,6 +350,14 @@ export interface AdminV2MemberDeletionResponse {
   deletionScheduledFor: string | null;
   /** When the purge anonymized it (ISO 8601); null until then. */
   anonymizedAt: string | null;
+  /**
+   * #4336 (founder answer 3 B): the closed accounts merged into this one,
+   * straight or along a chain, that are erased with it (after it; their money
+   * records stay). A deletion this call started schedules them on the same
+   * dates. Empty when there are none and for an account already deleted.
+   * Deleting a closed account never schedules the account it was merged into.
+   */
+  mergedAccountIds: string[];
 }
 
 /**

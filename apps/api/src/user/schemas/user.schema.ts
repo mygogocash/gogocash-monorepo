@@ -475,6 +475,35 @@ export class User {
   merged_into_user_id?: Types.ObjectId;
 
   /**
+   * #4336 review round 2 (MR2-1): on a KEPT account, the closed accounts
+   * merged straight into it. Slice B2's merge writes it (`$addToSet` in the
+   * merge transaction); nothing in slice C writes it. Erasure and the admin
+   * "Delete personal data" find a kept account's closed accounts through
+   * this list, by `_id` (`closedAccountsOf`), never by searching for who
+   * points here: `merged_into_user_id` has no index, so that search reads
+   * the whole collection. Until B2 writes it, they find nothing. No default,
+   * so no other write stamps it.
+   */
+  @Prop({
+    type: [MongooseSchema.Types.ObjectId],
+    required: false,
+    default: undefined,
+  })
+  merged_account_ids?: Types.ObjectId[];
+
+  /**
+   * #4336 review round 2 (L-a, L-b): on a CLOSED account whose deletion was
+   * stamped because its kept account is being deleted, that kept account.
+   * The nightly purge erases such an account only after the kept account,
+   * and takes the stamp back when the kept account's deletion was cancelled.
+   * A deletion without it is the closed account's own (founder answer 3 B):
+   * independent of the kept account. Written by the purge and the admin
+   * delete of the kept account; cleared with the stamp.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, required: false })
+  deletion_follows_user_id?: Types.ObjectId;
+
+  /**
    * #2781 — superseded by `firebase_uids_pending_delete` (#2800). Read only, so
    * a login queued before the list existed is still retried; the retry clears
    * it. Nothing writes it any more.
