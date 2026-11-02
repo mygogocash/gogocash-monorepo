@@ -145,6 +145,7 @@ Framing rules:
 - **One recommendation, labelled options** (A, B, C). Put a default on every line.
 - **Number the questions** when you send several; he answers by number ("2 Yes").
 - **Money totals and counts go in front** of a money decision.
+- **Check a default against the code** before you offer it, when it describes what the server does. The #4212 default said "current members keep their price", but the server keeps no price per member.
 - **Say the app impact:** what old builds see, and whether it needs an OTA, a native build or the web deploy only.
 - **Plain words.** No file paths or code names in the question unless he asks for them.
 - **Keep heavy policy items small.** Split them from routine defaults.
@@ -183,8 +184,8 @@ Framing rules:
 Do these in order, before you start new work:
 
 1. **Record each decision on its card.** One comment per ticket: his words, the option they map to, and the date.
-2. **File the server tickets the defaults call for.** When a picked default leaves a server gap (a missing field, guard or scope), file it in the house style (`gogocash-issue-style`), add it to Project 17, and set Status to Ready. His answer covers only the tickets the batch named.
-3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page.
+2. **File the server tickets the defaults call for.** File only the tickets his chosen default explicitly says to file, in the house style (`gogocash-issue-style`); add each to Project 17 and set Status to Ready. Filing anything else stays his call: put any other gap in the next batch.
+3. **Fold the page changes in.** Push them to the open PR for that page. For pages already merged, open one follow-up PR for all of them, not one per page. It still follows the `gogocash-ship-pr` size rule (split it when it grows past that), opens as a Draft, and gets a fresh review.
 4. **Add precedent rows** to `references/precedents.md`, as in "Keep this skill true".
 
 Production steps in the batch still need their own go (pattern 2).

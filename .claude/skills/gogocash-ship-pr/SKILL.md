@@ -63,11 +63,12 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   while it runs. Do not wait for the load to drop: many agents share this
   machine, so it rarely does, and agents that waited for it deadlocked.
 - **Gate fails on a timeout or a flaky test** (one that passes when run alone,
-  or a different workspace failing on each try): retry the push at most 3
-  times, 2 minutes apart. Then stop and hand the commit to the main session:
-  the branch, the SHA, and the failing gate's output. A test that also fails
-  when run alone is a bug to fix, not a retry. No `--no-verify` unless the
-  founder says so.
+  or a different workspace failing on each try): push at most 3 times in
+  total, 2 minutes apart. Then stop. A subagent hands the branch, the SHA, the
+  failing step and the failing test names to the main session; the main
+  session reports the same to the founder. A test that also fails when run
+  alone is a bug to fix, not a retry. No `--no-verify` unless the founder says
+  so.
 - **Confirm it landed.** Exit codes lie here:
   `git fetch origin <branch> && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/<branch>)"`
 

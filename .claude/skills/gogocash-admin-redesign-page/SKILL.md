@@ -15,8 +15,9 @@ description: >
 
 On 2 Nov 2026 the 19 redesign page PRs averaged 3.5 fresh-review rounds, and
 every one failed round 1 on the same defect types (#5307). Work through this
-list before the first review. Classic-admin pitfalls (mock mode, FormData
-headers, 24-hour time): `gogocash-admin`. Copy, sizes and states: the
+list before the first review, and open every page PR as a Draft (last
+section). Classic-admin pitfalls (mock mode, FormData headers, 24-hour time):
+`gogocash-admin`. Copy, sizes and states: the
 [redesign guide](../../../docs/design/admin-redesign/guide/README.md) and the
 page's boards.
 
@@ -27,6 +28,12 @@ page's boards.
   route switches with `if (isAdminDesignMixOn("<piece>")) return <Page />;`
   (see `app/(admin)/(others-pages)/membership/page.tsx`). The mix fails
   closed, so the classic page must stay untouched with the piece off.
+- **A page at a new path** also needs its line in `PIECE_ROUTED_PATHS`
+  (`redesign/frame/frameNav.ts`). Several PRs edit that list at once (#5189
+  conflicted with #5186), so merge `origin/main` before you push.
+- **Only the panel goes in `DetailPanelDock`.** Never wrap the whole page in
+  it: #5189 (round 5, High) did, and the page could not scroll in the real
+  frame. See the note in `redesign/rank-prizes/RankPrizesPage.tsx`.
 - **Read the server first.** For every column, frame and action, find the
   field in the API controller, DTO and service. Write down the `@Roles(...)`
   guard, whether the write is global or per country, and what comes back on
@@ -60,10 +67,17 @@ queryClient.invalidateQueries({ queryKey })` before you say it worked. With
 `keepPreviousData`, frames, Export and sentences check `isPlaceholderData`.
 - **Why:** #5138 said "Quest not found" after Launch (stale list); #5249's
   tests on library defaults passed, and 4 of 43 failed under `makeQueryClient()`.
-- **Pattern:** `redesign/rank-prizes/RankPrizesPage.tsx`. Tests render inside a
+- **Pattern:** `refetchOnMount: "always"` as in
+  `redesign/rank-prizes/RankPrizesPage.tsx`; the awaited re-read as in
+  `redesign/conversions/ConversionListsPage.tsx` or the `onSuccess` of
+  `redesign/fee-coupons/FeeCouponsPage.tsx`. Tests render inside a
   `QueryClientProvider` with `makeQueryClient()` from `@/lib/query/queryClient`
   (`renderPage` in `redesign/mycashback-users/MyCashbackUsersPage.test.tsx`).
-  Never `new QueryClient(` in a redesign test.
+  Never `new QueryClient(` in a redesign test. For error paths keep
+  `makeQueryClient()` and only zero the delay:
+  `client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } })`
+  (`redesign/campaigns/MemberEmails.test.tsx`). Never turn retries off in page
+  code to make a test pass.
 
 **3. One write at a time; answers land on their own row.** Lock writes across
 the page and across remounts, turn controls and pickers off while one runs, and
@@ -91,22 +105,27 @@ the API already serves.
 
 **5. Money: cut, never round; one currency at a time.** Cut to 2 decimals
 (#3106). Print each amount with its own currency, never add across currencies
-(R102), and show a missing currency as unknown, never as THB.
+(R102), and print an amount whose currency is missing with no code, never as
+THB, unless the server itself stores a blank as THB.
 - **Why:** the kit's `formatMoney` (`redesign/format.ts`) rounds half-up and
   defaults to `"THB"`. #5186 showed 1234.567 as `1,234.57` (the cut is
   `1,234.56`); #5276 (High) printed a USD receipt as "3.50 THB" and summed it
   with THB.
 - **Pattern:** `formatMoney(cutMoney2(amount).toFixed(2), currency)` with
   `cutMoney2` from `@gogocash/contracts`
-  (`redesign/referral-payouts/referralPayoutsModel.ts`). Totals: group by
-  currency, then `sumMoneyLines(lines)` per group (`poolWords` in
-  `redesign/rank-prizes/rankPrizesModel.ts`). No `toFixed` on an uncut value,
-  prefills included. Test 1234.567 and a mixed THB and USD list.
+  (`money()` in `redesign/referral-payouts/referralPayoutsModel.ts`, which
+  prints no code when the currency is blank). Totals: group by currency, then
+  `sumMoneyLines(lines)` per group (`poolWords` in
+  `redesign/rank-prizes/rankPrizesModel.ts`; its `prizeCurrency` reads a blank
+  as THB only because the server stores a blank prize currency as THB). No
+  `toFixed` on an uncut value, prefills included. Test 1234.567 and a mixed THB
+  and USD list.
 
-**6. Bangkok time, tested in three zones.** Days, months, windows, "today",
-"this month" and file-name dates come from the Bangkok helpers, never from
-`toLocale*`, `getDate()`, `getMonth()`, `getFullYear()` or
-`toISOString().slice(0, 10)`.
+**6. Bangkok days, viewer timestamps, three zones.** The kit shows timestamps
+in the viewer's own zone by design (`redesign/format.ts`). Only days, months,
+windows, "today", "this month" and file-name dates use Bangkok, through the
+Bangkok helpers, never `toLocale*`, `getDate()`, `getMonth()`,
+`getFullYear()` or `toISOString().slice(0, 10)`.
 - **Why:** dev Macs run in Bangkok, CI in UTC and reviewers in Los Angeles.
   #5186 (High) read "Quest 31/08/2026" under UTC and CI went red twice; #5284
   (High) put window dates in the viewer's zone.
@@ -114,8 +133,9 @@ the API already serves.
   `bangkokMidnight`, `nextBangkokMidnight` and `bangkokDayStartUtcMs` from
   `@gogocash/contracts`; `bangkokYearMonth` from `@/lib/scoreHistoryRange`.
   Shown timestamps use the kit (`formatDateTimeLine`, `DateTimeCell`), so test
-  instants must read the same day in every zone (local noon). Then run:
-  `for tz in UTC America/Los_Angeles; do TZ=$tz npm test -w gogocash-admin -- src/redesign/<page>; done`
+  instants must read the same day in every zone (local noon). Then run all
+  three zones; `set -e` stops on the first red run and exits non-zero:
+  `(set -e; for tz in Asia/Bangkok UTC America/Los_Angeles; do TZ=$tz npm test -w gogocash-admin -- src/redesign/<page>; done)`
 
 **7. Roles: a country Super Admin is not global.** A country-scoped Super Admin
 never edits global settings such as THB tiers, fee set-up, scoring or product
@@ -124,11 +144,15 @@ role, and say why in one sentence.
 - **Why:** #5273 gave a country-scoped Super Admin Add, Edit and Delete on the
   global THB tiers; #5186 showed Pay into wallet, which the API refuses.
 - **Pattern:** `usePermissions()` gives `apiRole`, `canMutateGlobal`, `isHq`
-  and `can`. A global write needs both: `isSuperadminApiRole(apiRole) &&
-  canMutateGlobal` (`redesign/membership/MembershipPage.tsx`), or
-  `meetsApiRoleFloor` from `@/lib/rbac`. Test the matrix (viewer, support,
-  approver, HQ Super Admin, country Super Admin) by mocking `usePermissions`,
-  as `redesign/page-banners/PageBannersPage.test.tsx` does.
+  and `can`. A global write needs the role and the scope:
+  `isSuperadminApiRole(apiRole) && canMutateGlobal`
+  (`redesign/membership/MembershipPage.tsx`), or
+  `meetsApiRoleFloor(apiRole, floor) && canMutateGlobal` (`@/lib/rbac`) for a
+  lower API floor. `meetsApiRoleFloor` alone checks rank only, never the
+  country scope: that is the #5273 bug. Test the matrix (viewer, support,
+  approver, HQ Super Admin, country Super Admin) by mocking `usePermissions`
+  with `apiRole`, `isHq` and `canMutateGlobal`, as
+  `redesign/membership/MembershipPage.test.tsx` does.
 
 **8. Focus, live regions, 36px.** After every outcome (success, refusal,
 timeout, Escape) focus lands on something visible, never `<body>`. Outcome
@@ -139,8 +163,10 @@ notices are live regions. Boxed controls are 36px.
   When the action removes the opener, focus a `tabIndex={-1}` heading or the
   notice (`headingRef` in `redesign/bulk-attach/BulkAttachPage.tsx`, `doneRef`
   in `redesign/referral-program/ReferralProgramPage.tsx`). `Notice
-  tone="confirmation"` and `Toast` are `role="status"`; a failure uses
-  `role="alert"`. Kit `Button` sizes are all `h-9`. Test
+  tone="confirmation"` and `Toast` are `role="status"`. `Notice` takes no
+  `role`, so a failure is `<p role="alert">` in the server's words, not a
+  `Notice` (`ErrorLine` in `redesign/brands/parts.tsx`). Kit `Button` sizes
+  are all `h-9`. Test
   `expect(document.activeElement).not.toBe(document.body)` after each outcome.
 
 **9. Never claim what the server did not confirm.** Sentences come from the
@@ -176,11 +202,18 @@ counts, size claims, screenshots (taken on the current head) and sibling list.
 If the PR conflicts, merge `origin/main`. Check CI ran on the head before
 asking for a review.
 - **Why:** #5190's body said "65 tests" (85) and "36px" (24 and 28); #5189
-  conflicted with main with no CI on its head, which cost a sixth round.
-- **Pattern:** `gh pr view <n> --json mergeable,headRefOid,statusCheckRollup`.
+  conflicted with main with no CI on its head, which cost a whole round (round
+  4 of 6).
+- **Pattern:** `gh pr view <n> --json mergeable,headRefOid` for the conflict.
+  For CI, poll the check-run named `CI / CI gate` on the head SHA, as in
+  `gogocash-ship-pr` section 4. Never trust `statusCheckRollup`: a new PR's
+  rollup starts empty and reads as all green.
 
 ## Before you ask for review
 
-Run `npm run typecheck -w gogocash-admin`, `npm run lint:ci -w gogocash-admin`
-and the item 6 loop. A money, security or privacy page opens as a Draft
-(`gogocash-ship-pr`).
+- Run `npm run typecheck -w gogocash-admin`, `npm run lint:ci -w gogocash-admin`
+  and the item 6 loop.
+- **Every redesign page PR opens as a Draft** and stays one until its fresh
+  review passes and `CI / CI gate` is green. Mark it ready only right before
+  the merge (`gh pr merge --match-head-commit`): cursor[bot] merges green PRs
+  that are ready, and #5138 merged that way before its review failed.
