@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
+import { ProductAccessSummaryService } from 'src/product-access/product-access-summary.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { UserController } from 'src/user/user.controller';
 
@@ -200,6 +201,8 @@ async function readGrants({
   const service = { listGrants: replyWith(page, fail) };
   const controller = await controllerWith(AdminProductAccessController, [
     { provide: ProductAccessService, useValue: service },
+    // #4361: the controller also serves the reach (GET summary).
+    { provide: ProductAccessSummaryService, useValue: { summary: jest.fn() } },
   ]);
   const result = await controller.grants(
     product,
