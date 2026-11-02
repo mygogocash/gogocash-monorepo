@@ -43,6 +43,8 @@ const PENDING_ESCAPE_AFTER_MS = 12_000;
  * added without deciding what the member is told. Do not convert it to a lookup
  * by key — that would trade the only `tsc` guard for a runtime miss.
  */
+export type PendingRedirectTimeout = "retrying" | "show_escape" | "show_continue";
+
 const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
   transient:
     "Cashback tracking did not activate in time. Trying again usually works.",
@@ -68,9 +70,12 @@ export function ShopRedirectOverlay({
   logoUri,
   onCancel,
   onCancelPending,
+  onPendingTimeout,
   onRetry,
   onReviewTerms,
+  pendingEpoch = 0,
   pendingEscapeAfterMs = PENDING_ESCAPE_AFTER_MS,
+  retryExhausted = false,
 }: {
   brand: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
@@ -86,6 +91,16 @@ export function ShopRedirectOverlay({
   onCancel?: () => void;
   /** Lets a member leave a redirect that never commits navigation. */
   onCancelPending?: () => void;
+  /**
+   * Fires when a pending redirect outlives `pendingEscapeAfterMs`.
+   * `retrying` restarts the timer. `show_escape` reveals Stay.
+   * `show_continue` lets the parent switch to the failed wall.
+   */
+  onPendingTimeout?: () => PendingRedirectTimeout;
+  /** Bumps when an automatic retry starts so the stall timer restarts. */
+  pendingEpoch?: number;
+  /** The one automatic retry already failed or the redirect is still stalled. */
+  retryExhausted?: boolean;
   /**
    * Offered ONLY for transient mint failures (#1251). The caller decides
    * retryability; passing this for a deterministic failure would promise a
@@ -105,6 +120,8 @@ export function ShopRedirectOverlay({
   const tc = useCopy();
   const fade = useRef(new Animated.Value(0)).current;
   const [escapeVisible, setEscapeVisible] = useState(false);
+  const onPendingTimeoutRef = useRef(onPendingTimeout);
+  onPendingTimeoutRef.current = onPendingTimeout;
 
   useEffect(() => {
     Animated.timing(fade, {
@@ -118,12 +135,15 @@ export function ShopRedirectOverlay({
   useEffect(() => {
     setEscapeVisible(false);
     if (failed || !onCancelPending) return;
-    const timer = setTimeout(
-      () => setEscapeVisible(true),
-      pendingEscapeAfterMs,
-    );
+    const timer = setTimeout(() => {
+      const handler = onPendingTimeoutRef.current;
+      const decision = handler?.();
+      if (!handler || decision === "show_escape") {
+        setEscapeVisible(true);
+      }
+    }, pendingEscapeAfterMs);
     return () => clearTimeout(timer);
-  }, [failed, onCancelPending, pendingEscapeAfterMs]);
+  }, [failed, onCancelPending, pendingEpoch, pendingEscapeAfterMs]);
 
   /*
    * The interstitial heading paints the brand in the partner green, so it needs
@@ -191,7 +211,11 @@ export function ShopRedirectOverlay({
               )}
             </Text>
             <Text style={styles.failureDisclosure}>
-              {tc(FAILURE_DISCLOSURE[failureKind])}
+              {retryExhausted
+                ? tc(
+                    "The cashback link did not open. Try again, or go back.",
+                  )
+                : tc(FAILURE_DISCLOSURE[failureKind])}
             </Text>
             <View style={styles.failureActions}>
               {/*
@@ -233,7 +257,7 @@ export function ShopRedirectOverlay({
                 style={[styles.failureButton, styles.cancelButton]}
               >
                 <Text style={styles.cancelButtonText}>
-                  {tc("Stay on GoGoCash")}
+                  {retryExhausted ? tc("Go back") : tc("Stay on GoGoCash")}
                 </Text>
               </Pressable>
             </View>

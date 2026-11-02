@@ -790,6 +790,8 @@
   "mobileShopRedirectFailureUnrecoverable": "Không thể kích hoạt theo dõi hoàn tiền. Hãy ở lại GoGoCash và thử lại sau.",
   "mobileShopRedirectFailureQuota": "Hạn mức liên kết hoàn tiền tháng này cho cửa hàng mới đã hết. Cửa hàng bạn đã kích hoạt vẫn dùng được. Hãy dùng cửa hàng đó, hoặc quay lại tháng sau.",
   "mobileShopRedirectStay": "Ở lại GoGoCash",
+  "mobileShopRedirectRetryExhausted": "Liên kết hoàn tiền chưa mở. Thử lại, hoặc quay lại.",
+  "mobileShopRedirectGoBack": "Quay lại",
   "mobileWalletTxPaginationToolbar": "Trang giao dịch",
   "mobileWalletTxPageSummary": "Trang {page} / {pageCount} · {total} giao dịch",
   "mobileRatingLoading": "Đang tải điểm xếp hạng của bạn…",

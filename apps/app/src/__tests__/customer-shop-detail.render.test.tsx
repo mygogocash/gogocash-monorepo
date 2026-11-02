@@ -2226,6 +2226,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       ),
     ).toBe(true);
     expect(couponRedirectMocks.routerPush).toHaveBeenCalled();
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    const brandId = String(started?.[1].brand_id);
+    expect(peekPendingShopNowIntent(brandId)).toEqual({});
+    expect(String(couponRedirectMocks.routerPush.mock.calls[0]?.[0])).toContain(
+      encodeURIComponent(`/shop/${brandId}`),
+    );
     expect(openUrl).not.toHaveBeenCalled();
     expect(
       capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
@@ -2561,7 +2569,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   // so a retry is a cache read that costs no /deeplink/generate unique against
   // the 1,000/30-day cap. Without a retry the member sees a permanent-looking
   // wall for a transient, already-resolved condition — reported as #1215.
-  it("Shop Now > transient mint timeout > offers Try again, and the retry opens the now-cached link (#1251)", async () => {
+  it("Shop Now > transient mint timeout > retries once and opens the cached link (#1251)", async () => {
     couponRedirectMocks.mintUserTrackingLink
       .mockImplementationOnce(
         async ({
@@ -2589,15 +2597,81 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       screen.getByRole("button", { name: "Shop now at Slow Mint Merchant" }),
     );
 
-    const retry = await screen.findByRole("button", { name: "Try again" });
-    expect(openURL).not.toHaveBeenCalled();
-
-    fireEvent.click(retry);
-
     await waitFor(() => {
       expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
     });
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "mint_retry_attempted" &&
+          call[1].stage === "affiliate_link_failed" &&
+          call[1].reason === "timeout",
+      ),
+    ).toBe(true);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "mint_retry_succeeded" &&
+          call[1].stage === "affiliate_link_failed" &&
+          call[1].reason === "timeout",
+      ),
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("Shop Now > mint keeps failing > stops after one automatic retry", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("timeout");
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-timeout-exhausted",
+      merchant_id: 7339,
+      offer_name: "Exhausted Mint Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    webNavigationSpy();
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Exhausted Mint Merchant",
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "The cashback link did not open. Try again, or go back.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+    expect(
+      capture.mock.calls.filter((call) => call[0] === "mint_retry_attempted"),
+    ).toHaveLength(1);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "mint_retry_failed" &&
+          call[1].stage === "affiliate_link_failed" &&
+          call[1].reason === "timeout",
+      ),
+    ).toBe(true);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[1] &&
+          JSON.stringify(call[1]).match(
+            /email|phone|destination_url|deeplink|access_token/i,
+          ),
+      ),
+    ).toBe(false);
   });
 
   // Haptic language (owner, 2026-10-22): the fail-closed wall is a failure the
@@ -2605,6 +2679,16 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   it("Shop Now > the shop could not be opened > one failure haptic, and the retry that opens it adds none", async () => {
     const moment = vi.spyOn(haptics, "moment").mockResolvedValue();
     couponRedirectMocks.mintUserTrackingLink
+      .mockImplementationOnce(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (reason: string, detail?: unknown) => void;
+        }) => {
+          onFallback?.("timeout");
+          return null;
+        },
+      )
       .mockImplementationOnce(
         async ({
           onFallback,
@@ -2856,9 +2940,13 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     const navigationError = new Error(
       "SecurityError: sandboxed top-level navigation",
     );
-    navigate.mockImplementationOnce(() => {
-      throw navigationError;
-    });
+    navigate
+      .mockImplementationOnce(() => {
+        throw navigationError;
+      })
+      .mockImplementationOnce(() => {
+        throw navigationError;
+      });
 
     renderScreen();
     clickShopNow("Blocked Nav Merchant");
@@ -2875,7 +2963,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         ),
       ).toBe(true);
     });
-    await screen.findByText("Cashback tracking unavailable");
+    await screen.findByText(
+      "The cashback link did not open. Try again, or go back.",
+    );
     // Money-path failure must reach error tracking, not only the funnel.
     expect(captureHandledException).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2889,9 +2979,11 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       }),
     );
 
-    // clickoutInFlightRef is still HELD: a second CTA tap must be a no-op.
+    // One automatic retry, then the wall. A second CTA tap must be a no-op.
+    expect(navigate).toHaveBeenCalledTimes(2);
     const mintCallsBeforeRetry =
       couponRedirectMocks.mintUserTrackingLink.mock.calls.length;
+    expect(mintCallsBeforeRetry).toBe(2);
     clickShopNow("Blocked Nav Merchant");
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(
       mintCallsBeforeRetry,
@@ -3196,22 +3288,37 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       return (value: string | null) => settle(value);
     }
 
-    it("lets the member leave a same-tab redirect that never commits", async () => {
+    it("retries a stalled redirect once, then offers try again and go back", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       mountMerchant("Stalled Merchant", "merchant-stalled");
+      const navigate = webNavigationSpy();
 
       renderScreen();
       clickShopNow("Stalled Merchant");
-      await waitFor(() => expect(webNavigationSpy()).toHaveBeenCalledWith(MINTED));
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
 
       expect(
         screen.queryByRole("button", { name: "Stay on GoGoCash" }),
       ).toBeNull();
-      await act(async () => vi.advanceTimersByTime(12_000));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+      expect(
+        capture.mock.calls.filter((call) => call[0] === "mint_retry_attempted"),
+      ).toHaveLength(1);
 
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Stay on GoGoCash" }),
-      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+
+      expect(
+        await screen.findByText(
+          "The cashback link did not open. Try again, or go back.",
+        ),
+      ).toBeTruthy();
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Go back" }));
       expect(
         screen.queryByRole("alert", { name: "Moving to Stalled Merchant" }),
       ).toBeNull();
@@ -3222,6 +3329,36 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
             call[1].last_stage === "redirect_stalled",
         ),
       ).toBe(true);
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "mint_retry_failed" &&
+            call[1].stage === "redirect_stalled" &&
+            call[1].reason === "redirect_timeout",
+        ),
+      ).toBe(true);
+    });
+
+    it("does not mint again while the first mint is still running", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mountMerchant("Pending Merchant", "merchant-pending-mint");
+      const settleMint = deferMint();
+
+      renderScreen();
+      clickShopNow("Pending Merchant");
+      await screen.findByRole("alert", { name: "Moving to Pending Merchant" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12_000);
+      });
+
+      expect(
+        await screen.findByRole("button", { name: "Stay on GoGoCash" }),
+      ).toBeTruthy();
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "mint_retry_attempted"),
+      ).toBe(false);
+      settleMint(null);
     });
 
     it("never navigates after the member leaves the shop screen", async () => {

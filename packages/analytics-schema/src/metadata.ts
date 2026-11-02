@@ -105,6 +105,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "cashback_activation_abandoned",
   "affiliate_link_opened",
   "affiliate_link_failed",
+  "mint_retry_attempted",
+  "mint_retry_succeeded",
+  "mint_retry_failed",
   "live_activity_started",
   "live_activity_ended",
   "live_activity_blocked",
@@ -607,6 +610,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "GoGoLink paste settled on a resolution status (funnel measure)",
+  },
+  mint_retry_attempted: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry started after a link failure or redirect stall",
+  },
+  mint_retry_succeeded: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry opened the tracked shop link",
+  },
+  mint_retry_failed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Automatic mint retry failed or the redirect was still stalled",
   },
 
   conversion_recorded: {
