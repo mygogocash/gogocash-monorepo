@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 
 import { DashboardIcon } from "../dashboard/dashboardIcons";
 import type { Delta } from "../dashboard/dashboardModel";
-import { formatDateTimeLine } from "../format";
 import { ButtonLink } from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import StateBlock from "../ui/StateBlock";
@@ -12,6 +11,7 @@ import StatusPill from "../ui/StatusPill";
 import {
   CARD_LABELS,
   WAITING,
+  bangkokDateTime,
   type BrandRow,
   type CardKey,
   type ChartKey,
@@ -651,7 +651,7 @@ export function Risks({
         <StateBlock
           variant="empty"
           title="No risks right now"
-          text={`Last checked ${formatDateTimeLine(lastUpdated)}.`}
+          text={`Last checked ${bangkokDateTime(lastUpdated)}.`}
         />
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
@@ -694,7 +694,7 @@ export function Risks({
 export function SectionsLoading({ chartTitle }: { chartTitle: string }) {
   return (
     <>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-stretch gap-4">
         <section aria-label={chartTitle} className={PANEL}>
           <SectionHead id="exec-chart-loading" title={chartTitle} />
           <StateBlock variant="loading" shape="lines" count={6} />

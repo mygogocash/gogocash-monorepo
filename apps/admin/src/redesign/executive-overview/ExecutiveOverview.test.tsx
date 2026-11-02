@@ -15,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from "@gogocash/contracts";
 
 import { DASHBOARD_ANSWER_INCOMPLETE } from "../dashboard/dashboardAnswer";
-import { formatDateTimeLine } from "../format";
 import {
+  THB_BEFORE,
   THB_NOW,
   USD_BEFORE,
   USD_NOW,
@@ -137,9 +137,8 @@ describe("ExecutiveOverview", () => {
     });
     expect(sales).toHaveAttribute("aria-pressed", "true");
     expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
-    expect(document.body.textContent).toContain(
-      `Updated ${formatDateTimeLine(executiveAnswer().lastUpdated)}.`,
-    );
+    // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
+    expect(document.body.textContent).toContain("Updated 15/10/2026 · 09:30.");
 
     expect(cardText("Sales through GoGoCash")).toContain(
       "2,480,320.00THBUp 8.2%",
@@ -187,6 +186,12 @@ describe("ExecutiveOverview", () => {
 
     const partners = screen.getByRole("region", { name: "By partner" });
     expect(within(partners).getByText("Involve Asia")).toBeTruthy();
+    // The chart and By partner share a row, one under the other on a narrow
+    // screen: a column never wider than the page, so it never scrolls sideways.
+    expect(partners.parentElement).toBe(chart.parentElement);
+    expect(partners.parentElement?.className).toContain(
+      "grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))]",
+    );
     expect(within(partners).getByText("55% of sales")).toBeTruthy();
 
     const brands = screen.getByRole("region", { name: "Top brands by sales" });
@@ -251,6 +256,41 @@ describe("ExecutiveOverview", () => {
     expect(cardText("Conversions")).not.toMatch(/Up|Down/);
   });
 
+  it("asks for This month, Last month and the month chart on Bangkok's date when the page opens", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 01:00 on 01/11/2026 in Bangkok: still 31/10 on a UTC clock.
+    vi.setSystemTime(new Date("2026-10-31T18:00:00.000Z"));
+    try {
+      renderPage();
+      await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+      await waitFor(() =>
+        expect(rangesAsked()).toEqual(["30d", "custom:2026-06-01:2026-11-01"]),
+      );
+
+      fireEvent.click(screen.getByRole("radio", { name: "This month" }));
+      await waitFor(() =>
+        expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
+          range: "custom:2026-11-01:2026-11-01",
+        }),
+      );
+
+      fireEvent.click(screen.getByRole("radio", { name: "Last month" }));
+      await waitFor(() =>
+        expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
+          range: "custom:2026-10-01:2026-10-31",
+        }),
+      );
+      expect(rangesAsked()).toEqual([
+        "30d",
+        "custom:2026-06-01:2026-11-01",
+        "custom:2026-11-01:2026-11-01",
+        "custom:2026-10-01:2026-10-31",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("1C: loading shows grey blocks under the card names, and export is off", () => {
     api.getDashboardInsights.mockReturnValue(new Promise(() => {}));
     renderPage();
@@ -268,7 +308,9 @@ describe("ExecutiveOverview", () => {
     ).toBeDisabled();
     // Every section is in place with grey blocks, under the title it will have.
     for (const name of ["Sales through GoGoCash by month", "By partner"]) {
-      expect(screen.getByRole("region", { name })).toBeTruthy();
+      expect(
+        screen.getByRole("region", { name }).parentElement?.className,
+      ).toContain("grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))]");
     }
     for (const name of ["Top brands by sales", "Risks to look at"]) {
       expect(screen.getByRole("heading", { name })).toBeTruthy();
@@ -573,13 +615,21 @@ describe("ExecutiveOverview", () => {
         { currency: "THB", conversions: 0, gmv: 0, payout: 0 },
         { currency: "USD", conversions: 0, gmv: 0, payout: 0 },
       ],
+      // Both currencies had sales the week before.
+      priorCurrencyBreakdown: [THB_BEFORE, USD_BEFORE],
     });
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
-    const sales = cardText("Sales through GoGoCash");
-    expect(sales).toContain("0.00THB");
-    expect(sales).toContain("0.00USD");
-    expect(sales).toMatch(/No sales$/);
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+    ]) {
+      const text = cardText(label);
+      expect(text).toContain("0.00THB");
+      // One note for the card, after its last currency line.
+      expect(text).toContain("0.00USDNo sales");
+      expect(text).not.toMatch(/Up|Down|No change/);
+    }
   });
 
   it("a brand whose sales are all still pending in two other currencies draws its row once, with no repeated key", async () => {
@@ -688,15 +738,23 @@ describe("ExecutiveOverview", () => {
       2,
     );
 
+    // The week before had sales, yet no card claims a fall from them.
     expect(cardText("Sales through GoGoCash")).toContain("0.00THBNo sales");
+    expect(cardText("Commission from partners")).toContain("0.00THBNo sales");
     expect(cardText("Conversions")).toContain("0No sales");
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+      "Conversions",
+    ]) {
+      expect(cardText(label)).not.toMatch(/Up|Down|No change/);
+    }
     expect(cardText("Approved by partners")).toContain(
       "—No conversions to rate",
     );
     expect(
       screen.getByRole("heading", { name: "Sales through GoGoCash by day" }),
     ).toBeTruthy();
-    const answer = noSalesAnswer();
     expect(
       screen.getByText("No partner sent a sale between 01/10 and 08/10/2026."),
     ).toBeTruthy();
@@ -709,11 +767,7 @@ describe("ExecutiveOverview", () => {
     expect(within(brands).queryByText(/^Ranked by/)).toBeNull();
     expect(within(brands).queryByRole("link")).toBeNull();
     expect(screen.getByText("No risks right now")).toBeTruthy();
-    expect(
-      screen.getByText(
-        `Last checked ${formatDateTimeLine(answer.lastUpdated)}.`,
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("Last checked 08/10/2026 · 12:00.")).toBeTruthy();
   });
 
   it("a viewer a zone east of Bangkok reads and exports the window on Bangkok days", async () => {
@@ -740,6 +794,10 @@ describe("ExecutiveOverview", () => {
       ).toBeTruthy();
       fireEvent.click(
         screen.getByRole("button", { name: "Export numbers (CSV)" }),
+      );
+      // Made at 03:00 UTC: 10:00 in Bangkok, never the viewer's 11:00.
+      expect(document.body.textContent).toContain(
+        "Updated 02/11/2026 · 10:00.",
       );
       const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
       expect(name).toBe("executive-overview-01-10-2026-to-31-10-2026.csv");

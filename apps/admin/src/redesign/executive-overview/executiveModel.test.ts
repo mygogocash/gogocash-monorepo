@@ -6,6 +6,7 @@ import {
   CARD_LABELS,
   NOT_YET,
   WAITING,
+  bangkokDateTime,
   buildBrands,
   buildCards,
   buildChart,
@@ -23,6 +24,7 @@ import {
   type ScoreCard,
 } from "./executiveModel";
 import {
+  THB_BEFORE,
   THB_NOW,
   USD_BEFORE,
   USD_NOW,
@@ -56,6 +58,14 @@ function inZone<T>(zone: string, run: () => T): T {
 
 /** The sample's 30 days: 12:00 in Bangkok on 15/09 to 12:00 on 15/10/2026. */
 const SAMPLE_SPAN = "15/09 to 15/10/2026";
+
+/**
+ * A trend line over the sample's 31 Bangkok days (15/09 to 15/10/2026): 0 on
+ * every day but the ones given, by their place in the window.
+ */
+function windowLine(points: Record<number, number>): number[] {
+  return Array.from({ length: 31 }, (_, index) => points[index] ?? 0);
+}
 
 /** "2,480,320.00 THB Up 8.2%" for each line of a card. */
 function read(card: ScoreCard | undefined): string[] {
@@ -334,6 +344,44 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "newMembers"))).toEqual(["4 Down 33.3%"]);
   });
 
+  it("1F: no sales after a period with sales says No sales, never Down 100.0%, in one currency or two", () => {
+    const sold = (answer: ReturnType<typeof noSalesAnswer>) => {
+      const cards = buildCards(answer, "7D");
+      return (["sales", "commission", "conversions"] as const).map((key) => {
+        const c = card(cards, key);
+        return {
+          key,
+          read: read(c),
+          deltas: c?.lines.map((line) => line.delta),
+        };
+      });
+    };
+    // The week before had sales: 0 against them would be a change.
+    expect(noSalesAnswer().kpis.prior?.conversionCount).toBeGreaterThan(0);
+    expect(sold(noSalesAnswer())).toEqual([
+      { key: "sales", read: ["0.00 THB No sales"], deltas: [null] },
+      { key: "commission", read: ["0.00 THB No sales"], deltas: [null] },
+      { key: "conversions", read: ["0 No sales"], deltas: [null] },
+    ]);
+    const twoBefore = {
+      ...noSalesAnswer(),
+      priorCurrencyBreakdown: [THB_BEFORE, USD_BEFORE],
+    };
+    expect(sold(twoBefore)).toEqual([
+      {
+        key: "sales",
+        read: ["0.00 THB No sales", "0.00 USD No sales"],
+        deltas: [null, null],
+      },
+      {
+        key: "commission",
+        read: ["0.00 THB No sales", "0.00 USD No sales"],
+        deltas: [null, null],
+      },
+      { key: "conversions", read: ["0 No sales"], deltas: [null] },
+    ]);
+  });
+
   it("This month and Last month compare with the same number of days before", () => {
     for (const period of ["This month", "Last month"] as const) {
       const cards = buildCards(executiveAnswer(), period);
@@ -426,11 +474,121 @@ describe("buildCards (board 1A)", () => {
       "conversions",
       "newMembers",
     ]);
-    expect(card(cards, "sales")?.trend).toEqual([80000, 76000]);
-    expect(card(cards, "commission")?.trend).toEqual([3100, 2950]);
-    expect(card(cards, "conversions")?.trend).toEqual([42, 39]);
-    expect(card(cards, "newMembers")?.trend).toEqual([100, 150, 62]);
+    // 31 Bangkok days, 15/09 to 15/10; the server sent 14/10 and 15/10.
+    expect(card(cards, "sales")?.trend).toEqual(
+      windowLine({ 29: 80000, 30: 76000 }),
+    );
+    expect(card(cards, "commission")?.trend).toEqual(
+      windowLine({ 29: 3100, 30: 2950 }),
+    );
+    expect(card(cards, "conversions")?.trend).toEqual(
+      windowLine({ 29: 42, 30: 39 }),
+    );
+    // Registrations on 20/09, 02/10 and 14/10.
+    expect(card(cards, "newMembers")?.trend).toEqual(
+      windowLine({ 5: 100, 17: 150, 29: 62 }),
+    );
     expect(card(cards, "members")?.trend).toBeNull();
+  });
+
+  it("draws a card's trend over every day of the window, a day with no activity as 0, so weeks with none are not one step", () => {
+    const answer = executiveAnswer({
+      growth: {
+        ...(executiveAnswer().growth as NonNullable<
+          ReturnType<typeof executiveAnswer>["growth"]
+        >),
+        // A 28-day gap, then two days running (probe P5).
+        registrations: [
+          { date: "2026-09-16", users: 5 },
+          { date: "2026-10-14", users: 7 },
+          { date: "2026-10-15", users: 9 },
+        ],
+      },
+    });
+    const trend = card(buildCards(answer, "30D"), "newMembers")?.trend;
+    expect(trend).toEqual(windowLine({ 1: 5, 29: 7, 30: 9 }));
+    // Whatever the viewer's clock says, the days are Bangkok's.
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([
+          zone,
+          card(buildCards(answer, "30D"), "newMembers")?.trend,
+        ]).toEqual([zone, trend]);
+      });
+    }
+  });
+
+  it("All's trend starts on the first day the server sent, never in 1970, and runs to the window's end", () => {
+    const all = executiveAnswer({
+      range: "all",
+      period: {
+        from: "1970-01-01T00:00:00.000Z",
+        to: "2026-10-15T05:00:00.000Z",
+      },
+    });
+    const cards = buildCards(all, "All");
+    expect(card(cards, "sales")?.trend).toEqual([80000, 76000]);
+    // Registrations on 20/09, 02/10 and 14/10; the window ends on 15/10.
+    const members = card(cards, "newMembers")?.trend;
+    expect(members).toHaveLength(26);
+    expect([members?.[0], members?.[12], members?.[24], members?.[25]]).toEqual(
+      [100, 150, 62, 0],
+    );
+  });
+
+  it("a trend line needs two days with a figure inside the window, and skips a day it cannot read", () => {
+    const answer = executiveAnswer();
+    const day = (categories: string[], data: unknown[]) =>
+      executiveAnswer({
+        statistics: {
+          ...answer.statistics,
+          day: {
+            description: "",
+            categories,
+            series: [{ name: "Sale Amount", data }],
+          },
+        } as typeof answer.statistics,
+      });
+    const sales = (a: ReturnType<typeof executiveAnswer>) =>
+      card(buildCards(a, "30D"), "sales")?.trend;
+    // One day inside the window, one before it.
+    expect(sales(day(["2026-08-01", "2026-10-15"], [5, 6]))).toBeNull();
+    // A category that is no date, and a figure that is no number.
+    expect(
+      sales(day(["", "2026-10-14", "2026-10-15"], [1, "x", 6])),
+    ).toBeNull();
+    expect(sales(day(["nope", "2026-10-14", "2026-10-15"], [1, 4, 6]))).toEqual(
+      windowLine({ 29: 4, 30: 6 }),
+    );
+    // All starts on the first day sent: one that is no date is never it.
+    const all = {
+      ...day(["2026-10-0x", "2026-10-14", "2026-10-15"], [1, 4, 6]),
+      range: "all" as const,
+    };
+    expect(card(buildCards(all, "All"), "sales")?.trend).toEqual([4, 6]);
+  });
+
+  it("keeps a trend line to its last ten years", () => {
+    const answer = executiveAnswer();
+    const all = executiveAnswer({
+      range: "all",
+      period: {
+        from: "1970-01-01T00:00:00.000Z",
+        to: "2026-10-15T05:00:00.000Z",
+      },
+      statistics: {
+        ...answer.statistics,
+        day: {
+          description: "",
+          categories: ["2001-01-01", "2026-10-14", "2026-10-15"],
+          series: [{ name: "Sale Amount", data: [1, 2, 3] }],
+        },
+      } as typeof answer.statistics,
+    });
+    const trend = card(buildCards(all, "All"), "sales")?.trend;
+    expect(trend).toHaveLength(3660);
+    expect(trend?.slice(-3)).toEqual([0, 2, 3]);
+    expect(trend?.[0]).toBe(0);
   });
 });
 
@@ -682,6 +840,19 @@ describe("buildChart", () => {
     );
   });
 
+  it("a month read made after its window ended still says so far of the month the window stops inside", () => {
+    // The tab stayed open past midnight: the read to 15/10 was made on 16/10.
+    const answer = monthsAnswer({ lastUpdated: "2026-10-16T01:00:00.000Z" });
+    const chart = buildChart(answer, "30D", "sales");
+    expect(chart.bars.map((b) => b.label).slice(-2)).toEqual([
+      "Sep",
+      "Oct so far",
+    ]);
+    expect(chart.sentence).toBe(
+      "Last 6 months. October runs to 15/10/2026. Amounts in THB.",
+    );
+  });
+
   it("dates the chart on Bangkok days, whatever the viewer's clock says", () => {
     const october = executiveAnswer({
       lastUpdated: "2026-11-02T03:00:00.000Z",
@@ -795,6 +966,55 @@ describe("buildChart", () => {
     expect(chart.notYet).toBe(true);
     expect(chart.bars).toEqual([]);
   });
+
+  it("1E: a money bundle sent without its series is Not available yet, never a chart of zeros", () => {
+    const withoutSales = (
+      bundle: NonNullable<ReturnType<typeof monthsAnswer>["statistics"]>["day"],
+    ) => ({
+      ...bundle,
+      series: bundle.series.filter((s) => s.name !== "Sale Amount"),
+    });
+    const months = monthsAnswer();
+    const byMonth = buildChart(
+      monthsAnswer({
+        statistics: {
+          ...months.statistics,
+          month: withoutSales(months.statistics!.month),
+        } as typeof months.statistics,
+      }),
+      "30D",
+      "sales",
+    );
+    const days = executiveAnswer();
+    const byDay = buildChart(
+      executiveAnswer({
+        statistics: {
+          ...days.statistics,
+          day: withoutSales(days.statistics!.day),
+        } as typeof days.statistics,
+      }),
+      "7D",
+      "sales",
+    );
+    for (const chart of [byMonth, byDay]) {
+      expect(chart.notYet).toBe(true);
+      expect(chart.bars).toEqual([]);
+      expect(chart.empty).toBeNull();
+    }
+    // The bundle's other series still chart.
+    expect(
+      buildChart(
+        monthsAnswer({
+          statistics: {
+            ...months.statistics,
+            month: withoutSales(months.statistics!.month),
+          } as typeof months.statistics,
+        }),
+        "30D",
+        "conversions",
+      ).notYet,
+    ).toBe(false);
+  });
 });
 
 describe("buildPartners", () => {
@@ -842,6 +1062,41 @@ describe("buildPartners", () => {
       "2,480,320.00 THB",
       "1,520.40 USD",
     ]);
+  });
+
+  it("a partner with sales never reads 0%, and one with less than all of them never 100%", () => {
+    const base = executiveAnswer().networkBreakdown[0];
+    const partner = (networkId: string, gmv: number) => ({
+      ...base,
+      networkId,
+      networkName: networkId,
+      gmv,
+      moneyByCurrency: [{ currency: "THB", conversions: 1, gmv, payout: 0 }],
+    });
+    const shares = (rows: ReturnType<typeof partner>[], total: number) =>
+      buildPartners(
+        executiveAnswer({
+          currencyBreakdown: [
+            { currency: "THB", conversions: 2, gmv: total, payout: 0 },
+          ],
+          networkBreakdown: rows,
+        }),
+      ).rows.map((row) => row.lines[0].share);
+    expect(
+      shares([partner("Big", 99_600), partner("Small", 400)], 100_000),
+    ).toEqual([">99% of sales", "<1% of sales"]);
+    // Above 99% and under 1% say so, whatever they round to; a partner with
+    // no sales is 0%, one with all of them 100%, the rest whole percents.
+    expect(shares([partner("A", 99_100), partner("B", 900)], 100_000)).toEqual([
+      ">99% of sales",
+      "<1% of sales",
+    ]);
+    expect(
+      shares([partner("All", 100_000), partner("None", 0)], 100_000),
+    ).toEqual(["100% of sales", "0% of sales"]);
+    expect(
+      shares([partner("C", 98_600), partner("D", 1_400)], 100_000),
+    ).toEqual(["99% of sales", "1% of sales"]);
   });
 
   it("a currency with no money is not counted, so the shares stay of all sales", () => {
@@ -924,6 +1179,38 @@ describe("buildBrands", () => {
     expect(shopee.commission).toEqual(["30,580.00 THB"]);
     expect(shopee.conversions).toBe("412");
     expect(shopee.initial).toBe("S");
+  });
+
+  it("a brand with sales never reads 0.0%, and one with less than all of them never 100.0%", () => {
+    const [shopee] = executiveAnswer().topOffers;
+    const brand = (offerId: number, offerName: string, gmv: number) => ({
+      ...shopee,
+      offerId,
+      offerName,
+      gmv,
+      moneyByCurrency: [{ currency: "THB", conversions: 1, gmv, payout: 0 }],
+    });
+    const shares = (offers: ReturnType<typeof brand>[]) =>
+      buildBrands(
+        executiveAnswer({
+          currencyBreakdown: [
+            { currency: "THB", conversions: 2, gmv: 100_000, payout: 0 },
+          ],
+          topOffers: offers,
+        }),
+      ).map((row) => row.sales[0].share);
+    expect(shares([brand(1, "Big", 99_960), brand(2, "Small", 40)])).toEqual([
+      ">99.9%",
+      "<0.1%",
+    ]);
+    expect(shares([brand(1, "All", 100_000), brand(2, "None", 0)])).toEqual([
+      "100.0%",
+      "0.0%",
+    ]);
+    expect(shares([brand(1, "A", 99_800), brand(2, "B", 200)])).toEqual([
+      "99.8%",
+      "0.2%",
+    ]);
   });
 
   it("draws a brand's logo only from an https address, else its initial", () => {
@@ -1200,6 +1487,30 @@ describe("export", () => {
     expect(lines.some((line) => line.startsWith("Top brands by sales,"))).toBe(
       false,
     );
+  });
+});
+
+describe("bangkokDateTime", () => {
+  it("prints when the numbers were made in Bangkok, like the window's days, whatever the viewer's clock says", () => {
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([
+          zone,
+          bangkokDateTime("2026-11-01T14:00:00.000Z"),
+          // Midnight in Bangkok is 00:00 on the new day, never 24:00.
+          bangkokDateTime("2026-10-31T17:00:00.000Z"),
+          bangkokDateTime("2026-10-31T16:59:00.000Z"),
+        ]).toEqual([
+          zone,
+          "01/11/2026 · 21:00",
+          "01/11/2026 · 00:00",
+          "31/10/2026 · 23:59",
+        ]);
+      });
+    }
+    expect(bangkokDateTime("not a date")).toBe("—");
+    expect(bangkokDateTime(null)).toBe("—");
+    expect(bangkokDateTime(undefined)).toBe("—");
   });
 });
 

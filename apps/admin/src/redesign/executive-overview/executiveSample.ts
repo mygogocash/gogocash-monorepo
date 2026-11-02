@@ -15,7 +15,7 @@ export const THB_NOW: AdminV2DashboardCurrencyMoney = {
   gmv: 2480320,
   payout: 96412.5,
 };
-const THB_BEFORE: AdminV2DashboardCurrencyMoney = {
+export const THB_BEFORE: AdminV2DashboardCurrencyMoney = {
   currency: "THB",
   conversions: 1102,
   gmv: 2292348,
@@ -276,7 +276,11 @@ export function monthsAnswer(overrides: Partial<Answer> = {}): Answer {
   });
 }
 
-/** A 7-day window with no sale at all (board 1F). */
+/**
+ * A 7-day window with no sale at all (board 1F), after a week that had
+ * sales: so a card that compared 0 with them would read "Down 100.0%", and
+ * only the No sales rule keeps it to "No sales".
+ */
 export function noSalesAnswer(): Answer {
   const base = executiveAnswer();
   return executiveAnswer({
@@ -295,13 +299,8 @@ export function noSalesAnswer(): Answer {
         conversionTotalPayout: 0,
         conversionTotalSaleAmount: 0,
       },
-      prior: {
-        ...base.kpis.current,
-        gogocashUsers: 17935,
-        conversionCount: 0,
-        conversionTotalPayout: 0,
-        conversionTotalSaleAmount: 0,
-      },
+      // The week before had sales (THB_BEFORE in `priorCurrencyBreakdown`).
+      prior: base.kpis.prior,
       newUsersInPeriod: 4,
       priorNewUsersInPeriod: 6,
     },
@@ -314,7 +313,6 @@ export function noSalesAnswer(): Answer {
       attributionCoveragePct: null,
     },
     currencyBreakdown: [],
-    priorCurrencyBreakdown: [],
     topOffers: [],
     networkBreakdown: [],
     alerts: [],

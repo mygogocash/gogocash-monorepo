@@ -80,6 +80,34 @@ function bangkokDay(date: Date): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+const BANGKOK_TIME = new Intl.DateTimeFormat("en-GB", {
+  timeZone: BANGKOK,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * "01/11/2026 · 21:00": when the numbers were made, on Bangkok's clock, the
+ * clock the window's days are named on, so a viewer elsewhere never reads
+ * a window that seems to end after its numbers were made. The kit's
+ * `dd/mm/yyyy · hh:mm`; unreadable input is the kit's "—".
+ */
+export function bangkokDateTime(value: string | null | undefined): string {
+  const at = Date.parse(value ?? "");
+  if (!Number.isFinite(at)) return EMPTY_VALUE;
+  const parts = Object.fromEntries(
+    BANGKOK_TIME.formatToParts(new Date(at)).map((part) => [
+      part.type,
+      part.value,
+    ]),
+  );
+  return `${parts.day}/${parts.month}/${parts.year} · ${parts.hour}:${parts.minute}`;
+}
+
 /** "2026-10" as a count of months, to step through months. */
 function monthIndex(key: string): number {
   return Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
@@ -300,10 +328,81 @@ function seriesOf(
   return bundle?.series.find((s) => s.name === name);
 }
 
-/** A trend line needs at least two points. */
-function trend(values: readonly unknown[] | undefined): number[] | null {
-  const points = (values ?? []).filter(isNumber);
-  return points.length >= 2 ? points : null;
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The calendar day `count` days after a "YYYY-MM-DD" day. */
+function addDays(key: string, count: number): string {
+  const [year, month, date] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + count))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** The most days a trend line runs over: ten years of All, the latest kept. */
+const TREND_DAYS = 3_660;
+
+/**
+ * A card's trend line, oldest first: every Bangkok day from the window's
+ * first (All: the first day the server sent, never 1970) to its last, a day
+ * the server skipped as 0, so weeks with no activity are not drawn as the
+ * step of one day. It needs two days with a figure inside the window.
+ */
+function dailyTrend(
+  bounds: { from: string; to: string },
+  points: ReadonlyMap<string, number>,
+  fromFirstSent: boolean,
+): number[] | null {
+  const sent = [...points.keys()].filter((key) => DAY_KEY.test(key)).sort();
+  if (sent.length < 2) return null;
+  const from = Date.parse(bounds.from);
+  const to = Date.parse(bounds.to);
+  const last = Number.isFinite(to)
+    ? bangkokDay(new Date(to))
+    : sent[sent.length - 1];
+  let first =
+    fromFirstSent || !Number.isFinite(from)
+      ? sent[0]
+      : bangkokDay(new Date(from));
+  const floor = addDays(last, -(TREND_DAYS - 1));
+  if (first < floor) first = floor;
+  if (sent.filter((key) => key >= first && key <= last).length < 2) {
+    return null;
+  }
+  const values: number[] = [];
+  // Never more than TREND_DAYS steps, whatever day the server names.
+  for (
+    let key = first;
+    key <= last && values.length < TREND_DAYS;
+    key = addDays(key, 1)
+  ) {
+    values.push(points.get(key) ?? 0);
+  }
+  return values;
+}
+
+/** A daily series' figures by day; a figure that is no number is left out. */
+function seriesDays(
+  bundle: Pick<DashboardStatisticsBundle, "categories" | "series"> | undefined,
+  name: SeriesName,
+): Map<string, number> {
+  const data = seriesOf(bundle, name)?.data ?? [];
+  const days = new Map<string, number>();
+  (bundle?.categories ?? []).forEach((category, index) => {
+    const value = data[index];
+    if (isNumber(value)) days.set(String(category), value);
+  });
+  return days;
+}
+
+/** Registrations by day, as the New members chart counts them. */
+function registrationDays(answer: Answer): Map<string, number> {
+  const days = new Map<string, number>();
+  for (const row of answer.growth?.registrations ?? []) {
+    if (!isNumber(row.users) || typeof row.date !== "string") continue;
+    const key = row.date.slice(0, 10);
+    days.set(key, (days.get(key) ?? 0) + row.users);
+  }
+  return days;
 }
 
 function notYetCard(key: CardKey): ScoreCard {
@@ -397,6 +496,8 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     lines.map((line) => ({ ...line, unit: "" }));
   const salesNote = noSales ? NO_SALES : null;
   const daily = answer.statistics?.day;
+  const trend = (points: ReadonlyMap<string, number>) =>
+    dailyTrend(answer.period, points, period === "All");
 
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
@@ -407,7 +508,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       lines: sold(frames.get("sales")),
       note: salesNote,
       chart: "sales",
-      trend: trend(seriesOf(daily, "Sale Amount")?.data),
+      trend: trend(seriesDays(daily, "Sale Amount")),
     },
     {
       ...notYetCard("commission"),
@@ -415,14 +516,14 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       note: salesNote,
       notYetParts: COMMISSION_PARTS,
       chart: "commission",
-      trend: trend(seriesOf(daily, "Estimated Earnings")?.data),
+      trend: trend(seriesDays(daily, "Estimated Earnings")),
     },
     {
       ...notYetCard("conversions"),
       lines: sold(counted(frames.get("conversions"))),
       note: salesNote,
       chart: "conversions",
-      trend: trend(seriesOf(daily, "Conversions")?.data),
+      trend: trend(seriesDays(daily, "Conversions")),
     },
     approvedCard(answer),
     membersCard(answer, period),
@@ -430,7 +531,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       ...notYetCard("newMembers"),
       lines: counted(frames.get("members")),
       chart: "newMembers",
-      trend: trend(answer.growth?.registrations.map((r) => r.users)),
+      trend: trend(registrationDays(answer)),
     },
     // The catalogue as it is now: the period does not narrow it.
     catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
@@ -773,7 +874,16 @@ function salesShare(
   const total = totals.get(currencyKey(line.currency)) ?? 0;
   if (!(total > 0) || !isNumber(line.gmv)) return "";
   const pct = (line.gmv / total) * 100;
-  const text = digits === 0 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+  // A share with sales that rounds to none, or one short of all of them that
+  // rounds to all, says so: never "0%" and "100%" for two partners with sales.
+  const step = digits === 0 ? 1 : 0.1;
+  let text: string;
+  if (pct > 0 && pct < step) text = `<${step.toFixed(digits)}%`;
+  else if (pct > 100 - step && pct < 100) {
+    text = `>${(100 - step).toFixed(digits)}%`;
+  } else {
+    text = digits === 0 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+  }
   return totals.size > 1 ? `${text} of ${currencyUnit(line.currency)}` : text;
 }
 

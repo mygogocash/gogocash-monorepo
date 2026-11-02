@@ -12,7 +12,6 @@ import { assertDashboardApiConfiguration } from "@/lib/query/dashboardQueries";
 import { canFetchForCountrySet, permissionForRoute } from "@/lib/rbac";
 
 import PageHeader from "../PageHeader";
-import { formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
 import RangeToggle from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
@@ -31,6 +30,7 @@ import {
 import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   EXEC_PERIODS,
+  bangkokDateTime,
   buildBrands,
   buildCards,
   buildChart,
@@ -187,8 +187,9 @@ export default function ExecutiveOverview() {
     );
   }
 
+  // On Bangkok's clock, like the window's days the sentence names.
   const updated = data?.lastUpdated
-    ? ` Updated ${formatDateTimeLine(data.lastUpdated)}.`
+    ? ` Updated ${bangkokDateTime(data.lastUpdated)}.`
     : "";
 
   return (
@@ -261,7 +262,7 @@ export default function ExecutiveOverview() {
 
       {data && loaded ? (
         <>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-stretch gap-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-stretch gap-4">
             {loaded.chart ? (
               <PeriodChart chart={loaded.chart} />
             ) : (
