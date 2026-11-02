@@ -137,10 +137,11 @@ export default function CreditScorePage() {
     placeholderData: keepPreviousData,
   });
   const summaryQuery = creditSummaryQuery(filters);
+  // No keepPreviousData here: the last filter's counts are not this filter's,
+  // so the frames load while a new filter's counts do (review L1 on #5252).
   const summaryQ = useQuery({
     queryKey: [...CREDIT_QUERY_ROOT, "summary", summaryQuery],
     queryFn: () => getCreditScoresSummary(summaryQuery),
-    placeholderData: keepPreviousData,
   });
 
   const [openMember, setOpenMember] = useState<CreditRow | null>(null);
@@ -328,7 +329,6 @@ export default function CreditScorePage() {
         <MemberScorePanel
           member={openMember}
           config={config}
-          maxScore={maxScore}
           canChange={canChange}
           onClose={() => setOpenMember(null)}
         />

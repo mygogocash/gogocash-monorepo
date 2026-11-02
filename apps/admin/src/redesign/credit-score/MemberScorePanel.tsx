@@ -58,11 +58,13 @@ export function memberTitle(member: CreditRow): string {
   return member.username ?? member.userId;
 }
 
+const SET_UP_WAIT = "Turns on once the scoring set-up loads.";
+
 type Props = {
   /** The member open in the panel, as their row was when opened; null closes it. */
   member: CreditRow | null;
+  /** The scoring set-up; null while it loads or when it could not load. */
   config: ScoringConfig | null;
-  maxScore: number;
   /** Change the score is an Admin's and up (`PUT .../:userId/override`). */
   canChange: boolean;
   onClose: () => void;
@@ -73,14 +75,18 @@ type Props = {
  * of, the History from the audit read (who changed it and why), and Change
  * the score. The panel itself never remounts, so it keeps the opener for the
  * focus it hands back.
+ *
+ * The top score is the set-up's `max_score`. Until the set-up loads the
+ * panel claims none, and Change the score stays off: the API puts no upper
+ * bound on a new score, so this check is the only one (review L3 on #5252).
  */
 export default function MemberScorePanel({
   member,
   config,
-  maxScore,
   canChange,
   onClose,
 }: Props) {
+  const maxScore = config?.maxScore ?? null;
   const userId = member?.userId ?? "";
   const detailQ = useQuery({
     queryKey: [...CREDIT_QUERY_ROOT, "member", userId],
@@ -145,7 +151,10 @@ export default function MemberScorePanel({
                 items: [
                   {
                     label: "Score",
-                    value: `${formatCount(score)} of ${formatCount(maxScore)}`,
+                    value:
+                      maxScore === null
+                        ? formatCount(score)
+                        : `${formatCount(score)} of ${formatCount(maxScore)}`,
                   },
                   { label: "Tier", value: tierLine(tier, config) },
                 ],
@@ -160,6 +169,8 @@ export default function MemberScorePanel({
           </PanelPart>
           {canChange ? (
             <PanelPart title="Change the score">
+              {/* Keyed by member: a score, reason or answer typed for one
+                  member never carries to the next one opened. */}
               <ChangeScore
                 key={member.userId}
                 userId={member.userId}
@@ -319,14 +330,18 @@ function ChangeScore({
 }: {
   userId: string;
   currentScore: number;
-  maxScore: number;
+  /** The set-up's top score; null until it loads, which keeps the form off. */
+  maxScore: number | null;
 }) {
   const queryClient = useQueryClient();
   const [scoreText, setScoreText] = useState("");
   const [reason, setReason] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const check = newScoreCheck(scoreText, maxScore);
+  const off = maxScore === null;
+  const check = off
+    ? { value: null, error: null }
+    : newScoreCheck(scoreText, maxScore);
 
   const change = useMutation({
     mutationFn: (body: { newScore: number; reason: string }) =>
@@ -346,10 +361,12 @@ function ChangeScore({
     },
   });
 
-  const ready = check.value !== null && reason !== "" && !change.isPending;
-  // A change clears both fields, so Change score turns off and drops focus;
-  // the confirmation takes it once, when it appears (review L3 on #5252).
-  const focusDone = useCallback((node: HTMLDivElement | null) => {
+  const ready =
+    !off && check.value !== null && reason !== "" && !change.isPending;
+  // Change score turns off while it runs, which drops focus. The confirmation
+  // (a change clears both fields) or the refusal takes it once, when it
+  // appears (review L3 on #5252, and L4 of round 2).
+  const focusOnShow = useCallback((node: HTMLElement | null) => {
     node?.focus();
   }, []);
 
@@ -361,13 +378,17 @@ function ChangeScore({
           type="number"
           inputMode="numeric"
           min={0}
-          max={maxScore}
+          max={maxScore ?? undefined}
           step={1}
           className="w-[140px]"
           value={scoreText}
           state={check.error ? "invalid" : "default"}
-          help={check.error ?? `From 0 to ${formatCount(maxScore)}.`}
-          disabled={change.isPending}
+          help={
+            off
+              ? SET_UP_WAIT
+              : (check.error ?? `From 0 to ${formatCount(maxScore)}.`)
+          }
+          disabled={off || change.isPending}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
             setDone(null);
             setScoreText(event.target.value);
@@ -379,7 +400,7 @@ function ChangeScore({
           className="w-[220px]"
           options={REASON_OPTIONS}
           value={reason}
-          disabled={change.isPending}
+          disabled={off || change.isPending}
           onChange={(event: ChangeEvent<HTMLSelectElement>) => {
             setDone(null);
             setReason(event.target.value);
@@ -398,12 +419,17 @@ function ChangeScore({
         />
       </StateBlock>
       {refusal ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        <p
+          ref={focusOnShow}
+          role="alert"
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-danger m-0"
+        >
           {refusal}
         </p>
       ) : null}
       {done ? (
-        <Notice ref={focusDone} tabIndex={-1} tone="confirmation">
+        <Notice ref={focusOnShow} tabIndex={-1} tone="confirmation">
           {done}
         </Notice>
       ) : null}
@@ -411,7 +437,7 @@ function ChangeScore({
         <Button
           disabled={!ready}
           onClick={() => {
-            if (check.value === null) return;
+            if (!ready || check.value === null) return;
             setRefusal(null);
             change.mutate({ newScore: check.value, reason });
           }}

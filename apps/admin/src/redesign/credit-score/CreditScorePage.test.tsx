@@ -85,6 +85,23 @@ const API_CONFIG = scoringConfigFromApi({
   max_score: 1000,
 }) as ScoringConfig;
 
+/** A set-up whose top score is 800: every other fixture tops out at 1,000. */
+const CONFIG_800 = scoringConfigFromApi({
+  tiers: [
+    { name: "Bronze", min_score: 0, max_score: 200, color: "#CD7F32" },
+    { name: "Silver", min_score: 201, max_score: 500, color: "#C0C0C0" },
+    { name: "Gold", min_score: 501, max_score: 700, color: "#FFD700" },
+    { name: "Platinum", min_score: 701, max_score: 800, color: "#E5E4E2" },
+  ],
+  weights: {
+    conversion_count: 0.4,
+    total_spend: 0.1,
+    referral_count: 0.3,
+    account_age_days: 0.2,
+  },
+  max_score: 800,
+}) as ScoringConfig;
+
 const SUMMARY = {
   summary: {
     counts: { Bronze: 9812, Silver: 6204, Gold: 1930, Platinum: 294, none: 37 },
@@ -497,9 +514,11 @@ describe("Credit score (#4211)", () => {
     );
     // Untouched weights are not sent (review L4 on #5252).
     expect(h.saveScoringConfig.mock.calls[0][0]).not.toHaveProperty("weights");
-    expect(await within(scoring).findByRole("alert")).toHaveTextContent(
-      "Not saved. tier names must be unique",
-    );
+    const refusal = await within(scoring).findByRole("alert");
+    expect(refusal).toHaveTextContent("Not saved. tier names must be unique");
+    // Review L4 on #5252 (round 2): Save weights turned off while it ran, so
+    // the refusal takes focus rather than the page body.
+    expect(refusal).toHaveFocus();
     // Still on edit mode, with what was typed.
     expect(within(scoring).getByLabelText("Bronze up to")).toHaveValue(250);
 
@@ -581,6 +600,12 @@ describe("Credit score (#4211)", () => {
       await within(history).findByText("720 · Support adjustment by ploy.k"),
     ).toBeInTheDocument();
     expect(within(change).getByLabelText("New score")).toHaveValue(null);
+    expect(within(change).getByLabelText("Reason")).toHaveValue("");
+    // The next change starts fresh: typing puts the confirmation away.
+    await user.type(within(change).getByLabelText("New score"), "7");
+    expect(
+      within(panel).queryByText("Score changed from 690 to 720."),
+    ).toBeNull();
 
     expect(
       within(panel).getByRole("link", { name: "Open member" }),
@@ -615,9 +640,21 @@ describe("Credit score (#4211)", () => {
     await user.click(
       within(change).getByRole("button", { name: "Change score" }),
     );
-    expect(await within(change).findByRole("alert")).toHaveTextContent(
-      "Not changed. Forbidden resource",
+    const refusal = await within(change).findByRole("alert");
+    expect(refusal).toHaveTextContent("Not changed. Forbidden resource");
+    // Review L4 on #5252 (round 2): Change score turned off while it ran, so
+    // the refusal takes focus rather than the page body.
+    expect(refusal).toHaveFocus();
+
+    // A second try that goes through puts the refusal away.
+    h.putCreditScoreOverride.mockResolvedValue({});
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
     );
+    expect(
+      await within(change).findByText("Score changed from 690 to 100."),
+    ).toBeInTheDocument();
+    expect(within(change).queryByRole("alert")).toBeNull();
   });
 
   it("1C: two changes in the same minute both show in History", async () => {
@@ -867,7 +904,10 @@ describe("Credit score (#4211)", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await membersTable()).toBeInTheDocument();
-    expect(gold).toHaveAttribute("aria-pressed", "false");
+    // The search moved the counts, so the frames were drawn again.
+    expect(
+      await screen.findByRole("button", { name: /^Gold/ }),
+    ).toHaveAttribute("aria-pressed", "false");
     expect(
       screen.getByRole("searchbox", { name: "Search members" }),
     ).toHaveValue("");
@@ -1071,6 +1111,242 @@ describe("Credit score (#4211)", () => {
     expect(
       within(panel).getByRole("button", { name: "Change score" }),
     ).toBeInTheDocument();
+  });
+
+  // Review M1 on #5252 (round 2): the guards around Change the score.
+  it("1C: opening another member starts Change the score empty, so one press never changes the wrong member", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    let panel = await openMember(user, "jaruwat.t");
+    let change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    await user.type(within(change).getByLabelText("New score"), "100");
+    await user.selectOptions(within(change).getByLabelText("Reason"), "Other");
+    h.putCreditScoreOverride.mockRejectedValue(
+      serverError(400, "reason should not be empty"),
+    );
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    expect(await within(change).findByRole("alert")).toBeInTheDocument();
+    await user.clear(within(change).getByLabelText("New score"));
+    await user.type(within(change).getByLabelText("New score"), "720");
+    await user.selectOptions(
+      within(change).getByLabelText("Reason"),
+      "Goodwill",
+    );
+
+    panel = await openMember(user, "nattaya.s");
+    change = within(panel).getByRole("region", { name: "Change the score" });
+    expect(within(change).getByLabelText("New score")).toHaveValue(null);
+    expect(within(change).getByLabelText("Reason")).toHaveValue("");
+    expect(within(change).queryByRole("alert")).toBeNull();
+    expect(
+      within(change).getByRole("button", { name: "Change score" }),
+    ).toBeDisabled();
+    expect(h.putCreditScoreOverride).toHaveBeenCalledTimes(1);
+    expect(h.putCreditScoreOverride).not.toHaveBeenCalledWith(
+      NATTAYA.userId,
+      expect.anything(),
+    );
+  });
+
+  it("1C on a set-up whose top score is 800: the score, New score and the points are out of 800", async () => {
+    h.getScoringConfig.mockResolvedValue(CONFIG_800);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    expect(await within(panel).findByText("690 of 800")).toBeInTheDocument();
+    expect(within(panel).getByText("Gold (501 to 700)")).toBeInTheDocument();
+    const made = within(panel).getByRole("region", {
+      name: "What the score is made of",
+    });
+    // 0.33, 0.05, 0.21 and 0.1 of 800.
+    for (const points of ["264", "40", "168", "80"]) {
+      expect(within(made).getByText(points)).toBeInTheDocument();
+    }
+
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    const score = within(change).getByLabelText("New score");
+    expect(within(change).getByText("From 0 to 800.")).toBeInTheDocument();
+    await user.type(score, "801");
+    await user.selectOptions(within(change).getByLabelText("Reason"), "Other");
+    expect(
+      within(change).getByText("A whole number from 0 to 800."),
+    ).toBeInTheDocument();
+    const send = within(change).getByRole("button", { name: "Change score" });
+    expect(send).toBeDisabled();
+
+    await user.clear(score);
+    await user.type(score, "800");
+    expect(send).toBeEnabled();
+    h.putCreditScoreOverride.mockResolvedValue({});
+    await user.click(send);
+    expect(h.putCreditScoreOverride).toHaveBeenCalledWith(JARUWAT.userId, {
+      newScore: 800,
+      reason: "Other",
+    });
+  });
+
+  it("on a set-up whose top score is 800: Score to and the top tier stop at 800", async () => {
+    h.getScoringConfig.mockResolvedValue(CONFIG_800);
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    await user.click(
+      await within(scoring).findByRole("button", { name: "Edit" }),
+    );
+    expect(within(scoring).getByLabelText("Platinum up to")).toHaveValue(800);
+
+    await user.type(screen.getByLabelText("Score to"), "900");
+    expect(
+      await screen.findByText("A whole number from 0 to 800."),
+    ).toBeInTheDocument();
+    // The search settles after the range, so its read shows what the range
+    // settled to: no bound past the top score.
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "a",
+    );
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ search: "a" }));
+    expect(lastListQuery()).not.toHaveProperty("maxScore");
+
+    await user.clear(screen.getByLabelText("Score to"));
+    await user.type(screen.getByLabelText("Score to"), "800");
+    await waitFor(() =>
+      expect(lastListQuery()).toMatchObject({ maxScore: 800 }),
+    );
+  });
+
+  it("1C: after a change, the panel's score and the list show the new score", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    expect(
+      await within(panel).findByText(/^Credit score 690 · Gold/),
+    ).toBeInTheDocument();
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    await user.type(within(change).getByLabelText("New score"), "720");
+    await user.selectOptions(
+      within(change).getByLabelText("Reason"),
+      "Goodwill",
+    );
+
+    // The server after the change.
+    h.putCreditScoreOverride.mockResolvedValue({});
+    h.getScoreDetail.mockResolvedValue({
+      score: 720,
+      tier: "Gold",
+      breakdown: BREAKDOWN,
+    });
+    serveList([NATTAYA, { ...JARUWAT, score: 720 }, NO_NAME]);
+    await user.click(
+      within(change).getByRole("button", { name: "Change score" }),
+    );
+    expect(
+      await within(panel).findByText(/^Credit score 720 · Gold/),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("720 of 1,000")).toBeInTheDocument();
+    expect(within(panel).queryByText("690 of 1,000")).toBeNull();
+    const table = await membersTable();
+    await waitFor(() =>
+      expect(
+        within(within(table).getAllByRole("row")[2]).getByText("720"),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  // Review L3 on #5252 (round 2): the API has no upper bound on a new score,
+  // so the page must not check one against a top score it has not read.
+  it("1C: while the scoring set-up loads or failed, Change the score stays off", async () => {
+    const setUp = deferred<ScoringConfig>();
+    h.getScoringConfig.mockReturnValue(setUp.promise);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    const score = within(change).getByLabelText("New score");
+    expect(score).toBeDisabled();
+    expect(within(change).getByLabelText("Reason")).toBeDisabled();
+    expect(
+      within(change).getByRole("button", { name: "Change score" }),
+    ).toBeDisabled();
+    expect(
+      within(change).getByText("Turns on once the scoring set-up loads."),
+    ).toBeInTheDocument();
+    // No top score is claimed before it is read.
+    expect(await within(panel).findByText("690")).toBeInTheDocument();
+    expect(within(panel).queryByText(/ of 1,000$/)).toBeNull();
+
+    setUp.resolve(CONFIG_800);
+    await waitFor(() => expect(score).toBeEnabled());
+    expect(within(change).getByText("From 0 to 800.")).toBeInTheDocument();
+    expect(within(panel).getByText("690 of 800")).toBeInTheDocument();
+  });
+
+  it("1C: when the scoring set-up could not load, Change the score stays off", async () => {
+    h.getScoringConfig.mockRejectedValue(serverError(503));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Could not load how a score is worked out");
+    const panel = await openMember(user, "jaruwat.t");
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    expect(within(change).getByLabelText("New score")).toBeDisabled();
+    expect(
+      within(change).getByRole("button", { name: "Change score" }),
+    ).toBeDisabled();
+    expect(
+      within(change).getByText("Turns on once the scoring set-up loads."),
+    ).toBeInTheDocument();
+  });
+
+  // Review L1 on #5252 (round 2): the last filter's counts are not this
+  // filter's, so the frames load while the list does.
+  it("while a new filter's counts load, the frames show loading, not the last filter's counts", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const bronze = await screen.findByRole("button", { name: /^Bronze/ });
+    await waitFor(() =>
+      expect(within(bronze).getByText("9,812")).toBeInTheDocument(),
+    );
+
+    const counts = deferred<{
+      summary: Omit<typeof SUMMARY.summary, "counts"> & {
+        counts: Record<string, number>;
+      };
+    }>();
+    h.getCreditScoresSummary.mockReturnValue(counts.promise);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "nattaya",
+    );
+    expect(
+      await screen.findByText("Loading the tier counts"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("9,812")).toBeNull();
+    expect(h.getCreditScoresSummary).toHaveBeenLastCalledWith({
+      search: "nattaya",
+    });
+
+    counts.resolve({
+      summary: { ...SUMMARY.summary, counts: { Platinum: 1 } },
+    });
+    const platinum = await screen.findByRole("button", { name: /^Platinum/ });
+    expect(within(platinum).getByText("1")).toBeInTheDocument();
+    expect(within(platinum).getByText("member")).toBeInTheDocument();
+    expect(screen.queryByText("Loading the tier counts")).toBeNull();
   });
 
   it("every button and field has an accessible name", async () => {

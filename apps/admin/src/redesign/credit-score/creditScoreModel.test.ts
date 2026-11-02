@@ -76,6 +76,22 @@ function mockConfig(): ScoringConfig {
   return config;
 }
 
+/** A set-up whose top score is 800, so a check against a fixed 1,000 shows. */
+function topAt800(): ScoringConfig {
+  const config = scoringConfigFromApi({
+    ...API_CONFIG,
+    tiers: [
+      { name: "Bronze", min_score: 0, max_score: 200, color: "#CD7F32" },
+      { name: "Silver", min_score: 201, max_score: 450, color: "#C0C0C0" },
+      { name: "Gold", min_score: 451, max_score: 650, color: "#FFD700" },
+      { name: "Platinum", min_score: 651, max_score: 800, color: "#E5E4E2" },
+    ],
+    max_score: 800,
+  });
+  if (!config) throw new Error("800 config did not parse");
+  return config;
+}
+
 describe("scoringConfigFromApi", () => {
   it("reads the API's four 0-1 weights as percents, in the order the server sums them", () => {
     const config = apiConfig();
@@ -247,6 +263,41 @@ describe("checkDraft: Save weights", () => {
     expect(moved.dirty).toBe(true);
     expect(moved.canSave).toBe(true);
   });
+
+  // Review M1 on #5252 (round 2): a tier from 201 to 200 holds no score.
+  it("refuses a tier limit equal to the one before", () => {
+    const config = apiConfig();
+    const draft = draftFrom(config);
+    draft.limits = ["200", "200", "800"];
+    const out = checkDraft(config, draft);
+    expect(out.limitErrors).toEqual([null, "Must be above 200.", null]);
+    expect(out.canSave).toBe(false);
+  });
+
+  // Review M1 on #5252 (round 2): every other fixture tops out at 1,000.
+  it("judges the limits against the stored top score, not a fixed 1,000", () => {
+    const config = topAt800();
+    const draft = draftFrom(config);
+    expect(draft.limits).toEqual(["200", "450", "650"]);
+
+    draft.limits = ["200", "450", "800"];
+    expect(checkDraft(config, draft).limitErrors[2]).toBe("Must be below 800.");
+    draft.limits = ["200", "450", "900"];
+    expect(checkDraft(config, draft).limitErrors[2]).toBe("Must be below 800.");
+
+    draft.limits = ["200", "450", "799"];
+    const held = checkDraft(config, draft);
+    expect(held.limitErrors).toEqual([null, null, null]);
+    expect(held.canSave).toBe(true);
+    const body = configBody(config, draft) as {
+      tiers: { name: string; min_score: number; max_score: number }[];
+    };
+    expect(body.tiers[3]).toMatchObject({
+      name: "Platinum",
+      min_score: 800,
+      max_score: 800,
+    });
+  });
 });
 
 describe("configBody: what Save weights sends", () => {
@@ -383,7 +434,8 @@ describe("tierFrames", () => {
     ]);
   });
 
-  it("matches a count to its tier whatever the case, shows the count's name and filters by the set-up's", () => {
+  it("the mock's shape: matches a count to its tier whatever the case, and filters by the set-up's name", () => {
+    // The mock's set-up and rows say "bronze"; its counts say "Bronze".
     const frames = tierFrames(mockConfig(), { Bronze: 950, Gold: 120 });
     expect(frames[0]).toEqual({
       key: "bronze",
@@ -392,6 +444,40 @@ describe("tierFrames", () => {
       range: "Score 0 to 299",
     });
     expect(frames[1]).toMatchObject({ key: "silver", label: "Silver" });
+  });
+
+  // Review L5 on #5252 (round 2): the API's list matches `tier` exactly, so
+  // a count matched across letter case is one the frame's filter cannot show.
+  it("the API's shape: a count counts only under its exact tier name, and the label is the tier in words", () => {
+    const frames = tierFrames(apiConfig(), { gold: 7, Gold: 2, Silver: 4 });
+    expect(frames[2]).toEqual({
+      key: "Gold",
+      label: "Gold",
+      count: 2,
+      range: "Score 501 to 800",
+    });
+    const onlyLower = tierFrames(apiConfig(), { gold: 7, silver: 4 });
+    expect(onlyLower.map((frame) => frame.count)).toEqual([0, 0, 0, 0]);
+    expect(onlyLower.map((frame) => frame.label)).toEqual([
+      "Bronze",
+      "Silver",
+      "Gold",
+      "Platinum",
+    ]);
+
+    const lowerSetUp = scoringConfigFromApi({
+      ...API_CONFIG,
+      tiers: API_CONFIG.tiers.map((tier) => ({
+        ...tier,
+        name: tier.name.toLowerCase(),
+      })),
+    }) as ScoringConfig;
+    expect(tierFrames(lowerSetUp, { gold: 7 })[2]).toEqual({
+      key: "gold",
+      label: "Gold",
+      count: 7,
+      range: "Score 501 to 800",
+    });
   });
 
   it("without the set-up: the four server tiers, no range", () => {
@@ -660,6 +746,12 @@ describe("scoreParts: what the score is made of", () => {
     expect(parts?.[1].share).toBe(0);
   });
 
+  // Review M1 on #5252 (round 2): every other fixture tops out at 1,000.
+  it("points are out of the stored top score, not a fixed 1,000", () => {
+    const parts = scoreParts(topAt800(), breakdown);
+    expect(parts?.map((part) => part.points)).toEqual([131, 1, 43, 88]);
+  });
+
   it("null when the breakdown or the set-up cannot say", () => {
     expect(scoreParts(apiConfig(), null)).toBeNull();
     expect(
@@ -731,6 +823,11 @@ describe("newScoreCheck: Change the score", () => {
       error: "A whole number from 0 to 1,000.",
     });
     expect(newScoreCheck("7.5", 1000).value).toBeNull();
+    expect(newScoreCheck("800", 800)).toEqual({ value: 800, error: null });
+    expect(newScoreCheck("801", 800)).toEqual({
+      value: null,
+      error: "A whole number from 0 to 800.",
+    });
   });
 });
 

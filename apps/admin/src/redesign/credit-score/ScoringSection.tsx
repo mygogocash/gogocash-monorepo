@@ -168,6 +168,11 @@ function EditWeights({
 }) {
   const queryClient = useQueryClient();
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Save weights turns off while it runs, which drops focus; a refusal takes
+  // it once, when it appears (review L4 on #5252, round 2).
+  const focusRefusal = useCallback((node: HTMLParagraphElement | null) => {
+    node?.focus();
+  }, []);
   const check = checkDraft(config, draft);
   const save = useMutation({
     mutationFn: () => saveScoringConfig(configBody(config, draft)),
@@ -284,7 +289,12 @@ function EditWeights({
         {APPLY_NOTE}
       </p>
       {refusal ? (
-        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+        <p
+          ref={focusRefusal}
+          role="alert"
+          tabIndex={-1}
+          className="text-ggc-body text-ggc-danger m-0"
+        >
           {refusal}
         </p>
       ) : null}

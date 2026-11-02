@@ -359,6 +359,13 @@ export type TierFrame = {
  * One frame per tier, lowest first. The counts are keyed by the stored tier
  * name (`GET /admin/credit-scores/summary`); a tier no member holds has no
  * key, so it counts 0. Members with no tier (`none`) have no frame.
+ *
+ * A frame's count is what its own filter shows. The API's list matches `tier`
+ * exactly, so on the API's shape (and before the set-up loads) a count
+ * counts only under its exact tier name; a member stored as "gold" under a
+ * set-up tier "Gold" is in no frame, as in the list. The admin mock's
+ * set-up and rows say "gold" while its counts say "Gold", so the mock's shape
+ * matches whatever the case (review L5 on #5252).
  */
 export function tierFrames(
   config: ScoringConfig | null,
@@ -371,13 +378,16 @@ export function tierFrames(
       }))
     : SERVER_TIERS.map((name) => ({ name, range: null }));
   const keys = counts ? Object.keys(counts) : [];
+  const anyCase = config?.shape === "legacy";
   return tiers.map(({ name, range }) => {
     const stored =
       keys.find((key) => key === name) ??
-      keys.find((key) => key.toLowerCase() === name.toLowerCase());
+      (anyCase
+        ? keys.find((key) => key.toLowerCase() === name.toLowerCase())
+        : undefined);
     return {
       key: name,
-      label: stored ?? tierWords(name),
+      label: tierWords(name),
       count: counts ? (stored !== undefined ? counts[stored] : 0) : null,
       range,
     };
