@@ -21,6 +21,15 @@ export const CREDIT_PAGE_SIZE = 20;
 /** The API's `max_score` when the stored set-up has none. */
 export const DEFAULT_MAX_SCORE = 1000;
 
+/**
+ * The bonus the API adds to a GoGoPass member's stored score, capped at the
+ * top score: `GOGOPASS_BOOST_PERCENT` in
+ * `apps/api/src/customer-billing/gogopass-benefits.ts`, applied by
+ * `applyGoGoPassRatingBoost`. The admin detail read does not send it yet
+ * (#5294), so the page says it in words (review M1 on #5252, round 3).
+ */
+export const GOGOPASS_BONUS_PERCENT = 20;
+
 /** The reasons an admin picks from when changing a score (board 1C). */
 export const SCORE_REASONS = [
   "Goodwill",
@@ -191,6 +200,8 @@ export type DraftCheck = {
   limitErrors: (string | null)[];
   /** A weight differs from the stored one; only then are the weights judged and sent. */
   weightsDirty: boolean;
+  /** A tier limit differs from the stored one. */
+  limitsDirty: boolean;
   dirty: boolean;
   /**
    * Save weights: something changed, every limit holds, and, when a weight
@@ -237,21 +248,45 @@ export function checkDraft(
 
   const weightsDirty = weightsChanged(config, draft);
   const start = draftFrom(config);
-  const dirty =
-    weightsDirty ||
-    limits.some((value, index) => value !== Number(start.limits[index]));
+  const limitsDirty = limits.some(
+    (value, index) => value !== Number(start.limits[index]),
+  );
+  const dirty = weightsDirty || limitsDirty;
 
   return {
     totalHundredths: total,
     weightErrors,
     limitErrors,
     weightsDirty,
+    limitsDirty,
     dirty,
     canSave:
       dirty &&
       (!weightsDirty || total === 10_000) &&
       limitErrors.every((error) => error === null),
   };
+}
+
+/**
+ * What Save weights confirms, named by what the save changed. New tier limits,
+ * like new weights, reach a member only when their score is worked out again,
+ * so a tier save says members keep their tier until then (review L2 on #5252,
+ * round 3).
+ */
+export function savedNote(changed: {
+  weights: boolean;
+  limits: boolean;
+}): string {
+  const what =
+    changed.weights && changed.limits
+      ? "Weights and tier limits"
+      : changed.limits
+        ? "Tier limits"
+        : "Weights";
+  const until = changed.limits
+    ? "; until then each member keeps the tier they hold now"
+    : "";
+  return `${what} saved. They apply the next time each member's score is worked out${until}.`;
 }
 
 /** A typed weight differs from the stored one, as the draft started it. */

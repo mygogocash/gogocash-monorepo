@@ -19,6 +19,7 @@ import {
   emptyWords,
   historyLines,
   newScoreCheck,
+  savedNote,
   scoreParts,
   scoreRange,
   scoringConfigFromApi,
@@ -297,6 +298,65 @@ describe("checkDraft: Save weights", () => {
       min_score: 800,
       max_score: 800,
     });
+  });
+
+  // Review L4 on #5252 (round 3): 100 is inside "a number from 0 to 100".
+  it("one weight at 100% and the rest at 0 is a whole set-up", () => {
+    const config = apiConfig();
+    const draft = draftFrom(config);
+    draft.weights = {
+      conversion_count: "100",
+      total_spend: "0",
+      referral_count: "0",
+      account_age_days: "0",
+    };
+    const check = checkDraft(config, draft);
+    expect(check.weightErrors).toEqual({});
+    expect(check.totalHundredths).toBe(10000);
+    expect(check.canSave).toBe(true);
+    expect(configBody(config, draft)).toEqual({
+      weights: {
+        conversion_count: 1,
+        total_spend: 0,
+        referral_count: 0,
+        account_age_days: 0,
+      },
+    });
+  });
+
+  // Review L2 on #5252 (round 3): the confirmation names what was saved.
+  it("says whether the weights, the tier limits, or both changed", () => {
+    const config = apiConfig();
+    const draft = draftFrom(config);
+    const none = checkDraft(config, draft);
+    expect([none.weightsDirty, none.limitsDirty]).toEqual([false, false]);
+
+    draft.limits = ["250", "500", "800"];
+    const limits = checkDraft(config, draft);
+    expect([limits.weightsDirty, limits.limitsDirty]).toEqual([false, true]);
+
+    draft.weights.conversion_count = "45";
+    draft.weights.account_age_days = "15";
+    const both = checkDraft(config, draft);
+    expect([both.weightsDirty, both.limitsDirty]).toEqual([true, true]);
+
+    draft.limits = ["200", "500", "800"];
+    const weights = checkDraft(config, draft);
+    expect([weights.weightsDirty, weights.limitsDirty]).toEqual([true, false]);
+  });
+});
+
+describe("savedNote: what Save weights confirms", () => {
+  it("names what was saved, and says tier limits wait for each member's next score", () => {
+    expect(savedNote({ weights: true, limits: false })).toBe(
+      "Weights saved. They apply the next time each member's score is worked out.",
+    );
+    expect(savedNote({ weights: false, limits: true })).toBe(
+      "Tier limits saved. They apply the next time each member's score is worked out; until then each member keeps the tier they hold now.",
+    );
+    expect(savedNote({ weights: true, limits: true })).toBe(
+      "Weights and tier limits saved. They apply the next time each member's score is worked out; until then each member keeps the tier they hold now.",
+    );
   });
 });
 
@@ -637,6 +697,16 @@ describe("scoreRange: Score from / to", () => {
     expect(scoreRange("", "2.5", 1000)).toMatchObject({
       max: null,
       toError: "A whole number from 0 to 1,000.",
+    });
+  });
+
+  // Review L4 on #5252 (round 3): from 690 to 690 is the members on 690.
+  it("a range with equal ends reads that one score", () => {
+    expect(scoreRange("690", "690", 1000)).toEqual({
+      min: 690,
+      max: 690,
+      fromError: null,
+      toError: null,
     });
   });
 

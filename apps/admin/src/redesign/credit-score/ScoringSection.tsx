@@ -17,25 +17,34 @@ import StateBlock from "../ui/StateBlock";
 import { saveScoringConfig } from "./creditScoreApi";
 import {
   CREDIT_QUERY_ROOT,
+  GOGOPASS_BONUS_PERCENT,
   checkDraft,
   configBody,
   draftFrom,
   formatCount,
+  savedNote,
   tierWords,
   type ScoringConfig,
   type ScoringDraft,
 } from "./creditScoreModel";
 
 /**
- * The API has no nightly run: a member's score is worked out again when they
- * open their rating in the app (`getOrRefreshCustomerRating`), and an admin's
- * change stands until an admin changes it again (#4070).
+ * The API has no nightly run: a member's score and tier are worked out again
+ * when they open their rating in the app (`getOrRefreshCustomerRating`), and
+ * an admin's change keeps its score and tier until an admin changes it again
+ * (#4070 OD1). The tier counts are of the tiers members hold, so after a
+ * limit moves they count members by their old tier until then (review L2 on
+ * #5252, round 3).
  */
 const APPLY_NOTE =
-  "New weights apply the next time each member's score is worked out, which happens when they open their rating in the app. A score an admin changed stays until an admin changes it again.";
+  "New weights and tier limits apply the next time each member's score is worked out, which happens when they open their rating in the app. Until then each member keeps the score and tier they hold now, and the tier counts above count them there. A score an admin changed keeps its score and tier until an admin changes it again.";
 
-const SAVED_NOTE =
-  "Weights saved. They apply the next time each member's score is worked out.";
+/** The GoGoPass bonus the API adds on top of the weights (review M1 on #5252, round 3). */
+function bonusLine(maxScore: number): string {
+  return `A GoGoPass member's score gets ${GOGOPASS_BONUS_PERCENT}% on top, up to ${formatCount(maxScore)}.`;
+}
+
+type Changed = { weights: boolean; limits: boolean };
 
 const COUNT_WORDS: Record<number, string> = {
   2: "two",
@@ -57,7 +66,8 @@ type Props = {
 export default function ScoringSection({ configQ, canEdit }: Props) {
   const headingId = useId();
   const [draft, setDraft] = useState<ScoringDraft | null>(null);
-  const [saved, setSaved] = useState(false);
+  /** The last save's confirmation, until the next Edit. */
+  const [saved, setSaved] = useState<string | null>(null);
   // Cancel and Save weights unmount the form; focus goes back to Edit, not
   // the page body (review L3 on #5252).
   const returnFocus = useRef(false);
@@ -101,9 +111,9 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
         draft={draft}
         onDraft={setDraft}
         onCancel={closeEdit}
-        onSaved={() => {
+        onSaved={(changed) => {
           closeEdit();
-          setSaved(true);
+          setSaved(savedNote(changed));
         }}
       />
     );
@@ -127,7 +137,7 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
               size="sm"
               className="ml-auto"
               onClick={() => {
-                setSaved(false);
+                setSaved(null);
                 setDraft(draftFrom(configQ.data));
               }}
             >
@@ -135,7 +145,10 @@ export default function ScoringSection({ configQ, canEdit }: Props) {
             </Button>
           ) : null}
         </div>
-        {saved ? <Notice tone="confirmation">{SAVED_NOTE}</Notice> : null}
+        <p className="text-ggc-caption text-ggc-ink-muted m-0">
+          {bonusLine(configQ.data.maxScore)}
+        </p>
+        {saved ? <Notice tone="confirmation">{saved}</Notice> : null}
       </div>
     );
   }
@@ -164,7 +177,8 @@ function EditWeights({
   draft: ScoringDraft;
   onDraft: (draft: ScoringDraft) => void;
   onCancel: () => void;
-  onSaved: () => void;
+  /** What the save changed, for the confirmation's words. */
+  onSaved: (changed: Changed) => void;
 }) {
   const queryClient = useQueryClient();
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -175,12 +189,15 @@ function EditWeights({
   }, []);
   const check = checkDraft(config, draft);
   const save = useMutation({
-    mutationFn: () => saveScoringConfig(configBody(config, draft)),
-    onSuccess: () => {
+    // `changed` is taken when Save weights is pressed; the fields stay off
+    // while the save runs, so the body and the words describe the same draft.
+    mutationFn: (_changed: Changed) =>
+      saveScoringConfig(configBody(config, draft)),
+    onSuccess: (_answer, changed) => {
       void queryClient.invalidateQueries({
         queryKey: [...CREDIT_QUERY_ROOT, "config"],
       });
-      onSaved();
+      onSaved(changed);
     },
     onError: (error) => {
       setRefusal(
@@ -310,7 +327,10 @@ function EditWeights({
           disabled={!check.canSave || save.isPending}
           onClick={() => {
             setRefusal(null);
-            save.mutate();
+            save.mutate({
+              weights: check.weightsDirty,
+              limits: check.limitsDirty,
+            });
           }}
         >
           Save weights

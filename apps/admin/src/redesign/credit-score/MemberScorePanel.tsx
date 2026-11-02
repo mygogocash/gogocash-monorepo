@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
-import { formatDateTimeLine } from "../format";
+import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
 import Button, { ButtonLink } from "../ui/Button";
 import DetailPanel from "../ui/DetailPanel";
@@ -32,6 +32,7 @@ import StateBlock from "../ui/StateBlock";
 import { getScoreDetail, type ScoreDetail } from "./creditScoreApi";
 import {
   CREDIT_QUERY_ROOT,
+  GOGOPASS_BONUS_PERCENT,
   SCORE_REASONS,
   formatCount,
   historyLines,
@@ -45,8 +46,23 @@ import {
 
 const VIEWER_NOTE = "Only an Admin or a Super Admin can change a score.";
 
-const PARTS_NOTE =
-  "Worked out from the member's activity today, so it can differ from the stored score.";
+/**
+ * The API stores a GoGoPass member's score with a bonus on top of these parts
+ * (`applyGoGoPassRatingBoost`), and the detail read does not send it yet
+ * (#5294). Without these words a stored 720 over parts adding up to 600 reads
+ * as an error an admin might "correct" (review M1 on #5252, round 3).
+ */
+const PARTS_NOTE = `Worked out from the member's activity today, before the GoGoPass bonus: a GoGoPass member's stored score gets ${GOGOPASS_BONUS_PERCENT}% on top. So the stored score can differ from these parts.`;
+
+const BONUS_LABEL = `GoGoPass bonus · +${GOGOPASS_BONUS_PERCENT}%`;
+
+/**
+ * The API stores a changed score as typed and holds it (`override`, #4070
+ * OD1): no GoGoPass bonus is added while it holds (review M1 on #5252,
+ * round 3).
+ */
+const CHANGE_NOTE =
+  "The new score is stored as typed, with no GoGoPass bonus added, and it stays until an admin changes it again.";
 
 const REASON_OPTIONS = [
   { value: "", label: "Pick a reason" },
@@ -259,23 +275,49 @@ function MadeOf({
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       {parts.map((part) => (
-        <div key={part.key} className="flex flex-col gap-1">
-          <div className="text-ggc-body text-ggc-ink flex justify-between gap-3 tabular-nums">
-            <span>{`${part.label} · ${formatCount(part.percent)}%`}</span>
-            <span className="font-bold">{formatCount(part.points)}</span>
-          </div>
-          <span
-            aria-hidden="true"
-            className="rounded-ggc-pill bg-ggc-subtle block h-2 overflow-hidden"
-          >
-            <span
-              className="bg-ggc-accent block h-full"
-              style={{ width: `${part.share * 100}%` }}
-            />
-          </span>
-        </div>
+        <PartLine
+          key={part.key}
+          label={`${part.label} · ${formatCount(part.percent)}%`}
+          points={formatCount(part.points)}
+          share={part.share}
+        />
       ))}
+      {/* The bonus is part of a GoGoPass member's stored score, but the read
+          does not send it (#5294): drawn greyed, never left out. */}
+      <StateBlock variant="waiting">
+        <PartLine label={BONUS_LABEL} points={EMPTY_VALUE} share={0} />
+      </StateBlock>
       <p className="text-ggc-caption text-ggc-ink-faint m-0">{PARTS_NOTE}</p>
+    </div>
+  );
+}
+
+/** One part of the score: its name and weight, its points, and how full it is. */
+function PartLine({
+  label,
+  points,
+  share,
+}: {
+  label: string;
+  points: string;
+  /** 0 to 1. */
+  share: number;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="text-ggc-body text-ggc-ink flex justify-between gap-3 tabular-nums">
+        <span>{label}</span>
+        <span className="font-bold">{points}</span>
+      </div>
+      <span
+        aria-hidden="true"
+        className="rounded-ggc-pill bg-ggc-subtle block h-2 overflow-hidden"
+      >
+        <span
+          className="bg-ggc-accent block h-full"
+          style={{ width: `${share * 100}%` }}
+        />
+      </span>
     </div>
   );
 }
@@ -407,7 +449,8 @@ function ChangeScore({
           }}
         />
       </div>
-      {/* The override stores no note yet (#4209), so the drawn note waits. */}
+      <p className="text-ggc-caption text-ggc-ink-muted m-0">{CHANGE_NOTE}</p>
+      {/* The override stores no note yet (#5293), so the drawn note waits. */}
       <StateBlock variant="waiting">
         <FormField
           as="textarea"

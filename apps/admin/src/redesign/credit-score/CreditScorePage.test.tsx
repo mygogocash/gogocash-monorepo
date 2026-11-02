@@ -102,6 +102,18 @@ const CONFIG_800 = scoringConfigFromApi({
   max_score: 800,
 }) as ScoringConfig;
 
+/**
+ * Noon on that day where the test runs, so the drawn date (the viewer's local
+ * day) is that day in every time zone (review L3 on #5252, round 3).
+ */
+function localNoon(year: number, month: number, day: number): string {
+  return new Date(year, month - 1, day, 12).toISOString();
+}
+
+/** What "What the score is made of" says under the parts (review M1 on #5252, round 3). */
+const PARTS_NOTE =
+  "Worked out from the member's activity today, before the GoGoPass bonus: a GoGoPass member's stored score gets 20% on top. So the stored score can differ from these parts.";
+
 const SUMMARY = {
   summary: {
     counts: { Bronze: 9812, Silver: 6204, Gold: 1930, Platinum: 294, none: 37 },
@@ -166,7 +178,7 @@ const AUDIT: ScoreAuditRow[] = [
     fromScore: 640,
     toScore: 690,
     reason: "auto_recompute_on_read",
-    timestamp: "2025-12-31T01:00:00.000Z",
+    timestamp: localNoon(2025, 12, 31),
   },
   {
     adminId: "66f0c0ffee0000000000a001",
@@ -272,6 +284,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
 });
 
 describe("Credit score (#4211)", () => {
@@ -296,6 +309,18 @@ describe("Credit score (#4211)", () => {
     ).toBeInTheDocument();
     // Members with no tier have no frame.
     expect(screen.queryByRole("button", { name: /^No tier/ })).toBeNull();
+    // Review L4 on #5252 (round 3): tiers are plain words, no metal colours,
+    // so every frame has the one neutral swatch.
+    for (const name of ["Bronze", "Silver", "Gold", "Platinum"]) {
+      const frame = screen.getByRole("button", {
+        name: new RegExp(`^${name}`),
+      });
+      const swatch = frame.querySelector('[aria-hidden="true"]');
+      expect(swatch, name).toHaveClass("bg-ggc-chart-grey");
+      expect(swatch?.className, name).not.toMatch(
+        /chart-(gold|green|blue|mint|red|violet)/,
+      );
+    }
 
     const scoring = screen.getByRole("region", {
       name: "How a score is worked out",
@@ -356,7 +381,7 @@ describe("Credit score (#4211)", () => {
   });
 
   it("1A on a server that sends the score-change time (the mock): Updated is the date, with no waiting words", async () => {
-    serveList([{ ...NATTAYA, updatedAt: "2026-10-24T02:00:00.000Z" }], true);
+    serveList([{ ...NATTAYA, updatedAt: localNoon(2026, 10, 24) }], true);
     renderPage();
     const table = await membersTable();
     const updated = within(within(table).getAllByRole("row")[1]).getAllByRole(
@@ -380,8 +405,11 @@ describe("Credit score (#4211)", () => {
     renderPage();
     await membersTable();
     const gold = await screen.findByRole("button", { name: /^Gold/ });
+    // The title says what the next press does.
+    expect(gold).toHaveAttribute("title", "Show only Gold members");
     await user.click(gold);
     expect(gold).toHaveAttribute("aria-pressed", "true");
+    expect(gold).toHaveAttribute("title", "Show every tier");
     await waitFor(() =>
       expect(lastListQuery()).toMatchObject({ tier: "Gold" }),
     );
@@ -420,8 +448,12 @@ describe("Credit score (#4211)", () => {
     const top = within(scoring).getByLabelText("Platinum up to");
     expect(top).toHaveValue(1000);
     expect(top).toHaveAttribute("readonly");
+    // Review L2 on #5252 (round 3): tier limits wait for each member's next
+    // score too, and a score an admin changed keeps its tier.
     expect(
-      within(scoring).getByText(/New weights apply the next time/),
+      within(scoring).getByText(
+        "New weights and tier limits apply the next time each member's score is worked out, which happens when they open their rating in the app. Until then each member keeps the score and tier they hold now, and the tier counts above count them there. A score an admin changed keeps its score and tier until an admin changes it again.",
+      ),
     ).toBeInTheDocument();
 
     const save = within(scoring).getByRole("button", { name: "Save weights" });
@@ -431,6 +463,8 @@ describe("Credit score (#4211)", () => {
     await user.type(age, "15");
     const total = within(scoring).getByText("95% of 100%");
     expect(total).toHaveClass("text-ggc-danger");
+    // Review L4 on #5252 (round 3): the running total is read out as it moves.
+    expect(total.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
     expect(
       within(scoring).getByText("The four must add up to 100%"),
     ).toBeInTheDocument();
@@ -465,7 +499,9 @@ describe("Credit score (#4211)", () => {
       },
     });
     expect(
-      await within(scoring).findByText(/^Weights saved\./),
+      await within(scoring).findByText(
+        "Weights saved. They apply the next time each member's score is worked out.",
+      ),
     ).toBeInTheDocument();
     expect(
       within(scoring).queryByRole("button", { name: "Save weights" }),
@@ -476,6 +512,12 @@ describe("Credit score (#4211)", () => {
     expect(within(scoring).queryByText("40%")).toBeNull();
     // Review L3 on #5252: focus goes back to Edit.
     expect(within(scoring).getByRole("button", { name: "Edit" })).toHaveFocus();
+
+    // Review L4 on #5252 (round 3): a new edit puts the last confirmation
+    // away, and Cancel does not bring it back.
+    await user.click(within(scoring).getByRole("button", { name: "Edit" }));
+    await user.click(within(scoring).getByRole("button", { name: "Cancel" }));
+    expect(within(scoring).queryByText(/^Weights saved\./)).toBeNull();
   });
 
   it("1B: a moved tier limit is sent with every tier, and a server refusal shows its words", async () => {
@@ -532,6 +574,10 @@ describe("Credit score (#4211)", () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await openMember(user, "jaruwat.t");
+    // Review L4 on #5252 (round 3): the open member's row is marked.
+    const listed = within(await membersTable()).getAllByRole("row");
+    expect(listed[2]).toHaveAttribute("aria-current", "true");
+    expect(listed[1]).not.toHaveAttribute("aria-current");
 
     expect(h.getScoreDetail).toHaveBeenCalledWith(JARUWAT.userId);
     expect(h.getCreditScoreAudit).toHaveBeenCalledWith(JARUWAT.userId);
@@ -549,6 +595,7 @@ describe("Credit score (#4211)", () => {
     expect(within(made).getByText("Transactions · 40%")).toBeInTheDocument();
     expect(within(made).getByText("330")).toBeInTheDocument();
     expect(within(made).getByText("Account age · 20%")).toBeInTheDocument();
+    expect(within(made).getByText(PARTS_NOTE)).toBeInTheDocument();
 
     const history = within(panel).getByRole("region", { name: "History" });
     expect(
@@ -561,7 +608,7 @@ describe("Credit score (#4211)", () => {
     const change = within(panel).getByRole("region", {
       name: "Change the score",
     });
-    // The note is drawn, greyed: the override stores no note yet (#4209).
+    // The note is drawn, greyed: the override stores no note yet (#5293).
     expect(
       within(change).getByText("Waiting on the server"),
     ).toBeInTheDocument();
@@ -610,6 +657,61 @@ describe("Credit score (#4211)", () => {
     expect(
       within(panel).getByRole("link", { name: "Open member" }),
     ).toHaveAttribute("href", expect.stringContaining(JARUWAT.userId));
+  });
+
+  // Review M1 on #5252 (round 3): the API stores a GoGoPass member's score
+  // with a 20% bonus on top (applyGoGoPassRatingBoost), and the detail read
+  // sends the four parts only (#5294). The bonus is drawn, greyed, and both
+  // notes say so, so nobody "corrects" the score down to the parts.
+  it("1C for a GoGoPass member: the bonus is drawn greyed as waiting on the server, and the notes say the parts leave it out", async () => {
+    h.getScoreDetail.mockResolvedValue({
+      // 600 from the parts, plus the 120 bonus the read does not send.
+      score: 720,
+      tier: "Gold",
+      breakdown: {
+        ...BREAKDOWN,
+        weighted_conversion: 0.24,
+        weighted_spend: 0.06,
+        weighted_referral: 0.18,
+        weighted_age: 0.12,
+        raw_total: 0.6,
+        final_score: 600,
+      },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const scoring = screen.getByRole("region", {
+      name: "How a score is worked out",
+    });
+    expect(
+      await within(scoring).findByText(
+        "A GoGoPass member's score gets 20% on top, up to 1,000.",
+      ),
+    ).toBeInTheDocument();
+
+    const panel = await openMember(user, "jaruwat.t");
+    expect(await within(panel).findByText("720 of 1,000")).toBeInTheDocument();
+    const made = within(panel).getByRole("region", {
+      name: "What the score is made of",
+    });
+    for (const points of ["240", "60", "180", "120"]) {
+      expect(within(made).getByText(points)).toBeInTheDocument();
+    }
+    const bonus = within(made).getByText("GoGoPass bonus · +20%");
+    // Greyed: inside the waiting block, out of reach, with its words under it.
+    expect(bonus.closest("[inert]")).not.toBeNull();
+    expect(within(made).getByText("Waiting on the server")).toBeInTheDocument();
+    expect(within(made).getByText(PARTS_NOTE)).toBeInTheDocument();
+    // The API stores a changed score as typed and holds it (#4070 OD1), so
+    // Change the score says no bonus is added on top.
+    const change = within(panel).getByRole("region", {
+      name: "Change the score",
+    });
+    expect(
+      within(change).getByText(
+        "The new score is stored as typed, with no GoGoPass bonus added, and it stays until an admin changes it again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("1C: a refused change shows the server's words; a score past the top is not sent", async () => {
@@ -842,7 +944,71 @@ describe("Credit score (#4211)", () => {
     expect(lines[1]).toBe(
       "64f2a1c9e3b07d5a1c2e9f40,nattaya.s,nattaya@example.com,912,Platinum,Waiting on the server",
     );
+    // Review L4 on #5252 (round 3): no username is an empty cell, never
+    // "null", and the tier is in words, as on screen.
+    expect(lines[3]).toBe(
+      "6531e4b0c9a27f6d18e5b3a4,,suda.r@example.com,60,No tier,Waiting on the server",
+    );
     expect(lines).toHaveLength(4);
+  });
+
+  // Review L4 on #5252 (round 3): the admin mock is marked as sample data.
+  it("Sample data shows on the admin mock (no API address) and not on a real API", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    const mock = renderPage();
+    expect(screen.getByText("Sample data")).toBeInTheDocument();
+    await membersTable();
+    mock.unmount();
+
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.com");
+    renderPage();
+    await membersTable();
+    expect(screen.queryByText("Sample data")).toBeNull();
+  });
+
+  // Review L4 on #5252 (round 3): a frame without its range is not drawn.
+  it("the tier frames wait for the scoring set-up as well as the counts", async () => {
+    const setUp = deferred<ScoringConfig>();
+    h.getScoringConfig.mockReturnValue(setUp.promise);
+    renderPage();
+    await membersTable();
+    await waitFor(() =>
+      expect(h.getCreditScoresSummary).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.getByText("Loading the tier counts")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Bronze/ })).toBeNull();
+
+    setUp.resolve(API_CONFIG);
+    const bronze = await screen.findByRole("button", { name: /^Bronze/ });
+    expect(within(bronze).getByText("Score 0 to 200")).toBeInTheDocument();
+    expect(within(bronze).getByText("9,812")).toBeInTheDocument();
+  });
+
+  // Review L4 on #5252 (round 3): the range clears with the rest, so no
+  // read goes out with the old range after Clear filters.
+  it("Clear filters clears the score range at once, with the search", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await membersTable();
+    await user.type(screen.getByLabelText("Score from"), "950");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search members" }),
+      "nattaya",
+    );
+    expect(
+      await screen.findByText("No member matches these filters"),
+    ).toBeInTheDocument();
+    expect(lastListQuery()).toMatchObject({ minScore: 950, search: "nattaya" });
+    const before = h.getCreditScorePage.mock.calls.length;
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await membersTable()).toBeInTheDocument();
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({ page: 1, limit: 20 }),
+    );
+    for (const [query] of h.getCreditScorePage.mock.calls.slice(before)) {
+      expect(query).not.toHaveProperty("minScore");
+    }
   });
 
   // Review M2 on #5252: the board behaviours a mutant could drop unseen.
@@ -893,9 +1059,10 @@ describe("Credit score (#4211)", () => {
     await membersTable();
     const gold = await screen.findByRole("button", { name: /^Gold/ });
     await user.click(gold);
+    // Review L4 on #5252 (round 3): the search is sent trimmed.
     await user.type(
       screen.getByRole("searchbox", { name: "Search members" }),
-      "nattaya",
+      "  nattaya  ",
     );
     expect(
       await screen.findByText("No member matches these filters"),
@@ -934,6 +1101,10 @@ describe("Credit score (#4211)", () => {
     await user.click(send);
     await user.click(send);
     expect(h.putCreditScoreOverride).toHaveBeenCalledTimes(1);
+    // Review L4 on #5252 (round 3): the score and reason cannot move while
+    // the change runs, so the confirmation names what was sent.
+    expect(within(change).getByLabelText("New score")).toBeDisabled();
+    expect(within(change).getByLabelText("Reason")).toBeDisabled();
     answer.resolve({});
     expect(
       await within(panel).findByText("Score changed from 690 to 720."),
@@ -959,10 +1130,24 @@ describe("Credit score (#4211)", () => {
     await user.click(save);
     await user.click(save);
     expect(h.saveScoringConfig).toHaveBeenCalledTimes(1);
-    answer.resolve();
+    // Review L4 on #5252 (round 3): nothing can be typed or cancelled while
+    // the save runs, so what is saved is what is on screen.
     expect(
-      await within(scoring).findByText(/^Weights saved\./),
+      within(scoring).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    expect(within(scoring).getByLabelText("Transactions (%)")).toBeDisabled();
+    expect(within(scoring).getByLabelText("Account age (%)")).toBeDisabled();
+    expect(bronze).toBeDisabled();
+    expect(within(scoring).getByLabelText("Gold up to")).toBeDisabled();
+    answer.resolve();
+    // Review L2 on #5252 (round 3): only a tier limit moved, so the
+    // confirmation names the tier limits, not the weights.
+    expect(
+      await within(scoring).findByText(
+        "Tier limits saved. They apply the next time each member's score is worked out; until then each member keeps the tier they hold now.",
+      ),
     ).toBeInTheDocument();
+    expect(within(scoring).queryByText(/^Weights saved/)).toBeNull();
     expect(h.saveScoringConfig).toHaveBeenCalledTimes(1);
   });
 
@@ -1199,6 +1384,21 @@ describe("Credit score (#4211)", () => {
     const scoring = screen.getByRole("region", {
       name: "How a score is worked out",
     });
+    // Review M1 on #5252 (round 3): the bonus is capped at the stored top.
+    expect(
+      await within(scoring).findByText(
+        "A GoGoPass member's score gets 20% on top, up to 800.",
+      ),
+    ).toBeInTheDocument();
+    // Review L4 on #5252 (round 3): each score bar is measured against the
+    // stored top score: 690 of 800 is 86.25% full, and 912 fills it.
+    const listed = within(await membersTable()).getAllByRole("row");
+    const bar = (line: HTMLElement) =>
+      within(line)
+        .getAllByRole("cell")[2]
+        .querySelector<HTMLElement>('[aria-hidden="true"] > span');
+    expect(bar(listed[2])?.style.width).toBe("86.25%");
+    expect(bar(listed[1])?.style.width).toBe("100%");
     await user.click(
       await within(scoring).findByRole("button", { name: "Edit" }),
     );
