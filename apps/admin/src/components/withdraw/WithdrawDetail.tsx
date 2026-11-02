@@ -1626,6 +1626,7 @@ const WithdrawDetail = () => {
                       <Input
                         id="wd-user-username"
                         autoComplete="off"
+                        maxLength={200}
                         value={userDraft.fullName}
                         onChange={(e) =>
                           setUserDraft((d) => ({

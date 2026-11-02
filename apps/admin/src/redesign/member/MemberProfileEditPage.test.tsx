@@ -208,9 +208,11 @@ describe("MemberProfileEditPage > the username box (#5314)", () => {
 
   it("is labelled Username and starts from the member's username", () => {
     renderPage(live);
-    expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe(
-      "somchai.p",
-    );
+    const box = screen.getByLabelText("Username") as HTMLInputElement;
+    expect(box.value).toBe("somchai.p");
+    // No browser fill of the admin's own name, and the API's 200 limit.
+    expect(box.getAttribute("autocomplete")).toBe("off");
+    expect(box.maxLength).toBe(200);
     expect(screen.queryByLabelText("Full name")).toBeNull();
   });
 

@@ -359,7 +359,11 @@ describe("WithdrawDetail > the username box (#5314)", () => {
 
   it("is labelled Username and starts from the member's username", async () => {
     renderDetail();
-    expect(await screen.findByLabelText("Username")).toHaveValue("ada");
+    const box = await screen.findByLabelText("Username");
+    expect(box).toHaveValue("ada");
+    // No browser fill of the admin's own name, and the API's 200 limit.
+    expect(box).toHaveAttribute("autocomplete", "off");
+    expect(box).toHaveAttribute("maxlength", "200");
     expect(screen.queryByLabelText("Full name")).toBeNull();
   });
 

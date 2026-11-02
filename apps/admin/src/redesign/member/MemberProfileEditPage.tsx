@@ -219,6 +219,7 @@ export default function MemberProfileEditPage({
                   id={id}
                   type="text"
                   autoComplete="off"
+                  maxLength={200}
                   value={draft.fullName}
                   onChange={(event) =>
                     setDraft((d) => ({ ...d, fullName: event.target.value }))
