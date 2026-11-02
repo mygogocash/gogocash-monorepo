@@ -64,6 +64,8 @@ export default function ContestedPage() {
   const sorted = useMemo(() => largestBalanceFirst(list?.rows ?? []), [list]);
 
   function open(row: AdminV2StrandedAccount) {
+    // The pop-up is modal: while it is open no other account can replace it.
+    if (opened !== null) return;
     setDone(null);
     setOpened(row);
   }
@@ -132,8 +134,13 @@ export default function ContestedPage() {
     );
   }
 
+  // While the pop-up is open the page behind it is inert: nothing on it can
+  // be focused or pressed, so no other account can replace the pop-up.
   return (
-    <div className="relative flex min-w-0 flex-col gap-6">
+    <div
+      inert={mayLink && opened !== null}
+      className="relative flex min-w-0 flex-col gap-6"
+    >
       <PageHeader
         title="MyCashback contested"
         icon="warning"
@@ -278,7 +285,7 @@ function accountColumns(
         <Button
           size="sm"
           variant="secondary"
-          aria-label={`See who claims account ${accountLabel(row)}`}
+          aria-label={`See who claims it, account ${accountLabel(row)}`}
           onClick={() => onOpen(row)}
         >
           See who claims it

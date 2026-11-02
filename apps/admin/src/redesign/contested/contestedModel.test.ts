@@ -33,6 +33,7 @@ import {
   maskedEmail,
   maskedPhone,
   mayLinkContested,
+  memberAccountWords,
   paidWithdrawalsText,
   pinLink,
   refusalWords,
@@ -362,5 +363,20 @@ describe("contestedModel (#4197)", () => {
       }),
     ).toBe("Money and attribution decisions are HQ-only.");
     expect(serverWords(undefined)).toBe("The server did not answer.");
+  });
+
+  it("words a member's account from the server's own flags: Not found, Disabled or Active", () => {
+    expect(memberAccountWords({ exists: false, disabled: false })).toBe(
+      "Not found",
+    );
+    expect(memberAccountWords({ exists: false, disabled: true })).toBe(
+      "Not found",
+    );
+    expect(memberAccountWords({ exists: true, disabled: true })).toBe(
+      "Disabled",
+    );
+    expect(memberAccountWords({ exists: true, disabled: false })).toBe(
+      "Active",
+    );
   });
 });

@@ -255,6 +255,14 @@ export function yesNo(value: boolean): string {
   return value ? "Yes" : "No";
 }
 
+/** A member card's Account fact, from the server's own flags: a user record it could not find never reads "Active". */
+export function memberAccountWords(
+  member: Pick<MyCashbackClaimant, "exists" | "disabled">,
+): string {
+  if (!member.exists) return "Not found";
+  return member.disabled ? "Disabled" : "Active";
+}
+
 /** "2 withdrawals · 120.50 THB", or "None". */
 export function paidWithdrawalsText(
   claimant: Pick<

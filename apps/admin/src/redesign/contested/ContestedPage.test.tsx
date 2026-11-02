@@ -177,7 +177,7 @@ type User = ReturnType<typeof userEvent.setup>;
 
 function rowOf(label: string): HTMLElement {
   const row = screen
-    .getByRole("button", { name: `See who claims account ${label}` })
+    .getByRole("button", { name: `See who claims it, account ${label}` })
     .closest('[role="row"]');
   if (!(row instanceof HTMLElement)) throw new Error(`no row for ${label}`);
   return row;
@@ -185,14 +185,14 @@ function rowOf(label: string): HTMLElement {
 
 async function openAccount(user: User, label: string) {
   await user.click(
-    screen.getByRole("button", { name: `See who claims account ${label}` }),
+    screen.getByRole("button", { name: `See who claims it, account ${label}` }),
   );
   return screen.getByRole("dialog", { name: "Who owns this account" });
 }
 
 function linkButton(dialog: HTMLElement, userId: string) {
   return within(dialog).getByRole("button", {
-    name: `Link to member ${userId}`,
+    name: `Link to this member, ${userId}`,
   });
 }
 
@@ -224,6 +224,13 @@ async function confirmWith(user: User, dialog: HTMLElement) {
   await user.click(
     within(dialog).getByRole("button", { name: "Link account" }),
   );
+}
+
+/** WCAG 2.5.3 (label in name): a button's accessible name holds the words it shows. */
+function expectLabelInName(button: HTMLElement) {
+  const shown = (button.textContent ?? "").trim();
+  expect(shown).not.toBe("");
+  expect(button.getAttribute("aria-label") ?? shown).toContain(shown);
 }
 
 beforeEach(() => {
@@ -262,14 +269,14 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
     expect(screen.getByText("Largest balance first.")).toBeInTheDocument();
     expect(
       screen
-        .getAllByRole("button", { name: /^See who claims account / })
+        .getAllByRole("button", { name: /^See who claims it, account / })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
-      "See who claims account 4410023187",
-      "See who claims account 4410025512",
-      "See who claims account 4410023902",
-      "See who claims account 665f0c0ffee0000000000a03",
-      "See who claims account 4410024410",
+      "See who claims it, account 4410023187",
+      "See who claims it, account 4410025512",
+      "See who claims it, account 4410023902",
+      "See who claims it, account 665f0c0ffee0000000000a03",
+      "See who claims it, account 4410024410",
     ]);
     const first = rowOf("4410023187");
     expect(within(first).getByText("1,250.50 THB")).toBeInTheDocument();
@@ -513,7 +520,9 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
       answer({ data: BOARD_LIST });
       renderPage();
       expect(
-        screen.queryAllByRole("button", { name: /^See who claims account / }),
+        screen.queryAllByRole("button", {
+          name: /^See who claims it, account /,
+        }),
       ).toHaveLength(role.shown);
       cleanup();
     }
@@ -772,7 +781,7 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
     answer({ data: BOARD_LIST });
     renderPage();
     const opener = screen.getByRole("button", {
-      name: "See who claims account 4410023187",
+      name: "See who claims it, account 4410023187",
     });
     await user.click(opener);
     const dialog = screen.getByRole("dialog", {
@@ -791,5 +800,253 @@ describe("MyCashback contested, page 14 (#4197, slice 1)", () => {
       screen.queryByRole("dialog", { name: "Who owns this account" }),
     ).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
+  });
+
+  it("each control's accessible name contains the words it shows (WCAG 2.5.3, label in name)", async () => {
+    const user = userEvent.setup();
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const see = screen.getAllByRole("button", {
+      name: /^See who claims it, account /,
+    });
+    expect(see).toHaveLength(5);
+    for (const button of see) expectLabelInName(button);
+    const dialog = await openAccount(user, "4410023187");
+    await waitFor(() => expect(linkButton(dialog, B1)).toBeEnabled());
+    const links = within(dialog).getAllByRole("button", {
+      name: /^Link to this member, /,
+    });
+    expect(links).toHaveLength(2);
+    for (const button of links) expectLabelInName(button);
+  });
+
+  it("a member the server cannot find reads Not found, never Active, and has Link off with the server's words", async () => {
+    const user = userEvent.setup();
+    h.preview.mockImplementation(
+      (params: { account_id: string; user_id?: string }) => {
+        if (params.user_id === B2) {
+          return Promise.reject(refusal(404, "That user does not exist."));
+        }
+        if (params.user_id) return previewAnswer(params);
+        const base = claimantsPreview(params.account_id);
+        return Promise.resolve({
+          ...base,
+          summary: {
+            ...base.summary,
+            claimants: base.summary.claimants.map((member) =>
+              member.user_id === B2 ? { ...member, exists: false } : member,
+            ),
+          },
+        });
+      },
+    );
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    await waitFor(() =>
+      expect(linkButton(dialog, B2)).toHaveAccessibleDescription(
+        "That user does not exist.",
+      ),
+    );
+    expect(linkButton(dialog, B2)).toBeDisabled();
+    const card = cardOf(dialog, B2);
+    expect(within(card).getByText("Not found")).toBeInTheDocument();
+    expect(within(card).queryByText("Active")).not.toBeInTheDocument();
+    expect(within(cardOf(dialog, B1)).getByText("Active")).toBeInTheDocument();
+  });
+
+  it("the pop-up keeps Tab and Shift+Tab inside it and wraps at both ends, even from the step heading", async () => {
+    const user = userEvent.setup();
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    const heading = await openConfirm(user, dialog, B1);
+    expect(heading).toHaveFocus();
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    const copy = within(dialog).getByRole("button", { name: "Copy user ID" });
+    const back = within(dialog).getByRole("button", {
+      name: "Back to the members",
+    });
+    await user.tab({ shift: true });
+    expect(close).toHaveFocus();
+    await user.tab();
+    expect(copy).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(back).toHaveFocus();
+  });
+
+  it("while Link runs, focus stays on the pop-up, and Escape, Close and Back do nothing", async () => {
+    const user = userEvent.setup();
+    const answerLink = deferred<Record<string, unknown>>();
+    h.link.mockReturnValue(answerLink.promise);
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    await confirmWith(user, dialog);
+    await waitFor(() => expect(h.link).toHaveBeenCalledTimes(1));
+    expect(dialog).toHaveFocus();
+    await user.tab();
+    expect(dialog).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(dialog).toHaveFocus();
+    expect(
+      within(dialog).getByRole("button", { name: "Close" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Back to the members" }),
+    ).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Who owns this account" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Confirm link" }),
+    ).toBeInTheDocument();
+    await act(async () => {
+      answerLink.resolve({
+        linked: true,
+        user_id: B1,
+        account_id: A01,
+        warnings: [],
+        operation_status: "completed",
+        idempotency_key: "key-0001-aaaaaaaaaaaa",
+        replayed: false,
+      });
+    });
+    expect(
+      await screen.findByText(
+        `You linked account 4410023187 to member ${B1}. Saved in Platform activity.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("while the pop-up is open the page behind it is inert, and no other account can replace it", async () => {
+    const user = userEvent.setup();
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    const other = screen.getByRole("button", {
+      name: "See who claims it, account 4410025512",
+    });
+    expect(other.closest("[inert]")).not.toBeNull();
+    fireEvent.click(other);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByText("Account 4410023187")).toBeInTheDocument();
+    expect(screen.queryByText("Account 4410025512")).not.toBeInTheDocument();
+    expect(h.preview).not.toHaveBeenCalledWith({
+      account_id: "665f0c0ffee0000000000a05",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(other.closest("[inert]")).toBeNull();
+  });
+
+  it("after Link ends with no answer, Back to the members previews every member again before Link is offered, and the old token is not sent again", async () => {
+    const user = userEvent.setup();
+    const reads = new Map<string, number>();
+    const fresh = deferred<unknown>();
+    h.preview.mockImplementation(
+      (params: { account_id: string; user_id?: string }) => {
+        if (!params.user_id) return previewAnswer(params);
+        const read = (reads.get(params.user_id) ?? 0) + 1;
+        reads.set(params.user_id, read);
+        if (read > 1 && params.user_id === B1) return fresh.promise;
+        return previewAnswer(params);
+      },
+    );
+    h.link.mockRejectedValueOnce(
+      new Error(
+        "Couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    await openConfirm(user, dialog, B1);
+    await confirmWith(user, dialog);
+    expect(
+      await within(dialog).findByText(
+        "Couldn't reach the server. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Back to the members" }),
+    );
+    await waitFor(() => expect(previewsFor(B1)).toHaveLength(2));
+    expect(linkButton(dialog, B1)).toBeDisabled();
+    expect(linkButton(dialog, B1)).toHaveAccessibleDescription(
+      "Checking this member",
+    );
+    await act(async () => {
+      fresh.resolve({
+        ...memberPreview(A01, B1),
+        preview_token: "tok-fresh-b1-aaaaaaaaaaaa",
+      });
+    });
+    await openConfirm(user, dialog, B1);
+    await confirmWith(user, dialog);
+    expect(
+      await screen.findByText(
+        `You linked account 4410023187 to member ${B1}. Saved in Platform activity.`,
+      ),
+    ).toBeInTheDocument();
+    expect(sentBodies()).toHaveLength(2);
+    const [lost, renewed] = sentBodies();
+    expect(lost?.preview_token).toBe("tok-a01-b1-aaaaaaaaaaaa");
+    expect(renewed?.preview_token).toBe("tok-fresh-b1-aaaaaaaaaaaa");
+    expect(renewed?.idempotency_key).not.toBe(lost?.idempotency_key);
+  });
+
+  it("a full phone or email given to the pop-up is still shown masked there", async () => {
+    const user = userEvent.setup();
+    h.preview.mockImplementation(
+      (params: { account_id: string; user_id?: string }) => {
+        if (params.user_id) return previewAnswer(params);
+        const base = claimantsPreview(params.account_id);
+        return Promise.resolve({
+          ...base,
+          summary: {
+            ...base.summary,
+            account: {
+              ...base.summary.account,
+              phone: "+66800000001",
+              email: "member1@example.test",
+            },
+            claimants: base.summary.claimants.map((member) =>
+              member.user_id === B1
+                ? {
+                    ...member,
+                    mobile: "+66800000002",
+                    email: "owner2@example.org",
+                  }
+                : member,
+            ),
+          },
+        });
+      },
+    );
+    answer({ data: BOARD_LIST });
+    renderPage();
+    const dialog = await openAccount(user, "4410023187");
+    const heading = await within(dialog).findByRole("heading", {
+      name: "The account",
+    });
+    const account = heading.closest("section");
+    if (!(account instanceof HTMLElement)) throw new Error("no account facts");
+    expect(within(account).getByText("***0001")).toBeInTheDocument();
+    expect(within(account).getByText("m***@example.test")).toBeInTheDocument();
+    const card = cardOf(dialog, B1);
+    expect(within(card).getByText("***0002")).toBeInTheDocument();
+    expect(within(card).getByText("o***@example.org")).toBeInTheDocument();
+    for (const full of [
+      "+66800000001",
+      "member1@example.test",
+      "+66800000002",
+      "owner2@example.org",
+    ]) {
+      expect(within(dialog).queryByText(full)).not.toBeInTheDocument();
+    }
   });
 });

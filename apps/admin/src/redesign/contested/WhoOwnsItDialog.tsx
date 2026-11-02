@@ -8,7 +8,6 @@ import {
   useState,
   useSyncExternalStore,
   type ChangeEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -45,6 +44,7 @@ import {
   linkState,
   maskedEmail,
   maskedPhone,
+  memberAccountWords,
   paidWithdrawalsText,
   pinLink,
   serverWords,
@@ -74,6 +74,49 @@ const MUTED = "text-ggc-body text-ggc-ink-muted m-0";
 const ALERT = "text-ggc-body text-ggc-danger m-0";
 const STEP_HEADING =
   "text-ggc-card-title text-ggc-ink m-0 font-bold outline-none";
+
+/**
+ * Where Tab (or Shift+Tab, `back`) moves inside the pop-up: the next (or
+ * previous) enabled control after (or before) the focused element by
+ * document position, wrapping at the ends. From the pop-up itself, the page
+ * body or anywhere outside it, the first (or last) control. Null when no
+ * control inside is enabled.
+ */
+function nextInside(
+  dialog: HTMLElement,
+  active: Element | null,
+  back: boolean,
+): HTMLElement | null {
+  const nodes = Array.from(
+    dialog.querySelectorAll<HTMLElement>(FOCUSABLE),
+  ).filter(
+    (node) =>
+      !(node as HTMLButtonElement).disabled && node.closest("[inert]") === null,
+  );
+  if (nodes.length === 0) return null;
+  const first = nodes[0];
+  const last = nodes[nodes.length - 1];
+  if (!active || active === dialog || !dialog.contains(active)) {
+    return back ? last : first;
+  }
+  if (back) {
+    const before = nodes.filter(
+      (node) =>
+        (active.compareDocumentPosition(node) &
+          Node.DOCUMENT_POSITION_PRECEDING) !==
+        0,
+    );
+    return before[before.length - 1] ?? last;
+  }
+  return (
+    nodes.find(
+      (node) =>
+        (active.compareDocumentPosition(node) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0,
+    ) ?? first
+  );
+}
 
 type Props = {
   /** The row the admin opened, pinned: the list may be read again under the pop-up. */
@@ -155,12 +198,36 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
     };
   }, []);
 
-  // Capture phase, as ConfirmDialog: Escape closes before the page sees it, never while Link runs.
+  // While Link runs the controls that started it turn off, so focus rests on
+  // the pop-up itself, as ConfirmDialog: it never drops to the page behind.
+  useEffect(() => {
+    if (busy) dialogRef.current?.focus();
+  }, [busy]);
+
+  // Capture phase, as ConfirmDialog: the page never sees these keys. Escape
+  // closes the pop-up, never while Link runs. Tab and Shift+Tab move between
+  // the pop-up's own enabled controls by position and wrap at the ends, from
+  // wherever focus is (a step heading, the pop-up itself, the page body), so
+  // focus never reaches the page behind. While Link runs they keep focus on
+  // the pop-up itself.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!linking.current) onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
       event.preventDefault();
-      if (!linking.current) onClose();
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (linking.current) {
+        dialog.focus();
+        return;
+      }
+      (
+        nextInside(dialog, document.activeElement, event.shiftKey) ?? dialog
+      ).focus();
     }
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -172,31 +239,6 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
     focusStep.current = false;
     document.getElementById(stepId)?.focus();
   }, [pinned, stepId]);
-
-  // Tab and Shift+Tab wrap inside the pop-up, as ConfirmDialog.
-  function onTrapKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "Tab") return;
-    const nodes = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
-    ).filter((node) => !(node as HTMLButtonElement).disabled);
-    if (nodes.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = nodes[0];
-    const last = nodes[nodes.length - 1];
-    const onDialog = document.activeElement === dialogRef.current;
-    if (event.shiftKey && (onDialog || document.activeElement === first)) {
-      event.preventDefault();
-      last.focus();
-    } else if (
-      !event.shiftKey &&
-      (onDialog || document.activeElement === last)
-    ) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
 
   /** The server answered and nothing was linked: close the question, keep its words, read everything again. */
   function rereadAfterAnswer(message: string) {
@@ -226,6 +268,13 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
   function backToMembers() {
     if (linking.current) return;
     focusStep.current = true;
+    if (attempt > 0) {
+      // Link went out with no answer, so the pinned token may already have
+      // been used: read every member again, so Link is offered only on a
+      // fresh preview, which the next press pins with a new key.
+      setRound((count) => count + 1);
+      void claimants.refetch();
+    }
     setPinned(null);
     setConfirmProblem(null);
   }
@@ -352,7 +401,6 @@ function OpenWhoOwnsIt({ account, onClose, onLinked, onAnswered }: Props) {
         aria-labelledby={titleId}
         aria-busy={busy || undefined}
         tabIndex={-1}
-        onKeyDown={onTrapKeyDown}
         className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog font-ggc flex max-h-full w-full max-w-[760px] flex-col overflow-y-auto outline-none"
       >
         <div className="border-ggc-line flex flex-col gap-1 border-b px-6 py-4">
@@ -461,17 +509,14 @@ function MemberCard({
                 value: paidWithdrawalsText(member),
               },
               { label: "Joined", value: bangkokLine(member.joined_at) },
-              {
-                label: "Account",
-                value: member.disabled ? "Disabled" : "Active",
-              },
+              { label: "Account", value: memberAccountWords(member) },
             ],
           },
         ]}
       />
       <div className="flex flex-col items-start gap-2">
         <Button
-          aria-label={`Link to member ${member.user_id}`}
+          aria-label={`Link to this member, ${member.user_id}`}
           aria-describedby={state.kind === "off" ? reasonId : undefined}
           disabled={state.kind !== "on"}
           onClick={onLink}
