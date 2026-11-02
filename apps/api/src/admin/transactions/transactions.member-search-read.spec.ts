@@ -29,9 +29,14 @@ import { TransactionsService } from './transactions.service';
  * page read keeps. No row, amount, shop or bank name is in it.
  *
  * The search is a User ID by the list's own rule: 24 hex characters once
- * trimmed, case ignored. Any other search, and a list read with no search,
- * writes none. The entry is written after the read: a read that fails writes
- * none, and if the entry cannot be written the search fails.
+ * trimmed, case ignored, bare or in the stored form `user_id:<id>`. Any other
+ * search, and a list read with no search, writes none. The entry is written
+ * after the read: a read that fails writes none, and if the entry cannot be
+ * written the search fails.
+ *
+ * That no other search lists a member's rows, through `user_id` or the
+ * `aff_sub1` tag, is proven over stored rows in
+ * `transactions.range-flagged.spec.ts` (#5303 review round 1).
  */
 
 const ACTION = 'transaction.member_searched';
@@ -132,22 +137,35 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
     }
   });
 
-  it('reads the User ID as the list does, trimmed and in any case, and names the member in lower case', async () => {
-    const { controller, service, adminActivity } = controllerWith();
-    const query = { search: `  ${MEMBER.toUpperCase()}  ` };
-    await controller.findAll(query as never, ADMIN_REQ as never);
-    // The list gets the query as sent; only the entry reads it.
-    expect(service.findAll.mock.calls[0][0]).toBe(query);
-    expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
-    expect(adminActivity.appendRead).toHaveBeenCalledWith(
-      entryFor(MEMBER, MEMBER_PAGE.meta),
-    );
-  });
+  it.each([
+    ['trimmed and in any case', `  ${MEMBER.toUpperCase()}  `],
+    // #5303 review: the form conversions store it in, `user_id:<id>`.
+    ['in its stored form', `user_id:${MEMBER}`],
+    [
+      'in its stored form, in any case and trimmed',
+      ` USER_ID:${MEMBER.toUpperCase()}  `,
+    ],
+  ])(
+    'reads the User ID as the list does, %s, and names the member in lower case',
+    async (_label, search) => {
+      const { controller, service, adminActivity } = controllerWith();
+      const query = { search };
+      await controller.findAll(query as never, ADMIN_REQ as never);
+      // The list gets the query as sent; only the entry reads it.
+      expect(service.findAll.mock.calls[0][0]).toBe(query);
+      expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+      // The kind and length are the id's: no part of the text is kept.
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        entryFor(MEMBER, MEMBER_PAGE.meta),
+      );
+    },
+  );
 
-  it('writes the entry beside the other filters, with the page and size the list answered', async () => {
+  it('writes the entry beside the other filters, with the page and size the list answered, not those asked', async () => {
+    // #5303 review: the list reads page 0 as 1 and cuts 500 rows to 100.
     const page = {
       data: [],
-      meta: { total: 7, page: 2, limit: 5, totalPages: 2 },
+      meta: { total: 7, page: 1, limit: 100, totalPages: 1 },
     };
     const { controller, adminActivity } = controllerWith(page);
     await controller.findAll(
@@ -157,8 +175,8 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
         status: 'paid',
         range: '30d',
         flagged: 'true',
-        page: '2',
-        limit: '5',
+        page: '0',
+        limit: '500',
       } as never,
       ADMIN_REQ as never,
     );
@@ -180,6 +198,12 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
   it.each([
     ['a shop name', 'shopee'],
     ['part of a User ID', MEMBER.slice(0, 23)],
+    ['the stored form with part of a User ID', `user_id:${MEMBER.slice(1)}`],
+    ['a colon and a User ID', `:${MEMBER}`],
+    [
+      'the stored form with a User ID and one more character',
+      `user_id:${MEMBER}0`,
+    ],
     ['a User ID and one more character', `${MEMBER}0`],
     ['24 characters that are not all hex', `${MEMBER.slice(0, 23)}g`],
     ['an email', 'ann@example.com'],
@@ -317,6 +341,24 @@ describe('Transactions search by User ID is a personal-data read (#5303)', () =>
     for (const shown of ['Ann Member', 'KBank', 'Shopee TH', '300']) {
       expect(written).not.toContain(shown);
     }
+
+    // #5303 review: page 0 reads as 1 and 500 rows are cut to 100. The entry
+    // keeps what the list answered, not what was asked.
+    adminActivity.appendRead.mockClear();
+    const clamped = await controller.findAll(
+      { search: MEMBER, page: '0', limit: '500' } as never,
+      ADMIN_REQ as never,
+    );
+    expect(clamped.meta).toEqual({
+      total: 2,
+      page: 1,
+      limit: 100,
+      totalPages: 1,
+    });
+    expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+    expect(adminActivity.appendRead).toHaveBeenCalledWith(
+      entryFor(MEMBER, { total: 2, page: 1, limit: 100 }),
+    );
   });
 });
 
@@ -364,21 +406,28 @@ describe('GET /admin/transactions?search=<User ID> writes the read at the HTTP b
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('a User ID search answers the page and writes exactly one entry', async () => {
-    const res = await request(app.getHttpServer())
-      .get(LIST)
-      .query({ search: MEMBER })
-      .expect(200);
-    expect(res.body).toEqual(MEMBER_PAGE);
-    expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
-    expect(adminActivity.appendRead).toHaveBeenCalledWith(
-      entryFor(MEMBER, MEMBER_PAGE.meta),
-    );
-  });
+  it.each([
+    ['a User ID search', MEMBER],
+    ['a search by the stored form, user_id:<id>', `user_id:${MEMBER}`],
+  ])(
+    '%s answers the page and writes exactly one entry',
+    async (_label, search) => {
+      const res = await request(app.getHttpServer())
+        .get(LIST)
+        .query({ search })
+        .expect(200);
+      expect(res.body).toEqual(MEMBER_PAGE);
+      expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        entryFor(MEMBER, MEMBER_PAGE.meta),
+      );
+    },
+  );
 
   it.each([
     ['a plain list read', {}],
     ['a shop-name search', { search: 'shopee' }],
+    // It lists none of the member's rows: transactions.range-flagged.spec.ts.
     ['part of a User ID', { search: MEMBER.slice(0, 12) }],
   ])('%s writes no entry', async (_label, query) => {
     await request(app.getHttpServer()).get(LIST).query(query).expect(200);

@@ -68,31 +68,53 @@ function adminFlagNoteOf(doc: { admin_flag_reason?: unknown }): {
     : {};
 }
 
-/** A whole User ID: 24 hex characters, once trimmed and lower-cased. */
-const MEMBER_ID_HEX = /^[0-9a-f]{24}$/;
+/**
+ * A whole User ID, once trimmed and lower-cased: 24 hex characters, bare or
+ * in the form a conversion stores its member in `aff_sub1`, `user_id:<id>`
+ * (`affSub1ForUserId`).
+ */
+const MEMBER_ID_SEARCH = /^(?:user_id:)?([0-9a-f]{24})$/;
+
+/**
+ * #5303 review: an `aff_sub1` that names a member. Every form holds the
+ * member's 24-hex id: `user_id:<id>`, and the legacy bare id, in any case or
+ * spacing.
+ */
+const AFF_SUB_NAMES_A_MEMBER = /[0-9a-f]{24}/i;
 
 /**
  * The member a search names by a whole User ID, trimmed and lower-cased; null
  * when the search is not one. #5303: the list's controller reads the same
- * rule, so the personal-data read is written exactly when the list finds a
- * member's rows by `user_id`.
+ * rule, so the personal-data read is written exactly when the list can find
+ * a member's rows by who they are (`memberIdClauses`); no other search can
+ * (`buildConversionFilter`).
  */
 export function memberIdOfSearch(search: string | undefined): string | null {
   const candidate = String(search ?? '')
     .trim()
     .toLowerCase();
-  return MEMBER_ID_HEX.test(candidate) ? candidate : null;
+  return MEMBER_ID_SEARCH.exec(candidate)?.[1] ?? null;
 }
 
 /**
- * #4195 BE-31b: the clause a search adds to find a member's rows by a whole
- * User ID, `user_id` matched exactly; none when the search is not one. Part
- * of an id, or a longer value, adds nothing, so it never finds a row by its
+ * #4195 BE-31b: the clauses a search adds to find a member's rows by a whole
+ * User ID; none when the search is not one. A row is the member's by its
+ * `user_id`, matched exactly, and a conversion also by an `aff_sub1` that
+ * holds the whole id (#5303 review: a legacy row has only that). Part of an
+ * id, or a longer value, adds nothing, so it never finds a row by its
  * member. Email and username are never searched.
  */
-function memberIdClauses(search: string): { user_id: Types.ObjectId }[] {
+function memberIdClauses(
+  search: string,
+  kind: 'conversion' | 'withdrawal',
+): Record<string, unknown>[] {
   const memberId = memberIdOfSearch(search);
-  return memberId ? [{ user_id: new Types.ObjectId(memberId) }] : [];
+  if (!memberId) return [];
+  const byUserId = { user_id: new Types.ObjectId(memberId) };
+  return kind === 'conversion'
+    ? // The id is 24 hex characters, so it is safe as a pattern as it is.
+      [byUserId, { aff_sub1: { $regex: memberId, $options: 'i' } }]
+    : [byUserId];
 }
 
 /**
@@ -474,8 +496,18 @@ export class TransactionsService {
       const safeSearch = escapeRegexLiteral(search);
       filter.$or = [
         { offer_name: { $regex: safeSearch, $options: 'i' } },
-        { aff_sub1: { $regex: safeSearch, $options: 'i' } },
-        ...memberIdClauses(search),
+        // #5303 review: part of an affiliate sub finds a row only when that
+        // sub names no member (a guest click, a MyCashback buyer). A sub that
+        // names one is found by the whole User ID alone, which is logged, so
+        // part of an id, or `user_id:` and part of one, never lists a
+        // member's rows unlogged.
+        {
+          $and: [
+            { aff_sub1: { $regex: safeSearch, $options: 'i' } },
+            { aff_sub1: { $not: AFF_SUB_NAMES_A_MEMBER } },
+          ],
+        },
+        ...memberIdClauses(search, 'conversion'),
       ];
     }
 
@@ -497,7 +529,7 @@ export class TransactionsService {
       filter.$or = [
         { account_name: { $regex: safeSearch, $options: 'i' } },
         { bank_name: { $regex: safeSearch, $options: 'i' } },
-        ...memberIdClauses(search),
+        ...memberIdClauses(search, 'withdrawal'),
       ];
     }
 

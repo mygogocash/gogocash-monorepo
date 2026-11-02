@@ -48,10 +48,12 @@ export class TransactionsController {
   /**
    * #5303 (founder decision, 2 Nov 2026): a search by a member's whole User ID
    * is a personal-data read, like opening the member's page. It writes one
-   * access-log entry naming the admin and the member id, with the page, size,
-   * count and kind of search, and none of the rows. Other searches and plain
-   * list reads write none. A failed read writes nothing; if the entry cannot
-   * be written, the search fails.
+   * access-log entry naming the admin and the member id, with the page, size
+   * and count the list answered, the kind of search, and none of the rows.
+   * The id may be bare or in its stored form, `user_id:<id>`; either is the
+   * only way the list finds a member's rows by who they are. Other searches
+   * and plain list reads write none. A failed read writes nothing; if the
+   * entry cannot be written, the search fails.
    */
   @Roles('viewer')
   @Get()
@@ -67,7 +69,9 @@ export class TransactionsController {
         entity_type: 'user',
         entity_id: memberId,
         summary: 'Searched transactions by User ID',
-        search: query.search,
+        // The id as the list read it, so `user_id:<id>` is also kind
+        // `objectid`, length 24. The search text is never kept.
+        search: memberId,
         // buildReadMetadata reads `pagination`; no row goes in the entry.
         result: { data: [], pagination: result.meta },
       });
