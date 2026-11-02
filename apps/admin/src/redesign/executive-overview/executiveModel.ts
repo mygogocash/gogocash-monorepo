@@ -108,6 +108,16 @@ export function bangkokDateTime(value: string | null | undefined): string {
   return `${parts.day}/${parts.month}/${parts.year} · ${parts.hour}:${parts.minute}`;
 }
 
+/**
+ * "01/11/2026 · 21:00 (Bangkok time)": `bangkokDateTime` with its clock
+ * named, since page 7 prints its Updated time on the viewer's own clock.
+ * Unreadable input is only the kit's "—", never "— (Bangkok time)".
+ */
+export function bangkokStamp(value: string | null | undefined): string {
+  const text = bangkokDateTime(value);
+  return text === EMPTY_VALUE ? text : `${text} (Bangkok time)`;
+}
+
 /** "2026-10" as a count of months, to step through months. */
 function monthIndex(key: string): number {
   return Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;

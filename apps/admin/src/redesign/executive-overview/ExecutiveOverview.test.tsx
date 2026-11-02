@@ -138,7 +138,9 @@ describe("ExecutiveOverview", () => {
     expect(sales).toHaveAttribute("aria-pressed", "true");
     expect(api.getDashboardInsights).toHaveBeenCalledWith({ range: "30d" });
     // Made at 02:30 UTC: 09:30 in Bangkok, the clock the window's days are on.
-    expect(document.body.textContent).toContain("Updated 15/10/2026 · 09:30.");
+    expect(document.body.textContent).toContain(
+      "Updated 15/10/2026 · 09:30 (Bangkok time).",
+    );
 
     expect(cardText("Sales through GoGoCash")).toContain(
       "2,480,320.00THBUp 8.2%",
@@ -228,6 +230,30 @@ describe("ExecutiveOverview", () => {
     expect(
       screen.getByRole("heading", { name: "Conversions by month" }),
     ).toBeTruthy();
+
+    // Commission charts the partners' commission, never the sales.
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Commission from partners/ }),
+    );
+    expect(
+      await screen.findByRole("img", {
+        name: "Commission from partners by month: May 63,200, Jun 71,900, Jul 78,400, Aug 84,000, Sep 93,100, Oct so far 48,206.",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("1C: the month chart, while its own read loads, says what it is loading", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range) ? new Promise(() => {}) : executiveAnswer(),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const chart = chartRegion("Sales through GoGoCash by month");
+    expect(within(chart).getByRole("status")).toHaveTextContent(
+      "Loading Sales through GoGoCash by month",
+    );
+    expect(within(chart).queryByRole("img")).toBeNull();
   });
 
   it("asks for This month as a calendar window, and All without a comparison", async () => {
@@ -512,6 +538,38 @@ describe("ExecutiveOverview", () => {
     );
   });
 
+  it("a time the server sends that is no date is left out of the subtitle, as page 7 does, never 'Updated —.'", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : executiveAnswer({ lastUpdated: "not a date" }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    expect(
+      screen.getByText(
+        "How the business did over a period: sales, money paid back, members and risks.",
+      ),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Updated");
+  });
+
+  it("with no risks and no time from the server, the risks say none, never 'Last checked —.'", async () => {
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) =>
+        isMonthsRead(query.range)
+          ? monthsAnswer()
+          : { ...noSalesAnswer(), lastUpdated: undefined },
+    );
+    renderPage();
+    expect(await screen.findByText("No risks right now")).toBeTruthy();
+    const risks = screen.getByRole("region", { name: "Risks to look at" });
+    expect(risks.textContent).not.toContain("Last checked");
+    expect(risks.textContent).not.toContain("—");
+    expect(document.body.textContent).not.toContain("Updated");
+  });
+
   it("an answer whose growth block came back broken shows Could not load, never a broken page", async () => {
     api.getDashboardInsights.mockResolvedValue({
       ...executiveAnswer(),
@@ -767,7 +825,9 @@ describe("ExecutiveOverview", () => {
     expect(within(brands).queryByText(/^Ranked by/)).toBeNull();
     expect(within(brands).queryByRole("link")).toBeNull();
     expect(screen.getByText("No risks right now")).toBeTruthy();
-    expect(screen.getByText("Last checked 08/10/2026 · 12:00.")).toBeTruthy();
+    expect(
+      screen.getByText("Last checked 08/10/2026 · 12:00 (Bangkok time)."),
+    ).toBeTruthy();
   });
 
   it("a viewer a zone east of Bangkok reads and exports the window on Bangkok days", async () => {
@@ -797,7 +857,7 @@ describe("ExecutiveOverview", () => {
       );
       // Made at 03:00 UTC: 10:00 in Bangkok, never the viewer's 11:00.
       expect(document.body.textContent).toContain(
-        "Updated 02/11/2026 · 10:00.",
+        "Updated 02/11/2026 · 10:00 (Bangkok time).",
       );
       const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
       expect(name).toBe("executive-overview-01-10-2026-to-31-10-2026.csv");
@@ -824,8 +884,54 @@ describe("ExecutiveOverview", () => {
       /^executive-overview-\d{2}-\d{2}-2026-to-\d{2}-\d{2}-2026\.csv$/,
     );
     expect(csv).toContain("Scorecard,Sales through GoGoCash,1520.40,USD,");
+    // The file holds every section the page shows, from the page's own read.
+    const lines = csv.split("\r\n");
+    expect(lines).toContain(
+      "By partner,Involve Asia,1364176.00,THB,55% of THB sales",
+    );
+    expect(lines).toContain("By partner,Total,1520.40,USD,");
+    expect(lines).toContain(
+      "Top brands by sales,Shopee TH: sales,806104.00,THB,32.5% of THB sales",
+    );
+    expect(lines).toContain("Top brands by sales,Shopee TH: conversions,412,,");
     expect(await screen.findByText("Numbers exported")).toBeTruthy();
     expect(screen.getByText(`${name} is in your downloads.`)).toBeTruthy();
+  });
+
+  it("1G on All: the file and its Period line say all time, never 01/01/1970", async () => {
+    const allTime = executiveAnswer({
+      range: "all",
+      period: {
+        from: "1970-01-01T00:00:00.000Z",
+        to: "2026-10-15T05:00:00.000Z",
+      },
+    });
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) return monthsAnswer();
+        return query.range === "all" ? allTime : executiveAnswer();
+      },
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    expect(
+      await screen.findByText(
+        "All time, to 15/10/2026. Pick a number to chart it.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Export numbers (CSV)" }),
+    );
+
+    expect(api.downloadCsv).toHaveBeenCalledTimes(1);
+    const [name, csv] = api.downloadCsv.mock.calls[0] as [string, string];
+    expect(name).toBe("executive-overview-all-time-to-15-10-2026.csv");
+    expect(csv.split("\r\n")[1]).toBe('Period,"All time, to 15/10/2026",,,');
+    expect(csv).not.toContain("1970");
+    expect(
+      await screen.findByText(`${name} is in your downloads.`),
+    ).toBeTruthy();
   });
 
   it("the brand table's columns line up: no row sizes a column by its own content", async () => {

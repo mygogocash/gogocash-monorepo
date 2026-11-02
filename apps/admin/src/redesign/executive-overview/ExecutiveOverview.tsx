@@ -12,6 +12,7 @@ import { assertDashboardApiConfiguration } from "@/lib/query/dashboardQueries";
 import { canFetchForCountrySet, permissionForRoute } from "@/lib/rbac";
 
 import PageHeader from "../PageHeader";
+import { EMPTY_VALUE } from "../format";
 import Button from "../ui/Button";
 import RangeToggle from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
@@ -30,7 +31,7 @@ import {
 import { readExecutiveAnswer } from "./executiveAnswer";
 import {
   EXEC_PERIODS,
-  bangkokDateTime,
+  bangkokStamp,
   buildBrands,
   buildCards,
   buildChart,
@@ -187,10 +188,10 @@ export default function ExecutiveOverview() {
     );
   }
 
-  // On Bangkok's clock, like the window's days the sentence names.
-  const updated = data?.lastUpdated
-    ? ` Updated ${bangkokDateTime(data.lastUpdated)}.`
-    : "";
+  // On Bangkok's clock, like the window's days the sentence names, and said.
+  // An unreadable time is left out, as page 7 does, never "Updated —.".
+  const made = bangkokStamp(data?.lastUpdated);
+  const updated = made === EMPTY_VALUE ? "" : ` Updated ${made}.`;
 
   return (
     <div className="font-ggc text-ggc-body text-ggc-ink mx-auto flex w-full max-w-[1040px] flex-col gap-6">
