@@ -18,6 +18,16 @@
  * - A later payout can be cancelled until it pays, and it is recorded when
  *   the money moves: before then there is no reward record, no balance
  *   change and no Cash flow line.
+ * Founder decisions on #3504 after the #5197 review (1 Nov 2026):
+ * - (a) A: besides the cap per reward, one member gets at most 10,000.00 THB
+ *   or 300.00 USD in total across the rows of one list
+ *   (`ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR`). Refused as the cap per reward
+ *   is: a 400 `REWARD_OVER_CAP` for the whole list, naming the member and the
+ *   rows (`adminV2RewardListProblem`).
+ * - (b) A: an account anonymized, or scheduled for deletion, before a later
+ *   payout's time is not paid: the payout is `not_given` with
+ *   `account_closed`, the row form of #5124's `MEMBER_ACCOUNT_CLOSED`. A row
+ *   paying now, or scheduling, to such an account is refused the same way.
  *
  * Routes, all NEW (#3504 builds them). Today's API answers 404 for the two
  * writes and 400 "property status should not exist" for `status`, so a
@@ -82,7 +92,10 @@
  * The single give (`POST /withdraw/create-conversion-reward`) keeps its own
  * shape. Its frozen-wallet refusal is live since #5137 as 403
  * `MEMBER_WALLET_FROZEN` (the #3504 draft called it `REWARD_WALLET_FROZEN`);
- * #3504 S0 adds the same cap there as 400 `REWARD_OVER_CAP`.
+ * #3504 S0 adds the same cap there as 400 `REWARD_OVER_CAP`. It does not
+ * refuse a closed account today: #5124 refuses one only on "Give points
+ * now". Whether S0 adds 403 `MEMBER_ACCOUNT_CLOSED` there, to match decision
+ * (b), is for #3504.
  *
  * Field case is snake_case, as the rewards module. Erasable TypeScript only:
  * the API loads this file at Node runtime.
@@ -170,6 +183,19 @@ export const ADMIN_V2_REWARD_CAP_MINOR: {
   THB: 1_000_000 as MinorUnits<"THB">,
   USD: 30_000 as MinorUnits<"USD">,
 };
+/**
+ * Founder, 1 Nov 2026 ((a) A on #3504): besides the cap per reward, one
+ * member gets at most this in total across the rows of one list, per
+ * currency, in whole minor units. The same amounts as the cap per reward, kept
+ * apart so either can change on its own. See `adminV2RewardListProblem`.
+ */
+export const ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR: {
+  readonly THB: MinorUnits<"THB">;
+  readonly USD: MinorUnits<"USD">;
+} = {
+  THB: 1_000_000 as MinorUnits<"THB">,
+  USD: 30_000 as MinorUnits<"USD">,
+};
 /** The same caps as a page writes them. */
 export const ADMIN_V2_REWARD_CAP_TEXT: Readonly<
   Record<AdminV2RewardCurrency, string>
@@ -201,7 +227,9 @@ export const ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS = 5;
  * - `REWARD_BATCH_DISABLED` 503: the list switch is off. Nothing written.
  * - `REWARD_SCHEDULE_DISABLED` 503: a row pays later and the schedule switch
  *   is off. Nothing in the list written.
- * - `REWARD_OVER_CAP` 400: a row is above the cap. Nothing written.
+ * - `REWARD_OVER_CAP` 400: a row is above the cap per reward, or a member's
+ *   rows in the list add up to more than the cap per member per list.
+ *   Nothing written.
  * - `REWARD_ALREADY_PAID` 409: a cancel of a payout that already paid.
  * - `REWARD_NOT_SCHEDULED` 409: a cancel of a payout that is cancelled, not
  *   given or failed.
@@ -378,11 +406,50 @@ export function adminV2RewardRowMessage(
   return `Row ${index + 1}: ${problem} Nothing in the list was given.`;
 }
 
+/**
+ * A 400 about several rows (indexes from 0, in order): "Rows 1, 3 and 4:
+ * <problem> Nothing in the list was given."; one row reads as
+ * `adminV2RewardRowMessage`.
+ */
+export function adminV2RewardRowsMessage(
+  indexes: readonly number[],
+  problem: string,
+): string {
+  if (indexes.length === 1) return adminV2RewardRowMessage(indexes[0], problem);
+  const names = indexes.map((index) => String(index + 1));
+  const last = names.pop();
+  return `Rows ${names.join(", ")} and ${last}: ${problem} Nothing in the list was given.`;
+}
+
+/**
+ * Whole minor units as a page writes the amount, from integers only:
+ * 1000001 is "10,000.01", 30000 is "300.00".
+ */
+export function adminV2RewardMinorText(minor: number): string {
+  const cents = minor % 100;
+  const whole = String((minor - cents) / 100).replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    ",",
+  );
+  return `${whole}.${String(cents).padStart(2, "0")}`;
+}
+
 /** The first problem with a list, as the 400 answers it. */
 export interface AdminV2RewardListProblem {
   /** The row that fails, counted from 0; null when `rows` itself is wrong. */
   row: number | null;
-  /** `REWARD_OVER_CAP` for a reward above the cap; null for every other problem. */
+  /**
+   * The rows the message names, from 0, in order: the failing row alone, or
+   * for a member's total every row of that member and currency up to and
+   * including the one that took it over; empty when `rows` itself is wrong.
+   */
+  rows: number[];
+  /** The member (lower case) whose total in this list is over the cap; else null. */
+  user: string | null;
+  /**
+   * `REWARD_OVER_CAP` for a reward above the cap per reward, or a member's
+   * rows above the cap per member per list; null for every other problem.
+   */
   code: "REWARD_OVER_CAP" | null;
   /** The 400's `message`. */
   message: string;
@@ -471,11 +538,18 @@ function rowProblem(
 
 /**
  * The first problem with a list's `rows`, or null when every row is well
- * formed. Rows are checked in order and the first problem wins; inside a row
- * the fields are checked in the request's order, then whether its key repeats
- * an earlier row's. The clock is not read: `pay_at`'s window is
+ * formed. Rows are checked in order and the first problem wins. Inside a row:
+ * the fields in the request's order (the cap per reward included), whether
+ * its key repeats an earlier row's, then whether it takes its member's total
+ * in this list over `ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR` (founder, 1 Nov
+ * 2026, (a) A). That total is per member (the ID's case ignored) and per
+ * currency, in whole minor units, across every row of the list: a row paying
+ * now and a later payout alike, and a row that would end up not given, since
+ * the check runs before any row does. Each list is counted on its own. Both
+ * caps refuse the same way: a 400 with `code` `REWARD_OVER_CAP` for the whole
+ * list, nothing written. The clock is not read: `pay_at`'s window is
  * `adminV2RewardPayAtWindowProblem`, checked after this for the rows whose key
- * is new. A problem means nothing in the list is written.
+ * is new.
  */
 export function adminV2RewardListProblem(
   rows: unknown,
@@ -487,25 +561,34 @@ export function adminV2RewardListProblem(
   ) {
     return {
       row: null,
+      rows: [],
+      user: null,
       code: null,
       message: ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
     };
   }
   const seen = new Map<string, number>();
+  /** Per member and currency: the minor units so far and the rows they came from. */
+  const totals = new Map<string, { minor: number; rows: number[] }>();
   for (const [index, value] of rows.entries()) {
     const found = rowProblem(value);
     if (found) {
       return {
         row: index,
+        rows: [index],
+        user: null,
         code: found.code,
         message: adminV2RewardRowMessage(index, found.problem),
       };
     }
-    const key = (value as { key: string }).key;
+    // rowProblem passed, so these fields are well formed.
+    const { key, user, amount, currency } = value as AdminV2RewardGiveRow;
     const earlier = seen.get(key);
     if (earlier !== undefined) {
       return {
         row: index,
+        rows: [index],
+        user: null,
         code: null,
         message: adminV2RewardRowMessage(
           index,
@@ -514,6 +597,25 @@ export function adminV2RewardListProblem(
       };
     }
     seen.set(key, index);
+    const member = user.toLowerCase();
+    const totalKey = `${member}|${currency}`;
+    const total = totals.get(totalKey) ?? { minor: 0, rows: [] };
+    total.minor += adminV2RewardAmountMinor(amount) ?? 0;
+    total.rows.push(index);
+    totals.set(totalKey, total);
+    const cap = ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR[currency];
+    if (total.minor > cap) {
+      return {
+        row: index,
+        rows: [...total.rows],
+        user: member,
+        code: "REWARD_OVER_CAP",
+        message: adminV2RewardRowsMessage(
+          total.rows,
+          `member ${member} would get ${adminV2RewardMinorText(total.minor)} ${currency} in this list, over the ${adminV2RewardMinorText(cap)} ${currency} one member can get in one list.`,
+        ),
+      };
+    }
   }
   return null;
 }
@@ -581,6 +683,14 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
  *   payout (decision A). The check runs inside the credit's transaction
  *   against the member row it locks, so a freeze that races it wins.
  * - `member_not_found`: no member has that ID.
+ * - `account_closed`: the account was anonymized or is scheduled for
+ *   deletion, now or for a later payout (founder, 1 Nov 2026, (b) A). The
+ *   row form of #5124's 403 `MEMBER_ACCOUNT_CLOSED`, read as its
+ *   `isAccountClosed` (`anonymized_at` or `deletion_scheduled_for` set), from
+ *   the same locked member row as the frozen check.
+ * The member checks run in #5124's order: `member_not_found`, then
+ * `account_closed`, then `wallet_frozen`, so a closed account with a frozen
+ * wallet is `account_closed`.
  * - `key_conflict`: the key already names a different reward. Either this
  *   member's key holds another kind, reason, reference, amount, currency or
  *   `pay_at` (reason and reference compared trimmed, amount in minor units,
@@ -599,6 +709,7 @@ export type AdminV2RewardOutcome = (typeof ADMIN_V2_REWARD_OUTCOMES)[number];
 export const ADMIN_V2_REWARD_NOT_GIVEN_CODES = [
   "wallet_frozen",
   "member_not_found",
+  "account_closed",
   "key_conflict",
   "failed",
 ] as const;
@@ -656,8 +767,9 @@ export interface AdminV2RewardGiveResponse {
 
 /**
  * A later payout's states. `scheduled` until its time; then `paid` (in the
- * credit's transaction), `not_given` (frozen wallet or missing member at its
- * time: one `notGiven` event, no money, no retry) or, after
+ * credit's transaction), `not_given` (a missing member, a closed account or
+ * a frozen wallet at its time, checked in that order on the locked member
+ * row: one `notGiven` event, no money, no retry) or, after
  * `ADMIN_V2_REWARD_SCHEDULE_MAX_ATTEMPTS` failed tries, `failed` (one `failed`
  * event; it never pays by itself). `cancelled` from `scheduled` only. A
  * payout that came due while the worker could not pay (the schedule switch,
@@ -676,10 +788,15 @@ export const ADMIN_V2_REWARD_SCHEDULE_STATUSES = [
 export type AdminV2RewardScheduleStatus =
   (typeof ADMIN_V2_REWARD_SCHEDULE_STATUSES)[number];
 
-/** Why a later payout was not given at its time. */
+/**
+ * Why a later payout was not given at its time. `account_closed` (founder, 1
+ * Nov 2026, (b) A): the account was anonymized, or scheduled for deletion,
+ * after the payout was scheduled; refused as #5124 refuses a closed account.
+ */
 export const ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES = [
   "wallet_frozen",
   "member_not_found",
+  "account_closed",
 ] as const;
 export type AdminV2RewardScheduleNotGivenCode =
   (typeof ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES)[number];

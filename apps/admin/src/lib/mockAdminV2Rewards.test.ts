@@ -934,3 +934,104 @@ describe("money approval set to Accountant only (WITHDRAW_APPROVAL_ACCOUNTANT_ON
     expect(history({ status: "all" }, "viewer").status).toBe(200);
   });
 });
+
+/** Anonymized: a closed account (#5124's `isAccountClosed`). */
+const GONE = "665f0c0ffee00000000000c1";
+/** Scheduled for deletion: also a closed account. */
+const LEAVING = "665f0c0ffee00000000000c2";
+/** Seeded: leaving.b's payout, scheduled before the deletion was, due in a day. */
+const SEED_CLOSED_LATER = "665f0c0ffee0e0000000000a";
+
+describe("one member's total in one list (founder, 1 Nov 2026, (a) A)", () => {
+  it("pays two rows that add up to exactly 10,000.00 THB, and refuses the whole list at 10,000.01", () => {
+    const before = rowsOf("all").length;
+    const over = give([
+      row({ amount: "6000.00" }),
+      row({ user: TWIN_A }),
+      row({ amount: "4000.01" }),
+    ]);
+    expect(refusal(over)).toMatchObject({
+      statusCode: 400,
+      code: "REWARD_OVER_CAP",
+      message: `Rows 1 and 3: member ${SOMCHAI} would get 10,000.01 THB in this list, over the 10,000.00 THB one member can get in one list. Nothing in the list was given.`,
+    });
+    expect(rowsOf("all")).toHaveLength(before);
+    // A later payout counts toward the same total.
+    const exact = results([
+      row({ amount: "6000.00" }),
+      row({ amount: "4000.00", pay_at: offset(Date.now() + DAY) }),
+    ]);
+    expect(exact.counts).toEqual({ paid: 1, scheduled: 1, not_given: 0 });
+  });
+
+  it("the USD equivalent: 300.00 in total passes, 300.01 is refused", () => {
+    const usd = (amount: string) => row({ amount, currency: "USD" });
+    expect(refusal(give([usd("150.00"), usd("150.01")]))).toMatchObject({
+      statusCode: 400,
+      code: "REWARD_OVER_CAP",
+    });
+    expect(results([usd("150.00"), usd("150.00")]).counts.paid).toBe(2);
+  });
+
+  it("counts every row of the list whatever its outcome, and each list on its own", () => {
+    // A row that would not be given still counts: the check runs before any row.
+    expect(
+      refusal(
+        give([
+          row({ user: NOK_FROZEN, amount: "10000.00" }),
+          row({ user: NOK_FROZEN, amount: "0.01" }),
+        ]),
+      ).code,
+    ).toBe("REWARD_OVER_CAP");
+    // The cap is per list: a second list may give the member another 10,000.00 THB.
+    expect(results([row({ amount: "10000.00" })]).counts.paid).toBe(1);
+    expect(results([row({ amount: "10000.00" })]).counts.paid).toBe(1);
+  });
+});
+
+describe("a closed account is never paid (founder, 1 Nov 2026, (b) A)", () => {
+  it("refuses a row paying now or later to an anonymized account or one scheduled for deletion, and keeps nothing", () => {
+    const later = offset(Date.now() + DAY);
+    const answer = results([
+      row({ user: GONE }),
+      row({ user: LEAVING }),
+      row({ user: GONE, pay_at: later }),
+      row({ user: LEAVING, pay_at: later }),
+    ]);
+    expect(
+      answer.results.map(({ outcome, code, replayed }) => [
+        outcome,
+        code,
+        replayed,
+      ]),
+    ).toEqual(Array(4).fill(["not_given", "account_closed", false]));
+    expect(answer.counts).toEqual({ paid: 0, scheduled: 0, not_given: 4 });
+    expect(rowsOf("all").some((entry) => entry.user_id === GONE)).toBe(false);
+  });
+
+  it("a payout scheduled before the account closed is refused at its time: not_given, account_closed", () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 1, 3, 0, 0);
+    vi.setSystemTime(now);
+    __resetMockAdminV2RewardsForTest();
+    expect(findIn("scheduled", SEED_CLOSED_LATER)).toMatchObject({
+      user_id: LEAVING,
+      status: "scheduled",
+    });
+    vi.setSystemTime(now + 2 * DAY);
+    expect(findIn("not_given", SEED_CLOSED_LATER)).toMatchObject({
+      not_given_code: "account_closed",
+      given_at: null,
+    });
+    expect(findIn("given", SEED_CLOSED_LATER)).toBeUndefined();
+    // Final, so a cancel now answers 409, as for any refused payout.
+    expect(refusal(cancel(SEED_CLOSED_LATER))).toMatchObject({
+      statusCode: 409,
+      code: "REWARD_NOT_SCHEDULED",
+    });
+  });
+
+  it("before its time that payout can still be cancelled", () => {
+    expect(cancel(SEED_CLOSED_LATER).status).toBe(200);
+  });
+});

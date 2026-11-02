@@ -26,6 +26,7 @@ import {
   ADMIN_V2_REWARD_KINDS,
   ADMIN_V2_REWARD_LIST_KINDS,
   ADMIN_V2_REWARD_LIST_MAX_ROWS,
+  ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR,
   ADMIN_V2_REWARD_LIST_SWITCH,
   ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
   ADMIN_V2_REWARD_NOT_GIVEN_CODES,
@@ -66,6 +67,8 @@ const SOMCHAI = "665f0c0ffee00000000000a1";
 const NOK_FROZEN = "665f0c0ffee00000000000a2";
 const UNKNOWN = "665f0c0ffee00000000000ff";
 const BUSY = "665f0c0ffee00000000000f1";
+/** Anonymized, as a closed account: `account_closed`. */
+const CLOSED = "665f0c0ffee00000000000c1";
 /** The seeded payout that is still waiting (the cancel story). */
 const SCHEDULED_SEED = "665f0c0ffee0e00000000001";
 
@@ -192,6 +195,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect([...ADMIN_V2_REWARD_NOT_GIVEN_CODES]).toEqual([
       "wallet_frozen",
       "member_not_found",
+      "account_closed",
       "key_conflict",
       "failed",
     ]);
@@ -205,6 +209,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect([...ADMIN_V2_REWARD_SCHEDULE_NOT_GIVEN_CODES]).toEqual([
       "wallet_frozen",
       "member_not_found",
+      "account_closed",
     ]);
     expect([...ADMIN_V2_REWARD_HISTORY_STATUSES]).toEqual([
       "given",
@@ -265,6 +270,8 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     expect(at("300.00", "USD")).toBeNull();
     expect(at("10000.01", "THB")).toEqual({
       row: 0,
+      rows: [0],
+      user: null,
       code: "REWARD_OVER_CAP",
       message:
         "Row 1: amount must be at most 10,000.00 THB per reward. Nothing in the list was given.",
@@ -278,6 +285,69 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
     const thbCap: MinorUnits<"THB"> = ADMIN_V2_REWARD_CAP_MINOR.THB;
     const usdCap: MinorUnits<"USD"> = ADMIN_V2_REWARD_CAP_MINOR.USD;
     expect([thbCap, usdCap]).toEqual([1_000_000, 30_000]);
+  });
+
+  it("caps one member at 10,000.00 THB or 300.00 USD in total across one list (founder, 1 Nov 2026, (a) A)", () => {
+    expect(ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR).toEqual({
+      THB: 1_000_000,
+      USD: 30_000,
+    });
+    const thbTotal: MinorUnits<"THB"> =
+      ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR.THB;
+    expect(thbTotal).toBe(1_000_000);
+    const two = (first: string, second: string, currency = "THB") =>
+      adminV2RewardListProblem([
+        row({ amount: first, currency }),
+        row({ amount: second, currency }),
+      ]);
+    // Exactly the cap, summed across two rows, passes; one satang more is refused.
+    expect(two("6000.00", "4000.00")).toBeNull();
+    expect(two("6000.00", "4000.01")).toEqual({
+      row: 1,
+      rows: [0, 1],
+      user: SOMCHAI,
+      code: "REWARD_OVER_CAP",
+      message: `Rows 1 and 2: member ${SOMCHAI} would get 10,000.01 THB in this list, over the 10,000.00 THB one member can get in one list. Nothing in the list was given.`,
+    });
+    expect(two("150.00", "150.00", "USD")).toBeNull();
+    expect(two("150.00", "150.01", "USD")).toEqual({
+      row: 1,
+      rows: [0, 1],
+      user: SOMCHAI,
+      code: "REWARD_OVER_CAP",
+      message: `Rows 1 and 2: member ${SOMCHAI} would get 300.01 USD in this list, over the 300.00 USD one member can get in one list. Nothing in the list was given.`,
+    });
+    // Per currency, per member; the ID's case ignored; a later payout counts.
+    expect(
+      adminV2RewardListProblem([
+        row({ amount: "10000.00" }),
+        row({ amount: "300.00", currency: "USD" }),
+        row({ amount: "10000.00", user: BUSY }),
+      ]),
+    ).toBeNull();
+    const mixed = adminV2RewardListProblem([
+      row({ amount: "5000.00" }),
+      row({ amount: "9999.99", user: BUSY }),
+      row({ amount: "2500.00", user: SOMCHAI.toUpperCase() }),
+      row({ amount: "2500.01", pay_at: inDays(1) }),
+    ]);
+    expect(mixed).toMatchObject({
+      row: 3,
+      rows: [0, 2, 3],
+      user: SOMCHAI,
+      code: "REWARD_OVER_CAP",
+    });
+    expect(mixed?.message).toMatch(
+      /^Rows 1, 3 and 4: member 665f0c0ffee00000000000a1 would get 10,000\.01 THB in this list,/,
+    );
+    // In row order: an earlier row's own problem is named first.
+    expect(
+      adminV2RewardListProblem([
+        row({ amount: "6000.00" }),
+        row({ amount: "abc" }),
+        row({ amount: "4000.01" }),
+      ])?.row,
+    ).toBe(1);
   });
 
   it("reads a member ID with its case ignored", () => {
@@ -388,6 +458,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
         row(),
         row({ user: NOK_FROZEN }),
         row({ user: UNKNOWN }),
+        row({ user: CLOSED }),
         row({ user: BUSY }),
         row({ key: "story-paid-1", amount: "1.00" }),
         row({ pay_at: inDays(2) }),
@@ -404,6 +475,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       ["paid", undefined],
       ["not_given", "wallet_frozen"],
       ["not_given", "member_not_found"],
+      ["not_given", "account_closed"],
       ["not_given", "failed"],
       ["not_given", "key_conflict"],
       ["scheduled", undefined],
@@ -422,7 +494,7 @@ describe("Admin v2 rewards mock matches the contract (#4378 BE-12)", () => {
       }
       expect(Object.keys(result)).not.toContain("amount");
     }
-    expect(results[5].pay_at).toMatch(
+    expect(results[6].pay_at).toMatch(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
   });

@@ -44,6 +44,14 @@
  * - 665f0c0ffee00000000000a2 nok.p: wallet frozen, so `wallet_frozen` now
  *   and later (decision A).
  * - Any other 24-hex ID: `member_not_found`.
+ * - 665f0c0ffee00000000000c1 (anonymized, no name) and c2 leaving.b
+ *   (scheduled for deletion): closed accounts, so `account_closed` now and
+ *   later (founder, 1 Nov 2026, (b) A; #5124's closed-account rule, checked
+ *   before the frozen wallet).
+ * - One member's rows in one list add up to at most 10,000.00 THB or 300.00
+ *   USD (founder, 1 Nov 2026, (a) A): 6,000.00 and 4,000.00 THB to somchai.k
+ *   pay; 6,000.00 and 4,000.01 refuse the whole list, 400 REWARD_OVER_CAP
+ *   naming the member and the rows (the contract's `adminV2RewardListProblem`).
  * - 665f0c0ffee00000000000f1 pim.r: its write never commits, so a row paying
  *   now is `failed`, and a later payout fails at its time.
  * - Key "story-paid-1" paid 500.00 THB to somchai.k ("October quest, 2nd
@@ -60,11 +68,13 @@
  *   mock loaded: with `schedule-off` it is the "will pay late" state and can
  *   be cancelled; with the switch on the first request pays it, `late`.
  *   ...0009 (nok.p, due in a day) was scheduled before the wallet was frozen:
- *   at its time it is not given, `wallet_frozen`.
+ *   at its time it is not given, `wallet_frozen`. ...000a (leaving.b, due in
+ *   a day) was scheduled before the account's deletion was: at its time it
+ *   is not given, `account_closed`; before then it can be cancelled.
  * - The worker: on every request here, unless `schedule-off`, a waiting
  *   payout whose time has come is settled as the API's worker would (paid,
- *   `late` when more than 5 minutes after its time; or not given, the wallet
- *   frozen or the member gone; or failed).
+ *   `late` when more than 5 minutes after its time; or not given, the member
+ *   missing, the account closed or the wallet frozen; or failed).
  *
  * Roles, as the API: the writes are superadmin with `@MoneyApproval()`. With
  * WITHDRAW_APPROVAL_ACCOUNTANT_ONLY unset, a Super Admin and the built-in
@@ -168,8 +178,11 @@ const MAX_LIMIT = 100;
 /* ---------- Fixtures ---------- */
 
 type Member = {
+  /** "" once anonymized: the list shows no name. */
   username: string;
   frozen: boolean;
+  /** #5124's `isAccountClosed`: anonymized, or scheduled for deletion. */
+  closed: boolean;
   /** The mock's stand-in for a write that never commits. */
   busy: boolean;
 };
@@ -178,15 +191,35 @@ const SOMCHAI = "665f0c0ffee00000000000a1";
 const NOK = "665f0c0ffee00000000000a2";
 const TWIN_A = "665f0c0ffee00000000000a4";
 const TWIN_B = "665f0c0ffee00000000000a5";
+const GONE = "665f0c0ffee00000000000c1";
+const LEAVING = "665f0c0ffee00000000000c2";
 const PIM = "665f0c0ffee00000000000f1";
 
+const OPEN = { frozen: false, closed: false, busy: false };
 const MEMBERS: ReadonlyMap<string, Member> = new Map([
-  [SOMCHAI, { username: "somchai.k", frozen: false, busy: false }],
-  [NOK, { username: "nok.p", frozen: true, busy: false }],
-  [TWIN_A, { username: "twin.a", frozen: false, busy: false }],
-  [TWIN_B, { username: "twin.b", frozen: false, busy: false }],
-  [PIM, { username: "pim.r", frozen: false, busy: true }],
+  [SOMCHAI, { ...OPEN, username: "somchai.k" }],
+  [NOK, { ...OPEN, username: "nok.p", frozen: true }],
+  [TWIN_A, { ...OPEN, username: "twin.a" }],
+  [TWIN_B, { ...OPEN, username: "twin.b" }],
+  // Anonymized.
+  [GONE, { ...OPEN, username: "", closed: true }],
+  // Scheduled for deletion.
+  [LEAVING, { ...OPEN, username: "leaving.b", closed: true }],
+  [PIM, { ...OPEN, username: "pim.r", busy: true }],
 ]);
+
+/**
+ * Why a member takes no reward, in #5124's order (closed before frozen), for
+ * a row paying now, a row scheduling and a payout at its time alike; or null.
+ */
+function memberRefusal(
+  member: Member | undefined,
+): AdminV2RewardScheduleNotGivenCode | null {
+  if (!member) return "member_not_found";
+  if (member.closed) return "account_closed";
+  if (member.frozen) return "wallet_frozen";
+  return null;
+}
 
 /** A reward record: what a given row reads. */
 type RewardRecord = {
@@ -361,6 +394,13 @@ function seed(now: number): void {
       currency: "THB",
       pay_at: now + DAY_MS,
     }),
+    // Scheduled before leaving.b's deletion was: never paid at its time.
+    waiting(10, {
+      user_id: LEAVING,
+      amount_minor: 4_500,
+      currency: "THB",
+      pay_at: now + DAY_MS,
+    }),
   ];
   const paidFrom = (payout: Payout, givenAt: number): RewardRecord => ({
     record_id: payout.record_id ?? "",
@@ -485,9 +525,10 @@ function settleDuePayouts(now: number): void {
   for (const payout of payouts) {
     if (payout.status !== "scheduled" || payout.pay_at > now) continue;
     const member = MEMBERS.get(payout.user_id);
-    if (!member || member.frozen) {
+    const refused = memberRefusal(member);
+    if (!member || refused !== null) {
       payout.status = "not_given";
-      payout.not_given_code = member ? "wallet_frozen" : "member_not_found";
+      payout.not_given_code = refused ?? "member_not_found";
       continue;
     }
     if (member.busy) {
@@ -577,7 +618,7 @@ function giveRow(
 ): AdminV2RewardRowResult {
   const { row, user } = plan;
   const notGiven = (
-    code: "wallet_frozen" | "member_not_found" | "failed",
+    code: AdminV2RewardScheduleNotGivenCode | "failed",
   ): AdminV2RewardRowResult => ({
     key: row.key,
     user,
@@ -586,8 +627,10 @@ function giveRow(
     replayed: false,
   });
   const member = MEMBERS.get(user);
-  if (!member) return notGiven("member_not_found");
-  if (member.frozen) return notGiven("wallet_frozen");
+  const refused = memberRefusal(member);
+  if (!member || refused !== null) {
+    return notGiven(refused ?? "member_not_found");
+  }
   const fields = {
     user_id: user,
     reward_kind: row.reward_kind,
@@ -719,7 +762,7 @@ function recordRow(record: RewardRecord): AdminV2RewardHistoryRow {
   return {
     given_at: iso(record.given_at),
     user_id: record.user_id,
-    username: MEMBERS.get(record.user_id)?.username ?? null,
+    username: MEMBERS.get(record.user_id)?.username || null,
     reward_kind: record.reward_kind,
     amount: fromMinorUnits(record.amount_minor),
     currency: record.currency,
@@ -746,7 +789,7 @@ function payoutRow(
   return {
     given_at: null,
     user_id: payout.user_id,
-    username: MEMBERS.get(payout.user_id)?.username ?? null,
+    username: MEMBERS.get(payout.user_id)?.username || null,
     reward_kind: payout.reward_kind,
     amount: fromMinorUnits(payout.amount_minor),
     currency: payout.currency,

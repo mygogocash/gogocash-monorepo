@@ -1414,6 +1414,7 @@ export {
   ADMIN_V2_REWARD_LIST_OFF_MESSAGE,
   ADMIN_V2_REWARD_LIST_ROWS_MESSAGE,
   ADMIN_V2_REWARD_LIST_SWITCH,
+  ADMIN_V2_REWARD_MEMBER_LIST_CAP_MINOR,
   ADMIN_V2_REWARD_MONEY_APPROVAL_MESSAGE,
   ADMIN_V2_REWARD_NOT_GIVEN_CODES,
   ADMIN_V2_REWARD_NOT_SCHEDULED_MESSAGE,
@@ -1434,9 +1435,11 @@ export {
   adminV2RewardAmountMinor,
   adminV2RewardCancelPath,
   adminV2RewardListProblem,
+  adminV2RewardMinorText,
   adminV2RewardPayAtMs,
   adminV2RewardPayAtWindowProblem,
   adminV2RewardRowMessage,
+  adminV2RewardRowsMessage,
 } from "./admin-v2-rewards.ts";
 export type {
   AdminV2RewardCancelRequest,
