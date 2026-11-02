@@ -452,16 +452,22 @@ export function rankPrizesStage(
   return prizesFrozenBy(quest, capabilities, nowMs) ? "frozen" : stricter;
 }
 
-/** Why the prizes are frozen, and the way out. */
+/**
+ * Why the prizes are frozen, and the way out for an admin who can take it
+ * (a Super Admin): a viewer cannot create a revision or a quest, so is told
+ * only why.
+ */
 export function frozenWords(
   freezeReason: QuestMutationCapabilities["freeze_reason"] | undefined,
   revisionsEnabled: boolean,
+  showWayOut: boolean,
 ): string {
   const why =
     freezeReason === "QUEST_REVISION_PUBLISHED"
       ? "this quest is a published revision"
       : "points or payouts are already recorded for this quest";
-  return `These prizes are frozen: ${why}. ${changeRoute(revisionsEnabled)}`;
+  const frozen = `These prizes are frozen: ${why}.`;
+  return showWayOut ? `${frozen} ${changeRoute(revisionsEnabled)}` : frozen;
 }
 
 function changeRoute(revisionsEnabled: boolean): string {
@@ -626,16 +632,75 @@ export function refusalCode(error: unknown): unknown {
 export const REVISION_CONFLICT = "QUEST_CONFIG_REVISION_CONFLICT";
 /** The quest runs and the save came without the admin's consent. */
 export const LIVE_CHANGE_UNCONFIRMED = "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED";
+/** The quest's task state or a published revision froze its prizes. */
+const CONFIG_FROZEN = "QUEST_TASK_CONFIG_FROZEN";
+
+/** The refusals the save route answers with before it writes anything. */
+const REFUSAL_CODES: ReadonlySet<unknown> = new Set([
+  REVISION_CONFLICT,
+  LIVE_CHANGE_UNCONFIRMED,
+  CONFIG_FROZEN,
+]);
+
+/** The HTTP status the server answered with, wherever the client put it. */
+function answerStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const response = (error as { response?: { status?: unknown } }).response;
+  const status =
+    response && typeof response === "object"
+      ? response.status
+      : (error as { status?: unknown }).status;
+  if (typeof status === "number") return status;
+  // Nest's error body names its own status.
+  const data = (error as { data?: { statusCode?: unknown } }).data;
+  if (data && typeof data === "object" && typeof data.statusCode === "number") {
+    return data.statusCode;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the server answered the save with a refusal, so nothing was
+ * written: a 4xx, or (with no status) one of the save route's refusal codes.
+ * Anything else leaves the outcome unknown: no answer at all, a timeout, a
+ * gateway error, or a 500 raised after the write committed (the legacy write
+ * saves first and then records the activity, with no transaction).
+ */
+export function saveWasRefused(error: unknown): boolean {
+  const status = answerStatus(error);
+  if (status !== undefined) return status >= 400 && status < 500;
+  return REFUSAL_CODES.has(refusalCode(error));
+}
+
+/**
+ * The words for a save whose outcome is unknown. Never "Nothing changed": the
+ * prizes may be saved, so the admin checks the list the page reads again
+ * before trying again, and a retry never adds the same prize twice.
+ */
+function unknownOutcomeWords(error: unknown, questName?: string): string {
+  const lead = questName
+    ? `Prizes in ${questName} may have been saved: no clear answer came back.`
+    : "Prizes may have been saved: no clear answer came back.";
+  return [
+    lead,
+    getApiErrorMessage(error, ""),
+    "The page reads the saved prizes again: check them before you try again.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /**
  * Board 1D: "Prizes were not saved. Nothing changed.", then the server's
- * words as they came. Frozen prizes add the way out, which depends on the
- * server's revision switch, as the classic editor words it
- * (`questTaskSaveErrorMessage`): a future revision while it is on, a new quest
- * while it is off. A revision conflict adds that the page read the latest
- * prizes. A missing consent never shows its API wording (it names the request
- * field); the page asks first instead, and the board's words cover the rest,
- * with the page's own re-read in place of the board's Reload button.
+ * words as they came, but only when the server refused the save
+ * (`saveWasRefused`); an unknown outcome says the prizes may have saved.
+ * Frozen prizes add the way out, which depends on the server's revision
+ * switch, as the classic editor words it (`questTaskSaveErrorMessage`): a
+ * future revision while it is on, a new quest while it is off. A revision
+ * conflict adds that the page read the latest prizes. A missing consent never
+ * shows its API wording (it names the request field); the page asks first
+ * instead, and the board's words cover the rest, with the page's own re-read
+ * in place of the board's Reload button.
  *
  * `questName` names the quest when the refusal is for a quest that is no
  * longer on screen.
@@ -645,6 +710,7 @@ export function rankPrizesSaveError(
   revisionsEnabled: boolean,
   questName?: string,
 ): string {
+  if (!saveWasRefused(error)) return unknownOutcomeWords(error, questName);
   const lead = questName
     ? `Prizes in ${questName} were not saved. Nothing changed.`
     : "Prizes were not saved. Nothing changed.";
@@ -663,6 +729,6 @@ function refusalWords(error: unknown, revisionsEnabled: boolean): string {
   if (code === REVISION_CONFLICT) {
     return `${words} The page has read the latest prizes: check them, then save again.`;
   }
-  if (code !== "QUEST_TASK_CONFIG_FROZEN") return words;
+  if (code !== CONFIG_FROZEN) return words;
   return `${words} ${changeRoute(revisionsEnabled)}`;
 }

@@ -51,6 +51,7 @@ import {
   rankPrizesStageNow,
   rankRemoval,
   refusalCode,
+  saveWasRefused,
   savedPrizeKey,
   sortedPrizes,
   withAddedRank,
@@ -60,11 +61,14 @@ import {
 /**
  * The open side panel. An edit remembers what its rank held when it opened
  * (`savedPrizeKey`), so a list read again under it shows whether that rank
- * changed meanwhile. `gone` is an edit whose rank left the list: nothing is
- * drawn for it, and a refusal it was showing moves to the page.
+ * changed meanwhile; an add remembers the rank it opened for, so a list read
+ * again under it (after a save whose outcome is unknown, say) never quietly
+ * moves the typed prize to the next rank. `gone` is an edit whose rank left
+ * the list: nothing is drawn for it, and a refusal it was showing moves to
+ * the page.
  */
 type Panel =
-  | { kind: "add" }
+  | { kind: "add"; rank: number }
   | { kind: "edit"; rank: number; saved: string }
   | { kind: "gone"; rank: number }
   | { kind: "payout" };
@@ -87,6 +91,8 @@ type PendingSave = {
   quest: ResponseQuestDate;
   prizes: QuestReward[];
   distribution: RewardDistributionDraft;
+  /** The saved rank an edit or a removal changes; none for an add. */
+  rank?: number;
   /** The confirmation once it saved: "Rank 6 added: 150.00 THB." */
   done: string;
   /**
@@ -109,20 +115,42 @@ const SUBTITLE =
   "How much each winning rank gets when the quest ends, and when it is paid.";
 const LOCK_READ_OFF = "Saves are off until the lock read works.";
 const LIST_READ_OFF = "Saves are off until the quest list loads again.";
+const REREAD_OFF = "Saves are off until the saved prizes are read again.";
+const READING_LOCKS =
+  "Reading the edit locks: the edit controls show once that is done.";
 const QUEST_GONE =
   "That quest is no longer in your list. Pick another quest to see its prizes.";
 /** setTimeout's longest wait; a longer one would fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 const ALERT = "text-ggc-body text-ggc-danger m-0";
+/**
+ * The redesigned pages' root (Winners, Conversion lists): the body sits in
+ * the frame's page column and scrolls with it; only the side panel goes into
+ * DetailPanelDock, rendered last.
+ */
+const ROOT = "relative flex min-h-[calc(100dvh-10rem)] flex-col gap-5";
+/**
+ * The prize table's narrowest width. Board 1A caps the list at 640px, so the
+ * table fits inside it (Rank 96px and the 120px lock or Edit column, with
+ * room for "1,000,000.00 THB"), and the lock icons and each row's Edit show
+ * without a sideways scroll. Narrower screens scroll the table sideways.
+ */
+const TABLE_MIN_WIDTH = 400;
 
 /** "Rank 6 added: …" read after a quest's name: "In GGQ …, rank 6 added: …". */
 function inQuest(quest: ResponseQuestDate, done: string): string {
   return `In ${questTitle(quest)}, ${done.charAt(0).toLowerCase()}${done.slice(1)}`;
 }
 
+/** Sentences that may be missing, joined; null when there are none. */
+function joinWords(...parts: (string | null | undefined)[]): string | null {
+  const words = parts.filter(Boolean).join(" ");
+  return words || null;
+}
+
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-6 p-6">
+    <div className={ROOT}>
       <PageHeader title={TITLE} icon="gift" subtitle={SUBTITLE} />
       {children}
     </div>
@@ -137,11 +165,19 @@ function Shell({ children }: { children: ReactNode }) {
  * ("<quest> is running": asks first, with the pool now and after), 1D Could
  * not save ("Prizes were not saved. Nothing changed.", then the server's
  * words; the typed prize stays, and the page reads the list again in place of
- * the board's Reload). Wording and order follow the boards; where the kit
- * cannot draw a board part (the THB suffix in the prize box, the 1C pool rows,
- * the 1D dialog) the nearest kit part carries the same words. Saving prizes
- * is Super Admin only on the server (`@Roles('superadmin')`), so only a Super
- * Admin sees an edit control, as in the classic editor.
+ * the board's Reload). 1D's "Nothing changed" is said only when the server
+ * refused the save: a timeout or a 5xx may have saved, so the page says so,
+ * closes any ask, and keeps saves off until the list is read again; an open
+ * Add a rank that the list read again moves on says so and starts empty, so
+ * a retry never adds the same prize twice. Wording and order follow the
+ * boards; where the kit cannot draw a board part (the THB suffix in the prize
+ * box, the 1C pool rows, the 1D dialog) the nearest kit part carries the same
+ * words. Saving prizes is Super Admin only on the server
+ * (`@Roles('superadmin')`), so only a Super Admin sees an edit control, as in
+ * the classic editor.
+ *
+ * Only the side panels go into DetailPanelDock: the page body stays in the
+ * frame's page column, so a long prize list scrolls with the page.
  *
  * This is a money page, so it never works from a quest list or a lock read
  * another page cached: both are read again when it opens, and edits wait for
@@ -210,6 +246,13 @@ export default function RankPrizesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   /** A refusal with no open panel or ask to show it in. */
   const [pageError, setPageError] = useState<string | null>(null);
+  /**
+   * A save whose outcome is unknown may have landed: no save goes until the
+   * list and the locks are read again. Holds the number of the re-read that
+   * is on its way, so an older re-read finishing never lifts a newer one.
+   */
+  const [rereading, setRereading] = useState<number | null>(null);
+  const rereadCount = useRef(0);
 
   // The quest on screen when a save comes back. A save is pinned to the quest
   // it was started for: its answer never closes, asks over, or fills in a
@@ -273,10 +316,25 @@ export default function RankPrizesPage() {
       // The quest may have started, or another admin saved, meanwhile: read
       // the list and the locks again, so the next try is built from what the
       // server holds now.
-      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
-      void queryClient.invalidateQueries({
-        queryKey: questEffectiveTasksQueryKey(pending.quest._id),
-      });
+      const reread = Promise.all([
+        queryClient.invalidateQueries({ queryKey: questListQueryKey }),
+        queryClient.invalidateQueries({
+          queryKey: questEffectiveTasksQueryKey(pending.quest._id),
+        }),
+      ]);
+      const refused = saveWasRefused(error);
+      if (!refused) {
+        // No clear answer: the save may have landed. Hold every save until
+        // the page holds what the server holds now (invalidation settles
+        // whether the reads succeed or fail; a failed read keeps saves off
+        // on its own).
+        rereadCount.current += 1;
+        const count = rereadCount.current;
+        setRereading(count);
+        void reread.then(() =>
+          setRereading((current) => (current === count ? null : current)),
+        );
+      }
       if (shownQuestRef.current !== pending.quest._id) {
         // Never ask over, or write into, another quest's page: say on the
         // page which quest was not saved.
@@ -290,15 +348,20 @@ export default function RankPrizesPage() {
         return;
       }
       const code = refusalCode(error);
-      if (code === LIVE_CHANGE_UNCONFIRMED && pending.ask && !acknowledgeLive) {
+      if (
+        refused &&
+        code === LIVE_CHANGE_UNCONFIRMED &&
+        pending.ask &&
+        !acknowledgeLive
+      ) {
         // It started between the lock read and the save: ask first (1C).
         setSaveError(null);
         setAsking({ pending, dialog: pending.ask, acknowledgeLive: true });
         return;
       }
-      // The agreed change was built from an old list: close the ask, so the
-      // next try is built from the list read again.
-      if (code === REVISION_CONFLICT) setAsking(null);
+      // The agreed change was built from an old list, or may have saved:
+      // close the ask, so the next try is built from the list read again.
+      if (!refused || code === REVISION_CONFLICT) setAsking(null);
       setSaveError(rankPrizesSaveError(error, revisionsEnabled));
     },
   });
@@ -400,6 +463,8 @@ export default function RankPrizesPage() {
       ? frozenWords(
           prizesFrozenBy(quest, capabilities, nowMs),
           revisionsEnabled,
+          // Only a Super Admin can create a revision or a quest.
+          mayWrite,
         )
       : "";
   const prizes = sortedPrizes(quest.rewards);
@@ -415,8 +480,16 @@ export default function RankPrizesPage() {
     !listReadFailed &&
     locksQ.isFetchedAfterMount &&
     locksQ.isSuccess;
-  const canEdit =
-    mayWrite && readsDone && (stage === "before" || stage === "running");
+  const editableStage = stage === "before" || stage === "running";
+  const canEdit = mayWrite && readsDone && editableStage;
+  // Said while the page's own reads are on their way, so a Super Admin never
+  // meets a read-only page with no reason (and a read that hangs says so).
+  const readingLocks =
+    mayWrite &&
+    editableStage &&
+    !readsDone &&
+    !listReadFailed &&
+    !lockReadFailed;
   const rankToAdd = nextRank(prizes);
   const canAdd = canEdit && rankToAdd <= MAX_RANK;
   const saving = saveM.isPending;
@@ -458,9 +531,21 @@ export default function RankPrizesPage() {
       ? `Rank ${editing.rank} changed while you were editing: it is now ${prizeWords(Number(editing.reward), editing.currency)}. Check it, then save again.`
       : null;
 
-  /** Why an open panel cannot save right now; the typed value stays. */
+  // The open Add a rank was opened for another rank: the list read again
+  // moved on under it (a save whose outcome was unknown landed, or another
+  // admin added or removed a rank). The panel starts again empty and says so.
+  const addMovedNote =
+    panel?.kind === "add" && panel.rank !== rankToAdd
+      ? `The prize list changed while this panel was open: it now adds rank ${rankToAdd}, not rank ${panel.rank}. Check the list, then type the prize again.`
+      : null;
+
+  /**
+   * Why an open panel or ask cannot save right now; the typed value stays.
+   * `rank` is the saved rank an edit or a removal changes.
+   */
   function blockedReason(rank?: number): string | null {
     if (listReadFailed) return LIST_READ_OFF;
+    if (rereading !== null) return REREAD_OFF;
     if (!readsDone) return LOCK_READ_OFF;
     if (stage === "ended") {
       return "This quest has ended, so nothing here can change.";
@@ -499,7 +584,7 @@ export default function RankPrizesPage() {
    * removal always asks, without consent: it saves at once and renumbers.
    */
   function send(pending: PendingSave) {
-    if (!canEdit) return;
+    if (!canEdit || rereading !== null) return;
     setSaveError(null);
     setPageError(null);
     const stageNow = rankPrizesStageNow(pending.quest, capabilities);
@@ -538,6 +623,7 @@ export default function RankPrizesPage() {
       quest,
       prizes: withPrize(prizes, prize.rank, amount),
       distribution,
+      rank: prize.rank,
       done: `Rank ${prize.rank} saved: ${prizeWords(amount, prize.currency)}.`,
       ask: null,
     });
@@ -550,6 +636,7 @@ export default function RankPrizesPage() {
       quest,
       prizes: removal.after,
       distribution,
+      rank,
       done: removal.done,
       ask: null,
       confirm: {
@@ -616,201 +703,210 @@ export default function RankPrizesPage() {
     },
   ];
 
+  // What an open ask cannot do right now: Confirm sends nothing and says why.
+  const askOff = asking ? blockedReason(asking.pending.rank) : null;
+
   return (
-    <DetailPanelDock>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 p-6">
-        <PageHeader title={TITLE} icon="gift" subtitle={SUBTITLE} />
+    <div className={ROOT}>
+      <PageHeader title={TITLE} icon="gift" subtitle={SUBTITLE} />
 
-        {/* Off while a save is on its way: its answer belongs to this quest. */}
-        <FormField
-          as="select"
-          label="Quest"
-          className="max-w-md"
-          value={selectedId}
-          options={pickerOptions}
-          disabled={saving}
-          onChange={(event) => pickQuest(event.target.value)}
+      {/* Off while a save is on its way: its answer belongs to this quest. */}
+      <FormField
+        as="select"
+        label="Quest"
+        className="max-w-md"
+        value={selectedId}
+        options={pickerOptions}
+        disabled={saving}
+        onChange={(event) => pickQuest(event.target.value)}
+      />
+
+      {pageMessages}
+      {strandedError ? (
+        <p role="alert" className={ALERT}>
+          {strandedError}
+        </p>
+      ) : null}
+
+      {listReadFailed ? (
+        <StateBlock
+          variant="error"
+          what="the latest quest list"
+          reason={getApiErrorMessage(listQ.error, LIST_READ_OFF)}
+          onRetry={() => void listQ.refetch()}
         />
+      ) : null}
 
-        {pageMessages}
-        {strandedError ? (
-          <p role="alert" className={ALERT}>
-            {strandedError}
-          </p>
-        ) : null}
+      {stage === "frozen" ? <Notice tone="rule">{frozenNow}</Notice> : null}
+      {stage === "ended" ? (
+        <Notice tone="rule">
+          This quest has ended. The prizes are fixed, so nothing here can
+          change.
+        </Notice>
+      ) : null}
 
-        {listReadFailed ? (
-          <StateBlock
-            variant="error"
-            what="the latest quest list"
-            reason={getApiErrorMessage(listQ.error, LIST_READ_OFF)}
-            onRetry={() => void listQ.refetch()}
-          />
-        ) : null}
+      {mayWrite && lockReadFailed ? (
+        <StateBlock
+          variant="error"
+          what="edit locks"
+          reason={getApiErrorMessage(locksQ.error, LOCK_READ_OFF)}
+          onRetry={() => void locksQ.refetch()}
+        />
+      ) : null}
+      {readingLocks ? (
+        <p role="status" className="text-ggc-body text-ggc-ink-muted m-0">
+          {READING_LOCKS}
+        </p>
+      ) : null}
 
-        {stage === "frozen" ? <Notice tone="rule">{frozenNow}</Notice> : null}
-        {stage === "ended" ? (
-          <Notice tone="rule">
-            This quest has ended. The prizes are fixed, so nothing here can
-            change.
-          </Notice>
-        ) : null}
+      {/* Board 1A: the section head carries its Edit action. */}
+      <section aria-label="How prizes are paid" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-ggc-section-title text-ggc-ink m-0 font-bold">
+            How prizes are paid
+          </h2>
+          {canEdit ? (
+            <Button
+              variant="secondary"
+              size="header"
+              aria-label="Edit how prizes are paid"
+              disabled={savingHere}
+              onClick={() => open({ kind: "payout" })}
+            >
+              Edit
+            </Button>
+          ) : null}
+        </div>
+        <KeyValueList
+          parts={[
+            {
+              items: [
+                { label: "Who pays", value: payout.paid },
+                { label: "When", value: payout.when },
+                { label: "Payout time", value: payout.at },
+              ],
+            },
+          ]}
+        />
+      </section>
 
-        {mayWrite && lockReadFailed ? (
-          <StateBlock
-            variant="error"
-            what="edit locks"
-            reason={getApiErrorMessage(locksQ.error, LOCK_READ_OFF)}
-            onRetry={() => void locksQ.refetch()}
-          />
-        ) : null}
-
-        {/* Board 1A: the section head carries its Edit action. */}
-        <section
-          aria-label="How prizes are paid"
-          className="flex flex-col gap-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      <section aria-label="Prize list" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
             <h2 className="text-ggc-section-title text-ggc-ink m-0 font-bold">
-              How prizes are paid
+              {quest.name?.trim()
+                ? `Prizes in ${name}`
+                : "Prizes in this quest"}
             </h2>
-            {canEdit ? (
-              <Button
-                variant="secondary"
-                size="header"
-                aria-label="Edit how prizes are paid"
-                disabled={savingHere}
-                onClick={() => open({ kind: "payout" })}
-              >
-                Edit
-              </Button>
+            {stage === "running" ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                {`The quest has started, so saved prizes are locked.${canAdd ? " You can still add a rank." : ""}`}
+              </p>
             ) : null}
           </div>
+          {canAdd ? (
+            <Button
+              variant="secondary"
+              size="header"
+              icon="plus"
+              disabled={savingHere}
+              onClick={() => open({ kind: "add", rank: rankToAdd })}
+            >
+              Add a rank
+            </Button>
+          ) : null}
+        </div>
+        {/* Board 1A: the list and its pool are at most 640px wide. */}
+        <div className="flex max-w-[640px] flex-col gap-3">
+          {prizes.length === 0 ? (
+            <StateBlock
+              variant="empty"
+              title="No prizes yet"
+              text={
+                canAdd
+                  ? "Add a rank so the winners have something to win."
+                  : "No prizes were set for this quest."
+              }
+            />
+          ) : (
+            <DataTable
+              title="Rank prizes"
+              columns={columns}
+              rows={prizes}
+              rowKey={(row) => String(row.rank)}
+              selectedKey={
+                panel?.kind === "edit" ? String(panel.rank) : undefined
+              }
+              minWidth={TABLE_MIN_WIDTH}
+            />
+          )}
           <KeyValueList
             parts={[
-              {
-                items: [
-                  { label: "Who pays", value: payout.paid },
-                  { label: "When", value: payout.when },
-                  { label: "Payout time", value: payout.at },
-                ],
-              },
+              { items: [{ label: "Prize pool", value: poolWords(prizes) }] },
             ]}
           />
-        </section>
+        </div>
+      </section>
 
-        <section aria-label="Prize list" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 className="text-ggc-section-title text-ggc-ink m-0 font-bold">
-                {quest.name?.trim()
-                  ? `Prizes in ${name}`
-                  : "Prizes in this quest"}
-              </h2>
-              {stage === "running" ? (
-                <p className="text-ggc-body text-ggc-ink-muted m-0">
-                  {`The quest has started, so saved prizes are locked.${canAdd ? " You can still add a rank." : ""}`}
-                </p>
-              ) : null}
-            </div>
-            {canAdd ? (
-              <Button
-                variant="secondary"
-                size="header"
-                icon="plus"
-                disabled={savingHere}
-                onClick={() => open({ kind: "add" })}
-              >
-                Add a rank
-              </Button>
-            ) : null}
-          </div>
-          {/* Board 1A: the list and its pool are at most 640px wide. */}
-          <div className="flex max-w-[640px] flex-col gap-3">
-            {prizes.length === 0 ? (
-              <StateBlock
-                variant="empty"
-                title="No prizes yet"
-                text={
-                  canAdd
-                    ? "Add a rank so the winners have something to win."
-                    : "No prizes were set for this quest."
-                }
-              />
-            ) : (
-              <DataTable
-                title="Rank prizes"
-                columns={columns}
-                rows={prizes}
-                rowKey={(row) => String(row.rank)}
-                selectedKey={
-                  panel?.kind === "edit" ? String(panel.rank) : undefined
-                }
-              />
-            )}
-            <KeyValueList
-              parts={[
-                { items: [{ label: "Prize pool", value: poolWords(prizes) }] },
-              ]}
-            />
-          </div>
-        </section>
-      </div>
+      {/* Only the side panel docks: the page body above scrolls with the
+          frame's page column. */}
+      <DetailPanelDock>
+        {panel?.kind === "add" ? (
+          <RankPrizePanel
+            key={`add-${quest._id}`}
+            mode="add"
+            rank={rankToAdd}
+            questLine={questLine}
+            saving={saving}
+            error={asking ? null : saveError}
+            blockedReason={
+              blockedReason() ??
+              (rankToAdd > MAX_RANK
+                ? `A quest takes at most ${MAX_RANK} ranks.`
+                : null)
+            }
+            changedNote={addMovedNote}
+            onSave={addRank}
+            onClose={close}
+          />
+        ) : null}
 
-      {panel?.kind === "add" ? (
-        <RankPrizePanel
-          key={`add-${quest._id}`}
-          mode="add"
-          rank={rankToAdd}
-          questLine={questLine}
-          saving={saving}
-          error={asking ? null : saveError}
-          blockedReason={
-            blockedReason() ??
-            (rankToAdd > MAX_RANK
-              ? `A quest takes at most ${MAX_RANK} ranks.`
-              : null)
-          }
-          onSave={addRank}
-          onClose={close}
-        />
-      ) : null}
+        {editing ? (
+          <RankPrizePanel
+            key={`edit-${quest._id}-${editing.rank}`}
+            mode="edit"
+            rank={editing.rank}
+            questLine={questLine}
+            current={Number(editing.reward)}
+            currency={editing.currency}
+            saving={saving}
+            error={asking ? null : saveError}
+            blockedReason={blockedReason(editing.rank)}
+            changedNote={changedNote}
+            onSave={(amount) => savePrize(editing, amount)}
+            onRemove={() => removeRank(editing.rank)}
+            removeOffReason={
+              prizes.length <= 1
+                ? "A quest needs at least one prize, so its only rank stays."
+                : null
+            }
+            onClose={close}
+          />
+        ) : null}
 
-      {editing ? (
-        <RankPrizePanel
-          key={`edit-${quest._id}-${editing.rank}`}
-          mode="edit"
-          rank={editing.rank}
-          questLine={questLine}
-          current={Number(editing.reward)}
-          currency={editing.currency}
-          saving={saving}
-          error={asking ? null : saveError}
-          blockedReason={blockedReason(editing.rank)}
-          changedNote={changedNote}
-          onSave={(amount) => savePrize(editing, amount)}
-          onRemove={() => removeRank(editing.rank)}
-          removeOffReason={
-            prizes.length <= 1
-              ? "A quest needs at least one prize, so its only rank stays."
-              : null
-          }
-          onClose={close}
-        />
-      ) : null}
-
-      {panel?.kind === "payout" ? (
-        <PayoutPanel
-          key={`payout-${quest._id}`}
-          saved={quest}
-          current={distribution}
-          saving={saving}
-          error={asking ? null : saveError}
-          blockedReason={blockedReason()}
-          onSave={savePayout}
-          onClose={close}
-        />
-      ) : null}
+        {panel?.kind === "payout" ? (
+          <PayoutPanel
+            key={`payout-${quest._id}`}
+            saved={quest}
+            current={distribution}
+            saving={saving}
+            error={asking ? null : saveError}
+            blockedReason={blockedReason()}
+            onSave={savePayout}
+            onClose={close}
+          />
+        ) : null}
+      </DetailPanelDock>
 
       <ConfirmDialog
         open={Boolean(asking)}
@@ -819,9 +915,11 @@ export default function RankPrizesPage() {
         confirmLabel={asking?.dialog.confirmLabel ?? ""}
         tone={asking?.dialog.tone}
         busy={saving}
-        error={asking ? saveError : null}
+        error={asking ? joinWords(saveError, askOff) : null}
         onConfirm={() => {
-          if (!asking) return;
+          // Saves are off (a read failed or is due, or the quest moved on):
+          // the dialog says why, and nothing is sent.
+          if (!asking || askOff) return;
           // A refusal from the last try never shows over this one.
           setSaveError(null);
           saveM.mutate({
@@ -834,6 +932,6 @@ export default function RankPrizesPage() {
           setSaveError(null);
         }}
       />
-    </DetailPanelDock>
+    </div>
   );
 }

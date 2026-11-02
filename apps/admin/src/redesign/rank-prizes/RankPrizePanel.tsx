@@ -74,10 +74,11 @@ export default function RankPrizePanel({
   const [text, setText] = useState(savedText);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const unit = prizeCurrency(currency);
-  const saved = `${savedText} ${unit}`;
+  const saved = `${rank} ${savedText} ${unit}`;
   const [shownSaved, setShownSaved] = useState(saved);
-  // The saved prize changed while the panel was open: what was typed was
-  // meant for the old prize, so the box starts again from the saved one.
+  // The saved prize changed while the panel was open, or the rank to add
+  // moved on: what was typed was meant for the old one, so the box starts
+  // again from the saved prize (empty for a rank to add).
   if (saved !== shownSaved) {
     setShownSaved(saved);
     setText(savedText);

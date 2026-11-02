@@ -34,6 +34,7 @@ import {
   rankPrizesStage,
   rankPrizesStageNow,
   rankRemoval,
+  saveWasRefused,
   savedPrizeKey,
   sortedPrizes,
   withAddedRank,
@@ -488,10 +489,10 @@ describe("rank prizes > where the quest stands", () => {
   });
 
   it("given frozen prizes > then why, and the way out the revision switch allows", () => {
-    expect(frozenWords("QUEST_REVISION_PUBLISHED", true)).toBe(
+    expect(frozenWords("QUEST_REVISION_PUBLISHED", true, true)).toBe(
       "These prizes are frozen: this quest is a published revision. To change prizes, create a future revision of this quest.",
     );
-    expect(frozenWords("QUEST_HAS_EFFECTS", false)).toBe(
+    expect(frozenWords("QUEST_HAS_EFFECTS", false, true)).toBe(
       "These prizes are frozen: points or payouts are already recorded for this quest. To change prizes, create a new quest.",
     );
   });
@@ -617,6 +618,7 @@ describe("rank prizes > a refused save", () => {
     expect(
       rankPrizesSaveError(
         {
+          status: 400,
           data: {
             message:
               "Prize rank 2 cannot be changed once the quest has started — entrants competed for it. You can add a new prize instead.",
@@ -681,8 +683,8 @@ describe("rank prizes > a refused save", () => {
     );
   });
 
-  it("given no words from the server > then a plain fallback", () => {
-    expect(rankPrizesSaveError(new Error(""), false)).toBe(
+  it("given a refusal with no words > then a plain fallback", () => {
+    expect(rankPrizesSaveError({ status: 400, data: {} }, false)).toBe(
       "Prizes were not saved. Nothing changed. Could not save the prizes. Please try again.",
     );
   });
@@ -736,12 +738,126 @@ describe("rank prizes > review round 3 (#4252)", () => {
   it("L-1 given a refusal for a quest no longer on screen > then the words name that quest", () => {
     expect(
       rankPrizesSaveError(
-        { data: { message: "Quest not found" } },
+        { status: 404, data: { message: "Quest not found" } },
         false,
         "GGQ December 2026",
       ),
     ).toBe(
       "Prizes in GGQ December 2026 were not saved. Nothing changed. Quest not found",
     );
+  });
+});
+
+describe("rank prizes > review round 5 (#4252)", () => {
+  const TIMEOUT = new Error(
+    "Request timed out. The server may still be processing the upload — try again or check API connectivity.",
+  );
+  const UNKNOWN_NEXT =
+    "The page reads the saved prizes again: check them before you try again.";
+
+  it("M-2 given a 4xx answer, or a refusal code with no status > then the server refused and nothing changed", () => {
+    expect(
+      saveWasRefused({ status: 400, data: { message: "Bad prize" } }),
+    ).toBe(true);
+    expect(saveWasRefused({ status: 409, data: {} })).toBe(true);
+    // A raw AxiosError keeps the status under `response`.
+    expect(saveWasRefused({ response: { status: 403, data: {} } })).toBe(true);
+    // Nest's body names its own status.
+    expect(saveWasRefused({ data: { statusCode: 422, message: "No" } })).toBe(
+      true,
+    );
+    expect(
+      saveWasRefused({ data: { code: "QUEST_CONFIG_REVISION_CONFLICT" } }),
+    ).toBe(true);
+  });
+
+  it("M-2 given no answer, a timeout or a 5xx > then the outcome is unknown, never 'nothing changed'", () => {
+    expect(saveWasRefused(TIMEOUT)).toBe(false);
+    expect(
+      saveWasRefused(
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      saveWasRefused({
+        status: 500,
+        data: { statusCode: 500, message: "Internal server error" },
+      }),
+    ).toBe(false);
+    expect(saveWasRefused({ status: 502, data: "Bad gateway" })).toBe(false);
+    // A 5xx is unknown even when its body carries a refusal code.
+    expect(
+      saveWasRefused({
+        status: 500,
+        data: { code: "QUEST_CONFIG_REVISION_CONFLICT" },
+      }),
+    ).toBe(false);
+    expect(saveWasRefused({ data: { message: "No status" } })).toBe(false);
+    expect(saveWasRefused(undefined)).toBe(false);
+  });
+
+  it("M-2 given an unknown outcome > then the words say the prizes may have saved and to check them first", () => {
+    expect(rankPrizesSaveError(TIMEOUT, false)).toBe(
+      `Prizes may have been saved: no clear answer came back. ${TIMEOUT.message} ${UNKNOWN_NEXT}`,
+    );
+    expect(
+      rankPrizesSaveError(
+        {
+          status: 500,
+          data: { statusCode: 500, message: "Internal server error" },
+        },
+        false,
+      ),
+    ).toBe(
+      `Prizes may have been saved: no clear answer came back. Internal server error ${UNKNOWN_NEXT}`,
+    );
+    expect(rankPrizesSaveError({ status: 504 }, false)).toBe(
+      `Prizes may have been saved: no clear answer came back. ${UNKNOWN_NEXT}`,
+    );
+    expect(rankPrizesSaveError(TIMEOUT, false, "GGQ December 2026")).toBe(
+      `Prizes in GGQ December 2026 may have been saved: no clear answer came back. ${TIMEOUT.message} ${UNKNOWN_NEXT}`,
+    );
+  });
+
+  it("L-2 given a viewer > then frozen prizes say why, without a way out they cannot take", () => {
+    expect(frozenWords("QUEST_REVISION_PUBLISHED", true, false)).toBe(
+      "These prizes are frozen: this quest is a published revision.",
+    );
+    expect(frozenWords("QUEST_HAS_EFFECTS", false, false)).toBe(
+      "These prizes are frozen: points or payouts are already recorded for this quest.",
+    );
+  });
+
+  it("L-4 (D1) given prizes with sub-satang parts > then each is cut to whole satang before the pool adds them", () => {
+    // Added as floats first, the pool would read 201.11 THB.
+    expect(
+      poolWords([
+        { rank: 1, reward: 100.555, currency: "THB" },
+        { rank: 2, reward: 100.555, currency: "THB" },
+      ]),
+    ).toBe("201.10 THB");
+  });
+
+  it("L-4 (D3) given a quest with no saved config revision > then the save expects revision 0", () => {
+    const payload = rankPrizesSavePayload({
+      quest: { ...FIXTURE_QUEST_BEFORE, config_revision: undefined },
+      prizes: FIXTURE_PRIZES,
+      distribution: { mode: "after_days", delayDays: 7 },
+      acknowledgeLive: false,
+    });
+    expect(payload.expected_config_revision).toBe(0);
+  });
+
+  it("L-4 (D7) given a ladder with a gap > then a new rank goes after the highest, never onto a saved rank", () => {
+    const gapped = [
+      { rank: 1, reward: 100, currency: "THB" },
+      { rank: 3, reward: 50, currency: "THB" },
+    ];
+    expect(withAddedRank(gapped, 25)).toEqual([
+      ...gapped,
+      { rank: 4, reward: 25, currency: "THB" },
+    ]);
   });
 });
