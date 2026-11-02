@@ -3,7 +3,7 @@ type: Runbook
 title: CI workflows
 description: Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes.
 tags: [audience:internal, delivery, testing]
-timestamp: 2026-10-22T00:00:00Z
+timestamp: 2026-10-31T00:00:00Z
 ---
 
 # CI workflows
@@ -23,7 +23,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. The push run attaches evidence to the exact merge SHA used by promotion. |
 | `devsecops.yml` | PR → `main`, push → deploy branches, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, exact-policy Trivy vulnerability + misconfiguration scan, and a blocking release-readiness aggregate. |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
-| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. GHCR login uses Depot secret `GHCR_TOKEN` only (PAT with `write:packages`) — `GITHUB_TOKEN` cannot auth to Packages on Depot CI. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
+| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. GHCR login uses Depot secret `GHCR_TOKEN` only (PAT with `write:packages`) — `GITHUB_TOKEN` cannot auth to Packages on Depot CI. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. **Not advisory:** a fresh Trivy DB each run can go red while DevSecOps is still green on a day-cache hit — see [security-baseline](../practice/security-baseline.md#images-can-go-red-while-devsecops-stays-green). |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, probes `/health`, then gates on `/legal-documents/readiness` before running `scripts/railway-acceptance.sh`. ⚠️ **A freshly provisioned preview database has no legal documents.** `/health` is deliberately DB-free, so it stays 200 while the readiness probe 503s through all 20 retries (~5 min) and the gate fails with no code fault — nothing in CI seeds them. Remediate from a Railway shell on `gogocash-api` (`railway ssh` or the dashboard shell; a local `railway run` cannot resolve the private Mongo host) in `apps/api`, with `LEGAL_SEED_TARGET` set to the exact database name in `MONGO_URI` and `LEGAL_SEED_ENVIRONMENT` set to the lane: `npm run seed:legal-documents` for the dry run, then `npm run seed:legal-documents:apply -- --confirm-target="$LEGAL_SEED_TARGET" --confirm-environment="$LEGAL_SEED_ENVIRONMENT"`. The script fails closed without those env vars, and apply refuses without the exact matching confirm values. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
 | `posthog-control-plane.yml` | manual | PostHog plan/apply/re-plan without placing personal keys in Railway. Apply is main-only and gated on `confirm_plan_digest`; Depot CI cannot enforce a reviewer approval, so the `environment:` keys only scope secrets (#2718). |
@@ -35,6 +35,12 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `staging-smoke.yml` | twice daily + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback (`INVOLVE_POSTBACK_TEST_TOKEN`). |
 | `e2e-preview.yml` | push → `preview` + daily + manual | **Advisory, never a gate** (approved 2026-10-22). Customer-app Playwright against `https://preview.gogocash.co`: waits for the `env-manifest.json` release marker when the push rebuilds the app image, refuses a build whose manifest is not the preview build, and runs only the reviewed preview-safe specs. Customer JWT specs skip unless `E2E_PREVIEW_CUSTOMER_USER_ID` + `E2E_PREVIEW_CUSTOMER_TOKEN` are set. See [testing](../testing/index.md). |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
+
+⚠️ **Stacked PRs and Depot cost.** `pull_request` stays scoped to base
+`main` on purpose. A PR whose base is another feature branch gets **no** Depot
+CI today. Widening those triggers to all bases would give stacked layers CI at
+extra Depot cost — that is a **founder decision**, not an agent default. See
+[stacked-prs](./stacked-prs.md). Keep `automerge.yml` main-only either way.
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
 load-bearing. Promotion fails closed unless the exact source SHA has successful

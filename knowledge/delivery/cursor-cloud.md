@@ -1,16 +1,21 @@
 ---
 type: Runbook
 title: Cursor Cloud specific instructions
-description: Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers.
+description: Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, lockfile-hash npm ci on drift, agent-doctor, local Mongo replica set, and the three dev servers.
 tags: [audience:internal, delivery]
 timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Cursor Cloud specific instructions
 
-Durable notes for agents running in a Cursor Cloud VM where the update script
-(`npm ci`) has already run. This is about **starting and exercising** the stack,
-not installing it.
+Durable notes for agents running in a Cursor Cloud VM. `cloud-install.sh` runs
+`npm ci` at snapshot time; `cloud-start.sh` re-runs `npm ci` only when
+`package-lock.json` differs from the stamp at `node_modules/.lock-hash`. Before
+pushing, `scripts/agent-doctor.mjs` (wired into `.githooks/pre-push`) checks that
+installed knip / turbo / expo match the lockfile, Node satisfies `engines`, and
+gitleaks is on PATH — so a stale snapshot fails with "run `npm ci`" instead of a
+false knip finding. This doc is about **starting and exercising** the stack after
+that install.
 
 ## Node 24 (the `/exec-daemon` shadow)
 
@@ -85,3 +90,13 @@ persists to Mongo.
 The **customer app's login is Firebase phone OTP** and will not complete locally
 without `EXPO_PUBLIC_FIREBASE_*` config — prefer admin for auth'd flows unless
 Firebase creds are provided.
+
+## Agent verification skill (proof on every PR)
+
+Use **`.cursor/skills/verify-gogocash/`** (Claude mirror:
+`.claude/skills/gogocash-verify/`) before asking for founder review. It
+launches via this runbook + Cloud terminals, runs a doctor preflight, drives
+admin with Playwright (throwaway `admin@gogocash.co` / `1234`), and writes
+proof under **gitignored** `.verify-evidence/<branch>/`. Attach screenshots /
+`verdict.md` / test output to the PR — never commit evidence. Feature map
+stubs start with admin sign-in; expand via `/maintain-verification-skill`.

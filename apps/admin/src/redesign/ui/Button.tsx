@@ -23,19 +23,18 @@ export type ButtonVariant =
   | "textDanger";
 
 /**
- * `md` is the form and filter-row size (36px), `header` the page, section and
- * block-head action (36px), `sm` the table row, pager and attention-row size
- * (32px, 13/18 text). Text looks have no height and ignore it.
+ * `md` is the form and filter-row size, `header` the page/section/block-head
+ * action, `sm` the table row, pager and attention-row size. D1 (28 Oct 2026 /
+ * #4348): every boxed size is 36px; icon tiles keep their own size. Text looks
+ * have no height and ignore it.
  */
 export type ButtonSize = "md" | "header" | "sm";
 
-// Our guide's ladder (owner, 22 and 24 Oct 2026: every control 36px, the
-// small button 32px with 13/18 text), not the legacy ladder.
-// control-ok: guide sizes, see above.
+// control-ok: D1 every boxed control 36px (h-9); sm keeps tighter side padding.
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   md: "h-9 px-4 text-ggc-body",
   header: "h-9 px-3.5 text-ggc-body",
-  sm: "h-8 px-3 text-ggc-control-sm",
+  sm: "h-9 px-3 text-ggc-body",
 };
 
 const FOCUS =

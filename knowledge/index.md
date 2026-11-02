@@ -48,6 +48,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog + GA4 telemetry
 - [practice](./practice/index.md) — how agents work here (the CTO mandate)
 - [product](./product/index.md) — GoGoSpend and other non-cashback customer products
+- [quality](./quality/index.md) — daily merged-PR sample loop and money lint ratchet
 
 ## Change history
 

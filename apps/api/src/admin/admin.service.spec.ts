@@ -63,6 +63,7 @@ import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout'
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import {
   programmeRulesConflict,
   programmeRulesGoLiveBlock,
@@ -158,6 +159,7 @@ describe('AdminService', () => {
   let goGoPassBenefitRedemptionModel: any;
   let userModel: any;
   let feeRateModel: any;
+  let involveShopModel: { find: jest.Mock };
   let offerModel: any;
   let brandModel: any;
   let categoryModel: any;
@@ -325,6 +327,7 @@ describe('AdminService', () => {
     feeRateModel.find = jest.fn();
     feeRateModel.findOne = jest.fn();
     feeRateModel.findOneAndUpdate = jest.fn();
+    involveShopModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     offerModel = {
       find: jest.fn(),
       findById: jest.fn(),
@@ -378,6 +381,7 @@ describe('AdminService', () => {
     topBrandConfigModel = {
       updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
+      findOneAndUpdate: jest.fn().mockReturnValue(makeQuery(null)),
     };
     landingRailConfigModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
@@ -493,6 +497,10 @@ describe('AdminService', () => {
         },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
+        {
+          provide: getModelToken(InvolveShop.name),
+          useValue: involveShopModel,
+        },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -910,6 +918,104 @@ describe('AdminService', () => {
       });
     });
 
+    // #5041: the withdrawal list sends each member's email and payout details
+    // to the viewer tier. The route hands over `limit` and `page` as the
+    // global ValidationPipe leaves them (`limit=abc` is NaN, `limit=` is 0)
+    // and MongoDB reads a limit of 0 as no limit, so the page is held to
+    // 1-100 rows inside the service.
+    describe('row cap (#5041)', () => {
+      const EMPTY_ASSIGNMENT = {
+        scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+        countrySet: [] as const,
+      };
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0 }],
+        ['limit=1000000', 1, 1_000_000, { page: 1, limit: 100, skip: 0 }],
+        [
+          'limit=abc (NaN after the pipe)',
+          1,
+          Number.NaN,
+          { page: 1, limit: 10, skip: 0 },
+        ],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0 }],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0 }],
+        [
+          'page=abc (NaN after the pipe)',
+          Number.NaN,
+          10,
+          { page: 1, limit: 10, skip: 0 },
+        ],
+      ])(
+        'getWithdrawAll > given %s > then it reads at most 100 rows from a real page (#5041)',
+        async (_label, page, limit, expected) => {
+          const findQuery = makeQuery([]);
+          withdrawModel.find.mockReturnValue(findQuery);
+          withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
+
+          const result = await service.getWithdrawAll(page, limit);
+
+          expect(findQuery.limit).toHaveBeenCalledWith(expected.limit);
+          expect(findQuery.skip).toHaveBeenCalledWith(expected.skip);
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: Math.ceil(250 / expected.limit),
+          });
+        },
+      );
+
+      // PIN: what today's screens and the admin MCP ask for.
+      it.each([
+        ['the Withdraw page (10 rows)', 1, 10, 0, 10],
+        ['the Withdraw page at 50 rows, page 2', 2, 50, 50, 50],
+        ['the pending queue and the dashboard (100 rows)', 1, 100, 0, 100],
+        ['the awaiting-details count (1 row)', 1, 1, 0, 1],
+        ['the activity panel (20 rows)', 1, 20, 0, 20],
+        ['recent activity and the dashboard search (5 rows)', 1, 5, 0, 5],
+        ['the admin MCP list_withdrawals (page only)', 3, undefined, 20, 10],
+      ])(
+        'getWithdrawAll > %s > then it reads exactly the rows asked for (#5041 PIN)',
+        async (_label, page, limit, skip, rows) => {
+          const findQuery = makeQuery([]);
+          withdrawModel.find.mockReturnValue(findQuery);
+          withdrawModel.countDocuments.mockReturnValue(makeQuery(250));
+
+          const result = await service.getWithdrawAll(page, limit);
+
+          expect(findQuery.limit).toHaveBeenCalledWith(rows);
+          expect(findQuery.skip).toHaveBeenCalledWith(skip);
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('getWithdrawAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served (#5041)', async () => {
+        const result = await service.getWithdrawAll(
+          0,
+          0,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          EMPTY_ASSIGNMENT,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(withdrawModel.find).not.toHaveBeenCalled();
+      });
+    });
+
     // The admin withdraw screen splits into a standalone Pending work queue and
     // a "everything already handled" list. The second list is this endpoint
     // minus pending, which an exact-match `status` cannot express.
@@ -1318,6 +1424,33 @@ describe('AdminService', () => {
       const result = await service.getWithdrawAll();
 
       expect(result.data[0]).not.toHaveProperty('mycashback_companion');
+    });
+
+    it('PIN (#4661): getWithdrawAll > given a manual row with the payout-wallet fields > then the admin row carries them as stored', async () => {
+      const id = new Types.ObjectId();
+      const endsAt = new Date('2026-11-01T00:00:00.000Z');
+      const stored = {
+        _id: id,
+        method: 'minipay_manual',
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ ...stored, toObject: () => ({ ...stored }) }]),
+        )
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).toMatchObject({
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'minipay',
+        payout_wallet_cooldown_ends_at: endsAt,
+      });
     });
 
     // #4809: a voided MyCashback half no longer settles (#810), so the amount
@@ -4847,6 +4980,113 @@ describe('AdminService', () => {
       expect(limit).toBe(10);
       expect(Number.isFinite(skip)).toBe(true);
       expect(Number.isFinite(limit)).toBe(true);
+    });
+
+    // #5041: the controller sends `Number(limit) || 10`, with no upper bound,
+    // so one viewer request could read the whole ledger, and a negative or
+    // fractional limit or a page below 1 made MongoDB refuse the stage. The
+    // page is held to 1-100 rows inside the service.
+    describe('row cap (#5041)', () => {
+      const EMPTY_ASSIGNMENT = {
+        scope: { kind: 'region' as const, regionIds: ['missing-region'] },
+        countrySet: [] as const,
+      };
+
+      beforeEach(() => {
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+        // The page read answers no rows; the count read answers 250.
+        conversionModel.aggregate.mockImplementation(
+          (pipeline: Array<Record<string, unknown>>) =>
+            makeQuery(
+              pipeline.some((stage) => '$count' in stage)
+                ? [{ total: 250 }]
+                : [],
+            ),
+        );
+      });
+
+      const pagingOf = () => {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+          Record<string, unknown>
+        >;
+        return {
+          skip: pipeline.find((stage) => stage.$skip !== undefined)?.$skip,
+          limit: pipeline.find((stage) => stage.$limit !== undefined)?.$limit,
+        };
+      };
+
+      it.each([
+        ['limit=0', 1, 0, { page: 1, limit: 10, skip: 0 }],
+        ['limit=1000000', 1, 1_000_000, { page: 1, limit: 100, skip: 0 }],
+        ['limit=abc (NaN)', 1, Number.NaN, { page: 1, limit: 10, skip: 0 }],
+        ['limit=-5', 1, -5, { page: 1, limit: 1, skip: 0 }],
+        ['page=0', 0, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=-1', -1, 10, { page: 1, limit: 10, skip: 0 }],
+        ['page=abc (NaN)', Number.NaN, 10, { page: 1, limit: 10, skip: 0 }],
+      ])(
+        'getConversionAll > given %s > then it reads at most 100 rows from a real page (#5041)',
+        async (_label, page, limit, expected) => {
+          const result = await service.getConversionAll(page, limit);
+
+          expect(pagingOf()).toEqual({
+            skip: expected.skip,
+            limit: expected.limit,
+          });
+          expect(result.pagination).toEqual({
+            page: expected.page,
+            limit: expected.limit,
+            total: 250,
+            totalPages: Math.ceil(250 / expected.limit),
+          });
+        },
+      );
+
+      // PIN: what today's screens and the admin MCP ask for.
+      it.each([
+        ['the conversion table (10 rows)', 1, 10, 0, 10],
+        ['recent activity (5 rows)', 1, 5, 0, 5],
+        ['the largest page (100 rows)', 1, 100, 0, 100],
+        [
+          'the admin MCP list_conversions (page only; the controller sends 10)',
+          3,
+          10,
+          20,
+          10,
+        ],
+      ])(
+        'getConversionAll > %s > then it reads exactly the rows asked for (#5041 PIN)',
+        async (_label, page, limit, skip, rows) => {
+          const result = await service.getConversionAll(page, limit);
+
+          expect(pagingOf()).toEqual({ skip, limit: rows });
+          expect(result.pagination).toEqual({
+            page,
+            limit: rows,
+            total: 250,
+            totalPages: Math.ceil(250 / rows),
+          });
+        },
+      );
+
+      it('getConversionAll > given an empty country assignment and bad paging > then the empty page echoes the paging it would have served (#5041)', async () => {
+        const result = await service.getConversionAll(
+          0,
+          0,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          EMPTY_ASSIGNMENT,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      });
     });
 
     it('getConversionAll > given the list projection > then it includes market and ingest FX audit fields', async () => {
@@ -8509,7 +8749,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(projectedRead(hiddenByPartner));
         offerModel.findByIdAndUpdate.mockReturnValue(
           makeQuery({ _id: offerId }),
@@ -8815,7 +9055,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(
           projectedRead({
             ...storedAccesstradeLink,
@@ -9084,7 +9324,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(
           makeQuery({
             _id: offerId,
@@ -9177,6 +9417,114 @@ describe('AdminService', () => {
         });
       });
 
+      it('given an upsize above partner x 70% > then it is saved as typed and flagged, and the shop rate is not rewritten', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 4883,
+          offer_name: 'Agoda',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, upsize_special_commission: 4.9 }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { upsize_special_commission: 4.9 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.upsize_special_commission).toBe(4.9);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              status: 'over_ceiling',
+              percent_ceiling: 2.94,
+              findings: [
+                {
+                  field: 'upsize_special_commission',
+                  member: '4.9%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
+      it('given an Xtra shop stored above its partner rate > then the save is flagged and the shop row is not written', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        const stored = {
+          _id: offerId,
+          source: 'involve',
+          offer_id: 5031,
+          offer_name: 'Shopee',
+          disabled: false,
+          status: 'approved',
+          countries_iso: ['TH'],
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          product_type: [],
+        };
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, commission_store: 2.94 }),
+        );
+        involveShopModel.find.mockReturnValue(
+          makeQuery([
+            {
+              shopId: 1001,
+              shopName: 'Boosted',
+              cashbackRate: 0.05,
+              commissionRateRaw: '0.042',
+            },
+          ]),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 2.94 },
+          undefined,
+          actor,
+        );
+
+        const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+        expect(persisted.commission_store).toBe(2.94);
+        expect(persisted).not.toHaveProperty('cashbackRate');
+        expect(involveShopModel.find).toHaveBeenCalledTimes(1);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({
+              findings: [
+                {
+                  field: 'xtra:Boosted',
+                  member: '3.5%',
+                  ceiling: '2.94%',
+                },
+              ],
+            }),
+          }),
+        );
+      });
+
       it('given a saved member rate at partner x 70%, cut > then nothing is flagged', async () => {
         categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
           legacy(),
@@ -9200,7 +9548,321 @@ describe('AdminService', () => {
           actor,
         );
 
+        // #3982 may audit the rate change itself; the member-rate-over-partner
+        // flag must stay quiet when the save sits at the 70% cut.
+        expect(
+          adminActivity.append.mock.calls.map(
+            ([row]: [{ action: string }]) => row.action,
+          ),
+        ).not.toContain('offer.member_rate.above_partner');
+      });
+    });
+
+    // #4939 (D10): behind MEMBER_RATE_CEILING_REFUSE_ENABLED, a save that
+    // raises a member rate above partner x (1 - fee), cut, answers 409 before
+    // anything is written. Off (the default) keeps the flag-only save above.
+    describe('member rate ceiling refusal (#4939)', () => {
+      const ENV = 'MEMBER_RATE_CEILING_REFUSE_ENABLED';
+      const previous = process.env[ENV];
+      const actor = { id: 'admin-7', label: 'ops@gogocash.co' };
+      const agoda = {
+        _id: offerId,
+        source: 'involve',
+        offer_id: 4883,
+        offer_name: 'Agoda',
+        disabled: false,
+        status: 'approved',
+        cashback_allowed: true,
+        partner_availability: 'available',
+        countries_iso: ['TH'],
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 2.94,
+        product_type: [],
+      };
+      let logSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+        logSpy = jest
+          .spyOn(Logger.prototype, 'log')
+          .mockImplementation(() => undefined);
+      });
+      afterEach(() => {
+        logSpy.mockRestore();
+        if (previous === undefined) delete process.env[ENV];
+        else process.env[ENV] = previous;
+      });
+
+      /** The stored row, and the row the write returns with the save applied. */
+      function arrange(
+        stored: Record<string, unknown>,
+        saved: Record<string, unknown> = {},
+      ) {
+        offerModel.findById.mockReturnValue(makeQuery(stored));
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ ...stored, ...saved }),
+        );
+      }
+
+      function flagActions(): string[] {
+        return adminActivity.append.mock.calls.map(
+          ([row]: [{ action: string }]) => row.action,
+        );
+      }
+
+      it('given 1 and Cashback 4.9 on a 4.2% partner rate > then 409 MEMBER_RATE_ABOVE_PARTNER with a plain message, and no Top Brands sync, upload, terms version or activity entry (AC 1)', async () => {
+        process.env[ENV] = '1';
+        arrange(agoda);
+        topBrandConfigModel.findOne.mockReturnValue(
+          makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
+        );
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            {
+              commission_store: 4.9,
+              extra_store: true,
+              logo_desktop: {
+                originalname: 'logo.png',
+                mimetype: 'image/png',
+                buffer: Buffer.from('png'),
+              } as Express.Multer.File,
+            },
+            undefined,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(ConflictException);
+        expect((failure as ConflictException).getResponse()).toEqual({
+          statusCode: 409,
+          code: 'MEMBER_RATE_ABOVE_PARTNER',
+          message:
+            'Cashback 4.9% is above what the partner pays after our 30% fee. Set it to at most 2.94%.',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(storedMediaService.replace).not.toHaveBeenCalled();
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(brandTermsVersionModel.create).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
+      });
+
+      it('given 1 and Cashback at the limit (2.94) > then it saves (AC 2)', async () => {
+        process.env[ENV] = '1';
+        arrange(
+          { ...agoda, commission_store: 2.5 },
+          { commission_store: 2.94 },
+        );
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 2.94 },
+          undefined,
+          actor,
+        );
+
+        expect(
+          offerModel.findByIdAndUpdate.mock.calls[0][1].$set.commission_store,
+        ).toBe(2.94);
+      });
+
+      it.each([
+        [6.37, 'saves'],
+        [6.38, 'is refused'],
+      ])(
+        'given 1 and a cash row of USD %s on a USD 9.10 partner amount > then it %s (AC 2)',
+        async (amount, outcome) => {
+          process.env[ENV] = '1';
+          arrange({
+            ...agoda,
+            commissions: [{ Single: 'USD 9.10' }],
+            commission_store: 0,
+          });
+
+          const failure = await service
+            .updateOffer(
+              offerId,
+              {
+                product_type: [
+                  { name: 'Plan', pay_in: 'cash', amount, currency: 'USD' },
+                ] as never,
+              },
+              undefined,
+              actor,
+            )
+            .then(
+              () => undefined,
+              (error: unknown) => error,
+            );
+
+          if (outcome === 'saves') {
+            expect(failure).toBeUndefined();
+            expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+          } else {
+            expect((failure as ConflictException).getResponse()).toEqual(
+              expect.objectContaining({
+                code: 'MEMBER_RATE_ABOVE_PARTNER',
+                message:
+                  'Plan USD 6.38 is above what the partner pays after our 30% fee. Set it to at most USD 6.37.',
+              }),
+            );
+            expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          }
+        },
+      );
+
+      it('given 1 and a product row, the upsize headline and an upsize row above the limit > then one 409 names each (AC 3)', async () => {
+        process.env[ENV] = '1';
+        arrange(agoda);
+
+        const failure = await service
+          .updateOffer(
+            offerId,
+            {
+              product_type: [
+                { name: 'Hotels', commission_info: '4.9' },
+              ] as never,
+              upsize_special_commission: 4.9,
+              upsize_product_types: [
+                { name: 'Flights', commission_info: '3.1' },
+              ] as never,
+            },
+            undefined,
+            actor,
+          )
+          .catch((error: unknown) => error);
+
+        expect((failure as ConflictException).getResponse()).toEqual({
+          statusCode: 409,
+          code: 'MEMBER_RATE_ABOVE_PARTNER',
+          message:
+            'These rates are above what the partner pays after our 30% fee: Hotels 4.9% (at most 2.94%); Upsize 4.9% (at most 2.94%); Upsize Flights 3.1% (at most 2.94%).',
+        });
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given 1 and an upsize-only save with no admin on the session > then it is still refused (AC 4)', async () => {
+        process.env[ENV] = '1';
+        arrange(agoda);
+
+        const failure = await service
+          .updateOffer(offerId, { upsize_special_commission: 4.9 })
+          .catch((error: unknown) => error);
+
+        expect((failure as ConflictException).getResponse()).toEqual(
+          expect.objectContaining({ code: 'MEMBER_RATE_ABOVE_PARTNER' }),
+        );
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given 1 and a rate lowered from 4.9 to 3.5, still above the limit > then it saves and is still flagged (AC 6)', async () => {
+        process.env[ENV] = '1';
+        arrange({ ...agoda, commission_store: 4.9 }, { commission_store: 3.5 });
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 3.5 },
+          undefined,
+          actor,
+        );
+
+        expect(
+          offerModel.findByIdAndUpdate.mock.calls[0][1].$set.commission_store,
+        ).toBe(3.5);
+        expect(flagActions()).toContain('offer.member_rate.above_partner');
+      });
+
+      it('given 1 and the stored rate sent back unchanged > then it saves (AC 6)', async () => {
+        process.env[ENV] = '1';
+        arrange({ ...agoda, commission_store: 4.9 });
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 4.9, lookup_value: 'agoda_th' },
+          undefined,
+          actor,
+        );
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+
+      it('given 1 and a Create Brand (manual) row raised above the limit > then it saves (AC 7)', async () => {
+        process.env[ENV] = '1';
+        arrange({ ...agoda, source: 'manual' }, { commission_store: 4.9 });
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 4.9 },
+          undefined,
+          actor,
+        );
+
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+
+      it.each([[undefined], ['0'], ['true']])(
+        'given the switch %j > then 4.9 saves as typed and is flagged, as before (AC 11)',
+        async (value) => {
+          if (value === undefined) delete process.env[ENV];
+          else process.env[ENV] = value;
+          arrange(agoda, { commission_store: 4.9 });
+
+          await service.updateOffer(
+            offerId,
+            { commission_store: 4.9 },
+            undefined,
+            actor,
+          );
+
+          expect(
+            offerModel.findByIdAndUpdate.mock.calls[0][1].$set.commission_store,
+          ).toBe(4.9);
+          expect(flagActions()).toContain('offer.member_rate.above_partner');
+          expect(logSpy).not.toHaveBeenCalledWith(
+            expect.stringContaining('member_rate_refuse_dry_run'),
+          );
+        },
+      );
+
+      it('given the switch off and an upsize-only save with no admin > then the fee is not read (off reads nothing new)', async () => {
+        delete process.env[ENV];
+        arrange(agoda, { upsize_special_commission: 4.9 });
+
+        await service.updateOffer(offerId, { upsize_special_commission: 4.9 });
+
+        expect(feeRateModel.findOne).not.toHaveBeenCalled();
+        expect(offerModel.findByIdAndUpdate).toHaveBeenCalled();
+      });
+
+      it('given dry-run > then 4.9 saves, the would-be refusal is logged, and the flag entry says would_refuse (AC 11)', async () => {
+        process.env[ENV] = 'dry-run';
+        arrange(agoda, { commission_store: 4.9 });
+
+        await service.updateOffer(
+          offerId,
+          { commission_store: 4.9 },
+          undefined,
+          actor,
+        );
+
+        expect(
+          offerModel.findByIdAndUpdate.mock.calls[0][1].$set.commission_store,
+        ).toBe(4.9);
+        expect(logSpy).toHaveBeenCalledWith(
+          `member_rate_refuse_dry_run offer=${offerId} path=update-offer fields=commission_store`,
+        );
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'offer.member_rate.above_partner',
+            metadata: expect.objectContaining({ would_refuse: true }),
+          }),
+        );
       });
     });
 
@@ -9326,7 +9988,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(
         makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
       );
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.updateOffer(offerId, {
         offer_name_display: 'Makro PRO',
@@ -9362,7 +10024,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(
         makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
       );
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.updateOffer(offerId, {
         offer_name_display: 'Central',
@@ -10766,7 +11428,7 @@ describe('AdminService', () => {
       });
 
       it('records both device lists and the lists they replaced, with names', async () => {
-        topBrandConfigModel.findOne.mockReturnValue(
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
           makeQuery({
             brandsDesktop: [{ offerId: offerA, cashback: '' }],
             brandsMobile: [{ offerId: offerB, cashback: '' }],
@@ -10797,18 +11459,15 @@ describe('AdminService', () => {
             }),
           }),
         );
-        expect(topBrandConfigModel.findOne.mock.calls[0][0]).toBe(
-          topBrandConfigModel.updateOne.mock.calls[0][0],
-        );
-        expect(
-          topBrandConfigModel.findOne.mock.invocationCallOrder[0],
-        ).toBeLessThan(
-          topBrandConfigModel.updateOne.mock.invocationCallOrder[0],
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {},
+          expect.objectContaining({ $set: expect.any(Object) }),
+          { upsert: true, returnDocument: 'before' },
         );
       });
 
       it('records a plain list for both devices, against the legacy previous list', async () => {
-        topBrandConfigModel.findOne.mockReturnValue(
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
           makeQuery({ brands: [{ offerId: offerB, cashback: '' }] }),
         );
 
@@ -10846,6 +11505,75 @@ describe('AdminService', () => {
         expect(event.metadata.brands_desktop[0]).not.toHaveProperty('brand_id');
       });
 
+      it('records the market on the activity row when a market is saved (#4176 LOW)', async () => {
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            market: 'VN',
+            brandsDesktop: [{ offerId: offerA, cashback: '' }],
+            brandsMobile: [{ offerId: offerA, cashback: '' }],
+          }),
+        );
+
+        await service.saveTopBrands(
+          {
+            brandsDesktop: [{ offerId: offerB, cashback: '' }],
+            brandsMobile: [{ offerId: offerB, cashback: '' }],
+          },
+          'VN',
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { market: 'VN' },
+          expect.objectContaining({
+            $set: expect.objectContaining({ market: 'VN' }),
+          }),
+          { upsert: true, returnDocument: 'before' },
+        );
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            metadata: expect.objectContaining({
+              // activityGeoMetadata stores a single market as a string.
+              market: 'VN',
+              brands_desktop: [lazada],
+              brands_mobile: [lazada],
+              previous_brands_desktop: [shopee],
+              previous_brands_mobile: [shopee],
+            }),
+          }),
+        );
+      });
+
+      it('takes the previous lists from the atomic write, not a earlier read (#4176 LOW)', async () => {
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            brandsDesktop: [{ offerId: offerB, cashback: '' }],
+            brandsMobile: [{ offerId: offerB, cashback: '' }],
+          }),
+        );
+
+        await service.saveTopBrands(
+          {
+            brandsDesktop: [{ offerId: offerA, cashback: '' }],
+            brandsMobile: [{ offerId: offerA, cashback: '' }],
+          },
+          undefined,
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            metadata: expect.objectContaining({
+              previous_brands_desktop: [lazada],
+              previous_brands_mobile: [lazada],
+            }),
+          }),
+        );
+      });
+
       it('refuses the save when a name lookup fails, before anything is written', async () => {
         brandModel.find.mockImplementation(() => {
           throw new Error('brand lookup down');
@@ -10862,7 +11590,7 @@ describe('AdminService', () => {
             actor,
           ),
         ).rejects.toThrow('brand lookup down');
-        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
       });
 
@@ -10879,21 +11607,21 @@ describe('AdminService', () => {
             actor,
           ),
         ).rejects.toThrow('brand lookup down');
-        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
       });
 
       it('reads no previous config and no brand names when there is no actor', async () => {
         await service.saveTopBrands([{ offerId: offerA, cashback: '' }]);
 
-        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
         expect(brandModel.find).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalled();
       });
     });
 
     it('saveTopBrands > given curated brand entries > then it upserts identities without editable cashback', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       const brands = [
         { offerId: 'offer-1', cashback: '12.5%' },
         { offerId: 'offer-2', cashback: '10.0%' },
@@ -10901,9 +11629,9 @@ describe('AdminService', () => {
 
       const result = await service.saveTopBrands(brands);
 
-      expect(topBrandConfigModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const [filter, update, opts] =
-        topBrandConfigModel.updateOne.mock.calls[0];
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0];
       expect(filter).toEqual({});
       const persistedBrands = [
         { offerId: 'offer-1', cashback: '' },
@@ -10914,7 +11642,7 @@ describe('AdminService', () => {
         brandsDesktop: persistedBrands,
         brandsMobile: persistedBrands,
       });
-      expect(opts).toEqual({ upsert: true });
+      expect(opts).toEqual({ upsert: true, returnDocument: 'before' });
       expect(result).toEqual({
         success: true,
         brands: persistedBrands,
@@ -10924,20 +11652,20 @@ describe('AdminService', () => {
     });
 
     it('saveTopBrands > given a forged cashback label > then discards it', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.saveTopBrands([
         { offerId: 'offer-1', cashback: 'Up to 2.02%' },
       ]);
 
-      const update = topBrandConfigModel.updateOne.mock.calls[0][1];
+      const update = topBrandConfigModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.brands).toEqual([
         { offerId: 'offer-1', cashback: '' },
       ]);
     });
 
     it('saveTopBrands > derives the canonical Brand id instead of trusting a client value', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       offerModel.find
         .mockReturnValueOnce(
           makeQuery([{ _id: 'offer-1', disabled: false, status: 'approved' }]),
@@ -10963,7 +11691,9 @@ describe('AdminService', () => {
           cashback: '',
         },
       ];
-      expect(topBrandConfigModel.updateOne.mock.calls[0][1].$set).toEqual({
+      expect(
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0][1].$set,
+      ).toEqual({
         brands: persisted,
         brandsDesktop: persisted,
         brandsMobile: persisted,
@@ -10980,7 +11710,7 @@ describe('AdminService', () => {
           })),
         ),
       ).rejects.toMatchObject({ status: 400 });
-      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('#479 saveTopBrands > given a disabled offer id > then rejects before persistence', async () => {
@@ -10991,11 +11721,11 @@ describe('AdminService', () => {
       await expect(
         service.saveTopBrands([{ offerId: 'offer-1', cashback: '' }]),
       ).rejects.toMatchObject({ status: 400 });
-      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('#378 saveTopBrands > given independent device lists > then persists both and mirrors desktop into brands', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       const brandsDesktop = [
         { offerId: 'd1', cashback: 'x' },
         { offerId: 'd2', cashback: 'y' },
@@ -11012,7 +11742,9 @@ describe('AdminService', () => {
         { offerId: 'd2', cashback: '' },
       ];
       const persistedMobile = [{ offerId: 'm1', cashback: '' }];
-      expect(topBrandConfigModel.updateOne.mock.calls[0][1].$set).toEqual({
+      expect(
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0][1].$set,
+      ).toEqual({
         brands: persistedDesktop,
         brandsDesktop: persistedDesktop,
         brandsMobile: persistedMobile,
@@ -11951,9 +12683,168 @@ describe('AdminService', () => {
             fix: 'Set commission_store to at most 2.94%.',
           },
         ],
+        refuses_above: false,
       });
       expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
+
+    // #4939 AC 12: the brand page says new saves above the limit are refused
+    // only while the switch is the literal 1.
+    it.each([
+      ['1', true],
+      ['dry-run', false],
+      [undefined, false],
+    ])(
+      'given MEMBER_RATE_CEILING_REFUSE_ENABLED %j > then refuses_above is %s',
+      async (value, refuses) => {
+        const previous = process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        if (value === undefined)
+          delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = value;
+        try {
+          feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+          // #5176: a row with a value above its limit, the only kind of row
+          // the warning (and so this wording) is shown on.
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: new Types.ObjectId().toString(),
+              countries_iso: ['TH'],
+              commissions: [{ Commission: '4.2%' }],
+              commission_store: 4.9,
+            }),
+          );
+
+          const check = await service.getOfferMemberRateCheck(
+            new Types.ObjectId().toString(),
+          );
+
+          expect(check.refuses_above).toBe(refuses);
+        } finally {
+          if (previous === undefined)
+            delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+          else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = previous;
+        }
+      },
+    );
+
+    // #5176 (review L1 of #5142): at `1` the brand page says "New saves above
+    // it are refused." only on a row whose saves the switch refuses: not a
+    // Create Brand row (`manual`), and with a value an admin saves above its
+    // limit. Xtra shops and values with no partner rate are never refused.
+    const boostedXtraShop = {
+      shopId: 1001,
+      shopName: 'Boosted',
+      cashbackRate: 0.05,
+      commissionRateRaw: '0.042',
+    };
+    it.each([
+      [
+        'a Create Brand row (manual) with Cashback 4.9 on a copied 4.2%',
+        {
+          source: 'manual',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [],
+        { above: true, refuses: false },
+      ],
+      [
+        'an offer at its limit whose only finding above it is an Xtra shop',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+        },
+        [boostedXtraShop],
+        { above: true, refuses: false },
+      ],
+      [
+        'a Cashback with no partner rate to compare with',
+        { source: 'impact', commissions: [], commission_store: 4.9 },
+        [],
+        { above: false, refuses: false },
+      ],
+      [
+        'a Cashback at its limit',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+        },
+        [],
+        { above: false, refuses: false },
+      ],
+      [
+        'an Involve row with Cashback 4.9 on a 4.2% partner rate',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+      [
+        'an Xtra shop above its limit and a Cashback above it too',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [boostedXtraShop],
+        { above: true, refuses: true },
+      ],
+      [
+        'an upsize rate above the limit on a row with no source (read as Involve)',
+        {
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          upsize_special_commission: 3,
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+      [
+        'a USD 6.38 member amount on a USD 9.10 partner amount',
+        {
+          source: 'impact',
+          commissions: [{ Commission: 'USD 9.10' }],
+          product_type: [
+            { name: 'Plan', pay_in: 'cash', amount: 6.38, currency: 'USD' },
+          ],
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+    ])(
+      'given the switch at 1 and %s > then refuses_above is only true where a save is refused',
+      async (_label, row, shops, expected) => {
+        const previous = process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = '1';
+        try {
+          feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: new Types.ObjectId().toString(),
+              countries_iso: ['TH'],
+              ...row,
+            }),
+          );
+          involveShopModel.find.mockReturnValue(makeQuery(shops));
+
+          const check = await service.getOfferMemberRateCheck(
+            new Types.ObjectId().toString(),
+          );
+
+          expect(check.above_partner).toBe(expected.above);
+          expect(check.refuses_above).toBe(expected.refuses);
+        } finally {
+          if (previous === undefined)
+            delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+          else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = previous;
+        }
+      },
+    );
 
     it('given no Fee Structure row > then the 30% fallback (members get 70%) applies', async () => {
       const offerId = new Types.ObjectId().toString();

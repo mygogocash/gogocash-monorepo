@@ -135,6 +135,7 @@
   "workspaces": {
     ".": {
       "entry": [
+        "scripts/agent-doctor.mjs",
         "scripts/deployment/*.mjs",
         "scripts/release-readiness.mjs",
         "scripts/reconcile-affiliate-mint-reservations.cjs",

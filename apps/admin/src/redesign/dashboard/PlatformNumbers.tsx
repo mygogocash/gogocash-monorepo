@@ -30,6 +30,66 @@ const FRAME =
 const KPI_GRID =
   "grid grid-cols-2 items-stretch gap-4 @min-[960px]:grid-cols-[repeat(4,minmax(max-content,1fr))]";
 
+/** "Up 8.2%" with its arrow, in the direction's ink. */
+function DeltaText({ delta }: { delta: Delta }) {
+  return (
+    <span
+      className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[delta.direction]}`}
+    >
+      <DashboardIcon name={delta.direction} size={14} strokeWidth={2.25} />
+      {delta.text}
+    </span>
+  );
+}
+
+/**
+ * A frame's figure. One line is the board's big number with its change
+ * under it. Money in more than one currency (D22) is one smaller line per
+ * currency, each with its own unit and change, and never one total.
+ */
+function FrameFigure({ frame }: { frame: KpiFrame }) {
+  const [only] = frame.lines;
+  if (!only) {
+    return (
+      <span className="text-ggc-stat text-ggc-ink-faint font-bold">
+        {NOT_AVAILABLE}
+      </span>
+    );
+  }
+  if (frame.lines.length === 1) {
+    return (
+      <>
+        <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 tabular-nums">
+          <span className="text-ggc-stat-large text-ggc-ink font-bold">
+            {only.value}
+          </span>
+          <span className="text-ggc-body text-ggc-ink-muted">{only.unit}</span>
+        </span>
+        {only.delta ? <DeltaText delta={only.delta} /> : null}
+      </>
+    );
+  }
+  return (
+    <ul
+      aria-label={`${frame.label} by currency`}
+      className="m-0 flex list-none flex-col gap-1.5 p-0"
+    >
+      {frame.lines.map((line) => (
+        <li
+          key={line.key}
+          className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums"
+        >
+          <span className="text-ggc-stat text-ggc-ink font-bold">
+            {line.value}
+          </span>
+          <span className="text-ggc-body text-ggc-ink-muted">{line.unit}</span>
+          {line.delta ? <DeltaText delta={line.delta} /> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The four number frames, one height per row. */
 export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
   return (
@@ -40,32 +100,7 @@ export function KpiFrames({ frames }: { frames: readonly KpiFrame[] }) {
             <span className="text-ggc-body text-ggc-ink-muted">
               {frame.label}
             </span>
-            {frame.value === null ? (
-              <span className="text-ggc-stat text-ggc-ink-faint font-bold">
-                {NOT_AVAILABLE}
-              </span>
-            ) : (
-              <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 tabular-nums">
-                <span className="text-ggc-stat-large text-ggc-ink font-bold">
-                  {frame.value}
-                </span>
-                <span className="text-ggc-body text-ggc-ink-muted">
-                  {frame.unit}
-                </span>
-              </span>
-            )}
-            {frame.delta ? (
-              <span
-                className={`text-ggc-caption flex items-center gap-1 font-medium ${DELTA_INK[frame.delta.direction]}`}
-              >
-                <DashboardIcon
-                  name={frame.delta.direction}
-                  size={14}
-                  strokeWidth={2.25}
-                />
-                {frame.delta.text}
-              </span>
-            ) : null}
+            <FrameFigure frame={frame} />
           </div>
         ))}
       </div>

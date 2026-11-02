@@ -1,3 +1,4 @@
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import {
   isNavSubItemVisible,
@@ -16,10 +17,16 @@ import type { FrameIconName } from "./frameIcons";
  * sidebar page sits in exactly one item, and every item opens a page the app
  * has (frameNav.test.ts pins both). Cash flow and Quest home are drawn but not
  * built: they open blank pages until their server is ready (owner, 25 Oct
- * 2026; blankPages.test.tsx pins them). Quest tasks, Winners and Rank prizes
- * open the classic quest list (`/quest?panel=…`; the classic editor has them
- * per quest) until pages 60 to 62 ship, and each of those tickets changes only
- * its own line (#4354).
+ * 2026; blankPages.test.tsx pins them). Winners and Rank prizes have no page of
+ * their own until pages 61–62 ship (#4251, #4252); Quest tasks (#4250) opens `/quest/tasks`
+ * while its piece is on and is hidden while it is off (#5128). Winners and
+ * Rank prizes open the quest list; the redesigned list has a Winners link per
+ * row, and Rank prizes has no page of its own yet.
+ * Each of those tickets changes only its own line (#4354). Test orders and
+ * Shop orders watch sit under Conversions
+ * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
+ * Management tabs. Unclaimed sits under Conversions To check after Held
+ * conversions (#3108), matching the classic Conversion Management tab.
  *
  * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
  * own entry for each path, and the route guard for the pages the sidebar hides.
@@ -124,6 +131,11 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             icon: "clock",
           },
           {
+            label: "Unclaimed",
+            path: "/conversion/unclaimed",
+            icon: "users",
+          },
+          {
             label: "Missing conversions",
             path: "/missing-orders",
             icon: "warning",
@@ -137,6 +149,16 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
             label: "Rejection notes",
             path: "/conversion/rejection-notes",
             icon: "doc",
+          },
+          {
+            label: "Test orders",
+            path: "/conversion/test-orders",
+            icon: "check",
+          },
+          {
+            label: "Shop orders watch",
+            path: "/conversion/shop-orders-watch",
+            icon: "chart",
           },
         ],
       },
@@ -361,7 +383,7 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
           { label: "Quest home", path: "/quest/home", icon: "trophy" },
           { label: "Quest list", path: "/quest", icon: "grid" },
           { label: "Create quest", path: "/quest/create", icon: "plus" },
-          { label: "Quest tasks", path: "/quest?panel=tasks", icon: "flag" },
+          { label: "Quest tasks", path: "/quest/tasks", icon: "flag" },
         ],
       },
       {
@@ -471,6 +493,19 @@ function frameGate(path: string): NavSubItem {
   return { name: path, path, ...(permission ? { permission } : {}) };
 }
 
+/**
+ * Lines whose page is built behind its own piece. The route renders nothing
+ * while the piece is off, so the line is hidden until it is on (#5128).
+ */
+const PIECE_GATED_PATHS: Readonly<Record<string, "quest-tasks">> = {
+  "/quest/tasks": "quest-tasks",
+};
+
+function pieceIsOn(item: FrameNavItem): boolean {
+  const piece = PIECE_GATED_PATHS[item.path];
+  return !piece || isAdminDesignMixOn(piece);
+}
+
 /** The frame menu this admin may open, with the sidebar's own gates: role
  *  checks per item, then the NEXT_PUBLIC_ENABLE_* gates. Empty groups and
  *  sections are dropped. */
@@ -487,7 +522,7 @@ export function visibleFrameSections(
           group.items.filter((item) =>
             isNavSubItemVisible(frameGate(item.path), can, apiRole),
           ),
-        ),
+        ).filter(pieceIsOn),
       }))
       .filter((group) => group.items.length > 0),
   })).filter((section) => section.groups.length > 0);

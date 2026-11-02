@@ -3,6 +3,16 @@ import type { ClientSession, Model, Types } from 'mongoose';
 
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
+import {
+  brandIdOf,
+  diffOfferProgrammeFields,
+  offerProgrammeActivityMetadata,
+  PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+  partnerSyncCommercialSummary,
+  partnerSyncHideSummary,
+  partnerSyncReturnSummary,
+  programmeDisplayName,
+} from 'src/admin/activity/offer-programme-activity';
 
 import type { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
@@ -255,6 +265,8 @@ export type CatalogueVisibilityRow = {
   offer_id?: number;
   source?: string | null;
   name: string;
+  /** #3982: brand change history joins on this. */
+  brand_id?: string | null;
   /**
    * It was serving customers before the change (approved, on, cashback
    * allowed). Absent when the caller did not load those fields.
@@ -271,12 +283,20 @@ type SweepCandidate = {
   _id: Types.ObjectId;
   offer_id?: number;
   source?: string | null;
+  brand_id?: unknown;
   offer_name?: string;
   offer_name_display?: string;
   status?: string;
   disabled?: boolean;
   cashback_allowed?: boolean | null;
 };
+
+/** Brand history wording (#3982): Involve Asia / Optimise, not the actor id. */
+function partnerSyncDisplayName(actor: CatalogueActor): string {
+  if (actor.id === 'catalogue-sync:involve') return 'Involve Asia';
+  if (actor.id === 'catalogue-sync:optimise') return 'Optimise';
+  return actor.label;
+}
 
 export function catalogueRowName(row: {
   offer_name_display?: unknown;
@@ -333,7 +353,7 @@ export async function hideProgrammesMissingFromFeed(input: {
   const newlyHidden = (await input.offerModel
     .find(
       { ...input.filter, partner_availability: { $ne: 'unavailable' } },
-      '_id offer_id source offer_name offer_name_display status disabled cashback_allowed',
+      '_id offer_id source brand_id offer_name offer_name_display status disabled cashback_allowed',
       ...extra,
     )
     .lean()) as SweepCandidate[] | undefined;
@@ -380,6 +400,7 @@ export async function hideProgrammesMissingFromFeed(input: {
     _id: row._id,
     offer_id: row.offer_id,
     source: row.source ?? null,
+    brand_id: brandIdOf(row),
     name: catalogueRowName(row),
     live: wasServing(row),
   }));
@@ -421,13 +442,17 @@ export async function auditCatalogueVisibility(
     input.kind === 'hidden'
       ? 'catalogue.brand_hidden'
       : 'catalogue.brand_returned';
+  const display = partnerSyncDisplayName(input.actor);
   for (const row of input.rows) {
-    // A return is worded without its reason: the auto-return brings back a
-    // programme for any saved reason, so "lists it again" would be wrong (#4108 N2).
+    // #3982 Brand change history wording. Reason stays in metadata for export.
     const summary =
       input.kind === 'hidden'
-        ? `Hid ${row.name}: ${hiddenReasonLabel(input.reason)}`
-        : `Brought ${row.name} back: it passed the auto-return checks again`;
+        ? partnerSyncHideSummary({ actorLabel: display, program: row.name })
+        : partnerSyncReturnSummary({
+            actorLabel: display,
+            program: row.name,
+          });
+    const brandId = row.brand_id ?? null;
     try {
       await activity.append({
         actor_type: input.actor.type,
@@ -440,9 +465,11 @@ export async function auditCatalogueVisibility(
         occurred_at: input.now,
         metadata: {
           reason: input.reason,
+          reason_label: hiddenReasonLabel(input.reason),
           source: row.source ?? 'involve',
           offer_id: row.offer_id ?? null,
           was_live: row.live ?? null,
+          ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
           ...(input.kind === 'returned'
             ? { unreviewed: row.unreviewed === true }
             : {}),
@@ -455,5 +482,64 @@ export async function auditCatalogueVisibility(
         }`,
       );
     }
+  }
+}
+
+/**
+ * #3982 — when a partner sync rewrites commercial fields on a stored
+ * programme, append one system activity row with before/after. Best effort:
+ * a failed append is logged and never fails the sync.
+ */
+export async function auditPartnerSyncCommercialChange(
+  activity: CatalogueActivityWriter | undefined,
+  input: {
+    actor: CatalogueActor;
+    before: Record<string, unknown> | null | undefined;
+    afterPatch: Record<string, unknown>;
+    now: Date;
+  },
+): Promise<void> {
+  if (!activity || !input.before) return;
+  const before = input.before;
+  const after = { ...before, ...input.afterPatch };
+  const changes = diffOfferProgrammeFields(
+    before,
+    after,
+    PARTNER_SYNC_COMMERCIAL_AUDIT_FIELDS,
+  );
+  if (changes.length === 0) return;
+  const program = programmeDisplayName(before);
+  const brandId = brandIdOf(before);
+  const display = partnerSyncDisplayName(input.actor);
+  try {
+    await activity.append({
+      actor_type: input.actor.type,
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: 'offer.partner_sync.updated',
+      entity_type: 'offer',
+      entity_id: String(before._id ?? ''),
+      summary: partnerSyncCommercialSummary({
+        actorLabel: display,
+        program,
+        changes,
+        currency: after.currency ?? before.currency,
+      }),
+      occurred_at: input.now,
+      metadata: offerProgrammeActivityMetadata({
+        brandId,
+        changes,
+        extra: {
+          source: before.source ?? null,
+          offer_id: before.offer_id ?? null,
+        },
+      }),
+    });
+  } catch (error) {
+    logger.error(
+      `Partner sync commercial audit not saved for ${String(before._id)}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
   }
 }

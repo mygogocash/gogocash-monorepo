@@ -418,6 +418,8 @@ export class PartnerListsService {
           source,
           reason: input.reason,
           previous_last_good_count: previous,
+          // #4176 LOW: pair last_good_count the same way minimum_count pairs.
+          new_last_good_count: pending.count,
           accepted_count: pending.count,
           refused_at: pending.at.toISOString(),
           previous_minimum_count:

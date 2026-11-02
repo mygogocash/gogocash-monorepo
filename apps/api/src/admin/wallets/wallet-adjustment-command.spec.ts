@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { fakePayoutRecordsDb } from '../../test-support/payout-records-fake-db';
@@ -15,8 +15,16 @@ type Row = Record<string, unknown>;
 const ENV = 'PAYOUT_RECORD_DUAL_WRITE_ENABLED';
 const ACTOR = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
 
-function harness(options: { indexes?: 'missing'; failWrites?: boolean } = {}) {
+function harness(
+  options: {
+    indexes?: 'missing';
+    failWrites?: boolean;
+    /** Fields of the member row as the in-transaction lock returns it. */
+    lockedUser?: Row;
+  } = {},
+) {
   const userId = new Types.ObjectId();
+  const lockedUser: Row = { ...options.lockedUser };
   const adjustments: Row[] = [];
   const activity: Row[] = [];
   const fake = fakePayoutRecordsDb({
@@ -52,7 +60,7 @@ function harness(options: { indexes?: 'missing'; failWrites?: boolean } = {}) {
   const deps = {
     userModel: {
       findOneAndUpdate: jest.fn(() => ({
-        lean: () => ({ exec: async () => ({ _id: userId }) }),
+        lean: () => ({ exec: async () => ({ _id: userId, ...lockedUser }) }),
       })),
     },
     walletAdjustmentModel: {
@@ -93,6 +101,7 @@ function harness(options: { indexes?: 'missing'; failWrites?: boolean } = {}) {
     fake,
     sessions,
     connection,
+    lockedUser,
   };
 }
 
@@ -254,3 +263,156 @@ describe('a wallet adjustment and its payout record (#3114 S2b)', () => {
 
 const lines = (spy: jest.SpyInstance) =>
   spy.mock.calls.map((call) => String(call[0]));
+
+/** Runs a write that must be refused, and returns the HTTP refusal. */
+async function refusalOf(run: Promise<unknown>): Promise<HttpException> {
+  const outcome = await run.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(outcome instanceof HttpException)) {
+    throw new Error(
+      outcome === null
+        ? 'expected the adjustment to be refused, but it was written'
+        : `expected an HTTP refusal, got ${String(outcome)}`,
+    );
+  }
+  return outcome;
+}
+
+/**
+ * #5124: decision A on #3504, "a frozen wallet is never paid". The writer that
+ * both "Add extra cashback" and Create Reward (switch on) use refuses a CREDIT
+ * to a frozen wallet and writes nothing. A DEBIT, such as a take-back, still
+ * commits on a frozen wallet. The frozen flag is read from the member row this
+ * transaction locks, so a freeze that lands between an earlier read and the
+ * write is still refused.
+ */
+describe('a frozen wallet takes no credit (#5124)', () => {
+  const FROZEN_CREDIT = {
+    code: 'MEMBER_WALLET_FROZEN',
+    message:
+      "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+  };
+
+  it('given a frozen wallet > a reward credit is refused with a plain message, and nothing is written', async () => {
+    process.env[ENV] = '1';
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+
+    const refusal = await refusalOf(adjust(h));
+
+    expect(refusal.getStatus()).toBe(403);
+    expect(refusal.getResponse()).toEqual(FROZEN_CREDIT);
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
+    expect(h.fake.records).toEqual([]);
+    expect(h.deps.walletAdjustmentModel.create).not.toHaveBeenCalled();
+  });
+
+  it('given a frozen wallet > a plain credit without a reward kind is refused too', async () => {
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+
+    const refusal = await refusalOf(adjust(h, { reward_kind: undefined }));
+
+    expect(refusal.getResponse()).toEqual(FROZEN_CREDIT);
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
+  });
+
+  it('reads the frozen flag from the member row it locks inside the transaction', async () => {
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+
+    await refusalOf(adjust(h));
+
+    expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(h.deps.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: new Types.ObjectId(h.userId) },
+      { $inc: { withdraw_lock_seq: 1 } },
+      expect.objectContaining({ session: h.sessions[0] }),
+    );
+  });
+
+  it('given a frozen wallet > a debit (a take-back) still commits, with its audit row', async () => {
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+
+    await adjust(h, { type: 'debit', reward_kind: undefined }, 'key-debit');
+
+    expect(h.adjustments).toEqual([
+      expect.objectContaining({
+        type: 'debit',
+        amount: 50,
+        currency: 'THB',
+        idempotency_key: 'key-debit',
+      }),
+    ]);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  it('given a credit committed before the freeze > its retry replays that row and writes nothing new', async () => {
+    const h = harness();
+    const first = await adjust(h);
+    h.lockedUser.wallet_frozen = true;
+
+    const retry = await adjust(h);
+
+    expect(String(retry._id)).toBe(String(first._id));
+    expect(h.adjustments).toHaveLength(1);
+    expect(h.activity).toHaveLength(1);
+  });
+
+  // Review LOW-1 on #5137: the caller's own refusal (here, a key already paid
+  // as a conversion) wins over the frozen refusal, so a key that already paid
+  // is never answered "Nothing was credited".
+  it('given a frozen wallet > a refusal from beforeWrite reaches the caller instead of the frozen refusal', async () => {
+    const h = harness({ lockedUser: { wallet_frozen: true } });
+    const alreadyGranted = new ConflictException({
+      code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
+      message:
+        'This reward was already given as a conversion. Nothing was credited a second time.',
+    });
+    const beforeWrite = jest.fn(async () => {
+      throw alreadyGranted;
+    });
+
+    await expect(
+      commitWalletAdjustment(h.deps as never, {
+        userId: h.userId,
+        effect: {
+          type: 'credit',
+          amount: 50,
+          currency: 'THB',
+          reason: 'Order not tracked',
+          reward_kind: 'prize',
+        },
+        actor: ACTOR,
+        idempotencyKey: 'key-racing',
+        beforeWrite,
+        activity: () => ({
+          actor_type: 'admin',
+          actor_id: ACTOR.id,
+          actor_label: ACTOR.label,
+          action: 'conversion.reward_granted',
+          entity_type: 'wallet_adjustment',
+          entity_id: 'unused',
+          summary: 'test',
+          metadata: {},
+        }),
+      }),
+    ).rejects.toBe(alreadyGranted);
+    expect(beforeWrite).toHaveBeenCalledTimes(1);
+    expect(h.adjustments).toEqual([]);
+    expect(h.activity).toEqual([]);
+  });
+
+  it.each([false, undefined, null])(
+    'control: given wallet_frozen %p > the credit commits as before',
+    async (walletFrozen) => {
+      const h = harness({ lockedUser: { wallet_frozen: walletFrozen } });
+
+      await adjust(h);
+
+      expect(h.adjustments).toHaveLength(1);
+      expect(h.activity).toHaveLength(1);
+    },
+  );
+});

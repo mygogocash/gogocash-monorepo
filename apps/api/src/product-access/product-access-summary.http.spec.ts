@@ -15,6 +15,7 @@ import {
 } from '@gogocash/contracts';
 import request from 'supertest';
 
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
@@ -194,6 +195,8 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
     listGrants: jest.fn(async (..._args: unknown[]) => GRANTS),
   };
   const service = { summary: jest.fn(async (..._args: unknown[]) => ANSWER) };
+  // The access log the grants list writes to (#4703); the reach writes none.
+  const activity = { appendRead: jest.fn(async () => undefined) };
   // Answers by the request it is given, like the real service: this admin's
   // session resolves to head office; any other request resolves to Thailand.
   const scope = {
@@ -213,6 +216,7 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
         Reflector,
         { provide: ProductAccessService, useValue: productAccess },
         { provide: ProductAccessSummaryService, useValue: service },
+        { provide: AdminActivityService, useValue: activity },
         { provide: AdminScopeService, useValue: scope },
       ],
     })
@@ -240,6 +244,7 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
     expect(service.summary.mock.calls).toEqual([[HQ_ACCESS, expect.any(Date)]]);
     expect(productAccess.getAdminView).not.toHaveBeenCalled();
     expect(productAccess.listGrants).not.toHaveBeenCalled();
+    expect(activity.appendRead).not.toHaveBeenCalled();
     expect(scope.resolveFromRequest).toHaveBeenCalledTimes(1);
     expect(scope.resolveFromRequest).toHaveBeenCalledWith(
       expect.objectContaining({ user: HQ_ADMIN }),
@@ -260,6 +265,8 @@ describe('GET /admin/product-access/summary over HTTP (#4361)', () => {
       .expect(200);
     expect(res.body).toEqual(GRANTS);
     expect(productAccess.listGrants.mock.calls).toEqual([['spend', '']]);
+    // #4703: the grants list writes its read row, so the log stub is live.
+    expect(activity.appendRead).toHaveBeenCalledTimes(1);
     expect(service.summary).not.toHaveBeenCalled();
   });
 
@@ -308,6 +315,7 @@ describe('GET /admin/product-access/summary with no scope service over HTTP (#43
         Reflector,
         { provide: ProductAccessService, useValue: productAccess },
         { provide: ProductAccessSummaryService, useValue: service },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
       ],
     })
       .overrideGuard(AuthAdminGuard)
@@ -483,6 +491,7 @@ describe('The product reach for every kind of admin, through the real scope serv
           provide: ProductAccessService,
           useValue: { getAdminView: jest.fn(), listGrants: jest.fn() },
         },
+        { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         // Built by Nest from its own constructor metadata, so both of its
         // injections (the switches service and the users model) are proven.
         ProductAccessSummaryService,
@@ -597,6 +606,7 @@ describe('AdminProductAccessController.summary (#4361)', () => {
   const LOST = new Error('admin_regions read failed');
   const build = (scope?: unknown) => {
     const productAccess = { getAdminView: jest.fn(), listGrants: jest.fn() };
+    const activity = { appendRead: jest.fn(async () => undefined) };
     const service = {
       summary: jest.fn(async (..._args: unknown[]) => ANSWER),
     };
@@ -604,14 +614,16 @@ describe('AdminProductAccessController.summary (#4361)', () => {
       scope === undefined
         ? new AdminProductAccessController(
             productAccess as never,
+            activity as never,
             service as never,
           )
         : new AdminProductAccessController(
             productAccess as never,
+            activity as never,
             service as never,
             scope as never,
           );
-    return { controller, productAccess, service };
+    return { controller, productAccess, activity, service };
   };
 
   it('resolves the scope from this very request and hands the reach that scope, counted now', async () => {
@@ -623,7 +635,7 @@ describe('AdminProductAccessController.summary (#4361)', () => {
         asked === req ? VN_ONLY : HQ_ACCESS,
       ),
     };
-    const { controller, productAccess, service } = build(scope);
+    const { controller, productAccess, activity, service } = build(scope);
     const before = Date.now();
     await expect(controller.summary(req as never)).resolves.toBe(ANSWER);
     const after = Date.now();
@@ -635,6 +647,7 @@ describe('AdminProductAccessController.summary (#4361)', () => {
     expect((asOf as Date).getTime()).toBeGreaterThanOrEqual(before);
     expect((asOf as Date).getTime()).toBeLessThanOrEqual(after);
     expect(productAccess.getAdminView).not.toHaveBeenCalled();
+    expect(activity.appendRead).not.toHaveBeenCalled();
   });
 
   it('refuses a session with no admin identity (401) before the scope or a read', async () => {

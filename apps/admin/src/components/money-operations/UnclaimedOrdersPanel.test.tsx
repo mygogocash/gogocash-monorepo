@@ -442,6 +442,83 @@ describe("UnclaimedOrdersPanel", () => {
     expect(api.claimAttach).not.toHaveBeenCalled();
   });
 
+  it("names a programme-hold preview and never shows the raw code (#3118)", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(
+      list([row({ claims: [claim()], claimant_ids: [MEMBER_A] })]),
+    );
+    api.previewClaimAttach.mockResolvedValue({
+      summary: {
+        conversion_id: CONVERSION,
+        user_id: MEMBER_A,
+        order_id: NUMBER_B,
+        attachable: false,
+        refusal: "programme_hold",
+      },
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+
+    const note = await within(region).findByRole("note");
+    expect(note.textContent).toBe(
+      "Cannot attach: Partner does not allow cashback",
+    );
+    expect(within(region).queryByText(/programme_hold/)).toBeNull();
+    expect(
+      within(region).queryByRole("button", { name: "Attach member" }),
+    ).toBeNull();
+    expect(api.claimAttach).not.toHaveBeenCalled();
+  });
+
+  it("says a refused programme-hold attach was not attached, never the raw code (#3118)", async () => {
+    api.listUnclaimedConversions.mockResolvedValue(
+      list([row({ claims: [claim()], claimant_ids: [MEMBER_A] })]),
+    );
+    api.previewClaimAttach.mockResolvedValue({
+      preview_token: PREVIEW_TOKEN,
+      summary: attachableSummary("member_claim"),
+    });
+    api.claimAttach.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      attached: false,
+      reason: "programme_hold",
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Attach member" }),
+    );
+    const region = screen.getByRole("region", {
+      name: `Attach a member to order ${CONVERSION}`,
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
+    const confirm = await within(region).findByRole("button", {
+      name: "Attach member",
+    });
+    fireEvent.change(within(region).getByLabelText(/Reason/), {
+      target: { value: "The claim names this order number" },
+    });
+    fireEvent.click(within(region).getByLabelText(/I reviewed the preview/));
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not attached: Partner does not allow cashback",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalledWith(
+      expect.stringMatching(/programme_hold/),
+    );
+  });
+
   it("says when the claims could not be read, and turns Attach member off", async () => {
     api.listUnclaimedConversions.mockResolvedValue(
       list([row()], { claims_complete: false }),

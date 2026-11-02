@@ -12,6 +12,7 @@ const state = {
   options: null as unknown,
   featureFlags: {} as Record<string, string | boolean | undefined>,
   featureFlagCallbacks: new Set<() => void>(),
+  properties: {} as Record<string, unknown>,
 };
 
 function record(method: string, args: unknown[]): void {
@@ -83,10 +84,20 @@ const posthog = {
     callback?.([]);
     return [];
   },
+  get_property(name: string): unknown {
+    return state.properties[name];
+  },
+  register(properties: Record<string, unknown>): void {
+    record("register", [properties]);
+    Object.assign(state.properties, properties);
+  },
   __notifyFeatureFlags(): void {
     for (const callback of state.featureFlagCallbacks) callback();
   },
   /** Test helpers */
+  __setProperty(name: string, value: unknown): void {
+    state.properties[name] = value;
+  },
   __reset(): void {
     state.initialized = false;
     state.optedOut = true;
@@ -96,6 +107,7 @@ const posthog = {
     state.options = null;
     state.featureFlags = {};
     state.featureFlagCallbacks = new Set();
+    state.properties = {};
   },
   __getState() {
     return state;

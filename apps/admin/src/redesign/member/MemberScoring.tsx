@@ -10,6 +10,7 @@ import {
   getCreditScoreDetail,
   putCreditScoreOverride,
 } from "@/lib/api/adminModulesApi";
+import { getScoreHistory } from "@/lib/api/adminV2MembersQuestApi";
 import { formatDate } from "@/lib/dateFormat";
 import { validateBoundedAmount } from "@/lib/formValidation";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -23,7 +24,9 @@ import StatusPill from "../ui/StatusPill";
 import {
   auditLines,
   factorBars,
+  historyFromScorePoints,
   scoreChart,
+  scoreHistoryQuery,
   tierStat,
   type AuditLine,
   type ScoreRange,
@@ -145,6 +148,13 @@ export default function MemberScoring({ userId }: { userId: string }) {
     queryFn: () => getCreditScoreDetail(userId),
     enabled: Boolean(userId),
   });
+  const historyQuery = scoreHistoryQuery(range);
+  const historyQ = useQuery({
+    queryKey: ["admin", "credit", "history", userId, range],
+    queryFn: () => getScoreHistory(userId, historyQuery),
+    enabled: Boolean(userId),
+    retry: false,
+  });
   const auditQ = useQuery({
     queryKey: ["admin", "credit", "audit", userId],
     queryFn: () => getCreditScoreAudit(userId),
@@ -182,9 +192,20 @@ export default function MemberScoring({ userId }: { userId: string }) {
   const detail = detailQ.data;
   const config = configQ.data;
   const audit = auditLines(auditQ.data ?? []);
-  const chart = detail ? scoreChart(detail.history ?? [], range) : null;
+  const chart =
+    historyQ.data && historyQ.data.points.length > 0
+      ? scoreChart(historyFromScorePoints(historyQ.data.points), range, {
+          alreadyRanged: true,
+        })
+      : null;
   const tier = tierStat(detail?.tier, config);
   const factors = factorBars(detail?.factors ?? []);
+  const historyError = historyQ.isError
+    ? getApiErrorMessage(
+        historyQ.error,
+        "Could not load score history. Please try again.",
+      )
+    : null;
 
   const submit = () => {
     const error = validateBoundedAmount(score, "Score", 0, 1000);
@@ -256,7 +277,15 @@ export default function MemberScoring({ userId }: { userId: string }) {
               />
             }
           >
-            {chart ? (
+            {historyQ.isLoading ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                Loading score history…
+              </p>
+            ) : historyError ? (
+              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+                {historyError}
+              </p>
+            ) : chart ? (
               <div className="border-ggc-line rounded-ggc-xl grid grid-cols-[40px_minmax(0,1fr)] gap-2 border px-4 pt-4 pb-3">
                 <div
                   aria-hidden="true"

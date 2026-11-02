@@ -228,6 +228,110 @@ describe("WithdrawFeeCouponTable", () => {
   });
 });
 
+describe("WithdrawFeeCouponTable: Bangkok days, and an edit sends only what changed (#5157)", () => {
+  // Saved on Bangkok days, 01/11/2026 to 30/11/2026.
+  const bangkokCoupon: WithdrawFeeCoupon = {
+    ...activeCoupon,
+    _id: "coupon-bkk",
+    code: "BKK30",
+    name: "November perk",
+    start_at: "2026-10-31T17:00:00.000Z",
+    end_at: "2026-11-30T16:59:59.999Z",
+  };
+
+  beforeEach(() => {
+    permissions.can.mockReset().mockReturnValue(true);
+    api.get.mockReset().mockResolvedValue(listResponse());
+    api.patch.mockReset().mockResolvedValue({ data: activeCoupon });
+    api.post.mockReset().mockResolvedValue({ data: activeCoupon });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("a rename sends exactly { name }, so the UTC-day window and the on/off state stay as stored", async () => {
+    renderTable();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByDisplayValue("Save ten"), {
+      target: { value: "Save ten still" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(api.patch.mock.calls[0]).toStrictEqual([
+      "/admin/withdraw-fee-coupons/coupon-1",
+      { name: "Save ten still" },
+    ]);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("Save with nothing changed sends an empty body", async () => {
+    renderTable();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(api.patch.mock.calls[0]).toStrictEqual([
+      "/admin/withdraw-fee-coupons/coupon-1",
+      {},
+    ]);
+  });
+
+  it("an Edit shows Bangkok days, and a changed End date sends only end_at to the last millisecond of that day", async () => {
+    api.get.mockResolvedValue({
+      data: { data: [bangkokCoupon], limit: 25, page: 1, total: 1 },
+    });
+    renderTable();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Start date")).toHaveValue("2026-11-01");
+    const end = screen.getByLabelText("End date");
+    expect(end).toHaveValue("2026-11-30");
+    await userEvent.clear(end);
+    await userEvent.type(end, "2026-12-15");
+    // The picker commits typed text on blur.
+    await userEvent.click(screen.getByDisplayValue("November perk"));
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1));
+    expect(api.patch.mock.calls[0]).toStrictEqual([
+      "/admin/withdraw-fee-coupons/coupon-bkk",
+      { end_at: "2026-12-15T16:59:59.999Z" },
+    ]);
+  });
+
+  it("an Add saves the default days as Bangkok days, even at 01:30 Bangkok", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-31T18:30:00.000Z"));
+    renderTable();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create fee coupon" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      currency: "THB",
+      applies_to: ["bank_transfer"],
+      start_at: "2026-10-31T17:00:00.000Z",
+      end_at: "2026-12-01T16:59:59.999Z",
+    });
+  });
+
+  it("the 12 free withdrawals preset ends 365 Bangkok days on", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-31T18:30:00.000Z"));
+    renderTable();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "12 free withdrawals" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0][1]).toMatchObject({
+      start_at: "2026-10-31T17:00:00.000Z",
+      end_at: "2027-11-01T16:59:59.999Z",
+    });
+  });
+});
+
 describe("getWithdrawFeeCouponStatus", () => {
   const now = new Date("2026-07-18T12:00:00.000Z");
 

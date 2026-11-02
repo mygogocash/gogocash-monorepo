@@ -174,6 +174,7 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     );
     expect(trip).toMatchObject({
       offer_id: 5103,
+      network_merchant_id: 103949,
       enabled: false,
       supply_status: 'catalog_offer',
     });

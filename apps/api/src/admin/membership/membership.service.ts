@@ -31,6 +31,20 @@ import {
   CreateMembershipTierDto,
   UpdateMembershipTierDto,
 } from './dto/membership.dto';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../activity/admin-activity-changes';
+
+const MEMBERSHIP_TIER_AUDIT_FIELDS = [
+  'name',
+  'price',
+  'currency',
+  'benefits',
+  'cashback_bonus_percent',
+  'is_active',
+  'sort_order',
+] as const;
 
 @Injectable()
 export class MembershipService {
@@ -72,13 +86,43 @@ export class MembershipService {
       .exec();
   }
 
-  async createTier(data: CreateMembershipTierDto) {
+  async createTier(data: CreateMembershipTierDto, actor?: AdminActor) {
     const tier = await this.membershipTierModel.create(data);
-    return tier.toObject();
+    const row = tier.toObject() as unknown as Record<string, unknown>;
+    if (actor?.id) {
+      const changes = diffActivityFields(
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, null]),
+        ),
+        Object.fromEntries(
+          MEMBERSHIP_TIER_AUDIT_FIELDS.map((field) => [field, row[field]]),
+        ),
+        MEMBERSHIP_TIER_AUDIT_FIELDS,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'membership_tier.created',
+        entity_type: 'membership_tier',
+        entity_id: String(tier._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return row;
   }
 
-  async updateTier(id: string, data: UpdateMembershipTierDto) {
+  async updateTier(
+    id: string,
+    data: UpdateMembershipTierDto,
+    actor?: AdminActor,
+  ) {
     const tierId = requireObjectId(id, 'tier id');
+    const before = await this.membershipTierModel
+      .findById(tierId)
+      .lean()
+      .exec();
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;
@@ -97,6 +141,26 @@ export class MembershipService {
 
     if (!tier) {
       throw new NotFoundException(`Tier ${id} not found`);
+    }
+
+    if (actor?.id && before) {
+      const changes = diffActivityFields(
+        before as unknown as Record<string, unknown>,
+        tier as unknown as Record<string, unknown>,
+        Object.keys(patch),
+      );
+      if (changes.length > 0) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'membership_tier.updated',
+          entity_type: 'membership_tier',
+          entity_id: id,
+          summary: summarizeActivityChanges(changes),
+          metadata: { changes },
+        });
+      }
     }
 
     return tier;

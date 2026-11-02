@@ -31,8 +31,9 @@ export default function RoutePermissionGuard({
     (custom && !rolesLoaded ? true : !can(permission));
 
   useEffect(() => {
-    if (denied) router.replace("/403");
-  }, [denied, router]);
+    // Access denied names the page it was sent from, as the proxy does (#4334).
+    if (denied) router.replace(`/403?from=${encodeURIComponent(pathname)}`);
+  }, [denied, pathname, router]);
 
   if (denied) {
     return (

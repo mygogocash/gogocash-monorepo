@@ -367,6 +367,32 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
         UnauthorizedException,
       );
     });
+
+    it('given a phone sign-up stamped with its own sign-in time > then that sign-in authenticates and an older one is rejected (#2816)', async () => {
+      const signUpSeconds = epochSeconds('2026-10-28T10:00:00.000Z');
+      storedState = { sessions_revoked_at: new Date(signUpSeconds * 1000) };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: signUpSeconds,
+      } satisfies DecodedToken);
+
+      await expect(
+        guard.canActivate(
+          contextFor(`signup-same-second-${Date.now()}`).context,
+        ),
+      ).resolves.toBe(true);
+
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        auth_time: signUpSeconds - 1,
+      } satisfies DecodedToken);
+
+      await expect(
+        guard.canActivate(
+          contextFor(`signup-older-session-${Date.now()}`).context,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
   });
 
   /*
@@ -447,6 +473,27 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       expect(findOne).not.toHaveBeenCalled();
       expect(request.user).toBeUndefined();
     });
+
+    it('given a staging phone token whose number is not the verified phone of its account > then rejects it (#2816)', async () => {
+      storedState = {
+        id_firebase: STAGING_UID,
+        verified_phone_e164: '+66899999999',
+      };
+      secondaryToken({
+        uid: STAGING_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      spyOnWarn();
+      const { context, request } = contextFor(
+        `secondary-replaced-phone-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
   });
 
   describe('a password login retired by an email change (#3664)', () => {
@@ -500,6 +547,131 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
       const { context } = contextFor(`reacquired-password-${Date.now()}`);
 
       await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+  });
+
+  describe('a phone login the account moved off (#2816)', () => {
+    it('given a phone sign-in whose number is not the verified phone > then rejects it', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`replaced-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a phone sign-in with the verified phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context, request } = contextFor(`current-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
+    });
+
+    it('given an account with no verified phone > then a phone sign-in still resolves it', async () => {
+      storedState = {};
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context } = contextFor(`no-verified-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a Google sign-in on an account that moved its phone > then resolves the account', async () => {
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: VICTIM_EMAIL,
+        email_verified: true,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context } = contextFor(`moved-phone-google-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given the same old-number phone token sent twice > then rejects both requests, so the refusal is never served from the token cache', async () => {
+      // The #2816 check runs before the decoded token is cached. If it ran
+      // after the cache write, the first request would cache the token and the
+      // second would pass on the cache hit.
+      storedState = { verified_phone_e164: '+66899999999' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const token = `replaced-phone-twice-${Date.now()}`;
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const { context, request } = contextFor(token);
+
+        await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        expect(request.user).toBeUndefined();
+      }
+    });
+
+    it('given a password sign-in on a phone sign-up own login > then rejects it', async () => {
+      // Whoever still holds a session for a recycled number's old login can
+      // add a password to it at Firebase, with no SMS. The app never does.
+      storedState = { provider: 'phone', verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        email: 'old.owner@example.com',
+        email_verified: true,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'password' },
+      });
+      const { context, request } = contextFor(
+        `phone-signup-password-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a phone sign-in on a phone sign-up own login > then resolves the account', async () => {
+      storedState = { provider: 'phone', verified_phone_e164: '+66812345678' };
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+      const { context } = contextFor(`phone-signup-phone-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
+
+    it('given a Google login linked from Profile on a phone sign-up > then resolves the account', async () => {
+      storedState = { provider: 'phone', id_google: 'linked-google-uid' };
+      verifyIdToken.mockResolvedValue({
+        uid: 'linked-google-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+      const { context, request } = contextFor(
+        `phone-signup-linked-google-${Date.now()}`,
+      );
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toMatchObject({ sub: VICTIM_ID });
     });
   });
 });

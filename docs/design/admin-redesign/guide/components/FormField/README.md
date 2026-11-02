@@ -28,7 +28,7 @@ A form field has a visible label above a 40px input or select, with an optional 
 ## Anatomy and sizes
 
 - Label: `label` (14/20, 500), 6px (`space-6`) above the control.
-- Control: 40px high (`control-height`), 0 12px padding (`space-12`), 1px `line-strong` border, `radius-md` (8px), `field` fill, `ink` text in `body`. IDs use `id-body` (monospace, 14/20). A select uses 0 10px side padding, as in the source.
+- Control: 36px high (`control-height`, D1 / #4348), 0 12px padding (`space-12`), 1px `line-strong` border, `radius-md` (8px), `field` fill, `ink` text in `body`. IDs use `id-body` (monospace, 14/20). A select uses 0 10px side padding, as in the source.
 - Icon: 20px, 10px from the top and 12px from the right edge. The control gets 40px of right padding so text stops before the icon. The icon is `ink-muted` unless the state colours it.
 - Read-only: `subtle` fill, same border.
 - Inline button (markup only): 40px high, 0 16px padding, `line` border, `surface-raised` fill, `ink` text, 8px (`space-8`) from the control. No approved field uses it.

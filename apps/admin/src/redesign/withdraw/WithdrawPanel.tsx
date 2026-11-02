@@ -596,7 +596,7 @@ export default function WithdrawPanel({
             <>
               <RecordLabel>Reason for rejection</RecordLabel>
               {/* design-ok: #FDEDE6 is the board's Rejected fill, as on its pill. */}
-              <div className="rounded-ggc-lg bg-[#FDEDE6] px-3.5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
+              <div className="rounded-ggc-lg dark:bg-ggc-danger-soft bg-[#FDEDE6] px-3.5 py-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
                 {row.rejection_reason?.trim() || "No reason recorded."}
               </div>
             </>

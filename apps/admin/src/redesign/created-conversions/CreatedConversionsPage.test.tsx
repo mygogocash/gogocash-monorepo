@@ -1,0 +1,174 @@
+// @vitest-environment happy-dom
+/**
+ * Created conversions (tab 21, #4206): one render check per drawn board.
+ */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ResponseConversion } from "@/types/api";
+
+const api = vi.hoisted(() => ({
+  getCreatedConversions: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: {
+    getCreatedConversions: api.getCreatedConversions,
+  },
+}));
+
+import CreatedConversionsPage from "./CreatedConversionsPage";
+
+const SAMPLE: ResponseConversion = {
+  status: "success",
+  message: "ok",
+  data: [
+    {
+      conversion_id: 600100,
+      offer_id: 1001,
+      offer_name: "Banana IT TH - CPS",
+      aff_sub1: "66f1c2a9e4b07d3a1c5e8f20",
+      aff_sub2: null,
+      aff_sub3: null,
+      aff_sub4: null,
+      aff_sub5: null,
+      adv_sub1: "order",
+      adv_sub2: "order_mock_001",
+      adv_sub3: "",
+      adv_sub4: null,
+      adv_sub5: "",
+      datetime_conversion: new Date("2026-10-14T10:41:00.000Z"),
+      conversion_status: "approved",
+      affiliate_remarks: "GoGoQuest rank 1",
+      currency: "THB",
+      sale_amount: "1500.00",
+      payout: "75.00",
+      base_payout: "75.00",
+      bonus_payout: "0.00",
+      merchant_id: 1,
+      createdAt: new Date("2026-10-14T10:41:00.000Z"),
+      updatedAt: new Date("2026-10-14T10:41:00.000Z"),
+    },
+    {
+      conversion_id: 600101,
+      offer_id: 1002,
+      offer_name: "Adidas TH - CPS",
+      aff_sub1: "66f1c2a9e4b07d3a1c5e8f21",
+      aff_sub2: null,
+      aff_sub3: null,
+      aff_sub4: null,
+      aff_sub5: null,
+      adv_sub1: "order",
+      adv_sub2: "order_mock_002",
+      adv_sub3: "",
+      adv_sub4: null,
+      adv_sub5: "",
+      datetime_conversion: new Date("2026-10-13T09:00:00.000Z"),
+      conversion_status: "pending",
+      affiliate_remarks: "Manual add - campaign",
+      currency: "THB",
+      sale_amount: "2100.00",
+      payout: "84.00",
+      base_payout: "84.00",
+      bonus_payout: "0.00",
+      merchant_id: 2,
+      createdAt: new Date("2026-10-13T09:00:00.000Z"),
+      updatedAt: new Date("2026-10-13T09:00:00.000Z"),
+    },
+  ],
+  pagination: { page: 1, limit: 10, total: 2, totalPages: 1 },
+};
+
+const EMPTY: ResponseConversion = {
+  status: "success",
+  message: "ok",
+  data: [],
+  pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+};
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <CreatedConversionsPage />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  api.getCreatedConversions.mockReset().mockResolvedValue(SAMPLE);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("CreatedConversionsPage boards", () => {
+  it("1A Created conversions > list with when, shop+id, member, amount, note, status", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Created conversions" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+    expect(screen.getByText("Adidas TH - CPS")).toBeTruthy();
+    expect(screen.getByText("75.00 THB")).toBeTruthy();
+    expect(screen.getByText("84.00 THB")).toBeTruthy();
+    expect(screen.getByText("GoGoQuest rank 1")).toBeTruthy();
+    expect(screen.getByText("Manual add - campaign")).toBeTruthy();
+    expect(screen.getByText("Approved")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.getByText("66f1c2a9e4b07d3a1c5e8f20")).toBeTruthy();
+    expect(screen.getByText("1001")).toBeTruthy();
+    // Read only — no Add control.
+    expect(screen.queryByRole("button", { name: /add/i })).toBeNull();
+  });
+
+  it("1B Nothing yet > empty title", async () => {
+    api.getCreatedConversions.mockResolvedValue(EMPTY);
+    renderPage();
+
+    expect(await screen.findByText("Nothing created yet")).toBeTruthy();
+    expect(screen.getByText(/Adding by hand is switched off/)).toBeTruthy();
+  });
+
+  it("1C Loading > status skeleton before the report arrives", async () => {
+    let resolveReport: (value: ResponseConversion) => void = () => undefined;
+    api.getCreatedConversions.mockReturnValue(
+      new Promise<ResponseConversion>((resolve) => {
+        resolveReport = resolve;
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Loading created conversions")).toBeTruthy();
+    expect(screen.getByRole("status")).toBeTruthy();
+
+    resolveReport(SAMPLE);
+    expect(await screen.findByText("Banana IT TH - CPS")).toBeTruthy();
+  });
+
+  it("1D Could not load > server words and Try again", async () => {
+    api.getCreatedConversions.mockRejectedValue({
+      response: {
+        status: 503,
+        data: { message: "Created conversions store is offline." },
+      },
+    });
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Created conversions store is offline/);
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+
+    api.getCreatedConversions.mockResolvedValue(SAMPLE);
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    await waitFor(() =>
+      expect(screen.getByText("Banana IT TH - CPS")).toBeTruthy(),
+    );
+  });
+});

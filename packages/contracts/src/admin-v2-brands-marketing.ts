@@ -8,12 +8,22 @@
  * - #3971: the Brands list (page 6): today's `GET /admin/brand-pages`, its
  *   NEW state, partner and sort filters and Top brand flag, and a NEW summary
  *   for the count frames and the country tabs.
- * - BE-16 (#4216): the category order members see (page 33).
+ * - BE-16 (#4216): the category order members see (page 33), and the search
+ *   rule clash check (page 35). Discover item fields moved to #4972 (parked).
+ * - BE-26 (#4365): brand countries, countries-with-regions, Create brand
+ *   category refusal, shop slug check while typing, upsize Max cap currency.
+ *   The Manual fee is #4969; Add program is #3983.
+ * - #3890: Find campaign from a pasted tracking link.
+ * - BE-18 (#4232): Send back with a note on notification campaigns. Invite
+ *   code journey (BE-19) waits on a founder privacy call; the BE-07 remainder
+ *   report is covered by `GET /admin/referral-unpaid?reason=rounded_away`
+ *   (D7, satang cut already live).
  *
  * Field case follows the API module a route lives in: the brand pages answer
  * in snake_case; the summary keeps `asOf`, as every BE-02 summary does.
  * Erasable TypeScript only: the API loads this file at Node runtime.
  */
+import type { NotificationCampaign } from "./notification-campaign.ts";
 import type { AdminV2SummaryNone } from "./admin-v2-shared.ts";
 
 /* ---------- Errors (every route below) ---------- */
@@ -254,4 +264,449 @@ export interface AdminV2CategoryOrderRequest {
 /** The saved order. */
 export interface AdminV2CategoryOrderResponse {
   order: string[];
+}
+
+/* ---------- #3981: switch a brand off and on again (page 6) ---------- */
+
+/**
+ * NEW route, `PATCH`: `support` + brands:manage and the admin's markets, as
+ * `DELETE /brand/:id` (a country team outside the brand gets 403 "This record
+ * is outside your assigned markets."). `DELETE /brand/:id` is unchanged.
+ *
+ * Off (`on: false`, a reason required): members stop seeing the brand. Member
+ * reads hide a program by its own `disabled` flag, so every program of the
+ * brand that is on is switched off, and the brand records exactly which,
+ * with the reason and the admin. Links, main links, review status,
+ * conversions and missing-conversion claims are not touched.
+ *
+ * On (`on: true`, a reason optional): members see the brand again, with the
+ * programs the switch-off hid that are still linked to it and still off. A
+ * program that was off before the switch-off stays off.
+ *
+ * Each switch writes one Platform activity event (`brand.switched_off` or
+ * `brand.switched_on`) with the reason, under the admin's name.
+ *
+ * Refusals: 400 `ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE`, 400 "reason
+ * must be shorter than or equal to 500 characters", 400 "on must be a
+ * boolean value"; 404 "Brand not found."; 409 "<brand> is already switched
+ * off." (also for a deleted brand); 409 "<brand> is already on.",
+ * "<brand> was deleted, not switched off, so there is no record of which
+ * programs to switch back on." (`code` BRAND_NOT_SWITCHED_OFF); 409 "<brand>
+ * was deleted after it was switched off, so it cannot be switched on again
+ * here." (`code` BRAND_DELETED_AFTER_SWITCH_OFF): `DELETE /brand/:id` clears
+ * the switch-off record, so a brand deleted after its switch-off answers the
+ * "was deleted, not switched off" 409 above. The second 409 is kept for a
+ * brand deleted before DELETE cleared the record (it still carries one): a
+ * delete since the switch-off is read from the delete's activity events,
+ * inside the switch-on's write.
+ *
+ * The activity event is written before the data; once integrity v2 is active
+ * the event and the writes are one transaction.
+ */
+export function adminV2BrandSwitchPath(brandId: string): string {
+  return `/brand/${encodeURIComponent(brandId)}/switch`;
+}
+
+/**
+ * Today's route, `GET`, `viewer`, the admin's markets: the admin brand
+ * record. It carries `disabled` and, while the brand is switched off,
+ * `switched_off` (`AdminV2BrandSwitchedOff`). The brand page reads the two as
+ * `AdminV2BrandSwitchState`.
+ */
+export function adminV2BrandPath(brandId: string): string {
+  return `/brand/${encodeURIComponent(brandId)}`;
+}
+
+/** The 400 when a brand is switched off without a reason (after trimming). */
+export const ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE =
+  "Say why the brand is switched off.";
+/** The most characters a reason may have. */
+export const ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH = 500;
+
+/** `PATCH /brand/:id/switch` body. Any other key is 400. */
+export interface AdminV2BrandSwitchRequest {
+  /** `false` switches the brand off; `true` switches it on again. */
+  on: boolean;
+  /** Trimmed. Required to switch off; optional to switch on. */
+  reason?: string;
+}
+
+/** Why, who and when, while a brand is switched off. */
+export interface AdminV2BrandSwitchedOff {
+  reason: string;
+  /** The admin's name as recorded: their email, else their username. */
+  by: string;
+  /** ISO 8601. */
+  at: string;
+  /** The programs the switch-off hid; switching on shows these again. */
+  program_count: number;
+}
+
+/** `PATCH /brand/:id/switch` answer. */
+export interface AdminV2BrandSwitchResponse {
+  id: string;
+  /** The brand's state after the request. */
+  on: boolean;
+  /** Programs this request switched off (`on: false`) or back on (`on: true`). */
+  programs: number;
+  /** The record while the brand is switched off; null once it is on. */
+  switched_off: AdminV2BrandSwitchedOff | null;
+}
+
+/**
+ * What the brand page reads from `GET /brand/:id` to draw the switch:
+ * `disabled` with no `switched_off` is a deleted brand, which has no switch.
+ */
+export interface AdminV2BrandSwitchState {
+  /** True for a switched-off brand, and for a brand deleted with `DELETE /brand/:id`. */
+  disabled: boolean;
+  /** Null when the brand is on, or deleted (before or after a switch-off). */
+  switched_off: AdminV2BrandSwitchedOff | null;
+}
+
+/* ---------- #3890: Find campaign from a pasted tracking link ---------- */
+
+/**
+ * NEW route, `POST`: `support` + brands:manage, as Create brand. Given a
+ * partner and a pasted tracking link, returns the matching synced campaign
+ * (name, id, rate, countries, approval, tracking and confirm days, cashback
+ * rule) or "not found in this partner's campaigns". Impact answers
+ * not_supported (no campaign API). Fields a partner does not give come back
+ * empty (`""`, `[]`, or `null`), never guessed. Optimise's cashback rule is
+ * filled from one live `findOfferByOfferId` call; when that call fails the
+ * rule is null and `cashback_rule_note` says so.
+ */
+export const ADMIN_V2_FIND_CAMPAIGN_PATH = "/admin/find-campaign";
+
+/** Partners Find accepts. `manual` is not a partner feed. */
+export const ADMIN_V2_FIND_CAMPAIGN_PARTNERS = [
+  "involve",
+  "accesstrade",
+  "optimise",
+  "impact",
+] as const;
+export type AdminV2FindCampaignPartner =
+  (typeof ADMIN_V2_FIND_CAMPAIGN_PARTNERS)[number];
+
+export const ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE =
+  "not found in this partner's campaigns";
+export const ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE =
+  "Impact is not supported for Find (no campaign API).";
+export const ADMIN_V2_FIND_CAMPAIGN_CASHBACK_UNAVAILABLE_MESSAGE =
+  "Could not load the cashback rule from Optimise.";
+/** Longest pasted tracking link the DTO accepts. */
+export const ADMIN_V2_FIND_CAMPAIGN_LINK_MAX_LENGTH = 2048;
+
+/** What the partner's cashback rule says, when the partner gives one. */
+export const ADMIN_V2_FIND_CAMPAIGN_CASHBACK_RULES = [
+  "allowed",
+  "prohibited",
+] as const;
+export type AdminV2FindCampaignCashbackRule =
+  (typeof ADMIN_V2_FIND_CAMPAIGN_CASHBACK_RULES)[number];
+
+/** `POST /admin/find-campaign` body. Any other key is 400. */
+export interface AdminV2FindCampaignRequest {
+  partner: AdminV2FindCampaignPartner;
+  /** The pasted tracking link, trimmed. */
+  link: string;
+}
+
+/** A matched campaign. Empty fields stay empty; nothing is invented. */
+export interface AdminV2FindCampaignFound {
+  status: "found";
+  name: string;
+  /** The partner's campaign / offer id, as a string. */
+  campaign_id: string;
+  /** Partner rate labels joined with ", "; "" when the partner gave none. */
+  rate: string;
+  /** ISO-2 or partner market names as stored; [] when the partner gave none. */
+  countries: string[];
+  /** Null when the partner does not tell us approval. */
+  approved: boolean | null;
+  /** Null when the partner does not give tracking days. */
+  tracking_days: number | null;
+  /** Null when the partner does not give confirm / payment days. */
+  confirm_days: number | null;
+  /** Null when the partner does not give a cashback rule, or Optimise's live call failed. */
+  cashback_rule: AdminV2FindCampaignCashbackRule | null;
+  /**
+   * Set when Optimise's live cashback lookup failed; otherwise null. The page
+   * shows this next to the empty cashback rule.
+   */
+  cashback_rule_note: string | null;
+}
+
+export interface AdminV2FindCampaignNotFound {
+  status: "not_found";
+  message: typeof ADMIN_V2_FIND_CAMPAIGN_NOT_FOUND_MESSAGE;
+}
+
+export interface AdminV2FindCampaignNotSupported {
+  status: "not_supported";
+  message: typeof ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE;
+}
+
+export type AdminV2FindCampaignResponse =
+  | AdminV2FindCampaignFound
+  | AdminV2FindCampaignNotFound
+  | AdminV2FindCampaignNotSupported;
+
+/* ---------- BE-16 (#4216): search rule clash (page 35) ---------- */
+
+/**
+ * NEW route, `POST`: `support` + brands:manage, as
+ * `POST /admin/search/rules`. Dry-run for the rule being typed or edited:
+ * returns every other active rule that shares a keyword, and which rule
+ * members see for that word. Create and update of `/admin/search/rules`
+ * gain the same `clashes` key once #4216 lands (additive; today's body is
+ * the rule alone). Path confirmed on #4216.
+ *
+ * Canvas words → API treatments (`SEARCH_RULE_TREATMENTS`):
+ * Hidden → `blocked`; Shows first → `pinned`; Moves up → `boost`.
+ *
+ * Who members see for one shared word (proposal pinned here):
+ * 1. an active `blocked` rule wins over every other treatment;
+ * 2. else an active `pinned` rule: higher `weight` first, then the older
+ *    rule (`created_at` ascending);
+ * 3. else an active `boost` rule: higher `weight` first, then older.
+ * A draft's own keywords are matched against every other active rule;
+ * when `rule_id` is set (edit), that rule is left out of the others.
+ */
+export const ADMIN_V2_SEARCH_RULE_CLASH_CHECK_PATH =
+  "/admin/search/rules/clash-check";
+
+/** Same closed list as `apps/api/src/admin/search/search-rule.contract.ts`. */
+export const ADMIN_V2_SEARCH_RULE_TREATMENTS = [
+  "pinned",
+  "boost",
+  "blocked",
+] as const;
+export type AdminV2SearchRuleTreatment =
+  (typeof ADMIN_V2_SEARCH_RULE_TREATMENTS)[number];
+
+/** Longest keyword list the DTO accepts (today's create rule). */
+export const ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX = 50;
+/** Longest one keyword after trim and lower-case. */
+export const ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH = 64;
+
+/**
+ * `POST /admin/search/rules/clash-check` body. Any other key is 400.
+ * `offer_id` and `treatment` are required so the winner for a new rule can
+ * be named; `keywords` may be empty (then `clashes` is empty).
+ */
+export interface AdminV2SearchRuleClashCheckRequest {
+  offer_id: string;
+  treatment: AdminV2SearchRuleTreatment;
+  /** Trimmed, lower-cased, de-duplicated as `normalizeSearchRuleKeywords`. */
+  keywords: string[];
+  /** Weight for `pinned` / `boost`; ignored for `blocked`. */
+  weight?: number;
+  /** When editing an existing rule, its id so it is not listed as a clash. */
+  rule_id?: string;
+}
+
+/** One active rule that shares a keyword with the draft. */
+export interface AdminV2SearchRuleClashPeer {
+  id: string;
+  offer_id: string;
+  /** Display name when the offer is still linked; "" when missing. */
+  offer_name: string;
+  treatment: AdminV2SearchRuleTreatment;
+  /** Present for `pinned` and `boost`; null for `blocked`. */
+  weight: number | null;
+  /** ISO 8601; used when two peers share a treatment and weight. */
+  created_at: string;
+}
+
+/**
+ * One keyword where the draft and at least one other active rule overlap.
+ * `winner` is who members see for that word (the draft, or a peer).
+ */
+export interface AdminV2SearchRuleClash {
+  keyword: string;
+  /** True when the draft wins this keyword under the order above. */
+  draft_wins: boolean;
+  winner: AdminV2SearchRuleClashPeer | AdminV2SearchRuleClashDraftWinner;
+  /** Every other active rule that also holds this keyword, winner first. */
+  others: AdminV2SearchRuleClashPeer[];
+}
+
+/** The draft itself, when it wins a keyword (no stored id yet on create). */
+export interface AdminV2SearchRuleClashDraftWinner {
+  id: null;
+  offer_id: string;
+  offer_name: string;
+  treatment: AdminV2SearchRuleTreatment;
+  weight: number | null;
+  created_at: null;
+}
+
+export interface AdminV2SearchRuleClashCheckResponse {
+  clashes: AdminV2SearchRuleClash[];
+}
+
+/* ---------- BE-26 (#4365): brand countries, regions, slug, upsize currency ---------- */
+
+/**
+ * NEW route, `GET`, `viewer`: every country the Create brand / brand country
+ * picker shows, grouped by region. Launch markets sit under Southeast Asia
+ * today (`sea`); other ISO-3166 browse countries follow under their region
+ * once authored. Path confirmed on #4365.
+ */
+export const ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH =
+  "/admin/countries-with-regions";
+
+export interface AdminV2CountryWithRegionItem {
+  /** ISO-3166-1 alpha-2. */
+  iso2: string;
+  name: string;
+}
+
+export interface AdminV2CountryRegionGroup {
+  /** Stable slug (`sea`, …). */
+  slug: string;
+  label: string;
+  countries: AdminV2CountryWithRegionItem[];
+}
+
+export interface AdminV2CountriesWithRegionsResponse {
+  regions: AdminV2CountryRegionGroup[];
+}
+
+/**
+ * NEW route, `PUT`: `support` + brands:manage and the admin's markets, as
+ * other brand writes. Replaces the brand's country list. An empty list means
+ * worldwide (today's `is_global`). Each code is ISO-2; unknown codes are 400.
+ * Path confirmed on #4365.
+ */
+export function adminV2BrandCountriesPath(brandId: string): string {
+  return `/brand/${encodeURIComponent(brandId)}/countries`;
+}
+
+export const ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE =
+  "Pick a country as an ISO-2 code, e.g. TH.";
+export const ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE = "Brand not found.";
+
+/** `PUT /brand/:id/countries` body. Any other key is 400. */
+export interface AdminV2BrandCountriesRequest {
+  /** ISO-2 codes; empty = worldwide. Duplicates are dropped, order kept. */
+  countries: string[];
+}
+
+export interface AdminV2BrandCountriesResponse {
+  id: string;
+  countries: string[];
+  /** True when `countries` is empty (worldwide). */
+  worldwide: boolean;
+}
+
+/**
+ * NEW route, `GET`, `viewer` like the catalog shop slug check: whether
+ * Create brand / brand save would accept `shop_slug`. Format is lowercase
+ * letters, numbers and hyphens only (no leading/trailing hyphen); other
+ * characters are `invalid_format`, not folded. Path confirmed on #4365.
+ */
+export const ADMIN_V2_BRAND_SHOP_SLUG_CHECK_PATH = "/brand/shop-slug-check";
+export const ADMIN_V2_BRAND_SHOP_SLUG_MAX_LENGTH = 120;
+
+export const ADMIN_V2_BRAND_SHOP_SLUG_REFUSALS = [
+  "taken",
+  "empty",
+  "invalid_format",
+] as const;
+export type AdminV2BrandShopSlugRefusal =
+  (typeof ADMIN_V2_BRAND_SHOP_SLUG_REFUSALS)[number];
+
+export interface AdminV2BrandShopSlugCheckQuery {
+  /** What the admin typed; at most 120 characters. */
+  slug: string;
+  /** The brand being edited, so its own slug reads as free. */
+  brand_id?: string;
+}
+
+export interface AdminV2BrandShopSlugCheck {
+  /** Lower case as typed after trim; not re-folded when invalid. */
+  slug: string;
+  available: boolean;
+  /** Why it is not available; null when it is. */
+  reason: AdminV2BrandShopSlugRefusal | null;
+}
+
+/**
+ * Create brand / brand save: categories must come from the category list
+ * (`GET /offer/admin/category/list`). An unknown name or id is 400 with
+ * this message. Path stays today's `POST /brand` / brand update (#4365).
+ */
+export const ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE =
+  "Pick a category from the list.";
+
+/**
+ * NEW field on today's program / offer write (path confirmed on #4365): the
+ * ISO-4217 currency for `upsize_max_cap`. Required when `upsize_max_cap` is a
+ * positive number; null clears both. Cashback Max cap keeps `max_cap_currency`.
+ */
+export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE =
+  "Pick a currency for the upsize Max cap, e.g. THB.";
+export const ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH = 3;
+
+/** Fields the program write gains for upsize Max cap currency. */
+export interface AdminV2UpsizeMaxCapCurrencyFields {
+  upsize_max_cap?: number | null;
+  /** ISO-4217, upper case; null when there is no upsize Max cap. */
+  upsize_max_cap_currency?: string | null;
+}
+
+/* ---------- BE-18 (#4232): Send back with a note (page 50) ---------- */
+
+/**
+ * NEW route, `POST`: `approver` + `notification:approve`, as
+ * `POST /admin/notification-campaigns/:id/approve` (D5). Returns the campaign
+ * to `draft` with the note, who and when; clears any approval. The writer
+ * sees the note. One Platform activity entry. Path confirmed on #4232.
+ */
+export function adminV2CampaignSendBackPath(campaignId: string): string {
+  return `/admin/notification-campaigns/${encodeURIComponent(campaignId)}/send-back`;
+}
+
+/** Longest send-back note (same ceiling as a retract reason). */
+export const ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_MAX_LENGTH = 200;
+export const ADMIN_V2_CAMPAIGN_SEND_BACK_NOTE_REQUIRED_MESSAGE =
+  "Say why the campaign is sent back.";
+export const ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_FOUND_MESSAGE =
+  "Campaign not found";
+export const ADMIN_V2_CAMPAIGN_SEND_BACK_NOT_WAITING_MESSAGE =
+  "Only a campaign waiting for approval can be sent back.";
+
+/**
+ * `POST .../send-back` body. Any other key is 400. `expected_updated_at` is
+ * the `updated_at` on the approver's screen, as Approve uses it.
+ */
+export interface AdminV2CampaignSendBackRequest {
+  /** Trimmed; required; at most 200 characters. */
+  note: string;
+  /** ISO-8601; when set, a change since load is 409. */
+  expected_updated_at?: string;
+}
+
+/** Who sent the campaign back, kept on the draft for the writer. */
+export interface AdminV2CampaignSendBackRecord {
+  note: string;
+  /** The admin's name as recorded: their email, else their username. */
+  by: string;
+  /** ISO 8601. */
+  at: string;
+}
+
+/**
+ * Answer after a send-back. `campaign` is the full admin campaign with
+ * `status: "draft"`, approval cleared, and `send_back` set. A second
+ * approval or a later edit clears `send_back`.
+ */
+export interface AdminV2CampaignSendBackResponse {
+  campaign: NotificationCampaign & {
+    status: "draft";
+    send_back: AdminV2CampaignSendBackRecord;
+  };
+  changed: boolean;
 }

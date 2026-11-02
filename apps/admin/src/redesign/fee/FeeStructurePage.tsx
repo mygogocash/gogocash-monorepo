@@ -9,8 +9,8 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ResponseFee } from "@/types/api";
 
 import PageHeader from "../PageHeader";
-import Button from "../ui/Button";
 import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import CashbackFeeSection from "./CashbackFeeSection";
 import FeeChangeHistory, { FEE_HISTORY_QUERY_KEY } from "./FeeChangeHistory";
@@ -81,23 +81,24 @@ export default function FeeStructurePage() {
   let body;
   if (feeQuery.isPending) {
     body = (
-      <p className="text-ggc-body text-ggc-ink-muted m-0" aria-busy="true">
-        Loading the fee structure…
-      </p>
+      <StateBlock
+        variant="loading"
+        shape="frames"
+        count={3}
+        label="Loading the fee structure"
+      />
     );
   } else if (feeQuery.isError) {
     body = (
-      <div className="flex flex-col items-start gap-3">
-        <Notice tone="rule">
-          {`The fee structure could not be loaded: ${getApiErrorMessage(
-            feeQuery.error,
-            "the server did not answer.",
-          )}`}
-        </Notice>
-        <Button variant="secondary" onClick={() => void feeQuery.refetch()}>
-          Try again
-        </Button>
-      </div>
+      <StateBlock
+        variant="error"
+        what="fee structure"
+        reason={getApiErrorMessage(
+          feeQuery.error,
+          "the server did not answer.",
+        )}
+        onRetry={() => void feeQuery.refetch()}
+      />
     );
   } else if (!fee) {
     body = (
@@ -155,8 +156,7 @@ export default function FeeStructurePage() {
       />
       {!mayEdit ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          View only. Changing fees needs the Manage fees permission on a
-          worldwide account.
+          Only HQ admins with fee rights can change fees
         </p>
       ) : null}
       {body}

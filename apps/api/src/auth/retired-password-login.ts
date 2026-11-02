@@ -15,10 +15,11 @@ import { isSyntheticFirebaseId } from './social-link-policy';
  *   it, so it is queued in `firebase_uids_pending_delete` and the nightly
  *   erasure run removes it at Google.
  * - `retire`: a login the account also signs in with another way: its main
- *   login (`id_firebase`, the password sign-up case) or a linked Google or
- *   Facebook login on the same Firebase uid. Removing it at Google would end
- *   those sign-ins too, so it stays there, and `retired_password_uids` makes
- *   this API refuse its password sign-ins.
+ *   login (`id_firebase`, whatever `provider` says, because a password can
+ *   share it; #4430) or a linked Google or Facebook login on the same
+ *   Firebase uid. Removing it at Google would end those sign-ins too, so it
+ *   stays there, and `retired_password_uids` makes this API refuse its
+ *   password sign-ins.
  */
 export type OldPasswordLogins = { remove: string[]; retire: string[] };
 
@@ -55,7 +56,14 @@ export function oldPasswordLoginsOf(
   const candidates = new Set<string>();
   const linked = text(user.id_password);
   if (linked) candidates.add(linked);
-  if (text(user.provider).toLowerCase() === 'password') {
+  // #4430 item 1: every Firebase sign-in rewrites `provider`, so 'password'
+  // there only says how the last sign-in went. A password sign-up whose last
+  // sign-in was Google reads 'google.com' and its password still reaches the
+  // account through id_firebase, so the main login is retired whatever
+  // `provider` says. A row with no provider at all is a legacy row no sign-in
+  // has touched since; the admin save's last-sign-in guard counts its main
+  // login as a way in, so it keeps the old answer.
+  if (text(user.provider) !== '') {
     const registered = text(user.id_firebase);
     if (registered) candidates.add(registered);
   }

@@ -288,6 +288,8 @@ describe("createPostHogClient (web / posthog-js)", () => {
             options: unknown;
           };
           __notifyFeatureFlags: () => void;
+          __setProperty: (name: string, value: unknown) => void;
+          get_property: (name: string) => unknown;
           init: (...args: unknown[]) => void;
         };
       }
@@ -326,6 +328,7 @@ describe("createPostHogClient (web / posthog-js)", () => {
         person_profiles: "identified_only",
         opt_in_site_apps: true,
         disable_surveys: false,
+        disable_conversations: true,
         disable_session_recording: true,
         logs: expect.objectContaining({
           serviceName: "gogocash-app",
@@ -926,6 +929,221 @@ describe("createPostHogClient (web / posthog-js)", () => {
     expect(sent.properties.$session_entry_referrer).toBe(
       "https://liff.line.me/x",
     );
+  });
+
+  describe("#4941 > URLs posthog-js builds and stores itself", () => {
+    it("init > masks the sign-in, reset and invite parameters wherever posthog-js builds a URL itself", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      // posthog-js 1.438 applies custom_personal_data_properties only while
+      // mask_personal_data_properties is on: $current_url, the stored first
+      // landing page sent with every /flags request, $session_entry_url,
+      // heatmap keys, web vitals and replay meta.
+      expect(posthog.__getState().options).toEqual(
+        expect.objectContaining({
+          mask_personal_data_properties: true,
+          custom_personal_data_properties: [
+            "access_token",
+            "callbackUrl",
+            "code",
+            "email",
+            "id_token",
+            "liff.state",
+            "oobCode",
+            "phone",
+            "referral_id",
+            "refresh_token",
+            "state",
+            "tgWebAppData",
+            "token",
+          ],
+        }),
+      );
+    });
+
+    it("session_recording.maskCapturedNetworkRequestFn > strips the codes and the fragment from replay request URLs, the first navigation included", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+      const options = posthog.__getState().options as {
+        session_recording?: {
+          maskCapturedNetworkRequestFn?: (
+            request: Record<string, unknown>,
+          ) => Record<string, unknown> | null | undefined;
+        };
+      };
+      const mask = options.session_recording?.maskCapturedNetworkRequestFn;
+      expect(mask).toEqual(expect.any(Function));
+
+      // Replay records the page URL of the first navigation as an initial entry.
+      const navigation = {
+        name: "https://app.gogocash.co/auth/line-callback?code=abc&state=xyz&liff.state=%2Fwallet&keep=1#tgWebAppData=x",
+        entryType: "navigation",
+        initiatorType: "navigation",
+        isInitial: true,
+        startTime: 0,
+        duration: 12,
+      };
+      expect(mask?.(navigation)).toEqual({
+        ...navigation,
+        name: "https://app.gogocash.co/auth/line-callback?keep=1",
+      });
+      // posthog-js passes replay meta and $url_changed hrefs as { name }.
+      expect(
+        mask?.({
+          name: "https://app.gogocash.co/?referral_id=64f0c0ffee#tgWebAppData=x",
+        }),
+      ).toEqual({ name: "https://app.gogocash.co/" });
+      const plain = {
+        name: "https://api.gogocash.co/offers?page=2",
+        entryType: "resource",
+        initiatorType: "fetch",
+      };
+      expect(mask?.(plain)).toEqual(plain);
+    });
+
+    it("session_recording.maskCapturedNetworkRequestFn > drops payloads, headers and notRestoredReasons, and scrubs the name", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+      const options = posthog.__getState().options as {
+        session_recording?: {
+          maskCapturedNetworkRequestFn?: (
+            request: Record<string, unknown>,
+          ) => Record<string, unknown> | null | undefined;
+        };
+      };
+      const mask = options.session_recording?.maskCapturedNetworkRequestFn;
+
+      const kept = mask?.({
+        name: "https://api.gogocash.co/offers?code=abc&page=2",
+        entryType: "resource",
+        initiatorType: "fetch",
+        requestBody: '{"code":"abc"}',
+        responseBody: '{"token":"abc"}',
+        requestHeaders: { authorization: "Bearer abc" },
+        responseHeaders: { "set-cookie": "sid=abc" },
+        notRestoredReasons: { url: "https://app.gogocash.co/?referral_id=abc" },
+      });
+      expect(kept?.name).toBe("https://api.gogocash.co/offers?page=2");
+      expect(kept).toMatchObject({
+        entryType: "resource",
+        initiatorType: "fetch",
+      });
+      for (const field of [
+        "requestBody",
+        "responseBody",
+        "requestHeaders",
+        "responseHeaders",
+        "notRestoredReasons",
+      ]) {
+        expect(kept?.[field], field).toBeUndefined();
+      }
+    });
+
+    it("after opt-in > rewrites a first-landing pair an earlier build stored, so /flags sends none of its codes", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      posthog.__setProperty("$initial_person_info", {
+        r: "https://app.gogocash.co/auth/line-callback?code=abc&state=xyz",
+        u: "https://app.gogocash.co/?referral_id=64f0c0ffee&utm_source=line#tgWebAppData=x",
+      });
+
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      expect(posthog.get_property("$initial_person_info")).toEqual({
+        r: "https://app.gogocash.co/auth/line-callback",
+        u: "https://app.gogocash.co/?utm_source=line",
+      });
+      const methods = posthog.__getState().calls.map((c) => c.method);
+      expect(methods.filter((method) => method === "register")).toHaveLength(1);
+      expect(methods.indexOf("register")).toBeGreaterThan(
+        methods.indexOf("opt_in_capturing"),
+      );
+    });
+
+    it("PIN: after opt-in > leaves a clean stored pair alone", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      const clean = {
+        r: "$direct",
+        u: "https://app.gogocash.co/shops?utm_source=line",
+      };
+      posthog.__setProperty("$initial_person_info", clean);
+
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      expect(posthog.get_property("$initial_person_info")).toEqual(clean);
+      expect(posthog.__getState().calls.map((c) => c.method)).not.toContain(
+        "register",
+      );
+    });
+
+    it("after re-grant > rewrites the pair stored while consent was withdrawn, so /flags sends none of its codes", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: false },
+      );
+      // Withdrawal clears posthog-js's stored pair. The re-grant's $opt_in stores
+      // a fresh raw pair, and init is skipped because the key is unchanged.
+      posthog.__setProperty("$initial_person_info", {
+        r: "https://app.gogocash.co/auth/line-callback?code=abc&state=xyz",
+        u: "https://app.gogocash.co/?referral_id=64f0c0ffee&utm_source=line#tgWebAppData=x",
+      });
+      const registerCount = () =>
+        posthog
+          .__getState()
+          .calls.filter((c) => c.method === "register").length;
+      const before = registerCount();
+
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      expect(registerCount()).toBe(before + 1);
+      expect(posthog.get_property("$initial_person_info")).toEqual({
+        r: "https://app.gogocash.co/auth/line-callback",
+        u: "https://app.gogocash.co/?utm_source=line",
+      });
+    });
+
+    it("after opt-in > keeps the other keys of a stored pair when it rewrites the landing URLs", async () => {
+      const { createPostHogClient, posthog } = await loadWebFactory();
+      posthog.__setProperty("$initial_person_info", {
+        r: "https://app.gogocash.co/auth/line-callback?code=abc",
+        u: "https://app.gogocash.co/?code=abc",
+        extra: "kept",
+      });
+
+      createPostHogClient(
+        { posthogKey: "phc_web" },
+        { analyticsConsentGranted: true },
+      );
+
+      expect(posthog.get_property("$initial_person_info")).toEqual({
+        r: "https://app.gogocash.co/auth/line-callback",
+        u: "https://app.gogocash.co/",
+        extra: "kept",
+      });
+    });
   });
 
   it("given consent withdrawn > then opts out without flush", async () => {

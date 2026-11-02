@@ -817,7 +817,9 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'Email changed' })
   async changeEmail(@Req() req: Request, @Body() body: ChangeEmailDto) {
     const id = (req['user'] as { sub?: string })?.sub ?? '';
-    const result = await this.auth.changeEmail({
+    // #4430 item 2: the change ends every other session; this device gets a
+    // fresh pair in the answer: { user, token, refresh_token }.
+    const result = await this.auth.changeEmailKeepingThisSession({
       userId: id,
       tempToken: body.temp_token,
       reauthProof: body.reauth_proof,

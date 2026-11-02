@@ -567,7 +567,7 @@ export class MissingOrdersService {
     ]);
 
     return {
-      data: await this.presentClaims(data, false),
+      data: await this.presentClaims(data),
       meta: {
         total,
         page,
@@ -597,7 +597,7 @@ export class MissingOrdersService {
       .limit(PARTNER_PAID_SCAN_CAP)
       .lean()
       .exec();
-    const presented = await this.presentClaims(candidates, false);
+    const presented = await this.presentClaims(candidates);
     const wantPaid = stage === 'paid';
     const matched = presented.filter(
       (claim) => isPartnerPaid(claim.partnerSettlement) === wantPaid,
@@ -627,7 +627,7 @@ export class MissingOrdersService {
       access,
     );
 
-    const [claim] = await this.presentClaims([order], true);
+    const [claim] = await this.presentClaims([order]);
     if (!claim) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
@@ -684,14 +684,14 @@ export class MissingOrdersService {
   }
 
   /**
-   * Detail carries `trackedConversions`, which the shipped claim page already
-   * reads. The list does not: putting them on a row would show Tracking
-   * before the Page 5 follow-up. `partnerSettlement` is on both, and that
-   * page does not read it yet.
+   * List rows and the detail both carry `trackedConversions` (#3502), so the
+   * list can show Tracking (`AdminV2MissingOrderClaim` in the redesign
+   * contract). They are the rows the settlement already reads, each read with
+   * its own claimant's id, so a row never shows another member's conversion
+   * and the list makes no extra read.
    */
   private async presentClaims(
     rows: readonly unknown[],
-    withTrackedConversions: boolean,
   ): Promise<MissingOrderClaimDto[]> {
     const claims = rows.map((row) =>
       toMissingOrderClaim(row as Record<string, unknown>),
@@ -710,9 +710,7 @@ export class MissingOrdersService {
       const settlement = settleConversions(raw, pricing);
       return {
         ...claim,
-        ...(withTrackedConversions
-          ? { trackedConversions: raw.map(toTrackedConversion) }
-          : {}),
+        trackedConversions: raw.map(toTrackedConversion),
         partnerSettlement: settlement,
         expectedCashback: settlement?.cashback ?? null,
       };

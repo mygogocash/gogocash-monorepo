@@ -405,6 +405,72 @@ describe("FormOffer upsize cash line (#3129)", () => {
     });
   });
 
+  // #4939 AC 10, #5176 (review L4 of #5142): at
+  // MEMBER_RATE_CEILING_REFUSE_ENABLED `1` the API refuses an upsize line
+  // raised above the partner limit; the form shows the API's message.
+  it("U4: given an upsize line the API refuses with 409 MEMBER_RATE_ABOVE_PARTNER > then the API's message is shown and the edit stays open", async () => {
+    const refused =
+      "Upsize Phones 4.9% is above what the partner pays after our 30% fee. Set it to at most 2.94%.";
+    // The axios client rejects with the response (`client.ts` interceptor).
+    mocks.patch.mockRejectedValue({
+      status: 409,
+      data: {
+        statusCode: 409,
+        code: "MEMBER_RATE_ABOVE_PARTNER",
+        message: refused,
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Harness
+          loadedForm={baseForm({
+            upsize_all_product_types: false,
+            upsize_start_date: "2026-07-01",
+            upsize_product_types: [
+              {
+                name: "Phones",
+                pay_in: "cashback",
+                commission_info: "2.94",
+              },
+            ],
+          })}
+        />
+      </QueryClientProvider>,
+    );
+
+    const section = document.getElementById("offer-section-upsize")!;
+    await user.click(within(section).getByRole("button", { name: "Edit" }));
+    await user.click(within(section).getByRole("button", { name: "Action" }));
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    // A raw 7% at the 30% fee is 4.9% for members, above the API's limit.
+    const raw = within(section).getByRole("textbox", {
+      name: "Raw % for Phones",
+    });
+    await user.clear(raw);
+    await user.type(raw, "7");
+    await user.click(within(section).getByRole("button", { name: "Update" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Save changes" }),
+    );
+
+    expect(await within(section).findByText(refused)).toBeTruthy();
+    expect(mocks.patch).toHaveBeenCalledWith(
+      "/admin/update-offer/offer-1",
+      expect.any(FormData),
+      expect.any(Object),
+    );
+    expect(savedUpsizeLines()[0]).toMatchObject({
+      name: "Phones",
+      commission_info: "4.9",
+    });
+    // Still editing: the save controls are there and nothing was reset.
+    expect(
+      within(section).getByRole("button", { name: "Save changes" }),
+    ).toBeTruthy();
+    expect(mocks.fetchOffers).not.toHaveBeenCalled();
+  });
+
   it("U3: given a saved cash upsize line at 6.37 with no currency > then Edit shows 6.37, and Update and Save keep 6.37 in THB", async () => {
     const user = userEvent.setup();
     render(

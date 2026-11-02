@@ -86,13 +86,17 @@ const PAYOUT_CSV_COLUMNS: readonly CsvColumn[] = [
   // #4361: each row's own currency, last so every column before it keeps its
   // place; the bonus header no longer claims THB for every row.
   { key: "currency", header: "currency" },
+  // 18B: `open` or `final` for a paid bonus the clawback took back, empty
+  // for any other; last, so every column before it keeps its place
+  // (founder, 1 Nov 2026, #4812).
+  { key: "takenBack", header: "taken_back" },
 ];
 
 /** Design-set roles rather than raw sizes: the date box is a small field. */
 const FIELD =
   "text-head-sm h-9 rounded-lg border border-gray-300 bg-white px-2 text-gray-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-400";
 import DatePicker from "@/components/form/date-picker";
-import { BONUS_STATE_LABEL } from "./referralBonusState";
+import { bonusStateLabelOf } from "./referralBonusState";
 
 export default function ReferralPayoutsLedger() {
   const cardList = useAdminCardList();
@@ -201,9 +205,11 @@ export default function ReferralPayoutsLedger() {
     />
   );
 
+  // 18B (#4812, R119): a paid bonus the clawback took back says so beside its
+  // amount; the amount itself stays gross (founder, R119).
   const statusCell = (r: ReferralPayoutRow) => (
     <span className="text-head-sm font-medium text-gray-900 dark:text-white">
-      {BONUS_STATE_LABEL[r.state]}
+      {bonusStateLabelOf(r.state, r.takenBack)}
     </span>
   );
 
@@ -341,7 +347,10 @@ export default function ReferralPayoutsLedger() {
                             ? `${r.bonus.toLocaleString()} ${currencyOf(r)}`
                             : "—",
                       },
-                      { label: "Status", value: BONUS_STATE_LABEL[r.state] },
+                      {
+                        label: "Status",
+                        value: bonusStateLabelOf(r.state, r.takenBack),
+                      },
                     ]}
                     actions={actionsMenu(r)}
                   />

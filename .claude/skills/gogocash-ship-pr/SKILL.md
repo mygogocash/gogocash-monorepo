@@ -25,8 +25,18 @@ Promotion to preview or production is a separate instruction.
 ## 1. Scope and account
 
 - List everything finished but not yet in a PR: `git status --short` and
-  `git log origin/main..HEAD --oneline`. Ship it in **one PR** unless told
-  otherwise. Separate commits inside it are fine. Stage explicit paths only.
+  `git log origin/main..HEAD --oneline`. Prefer **one PR** when the counted
+  diff stays small. Run `node scripts/pr-size.mjs` (advisory; exits 0 on size
+  findings). At ≥ ~400 counted lines (excl. lockfiles/generated), **split into
+  stacked, verifiable units** instead of one giant PR — see
+  `knowledge/delivery/stacked-prs.md`. Put a `## Stack` block in every PR body
+  (order, base branch, depends-on / unlocks). Do not open a new PR stacked on
+  another open PR for the same card (`Part of #N`); wait until that PR merges,
+  then branch from `main`. Stage explicit paths only.
+- **CI note:** Depot `ci.yml` / `devsecops.yml` only run for PRs into `main`.
+  Upper stack layers (base = another branch) get no CI until they retarget
+  `main` or the founder opts into CI-on-all-bases (Depot cost). Do **not**
+  widen those workflow branch filters yourself.
 - The `gh` account flips back to `kunanon-ui`, which cannot see the repo:
 
 ```bash
@@ -64,9 +74,19 @@ gh pr create --repo mygogocash/gogocash-monorepo --base main --head <branch> \
 ```
 
 Body:
+- `## Risk tier`: paste the output of
+  `node scripts/risk-tier.mjs --base origin/main` (SUGGESTED labels only —
+  never auto-apply them with `gh label` / the API).
 - `## What`: the change per surface, OTA or native, and the flag posture.
+- `## Blast radius` / `## Test-first evidence` / `## Proof artifacts` as in
+  `.github/pull_request_template.md`.
 - `## Verification`: each command with its PASS/FAIL count, plus RED-before-GREEN
   evidence.
+- `## Proof`: attach verify-gogocash artifacts (screenshots / short video /
+  `verdict.md` / test stdout) from gitignored `.verify-evidence/<branch>/`.
+  Run `node .cursor/skills/verify-gogocash/scripts/doctor.mjs` then the matching
+  drive helper (admin sign-in is the default smoke). Done means proof on the
+  PR, not a prose claim. Mirror skill: `.claude/skills/gogocash-verify/`.
 - The attribution line.
 
 Link the PR to the T3 thread when `link_pull_request` exists.
@@ -88,11 +108,14 @@ SHA you checked:
 
 ### Several PRs in one go
 
-`main`'s `ci.yml` cancels a running build when the next push lands
-(`cancel-in-progress`) and path-filters each push against its parent only. Merge
-four PRs within a minute and the tip's green gate tests only the last PR's
-paths. After the tip's gate finishes, re-run the cancelled build whose filter
-covers the rest (a root `package.json` change schedules every area):
+`ci.yml` concurrency is `ci-${{ github.head_ref || github.sha }}` with
+`cancel-in-progress: true`. PR pushes key on the branch (`head_ref`), so a newer
+push cancels that PR's older run. Main pushes key on the commit SHA (`head_ref`
+is empty), so one main commit never cancels another. Path filters still compare
+each push against its parent only. Merge four PRs within a minute and the tip's
+green gate tests only the last PR's paths. After the tip's gate finishes, re-run
+the cancelled PR build whose filter covers the rest (a root `package.json`
+change schedules every area):
 
 ```bash
 depot ci workflow list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --sha <prefix> -o json

@@ -64,6 +64,7 @@ import {
 import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
+import { ReauthProofService } from 'src/auth/reauth-proof.service';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -112,6 +113,55 @@ const queryResult = <T>(value: T) => {
   return query;
 };
 
+type ProofRow = Record<string, unknown>;
+
+/** #4661: evaluates a ReauthProofService.consume filter the way Mongo would, for the fields it uses. */
+function proofRowMatches(row: ProofRow, filter: ProofRow): boolean {
+  return Object.entries(filter).every(([key, condition]) => {
+    const value = row[key];
+    if (condition instanceof Types.ObjectId) {
+      return value instanceof Types.ObjectId && value.equals(condition);
+    }
+    if (condition && typeof condition === 'object') {
+      const time = value instanceof Date ? value.getTime() : undefined;
+      if (time === undefined) return false;
+      if ('$gt' in condition) {
+        return time > (condition as { $gt: Date }).$gt.getTime();
+      }
+      if ('$gte' in condition) {
+        return time >= (condition as { $gte: Date }).$gte.getTime();
+      }
+      return false;
+    }
+    return value === condition;
+  });
+}
+
+/** #4661: an in-memory `reauth_proofs` store behind the real ReauthProofService. */
+function makeReauthProofModel() {
+  const rows: ProofRow[] = [];
+  return {
+    rows,
+    create: jest.fn(async (doc: ProofRow) => {
+      const row = { ...doc, user_id: new Types.ObjectId(String(doc.user_id)) };
+      rows.push(row);
+      return row;
+    }),
+    findOneAndUpdate: jest.fn(
+      (filter: ProofRow, update: { $set: ProofRow }, options?: ProofRow) => ({
+        exec: async () => {
+          const row = rows.find((candidate) =>
+            proofRowMatches(candidate, filter),
+          );
+          if (!row) return null;
+          Object.assign(row, update.$set);
+          return options?.returnDocument === 'after' ? { ...row } : null;
+        },
+      }),
+    ),
+  };
+}
+
 interface Mocks {
   service: WithdrawService;
   userModel: ModelMock;
@@ -143,6 +193,8 @@ interface Mocks {
   gogopassIndexReadiness: { assertReady: jest.Mock };
   marketAvailability: { getAvailability: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
+  reauthProofModel: ReturnType<typeof makeReauthProofModel>;
+  reauthProofs: ReauthProofService;
 }
 
 async function buildService(): Promise<Mocks> {
@@ -276,6 +328,11 @@ async function buildService(): Promise<Mocks> {
     }),
   };
 
+  // #4661: the real proof service over an in-memory store, so the manual
+  // route's proof checks run as they do in production.
+  const reauthProofModel = makeReauthProofModel();
+  const reauthProofs = new ReauthProofService(reauthProofModel as never);
+
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       WithdrawService,
@@ -333,6 +390,7 @@ async function buildService(): Promise<Mocks> {
         provide: MarketAvailabilityService,
         useValue: marketAvailability,
       },
+      { provide: ReauthProofService, useValue: reauthProofs },
     ],
   }).compile();
 
@@ -361,6 +419,8 @@ async function buildService(): Promise<Mocks> {
     gogopassIndexReadiness,
     marketAvailability,
     legacyManifestCollection,
+    reauthProofModel,
+    reauthProofs,
   };
 }
 
@@ -1539,6 +1599,11 @@ describe('WithdrawService', () => {
       // #3483: the conversion path first checks the key was not already
       // spent on a reward record.
       mocks.walletAdjustmentModel.findOne.mockReturnValue(queryResult(null));
+      // #5124: the grant locks the member row in its transaction and reads
+      // the frozen flag from it. Not frozen here.
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: async () => ({ _id: rewardUserId }) }),
+      });
     });
 
     afterAll(() => {
@@ -1999,6 +2064,50 @@ describe('WithdrawService', () => {
       );
       expect(mocks.conversionModel.create).toHaveBeenCalled();
     });
+
+    // #5124: Create Reward now refuses a frozen wallet, but quest rank prizes
+    // stay as they are until the founder answers batch question 5.
+    it('pays a winner whose wallet is frozen exactly as before (#5124, pending founder batch question 5)', async () => {
+      mocks.userModel.findById.mockResolvedValue({
+        _id: winnerId,
+        wallet_frozen: true,
+      });
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({ _id: winnerId, wallet_frozen: true }),
+        }),
+      });
+      const created = { _id: new Types.ObjectId() };
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+
+      const result = await mocks.service.distributeQuestRank(
+        body,
+        commandKey,
+        actor,
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          offer_name: 'reward_conversion_quest',
+          conversion_status: 'approved',
+          quest_synthetic_reward: true,
+          payout: 1200,
+          currency: 'THB',
+          user_id: winnerId,
+          adv_sub3: questId,
+          adv_sub5: '1',
+          quest_payout_key: commandKey,
+        }),
+      );
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      // No member lock and no frozen-wallet read on the quest path.
+      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -2393,6 +2502,500 @@ describe('WithdrawService', () => {
           'manual-idem-concurrent',
         ),
       ).rejects.toMatchObject({ status: 409 });
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // #4661: the manual MiniPay payout wallet. A MiniPay sign-up is paid only to
+  // its MiniPay sign-in wallet unless it just proved it is them (#4417); such a
+  // payout waits out a cool-down before an admin may mark it paid.
+  // ---------------------------------------------------------------------------
+  describe('#4661 manual payout wallet', () => {
+    const STEP_UP_ENV = 'ADD_SIGN_IN_STEP_UP_ENABLED';
+    const OTHER_WALLET = '0x' + 'c'.repeat(40);
+    const DRIFTED_ADDRESS = '0x' + 'd'.repeat(40);
+    // The founder's 72 hours (PAYOUT_WALLET_COOLDOWN_MS).
+    const COOLDOWN_MS = 72 * 60 * 60 * 1000;
+    const usdLane = {
+      fee_withdraw_usd: 1,
+      minimum_withdraw_usd: 5,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 1,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+    let savedStepUp: string | undefined;
+
+    beforeEach(() => {
+      savedStepUp = process.env[STEP_UP_ENV];
+      delete process.env[STEP_UP_ENV];
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(usdLane),
+      });
+    });
+
+    afterEach(() => {
+      if (savedStepUp === undefined) delete process.env[STEP_UP_ENV];
+      else process.env[STEP_UP_ENV] = savedStepUp;
+    });
+
+    const stepUpOn = () => {
+      process.env[STEP_UP_ENV] = '1';
+    };
+
+    /** A MiniPay sign-up: id_firebase names its wallet, and address still does. */
+    const miniPayMember = (extra: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(VALID_USER_ID),
+      email: 'member@gogocash.co',
+      username: 'MiniPay 0xaaaa',
+      id_firebase: SIGN_IN_WALLET_ID,
+      address: VALID_ADDRESS,
+      ...extra,
+    });
+
+    /** A LINE sign-up on the stablecoin lane: no MiniPay sign-in wallet. */
+    const lineMember = () => ({
+      _id: new Types.ObjectId(VALID_USER_ID),
+      email: 'member@gogocash.co',
+      username: 'line member',
+      id_firebase: 'line_U123',
+      provider: 'line',
+      address: '',
+    });
+
+    const arrangeManual = (user: Record<string, unknown>) => {
+      mocks.userModel.findOne.mockResolvedValue(user);
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.create.mockImplementation(
+        async (rows: Array<Record<string, unknown>>) => [
+          { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
+        ],
+      );
+    };
+
+    const requestManual = (
+      address: string,
+      key: string,
+      reauthProof?: string,
+    ) =>
+      mocks.service.createManualWithdrawRequest(
+        {
+          address,
+          currency: 'USDT',
+          amount: 50,
+          ...(reauthProof ? { reauth_proof: reauthProof } : {}),
+        } as never,
+        VALID_USER_ID,
+        key,
+      );
+
+    const persistedRow = () =>
+      mocks.withdrawModel.create.mock.calls[0][0][0] as Record<string, unknown>;
+
+    const issueProof = async (
+      options: { userId?: string; purpose?: string; now?: Date } = {},
+    ) => {
+      const userId = options.userId ?? VALID_USER_ID;
+      const { proof } = await mocks.reauthProofs.issue({
+        userId,
+        purpose: (options.purpose ?? 'payout_wallet') as never,
+        method: 'password',
+        subject: userId,
+        now: options.now,
+      });
+      return proof;
+    };
+
+    const proofStatuses = () =>
+      mocks.reauthProofModel.rows.map((row) => row.status);
+
+    const refusedWith = (status: number, code: string) => ({
+      status,
+      response: expect.objectContaining({ code }),
+    });
+
+    it('PIN (#4661): createManualWithdrawRequest > given a MiniPay sign-up paid to its sign-in wallet with step-up off > then it is created as before and no proof is read', async () => {
+      arrangeManual(miniPayMember());
+
+      await expect(
+        requestManual(VALID_ADDRESS, 'wallet-pin-off'),
+      ).resolves.toMatchObject({ success: true, reused: false });
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      expect(persistedRow().address).toBe(VALID_ADDRESS);
+      expect(mocks.reauthProofModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('PIN (#4661): createManualWithdrawRequest > given its sign-in wallet in another letter case with step-up on and no proof > then it is created as before', async () => {
+      stepUpOn();
+      arrangeManual(miniPayMember());
+
+      await expect(
+        requestManual('0x' + 'A'.repeat(40), 'wallet-pin-on'),
+      ).resolves.toMatchObject({ success: true, reused: false });
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.reauthProofModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given the sign-in wallet > then the row records payout_address_differs_from_signin_wallet false and no step-up fields', async () => {
+      arrangeManual(miniPayMember());
+
+      await requestManual(VALID_ADDRESS, 'wallet-flag-false');
+
+      expect(persistedRow()).toMatchObject({
+        payout_address_differs_from_signin_wallet: false,
+      });
+      expect(persistedRow()).not.toHaveProperty('payout_wallet_step_up_method');
+      expect(persistedRow()).not.toHaveProperty(
+        'payout_wallet_cooldown_ends_at',
+      );
+    });
+
+    it('#4661: createManualWithdrawRequest > given another wallet with step-up off > then 403 PAYOUT_WALLET_NOT_SIGN_IN_WALLET before the lock, and nothing is reserved or notified', async () => {
+      arrangeManual(miniPayMember());
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-other-off'),
+      ).rejects.toMatchObject(
+        refusedWith(403, 'PAYOUT_WALLET_NOT_SIGN_IN_WALLET'),
+      );
+      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given another wallet and a valid proof with step-up off > then it is refused and the proof is not spent', async () => {
+      arrangeManual(miniPayMember());
+      const proof = await issueProof();
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-other-off-proof', proof),
+      ).rejects.toMatchObject(
+        refusedWith(403, 'PAYOUT_WALLET_NOT_SIGN_IN_WALLET'),
+      );
+      expect(proofStatuses()).toEqual(['issued']);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given another wallet with step-up on and no proof > then 400 PAYOUT_WALLET_PROOF_REQUIRED before the lock', async () => {
+      stepUpOn();
+      arrangeManual(miniPayMember());
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-no-proof'),
+      ).rejects.toMatchObject(refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'));
+      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given another wallet with step-up on and a stale proof > then 400 PAYOUT_WALLET_PROOF_REQUIRED and the proof stays unspent', async () => {
+      stepUpOn();
+      arrangeManual(miniPayMember());
+      // Issued 11 minutes ago: past the 10-minute proof life (REAUTH_PROOF_TTL_MS).
+      const proof = await issueProof({
+        now: new Date(Date.now() - 11 * 60_000),
+      });
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-stale-proof', proof),
+      ).rejects.toMatchObject(refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'));
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(proofStatuses()).toEqual(['issued']);
+    });
+
+    it.each([
+      ['another purpose', { purpose: 'social_link' }],
+      ['another member', { userId: new Types.ObjectId().toString() }],
+    ] as const)(
+      '#4661: createManualWithdrawRequest > given another wallet with step-up on and a proof for %s > then it is refused and that proof is not spent',
+      async (_what, options) => {
+        stepUpOn();
+        arrangeManual(miniPayMember());
+        const proof = await issueProof(options);
+
+        await expect(
+          requestManual(OTHER_WALLET, 'wallet-wrong-proof', proof),
+        ).rejects.toMatchObject(
+          refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'),
+        );
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+        expect(proofStatuses()).toEqual(['issued']);
+      },
+    );
+
+    it('#4661: createManualWithdrawRequest > given another wallet with step-up on and a proof issued before the last sign-out everywhere > then it is refused', async () => {
+      stepUpOn();
+      arrangeManual(
+        miniPayMember({ sessions_revoked_at: new Date(Date.now() - 60_000) }),
+      );
+      const proof = await issueProof({
+        now: new Date(Date.now() - 5 * 60_000),
+      });
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-revoked-proof', proof),
+      ).rejects.toMatchObject(refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'));
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given another wallet with step-up on and a fresh payout_wallet proof > then it is created, flagged, starts the cool-down and spends the proof once', async () => {
+      stepUpOn();
+      arrangeManual(miniPayMember());
+      const proof = await issueProof();
+      const before = Date.now();
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-proven', proof),
+      ).resolves.toMatchObject({ success: true, reused: false });
+      const after = Date.now();
+
+      const row = persistedRow();
+      expect(row).toMatchObject({
+        address: OTHER_WALLET,
+        payout_address_differs_from_signin_wallet: true,
+        payout_wallet_step_up_method: 'password',
+      });
+      const endsAt = (row.payout_wallet_cooldown_ends_at as Date).getTime();
+      expect(endsAt).toBeGreaterThanOrEqual(before + COOLDOWN_MS);
+      expect(endsAt).toBeLessThanOrEqual(after + COOLDOWN_MS);
+      expect(proofStatuses()).toEqual(['consumed']);
+
+      // Single use: the same proof cannot name the wallet again.
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-proven-again', proof),
+      ).rejects.toMatchObject(refusedWith(400, 'PAYOUT_WALLET_PROOF_REQUIRED'));
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('#4661: createManualWithdrawRequest > given a MiniPay sign-up whose stored address names another wallet > then even its sign-in wallet is refused while step-up is off (the #4655 rule)', async () => {
+      arrangeManual(miniPayMember({ address: DRIFTED_ADDRESS }));
+
+      await expect(
+        requestManual(VALID_ADDRESS, 'wallet-drifted'),
+      ).rejects.toMatchObject(
+        refusedWith(403, 'PAYOUT_WALLET_NOT_SIGN_IN_WALLET'),
+      );
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#4661: createManualWithdrawRequest > given an account that does not sign in with a MiniPay wallet > then it is created as before, flagged for the admin, with no cool-down and no proof read', async () => {
+      arrangeManual(lineMember());
+
+      await expect(
+        requestManual(OTHER_WALLET, 'wallet-line'),
+      ).resolves.toMatchObject({ success: true, reused: false });
+
+      expect(persistedRow()).toMatchObject({
+        address: OTHER_WALLET,
+        payout_address_differs_from_signin_wallet: true,
+      });
+      expect(persistedRow()).not.toHaveProperty(
+        'payout_wallet_cooldown_ends_at',
+      );
+      expect(mocks.reauthProofModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    const manualRow = (extra: Record<string, unknown> = {}) => ({
+      _id: VALID_WITHDRAW_ID,
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      address: VALID_ADDRESS,
+      amount_net: 50,
+      chain: 'CELO',
+      currency: 'USDT',
+      method: 'minipay_manual',
+      withdraw_mode: 'manual',
+      status: 'pending',
+      ...extra,
+    });
+    const arrangePayable = () => {
+      const evidence = jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(
+        manualRow({
+          status: 'paid',
+          tx_hash: VALID_TX_HASH,
+          paid_at: new Date(),
+        }),
+      );
+      return evidence;
+    };
+    const pay = () =>
+      mocks.service.markWithdrawPaid(
+        VALID_WITHDRAW_ID,
+        manualPaidDto(),
+        adminActor('admin-99'),
+      );
+
+    it('#4661: markWithdrawPaid > given a payout to another wallet inside its cool-down > then 409 PAYOUT_WALLET_COOLDOWN before the receipt check or any write', async () => {
+      const evidence = arrangePayable();
+      mocks.withdrawModel.findById.mockResolvedValue(
+        manualRow({
+          payout_address_differs_from_signin_wallet: true,
+          payout_wallet_step_up_method: 'password',
+          payout_wallet_cooldown_ends_at: new Date(Date.now() + 60 * 60_000),
+        }),
+      );
+
+      await expect(pay()).rejects.toMatchObject(
+        refusedWith(409, 'PAYOUT_WALLET_COOLDOWN'),
+      );
+      expect(evidence).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('#4661: markWithdrawPaid > given a cool-down end that is not a date > then it is refused the same way (fail closed)', async () => {
+      const evidence = arrangePayable();
+      mocks.withdrawModel.findById.mockResolvedValue(
+        manualRow({ payout_wallet_cooldown_ends_at: 'not-a-date' }),
+      );
+
+      await expect(pay()).rejects.toMatchObject(
+        refusedWith(409, 'PAYOUT_WALLET_COOLDOWN'),
+      );
+      expect(evidence).not.toHaveBeenCalled();
+    });
+
+    it('PIN (#4661): markWithdrawPaid > given a payout to another wallet after its cool-down > then it is marked paid', async () => {
+      arrangePayable();
+      mocks.withdrawModel.findById.mockResolvedValue(
+        manualRow({
+          payout_address_differs_from_signin_wallet: true,
+          payout_wallet_step_up_method: 'password',
+          payout_wallet_cooldown_ends_at: new Date(Date.now() - 1_000),
+        }),
+      );
+
+      await expect(pay()).resolves.toMatchObject({ success: true });
+    });
+
+    const arrangeLegacy = (user: Record<string, unknown>) => {
+      mocks.userModel.findOne.mockResolvedValue(user);
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        data: [{ conversion_id: 1 }],
+        netAmount: 1000,
+        netAmountTHB: 1000,
+      } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.create.mockResolvedValue([{ _id: 'w1' }]);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
+        _id: 'w1',
+        status: 'pending',
+        tx_hash_record: '0xrecord',
+      });
+      return jest
+        .spyOn(mocks.service, 'createRecordOnChain')
+        .mockResolvedValue('0xrecord' as never);
+    };
+    const legacyWithdraw = (address: string, key: string) =>
+      mocks.service.create(
+        {
+          address,
+          amount_net: 10,
+          amount_total: 10,
+          currency: 'USD',
+          chain: 137,
+          conversion_ids: [1],
+        } as never,
+        VALID_USER_ID,
+        key,
+      );
+
+    it.each([
+      ['a MiniPay sign-up naming another wallet', () => miniPayMember()],
+      ['an account with no MiniPay sign-in wallet', () => lineMember()],
+    ] as const)(
+      '#4661: create (legacy POST /withdraw) > given %s and no active authorization > then 403 PAYOUT_WALLET_NOT_SIGN_IN_WALLET and nothing is reserved or recorded on chain',
+      async (_what, user) => {
+        const onChain = arrangeLegacy(user());
+
+        await expect(
+          legacyWithdraw(OTHER_WALLET, 'legacy-other'),
+        ).rejects.toMatchObject(
+          refusedWith(403, 'PAYOUT_WALLET_NOT_SIGN_IN_WALLET'),
+        );
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+        expect(onChain).not.toHaveBeenCalled();
+      },
+    );
+
+    it('PIN (#4661): create (legacy POST /withdraw) > given a MiniPay sign-up naming its own sign-in wallet > then the reservation is created as before', async () => {
+      arrangeLegacy(miniPayMember());
+
+      await legacyWithdraw(VALID_ADDRESS, 'legacy-own');
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.withdrawModel.create.mock.calls[0][0][0].address).toBe(
+        VALID_ADDRESS,
+      );
+    });
+
+    it('PIN (#4661): createBankTransfer > given a MiniPay sign-up with step-up off > then the bank withdrawal is created as before, with none of the payout-wallet fields', async () => {
+      mocks.userModel.findOne.mockResolvedValue(
+        miniPayMember({ username: 'alice' }),
+      );
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 50,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 40, netAmountTHB: 1234.567 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockImplementation(
+        async (rows: Array<Record<string, unknown>>) => [
+          { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
+        ],
+      );
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          bank_name: 'KBANK',
+          amount_net: 1234.56,
+          amount_total: 1234.56,
+          currency: 'THB',
+        } as never,
+        VALID_USER_ID,
+        'idem-bank-minipay-member',
+      );
+
+      const row = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(row).toMatchObject({ method: 'bank_transfer' });
+      expect(row).not.toHaveProperty(
+        'payout_address_differs_from_signin_wallet',
+      );
+      expect(row).not.toHaveProperty('payout_wallet_cooldown_ends_at');
     });
   });
 

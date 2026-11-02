@@ -8,7 +8,7 @@ import type { MemberChip } from "./memberModel";
 
 // design-ok: #F3C2AE and #FFFBF9 are the board's danger line and fill.
 const CARD =
-  "rounded-ggc-xl flex max-w-[1040px] flex-col gap-3 border border-[#F3C2AE] bg-[#FFFBF9] px-5 py-[18px]";
+  "rounded-ggc-xl flex max-w-[1040px] flex-col gap-3 border border-[#F3C2AE] bg-[#FFFBF9] dark:bg-ggc-danger-soft px-5 py-[18px]";
 // control-ok: the board's 36px delete button, bold, in its resting grey.
 const DELETE =
   "rounded-ggc-md bg-ggc-line text-ggc-ink-faint font-ggc text-ggc-body h-9 self-start border-0 px-4 font-bold";

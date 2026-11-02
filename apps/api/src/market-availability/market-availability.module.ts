@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
@@ -10,9 +11,12 @@ import {
   LegalDocument,
   LegalDocumentSchema,
 } from '../legal-documents/schemas/legal-document.schema';
+import { User, UserSchema } from '../user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
 import { MarketAvailabilityService } from './market-availability.service';
+import { MarketsSummaryService } from './markets-summary.service';
 import {
   MarketAvailabilityEntry,
   MarketAvailabilityEntrySchema,
@@ -36,12 +40,22 @@ import {
       // module never writes either collection.
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: LegalDocument.name, schema: LegalDocumentSchema },
+      // Read-only, for the market counts (#4361): members and sign-ups per
+      // market, and the withdrawals waiting for review. Never written here.
+      { name: User.name, schema: UserSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
     ]),
     AdminActivityModule,
+    AdminScopeModule,
     CountriesModule,
   ],
   controllers: [AdminMarketAvailabilityController],
-  providers: [MarketAvailabilityService, AuthAdminGuard, RolesGuard],
+  providers: [
+    MarketAvailabilityService,
+    MarketsSummaryService,
+    AuthAdminGuard,
+    RolesGuard,
+  ],
   exports: [MarketAvailabilityService],
 })
 export class MarketAvailabilityModule {}

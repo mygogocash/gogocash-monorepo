@@ -113,6 +113,16 @@ function userModelFor({
     findById: jest.fn((id: unknown) =>
       chain(String(id) === UPLINE ? upline : viewed),
     ),
+    // Honours the market clause the way Mongo would, so a test can tell a
+    // scoped inviter read from an unscoped one.
+    findOne: jest.fn((filter: Record<string, any>) => {
+      const markets: unknown[] | undefined = filter?.market?.$in;
+      const visible =
+        upline &&
+        String(filter?._id) === UPLINE &&
+        (!markets || markets.includes(upline.market ?? null));
+      return chain(visible ? upline : null);
+    }),
     friendFilters,
     friendQueries,
   };
@@ -382,6 +392,47 @@ describe('one member referral summary', () => {
     await expect(
       service.getUserSummary(INVITER, {}, TH_ACCESS),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  /*
+   * The member is in the admin's markets, but the inviter is not. The header
+   * must not print a name or an id from a market this admin cannot see.
+   */
+  it('hides an inviter outside the admin own countries', async () => {
+    const userModel = userModelFor({
+      viewed: {
+        _id: INVITER,
+        market: 'TH',
+        referred_by: UPLINE,
+        username: 'charlie_lee_3',
+      },
+      upline: { _id: UPLINE, market: 'VN', username: 'diana_kim_4' },
+    });
+    const service = makeService(userModel);
+
+    const result = await service.getUserSummary(INVITER, {}, TH_ACCESS);
+
+    expect(result.invited_by).toBeNull();
+  });
+
+  it('shows an inviter inside the admin own countries', async () => {
+    const userModel = userModelFor({
+      viewed: {
+        _id: INVITER,
+        market: 'TH',
+        referred_by: UPLINE,
+        username: 'charlie_lee_3',
+      },
+      upline: { _id: UPLINE, market: 'TH', username: 'diana_kim_4' },
+    });
+    const service = makeService(userModel);
+
+    const result = await service.getUserSummary(INVITER, {}, TH_ACCESS);
+
+    expect(result.invited_by).toEqual({
+      _id: UPLINE,
+      username: 'diana_kim_4',
+    });
   });
 
   it('404s a member who does not exist', async () => {

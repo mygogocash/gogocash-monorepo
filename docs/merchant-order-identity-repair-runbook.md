@@ -133,6 +133,12 @@ refused. Every other programme keeps the whole-order claim. Add an id only after
 a read-only check shows that its multi-conversion orders each belong to one
 member and never repeat a product.
 
+If a product is repeated inside one order of these programmes, both lines
+resolve to the same claim, so the second parks for review
+(`merchant_order_identity_conflict`) and raises the daily ops email. That is
+intentional: the admission check above requires no repeated product, and a
+repeat is treated as a conflict rather than a second payment.
+
 Read-only checks on 27 Oct: every parked Lotus's line has sibling lines with
 other products, and none matches a stored line's order and product. The 7
 parked Shein SEA rows carry no product and are keyed by their own id.
@@ -146,11 +152,15 @@ run within a 30-minute budget. It runs only while `CRON_ENABLED` and
 then the founder-approved `--apply --confirm`. Then run steps 5 to 8 above for
 the bookkeeping. Production steps still need founder approval.
 
-Lines approved before this change hold only the old whole-order claim (57 for
-Lotus's) or none. Production's ingest finds an Involve row by its conversion
-id, so that does not allow a second payment there. Before the task-v2 journal or
-a named Involve account goes live for these programmes, backfill their line
-claims with the claim audit below (dry run, then a reviewed apply).
+Lines approved before #4156 keep the old whole-order (`v1`) claim for the first
+paid line of that order when one was written; that `v1` claim is not a line
+claim and does not stand in for the per-line (`v2`) keys the fix uses. Sibling
+lines approved after the fix write their `v2` claims as ingest goes. Production
+ingest finds an Involve row by its conversion id, so the missing historical
+line claims do not allow a second payment there today. Before the task-v2
+journal or a named Involve account goes live for these programmes, run the
+scoped line-claim backfill below (dry run, then a reviewed apply) so those
+paths see the same fence.
 
 ## Merchant-order claim audit
 
@@ -159,3 +169,21 @@ order line for Shopee and the line-item programmes, so it reports missing
 claims and `ready: false` until its own reviewed apply. That only gates manual
 conversion intake (`CONVERSION_MERCHANT_ORDER_CLAIMS_READY`); ingestion writes
 claims as it goes.
+
+### Scoped line-claim backfill for the three programmes (#4952)
+
+Before task-v2 or a named Involve account goes live for Lotus's TH, Shein SEA
+or Big C (TH), backfill only their missing `adv_sub2_line` claims. Dry-run is
+the default and writes nothing:
+
+```bash
+npm run migrate:merchant-order-claims -- --line-item-programmes
+```
+
+The JSON receipt includes `scope: "line_item_programmes"`, `missingClaims` and
+`ready`. After a reviewed dry-run receipt, founder-approved apply uses the same
+confirm flags as the full audit (`--apply --confirm-audit-reviewed
+--confirm-target=<hosts>/<db>`). Re-run the dry-run: `missingClaims` must be
+`0` and `ready: true` for the three programmes. This scoped pass does not
+attest full manual-intake readiness and must not flip
+`CONVERSION_MERCHANT_ORDER_CLAIMS_READY`.

@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { IconButton } from "../ui/Button";
 
 /**
  * Small pieces the Brands pages share: a section heading row, the red error
- * line, the on/off switch, the saved toast and the confirm dialog. The kit has
- * none of these yet; they stay here until a second page needs them.
+ * line, the on/off switch and the saved toast. The kit has none of these yet;
+ * they stay here until a second page needs them. Confirm dialogs use the
+ * kit's ConfirmDialog.
  */
 
 /** A section's `card-title`, its one-line rule, and its buttons on the right. */
@@ -148,63 +149,6 @@ export function Toast({
         ) : null}
       </span>
       <IconButton label="Close" icon="close" size={28} onClick={onClose} />
-    </div>
-  );
-}
-
-/**
- * A centred confirm dialog over a dimmed page: a title, the body, then the
- * buttons. Escape and the close button call `onClose`; the first button in
- * the footer takes focus when it opens.
- */
-export function Dialog({
-  title,
-  children,
-  footer,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  footer: ReactNode;
-  onClose: () => void;
-}) {
-  const titleId = useId();
-  const footerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    footerRef.current?.querySelector("button")?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[color-mix(in_srgb,var(--color-ggc-ink)_40%,transparent)] px-4 pt-24">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="rounded-ggc-2xl bg-ggc-surface shadow-ggc-dialog flex w-[520px] max-w-full flex-col"
-      >
-        <div className="border-ggc-line flex items-start gap-3 border-b px-6 py-4">
-          <h2
-            id={titleId}
-            className="text-ggc-card-title text-ggc-ink m-0 flex-1 font-bold"
-          >
-            {title}
-          </h2>
-          <IconButton label="Close" icon="close" size={32} onClick={onClose} />
-        </div>
-        <div className="text-ggc-body text-ggc-ink flex flex-col gap-3 px-6 py-4">
-          {children}
-        </div>
-        <div
-          ref={footerRef}
-          className="border-ggc-line flex flex-wrap justify-end gap-2 border-t px-6 py-4"
-        >
-          {footer}
-        </div>
-      </div>
     </div>
   );
 }

@@ -107,4 +107,15 @@ describe('catalog and commerce route guards', () => {
       rolesOnMethod(AdminCommerceController, 'updateOrderStatus'),
     ).toContain('approver');
   });
+
+  it('#4255 pins shop slug-check as a viewer catalog read', () => {
+    expect(guardsOnClass(AdminCatalogController)).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+    expect(rolesOnClass(AdminCatalogController)).toContain('viewer');
+    expect(rolesOnMethod(AdminCatalogController, 'checkShopSlug')).toEqual([]);
+    expect(
+      permissionsOnMethod(AdminCatalogController, 'checkShopSlug'),
+    ).toEqual([]);
+  });
 });

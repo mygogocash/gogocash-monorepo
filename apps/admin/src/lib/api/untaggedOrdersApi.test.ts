@@ -61,6 +61,7 @@ describe("untaggedOrdersApi (#3130)", () => {
           shop: "Lazada Talent",
           count: 6,
           previousCount: 1,
+          brandPageId: null,
         },
       ],
     });

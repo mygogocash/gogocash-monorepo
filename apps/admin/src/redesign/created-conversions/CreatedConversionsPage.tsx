@@ -1,0 +1,171 @@
+"use client";
+
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { apiClient } from "@/lib/api";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type { DataConversion, ResponseConversion } from "@/types/api";
+
+import { formatMoney } from "../format";
+import PageHeader from "../PageHeader";
+import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
+import DateTimeCell from "../ui/DateTimeCell";
+import IdCopy from "../ui/IdCopy";
+import StateBlock from "../ui/StateBlock";
+import StatusPill from "../ui/StatusPill";
+import {
+  createdMemberUserId,
+  createdNote,
+  createdShopName,
+  createdStatusPill,
+} from "./createdModel";
+
+/**
+ * Created conversions (redesign tab 21, #4206). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=created-conversions on `/conversion?tab=created`.
+ *
+ * Boards: 1A list, 1B nothing yet, 1C loading, 1D could not load. Read only —
+ * adding by hand stays switched off. No summary frames.
+ */
+
+const PAGE_SIZE = 10;
+
+export default function CreatedConversionsPage() {
+  const [page, setPage] = useState(1);
+
+  const query = useQuery<ResponseConversion>({
+    queryKey: ["conversion", "created", { page, limit: PAGE_SIZE }] as const,
+    queryFn: () => apiClient.getCreatedConversions({ page, limit: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  const rows = query.data?.data ?? [];
+  const total = query.data?.pagination?.total ?? 0;
+
+  const columns: readonly DataTableColumn<DataConversion>[] = [
+    {
+      key: "when",
+      header: "When",
+      width: "minmax(110px, 0.7fr)",
+      cell: (row) => (
+        <DateTimeCell value={row.datetime_conversion} variant="stack" />
+      ),
+    },
+    {
+      key: "shop",
+      header: "Shop",
+      width: "minmax(160px, 1.3fr)",
+      cell: (row) => (
+        <TextCell
+          strong
+          id={{
+            value: String(row.offer_id),
+            copyLabel: `Copy shop ID ${row.offer_id}`,
+          }}
+        >
+          {createdShopName(row)}
+        </TextCell>
+      ),
+    },
+    {
+      key: "member",
+      header: "Member",
+      width: "minmax(140px, 1fr)",
+      cell: (row) => {
+        const userId = createdMemberUserId(row);
+        return userId ? (
+          <IdCopy id={userId} copyLabel={`Copy user ID ${userId}`} />
+        ) : (
+          <TextCell>—</TextCell>
+        );
+      },
+    },
+    {
+      key: "amount",
+      header: "Amount",
+      width: "minmax(120px, 0.8fr)",
+      cell: (row) => (
+        <TextCell strong>
+          {formatMoney(row.payout, row.currency || "THB")}
+        </TextCell>
+      ),
+    },
+    {
+      key: "note",
+      header: "Note",
+      width: "minmax(160px, 1.2fr)",
+      cell: (row) => <TextCell>{createdNote(row)}</TextCell>,
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "minmax(100px, 0.7fr)",
+      cell: (row) => {
+        const pill = createdStatusPill(row.conversion_status);
+        return pill.kind === "named" ? (
+          <StatusPill status={pill.status} />
+        ) : (
+          <StatusPill label={pill.label} tone={pill.tone} />
+        );
+      },
+    },
+  ];
+
+  let body;
+  if (query.isPending && !query.data) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading created conversions"
+      />
+    );
+  } else if (query.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="created conversions"
+        reason={getApiErrorMessage(query.error, "the server did not answer.")}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  } else if (total === 0) {
+    body = (
+      <StateBlock
+        variant="empty"
+        title="Nothing created yet"
+        text="Hand-added conversions and older quest rewards will show here. Adding by hand is switched off."
+      />
+    );
+  } else {
+    body = (
+      <DataTable
+        title="Created conversions"
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => String(row.conversion_id)}
+        density="list"
+        pager={{
+          page,
+          pageSize: PAGE_SIZE,
+          total,
+          onPageChange: setPage,
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageHeader
+        title="Created conversions"
+        icon="gift"
+        subtitle="Look up a conversion an admin added by hand, or an old quest reward paid as a conversion, and see why it was added. Read only — adding by hand is switched off."
+      />
+      {body}
+    </div>
+  );
+}

@@ -18,40 +18,55 @@ function byLine(event: AdminActivityEvent): string {
   return `By ${event.actor_label || event.actor_id || "an admin"}`;
 }
 
-/**
- * Change history: the admin activity log for one brand or program
- * (`GET /admin/activity?entity_type=…&entity_id=…`), newest first, with who
- * made each change. Only what the server records shows here.
- */
-export default function ChangeHistory({
-  entityType,
-  entityId,
-  description,
-}: {
-  entityType: "brand" | "offer";
+type BrandHistoryProps = {
+  brandId: string;
+  description: string;
+};
+
+type OfferHistoryProps = {
+  entityType: "offer";
   entityId: string;
   description: string;
-}) {
+};
+
+/**
+ * Change history: admin activity for one brand across its programmes
+ * (`GET /admin/activity?brand_id=…`, #3982) or one programme
+ * (`entity_type=offer&entity_id=…`), newest first, with who made each change.
+ */
+export default function ChangeHistory(
+  props: BrandHistoryProps | OfferHistoryProps,
+) {
+  const isBrand = "brandId" in props;
+  const queryKey = isBrand
+    ? (["admin-activity", "brand", props.brandId, LIMIT] as const)
+    : (["admin-activity", "offer", props.entityId, LIMIT] as const);
   const history = useQuery({
-    queryKey: ["admin-activity", entityType, entityId, LIMIT],
+    queryKey,
     queryFn: ({ signal }) =>
       listAdminActivity(
-        { entity_type: entityType, entity_id: entityId, limit: LIMIT },
+        isBrand
+          ? { brand_id: props.brandId, limit: LIMIT }
+          : {
+              entity_type: "offer",
+              entity_id: props.entityId,
+              limit: LIMIT,
+            },
         signal,
       ),
   });
   const events = history.data?.data ?? [];
+  const headingId = isBrand
+    ? `history-${props.brandId}`
+    : `history-${props.entityId}`;
 
   return (
-    <section
-      aria-labelledby={`history-${entityId}`}
-      className="flex flex-col gap-3"
-    >
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <SectionHead
-        id={`history-${entityId}`}
+        id={headingId}
         title="Change history"
         chip="Newest first"
-        description={description}
+        description={props.description}
       />
       {history.isError ? (
         <ErrorLine>

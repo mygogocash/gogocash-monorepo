@@ -103,6 +103,7 @@ vi.mock("@mobile/auth/session", async (importOriginal) => {
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
 import {
   markYoureInDue,
   peekYoureInDue,
@@ -170,6 +171,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     window.localStorage.clear();
+    resetPendingAgeAttestationForTests();
     routerPush.mockClear();
     routerReplace.mockClear();
     sendPhoneOtp.mockReset();
@@ -198,6 +200,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.useRealTimers();
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    resetPendingAgeAttestationForTests();
   });
 
   it("backend mode > submitting a valid phone > sends a Firebase OTP to the normalized E164 number and shows the OTP step", async () => {
@@ -481,6 +484,72 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(routerReplace).toHaveBeenCalledWith("/");
     });
+  });
+
+  // #4430: registration refuses a Google or Facebook login another account
+  // already holds with EMAIL_LINK_REQUIRED, which the exchange maps to
+  // "phone-link-required". The member is told what happened, not phone copy.
+  const PHONE_LINK_COPY =
+    "This verified phone number must be linked to an existing account.";
+  const heldLoginRefusal = () =>
+    Object.assign(new Error(PHONE_LINK_COPY), {
+      kind: "phone-link-required",
+      status: 401,
+    });
+
+  it.each([
+    [
+      "Google",
+      "google",
+      "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.",
+    ],
+    [
+      "Facebook",
+      "facebook",
+      "This Facebook account is already used by a GoGoCash account. Sign in with your original method, then link Facebook from Profile.",
+    ],
+  ])(
+    "#4430 > given the API refuses a %s login another account holds > shows the held-login copy, not the phone copy",
+    async (label, providerId, copy) => {
+      signInWithSocialProvider.mockResolvedValue({
+        idToken: "social-id-token",
+      });
+      exchangeFirebaseIdToken.mockRejectedValue(heldLoginRefusal());
+
+      render(createElement(CustomerAuthScreen, { mode: "login" }));
+      enterPhoneAndConsent({ attestAge: true });
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: label }));
+
+      await waitFor(() => {
+        expect(signInWithSocialProvider).toHaveBeenCalledWith(providerId);
+      });
+      expect((await screen.findAllByText(copy)).length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(PHONE_LINK_COPY)).toHaveLength(0);
+      expect(persistMobileSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it("#4430 > given a web redirect returns a Google login another account holds > shows the held-login copy", async () => {
+    completeFirebaseSocialRedirect.mockResolvedValue({
+      idToken: "redirect-id-token",
+    });
+    exchangeFirebaseIdToken.mockRejectedValue(heldLoginRefusal());
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalled();
+    });
+    expect(
+      (
+        await screen.findAllByText(
+          "This Google account is already used by a GoGoCash account. Sign in with your original method, then link Google from Profile.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryAllByText(PHONE_LINK_COPY)).toHaveLength(0);
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
   it("backend mode > while email sign-in is pending > blocks switching back to phone or starting social auth", async () => {
@@ -838,12 +907,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(readStoredSession()).toBeNull();
     expect(routerPush).not.toHaveBeenCalled();
 
-    // The retry click needs authOperationBusy to have cleared. The error copy appearing
-    // and the button re-enabling are SEPARATE state updates: on an idle machine they land
-    // in the same tick, but under load they can separate, and a click on the still-disabled
-    // button is a no-op — the retry never fires and the waitFor below times out. Wait for
-    // the precondition instead of assuming it, matching how the rest of this file guards
-    // clicks (expectButtonDisabled at :257, :319, :421).
+    // React Native Web copies `disabled` into its press responder in a passive effect a
+    // scheduler task after the commit, so Next can look enabled while a click is still
+    // ignored (#2219). The waitFor below gives that effect a loop turn before the click.
     const retryButton = screen.getByRole("button", { name: "Next" });
     await waitFor(() => {
       expectButtonDisabled(retryButton, false);
@@ -1053,7 +1119,15 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       expect.objectContaining({ feature: "phone-otp-login", step: "persist" }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // React Native Web copies `disabled` into its press responder in a passive
+    // effect a scheduler task after the commit, so Next can look enabled while a
+    // click is still ignored (#2219). Settle before the retry click.
+    const retryButton = screen.getByRole("button", { name: "Next" });
+    await waitFor(() => {
+      expectButtonDisabled(retryButton, false);
+    });
+    await act(async () => {});
+    fireEvent.click(retryButton);
 
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");

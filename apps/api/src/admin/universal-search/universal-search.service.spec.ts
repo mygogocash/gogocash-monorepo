@@ -824,6 +824,49 @@ describe('UniversalSearchService (#3132)', () => {
 
       expect(result.truncated).toBe(false);
     });
+
+    // #4292 review LOW: the expand cap drops seed members past EXPAND_LIMIT
+    // from lookedUp; those rows must mark truncated and never appear unlinked.
+    it('says the list was cut when a seed member sits past the expand cap', async () => {
+      // Must carry a digit: looksLikeMerchantOrderId rejects letter-only tokens.
+      const orderKey = 'CUT-LIST-99';
+      const orderKeyUsers = Array.from(
+        { length: 15 },
+        () => new Types.ObjectId(),
+      );
+      const claimUsers = Array.from({ length: 15 }, () => new Types.ObjectId());
+      const extraConversions = orderKeyUsers.map((userId, i) => ({
+        conversion_id: 810000000 + i,
+        offer_name: 'Lazada TH',
+        conversion_status: 'pending',
+        user_id: userId,
+        market: 'TH',
+        order_number_keys: [orderKey],
+      }));
+      const { service, data } = setup({ extraConversions });
+      for (const userId of claimUsers) {
+        data.claims.push({
+          _id: new Types.ObjectId(),
+          order_id: orderKey,
+          status: 'pending',
+          user_id: userId,
+        });
+      }
+
+      const result = await service.search(orderKey, { limit: 20 }, HQ_ACCESS);
+
+      expect(result.truncated).toBe(true);
+      const shownMemberIds = new Set(
+        result.chains
+          .map((chain) => chain.member?._id)
+          .filter((id): id is string => Boolean(id)),
+      );
+      // uniqueIds keeps the 15 order-key members first, then 5 claim members.
+      const pastCapClaimIds = claimUsers.slice(5).map((id) => id.toHexString());
+      for (const id of pastCapClaimIds) {
+        expect(shownMemberIds.has(id)).toBe(false);
+      }
+    });
   });
 
   describe('tap', () => {

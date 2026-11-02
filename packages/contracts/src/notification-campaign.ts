@@ -307,6 +307,16 @@ export type NotificationCampaign = {
   approved_by?: string;
   /** ISO-8601 UTC. */
   approved_at?: string | null;
+  /**
+   * Set when a second admin sent the campaign back to draft (#4377 / BE-18).
+   * Cleared by a later edit or a fresh approval. Shape owned by
+   * `admin-v2-brands-marketing.ts` (`AdminV2CampaignSendBackRecord`).
+   */
+  send_back?: {
+    note: string;
+    by: string;
+    at: string;
+  } | null;
   /** ISO-8601 UTC. Set once; a retracted update is hidden from every member. */
   retracted_at?: string | null;
   retracted_by?: string;
@@ -438,12 +448,23 @@ export type AdminEmailMemberListResponse = {
   };
 };
 
+/** One locale's rendered sample words (#4262 / BE-21). */
+export type AdminEmailCatalogWords = {
+  /** Locale the copy actually resolved in (`"en"` in the Thai slot = missing translation). */
+  locale: string;
+  subject: string;
+  lines: string[];
+  push: { title: string; body: string };
+};
+
 export type AdminEmailCatalogEvent = {
   key: string;
   label: string;
   category: string;
   channels: string[];
   always_send: boolean;
+  /** #4262: sample English and Thai words from `renderNotificationCopy` (never member data). */
+  words: { en: AdminEmailCatalogWords; th: AdminEmailCatalogWords };
 };
 
 export type AdminEmailCatalogResponse = {

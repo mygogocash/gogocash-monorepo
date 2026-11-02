@@ -10,6 +10,7 @@ import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import { GolinkController } from './golink.controller';
 import { GolinkModule } from './golink.module';
@@ -33,6 +34,9 @@ describe('GolinkModule', () => {
       imports: [FakeLegalDocumentModule, GolinkModule],
     })
       .overrideProvider(getModelToken(Offer.name))
+      .useValue({})
+      // #3129 item 4 — ExploreService reads Fee Structure for the Xtra member rate.
+      .overrideProvider(getModelToken(FeeRate.name))
       .useValue({})
       .overrideProvider(getModelToken(InvolveShop.name))
       .useValue({})

@@ -17,6 +17,15 @@
  *   - each fixed-amount row (`pay_in: "cash"`, shown to members exactly as
  *     saved, with no fee cut) against the partner's highest amount in that
  *     currency, after the fee.
+ *   - the upsize headline (`upsize_special_commission`) and each upsize
+ *     product row, against the same ceilings. An upsize above the ceiling is
+ *     flagged. The stored upsize is not changed.
+ *   - each active Xtra shop. Its stored `cashbackRate` is the partner
+ *     fraction. The member rate is that percent after the fee, cut to 2
+ *     decimals. A shop is flagged only when that member rate is above the
+ *     member rate of `commissionRateRaw` (the stored fraction drifted above
+ *     the partner rate). A shop in sync is within the ceiling. The stored
+ *     fraction is not changed.
  * The partner's rates are read from every value in `commissions` (a percent,
  * a "0.49% - 2.45%" range (its top), or "USD 9.10").
  *
@@ -46,6 +55,7 @@ import {
   type MemberRateOfferRow,
   type MemberRateResult,
   type MemberRateStatus,
+  type XtraShopMemberRateRow,
 } from '../src/offer/member-rate-rule';
 import {
   runReadOnlyAuditCli,
@@ -119,6 +129,10 @@ export function formatMemberRateReport(summary: MemberRateSummary): string {
   return lines.join('\n');
 }
 
+type AuditOfferRow = MemberRateOfferRow & { _id?: unknown };
+
+type AuditXtraShop = XtraShopMemberRateRow & { offerId?: unknown };
+
 export async function runMemberRateAudit(
   db: ReadOnlyAuditDb,
 ): Promise<MemberRateSummary> {
@@ -137,20 +151,74 @@ export async function runMemberRateAudit(
       commission_store: 1,
       commissions: 1,
       product_type: 1,
+      upsize_special_commission: 1,
+      upsize_product_types: 1,
     })
-    .toArray()) as MemberRateOfferRow[];
+    .toArray()) as AuditOfferRow[];
+  // Active shops only. A shop whose parent offer is live is checked on that
+  // offer. A shop with no live parent is its own row, so it is not invisible.
+  const shops = (await db
+    .collection('involve_shops')
+    .find(
+      { active: true, source: 'involve_shopeextra' },
+      {
+        shopId: 1,
+        shopName: 1,
+        cashbackRate: 1,
+        commissionRateRaw: 1,
+        offerId: 1,
+      },
+    )
+    .toArray()) as AuditXtraShop[];
+  const offerIds = new Set(offers.map((row) => String(row._id)));
+  const shopsByOffer = new Map<string, AuditXtraShop[]>();
+  const orphans: AuditXtraShop[] = [];
+  for (const shop of shops) {
+    const key = shop.offerId == null ? '' : String(shop.offerId);
+    if (key && offerIds.has(key)) {
+      const list = shopsByOffer.get(key) ?? [];
+      list.push(shop);
+      shopsByOffer.set(key, list);
+    } else {
+      orphans.push(shop);
+    }
+  }
   return {
     feePercent,
-    results: offers.map((row) => classifyMemberRates(row, feePercent)),
+    results: [
+      ...offers.map((row) =>
+        classifyMemberRates(
+          {
+            ...row,
+            xtra_shops: shopsByOffer.get(String(row._id)) ?? [],
+          },
+          feePercent,
+        ),
+      ),
+      ...orphans.flatMap((shop) => {
+        const result = classifyMemberRates(
+          {
+            source: 'involve_shopeextra',
+            offer_id: Number(shop.shopId),
+            offer_name: String(shop.shopName ?? ''),
+            xtra_shops: [shop],
+          },
+          feePercent,
+        );
+        // A shop with no live parent is listed only when it is above the
+        // ceiling. An in-sync shop does not change the live-offer count.
+        return result.status === 'ok' ? [] : [result];
+      }),
+    ],
   };
 }
 
 const USAGE = `Usage: npm run audit:member-rate-over-partner -- [--json]
 
 Read-only scan for #3129. Lists live offers whose headline %, cashback
-product-type rows or fixed-amount rows are above the partner's rate after the
-system fee (Fee Structure, default 30%), cut to 2 decimals, with the admin fix
-per row. Never writes.
+product-type rows, upsize rates, fixed-amount rows or Xtra shops are above the
+partner's rate after the system fee (Fee Structure, default 30%), cut to 2
+decimals, with the admin fix per row. Never writes.
 
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;

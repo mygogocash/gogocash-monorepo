@@ -311,4 +311,74 @@ describe('RejectionReasonService (#3131)', () => {
       expect(limit).toHaveBeenLastCalledWith(100);
     });
   });
+
+  describe('listMapped (#4201)', () => {
+    it('returns saved maps with closed-list sample and sightings', async () => {
+      const { service, unmapped, map } = makeModels();
+      const mappedAt = new Date('2026-10-20T07:00:00.000Z');
+      const limit = jest.fn().mockReturnValue(
+        leanExec([
+          {
+            note_key: 'weird partner wording',
+            type: 'item_no_earn',
+            mapped_by: 'admin-1',
+            mapped_at: mappedAt,
+          },
+          {
+            note_key: 'typed before list',
+            type: 'other',
+            mapped_by: 'admin-2',
+            mapped_at: new Date('2026-10-01T00:00:00.000Z'),
+          },
+        ]),
+      );
+      map.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({ limit }),
+      });
+      unmapped.find.mockReturnValue(
+        leanExec([
+          {
+            note_key: 'weird partner wording',
+            sample_note: 'Weird partner wording',
+            source: 'involve',
+            sightings: 4,
+          },
+        ]),
+      );
+
+      const rows = await service.listMapped(50);
+
+      expect(limit).toHaveBeenCalledWith(50);
+      expect(rows).toEqual([
+        {
+          note_key: 'weird partner wording',
+          sample_note: 'Weird partner wording',
+          source: 'involve',
+          type: 'item_no_earn',
+          mapped_by: 'admin-1',
+          mapped_at: mappedAt,
+          sightings: 4,
+        },
+        {
+          note_key: 'typed before list',
+          sample_note: null,
+          source: null,
+          type: 'other',
+          mapped_by: 'admin-2',
+          mapped_at: new Date('2026-10-01T00:00:00.000Z'),
+          sightings: 0,
+        },
+      ]);
+    });
+
+    it('bounds an oversize limit like listOpen', async () => {
+      const { service, map } = makeModels();
+      const limit = jest.fn().mockReturnValue(leanExec([]));
+      map.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({ limit }),
+      });
+      await service.listMapped(9_999);
+      expect(limit).toHaveBeenCalledWith(500);
+    });
+  });
 });

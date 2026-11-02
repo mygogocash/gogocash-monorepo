@@ -57,6 +57,7 @@ const REFUSAL_LABEL: Record<ClaimAttachRefusal, string> = {
   original_status_missing: "No original status was kept",
   original_status_not_releasable: "The network rejected it",
   integrity_hold: "Failed the integrity check",
+  programme_hold: "Partner does not allow cashback",
   user_not_found: "That member does not exist",
   user_disabled: "That member is disabled",
   user_deletion_pending: "That member's account is being deleted",

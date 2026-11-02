@@ -367,8 +367,17 @@ export interface AdminV2FeeCouponsSummary {
 
 /** Page 71, per country, for the confirm pop-ups. `viewer`. */
 export interface AdminV2MarketItemCounts {
+  /** Accounts placed in the country that are not switched off (can sign in). */
   members: number;
+  /**
+   * Accounts placed in the country in the 7 x 24 h before `asOf`, both
+   * edges included, switched-off ones too.
+   */
   signups_7d: number;
+  /**
+   * The country's withdrawal requests waiting for review: status `pending`,
+   * MyCashback companion rows left out (the Withdraw page's To review tab).
+   */
   withdrawals_in_review: number;
 }
 
@@ -379,7 +388,12 @@ export interface AdminV2MarketSummaryItem {
 export interface AdminV2MarketsSummary {
   counts: AdminV2SummaryNone;
   totals: AdminV2SummaryNone;
-  /** Keyed by ISO-2 country code, upper case. */
+  /**
+   * Keyed by ISO-2 country code, upper case: one item per country the
+   * Markets list shows, zeros included, for the admin's countries only
+   * (head office gets every country). An admin whose assignment resolves
+   * to no country gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE`.
+   */
   items: Record<string, AdminV2MarketSummaryItem>;
   asOf: string;
 }
@@ -536,6 +550,7 @@ export const ADMIN_V2_FEATURE_STATUS_PATH = "/admin/feature-status";
  * - support_chat: SUPPORT_CHAT_ENABLED, in-app chat (page 12)
  * - gogopass: REVENUECAT_ENTITLEMENTS_ENABLED (page 28)
  * - mycashback_adjudication: MYCASHBACK_ADJUDICATION_ENABLED (page 14)
+ * - auto_brand_card_tags: AUTO_BRAND_CARD_TAGS_ENABLED (#3984, page 6)
  */
 export const ADMIN_V2_FEATURE_KEYS = [
   "notification_campaign_sending",
@@ -548,6 +563,7 @@ export const ADMIN_V2_FEATURE_KEYS = [
   "support_chat",
   "gogopass",
   "mycashback_adjudication",
+  "auto_brand_card_tags",
 ] as const;
 export type AdminV2FeatureKey = (typeof ADMIN_V2_FEATURE_KEYS)[number];
 

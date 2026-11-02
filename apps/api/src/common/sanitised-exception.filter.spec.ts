@@ -36,6 +36,10 @@ import {
   MEMBER_RATE_MISSING,
 } from '../offer/member-rate-rule';
 import {
+  enforceMemberRateCeiling,
+  MEMBER_RATE_ABOVE_PARTNER,
+} from '../offer/member-rate-refusal';
+import {
   PROGRAMME_RULES_MISSING,
   PROGRAMME_RULES_PROHIBIT_CASHBACK,
   programmeRulesConflict,
@@ -65,11 +69,11 @@ function invoke(exception: unknown, url = '/policy/category/abc/retire') {
 
 const API_SRC = resolve(__dirname, '..');
 
-/** Auth-flow codes with no API throw site yet (their throw lands with #4438). */
-const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([
-  // #2816: the API throws PHONE_SIGN_IN_STALE only in the held PR #4438.
-  'PHONE_SIGN_IN_STALE',
-]);
+/**
+ * Auth-flow codes with no API throw site yet. Empty since #4438: the API now
+ * throws PHONE_SIGN_IN_STALE from `auth.service.ts` (recycled-phone freshness).
+ */
+const NO_THROW_SITE_YET: ReadonlySet<string> = new Set([]);
 
 /**
  * #4417: the step-up refusals of the add routes and the email-change step 1
@@ -158,6 +162,12 @@ const PINNED_FEATURE_ERROR_CODES = [
   'ADMIN_ACTOR_PRECONDITION_FAILED',
   'CATALOG_PRODUCT_CHANGED',
   'WITHDRAW_MCB_ROW_VOIDED',
+  'PAYOUT_WALLET_NOT_SIGN_IN_WALLET',
+  'PAYOUT_WALLET_PROOF_REQUIRED',
+  'PAYOUT_WALLET_COOLDOWN',
+  'MEMBER_WALLET_FROZEN',
+  'MEMBER_ACCOUNT_CLOSED',
+  'MEMBER_RATE_ABOVE_PARTNER',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -606,6 +616,40 @@ describe('SanitisedExceptionFilter', () => {
         "Set the member rate (Cashback) before this programme goes live. Without it customers see the partner's full rate.",
       timestamp: expect.any(String),
       path: '/admin/offer/abc/approve',
+    });
+  });
+
+  // #4939: an admin save that raises a member rate above the partner limit.
+  // The admin shows the message, which carries the numbers; only the code
+  // and the message pass.
+  it('given a save refused above the partner limit > then surfaces only its code and message', () => {
+    let refusal: unknown;
+    try {
+      enforceMemberRateCeiling({
+        mode: 'refuse',
+        before: {
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+        },
+        after: { commissions: [{ Commission: '4.2%' }], commission_store: 4.9 },
+        feePercent: 30,
+        offerId: 'abc',
+        path: 'update-offer',
+      });
+    } catch (error) {
+      refusal = error;
+    }
+
+    const { status, body } = invoke(refusal, '/admin/update-offer/abc');
+
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      statusCode: 409,
+      code: MEMBER_RATE_ABOVE_PARTNER,
+      message:
+        'Cashback 4.9% is above what the partner pays after our 30% fee. Set it to at most 2.94%.',
+      timestamp: expect.any(String),
+      path: '/admin/update-offer/abc',
     });
   });
 
