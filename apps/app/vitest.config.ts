@@ -92,6 +92,15 @@ export default defineConfig({
           "./src/test-support/expoCryptoStub.ts",
         ),
       },
+      // ThemeProvider imports expo-status-bar, whose 58.0.4 build loads the real
+      // "expo" entry; Node cannot resolve that entry's extensionless ESM imports.
+      {
+        find: "expo-status-bar",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoStatusBarStub.ts",
+        ),
+      },
       {
         find: "expo-document-picker",
         replacement: path.resolve(
