@@ -313,6 +313,8 @@ import { buildSuggestedAppDeeplink } from './commission-management/commission-pa
 import { toPublicMyCashbackRow } from 'src/user/mycashback-public-row';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import type {
+  AdminV2ConversionListCounts,
+  AdminV2ConversionListSummary,
   AdminV2MyCashbackUsersCounts,
   AdminV2MyCashbackUsersSummary,
   AdminV2SummaryResponse,
@@ -2647,6 +2649,71 @@ export class AdminService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * #4361 (BE-02, page 20): `GET /admin/conversion-all/summary`, the Pending,
+   * Approved and Rejected frames above the conversion list. Each count is the
+   * list's own total for that `status` (`getConversionAll`): the list's
+   * search, search field, market and country scope through the list's own
+   * filter, so Approved also counts legacy `paid` rows and orders with an
+   * open take-back, as the list's Approved view lists them, and a status no
+   * frame names (held, yet to consume, invalid, reversed, none) counts in no
+   * frame. An admin the list shows nothing reads nothing and counts zero.
+   * The fee rate is not read: it prices the rows' cashback, and a count
+   * needs none. `access` has no head-office default. Each read is bounded;
+   * a timeout fails the call, never a zero.
+   */
+  async conversionListSummary(
+    query: { search?: string; key?: string; market?: string },
+    access: AdminGeoAccess,
+    now: Date = new Date(),
+  ): Promise<AdminV2SummaryResponse<AdminV2ConversionListSummary>> {
+    const counts: AdminV2ConversionListCounts = {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+    };
+    const clamped = clampRequestedMarket(query.market, access.countrySet);
+    if (clamped.kind !== 'empty') {
+      // The market exactly as the list passes it on.
+      const market = clamped.kind === 'value' ? clamped.value : query.market;
+      const frameMatch = (status: keyof AdminV2ConversionListCounts) =>
+        mergeMarketScope(
+          this.buildConversionListFilter(
+            query.search,
+            query.key,
+            status,
+            market,
+          ),
+          access.countrySet,
+        );
+      // Built before any read, so a search the list refuses reads nothing.
+      const matches = [
+        frameMatch('pending'),
+        frameMatch('approved'),
+        frameMatch('rejected'),
+      ];
+      const [pending, approved, rejected] = await Promise.all(
+        matches.map(async (filter) => {
+          // #3053: the list's own uncast `$match` and `$count`. A
+          // `countDocuments` casts the filter and miscounts a Conversion ID
+          // search.
+          const [counted] = await this.conversionModel
+            .aggregate<{ total: number }>(
+              [{ $match: filter }, { $count: 'total' }],
+              { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
+            )
+            .exec();
+          return counted?.total ?? 0;
+        }),
+      );
+      Object.assign(counts, { pending, approved, rejected });
+    }
+    return adminV2SummaryBlock(
+      { counts, totals: noSummaryPart(), items: noSummaryPart() },
+      now,
+    );
   }
 
   /**

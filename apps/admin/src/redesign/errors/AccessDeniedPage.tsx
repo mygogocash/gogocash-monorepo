@@ -13,7 +13,10 @@ import {
 } from "@/lib/rbac";
 import type { RoleDef } from "@/types/api";
 
-import { FRAME_SECTIONS, resolveFrameLocation } from "../frame/frameNav";
+import {
+  frameSectionsByAnyPath,
+  resolveFrameLocation,
+} from "../frame/frameNav";
 import ErrorState from "./ErrorState";
 
 /**
@@ -31,7 +34,9 @@ function blockedPageName(
   if (!from?.startsWith("/")) return null;
   const permission = permissionForRoute(from);
   if (!permission || can(permission)) return null;
-  return resolveFrameLocation(FRAME_SECTIONS, from, "")?.item.label ?? null;
+  return (
+    resolveFrameLocation(frameSectionsByAnyPath(), from, "")?.item.label ?? null
+  );
 }
 
 /** A built-in role by its label; a custom role by its name in the role list. */
