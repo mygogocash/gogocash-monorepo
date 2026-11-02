@@ -12,8 +12,12 @@ import { MARKETS_OVERVIEW_KEY, loadMarketsOverview } from "./marketsApi";
  * visit reads the state again, as the classic Markets page does.
  *
  * `current` stays false until that read has answered (or failed) since this
- * page mounted. Until then the page draws no switch from the cache, so a
- * question can never be worded from a state another admin has since changed.
+ * page mounted. Until then the page draws no switch from the cache.
+ *
+ * The page does not read again while it stays open (the app's client reads
+ * nothing on focus), so what it draws can be older than the server. The
+ * questions do not rely on it: each one reads the list again when it opens,
+ * and after a refusal, and is worded from that read (`useMarketSwitchFlow`).
  */
 export function useMarketsOverview() {
   const overview = useQuery({

@@ -23,37 +23,75 @@ vi.mock("./marketsApi", () => ({
 }));
 
 import { useMarketSwitchFlow, type SwitchAsk } from "./MarketSwitches";
+import type { MarketsOverview } from "./marketsApi";
 import type { MarketRow } from "./marketsModel";
 
-function row(overrides: Partial<MarketRow> = {}): MarketRow {
+type CountryState = MarketRow["state"];
+
+/**
+ * The list the flow words its questions from: Thailand (home) and Vietnam,
+ * both on a fee rule, Vietnam with the given state (null: none sent).
+ */
+function overviewWith(vietnam: CountryState): MarketsOverview {
   return {
-    code: "VN",
-    name: "Vietnam",
-    timezone: "Asia/Ho_Chi_Minh",
-    isHome: false,
-    state: { launched: true, withdrawalsEnabled: true },
-    feeRule: "ready",
-    legalVariants: 0,
-    menu: null,
-    setAt: null,
-    setBy: null,
-    holdReason: null,
-    ...overrides,
+    countries: [
+      {
+        iso2: "TH",
+        name: "Thailand",
+        timezone: "Asia/Bangkok",
+        locale_ids: ["en"],
+        payout_rails: ["crypto"],
+        fee_lane: "THB",
+      },
+      {
+        iso2: "VN",
+        name: "Vietnam",
+        timezone: "Asia/Ho_Chi_Minh",
+        locale_ids: ["en"],
+        payout_rails: ["crypto"],
+        fee_lane: "USD",
+      },
+    ],
+    view: {
+      availability: {
+        TH: { launched: true, withdrawalsEnabled: true },
+        ...(vietnam ? { VN: vietnam } : {}),
+      },
+      recorded: [],
+      readiness: [
+        { market: "TH", feeRule: "not-required", legalVariants: 0 },
+        { market: "VN", feeRule: "ready", legalVariants: 0 },
+      ],
+    },
+    chrome: {
+      chrome: {},
+      recorded: [],
+    } as unknown as MarketsOverview["chrome"],
   };
 }
 
-const THAILAND = row({ code: "TH", name: "Thailand", isHome: true });
+const OPEN: CountryState = { launched: true, withdrawalsEnabled: true };
 
 function Harness({
   canEdit,
   stateKnown,
+  vietnam,
   onAsk,
 }: {
   canEdit: (code: string) => boolean;
   stateKnown: boolean;
+  vietnam: CountryState;
   onAsk: (ask: (next: SwitchAsk) => void) => void;
 }) {
-  const flow = useMarketSwitchFlow(canEdit, stateKnown);
+  // A list read once and drawn: nothing is being read.
+  const flow = useMarketSwitchFlow(
+    {
+      data: overviewWith(vietnam),
+      isError: !stateKnown,
+      fetchStatus: "idle",
+    },
+    canEdit,
+  );
   useEffect(() => {
     onAsk(flow.ask);
   });
@@ -64,10 +102,12 @@ function Harness({
 function mountFlow({
   canEdit = () => true,
   stateKnown = true,
+  vietnam = OPEN,
 }: {
   canEdit?: (code: string) => boolean;
   stateKnown?: boolean;
-} = {}): (next: SwitchAsk) => void {
+  vietnam?: CountryState;
+} = {}): (next: SwitchAsk) => Promise<void> {
   let latest: ((next: SwitchAsk) => void) | null = null;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -77,14 +117,15 @@ function mountFlow({
       <Harness
         canEdit={canEdit}
         stateKnown={stateKnown}
+        vietnam={vietnam}
         onAsk={(ask) => {
           latest = ask;
         }}
       />
     </QueryClientProvider>,
   );
-  return (next) => {
-    act(() => {
+  return async (next) => {
+    await act(async () => {
       if (!latest) throw new Error("the flow did not mount");
       latest(next);
     });
@@ -103,41 +144,50 @@ afterEach(() => {
 });
 
 describe("useMarketSwitchFlow ask guard", () => {
-  it("asks for a country this admin may switch", () => {
+  it("asks for a country this admin may switch", async () => {
     const ask = mountFlow();
-    ask({ row: row(), kind: "signups", next: false });
+    await ask({ code: "VN", kind: "signups", next: false });
     expect(
       screen.getByRole("dialog", { name: "Close new sign-ups in Vietnam?" }),
     ).toBeTruthy();
   });
 
-  it("never asks for a country outside this admin's access", () => {
+  it("never asks for a country outside this admin's access", async () => {
     const ask = mountFlow({ canEdit: (code) => code === "LA" });
-    ask({ row: row(), kind: "signups", next: false });
-    ask({ row: row(), kind: "withdrawals", next: false });
+    await ask({ code: "VN", kind: "signups", next: false });
+    await ask({ code: "VN", kind: "withdrawals", next: false });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("never asks while the switches' state is unknown, and so has nothing to close", () => {
+  it("never asks while the switches' state is unknown, and so has nothing to close", async () => {
     const ask = mountFlow({ stateKnown: false });
-    ask({ row: row(), kind: "withdrawals", next: false });
+    await ask({ code: "VN", kind: "withdrawals", next: false });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("The question closed")).toBeNull();
   });
 
-  it("never asks for a country the server sent no state for", () => {
-    const ask = mountFlow();
-    ask({ row: row({ state: null }), kind: "signups", next: false });
-    ask({ row: row({ state: null }), kind: "withdrawals", next: true });
+  it("never asks for a country the server sent no state for", async () => {
+    const ask = mountFlow({ vietnam: null });
+    await ask({ code: "VN", kind: "signups", next: false });
+    await ask({ code: "VN", kind: "withdrawals", next: true });
     expect(screen.queryByRole("dialog")).toBeNull();
+    // Never opened, so there is no question to close either.
+    expect(screen.queryByText("The question closed")).toBeNull();
   });
 
-  it("never asks to close the home country, but asks to pause its withdrawals", () => {
+  it("never asks for a country that is not in the list", async () => {
     const ask = mountFlow();
-    ask({ row: THAILAND, kind: "signups", next: false });
+    await ask({ code: "ZZ", kind: "signups", next: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("The question closed")).toBeNull();
+  });
+
+  it("never asks to close the home country, but asks to pause its withdrawals", async () => {
+    const ask = mountFlow();
+    await ask({ code: "TH", kind: "signups", next: false });
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    ask({ row: THAILAND, kind: "withdrawals", next: false });
+    await ask({ code: "TH", kind: "withdrawals", next: false });
     expect(
       screen.getByRole("dialog", { name: "Pause withdrawals in Thailand?" }),
     ).toBeTruthy();

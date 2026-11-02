@@ -13,11 +13,17 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+  onlineManager,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import { formatDateTimeLine } from "../format";
 import { STATUS_TONE_CLASSES } from "../ui/statusTones";
 import type { MarketsOverview } from "./marketsApi";
 
@@ -224,8 +230,11 @@ describe("MarketsPage boards", () => {
     expect(within(th).getByText("5 tabs · Quest")).toBeTruthy();
 
     const vn = rowOf("Vietnam");
+    // When the country was set, from the server's record, not the time now.
     expect(
-      within(vn).getByText(/VN · Set \d\d\/\d\d\/2026 · \d\d:\d\d/),
+      within(vn).getByText(
+        `VN · Set ${formatDateTimeLine("2026-10-27T03:15:00.000Z")}`,
+      ),
     ).toBeTruthy();
     const vnSignups = within(vn).getByRole("switch", {
       name: "New sign-ups in Vietnam",
@@ -596,9 +605,10 @@ describe("MarketsPage boards", () => {
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
       "Forbidden resource",
     );
-    // The list is read again so each switch shows what is stored.
+    // The list is read again so each switch shows what is stored: once when
+    // the question opened, and again after the refusal.
     await waitFor(() =>
-      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2),
+      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(3),
     );
 
     await user.keyboard("{Escape}");
@@ -915,7 +925,10 @@ describe("MarketsPage opening and the review round 1 cases", () => {
 
   it("when the list cannot be read again after a refusal, the question closes and the refusal stays in view", async () => {
     const user = userEvent.setup();
+    // The page's read and the question's read answer; the read after the
+    // refusal fails.
     api.loadMarketsOverview
+      .mockResolvedValueOnce(overview())
       .mockResolvedValueOnce(overview())
       .mockRejectedValue({
         status: 503,
@@ -1120,8 +1133,9 @@ describe("MarketsPage review round 2 cases", () => {
     expect((await within(first).findByRole("alert")).textContent).toBe(
       "Forbidden resource",
     );
+    // The page's read, the question's read, and the read after the refusal.
     await waitFor(() =>
-      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2),
+      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(3),
     );
     await user.keyboard("{Escape}");
 
@@ -1473,7 +1487,7 @@ describe("MarketsPage review round 3 cases", () => {
     expect(api.loadMarketsSummary).toHaveBeenCalledTimes(1);
   });
 
-  it("a re-read started by a refusal that answers after a retried save does not redraw the old state", async () => {
+  it("a read that starts during a save and answers after it, with the state from before it, does not redraw the old state", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(
@@ -1482,38 +1496,40 @@ describe("MarketsPage review round 3 cases", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Resume withdrawals in Vietnam?",
     });
-    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(await within(dialog).findByRole("checkbox"));
 
-    // The first try is refused, and the list is read again, slowly.
+    // The save is slow.
+    const write = deferred<MarketsOverview["view"]>();
+    api.setMarketSwitch.mockReturnValueOnce(write.promise);
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Resume withdrawals in Vietnam",
+      }),
+    );
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+
+    // Meanwhile the list is read again, slowly, from before the save.
     const reread = deferred<MarketsOverview>();
     api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
-    api.setMarketSwitch.mockRejectedValueOnce({
-      status: 500,
-      data: { message: "Internal server error" },
+    await act(async () => {
+      void client.refetchQueries({
+        queryKey: ["admin", "markets", "overview"],
+      });
     });
-    const confirm = within(dialog).getByRole("button", {
-      name: "Resume withdrawals in Vietnam",
-    });
-    await user.click(confirm);
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "Internal server error",
-    );
-    await waitFor(() =>
-      expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2),
-    );
 
-    // The second try is saved; from now on the server reads Running.
+    // The save answers; from now on the server reads Running.
     const resumed = overview();
     resumed.view.availability.VN = { launched: true, withdrawalsEnabled: true };
     api.loadMarketsOverview.mockResolvedValue(resumed);
-    api.setMarketSwitch.mockResolvedValueOnce(resumed.view);
-    await user.click(confirm);
+    await act(async () => {
+      write.resolve(resumed.view);
+    });
     expect(
       await screen.findByText("Withdrawals resumed in Vietnam"),
     ).toBeTruthy();
     expect(switchState("Withdrawals in Vietnam")).toBe("true");
 
-    // The re-read answers last, with the state from before the save. The
+    // The slow read answers last, with the state from before the save. The
     // query cache tells React on a timer, so let that timer run.
     await act(async () => {
       reread.resolve(overview());
@@ -1702,5 +1718,648 @@ describe("MarketsPage review round 3 cases", () => {
         screen.getByRole("navigation", { name: "Countries pages" }),
       ).getByText("Showing 1 to 1 of 1 results"),
     ).toBeTruthy();
+  });
+});
+
+/** The toast's whole message: its title and, when there is one, its text. */
+function toastWords(title: string): string | null | undefined {
+  return screen.getByText(title).parentElement?.textContent;
+}
+
+describe("MarketsPage review round 4 cases", () => {
+  it("with the page left open, a question reads the state again and is worded from that read", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderOnAppClient(makeQueryClient());
+    await screen.findByRole("switch", { name: "New sign-ups in Laos" });
+    expect(api.loadMarketsOverview).toHaveBeenCalledTimes(1);
+
+    // Another Super Admin resumes Laos's withdrawals; this page stays open.
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(true));
+    await user.click(
+      screen.getByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Withdrawals are running there, so members in Laos can also withdraw from now on.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("Withdrawals there stay paused.");
+    expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2);
+    // The list behind the question shows the same state.
+    expect(switchState("Withdrawals in Laos")).toBe("true");
+
+    const opened = laosClosedOnRule(true).view;
+    opened.availability.LA = { launched: true, withdrawalsEnabled: true };
+    api.setMarketSwitch.mockResolvedValue(opened);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open new sign-ups in Laos" }),
+    );
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+    expect(api.setMarketSwitch.mock.calls[0][0]).toStrictEqual({
+      market: "LA",
+      launched: true,
+    });
+    expect(await screen.findByText("New sign-ups open in Laos")).toBeTruthy();
+    expect(toastWords("New sign-ups open in Laos")).toBe(
+      "New sign-ups open in LaosWithdrawals are running there too.",
+    );
+  });
+
+  it("until the question's read answers, it shows no state, and a press sends nothing and says so", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Laos",
+    });
+
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    await user.click(toggle);
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    expect(dialog.textContent).toContain("Checking the current state of Laos…");
+    expect(dialog.textContent).not.toContain("Withdrawals there stay paused.");
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open new sign-ups in Laos",
+    });
+    await user.click(confirm);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Still checking the current state of Laos. Nothing was sent: confirm again once the question shows it.",
+    );
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      reread.resolve(laosClosedOnRule(false));
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "New members who pick Laos are placed there from now on. Withdrawals there stay paused.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("Checking the current state");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    const opened = laosClosedOnRule(false).view;
+    opened.availability.LA = { launched: true, withdrawalsEnabled: false };
+    api.setMarketSwitch.mockResolvedValue(opened);
+    await user.click(confirm);
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+    expect(api.setMarketSwitch.mock.calls[0][0]).toStrictEqual({
+      market: "LA",
+      launched: true,
+    });
+  });
+
+  it("after a refusal, the question follows the state read again, and a press before that read answers sends nothing", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Withdrawals there stay paused."),
+    );
+
+    // Refused. Another admin has resumed Laos meanwhile; the read after the
+    // refusal is slow.
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open new sign-ups in Laos",
+    });
+    await user.click(confirm);
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Service unavailable",
+    );
+    expect(dialog.textContent).toContain("Checking the current state of Laos…");
+    expect(dialog.textContent).not.toContain("Withdrawals there stay paused.");
+    await user.click(confirm);
+    expect(api.setMarketSwitch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      reread.resolve(laosClosedOnRule(true));
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Withdrawals are running there, so members in Laos can also withdraw from now on.",
+      ),
+    );
+    expect(switchState("Withdrawals in Laos")).toBe("true");
+
+    const opened = laosClosedOnRule(true).view;
+    opened.availability.LA = { launched: true, withdrawalsEnabled: true };
+    api.setMarketSwitch.mockResolvedValueOnce(opened);
+    await user.click(confirm);
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(2));
+    expect(api.setMarketSwitch.mock.calls[1][0]).toStrictEqual({
+      market: "LA",
+      launched: true,
+    });
+    expect(
+      await screen.findByText("Withdrawals are running there too."),
+    ).toBeTruthy();
+  });
+
+  it("after a refusal, a read that shows payouts would start with no fee rule asks for the tick", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Withdrawals there stay paused."),
+    );
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+
+    // Meanwhile Laos lost its rule and its withdrawals were resumed.
+    const running = overview();
+    running.view.availability.LA = {
+      launched: false,
+      withdrawalsEnabled: true,
+    };
+    api.loadMarketsOverview.mockResolvedValue(running);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open new sign-ups in Laos" }),
+    );
+    const tick = await within(dialog).findByRole("checkbox", {
+      name: "I checked that members in Laos may withdraw before it has a fee rule.",
+    });
+    expect(dialog.textContent).toContain(
+      "Laos has no withdrawal fee rule yet: pause its withdrawals first, or add one in Fee structure.",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open new sign-ups in Laos",
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await user.click(tick);
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it("an early press is said once: a later refusal shows the server's words, not the early notice", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Laos",
+    });
+
+    // Pressed while the question's read is out.
+    const first = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(first.promise);
+    await user.click(toggle);
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Open new sign-ups in Laos",
+    });
+    await user.click(confirm);
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(
+      /^Still checking/,
+    );
+    await act(async () => {
+      first.resolve(laosClosedOnRule(false));
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Withdrawals there stay paused."),
+    );
+
+    // Pressed again once read, and refused; the read after it is slow.
+    const second = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(second.promise);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    await user.click(confirm);
+    await waitFor(() => expect(api.setMarketSwitch).toHaveBeenCalledTimes(1));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "Service unavailable",
+    );
+    await act(async () => {
+      second.resolve(laosClosedOnRule(false));
+    });
+  });
+
+  it("a refusal holds the question from the frame it shows in, even when the query cache reports its read late", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Withdrawals there stay paused."),
+    );
+
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    // The query cache tells the page about the read 50 ms late.
+    notifyManager.setScheduler((callback) => setTimeout(callback, 50));
+    try {
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Open new sign-ups in Laos",
+        }),
+      );
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        "Service unavailable",
+      );
+      expect(dialog.textContent).toContain(
+        "Checking the current state of Laos…",
+      );
+      expect(dialog.textContent).not.toContain(
+        "Withdrawals there stay paused.",
+      );
+    } finally {
+      notifyManager.setScheduler((callback) => setTimeout(callback, 0));
+    }
+    await act(async () => {
+      reread.resolve(laosClosedOnRule(false));
+    });
+  });
+
+  it("while a read is out after a refusal, the tick that depends on the state is not offered", async () => {
+    const user = userEvent.setup();
+    // Laos's withdrawals run and it has no fee rule, so opening asks for the tick.
+    const running = overview();
+    running.view.availability.LA = {
+      launched: false,
+      withdrawalsEnabled: true,
+    };
+    api.loadMarketsOverview.mockResolvedValue(running);
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "New sign-ups in Laos" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Open new sign-ups in Laos?",
+    });
+    await user.click(
+      await within(dialog).findByRole("checkbox", {
+        name: "I checked that members in Laos may withdraw before it has a fee rule.",
+      }),
+    );
+
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Open new sign-ups in Laos" }),
+    );
+    await within(dialog).findByRole("alert");
+    expect(dialog.textContent).toContain("Checking the current state of Laos…");
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+
+    // Its withdrawals were paused meanwhile: no tick is asked for.
+    await act(async () => {
+      reread.resolve(laosClosedOnRule(false));
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Withdrawals there stay paused."),
+    );
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("a question whose change the state read again already shows closes without sending it", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Laos",
+    });
+
+    // Another admin opened Laos after this page read it.
+    const opened = laosClosedOnRule(false);
+    opened.view.availability.LA = { launched: true, withdrawalsEnabled: false };
+    api.loadMarketsOverview.mockResolvedValue(opened);
+    await user.click(toggle);
+
+    expect(
+      await screen.findByText("New sign-ups are already open in Laos"),
+    ).toBeTruthy();
+    expect(toastWords("New sign-ups are already open in Laos")).toBe(
+      "New sign-ups are already open in LaosThe state read again already shows this, so the question closed without sending it.",
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(switchState("New sign-ups in Laos")).toBe("true");
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("after a refusal, a read that shows the change already made closes the question without sending it again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "Withdrawals in Vietnam" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume withdrawals in Vietnam?",
+    });
+    await user.click(await within(dialog).findByRole("checkbox"));
+
+    // The answer is lost on the way back, but the write was stored.
+    const resumed = overview();
+    resumed.view.availability.VN = { launched: true, withdrawalsEnabled: true };
+    api.loadMarketsOverview.mockResolvedValue(resumed);
+    api.setMarketSwitch.mockRejectedValueOnce({
+      status: 504,
+      data: { message: "Gateway timeout" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Resume withdrawals in Vietnam",
+      }),
+    );
+
+    expect(
+      await screen.findByText("Withdrawals are already running in Vietnam"),
+    ).toBeTruthy();
+    expect(toastWords("Withdrawals are already running in Vietnam")).toBe(
+      "Withdrawals are already running in VietnamThe state read again already shows this, so the question closed without sending it again.",
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.setMarketSwitch).toHaveBeenCalledTimes(1);
+    expect(switchState("Withdrawals in Vietnam")).toBe("true");
+  });
+
+  it("a resume question closes when the state read again shows the country has no fee rule", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(false));
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "Withdrawals in Laos",
+    });
+
+    // Laos's fee rule was removed after this page read it.
+    api.loadMarketsOverview.mockResolvedValue(overview());
+    await user.click(toggle);
+
+    expect(
+      await screen.findByText("Withdrawals in Laos cannot resume"),
+    ).toBeTruthy();
+    expect(toastWords("Withdrawals in Laos cannot resume")).toBe(
+      "Withdrawals in Laos cannot resumeThe state read again shows no fee rule for Laos, so the question closed without sending it. Add one in Fee structure first.",
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("while any read of the list is out, the question shows no state and a press sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "Withdrawals in Thailand" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Pause withdrawals in Thailand?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members in Thailand cannot ask for a withdrawal until you resume it.",
+      ),
+    );
+    await user.type(
+      within(dialog).getByLabelText("Why are withdrawals pausing?"),
+      "Bank outage",
+    );
+
+    // A read the question did not start, still out.
+    const reread = deferred<MarketsOverview>();
+    api.loadMarketsOverview.mockReturnValueOnce(reread.promise);
+    await act(async () => {
+      void client.refetchQueries({
+        queryKey: ["admin", "markets", "overview"],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(dialog.textContent).toContain(
+      "Checking the current state of Thailand…",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Pause withdrawals in Thailand",
+    });
+    await user.click(confirm);
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+
+    api.setMarketSwitch.mockResolvedValue(overview().view);
+    await act(async () => {
+      reread.resolve(overview());
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Members in Thailand cannot ask for a withdrawal until you resume it.",
+      ),
+    );
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.setMarketSwitch).toHaveBeenCalledWith({
+        market: "TH",
+        withdrawalsEnabled: false,
+        holdReason: "Bank outage",
+      }),
+    );
+  });
+
+  it("a question asked while offline waits for its read, and a press sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Vietnam",
+    });
+    // The read waits for the network instead of going out.
+    onlineManager.setOnline(false);
+    try {
+      await user.click(toggle);
+      const dialog = screen.getByRole("dialog", {
+        name: "Close new sign-ups in Vietnam?",
+      });
+      expect(dialog.textContent).toContain(
+        "Checking the current state of Vietnam…",
+      );
+      await user.type(
+        within(dialog).getByLabelText("Why are new sign-ups closing?"),
+        "Test",
+      );
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Close new sign-ups in Vietnam",
+        }),
+      );
+      expect(api.setMarketSwitch).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain(
+        "Checking the current state of Vietnam…",
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    const dialog = screen.getByRole("dialog", {
+      name: "Close new sign-ups in Vietnam?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "New sign-ups in Vietnam stop right away",
+      ),
+    );
+  });
+
+  it("a question whose read fails closes, says nothing was sent, and shows 1F", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole("switch", {
+      name: "New sign-ups in Vietnam",
+    });
+    api.loadMarketsOverview.mockRejectedValue({
+      status: 503,
+      data: { message: "Service unavailable" },
+    });
+    await user.click(toggle);
+
+    expect(await screen.findByText("Could not load markets")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("The question closed")).toBeTruthy();
+    expect(api.setMarketSwitch).not.toHaveBeenCalled();
+  });
+
+  it("1A > the open count covers every country, not just the ones the search shows", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("4 countries · 2 open to new sign-ups");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search countries" }),
+      "laos",
+    );
+    expect(
+      screen.getByText("4 countries · 2 open to new sign-ups"),
+    ).toBeTruthy();
+  });
+
+  it("1A > a new page size from the last page starts again on page 1", async () => {
+    const user = userEvent.setup();
+    api.loadMarketsOverview.mockResolvedValue(crowded());
+    renderPage();
+    const pages = await screen.findByRole("navigation", {
+      name: "Countries pages",
+    });
+    await user.click(within(pages).getByRole("button", { name: "Next" }));
+    expect(
+      within(pages).getByText("Showing 26 to 32 of 32 results"),
+    ).toBeTruthy();
+
+    await user.selectOptions(within(pages).getByRole("combobox"), "10");
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Countries pages" }),
+      ).getByText("Showing 1 to 10 of 32 results"),
+    ).toBeTruthy();
+  });
+
+  it("a Super Admin limited to no country is told so, read only", async () => {
+    perms.countrySet = [];
+    renderPage();
+    expect(
+      await screen.findByText("Read only. Your access covers no country."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("a viewer sees that a closed country pays nothing out, whatever its withdrawals read", async () => {
+    perms.apiRole = "viewer";
+    api.loadMarketsOverview.mockResolvedValue(laosClosedOnRule(true));
+    renderPage();
+    await screen.findByRole("table", { name: "Countries" });
+    expect(within(rowOf("Laos")).getAllByRole("cell")[2].textContent).toBe(
+      "RunningNo withdrawals while closed",
+    );
+  });
+
+  it("1E > the pause toast says only that withdrawals paused", async () => {
+    const user = userEvent.setup();
+    const paused = overview().view;
+    paused.availability.TH = { launched: true, withdrawalsEnabled: false };
+    api.setMarketSwitch.mockResolvedValue(paused);
+    renderPage();
+    await user.click(
+      await screen.findByRole("switch", { name: "Withdrawals in Thailand" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Pause withdrawals in Thailand?",
+    });
+    await user.type(
+      within(dialog).getByLabelText("Why are withdrawals pausing?"),
+      "Bank outage",
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Pause withdrawals in Thailand",
+      }),
+    );
+    expect(
+      await screen.findByText("Withdrawals paused in Thailand"),
+    ).toBeTruthy();
+    expect(toastWords("Withdrawals paused in Thailand")).toBe(
+      "Withdrawals paused in Thailand",
+    );
+  });
+
+  it("1C Add a country > opening where the server keeps withdrawals paused says so", async () => {
+    const user = userEvent.setup();
+    api.addCountry.mockResolvedValue({ countries: [] });
+    const opened = overview().view;
+    opened.availability.SG = { launched: true, withdrawalsEnabled: false };
+    api.setMarketSwitch.mockResolvedValue(opened);
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add a country" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Add a country" });
+    await user.type(within(panel).getByLabelText("Country code"), "SG");
+    await user.type(within(panel).getByLabelText("Name"), "Singapore");
+    const openNow = within(panel).getByLabelText("Open to new sign-ups now");
+    // The tick carries what opening also does.
+    expect(openNow).toHaveAccessibleDescription(
+      "Withdrawals run there too once it opens, unless you pause them.",
+    );
+    await user.click(openNow);
+    await user.click(
+      within(panel).getByRole("button", { name: "Add country" }),
+    );
+
+    expect(await screen.findByText("Added Singapore")).toBeTruthy();
+    expect(toastWords("Added Singapore")).toBe(
+      "Added SingaporeNew sign-ups are open there. Withdrawals are paused.",
+    );
   });
 });

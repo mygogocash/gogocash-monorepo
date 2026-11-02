@@ -208,7 +208,7 @@ function CountryView({ market }: { market: string }) {
 
   // Read again on every visit; nothing is drawn from the cache until it answers.
   const { overview, current } = useMarketsOverview();
-  const flow = useMarketSwitchFlow(canEditCode, !overview.isError);
+  const flow = useMarketSwitchFlow(overview, canEditCode);
 
   const row = overview.data
     ? buildMarketRows(

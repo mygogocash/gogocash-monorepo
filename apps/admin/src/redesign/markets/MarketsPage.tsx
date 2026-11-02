@@ -178,7 +178,7 @@ export default function MarketsPage() {
 
   // Read again on every visit; nothing is drawn from the cache until it answers.
   const { overview, current } = useMarketsOverview();
-  const flow = useMarketSwitchFlow(canEditRow, !overview.isError);
+  const flow = useMarketSwitchFlow(overview, canEditRow);
 
   const ranked = useMemo(
     () =>

@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
+import { formatDateTimeLine } from "../format";
 import type { MarketsOverview } from "./marketsApi";
 
 const api = vi.hoisted(() => ({
@@ -228,7 +229,10 @@ describe("MarketCountryPage (1B)", () => {
     expect(screen.getByText("2 country versions")).toBeTruthy();
     expect(screen.getByText("5 tabs · Favorites")).toBeTruthy();
     expect(screen.getByText("Asia/Ho_Chi_Minh")).toBeTruthy();
-    expect(screen.getByText(/^\d\d\/\d\d\/2026 · \d\d:\d\d$/)).toBeTruthy();
+    // When the country was set, from the server's record, not the time now.
+    expect(
+      screen.getByText(formatDateTimeLine("2026-10-27T03:15:00.000Z")),
+    ).toBeTruthy();
     // Who set it is the admin id: mono, with Copy.
     const by = screen.getByText("6710c2a9e4b0f1a2b3c4d5e6");
     expect(by.className).toContain("font-ggc-mono");
@@ -495,4 +499,39 @@ describe("MarketCountryPage review round 3 cases", () => {
       expect(screen.queryByRole("button", { name: control })).toBeNull();
     },
   );
+});
+
+describe("MarketCountryPage review round 4 cases", () => {
+  it("with the page left open, a question reads the state again and is worded from that read", async () => {
+    const user = userEvent.setup();
+    renderPage("VN", makeQueryClient());
+    const toggle = await screen.findByRole("switch", {
+      name: "Withdrawals in Vietnam",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+    // Another Super Admin closes Vietnam; this page stays open.
+    const closed = overview();
+    closed.view.availability.VN = {
+      launched: false,
+      withdrawalsEnabled: false,
+    };
+    api.loadMarketsOverview.mockResolvedValue(closed);
+    await user.click(toggle);
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume withdrawals in Vietnam?",
+    });
+    await waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Withdrawals stay off until new sign-ups open in Vietnam: a closed country pays nothing out.",
+      ),
+    );
+    expect(dialog.textContent).not.toContain("again from now on");
+    expect(api.loadMarketsOverview).toHaveBeenCalledTimes(2);
+    expect(
+      screen
+        .getByRole("switch", { name: "New sign-ups in Vietnam" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
 });
