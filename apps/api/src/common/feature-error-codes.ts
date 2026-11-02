@@ -51,4 +51,9 @@ export const FEATURE_ERROR_CODES = [
   // member-rate-refusal.ts): FormOffer and the v2 Cashback section show the
   // message, which carries the numbers.
   'MEMBER_RATE_ABOVE_PARTNER',
+  // A country team saving a setting that applies to every country (#5301,
+  // src/admin/scope/global-setting-write.ts): the referral offer card, a paid
+  // product's access mode and the credit-score set-up. The admin shows the
+  // message as written.
+  'GLOBAL_SETTING_COUNTRY_SCOPED',
 ] as const;

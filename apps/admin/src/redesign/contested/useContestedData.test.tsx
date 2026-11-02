@@ -18,7 +18,12 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
 }));
 
 import { A01, B1, B2, BOARD_LIST, previewAnswer } from "./contestedFixtures";
-import { useMemberPreviews, useStrandedAccounts } from "./useContestedData";
+import {
+  useMemberPreviews,
+  useStrandedAccounts,
+  useStrandedSearch,
+  type StrandedSearch,
+} from "./useContestedData";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import { renderWithAppQueryClient } from "@/redesign/testing/appQueryClient";
@@ -36,9 +41,17 @@ function PreviewProbe({ enabled }: { enabled: boolean }) {
   return <p>{`previews ${answered}`}</p>;
 }
 
+function SearchProbe({ search }: { search: StrandedSearch | null }) {
+  const query = useStrandedSearch(search);
+  if (query.isSuccess) return <p>{`found ${query.data.total}`}</p>;
+  if (query.isError) return <p>search failed</p>;
+  return <p>no search</p>;
+}
+
 function renderWith(node: ReactElement) {
   // The app's own client, its retry policy included, so only each hook's own
-  // `retry: false` keeps a failed read to one call.
+  // `retry: false` keeps a failed read to one call. The provider is the
+  // render's wrapper, so `rerender` keeps it.
   return renderWithAppQueryClient(node, makeQueryClient());
 }
 
@@ -74,5 +87,22 @@ describe("useContestedData (#4197)", () => {
     expect(api.preview).toHaveBeenCalledTimes(2);
     expect(api.preview).toHaveBeenCalledWith({ account_id: A01, user_id: B1 });
     expect(api.preview).toHaveBeenCalledWith({ account_id: A01, user_id: B2 });
+  });
+
+  it("searches once per press with the text it is given, asks nothing without a search, and never retries", async () => {
+    api.getStranded.mockRejectedValueOnce(new Error("down"));
+    api.getStranded.mockResolvedValue({ ...BOARD_LIST, q: "0812345678" });
+    const { rerender } = renderWith(<SearchProbe search={null} />);
+    expect(screen.getByText("no search")).toBeInTheDocument();
+    expect(api.getStranded).not.toHaveBeenCalled();
+    rerender(<SearchProbe search={{ q: "0812345678", press: 1 }} />);
+    expect(
+      await screen.findByText("search failed", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(api.getStranded).toHaveBeenCalledTimes(1);
+    expect(api.getStranded).toHaveBeenCalledWith({ q: "0812345678" });
+    rerender(<SearchProbe search={{ q: "0812345678", press: 2 }} />);
+    expect(await screen.findByText("found 5")).toBeInTheDocument();
+    expect(api.getStranded).toHaveBeenCalledTimes(2);
   });
 });
