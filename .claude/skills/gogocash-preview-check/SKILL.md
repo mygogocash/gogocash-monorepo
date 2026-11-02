@@ -137,12 +137,24 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
 
 - **Every credential stays in Node:** the password, the Access token, the
   NextAuth session and any Access cookie.
+- **Node talks only to the exact admin origin:** scheme, host and port, here
+  `https://admin-preview.gogocash.co`.
+  - Any other URL is refused before a byte is sent.
+  - The Access token is attached per request, and only to https requests on
+    that origin, so it never travels in cleartext.
+  - A request or redirect to the admin host over `http://`, or on another
+    port, is blocked and counted, and the run fails.
 - **Chrome holds none of them.**
   - It gets no stored cookies, and `Set-Cookie` is removed from everything it
     receives.
-  - Every request to the admin host is served from Node, with redirects off. A
-    redirect between pages comes back to Chrome as a fresh navigation, which
-    is guarded again.
+  - Every request to the admin origin is served from Node. Node's own calls
+    never follow redirects automatically:
+    - a redirect between pages comes back to Chrome as a fresh navigation,
+      which is guarded again;
+    - a sub-request redirect is followed by Node only within the admin origin,
+      up to 5 hops, with each hop checked by the same request rules;
+    - a sub-request redirect to any other origin goes back to Chrome, which
+      holds no credential.
 - **Chrome resolves only two names:** `media-staging.gogocash.co` (preview's
   catalog media) and `placehold.co`. It runs with `MAP * ~NOTFOUND` plus
   those two `EXCLUDE` entries, and `--no-proxy-server`.
@@ -150,7 +162,9 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
     trailing-dot spellings included.
   - So a request that escapes the route guard, such as a pagehide beacon, a
     keepalive fetch, a shared worker, a WebSocket or a redirect hop, never
-    leaves the browser.
+    leaves the browser. Chrome does not always report such escapes, so the
+    run cannot always count them, but none of them can resolve the admin host
+    or carries a credential.
   - An image from any other host shows as broken. The run folder lists it
     under "not loaded (host not on the allowlist)"; that is the allowlist, not
     a defect.
@@ -186,7 +200,10 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        its side panel. A row without one is reported, and nothing is pressed.
    - Screenshots, `report.json` and `comment.md` go to
      `.verify-evidence/preview-check/<stamp>-card<n>/` (gitignored), or to
-     `--out <dir>`. The run prints the exact `--post` command for that folder.
+     `--out <dir>`. The folder must be new or empty: a capture never writes
+     over screenshots you may already have checked. `report.json` records each
+     screenshot's SHA-256. The run prints the exact `--post` command for that
+     folder.
 3. **Judge every screenshot in that folder.** Open each PNG.
    - **Personal data first.** The mask draws magenta boxes over:
      - emails, and phone, account, member and id numbers;
@@ -195,10 +212,14 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
        by, Owner, Member, Email, Phone and others), as in the Withdraw "Pay
        to" list;
      - selects and inputs holding personal data, avatars, and labelled text
-       such as `LINE: @id`.
+       such as `LINE: @id`;
+     - name chips next to an initials avatar, such as the member drill-down
+       chip "Full Name · username", and any element marked `data-pii`.
 
-     On preview, every open side panel or dialog is masked whole, titles
-     included, because a panel title often holds a member's name.
+     On preview, two things are masked whole: every open side panel or dialog,
+     titles included, because a panel title often holds a member's name; and
+     the member hub header (`section[aria-label="Member"]`: full name,
+     initials, username), on member pages and on `/withdraw/[id]`.
 
      Free text that names a person outside those places is **not** detected.
      Check every shot for anything left unmasked. If you find any, do not post
@@ -224,8 +245,12 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
    ```
 
    `--post` opens no browser and does not sign in. It works like this:
-   - It re-checks the folder's `report.json`: no blocked request, every mask
-     applied, and every screenshot a plain file in that folder.
+   - It re-checks the folder's `report.json`: no blocked request and every
+     mask applied.
+   - It checks each screenshot. Each must be a plain file in that folder (never
+     a symlink), a real PNG, and byte for byte the file that was captured: its
+     SHA-256 must match `report.json`. A screenshot that changed after your
+     check is refused.
    - It writes the verdict into `comment.md`.
    - It confirms that `mygogocash/gogocash-monorepo` is private. The repo is
      fixed and there is no flag to change it.
@@ -244,7 +269,9 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
 - **Fail:** the run prints `FAIL`, writes `Preview check: FAIL` into
   `comment.md` and exits 1, and `--post` refuses the folder. This happens when:
   - the browser tried a write or a production host;
-  - a request escaped to the admin host;
+  - a request or redirect went to the admin host over `http://` or on another
+    port;
+  - Chrome reported a request that escaped to the admin host;
   - a mask failed.
 
   Report the blocked lines. If a blocked POST is really a read the page needs,
@@ -257,10 +284,11 @@ Do these on the Mac that runs the agents. Nothing here goes in the repo.
 
 Exit codes:
 - `0` done;
-- `1` the run failed, a write or production request was blocked, or a mask
-  failed;
-- `2` refused (production, wrong role, a bad manifest, a bad run folder, a
-  repo not confirmed private), or a usage error;
+- `1` the run failed: a write, production or other-scheme request was blocked,
+  or a mask failed;
+- `2` refused (production, wrong role, a bad manifest, a run folder that is
+  not empty, a changed or invalid screenshot at post, a repo not confirmed
+  private), or a usage error;
 - `3` setup is missing (keychain, Access, browser).
 
 ## Safety
@@ -275,6 +303,8 @@ Each rule is enforced in code and pinned by `preview-check.test.mjs` and
     the preview admin (https) or `localhost`.
   - Chrome resolves nothing but the two allowed hosts. A route guard also
     aborts and counts direct requests to production.
+  - Node talks only to the exact admin origin, and sends the Access token only
+    over https.
   - On preview, the manifest must name the preview API before the password is
     even read. See the known limit above.
   - A local base must name a `-localtest` keychain item, and never reads the
@@ -307,7 +337,8 @@ Each rule is enforced in code and pinned by `preview-check.test.mjs` and
 - **Personal data.**
   - Screenshots are masked by default.
   - A failed mask writes no screenshot.
-  - Only the folder the agent checked is posted, and only to the private repo.
+  - Only the folder the agent checked is posted, its screenshots verified by
+    SHA-256, and only to the private repo.
 - **Do not loop sign-in.** A refused sign-in means the account or keychain is
   wrong. Retrying runs into the lockout.
 
@@ -330,13 +361,20 @@ output, a transcript, a comment or a commit, treat both as compromised:
 - **Rotate the password:**
   1. Sign in to the preview admin as the test admin, open Account settings and
      change the password. Or a Super Admin uses Reset password on Admin users.
-  2. Store the new password:
-     `security add-generic-password -U -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -T "" -w`.
+  2. Delete the old item, then store the new password. Deleting first matters:
+     it is not verified that `-U` resets the item's access list to `-T ""`, and
+     a new item always starts with the setup's prompt-on-read access.
+
+     ```bash
+     security delete-generic-password -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL"
+     security add-generic-password -s gogocash-preview-admin -a "$PREVIEW_ADMIN_EMAIL" -l "GoGoCash preview test admin" -T "" -w
+     ```
 - **Rotate the Access token** before its one-year expiry, or at once after a
   leak:
   1. Create a new token in Zero Trust and swap it into the Service Auth
      policy.
-  2. Store both halves with the two commands in setup step 3.
+  2. Delete the two old keychain items (see Disable, step 3), then store both
+     halves with the two commands in setup step 3.
   3. Revoke the old token.
 - **Disable:**
   1. A Super Admin removes the test admin on Admin users. The API looks the

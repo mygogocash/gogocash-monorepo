@@ -112,6 +112,47 @@ export function securityBinary(base, env = process.env) {
   return override && base?.kind === "local" ? override : SECURITY_BIN;
 }
 
+/**
+ * Wraps the Node request context so it can talk only to the exact admin
+ * origin (scheme, host and port). Anything else is refused before a byte is
+ * sent. The Access token is attached per request, and only to https requests
+ * on that origin, so it can never travel in cleartext or to another host.
+ */
+export function makeAdminApi(api, base, accessHeaders = null) {
+  const origin = base.origin;
+  const target = (url) => {
+    let parsed;
+    try {
+      parsed = new URL(url, `${origin}/`);
+    } catch {
+      throw new RefusalError("REFUSED: an unreadable URL; nothing sent.");
+    }
+    if (parsed.origin !== origin) {
+      throw new RefusalError(`REFUSED: ${parsed.origin} is not the admin origin ${origin}; nothing sent.`);
+    }
+    return parsed;
+  };
+  const withAccess = (parsed, headers) =>
+    accessHeaders && parsed.protocol === "https:" ? { ...(headers ?? {}), ...accessHeaders } : { ...(headers ?? {}) };
+  const call = (method) => async (url, opts = {}) => {
+    const parsed = target(url);
+    return api[method](parsed.toString(), { ...opts, headers: withAccess(parsed, opts.headers) });
+  };
+  return {
+    origin,
+    get: call("get"),
+    post: call("post"),
+    fetch: call("fetch"),
+    storageState: () => api.storageState(),
+    dispose: () => api.dispose(),
+  };
+}
+
+/** Preview data is real: open side panels and the member header are masked whole. Mock data is fake. */
+export function maskPanelsFor(base) {
+  return base?.kind !== "local";
+}
+
 /** Deletes every debug, logging or remote-browser variable from env. Returns the names removed. */
 export function scrubDebugEnv(env = process.env) {
   const removed = [];
@@ -643,9 +684,15 @@ export function captureProblems(result) {
  * is posted, and a pass is refused. Hosts left off the resolver allowlist
  * (blockedOther) are listed but do not fail the run.
  */
-export function postDecision({ blockedProduction = [], blockedWrites = [], results = [] }) {
+export function postDecision({ blockedProduction = [], blockedWrites = [], blockedInsecure = [], results = [] }) {
   if (blockedProduction.length > 0) {
     return { ok: false, reason: `${blockedProduction.length} request(s) to a production host were blocked` };
+  }
+  if (blockedInsecure.length > 0) {
+    return {
+      ok: false,
+      reason: `${blockedInsecure.length} request(s) to the admin host on another scheme or port were blocked`,
+    };
   }
   if (blockedWrites.length > 0) {
     return { ok: false, reason: `${blockedWrites.length} write request(s) were blocked` };
@@ -658,15 +705,19 @@ export function postDecision({ blockedProduction = [], blockedWrites = [], resul
 }
 
 export const REPORT_TOOL = "gogocash-preview-check";
-export const REPORT_SCHEMA = 2;
+export const REPORT_SCHEMA = 3;
 const SHOT_FILE = /^\d{2}-[a-z0-9-]{1,80}-\d{3,4}\.png$/;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 /**
  * Checks a run folder's report.json before --post uses it: it must be a
- * report this script wrote, and every screenshot must be a plain file name in
- * the folder. Returns the report. Throws RefusalError.
+ * report this script wrote, and every screenshot must be the exact file the
+ * capture wrote and the agent checked: a plain file (never a symlink) named in
+ * the folder, a real PNG, with the SHA-256 recorded at capture. `inspect(file)`
+ * returns { kind: "file" | "symlink" | "missing" | "other", png, sha256 }.
+ * Returns the report. Throws RefusalError.
  */
-export function validateRunReport(report, fileExists) {
+export function validateRunReport(report, inspect) {
   if (!report || report.tool !== REPORT_TOOL || report.schema !== REPORT_SCHEMA) {
     throw new RefusalError("REFUSED: this folder has no preview-check report.json from this version of the script.");
   }
@@ -676,15 +727,25 @@ export function validateRunReport(report, fileExists) {
   if (!Array.isArray(report.results) || report.results.length === 0) {
     throw new RefusalError("REFUSED: report.json lists no screenshots.");
   }
-  for (const key of ["blockedProduction", "blockedWrites", "blockedOther", "allowedPosts"]) {
+  for (const key of ["blockedProduction", "blockedWrites", "blockedInsecure", "blockedOther", "allowedPosts"]) {
     if (!Array.isArray(report[key])) throw new RefusalError(`REFUSED: report.json has no ${key} list.`);
   }
   for (const r of report.results) {
     if (r.file === null || r.file === undefined) continue; // a failed mask; postDecision refuses it
-    if (typeof r.file !== "string" || !SHOT_FILE.test(r.file) || !fileExists(r.file)) {
-      throw new RefusalError(
-        `REFUSED: report.json names a screenshot that is not a file in the folder (${String(r.file).slice(0, 60)}).`,
-      );
+    const name = String(r.file).slice(0, 60);
+    if (typeof r.file !== "string" || !SHOT_FILE.test(r.file)) {
+      throw new RefusalError(`REFUSED: report.json names a screenshot that is not a file in the folder (${name}).`);
+    }
+    if (typeof r.sha256 !== "string" || !SHA256.test(r.sha256)) {
+      throw new RefusalError(`REFUSED: report.json records no SHA-256 for ${name}.`);
+    }
+    const found = inspect(r.file);
+    if (found.kind !== "file") {
+      throw new RefusalError(`REFUSED: ${name} is not a plain file in the folder (${found.kind}).`);
+    }
+    if (!found.png) throw new RefusalError(`REFUSED: ${name} is not a PNG.`);
+    if (found.sha256 !== r.sha256) {
+      throw new RefusalError(`REFUSED: ${name} changed since the capture; check the folder again or capture a new one.`);
     }
   }
   return report;
@@ -714,11 +775,12 @@ export function buildComment({
   note,
   blockedWrites,
   blockedProduction,
+  blockedInsecure = [],
   blockedOther = [],
   allowedPosts,
 }) {
   const lines = [];
-  const decision = postDecision({ blockedProduction, blockedWrites, results });
+  const decision = postDecision({ blockedProduction, blockedWrites, blockedInsecure, results });
   const verdictLine = !decision.ok
     ? `FAIL (${decision.reason})`
     : verdict === "pass"
@@ -759,6 +821,7 @@ export function buildComment({
   );
   const listed = [
     ...blockedProduction.map((l) => `blocked (production): ${l}`),
+    ...blockedInsecure.map((l) => `blocked (admin host on another scheme or port): ${l}`),
     ...blockedWrites.map((l) => `blocked (write): ${l}`),
     ...[...new Set(allowedPosts)].map((l) => `allowed read POST: ${l}`),
     ...[...new Set(blockedOther)].map((l) => `not loaded (host not on the allowlist): ${l}`),

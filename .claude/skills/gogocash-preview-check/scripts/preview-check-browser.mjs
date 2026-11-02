@@ -208,6 +208,11 @@ function chromeHeaders(response) {
   );
 }
 
+/** True when `url` names the admin host, whatever its scheme or port. */
+function isAdminHostname(url, base) {
+  return normalizeHost(url.hostname) === normalizeHost(new URL(base.origin).hostname);
+}
+
 const textResponse = (status, text) => ({
   status,
   headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
@@ -258,9 +263,17 @@ async function serveFromNode({ api, request, base, stats, extraProductionHosts }
     if (target.protocol !== "http:" && target.protocol !== "https:") {
       return textResponse(502, "preview-check: redirect to a non-web address refused");
     }
-    if (request.isNavigationRequest()) return clientRedirect(target);
-    if (target.host !== base.host) return { status, headers: chromeHeaders(res), body: await res.body() };
     const nextMethod = status === 307 || status === 308 ? method : method === "HEAD" ? "HEAD" : "GET";
+    // The admin host on another scheme or port (http://, :8443) is never
+    // fetched: the Access token would travel in cleartext or to a stranger.
+    if (target.origin !== base.origin && isAdminHostname(target, base)) {
+      stats.blockedInsecure.push(`${nextMethod} ${target.protocol}//${target.host}${target.pathname} (redirect)`);
+      return textResponse(403, "preview-check: the admin host on another scheme or port is refused");
+    }
+    if (request.isNavigationRequest()) return clientRedirect(target);
+    // A sub-request redirect to another origin goes back to Chrome, which holds
+    // no credential; Node follows only redirects on the exact admin origin.
+    if (target.origin !== base.origin) return { status, headers: chromeHeaders(res), body: await res.body() };
     const decision = decideRequest({ method: nextMethod, url: target.toString(), baseHost: base.host, extraProductionHosts });
     if (decision.action === "abort") {
       (decision.kind === "production" ? stats.blockedProduction : stats.blockedWrites).push(`${decision.label} (redirect)`);
@@ -296,14 +309,20 @@ export async function guardContext(context, { base, api, stats, extraProductionH
       (decision.kind === "production" ? stats.blockedProduction : stats.blockedWrites).push(decision.label);
       return route.abort("blockedbyclient").catch(() => {});
     }
-    if (decision.kind === "read-post") stats.allowedPosts.push(decision.label);
-    let host = null;
+    let target = null;
     try {
-      host = new URL(request.url()).host;
+      target = new URL(request.url());
     } catch {
-      host = null;
+      return route.abort("failed").catch(() => {});
     }
-    if (host !== base.host) return route.continue().catch(() => {});
+    // The admin host on another scheme or port is blocked and counted, never
+    // served: Node would send it the Access token.
+    if (target.origin !== base.origin && isAdminHostname(target, base)) {
+      stats.blockedInsecure.push(`${request.method().toUpperCase()} ${target.protocol}//${target.host}${target.pathname}`);
+      return route.abort("blockedbyclient").catch(() => {});
+    }
+    if (decision.kind === "read-post") stats.allowedPosts.push(decision.label);
+    if (target.origin !== base.origin) return route.continue().catch(() => {});
     try {
       const served = await serveFromNode({ api, request, base, stats, extraProductionHosts });
       return await route.fulfill(served);
@@ -348,8 +367,10 @@ export function guardPage(page) {
  *   included;
  * - the value next to a person label: dt/dd, and label/value element pairs
  *   such as the Withdraw panel's "Pay to" rows;
- * - the kit's "Copy user ID" member cells;
- * - with maskPanels, every open side panel or dialog, titles included.
+ * - the kit's "Copy user ID" member cells, name chips next to an initials
+ *   avatar, and any element marked data-pii;
+ * - with maskPanels (preview), every open side panel or dialog, titles
+ *   included, and the member hub header (section[aria-label="Member"]).
  */
 export function tagPersonalData({ attribute, maskPanels }) {
   const STRONG =
@@ -441,8 +462,23 @@ export function tagPersonalData({ attribute, maskPanels }) {
       mark(control.closest("td, [role='cell'], dd") ?? control.parentElement?.parentElement ?? control.parentElement);
     }
   }
+  // Name chips: an element holding an initials avatar (aria-hidden, one to
+  // three capital or Thai letters) next to its own text, such as the member
+  // drill-down chip "Full Name · username".
+  for (const avatar of document.querySelectorAll("[aria-hidden='true']")) {
+    if (avatar.childElementCount > 0 || !/^[\p{Lu}\p{Lo}]{1,3}$/u.test(clean(avatar.textContent))) continue;
+    const holder = avatar.parentElement;
+    const ownText = holder
+      ? [...holder.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join("").trim()
+      : "";
+    if (ownText) mark(holder);
+  }
+  // Fields the admin marks as personal data.
+  for (const field of document.querySelectorAll("[data-pii]")) mark(field);
   if (maskPanels) {
     for (const panel of document.querySelectorAll("[role='dialog'], [role='alertdialog'], [aria-modal='true']")) mark(panel);
+    // The member hub header: the member's full name, initials and username.
+    for (const header of document.querySelectorAll("section[aria-label='Member']")) mark(header);
   }
   return marked;
 }

@@ -10,6 +10,7 @@
  * are in preview-check-browser.test.mjs.
  */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -30,6 +31,8 @@ import {
   describeSignInError,
   ghCommentArgs,
   isProductionHost,
+  makeAdminApi,
+  maskPanelsFor,
   parseCli,
   parseRoute,
   parseStates,
@@ -207,6 +210,65 @@ describe("decideRequest", () => {
 
   it("labels without the query string", () => {
     assert.equal(d("PUT", `${base}/w?token=abc`).label, "PUT admin-preview.gogocash.co/w");
+  });
+});
+
+describe("makeAdminApi (H1)", () => {
+  const access = { "CF-Access-Client-Id": "id-1", "CF-Access-Client-Secret": "secret-1" };
+  const preview = { origin: "https://admin-preview.gogocash.co", host: "admin-preview.gogocash.co", kind: "preview" };
+  const fakeApi = () => {
+    const calls = [];
+    const record = (method) => async (url, opts = {}) => {
+      calls.push({ method, url, headers: opts.headers ?? {} });
+      return { ok: () => true };
+    };
+    return { calls, get: record("get"), post: record("post"), fetch: record("fetch"), storageState: async () => ({}), dispose: async () => {} };
+  };
+
+  it("sends the Access token only to https requests on the exact admin origin", async () => {
+    const raw = fakeApi();
+    const api = makeAdminApi(raw, preview, access);
+    await api.get("/api/auth/csrf");
+    await api.post("/api/auth/callback/credentials", { form: { a: "b" } });
+    await api.fetch("https://admin-preview.gogocash.co/conversion", { method: "GET", headers: { accept: "text/html" } });
+    assert.deepEqual(raw.calls.map((c) => c.url), [
+      "https://admin-preview.gogocash.co/api/auth/csrf",
+      "https://admin-preview.gogocash.co/api/auth/callback/credentials",
+      "https://admin-preview.gogocash.co/conversion",
+    ]);
+    for (const c of raw.calls) assert.equal(c.headers["CF-Access-Client-Secret"], "secret-1");
+    assert.equal(raw.calls[2].headers.accept, "text/html");
+  });
+
+  for (const url of [
+    "http://admin-preview.gogocash.co/403",
+    "https://admin-preview.gogocash.co:8443/x",
+    "https://evil.example/x",
+    "https://admin.gogocash.co/x",
+    "//evil.example/x",
+  ]) {
+    it(`refuses ${url} and sends nothing`, async () => {
+      const raw = fakeApi();
+      const api = makeAdminApi(raw, preview, access);
+      await assert.rejects(api.fetch(url, { method: "GET" }), RefusalError);
+      await assert.rejects(api.get(url), RefusalError);
+      assert.deepEqual(raw.calls, []);
+    });
+  }
+
+  it("attaches no token on a local http base", async () => {
+    const raw = fakeApi();
+    const api = makeAdminApi(raw, { origin: "http://localhost:3157", host: "localhost:3157", kind: "local" }, access);
+    await api.get("/api/auth/csrf");
+    assert.equal(raw.calls[0].headers["CF-Access-Client-Secret"], undefined);
+  });
+});
+
+describe("maskPanelsFor (L3)", () => {
+  it("masks side panels whole on preview only", () => {
+    assert.equal(maskPanelsFor({ kind: "preview" }), true);
+    assert.equal(maskPanelsFor({ kind: "local" }), false);
+    assert.equal(maskPanelsFor({}), true, "an unknown base is treated as real data");
   });
 });
 
@@ -403,6 +465,7 @@ describe("comment and files", () => {
     assert.equal(postDecision({ ...empty, results: [result] }).ok, true);
     assert.equal(postDecision({ ...empty, results: [result], blockedProduction: ["GET api.gogocash.co/"] }).ok, false);
     assert.equal(postDecision({ ...empty, results: [result], blockedWrites: ["PUT x/y"] }).ok, false);
+    assert.equal(postDecision({ ...empty, results: [result], blockedInsecure: ["GET http://admin-preview.gogocash.co/403"] }).ok, false);
     assert.equal(postDecision({ ...empty, results: [{ ...result, masked: -1, maskFailed: true, file: null }] }).ok, false);
     assert.equal(postDecision({ ...empty, results: [{ ...result, masked: -1 }] }).ok, false);
     assert.equal(postDecision({ ...empty, results: [result], blockedOther: ["GET cdn.example/x.png (not on the host allowlist)"] }).ok, true);
@@ -577,6 +640,18 @@ describe("CLI capture", () => {
     assert.equal(fs.existsSync(securityLog), false, "the keychain was read");
   });
 
+  it("refuses to capture into a folder that already holds files, before the keychain (L1)", async () => {
+    const securityLog = path.join(tmp, "nonempty.log");
+    const used = path.join(tmp, "used-folder");
+    fs.mkdirSync(used, { recursive: true });
+    fs.writeFileSync(path.join(used, "01-conversion-1280.png"), "checked");
+    const r = await runCli(["--base", `http://127.0.0.1:${port}`, "--page", "/conversion", "--keychain-service", LOCALTEST, "--out", used], { securityLog });
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /not empty/);
+    assert.equal(fs.existsSync(securityLog), false, "the keychain was read");
+    assert.equal(fs.readFileSync(path.join(used, "01-conversion-1280.png"), "utf8"), "checked");
+  });
+
   it("refuses a state that is not query, click or row, before the keychain", async () => {
     const securityLog = path.join(tmp, "kind.log");
     const r = await runCli(localArgs(["--states", "s=button:Save"]), { securityLog });
@@ -662,6 +737,7 @@ describe("CLI post (L6, M2)", () => {
     route: "/conversion", state: "default", width: 1280, file, status: 200, landedPath: "/conversion",
     landedHostIsAccess: false, redesignKit: true, masked: 2, maskFailed: false, consoleErrors: [], pageErrors: 0, failedCalls: [], stateError: null,
   });
+  const PNG_SHA = createHash("sha256").update(PNG).digest("hex");
   function runFolder(name, overrides = {}) {
     const dir = path.join(tmp, name);
     fs.mkdirSync(dir, { recursive: true });
@@ -669,14 +745,15 @@ describe("CLI post (L6, M2)", () => {
     for (const f of files) fs.writeFileSync(path.join(dir, f), PNG);
     const report = {
       tool: "gogocash-preview-check",
-      schema: 2,
+      schema: 3,
       base: { origin: "https://admin-preview.gogocash.co", host: "admin-preview.gogocash.co", kind: "preview" },
       manifest: { schema: "gogocash.env-manifest/1", app: "admin", apiHost: "api-preview.gogocash.co", commit: "abc1234def56", builtAt: null },
       role: "viewer",
       startedAt: "2026-11-02T00:00:00.000Z",
-      results: files.map((f, i) => okResult(i, f)),
+      results: files.map((f, i) => ({ ...okResult(i, f), sha256: PNG_SHA })),
       blockedWrites: [],
       blockedProduction: [],
+      blockedInsecure: [],
       blockedOther: [],
       allowedPosts: [],
       ...overrides,
@@ -719,6 +796,7 @@ describe("CLI post (L6, M2)", () => {
   for (const [name, overrides, expect] of [
     ["blocked-write", { blockedWrites: ["PUT admin-preview.gogocash.co/api/backend/x"] }, /write request/],
     ["blocked-production", { blockedProduction: ["GET api.gogocash.co/ (resolver)"] }, /production/],
+    ["blocked-insecure", { blockedInsecure: ["GET http://admin-preview.gogocash.co/403"] }, /another scheme or port/],
     ["mask-failed", { results: [{ ...okResult(0, null), masked: -1, maskFailed: true }] }, /could not be masked/],
   ]) {
     it(`posts nothing for a folder with ${name}`, async () => {
@@ -730,9 +808,48 @@ describe("CLI post (L6, M2)", () => {
   }
 
   it("refuses a report that names a file outside the folder", async () => {
-    const dir = runFolder("escape", { results: [okResult(0, "../../../etc/passwd")] });
+    const dir = runFolder("escape", { results: [{ ...okResult(0, "../../../etc/passwd"), sha256: PNG_SHA }] });
     const r = await post(dir, "PRIVATE");
     assert.equal(r.code, 2, r.all);
+    assert.deepEqual(ghCalls(), []);
+  });
+
+  it("refuses a screenshot that changed after the check (L1)", async () => {
+    const dir = runFolder("changed");
+    fs.writeFileSync(path.join(dir, "01-conversion-1280.png"), Buffer.concat([PNG, Buffer.from("tampered")]));
+    const r = await post(dir, "PRIVATE", ["--verdict", "pass"]);
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /changed since the capture/);
+    assert.deepEqual(ghCalls(), []);
+  });
+
+  it("refuses a screenshot that is a symlink (L1)", async () => {
+    const dir = runFolder("symlink");
+    fs.rmSync(path.join(dir, "02-conversion-390.png"));
+    fs.symlinkSync("/etc/hosts", path.join(dir, "02-conversion-390.png"));
+    const r = await post(dir, "PRIVATE", ["--verdict", "pass"]);
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /not a plain file/);
+    assert.deepEqual(ghCalls(), []);
+  });
+
+  it("refuses a screenshot that is not a PNG, even with a matching hash (L1)", async () => {
+    const fake = Buffer.from("not a png at all");
+    const dir = runFolder("not-png", {
+      results: [{ ...okResult(0, "01-conversion-1280.png"), sha256: createHash("sha256").update(fake).digest("hex") }],
+    });
+    fs.writeFileSync(path.join(dir, "01-conversion-1280.png"), fake);
+    const r = await post(dir, "PRIVATE", ["--verdict", "pass"]);
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /not a PNG/);
+    assert.deepEqual(ghCalls(), []);
+  });
+
+  it("refuses a result with no recorded hash (L1)", async () => {
+    const dir = runFolder("no-hash", { results: [okResult(0, "01-conversion-1280.png")] });
+    const r = await post(dir, "PRIVATE", ["--verdict", "pass"]);
+    assert.equal(r.code, 2, r.all);
+    assert.match(r.stderr, /records no SHA-256/);
     assert.deepEqual(ghCalls(), []);
   });
 

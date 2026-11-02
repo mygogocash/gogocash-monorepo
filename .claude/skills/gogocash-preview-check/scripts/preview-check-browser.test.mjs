@@ -28,6 +28,7 @@ import {
   launchBrowser,
   tagPersonalData,
 } from "./preview-check-browser.mjs";
+import { makeAdminApi } from "./preview-check-lib.mjs";
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -82,7 +83,7 @@ function html(res, markup, headers = {}) {
   res.end(`<!doctype html><html><head><title>t</title></head><body>${markup}</body></html>`);
 }
 
-const newStats = () => ({ blockedWrites: [], blockedProduction: [], blockedOther: [], allowedPosts: [] });
+const newStats = () => ({ blockedWrites: [], blockedProduction: [], blockedInsecure: [], blockedOther: [], allowedPosts: [] });
 const localBase = (port) => ({ origin: `http://127.0.0.1:${port}`, host: `127.0.0.1:${port}`, kind: "local" });
 
 /** The Node-side context that holds every credential: the session cookie and the Access token. */
@@ -177,6 +178,89 @@ describe("browser guards", { skip }, () => {
       assert.equal(r.headers["cf-access-client-secret"], undefined, `${r.url} got the token`);
       assert.equal(r.headers.cookie, undefined, `${r.url} got a cookie`);
     }
+  });
+
+  /**
+   * A recording stand-in for the Node request context: no network. It answers
+   * from `routes` and records every URL and header it is asked to fetch.
+   */
+  const recordingApi = (routes) => {
+    const calls = [];
+    const response = (status, headers, body = "") => ({ status: () => status, headers: () => headers, body: async () => Buffer.from(body) });
+    const answer = async (url, opts = {}) => {
+      calls.push({ method: String(opts.method ?? "GET").toUpperCase(), url, token: opts.headers?.["CF-Access-Client-Secret"] ?? null });
+      const u = new URL(url);
+      const route = routes[`${u.protocol}${u.pathname}`] ?? routes[u.pathname];
+      return route ? response(...route) : response(200, { "content-type": "text/html" }, "<p>x</p>");
+    };
+    return { calls, fetch: answer, get: answer, post: answer, storageState: async () => ({}), dispose: async () => {} };
+  };
+  const PREVIEW = { origin: "https://admin-preview.gogocash.co", host: "admin-preview.gogocash.co", kind: "preview" };
+  const ACCESS = { "CF-Access-Client-Id": "id-canary", "CF-Access-Client-Secret": CANARY };
+
+  it("never fetches the admin host over http or another port, and counts it (H1)", async () => {
+    const raw = recordingApi({
+      "https:/": [200, { "content-type": "text/html" }, `<p>home</p><script>fetch("/sub").catch(() => {}); setTimeout(() => (document.title = "ready"), 500);</script>`],
+      "/sub": [302, { location: "http://admin-preview.gogocash.co/sub-over-http" }],
+      "/nav": [302, { location: "http://admin-preview.gogocash.co/nav-over-http" }],
+      "/port": [302, { location: "https://admin-preview.gogocash.co:8443/other-port" }],
+    });
+    const stats = newStats();
+    const context = await browser.newContext();
+    await guardContext(context, { base: PREVIEW, api: makeAdminApi(raw, PREVIEW, ACCESS), stats });
+    const page = await context.newPage();
+    await page.goto(`${PREVIEW.origin}/`);
+    await page.waitForFunction(() => document.title === "ready", null, { timeout: 5000 }).catch(() => {});
+    await page.goto(`${PREVIEW.origin}/nav`).catch(() => {});
+    await page.goto(`${PREVIEW.origin}/port`).catch(() => {});
+    await page.goto("http://admin-preview.gogocash.co/direct").catch(() => {});
+    await page.waitForTimeout(300);
+    await context.close();
+
+    const asked = raw.calls.map((c) => c.url);
+    assert.ok(asked.includes(`${PREVIEW.origin}/`), asked.join());
+    for (const c of raw.calls) {
+      assert.ok(c.url.startsWith(`${PREVIEW.origin}/`), `Node was asked for ${c.url}`);
+      assert.equal(c.token, CANARY, `${c.url} went without the token`);
+    }
+    const insecure = stats.blockedInsecure.join("\n");
+    for (const path of ["/sub-over-http", "/nav-over-http", "/other-port", "/direct"]) {
+      assert.ok(insecure.includes(path), `${path} not counted: ${insecure}`);
+    }
+  });
+
+  it("hands a cross-host sub-request redirect to Chrome and checks every same-host redirect (L3)", async () => {
+    const raw = recordingApi({
+      "https:/": [
+        200,
+        { "content-type": "text/html" },
+        `<p>home</p><script>(async () => {
+          await fetch("/sub-cross").catch(() => {});
+          await fetch("/sub-signout").catch(() => {});
+          await fetch("/api/backend/admin/list-mycashback-users", { method: "POST", body: "{}" }).catch(() => {});
+          document.title = "done";
+        })();</script>`,
+      ],
+      "/sub-cross": [302, { location: "https://cdn.other.example/x.png" }],
+      "/sub-signout": [307, { location: "/api/auth/signout" }],
+      "/api/backend/admin/list-mycashback-users": [307, { location: "/api/backend/admin/update-offer/1" }],
+    });
+    const stats = newStats();
+    const context = await browser.newContext();
+    await guardContext(context, { base: PREVIEW, api: makeAdminApi(raw, PREVIEW, ACCESS), stats });
+    const page = await context.newPage();
+    await page.goto(`${PREVIEW.origin}/`);
+    await page.waitForFunction(() => document.title === "done", null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    await context.close();
+
+    const asked = raw.calls.map((c) => `${c.method} ${new URL(c.url).pathname}`);
+    assert.ok(!raw.calls.some((c) => c.url.includes("other.example")), `Node followed a cross-host redirect: ${asked}`);
+    assert.ok(!asked.includes("GET /api/auth/signout"), `Node followed a redirect into sign-out: ${asked}`);
+    assert.ok(!asked.includes("POST /api/backend/admin/update-offer/1"), `Node followed a redirect into a write: ${asked}`);
+    assert.ok(stats.blockedOther.some((l) => l.startsWith("GET cdn.other.example/x.png")), `the cross-host hop was not handed to Chrome: ${stats.blockedOther}`);
+    assert.ok(stats.blockedWrites.includes("GET admin-preview.gogocash.co/api/auth/signout (redirect)"), stats.blockedWrites.join());
+    assert.ok(stats.blockedWrites.includes("POST admin-preview.gogocash.co/api/backend/admin/update-offer/1 (redirect)"), stats.blockedWrites.join());
   });
 
   it("blocks production and unlisted hosts in Chrome's resolver, trailing dots and redirect hops included (L1)", async () => {
@@ -310,6 +394,10 @@ describe("browser guards", { skip }, () => {
     <span><span id="copywrap"><button aria-label="Copy user ID of bob">copy</button></span></span>
     <div role="dialog" id="panel"><h2 id="paneltitle">Withdrawal of Somchai Jaidee</h2><p id="panelnote">Requested 26/10/2026</p></div>
     <nav><a href="#"><svg width="1" height="1"></svg><span id="navusers">MyCashback users</span></a></nav>
+    <section aria-label="Member" id="hub"><div><span aria-hidden="true" id="hubinitials">SJ</span>
+      <div><div><h1 id="hubname">Somchai Jaidee</h1></div><p id="hubsub">somchai_j · joined 2024</p></div></div></section>
+    <div id="drillhead"><h1 id="drilltitle">Wallet</h1>
+      <span id="chip"><span aria-hidden="true">สจ</span>สมชาย ใจดี · somchai_j</span><span></span></div>
   `;
   const markedIds = (page) =>
     page.evaluate((attr) => {
@@ -326,10 +414,10 @@ describe("browser guards", { skip }, () => {
     const count = await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
     const marked = await markedIds(page);
     await page.close();
-    for (const id of ["member", "name", "acct", "th", "en", "thcol", "createdby", "owner", "rowheader", "rhemail", "sel", "avatar", "line", "email", "phone", "account", "copywrap"]) {
+    for (const id of ["member", "name", "acct", "th", "en", "thcol", "createdby", "owner", "rowheader", "rhemail", "sel", "avatar", "line", "email", "phone", "account", "copywrap", "chip"]) {
       assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
     }
-    for (const id of ["when", "shop", "order", "ordered", "shopname", "shop2", "status", "money", "paneltitle", "navusers"]) {
+    for (const id of ["when", "shop", "order", "ordered", "shopname", "shop2", "status", "money", "paneltitle", "navusers", "drilltitle"]) {
       assert.ok(!marked.includes(id), `${id} masked: ${marked}`);
     }
     assert.ok(count >= 15, `count ${count}`);
@@ -341,7 +429,10 @@ describe("browser guards", { skip }, () => {
     await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: true });
     const marked = await markedIds(page);
     await page.close();
-    for (const id of ["panel", "paneltitle", "panelnote"]) assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    for (const id of ["panel", "paneltitle", "panelnote", "hub", "hubname", "hubsub", "hubinitials", "chip"]) {
+      assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
+    }
+    assert.ok(!marked.includes("drilltitle"), `the page title was masked: ${marked}`);
   });
 
   it("takes no screenshot when the mask cannot be applied (M2 fail closed)", async () => {

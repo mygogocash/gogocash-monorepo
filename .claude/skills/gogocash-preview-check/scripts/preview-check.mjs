@@ -33,6 +33,7 @@
  * Usage: see `--help`, or SKILL.md next to this folder.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -59,6 +60,8 @@ import {
   shotFileName,
   targetUrl,
   usage,
+  makeAdminApi,
+  maskPanelsFor,
   validateManifest,
   validateRunReport,
 } from "./preview-check-lib.mjs";
@@ -80,6 +83,12 @@ scrubDebugEnv(process.env);
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../../../..");
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function sha256File(file) {
+  return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
 
 /** Every secret read this run. Everything printed is redacted against them. */
 const SECRETS = [];
@@ -166,6 +175,13 @@ async function runCapture(opts) {
     throw new SetupError("Set PREVIEW_ADMIN_EMAIL to the test admin's email (SKILL.md, one-time setup).");
   }
 
+  // A run folder holds one capture, so --post can trust that what it posts is
+  // what the agent checked. Refused before the keychain is read.
+  const runDir = path.resolve(opts.out ?? defaultRunDir(opts.card));
+  if (fs.existsSync(runDir) && (!fs.lstatSync(runDir).isDirectory() || fs.readdirSync(runDir).length > 0)) {
+    throw new RefusalError(`REFUSED: the run folder ${runDir} is not empty; capture into a new folder.`);
+  }
+
   let accessHeaders = null;
   if (base.kind === "preview") {
     const id = readKeychain(base, ACCESS_KEYCHAIN_SERVICE, "client-id");
@@ -177,18 +193,15 @@ async function runCapture(opts) {
   }
 
   const { chromium, request } = loadPlaywright();
-  // Every credential lives here, in Node: the Access token, the session cookie
-  // and any Access cookie. Every call uses maxRedirects 0, and the route guard
-  // sends it only admin-host requests.
-  const api = await request.newContext({
-    baseURL: base.origin,
-    extraHTTPHeaders: accessHeaders ?? undefined,
-  });
+  // Every credential lives here, in Node: the session cookie and any Access
+  // cookie in this context's jar, and the Access token, which makeAdminApi()
+  // attaches per request, only to https on the exact admin origin. The wrapper
+  // refuses every other origin, scheme or port before a byte is sent.
+  const api = makeAdminApi(await request.newContext({ baseURL: base.origin }), base, accessHeaders);
 
-  const stats = { blockedWrites: [], blockedProduction: [], blockedOther: [], allowedPosts: [] };
+  const stats = { blockedWrites: [], blockedProduction: [], blockedInsecure: [], blockedOther: [], allowedPosts: [] };
   const results = [];
   const startedAt = new Date().toISOString();
-  const runDir = path.resolve(opts.out ?? defaultRunDir(opts.card));
   let manifest = null;
   let who = null;
   let signInAttempted = false;
@@ -241,11 +254,13 @@ async function runCapture(opts) {
             viewport,
             path: path.join(runDir, file),
             secrets: SECRETS,
-            // Preview data is real: open side panels are masked whole. Local
-            // mock data is fake, so local runs show panel layout.
-            maskPanels: base.kind === "preview",
+            // Preview data is real: open side panels and the member header are
+            // masked whole. Local mock data is fake, so local runs show layout.
+            maskPanels: maskPanelsFor(base),
           });
           result.file = result.written ? file : null;
+          // The hash ties the checked screenshot to the one --post may attach.
+          result.sha256 = result.written ? sha256File(path.join(runDir, file)) : null;
           delete result.written;
           results.push(result);
           const problems = captureProblems(result);
@@ -287,7 +302,9 @@ async function runCapture(opts) {
   const decision = postDecision(report);
   if (!decision.ok) {
     err(`FAIL: ${decision.reason}. This folder cannot be posted.`);
-    for (const label of [...stats.blockedProduction, ...stats.blockedWrites].slice(0, 10)) err(`  blocked: ${label}`);
+    for (const label of [...stats.blockedProduction, ...stats.blockedInsecure, ...stats.blockedWrites].slice(0, 10)) {
+      err(`  blocked: ${label}`);
+    }
     return 1;
   }
   out("Nothing was posted. Check every screenshot (personal data first), then post this exact folder:");
@@ -306,7 +323,21 @@ function runPost(opts) {
   }
   validateRunReport(report, (file) => {
     const full = path.join(runDir, file);
-    return path.dirname(full) === runDir && fs.existsSync(full) && fs.statSync(full).isFile();
+    if (path.dirname(full) !== runDir) return { kind: "other", png: false, sha256: null };
+    let stat;
+    try {
+      stat = fs.lstatSync(full);
+    } catch {
+      return { kind: "missing", png: false, sha256: null };
+    }
+    if (stat.isSymbolicLink()) return { kind: "symlink", png: false, sha256: null };
+    if (!stat.isFile()) return { kind: "other", png: false, sha256: null };
+    const bytes = fs.readFileSync(full);
+    return {
+      kind: "file",
+      png: bytes.length > PNG_SIGNATURE.length && bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE),
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
   });
   const decision = postDecision(report);
   if (!decision.ok) {
