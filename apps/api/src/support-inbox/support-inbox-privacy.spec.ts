@@ -1,8 +1,9 @@
 import {
   ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
 } from '@gogocash/contracts';
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
@@ -888,6 +889,28 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       .items;
   }
 
+  /**
+   * A member message stored at `receivedAt` (our clock), with the thread's
+   * `last_inbound_at` stamped as production stamps it: the provider's event
+   * time, or the time the in-app send started (`stamped`).
+   */
+  function memberWrites(
+    fake: ReturnType<typeof makeFakes>,
+    thread: Row,
+    receivedAt: Date,
+    stamped: Date = receivedAt,
+  ) {
+    fake.seedMessage({
+      thread_id: thread._id,
+      channel: thread.channel,
+      direction: 'inbound',
+      kind: 'text',
+      body: 'hello?',
+      createdAt: receivedAt,
+    });
+    thread.last_inbound_at = stamped;
+  }
+
   it('each chat carries its newest delivered message and the last topic the member picked, on the list and the view', async () => {
     const fake = makeFakes();
     const { thread } = inAppChat(fake);
@@ -1038,7 +1061,7 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
     expect((await listed(fake))[0].unread).toBe(false);
 
     // The member writes again after the admin read the chat.
-    thread.last_inbound_at = T(11);
+    memberWrites(fake, thread, T(11));
     expect((await listed(fake))[0].unread).toBe(true);
 
     await fake.inbox.markThreadRead(id, { now: T(12) });
@@ -1057,6 +1080,67 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
     // Opening the chat (today's read) clears it.
     await fake.inbox.markThreadRead(id, { now: T(13) });
     expect((await listed(fake))[0].unread).toBe(false);
+  });
+
+  it("unread goes by when the member's message reached us, not the provider's event time or the send's start", async () => {
+    const fake = makeFakes();
+    const line = fake.seedThread({
+      channel: 'line_oa',
+      channel_user_id: 'U-redelivered',
+      last_inbound_at: T(0),
+      last_message_at: T(0),
+    });
+    const { thread: inApp } = inAppChat(fake, { last_inbound_at: T(0) });
+    const skewed = fake.seedThread({
+      channel: 'messenger',
+      channel_user_id: 'PSID-skewed',
+      last_inbound_at: T(0),
+      last_message_at: T(0),
+    });
+    for (const thread of [line, inApp, skewed]) {
+      await fake.inbox.markThreadRead(String(thread._id), { now: T(5) });
+    }
+
+    // LINE redelivers, after our webhook failed, a message with its original
+    // event time T(1); it reaches us at T(6), after the admin read the chat.
+    memberWrites(fake, line, T(6), T(1));
+    // An in-app send stamps the time it started (T(4)); the message is
+    // stored at T(6), after a read that landed while the send was in flight.
+    memberWrites(fake, inApp, T(6), T(4));
+    // A provider clock ahead of ours: the event says T(9), it reached us at
+    // T(4), before the read.
+    memberWrites(fake, skewed, T(4), T(9));
+    // A staff reply after the read is not the member's.
+    fake.seedMessage({
+      thread_id: skewed._id,
+      channel: 'messenger',
+      direction: 'outbound',
+      body: 'On it',
+      delivery_state: 'sent',
+      createdAt: T(7),
+    });
+
+    const unread = new Map(
+      (await listed(fake)).map((row) => [row.id, row.unread]),
+    );
+    expect(unread.get(String(line._id))).toBe(true);
+    expect(unread.get(String(inApp._id))).toBe(true);
+    expect(unread.get(String(skewed._id))).toBe(false);
+    expect(
+      (await fake.inbox.getThreadPaged(String(line._id))).thread.unread,
+    ).toBe(true);
+  });
+
+  it("a member message in the same millisecond as the read is read, as the member's Seen mark shows it; one millisecond later is unread", async () => {
+    const fake = makeFakes();
+    const { thread } = inAppChat(fake);
+    const id = String(thread._id);
+    memberWrites(fake, thread, T(5));
+    await fake.inbox.markThreadRead(id, { now: T(5) });
+    expect((await listed(fake))[0].unread).toBe(false);
+
+    memberWrites(fake, thread, new Date(T(5).getTime() + 1));
+    expect((await listed(fake))[0].unread).toBe(true);
   });
 
   it('following and alerts off are shared by the team and report whether anything changed', async () => {
@@ -1225,6 +1309,47 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
     }
   });
 
+  it('a chat erased between the read and the write answers 404, never 200 for a write that stored nothing', async () => {
+    type Inbox = ReturnType<typeof makeFakes>['inbox'];
+    const writes: Array<[string, (inbox: Inbox, id: string) => unknown]> = [
+      ['block', (inbox, id) => inbox.blockThread(id, 'Spam', ADMIN)],
+      ['unblock', (inbox, id) => inbox.unblockThread(id)],
+      ['unread', (inbox, id) => inbox.markThreadUnread(id)],
+      ['follow', (inbox, id) => inbox.setThreadFollowing(id, true)],
+      ['unfollow', (inbox, id) => inbox.setThreadFollowing(id, false)],
+      ['alerts off', (inbox, id) => inbox.setThreadAlertsMuted(id, true)],
+      ['alerts on', (inbox, id) => inbox.setThreadAlertsMuted(id, false)],
+    ];
+    for (const [label, write] of writes) {
+      const fake = makeFakes();
+      const { thread } = inAppChat(fake, { support_block: null });
+      if (label === 'unblock') {
+        thread.support_block = {
+          reason: 'Spam',
+          at: T(1),
+          by_admin_id: 'admin-1',
+          by_label: 'agent',
+        };
+      }
+      const model = fake.models.threadModel;
+      const updateOne = model.updateOne;
+      // Account erasure deletes the chat after the service read it.
+      jest
+        .spyOn(model, 'updateOne')
+        .mockImplementationOnce(async (filter: Row, update: Row) => {
+          fake.threads.splice(0, fake.threads.length);
+          return updateOne(filter, update);
+        });
+      const error = await Promise.resolve()
+        .then(() => write(fake.inbox, String(thread._id)))
+        .catch((caught: unknown) => caught);
+      expect([label, error]).toEqual([label, expect.any(NotFoundException)]);
+      expect((error as NotFoundException).message).toBe(
+        ADMIN_V2_INBOX_THREAD_NOT_FOUND_MESSAGE,
+      );
+    }
+  });
+
   it("joins the block to the member's data export (the reason and when), never the admin", async () => {
     const fake = makeFakes();
     const { member, thread } = inAppChat(fake);
@@ -1381,6 +1506,90 @@ describe('SupportInboxService chat state for the v2 inbox (#4273)', () => {
       expect(
         await listed(w.fake, { search: 'cashback' }, EMPTY_ASSIGNMENT),
       ).toEqual([]);
+    });
+
+    it('caps a search at 5 s; the list without one is read as before', async () => {
+      const w = seedSearchWorld();
+      const aggregate = jest.spyOn(w.fake.models.threadModel, 'aggregate');
+      await listed(w.fake, { search: 'cashback' });
+      expect(aggregate.mock.calls[0]?.[1]).toEqual({ maxTimeMS: 5_000 });
+      aggregate.mockClear();
+      await listed(w.fake);
+      expect(aggregate.mock.calls[0]?.[1]).toBeUndefined();
+    });
+
+    it('a search past its cap answers 503 with the contract words, never the search; other errors pass unchanged', async () => {
+      const w = seedSearchWorld();
+      const timeout = Object.assign(
+        new Error('operation exceeded time limit'),
+        {
+          code: 50,
+          codeName: 'MaxTimeMSExpired',
+        },
+      );
+      const aggregate = jest.spyOn(w.fake.models.threadModel, 'aggregate');
+      aggregate.mockRejectedValueOnce(timeout);
+      const error = await listed(w.fake, { search: 'secret-needle' }).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      expect((error as ServiceUnavailableException).getResponse()).toEqual({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+      });
+      expect(JSON.stringify(error)).not.toContain('secret-needle');
+
+      const other = new Error('connection reset');
+      aggregate.mockRejectedValueOnce(other);
+      await expect(listed(w.fake, { search: 'x' })).rejects.toBe(other);
+      // Without a search there is no cap, so a timeout is not this one.
+      aggregate.mockRejectedValueOnce(timeout);
+      await expect(listed(w.fake)).rejects.toBe(timeout);
+    });
+
+    it('the side-menu counts apply the search to every count, All included, so each equals the rows its item opens', async () => {
+      const w = seedSearchWorld();
+      const rows = async (frame: SupportThreadListQuery) =>
+        (await listed(w.fake, { ...frame, search: 'cashback' })).length;
+      const { counts } = (
+        await w.fake.inbox.summarizeThreads({ search: 'cashback' })
+      ).summary;
+      expect(counts).toEqual({
+        all: await rows({}),
+        waiting: await rows({ unanswered: true }),
+        in_app: await rows({ channel: 'in_app' }),
+        line_oa: await rows({ channel: 'line_oa' }),
+        messenger: await rows({ channel: 'messenger' }),
+      });
+      expect(counts).toEqual({
+        all: 2,
+        waiting: 2,
+        in_app: 2,
+        line_oa: 0,
+        messenger: 0,
+      });
+      // Inside the admin's markets, like the list.
+      expect(
+        (await w.fake.inbox.summarizeThreads({ search: 'cashback' }, TH_ONLY))
+          .summary.counts,
+      ).toMatchObject({ all: 1, in_app: 1 });
+    });
+
+    it('counts past the cap answer 503 with the contract words', async () => {
+      const w = seedSearchWorld();
+      jest
+        .spyOn(w.fake.models.threadModel, 'aggregate')
+        .mockRejectedValue(
+          Object.assign(new Error('time limit'), { code: 50 }),
+        );
+      const error = await w.fake.inbox
+        .summarizeThreads({ search: 'ploy' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      expect((error as ServiceUnavailableException).message).toBe(
+        ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+      );
     });
   });
 });
@@ -1701,7 +1910,8 @@ function fakeModel(
       store.splice(0, store.length, ...keep);
       return { deletedCount };
     },
-    aggregate: async (pipeline: Row[]) => runPipeline(pipeline),
+    // Options (`maxTimeMS`) are recorded by the spies and have no effect here.
+    aggregate: async (pipeline: Row[], _options?: Row) => runPipeline(pipeline),
   };
 
   // `$unionWith` re-reads the same collection through its own pipeline.

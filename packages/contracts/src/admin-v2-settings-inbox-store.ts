@@ -735,6 +735,12 @@ export const ADMIN_V2_INBOX_BLOCK_FORBIDDEN_CODE = "THREAD_BLOCK_FORBIDDEN";
 export const ADMIN_V2_INBOX_BLOCK_FORBIDDEN_MESSAGE =
   "Only in-app chats can be blocked. LINE and Messenger messages always reach the inbox.";
 export const ADMIN_V2_INBOX_SEARCH_MESSAGE = "Search with 1 to 100 characters.";
+/**
+ * 503: a search (the list or its side-menu counts) ran past its time cap.
+ * The page keeps the search and stops polling until the admin changes it.
+ */
+export const ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE =
+  "The search took too long. Add more of the name, ID or words and try again.";
 export const ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE =
   "Give a reason of 1 to 500 characters.";
 export const ADMIN_V2_INBOX_NOTE_MESSAGE =
@@ -766,8 +772,11 @@ export interface AdminV2InboxListQuery {
    * `ADMIN_V2_INBOX_SEARCH_MESSAGE`), matched without case against the
    * member's name, the User ID, the LINE or Messenger ID and the last
    * message's words; applied before paging and inside the admin's markets.
-   * Never logged. An API from before #4273 refuses the whole list with 400
-   * when `search` is sent (its query pipe forbids unknown keys).
+   * The side-menu counts (`/summary`) apply it too, to every count. A search
+   * is capped at 5 s and answers 503 `ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE`
+   * past it. The access log keeps its kind and length, never its words. An
+   * API from before #4273 refuses the whole list with 400 when `search` is
+   * sent (its query pipe forbids unknown keys).
    */
   search?: string;
 }

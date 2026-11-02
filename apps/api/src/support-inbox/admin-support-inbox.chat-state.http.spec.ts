@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   ConflictException,
   INestApplication,
+  ServiceUnavailableException,
   ValidationPipe,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -12,6 +13,7 @@ import {
   ADMIN_V2_INBOX_BLOCK_REASON_MESSAGE,
   ADMIN_V2_INBOX_PATH,
   ADMIN_V2_INBOX_SEARCH_MESSAGE,
+  ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
   adminV2InboxThreadActionPath,
 } from '@gogocash/contracts';
 import request from 'supertest';
@@ -258,6 +260,22 @@ describe('Customer inbox chat-state routes over HTTP (#4273)', () => {
         .get(`${ADMIN_V2_INBOX_PATH}?paged=1&search=a&search=b`)
         .expect(400);
       expect(res.body.message).toBe(ADMIN_V2_INBOX_SEARCH_MESSAGE);
+    });
+
+    it('a search past its cap answers 503 with the contract words, never the search', async () => {
+      inbox.listThreadsPaged.mockRejectedValueOnce(
+        new ServiceUnavailableException(ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE),
+      );
+      const res = await request(server())
+        .get(ADMIN_V2_INBOX_PATH)
+        .query({ paged: '1', search: 'secret-needle' })
+        .expect(503);
+      expect(res.body).toMatchObject({
+        statusCode: 503,
+        message: ADMIN_V2_INBOX_SEARCH_TIMEOUT_MESSAGE,
+      });
+      expect(JSON.stringify(res.body)).not.toContain('secret-needle');
+      expect(activity.appendRead).not.toHaveBeenCalled();
     });
 
     it('never echoes the search in an error', async () => {

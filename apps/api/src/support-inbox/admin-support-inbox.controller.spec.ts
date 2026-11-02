@@ -238,6 +238,9 @@ describe('AdminSupportInboxController (S4)', () => {
           changed: true,
           gogocashUserId: memberA as string | null,
         })),
+        summarizeThreads: jest.fn(
+          async (_query: unknown, _access: unknown) => ({ summary: {} }),
+        ),
       };
       const activity = {
         append: jest.fn(async (_input: unknown) => undefined),
@@ -768,6 +771,68 @@ describe('AdminSupportInboxController (S4)', () => {
         expect(activity.appendRead).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(activity.appendRead.mock.calls)).not.toContain(
           'secret-needle',
+        );
+      });
+
+      it('records what kind of search it was and its length, so a targeted lookup is told from browsing', async () => {
+        const { controller, activity } = makeController();
+        // Not a member on the page, so only the search could carry it.
+        const userId = '65F0000000000000000000C3';
+        await controller.list({ paged: '1', search: userId }, req as never);
+        expect(activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          action: 'support_inbox.thread_list_viewed',
+          metadata: { query_kind: 'objectid', query_len: 24 },
+        });
+        expect(JSON.stringify(activity.appendRead.mock.calls)).not.toMatch(
+          /65F0000000000000000000C3/i,
+        );
+
+        const words = makeController();
+        await words.controller.list(
+          { paged: '1', search: 'ploy' },
+          req as never,
+        );
+        expect(words.activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          metadata: { query_kind: 'text', query_len: 4 },
+        });
+        const browsing = makeController();
+        await browsing.controller.list({ paged: '1' }, req as never);
+        expect(browsing.activity.appendRead.mock.calls[0]?.[0]).toMatchObject({
+          metadata: { query_kind: 'empty', query_len: 0 },
+        });
+      });
+
+      it('logs a search at once even when browsing just logged the same members', async () => {
+        const { controller, activity } = makeController();
+        await controller.list({ paged: '1' }, req as never);
+        await controller.list({ paged: '1', search: 'ploy' }, req as never);
+        await controller.list({ paged: '1', search: 'ploy' }, req as never);
+        expect(
+          activity.appendRead.mock.calls.map(
+            ([input]) =>
+              (input as { metadata: { query_kind: string } }).metadata
+                .query_kind,
+          ),
+        ).toEqual(['empty', 'text']);
+      });
+
+      it('passes the search to the side-menu counts, inside the scope this request resolves to', async () => {
+        const { controller, inbox, scope } = makeController();
+        scope.resolveFromRequest.mockImplementation(async (asked: unknown) =>
+          asked === req ? TH_ONLY : HQ_ACCESS,
+        );
+        await controller.summary(
+          { paged: '1', search: 'ploy', channel: 'in_app' },
+          req as never,
+        );
+        expect(inbox.summarizeThreads).toHaveBeenCalledWith(
+          {
+            channel: 'in_app',
+            status: undefined,
+            unanswered: false,
+            search: 'ploy',
+          },
+          TH_ONLY,
         );
       });
     });

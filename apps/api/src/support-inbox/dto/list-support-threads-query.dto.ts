@@ -58,8 +58,8 @@ export class ListSupportThreadsQueryDto {
    * #4273 (v2 inbox): trimmed first, as the admin mock does, then 1 to 100
    * characters by one rule with one message, so a blank, repeated or
    * over-long `search` answers 400 with `ADMIN_V2_INBOX_SEARCH_MESSAGE` once.
-   * Applies with `paged=1` like the other filters; the side-menu counts take
-   * it and ignore it, like paging. Never logged.
+   * Applies with `paged=1` like the other filters, and to every side-menu
+   * count. Never logged: the access log keeps its kind and length only.
    */
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

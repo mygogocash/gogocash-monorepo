@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import {
+  classifyAdminSearch,
   recordAdminRead,
   subjectIdsFrom,
   type AdminReadAction,
@@ -110,6 +111,7 @@ export class AdminSupportInboxController {
         action: 'support_inbox.thread_list_viewed',
         summary: 'Viewed the customer inbox thread list',
         threads: page.items,
+        search: query.search,
       });
       return page;
     }
@@ -130,6 +132,7 @@ export class AdminSupportInboxController {
   /**
    * #4361 (BE-02, page 12): the side menu counts for the list's own filters
    * (paging ignored), with the list's tier, permission and market scope.
+   * #4273: the list's search too, applied to every count.
    * Declared above `:threadId`, which would otherwise take `summary` as a
    * thread id. Counts only, so no read row: no member and no message text.
    */
@@ -146,6 +149,7 @@ export class AdminSupportInboxController {
         channel: query.channel,
         status: query.status,
         unanswered: query.unanswered === '1',
+        search: query.search,
       },
       await this.access(req),
     );
@@ -506,6 +510,11 @@ export class AdminSupportInboxController {
    * Admin access log for an inbox read: the threads' linked members are the
    * `subject_ids`; message text never enters it. Skipped while the same admin
    * re-polls the same view inside the coalescing window.
+   *
+   * #4273: a list search is logged as its kind and length only
+   * (`query_kind`, `query_len`), never its words, and that kind and length
+   * join the coalescing key, so a targeted lookup is logged at once even
+   * when browsing just logged the same members.
    */
   private async auditRead(
     req: Request,
@@ -514,6 +523,7 @@ export class AdminSupportInboxController {
       summary: string;
       threadId?: string;
       threads: ReadonlyArray<{ gogocashUserId: string | null }>;
+      search?: string;
     },
   ): Promise<void> {
     const actor = requireAdminActor(req);
@@ -521,10 +531,12 @@ export class AdminSupportInboxController {
       user_id: thread.gogocashUserId,
     }));
     const subjects = subjectIdsFrom(members, 'user_id');
+    const query = classifyAdminSearch(input.search);
     const key = [
       actor.id,
       input.action,
       input.threadId ?? '',
+      `${query.query_kind}:${query.query_len}`,
       [...subjects].sort().join(','),
     ].join('|');
     const now = Date.now();
@@ -534,6 +546,7 @@ export class AdminSupportInboxController {
       entity_type: 'support_thread',
       entity_id: input.threadId,
       summary: input.summary,
+      search: input.search,
       result: members,
       subjectField: 'user_id',
     });
