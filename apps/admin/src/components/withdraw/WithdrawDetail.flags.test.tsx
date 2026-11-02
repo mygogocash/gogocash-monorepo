@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Dispatch, SetStateAction } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -98,26 +104,52 @@ vi.mock("./WithdrawUserContactEditor", () => ({
   }: {
     setUserDraft: Dispatch<SetStateAction<WithdrawUserEditDraft>>;
   }) => (
-    <button
-      type="button"
-      onClick={() =>
-        setUserDraft((draft) => ({
-          ...draft,
-          emailRows: [
-            {
-              clientId: "pending-email",
-              value: "new@example.com",
-              otpVerified: false,
-              otpInput: "",
-              otpBusy: "idle",
-              contactMsg: null,
-            },
-          ],
-        }))
-      }
-    >
-      Add pending email
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setUserDraft((draft) => ({
+            ...draft,
+            emailRows: [
+              {
+                clientId: "pending-email",
+                value: "new@example.com",
+                otpVerified: false,
+                otpInput: "",
+                otpBusy: "idle",
+                contactMsg: null,
+              },
+            ],
+          }))
+        }
+      >
+        Add pending email
+      </button>
+      <button
+        type="button"
+        onClick={() => setUserDraft((draft) => ({ ...draft, emailRows: [] }))}
+      >
+        Remove email
+      </button>
+    </>
+  ),
+}));
+// A plain input for the flatpickr birth date, so a test can change it.
+vi.mock("@/components/form/date-picker", () => ({
+  default: ({
+    id,
+    value,
+    onValueChange,
+  }: {
+    id?: string;
+    value?: string;
+    onValueChange?: (value: string) => void;
+  }) => (
+    <input
+      id={id}
+      value={value ?? ""}
+      onChange={(event) => onValueChange?.(event.target.value)}
+    />
   ),
 }));
 vi.mock("./AdminMyCashbackLinkCard", () => ({ default: () => null }));
@@ -155,7 +187,9 @@ const setFlags = (creditScore?: string, gogopass?: string) => {
 beforeEach(() => {
   mocks.searchParams = new URLSearchParams();
   USER.fullName = "Ada Lovelace";
+  USER.username = "ada";
   mocks.updateWithdrawUserProfile.mockClear();
+  // As the API does (#5314): a saved `fullName` becomes the username.
   mocks.updateWithdrawUserProfile.mockImplementation(async (body: unknown) => {
     if (
       typeof body === "object" &&
@@ -163,7 +197,7 @@ beforeEach(() => {
       "fullName" in body &&
       typeof body.fullName === "string"
     ) {
-      USER.fullName = body.fullName;
+      USER.username = body.fullName;
     }
   });
   mocks.toastSuccess.mockClear();
@@ -265,14 +299,14 @@ describe("WithdrawDetail > profile save with pending contact OTP", () => {
     mocks.searchParams = new URLSearchParams("editUser=1");
     renderDetail();
 
-    const fullName = await screen.findByLabelText("Full name");
+    const username = await screen.findByLabelText("Username");
     await user.click(screen.getByRole("button", { name: "Add pending email" }));
     expect(
       screen.getByText(/Unverified email changes will not be saved/),
     ).toBeInTheDocument();
 
-    await user.clear(fullName);
-    await user.type(fullName, "Ada Byron");
+    await user.clear(username);
+    await user.type(username, "ada.byron");
     const saveButton = screen.getByRole("button", { name: "Save changes" });
     expect(saveButton).toBeEnabled();
     await user.click(saveButton);
@@ -283,7 +317,7 @@ describe("WithdrawDetail > profile save with pending contact OTP", () => {
     const payload = mocks.updateWithdrawUserProfile.mock.calls[0][0];
     expect(payload).toMatchObject({
       userId: "u-1",
-      fullName: "Ada Byron",
+      fullName: "ada.byron",
       gender: "female",
       birthdate: "1990-01-01",
       mobiles: ["+66810000000"],
@@ -294,6 +328,80 @@ describe("WithdrawDetail > profile save with pending contact OTP", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "Changes saved. Unverified email changes were not saved.",
     );
-    expect(await screen.findByText("Ada Byron")).toBeInTheDocument();
+    expect(await screen.findByText("ada.byron")).toBeInTheDocument();
+  });
+});
+
+// #5314: the API sends a member's `username`, never `fullName`, and stores a
+// saved `fullName` as the username. The box started from `fullName` (always
+// empty) and was always sent, so every save erased the username.
+describe("WithdrawDetail > the username box (#5314)", () => {
+  beforeEach(() => {
+    // The member as the API sends it: a username, no full name.
+    Reflect.deleteProperty(USER, "fullName");
+    mocks.searchParams = new URLSearchParams("editUser=1");
+  });
+
+  async function saveAndReadBody(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<Record<string, unknown>> {
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() =>
+      expect(mocks.updateWithdrawUserProfile).toHaveBeenCalledTimes(1),
+    );
+    return mocks.updateWithdrawUserProfile.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+  }
+
+  it("is labelled Username and starts from the member's username", async () => {
+    renderDetail();
+    expect(await screen.findByLabelText("Username")).toHaveValue("ada");
+    expect(screen.queryByLabelText("Full name")).toBeNull();
+  });
+
+  it("a gender-only save > sends no username", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.selectOptions(await screen.findByLabelText("Gender"), "Male");
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ gender: "Male", birthdate: "1990-01-01" });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("a birth-date-only save > sends no username", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    fireEvent.change(await screen.findByLabelText("Birth date"), {
+      target: { value: "1990-01-02" },
+    });
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ gender: "female", birthdate: "1990-01-02" });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("a contact-only save > sends no username", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(
+      await screen.findByRole("button", { name: "Remove email" }),
+    );
+    const body = await saveAndReadBody(user);
+    expect(body).toMatchObject({ emails: [], mobiles: ["+66810000000"] });
+    expect(body).not.toHaveProperty("fullName");
+  });
+
+  it("an emptied box > Save stays off, and a later save sends no username", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.clear(await screen.findByLabelText("Username"));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Gender"), "Male");
+    const body = await saveAndReadBody(user);
+    expect(body).not.toHaveProperty("fullName");
+    expect(USER.username).toBe("ada");
   });
 });
