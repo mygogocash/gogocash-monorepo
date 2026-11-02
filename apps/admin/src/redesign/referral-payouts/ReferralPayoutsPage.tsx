@@ -33,6 +33,7 @@ import {
   EXPORT_LIMIT,
   LIST_TEXT,
   OWED_CSV_COLUMNS,
+  OWED_SEARCH_WAITING,
   PAYOUT_CSV_COLUMNS,
   QUERY_ROOT,
   REASON_OPTIONS,
@@ -118,7 +119,6 @@ function ledgerBonus(row: ReferralPayoutRow): OpenBonus {
     inviterName: row.inviterName,
     friendId: row.friendId,
     friendName: row.friendName,
-    currency: row.bonusCurrency,
   };
 }
 
@@ -131,8 +131,6 @@ function owedBonus(row: AdminV2ReferralUnpaidRow): OpenBonus {
     inviterName: row.inviter.username,
     friendId: row.friend._id,
     friendName: row.friend.username,
-    // The owed list values every bonus in THB.
-    currency: THB,
     owed: { amount: row.owed, reason: row.reason },
   };
 }
@@ -252,9 +250,10 @@ function owedColumns(
  * one friend opened in the side panel; 1D loading; 1E nothing paid yet; 1F
  * could not load. Reads only, all at the viewer floor or open:
  * GET /admin/referral-payouts (with `state`), its /summary,
- * GET /admin/referral-unpaid (with `reason`), the friend's receipt, and the
- * engine's live rate and limit from GET /point/referral-programme. Nothing
- * here pays anyone.
+ * GET /admin/referral-unpaid (with `reason`), the friend's receipt and the
+ * friend's own ledger rows (for each purchase's currency), and the engine's
+ * live rate and limit from GET /point/referral-programme. Nothing here pays
+ * anyone.
  */
 export default function ReferralPayoutsPage() {
   const queryClient = useQueryClient();
@@ -378,9 +377,10 @@ export default function ReferralPayoutsPage() {
   async function exportCsv() {
     setExporting(true);
     setExportNote(null);
-    // The file and the note name the frame and the period (or the reason).
-    const scope = { view, range, reason };
-    const fileName = exportFileName({ view, period, reason });
+    // The file and the note name the frame, the period and the search (or
+    // the reason), so one search's rows never read as the whole period.
+    const scope = { view, range, reason, search };
+    const fileName = exportFileName({ view, period, reason, search });
     try {
       if (view === "owed") {
         const all = await getUnpaidReferralBonuses({
@@ -494,6 +494,7 @@ export default function ReferralPayoutsPage() {
           owedTotal: owedCountQ.data.meta.owedTotal,
         },
         range,
+        search,
       });
 
   const total = view === "owed" ? owedQ.data?.meta.total : ledgerQ.data?.total;
@@ -655,6 +656,13 @@ export default function ReferralPayoutsPage() {
               : []
           }
         />
+        {view === "owed" ? (
+          // The kit's box cannot be greyed; the owed list's server takes no
+          // search yet (#4195), so the page says so beside it.
+          <p className="text-ggc-caption text-ggc-ink-muted m-0">
+            {OWED_SEARCH_WAITING}
+          </p>
+        ) : null}
         {exportNote?.ok ? (
           <Notice tone="confirmation">{exportNote.text}</Notice>
         ) : null}

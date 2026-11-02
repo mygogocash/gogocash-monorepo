@@ -76,8 +76,11 @@ function bonuses(count: number): string {
 
 /**
  * The rule under the title, with the live Referral program rate (10% today)
- * and the program's limit. A number it does not have is left out, never
- * filled with a guess.
+ * and the program's everyday limit. A number it does not have is left out,
+ * never filled with a guess. The engine also caps each bonus, and a running
+ * bonus period pays on its own limit and cap (referral-bonus-writer.ts); the
+ * read sends neither yet (server part on #4195), so the line names both
+ * without a number rather than present the everyday limit as the only one.
  */
 export function ruleLine(
   rate: number | null,
@@ -91,7 +94,7 @@ export function ruleLine(
     maxConversions === null
       ? "on the friend's first approved conversions, up to the program's limit"
       : `on the friend's first ${maxConversions} approved conversions`;
-  return `An inviter earns ${rateWords} of a friend's cashback, ${limitWords}. Paid from GoGoCash's fee. Thailand only.`;
+  return `An inviter earns ${rateWords} of a friend's cashback, ${limitWords}, with any per-bonus cap the program sets. A bonus period runs on its own limit and cap. Paid from GoGoCash's fee. Thailand only.`;
 }
 
 export type LiveReferralRules = {
@@ -184,17 +187,32 @@ function paidMoney(summary: AdminV2ReferralPayoutsSummary): string {
   ].join(" · ");
 }
 
-/** Board 1A's frames, from the summary and the owed list's own total. */
+/**
+ * Board 1A's frames, from the summary and the owed list's own total. Under a
+ * search, Paid and Waiting or voided count the search's rows, while Not paid
+ * still counts every member (`GET /admin/referral-unpaid` takes no search), so
+ * each frame says which it is.
+ */
 export function payoutFrames({
   summary,
   owed,
   range,
+  search = "",
 }: {
   summary: AdminV2ReferralPayoutsSummary;
   owed: { total: number; owedTotal: number };
   range: FiledRange;
+  /** The search applied to the ledger and its summary; "" for none. */
+  search?: string;
 }): SummaryType[] {
-  const period = periodWords(range);
+  const searched = search.trim() !== "";
+  const period = searched
+    ? `${periodWords(range)} · matching the search`
+    : periodWords(range);
+  const owedWords =
+    owed.total > 0
+      ? `${money(owed.owedTotal, THB)} the system could not pay`
+      : "Nothing owed";
   return [
     {
       key: "paid",
@@ -222,10 +240,7 @@ export function payoutFrames({
       color: "red",
       value: COUNT.format(owed.total),
       unit: bonuses(owed.total),
-      sub:
-        owed.total > 0
-          ? `${money(owed.owedTotal, THB)} the system could not pay`
-          : "Nothing owed",
+      sub: searched ? `${owedWords} · every member` : owedWords,
       title: "Show the bonuses the system could not pay",
       pressedTitle: "Showing the bonuses the system could not pay",
     },
@@ -248,31 +263,103 @@ export const LIST_TEXT: Record<PayoutView, { title: string; line: string }> = {
   },
 };
 
+/**
+ * Board 1B draws a search over the owed list, but `GET /admin/referral-unpaid`
+ * takes none yet (server part on #4195). The kit's search box cannot be
+ * greyed, so the page says this beside it on Not paid.
+ */
+export const OWED_SEARCH_WAITING =
+  "Waiting on the server: this list cannot be searched yet. A search applies to Paid and Waiting or voided.";
+
 /** One bonus in its own currency; one that cannot be read is never THB. */
 export function bonusAmount(bonus: number, currency: string | null): string {
   if (currency) return money(bonus, currency);
   return `${money(bonus, "")}, currency unknown`;
 }
 
+export type PanelMoney = {
+  /** Each receipt line's currency code, in the lines' order; "" when it cannot be read. */
+  codes: string[];
+  /**
+   * The one code the receipt's sums are in ("" for zero sums with no code), or
+   * null when they would add more than one currency, or one that cannot be
+   * read (R102).
+   */
+  sumsCode: string | null;
+  /** Why the sums are not shown, or null when they are. */
+  note: string | null;
+};
+
+/** Two or more codes in words: "THB and USD", "THB, USD and VND". */
+function andList(codes: readonly string[]): string {
+  return `${codes.slice(0, -1).join(", ")} and ${codes[codes.length - 1]}`;
+}
+
 /**
  * The side panel's money (1C). The receipt sends no currency per purchase
- * yet (server part on #4195), so the opened row's currency stands for the
- * friend's bonuses only when it is THB, as the classic receipt prints them.
- * Any other currency, or one that cannot be read, prints each amount with no
- * code and adds nothing up (R102), with a note that says why.
+ * (server part on #4195) and its sums add every paid line whatever its
+ * currency, while the engine credits each bonus in the friend's conversion
+ * currency, so one friend can hold THB and USD bonuses. Each line takes the
+ * currency of the friend's own ledger row for the same conversion: `ledger`
+ * is the ledger read with the friend's User ID as the search (it matches
+ * either side of a payout, so only rows where this member is the friend
+ * count). A line with no row, a row whose currency cannot be read, or two
+ * rows that disagree, is "" and never THB. The sums show only when every paid
+ * line shares one known code. `ledger` null is a read that failed: nothing
+ * carries a code and nothing adds up.
  */
-export function panelMoney(currency: string | null): {
-  code: string;
-  note: string | null;
-} {
-  if (currency === THB) return { code: THB, note: null };
-  const said = currency
-    ? `This bonus was paid in ${currency}.`
-    : "This bonus's currency cannot be read.";
-  return {
-    code: "",
-    note: `${said} The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.`,
-  };
+export function panelMoney(
+  lines: readonly Pick<ReferralReceiptLine, "conversion_id" | "state">[],
+  ledger:
+    | readonly Pick<
+        ReferralPayoutRow,
+        "conversionId" | "friendId" | "bonusCurrency"
+      >[]
+    | null,
+  friendId: string,
+): PanelMoney {
+  if (ledger === null) {
+    return {
+      codes: lines.map(() => ""),
+      sumsCode: null,
+      note: "The currency of each purchase could not be read, so the amounts carry no code and are not added up.",
+    };
+  }
+  const byConversion = new Map<string, string>();
+  for (const row of ledger) {
+    if (row.friendId !== friendId || !row.conversionId) continue;
+    const code = row.bonusCurrency ?? "";
+    const seen = byConversion.get(row.conversionId);
+    byConversion.set(
+      row.conversionId,
+      seen === undefined || seen === code ? code : "",
+    );
+  }
+  const codes = lines.map((line) => byConversion.get(line.conversion_id) ?? "");
+  const paid = codes.filter((_, index) => lines[index].state === "paid");
+  if (paid.length === 0) {
+    // Nothing paid yet: the sums are zero and add nothing up. They take the
+    // purchases' one code when they share one, else none.
+    const all = [...new Set(codes)];
+    return { codes, sumsCode: all.length === 1 ? all[0] : "", note: null };
+  }
+  const unknown = paid.filter((code) => code === "").length;
+  if (unknown > 0) {
+    return {
+      codes,
+      sumsCode: null,
+      note: `The currency of ${unknown} paid ${unknown === 1 ? "purchase" : "purchases"} cannot be read, so the sums are not added up.`,
+    };
+  }
+  const known = [...new Set(paid)].sort();
+  if (known.length > 1) {
+    return {
+      codes,
+      sumsCode: null,
+      note: `This friend's paid bonuses are in ${andList(known)}, so the sums are not added up.`,
+    };
+  }
+  return { codes, sumsCode: known[0], note: null };
 }
 
 /**
@@ -502,6 +589,16 @@ export function slotsWords(slots: number, maxConversions: number): string {
     : `${slots} used, no limit`;
 }
 
+/**
+ * Under "3 of 10 used": the receipt sends the everyday limit, and a running
+ * bonus period pays on its own (server part on #4195). None with no limit.
+ */
+export function slotsNote(maxConversions: number): string | null {
+  return maxConversions > 0
+    ? "The everyday limit. A bonus period runs on its own."
+    : null;
+}
+
 /** Under one purchase in the panel: where its bonus stands, and when it was paid. */
 export function lineNote(
   line: Pick<ReferralReceiptLine, "state" | "takenBack" | "paid_at">,
@@ -517,21 +614,26 @@ export type ExportScope = {
   range: FiledRange;
   /** The Why not paid filter as picked; "" is any reason. */
   reason: string;
+  /** The search the ledger export sends; "" for none. The owed list takes none. */
+  search: string;
 };
 
-/** Which rows an export holds: the frame, and its period or its reason. */
-function exportWhat({ view, range, reason }: ExportScope): string {
+/** Which rows an export holds: the frame, and its period and search, or its reason. */
+function exportWhat({ view, range, reason, search }: ExportScope): string {
   if (view === "owed") {
     const picked = reasonParam(reason);
     return `bonuses not paid, ${picked ? REASON_WORDS[picked].option : "any reason"}`;
   }
   const what = view === "paid" ? "paid bonuses" : "bonuses waiting or voided";
-  return `${what}, ${periodWords(range)}`;
+  const term = search.trim();
+  return term
+    ? `${what}, ${periodWords(range)}, matching ${term}`
+    : `${what}, ${periodWords(range)}`;
 }
 
 /**
- * What an export says: which frame and period it holds, and when it stopped
- * at the 1,000-row ceiling.
+ * What an export says: which frame, period and search it holds, and when it
+ * stopped at the 1,000-row ceiling.
  */
 export function exportedWords(
   count: number,
@@ -550,18 +652,22 @@ export function exportedWords(
 }
 
 /**
- * The export's file name, per frame and period, so a Paid export and a
- * Waiting or voided one never overwrite each other. The owed list has no
- * period (it is every bonus owed today); its name carries the reason picked.
+ * The export's file name, per frame, period and search, so a Paid export and
+ * a Waiting or voided one never overwrite each other, and one search's rows
+ * never read as the whole period. The search goes in as letters, digits and
+ * dashes only. The owed list has no period and no search (it is every bonus
+ * owed today); its name carries the reason picked.
  */
 export function exportFileName({
   view,
   period,
   reason,
+  search,
 }: {
   view: PayoutView;
   period: { from?: string; to?: string };
   reason: string;
+  search: string;
 }): string {
   if (view === "owed") {
     const picked = reasonParam(reason);
@@ -570,5 +676,8 @@ export function exportFileName({
   const frame = view === "paid" ? "paid" : "waiting-or-voided";
   const when =
     period.from && period.to ? `${period.from}-to-${period.to}` : "all-time";
-  return `referral-payouts-${frame}-${when}.csv`;
+  const term = search.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return term
+    ? `referral-payouts-${frame}-${when}-search-${term}.csv`
+    : `referral-payouts-${frame}-${when}.csv`;
 }

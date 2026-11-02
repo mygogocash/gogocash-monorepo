@@ -2,9 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { getReferralReceipt } from "@/lib/api/adminModulesApi";
+import {
+  getReferralPayouts,
+  getReferralReceipt,
+} from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
+  ReferralPayoutRow,
   ReferralReceipt,
   ReferralReceiptLine,
 } from "@/types/adminModules";
@@ -27,6 +31,7 @@ import {
   percentList,
   rateWords,
   reasonWords,
+  slotsNote,
   slotsWords,
 } from "./referralPayoutsModel";
 
@@ -39,19 +44,23 @@ export type OpenBonus = {
   inviterName: string;
   friendId: string;
   friendName: string;
-  /**
-   * The currency the opened bonus was credited in, as its row says: the
-   * ledger's `bonusCurrency` (null when it cannot be read), THB for an owed
-   * row. The receipt sends none per purchase, so this decides how the panel
-   * prints money (R102).
-   */
-  currency: string | null;
   /** Set when a Not paid row was opened: the bonus owed, and why it was not paid. */
   owed?: { amount: number | null; reason: string };
 };
 
+/** One purchase on the receipt, with its currency from the friend's ledger ("" unknown). */
+type PricedLine = ReferralReceiptLine & { code: string };
+
 const FOOTNOTE =
   "Bonuses are cut to 2 decimals, never rounded. The friend's own cashback is not touched; the bonus comes out of GoGoCash's fee.";
+
+/**
+ * The ledger's own ceiling per read. A friend holds a handful of bonuses; the
+ * search also matches the bonuses they earned as an inviter, so a heavy
+ * inviter can push their own purchases past it. A purchase with no row then
+ * reads "currency unknown", and the sums are not added up: never a guess.
+ */
+const FRIEND_LEDGER_LIMIT = 1000;
 
 const NO_FRIEND_ID =
   "This bonus has no friend User ID on record, so the friend's bonuses cannot be read.";
@@ -66,49 +75,52 @@ function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
     : { label, value: EMPTY_VALUE };
 }
 
-/** One purchase's cashback and bonus, each in `code` ("" prints no code). */
-function lineColumns(
-  code: string,
-): readonly DataTableColumn<ReferralReceiptLine>[] {
-  return [
-    {
-      key: "purchase",
-      header: "Purchase",
-      width: "minmax(0, 1fr)",
-      cell: (line) => (
-        <span className="flex min-w-0 flex-col items-start gap-0.5">
-          {line.conversion_id ? (
-            <IdCopy
-              id={line.conversion_id}
-              copyLabel={`Copy conversion ID ${line.conversion_id}`}
-            />
-          ) : (
-            <span className="text-ggc-body text-ggc-ink-muted">
-              {EMPTY_VALUE}
-            </span>
-          )}
-          <span className="text-ggc-caption text-ggc-ink-faint">
-            {lineNote(line)}
+/**
+ * One purchase's cashback and bonus, each in the purchase's own code. The
+ * engine credits a bonus in the friend's conversion currency, the one the
+ * cashback was paid in. A purchase whose currency cannot be read prints its
+ * amounts with no code, and says so under its conversion ID.
+ */
+const LINE_COLUMNS: readonly DataTableColumn<PricedLine>[] = [
+  {
+    key: "purchase",
+    header: "Purchase",
+    width: "minmax(0, 1fr)",
+    cell: (line) => (
+      <span className="flex min-w-0 flex-col items-start gap-0.5">
+        {line.conversion_id ? (
+          <IdCopy
+            id={line.conversion_id}
+            copyLabel={`Copy conversion ID ${line.conversion_id}`}
+          />
+        ) : (
+          <span className="text-ggc-body text-ggc-ink-muted">
+            {EMPTY_VALUE}
           </span>
+        )}
+        <span className="text-ggc-caption text-ggc-ink-faint">
+          {line.code ? lineNote(line) : `${lineNote(line)} · currency unknown`}
         </span>
-      ),
-    },
-    {
-      key: "cashback",
-      header: "Cashback",
-      width: "96px",
-      align: "end",
-      cell: (line) => <TextCell>{money(line.friend_received, code)}</TextCell>,
-    },
-    {
-      key: "bonus",
-      header: "Bonus",
-      width: "88px",
-      align: "end",
-      cell: (line) => <TextCell strong>{money(line.bonus, code)}</TextCell>,
-    },
-  ];
-}
+      </span>
+    ),
+  },
+  {
+    key: "cashback",
+    header: "Cashback",
+    width: "96px",
+    align: "end",
+    cell: (line) => (
+      <TextCell>{money(line.friend_received, line.code)}</TextCell>
+    ),
+  },
+  {
+    key: "bonus",
+    header: "Bonus",
+    width: "88px",
+    align: "end",
+    cell: (line) => <TextCell strong>{money(line.bonus, line.code)}</TextCell>,
+  },
+];
 
 /** Board 1B's row in the panel: the bonus owed, in THB, and why it was not paid. */
 function OwedBlock({
@@ -152,33 +164,45 @@ function OwedBlock({
 
 function ReceiptBody({
   receipt,
+  ledger,
+  friendId,
   openedConversion,
   rate,
-  currency,
   owed,
 }: {
   receipt: ReferralReceipt;
+  /** The friend's own ledger rows, for each purchase's currency; null when that read failed. */
+  ledger: readonly ReferralPayoutRow[] | null;
+  /** The User ID the ledger was searched by. */
+  friendId: string;
   openedConversion: string;
   rate: number | null;
-  currency: string | null;
   owed: boolean;
 }) {
   const percents = receipt.lines.map((line) => line.percent);
   const { totals } = receipt;
-  const { code, note } = panelMoney(currency);
+  const { codes, sumsCode, note } = panelMoney(receipt.lines, ledger, friendId);
+  const lines: PricedLine[] = receipt.lines.map((line, index) => ({
+    ...line,
+    code: codes[index],
+  }));
   const sums: KeyValueItem[] = [
     {
       label: `Friend's cashback, ${totals.conversions} ${
         totals.conversions === 1 ? "purchase" : "purchases"
       }`,
-      value: note ? EMPTY_VALUE : money(totals.friendReceived, code),
+      value:
+        sumsCode === null
+          ? EMPTY_VALUE
+          : money(totals.friendReceived, sumsCode),
     },
     { label: "Rate", value: percentList(percents) },
     {
       label: "Paid to the inviter",
-      value: note ? EMPTY_VALUE : money(totals.earned, code),
+      value: sumsCode === null ? EMPTY_VALUE : money(totals.earned, sumsCode),
     },
   ];
+  const limitNote = slotsNote(receipt.maxConversions);
   return (
     <>
       <KeyValueList
@@ -212,7 +236,18 @@ function ReceiptBody({
               { label: "Rate", value: rateWords(percents, rate) },
               {
                 label: "This friend's purchases",
-                value: slotsWords(totals.slots, receipt.maxConversions),
+                value: limitNote ? (
+                  <span className="flex flex-col gap-0.5">
+                    <span>
+                      {slotsWords(totals.slots, receipt.maxConversions)}
+                    </span>
+                    <span className="text-ggc-caption text-ggc-ink-muted">
+                      {limitNote}
+                    </span>
+                  </span>
+                ) : (
+                  slotsWords(totals.slots, receipt.maxConversions)
+                ),
               },
             ],
           },
@@ -254,15 +289,16 @@ function ReceiptBody({
             ) : null}
             <DataTable
               title="Purchases"
-              columns={lineColumns(code)}
-              rows={receipt.lines}
+              columns={LINE_COLUMNS}
+              rows={lines}
               rowKey={(line) => line.conversion_id}
               selectedKey={openedConversion || null}
               minWidth={360}
               density="compact"
             />
-            {note ? (
-              // R102: amounts whose currency is unknown are never added up.
+            {sumsCode === null ? (
+              // R102: amounts in more than one currency, or in one that cannot
+              // be read, are never added up.
               <StateBlock variant="waiting">
                 <KeyValueList labelWidth={170} parts={[{ items: sums }]} />
               </StateBlock>
@@ -303,6 +339,20 @@ export default function BonusPanel({
     enabled: friendId !== "",
     retry: false,
   });
+  // R102: the receipt sends no currency per purchase, so each purchase takes
+  // the currency of the friend's own ledger row: every period and state, the
+  // friend's User ID as the search (viewer, Thailand only, like the receipt).
+  const ledgerQ = useQuery({
+    queryKey: [...QUERY_ROOT, "friend-ledger", friendId],
+    queryFn: () =>
+      getReferralPayouts({
+        page: 1,
+        limit: FRIEND_LEDGER_LIMIT,
+        search: friendId,
+      }),
+    enabled: friendId !== "",
+    retry: false,
+  });
 
   let body = null;
   if (bonus) {
@@ -327,7 +377,7 @@ export default function BonusPanel({
           onRetry={() => void receiptQ.refetch()}
         />
       );
-    } else if (!receiptQ.data) {
+    } else if (!receiptQ.data || ledgerQ.isPending) {
       receipt = (
         <StateBlock
           variant="loading"
@@ -340,9 +390,12 @@ export default function BonusPanel({
       receipt = (
         <ReceiptBody
           receipt={receiptQ.data}
+          // A failed currency read never fails the receipt: its amounts
+          // carry no code and are not added up.
+          ledger={ledgerQ.isError ? null : ledgerQ.data.data}
+          friendId={friendId}
           openedConversion={bonus.conversionId}
           rate={rate}
-          currency={bonus.currency}
           owed={bonus.owed !== undefined}
         />
       );

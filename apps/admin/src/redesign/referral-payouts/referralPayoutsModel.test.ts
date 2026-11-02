@@ -31,6 +31,7 @@ import {
   reasonParam,
   reasonWords,
   ruleLine,
+  slotsNote,
   slotsWords,
 } from "./referralPayoutsModel";
 
@@ -70,8 +71,17 @@ function row(extra: Partial<ReferralPayoutRow> = {}): ReferralPayoutRow {
 describe("ruleLine: the live rate, never a fixed number", () => {
   it("prints the rate from the fee record and the program's limit", () => {
     expect(ruleLine(10, 10)).toBe(
-      "An inviter earns the Referral program rate (10% today) of a friend's cashback, on the friend's first 10 approved conversions. Paid from GoGoCash's fee. Thailand only.",
+      "An inviter earns the Referral program rate (10% today) of a friend's cashback, on the friend's first 10 approved conversions, with any per-bonus cap the program sets. A bonus period runs on its own limit and cap. Paid from GoGoCash's fee. Thailand only.",
     );
+  });
+
+  it("never presents the everyday limit as the only one: a bonus period and the per-bonus cap are named", () => {
+    // The engine pays a running bonus period on its own limit and cap, and
+    // caps every bonus (referral-bonus-writer.ts); the read sends neither.
+    for (const line of [ruleLine(10, 10), ruleLine(null, null)]) {
+      expect(line).toContain("A bonus period runs on its own limit and cap.");
+      expect(line).toContain("with any per-bonus cap the program sets");
+    }
   });
 
   it("follows a changed rate and limit", () => {
@@ -82,7 +92,7 @@ describe("ruleLine: the live rate, never a fixed number", () => {
   it("names no number it does not have", () => {
     const line = ruleLine(null, null);
     expect(line).toBe(
-      "An inviter earns the Referral program rate of a friend's cashback, on the friend's first approved conversions, up to the program's limit. Paid from GoGoCash's fee. Thailand only.",
+      "An inviter earns the Referral program rate of a friend's cashback, on the friend's first approved conversions, up to the program's limit, with any per-bonus cap the program sets. A bonus period runs on its own limit and cap. Paid from GoGoCash's fee. Thailand only.",
     );
     expect(line).not.toMatch(/\d/);
   });
@@ -236,6 +246,47 @@ describe("payoutFrames: Paid, Waiting or voided, and Not paid", () => {
     expect(cut[2].sub).toBe("486.99 THB the system could not pay");
   });
 
+  it("Not paid never says 'Nothing owed' while a bonus is owed, even one that could not be valued", () => {
+    const owed = payoutFrames({
+      summary: summary(),
+      owed: { total: 2, owedTotal: 0 },
+      range: "30D",
+    })[2];
+    expect(owed.value).toBe("2");
+    expect(owed.sub).toBe("0.00 THB the system could not pay");
+  });
+
+  it("under a search, says which frames follow it and that Not paid is every member", () => {
+    const searched = payoutFrames({
+      summary: summary(),
+      owed: { total: 41, owedTotal: 486 },
+      range: "30D",
+      search: "64f2a1c9e3b07d5a1c2e9f40",
+    });
+    expect(searched[0].sub).toBe(
+      "6,420.50 THB · 3.50 USD · 1 in an unknown currency · last 30 days · matching the search",
+    );
+    expect(searched[1].sub).toBe("last 30 days · matching the search");
+    // GET /admin/referral-unpaid takes no search: its count is everyone's.
+    expect(searched[2].sub).toBe(
+      "486.00 THB the system could not pay · every member",
+    );
+    expect(
+      payoutFrames({
+        summary: summary(),
+        owed: { total: 0, owedTotal: 0 },
+        range: "All",
+        search: "4419023",
+      })[2].sub,
+    ).toBe("Nothing owed · every member");
+  });
+
+  it("with no search, no frame mentions one", () => {
+    for (const frame of frames) {
+      expect(String(frame.sub)).not.toMatch(/search|every member/);
+    }
+  });
+
   it("Not paid says nothing is owed at zero", () => {
     const owed = payoutFrames({
       summary: summary(),
@@ -311,22 +362,140 @@ describe("money: cut to 2 decimals, never rounded (#3106)", () => {
   });
 });
 
-describe("panelMoney: the side panel never puts THB on another currency (R102)", () => {
-  it("a THB row prints THB and adds up, as the classic receipt does", () => {
-    expect(panelMoney("THB")).toEqual({ code: "THB", note: null });
+describe("panelMoney: each purchase in its own currency, and sums only in one (R102)", () => {
+  const FRIEND = "6512be03a9d4c71e8f0b2a63";
+  const line = (conversion_id: string, state: "paid" | "pending" = "paid") => ({
+    conversion_id,
+    state,
+  });
+  const ledger = (conversionId: string, bonusCurrency: string | null) =>
+    row({ id: `pay_${conversionId}`, conversionId, bonusCurrency });
+
+  it("a friend paid only in THB prints THB on every purchase and on the sums", () => {
+    expect(
+      panelMoney(
+        [line("4419023"), line("4419001")],
+        [ledger("4419023", "THB"), ledger("4419001", "THB")],
+        FRIEND,
+      ),
+    ).toEqual({ codes: ["THB", "THB"], sumsCode: "THB", note: null });
   });
 
-  it("any other currency prints no code and adds nothing up, and says why", () => {
-    expect(panelMoney("USD")).toEqual({
-      code: "",
-      note: "This bonus was paid in USD. The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.",
+  it("one friend's THB and USD bonuses each keep their own code, and the sums are not shown", () => {
+    const shown = panelMoney(
+      [line("4419023"), line("4419001")],
+      [ledger("4419023", "THB"), ledger("4419001", "USD")],
+      FRIEND,
+    );
+    expect(shown.codes).toEqual(["THB", "USD"]);
+    expect(shown.sumsCode).toBeNull();
+    expect(shown.note).toBe(
+      "This friend's paid bonuses are in THB and USD, so the sums are not added up.",
+    );
+  });
+
+  it("a friend paid only in USD adds up in USD, never THB", () => {
+    expect(
+      panelMoney([line("4419001")], [ledger("4419001", "USD")], FRIEND),
+    ).toEqual({ codes: ["USD"], sumsCode: "USD", note: null });
+  });
+
+  it("names every currency once, A to Z, whatever order the purchases come in", () => {
+    const shown = panelMoney(
+      [line("1"), line("2"), line("3"), line("4")],
+      [
+        ledger("1", "VND"),
+        ledger("2", "USD"),
+        ledger("3", "THB"),
+        ledger("4", "USD"),
+      ],
+      FRIEND,
+    );
+    expect(shown.codes).toEqual(["VND", "USD", "THB", "USD"]);
+    expect(shown.note).toBe(
+      "This friend's paid bonuses are in THB, USD and VND, so the sums are not added up.",
+    );
+  });
+
+  it("a purchase with no ledger row, or one whose currency cannot be read, carries no code", () => {
+    const shown = panelMoney(
+      [line("4419023"), line("4419001"), line("4418990")],
+      [ledger("4419023", "THB"), ledger("4419001", null)],
+      FRIEND,
+    );
+    expect(shown.codes).toEqual(["THB", "", ""]);
+    expect(shown.sumsCode).toBeNull();
+    expect(shown.note).toBe(
+      "The currency of 2 paid purchases cannot be read, so the sums are not added up.",
+    );
+    expect(
+      panelMoney(
+        [line("4419023"), line("4419001")],
+        [ledger("4419023", "THB")],
+        FRIEND,
+      ).note,
+    ).toBe(
+      "The currency of 1 paid purchase cannot be read, so the sums are not added up.",
+    );
+  });
+
+  it("a purchase not paid yet with no code does not stop the sums, which add paid bonuses only", () => {
+    expect(
+      panelMoney(
+        [line("4419023"), line("4419050", "pending")],
+        [ledger("4419023", "THB")],
+        FRIEND,
+      ),
+    ).toEqual({ codes: ["THB", ""], sumsCode: "THB", note: null });
+  });
+
+  it("with no paid purchase yet, the zero sums take the purchases' one code", () => {
+    expect(
+      panelMoney(
+        [line("4419050", "pending")],
+        [ledger("4419050", "USD")],
+        FRIEND,
+      ),
+    ).toEqual({ codes: ["USD"], sumsCode: "USD", note: null });
+  });
+
+  it("reads only rows where this member is the friend, never the ones they invited", () => {
+    // The ledger's search matches either side of a payout.
+    const shown = panelMoney(
+      [line("4419023")],
+      [
+        ledger("4419023", "THB"),
+        row({
+          id: "pay_other",
+          conversionId: "4419023",
+          friendId: "6520c4e1f7a39b02d58e6c17",
+          bonusCurrency: "USD",
+        }),
+      ],
+      FRIEND,
+    );
+    expect(shown.codes).toEqual(["THB"]);
+    expect(shown.sumsCode).toBe("THB");
+  });
+
+  it("two rows for one purchase that disagree read as unknown, never one of them", () => {
+    for (const second of ["USD", null]) {
+      const shown = panelMoney(
+        [line("4419023")],
+        [ledger("4419023", "THB"), ledger("4419023", second)],
+        FRIEND,
+      );
+      expect(shown.codes).toEqual([""]);
+      expect(shown.sumsCode).toBeNull();
+    }
+  });
+
+  it("when the friend's ledger could not be read, nothing carries a code and nothing adds up", () => {
+    expect(panelMoney([line("4419023")], null, FRIEND)).toEqual({
+      codes: [""],
+      sumsCode: null,
+      note: "The currency of each purchase could not be read, so the amounts carry no code and are not added up.",
     });
-  });
-
-  it("a currency that cannot be read is never THB", () => {
-    const { code, note } = panelMoney(null);
-    expect(code).toBe("");
-    expect(note).toMatch(/^This bonus's currency cannot be read\. /);
   });
 });
 
@@ -397,6 +566,23 @@ describe("emptyState", () => {
     });
     expect(empty.title).toBe("Nothing matches that search");
     expect(empty.clear).toBe("search");
+  });
+
+  it("Waiting or voided with nothing in it says so, never 'nothing paid', and offers no way to the program", () => {
+    expect(
+      emptyState("not_paid", { range: "30D", search: "", reason: "" }),
+    ).toEqual({
+      title: "No bonus is waiting or voided in the last 30 days",
+      clear: null,
+      openProgram: false,
+    });
+    expect(
+      emptyState("not_paid", { range: "All", search: "", reason: "" }),
+    ).toEqual({
+      title: "No bonus is waiting or voided",
+      clear: null,
+      openProgram: false,
+    });
   });
 
   it("the owed list ignores the period and the search", () => {
@@ -481,43 +667,146 @@ describe("export", () => {
   it("stops at 1,000 rows and says so, naming the frame and the period", () => {
     expect(EXPORT_LIMIT).toBe(1000);
     expect(
-      exportedWords(1000, 1032, { view: "paid", range: "30D", reason: "" }),
+      exportedWords(1000, 1032, {
+        view: "paid",
+        range: "30D",
+        reason: "",
+        search: "",
+      }),
     ).toBe(
       "Exported the first 1,000 of 1,032 rows of paid bonuses, last 30 days. Pick a shorter period for the rest.",
     );
     expect(
-      exportedWords(1000, 1200, { view: "owed", range: "30D", reason: "" }),
+      exportedWords(1000, 1200, {
+        view: "owed",
+        range: "30D",
+        reason: "",
+        search: "",
+      }),
     ).toBe(
       "Exported the first 1,000 of 1,200 rows of bonuses not paid, any reason. Pick one reason at a time for the rest.",
     );
     expect(
-      exportedWords(25, 25, { view: "not_paid", range: "All", reason: "" }),
+      exportedWords(25, 25, {
+        view: "not_paid",
+        range: "All",
+        reason: "",
+        search: "",
+      }),
     ).toBe("Exported 25 rows of bonuses waiting or voided, all time.");
     expect(
-      exportedWords(1, 1, { view: "owed", range: "7D", reason: "stuck" }),
+      exportedWords(1, 1, {
+        view: "owed",
+        range: "7D",
+        reason: "stuck",
+        search: "",
+      }),
     ).toBe("Exported 1 row of bonuses not paid, Retry overdue.");
+  });
+
+  it("an export under a search names the search, so it never reads as the whole period", () => {
+    const window = { from: "2026-10-04", to: "2026-11-02" };
+    expect(
+      exportFileName({
+        view: "paid",
+        period: window,
+        reason: "",
+        search: "64f2a1c9e3b07d5a1c2e9f40",
+      }),
+    ).toBe(
+      "referral-payouts-paid-2026-10-04-to-2026-11-02-search-64f2a1c9e3b07d5a1c2e9f40.csv",
+    );
+    expect(
+      exportFileName({
+        view: "not_paid",
+        period: {},
+        reason: "",
+        search: "4419023",
+      }),
+    ).toBe("referral-payouts-waiting-or-voided-all-time-search-4419023.csv");
+    // A typed term never puts a path or a stray character in the file name.
+    expect(
+      exportFileName({
+        view: "paid",
+        period: {},
+        reason: "",
+        search: "../a b/c",
+      }),
+    ).toBe("referral-payouts-paid-all-time-search-a-b-c.csv");
+    // The owed list takes no search.
+    expect(
+      exportFileName({
+        view: "owed",
+        period: window,
+        reason: "",
+        search: "4419023",
+      }),
+    ).toBe("referral-unpaid.csv");
+    expect(
+      exportedWords(2, 2, {
+        view: "paid",
+        range: "30D",
+        reason: "",
+        search: "64f2a1c9e3b07d5a1c2e9f40",
+      }),
+    ).toBe(
+      "Exported 2 rows of paid bonuses, last 30 days, matching 64f2a1c9e3b07d5a1c2e9f40.",
+    );
+    expect(
+      exportedWords(1000, 1032, {
+        view: "not_paid",
+        range: "All",
+        reason: "",
+        search: "4419023",
+      }),
+    ).toBe(
+      "Exported the first 1,000 of 1,032 rows of bonuses waiting or voided, all time, matching 4419023. Pick a shorter period for the rest.",
+    );
+    expect(
+      exportedWords(1, 1, {
+        view: "owed",
+        range: "30D",
+        reason: "",
+        search: "4419023",
+      }),
+    ).toBe("Exported 1 row of bonuses not paid, any reason.");
   });
 
   it("names each file for its frame and period, so two exports never share a name", () => {
     const window = { from: "2026-10-04", to: "2026-11-02" };
-    expect(exportFileName({ view: "paid", period: window, reason: "" })).toBe(
-      "referral-payouts-paid-2026-10-04-to-2026-11-02.csv",
-    );
     expect(
-      exportFileName({ view: "not_paid", period: window, reason: "" }),
+      exportFileName({ view: "paid", period: window, reason: "", search: "" }),
+    ).toBe("referral-payouts-paid-2026-10-04-to-2026-11-02.csv");
+    expect(
+      exportFileName({
+        view: "not_paid",
+        period: window,
+        reason: "",
+        search: "",
+      }),
     ).toBe("referral-payouts-waiting-or-voided-2026-10-04-to-2026-11-02.csv");
-    expect(exportFileName({ view: "paid", period: {}, reason: "" })).toBe(
-      "referral-payouts-paid-all-time.csv",
-    );
-    // The owed list has no period: it is every bonus owed today.
-    expect(exportFileName({ view: "owed", period: window, reason: "" })).toBe(
-      "referral-unpaid.csv",
-    );
     expect(
-      exportFileName({ view: "owed", period: window, reason: "gave_up" }),
+      exportFileName({ view: "paid", period: {}, reason: "", search: "" }),
+    ).toBe("referral-payouts-paid-all-time.csv");
+    // The owed list has no period: it is every bonus owed today.
+    expect(
+      exportFileName({ view: "owed", period: window, reason: "", search: "" }),
+    ).toBe("referral-unpaid.csv");
+    expect(
+      exportFileName({
+        view: "owed",
+        period: window,
+        reason: "gave_up",
+        search: "",
+      }),
     ).toBe("referral-unpaid-gave_up.csv");
     expect(
-      exportFileName({ view: "owed", period: window, reason: "toString" }),
+      exportFileName({
+        view: "owed",
+        period: window,
+        reason: "toString",
+        search: "",
+      }),
     ).toBe("referral-unpaid.csv");
   });
 });
@@ -556,6 +845,13 @@ describe("the side panel's words (1C)", () => {
   it("slotsWords: how many of the limit are used", () => {
     expect(slotsWords(3, 10)).toBe("3 of 10 used");
     expect(slotsWords(3, 0)).toBe("3 used, no limit");
+  });
+
+  it("slotsNote: the receipt's limit is the everyday one, so a bonus period is named", () => {
+    expect(slotsNote(10)).toBe(
+      "The everyday limit. A bonus period runs on its own.",
+    );
+    expect(slotsNote(0)).toBeNull();
   });
 
   it("lineNote: where one purchase's bonus stands, with its paid time", () => {
