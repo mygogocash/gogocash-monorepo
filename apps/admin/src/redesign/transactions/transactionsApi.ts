@@ -32,6 +32,19 @@ export async function exportTransactionsCsv(
   throw new Error("The server sent no file.");
 }
 
+/**
+ * One transaction as stored now (`GET /admin/transactions/:id`, viewer and
+ * up, the admin's countries apply): the list's row plus the stored record as
+ * `raw`, which carries the system's own `flag_reason`. Read through
+ * `readFlagState`; returned as it came.
+ */
+export async function getTransactionRecord(id: string): Promise<unknown> {
+  const { data } = await client.get<unknown>(
+    `${ADMIN_V2_TRANSACTIONS_PATH}/${encodeURIComponent(id)}`,
+  );
+  return data;
+}
+
 export type TransactionFlagInput = {
   id: string;
   type: AdminV2TransactionType;

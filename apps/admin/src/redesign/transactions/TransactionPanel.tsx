@@ -23,22 +23,48 @@ import FormField from "../ui/FormField";
 import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import { getTransactionRecord } from "./transactionsApi";
 import {
   FLAG_NOTE_MAX,
-  TRANSACTIONS_QUERY_ROOT,
-  flagNote,
+  flagActivityKey,
   flagNoteProblem,
   flagSource,
+  readFlagState,
   transactionMoney,
+  transactionRecordKey,
   transactionStatusPill,
   transactionWhat,
   typeWord,
+  type FlagState,
 } from "./transactionsModel";
 
 const WAITING_ON_SERVER = "Waiting on the server";
 const NO_ANSWER = "The server did not answer.";
+const NOT_THIS_RECORD =
+  "The server's answer did not carry this transaction's record.";
 /** Where the reviewed release of a held conversion lives (page 20). */
 const HELD_CONVERSIONS_PATH = "/conversion/held";
+
+/**
+ * The flag block's reads. Each opening reads again and never draws an
+ * earlier answer: the app's client keeps answers for 2 minutes and does not
+ * read again on mount, so a flag that changed since would show its old
+ * source. A failure is said at once, never retried behind the admin's back.
+ */
+const FRESH_READ = {
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnMount: "always",
+  retry: false,
+} as const;
+
+/** The answer was read since this block appeared, and no read is running. */
+function readFresh(query: {
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
+}): boolean {
+  return query.isFetchedAfterMount && !query.isFetching;
+}
 
 /** What Remove flag does, said before it is sent. */
 const REMOVE_CONSEQUENCE: Record<AdminV2TransactionRow["type"], string> = {
@@ -48,13 +74,22 @@ const REMOVE_CONSEQUENCE: Record<AdminV2TransactionRow["type"], string> = {
     "The withdrawal is no longer marked as disputed. Your note is kept with the flag and in Platform activity.",
 };
 
-/** Why the system's flag is not removed here, by type. */
-const SYSTEM_HOLD_WORDS: Record<AdminV2TransactionRow["type"], string> = {
-  conversion:
-    "Platform activity has no admin flag on this conversion, so the system held it, for example after a failed integrity check. Review and release it on Held conversions, which checks it first.",
-  withdrawal:
-    "Platform activity has no admin flag on this withdrawal, so the system held it, for example when its on-chain record failed. It is not released from this page.",
-};
+/**
+ * Why the system's flag is not removed here. Only a conversion held for
+ * review is on Held conversions; any other system flag is cleared by the
+ * system's own checks.
+ */
+function systemHoldWords(
+  type: AdminV2TransactionRow["type"],
+  quarantined: boolean,
+): string {
+  if (type === "withdrawal") {
+    return "The system flagged this withdrawal, for example when its on-chain record failed. It is not released from this page.";
+  }
+  return quarantined
+    ? "The system holds this conversion for review, for example after a failed integrity check. Review and release it on Held conversions, which checks it first."
+    : "The system flagged this conversion, for example when a partner's postback failed a check. Its own checks clear the flag; it is not released from this page.";
+}
 
 /** The status in words, as the list and the panel both show it. */
 export function TransactionStatus({ row }: { row: AdminV2TransactionRow }) {
@@ -91,9 +126,11 @@ type Props = {
 /**
  * Boards 1B (One opened, flag a dispute) and 1C (Flagged): the side panel
  * (440px) for one conversion or withdrawal. Facts, the member and the money,
- * read only; then the flag. Flag and Remove flag each send a note, which the
- * API keeps with the flag and in Platform activity. Remove flag is offered
- * only on an admin's flag, and asks first: clearing a flag releases a hold.
+ * read only; then the flag, drawn from the stored record read when the panel
+ * opens, never from the list's row alone. Flag and Remove flag each send a
+ * note, which the API keeps with the flag and in Platform activity. Remove
+ * flag is offered only on an admin's flag with no hold of the system's under
+ * it, and asks first: clearing a flag releases a hold.
  */
 export default function TransactionPanel({ row, onClose, flag, isHq }: Props) {
   if (!row) {
@@ -190,9 +227,13 @@ export default function TransactionPanel({ row, onClose, flag, isHq }: Props) {
 }
 
 /**
- * The flag block, 1B's or 1C's. A Flag or Remove flag swaps it, which takes
- * away the button that was pressed; focus then moves here instead of falling
- * to the page.
+ * The flag block, 1B's or 1C's, drawn from the stored record
+ * (`GET /admin/transactions/:id`), read fresh each time the panel opens a
+ * row: the list's row can be two minutes old, and only the record carries
+ * the system's own hold. Until it answers there is no flag control at all.
+ *
+ * A Flag or Remove flag swaps the block, which takes away the button that
+ * was pressed; focus then moves here instead of falling to the page.
  */
 function FlagArea({
   row,
@@ -213,6 +254,49 @@ function FlagArea({
     }
   }, [row._id, row.flagged]);
 
+  const record = useQuery({
+    queryKey: transactionRecordKey(row._id),
+    queryFn: () => getTransactionRecord(row._id),
+    ...FRESH_READ,
+  });
+
+  let block: ReactNode;
+  if (!readFresh(record)) {
+    block = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={2}
+        label="Loading the flag"
+      />
+    );
+  } else if (record.isError) {
+    block = (
+      <StateBlock
+        variant="error"
+        what="the flag"
+        reason={getApiErrorMessage(record.error, NO_ANSWER)}
+        onRetry={() => void record.refetch()}
+      />
+    );
+  } else {
+    const state = readFlagState(record.data, row._id);
+    if (!state) {
+      block = (
+        <StateBlock
+          variant="error"
+          what="the flag"
+          reason={NOT_THIS_RECORD}
+          onRetry={() => void record.refetch()}
+        />
+      );
+    } else if (state.flagged) {
+      block = <FlaggedBlock row={row} state={state} flag={flag} isHq={isHq} />;
+    } else {
+      block = <FlagDispute row={row} note={state.note} flag={flag} />;
+    }
+  }
+
   return (
     <div
       ref={area}
@@ -221,29 +305,30 @@ function FlagArea({
       tabIndex={-1}
       className="rounded-ggc-lg focus-visible:outline-ggc-focus flex min-w-0 flex-col gap-5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
     >
-      {row.flagged ? (
-        <FlaggedBlock row={row} flag={flag} isHq={isHq} />
-      ) : (
-        <FlagDispute row={row} flag={flag} />
-      )}
+      {block}
     </div>
   );
 }
 
-/** Board 1B's last block: the reason box and Flag dispute. */
+/**
+ * Board 1B's last block: the reason box and Flag dispute. A stored note on a
+ * row that is not flagged is the last admin note, never why the flag went:
+ * the system's releases clear an admin's flag without touching it.
+ */
 function FlagDispute({
   row,
+  note,
   flag,
 }: {
   row: AdminV2TransactionRow;
+  note: string | null;
   flag: FlagControl | null;
 }) {
-  const earlier = flagNote(row);
   return (
     <DetailPanelSection title="Flag a dispute">
-      {earlier ? (
+      {note ? (
         <p className="text-ggc-caption text-ggc-ink-muted m-0 [overflow-wrap:anywhere]">
-          {`Flag removed earlier. Note: ${earlier}`}
+          {`Last admin note: ${note}`}
         </p>
       ) : null}
       {flag ? (
@@ -311,19 +396,22 @@ function Line({ children }: { children: ReactNode }) {
 }
 
 /** The stored note on a flag this page cannot say an admin set. */
-function LastAdminNote({ row }: { row: AdminV2TransactionRow }) {
-  const note = flagNote(row);
+function LastAdminNote({ note }: { note: string | null }) {
   return note ? <Line>{`Last admin note: ${note}`}</Line> : null;
 }
 
 /**
- * Board 1C. Who set the flag decides what is drawn, read from the newest
- * `transaction.flag` event in Platform activity:
+ * Board 1C. Who set the flag decides what is drawn, read from the stored
+ * record and the newest `transaction.flag` event in Platform activity:
  *
- * - an admin's flag: the red box with the note, who flagged it and when, then
- *   Remove flag, which asks first;
- * - the system's: "Held by the system", with no Remove flag (a conversion
- *   links to Held conversions, whose reviewed release checks it first);
+ * - an admin's flag, with no hold of the system's on the record: the red box
+ *   with the note, who flagged it and when, then Remove flag, which asks
+ *   first;
+ * - the system's (a hold on the record, or no admin flag as the newest
+ *   event): "Held by the system", with no Remove flag, even when an admin
+ *   flagged it too, since clearing the flag would release the system's hold
+ *   as well. Only a conversion held for review links to Held conversions,
+ *   whose reviewed release checks it first;
  * - unknown (still loading, failed, or hidden from a country scope): no
  *   Remove flag, and it says why.
  *
@@ -332,25 +420,27 @@ function LastAdminNote({ row }: { row: AdminV2TransactionRow }) {
  */
 function FlaggedBlock({
   row,
+  state,
   flag,
   isHq,
 }: {
   row: AdminV2TransactionRow;
+  state: FlagState;
   flag: FlagControl | null;
   isHq: boolean;
 }) {
   const activity = useQuery({
-    queryKey: [...TRANSACTIONS_QUERY_ROOT, "flag-activity", row._id],
+    queryKey: flagActivityKey(row._id),
     queryFn: () =>
       getPlatformActivity({
         action: "transaction.flag",
         entity_id: row._id,
         limit: 1,
       }),
-    retry: false,
+    ...FRESH_READ,
   });
 
-  if (activity.isPending) {
+  if (!readFresh(activity)) {
     return (
       <FlagBox tone="danger" heading="Flagged">
         <StateBlock
@@ -371,19 +461,25 @@ function FlaggedBlock({
           reason={getApiErrorMessage(activity.error, NO_ANSWER)}
           onRetry={() => void activity.refetch()}
         />
-        <LastAdminNote row={row} />
+        <LastAdminNote note={state.note} />
         <Line>Remove flag is off until it is known who flagged it.</Line>
       </FlagBox>
     );
   }
 
-  const source = flagSource(activity.data.data ?? [], isHq);
+  const source = flagSource(activity.data?.data ?? [], isHq, state.systemHold);
   if (source.kind === "system") {
+    const also = source.alsoAdmin;
     return (
       <FlagBox tone="notice" heading="Held by the system">
-        <Line>{SYSTEM_HOLD_WORDS[row.type]}</Line>
-        <LastAdminNote row={row} />
-        {row.type === "conversion" ? (
+        <Line>{systemHoldWords(row.type, source.quarantined)}</Line>
+        {also ? (
+          <Line>
+            {`An admin also flagged it: ${also.by} · ${formatDateTimeLine(also.at)}. Remove flag is off here, because it would clear the system's hold too.`}
+          </Line>
+        ) : null}
+        <LastAdminNote note={state.note} />
+        {row.type === "conversion" && source.quarantined ? (
           <div className="flex flex-wrap gap-2 pt-1">
             <ButtonLink
               variant="secondary"
@@ -404,18 +500,17 @@ function FlaggedBlock({
           Who flagged it is not shown for your country scope, so Remove flag is
           off here. An HQ admin can check it in Platform activity and remove it.
         </Line>
-        <LastAdminNote row={row} />
+        <LastAdminNote note={state.note} />
       </FlagBox>
     );
   }
 
-  const note = flagNote(row);
   return (
     <>
       <FlagBox tone="danger" heading="Flagged as a dispute">
-        {note ? (
+        {state.note ? (
           <p className="text-ggc-body text-ggc-ink m-0 [overflow-wrap:anywhere]">
-            {note}
+            {state.note}
           </p>
         ) : (
           <Line>No note stored with this flag.</Line>
@@ -443,7 +538,9 @@ function FlaggedBlock({
 
 /**
  * The note box and its button. The note stays in the box after a failure.
- * With `confirm`, the button asks first and only the yes sends.
+ * With `confirm`, the button asks first and only the yes sends. A failure is
+ * said in one place: in the question while it is open, under the box once
+ * it is closed.
  */
 function NoteForm({
   label,
@@ -464,6 +561,7 @@ function NoteForm({
   const problem = flagNoteProblem(note);
   const send = () => flag.onSubmit(flagged, note.trim());
   const failure = flag.error ? `Could not save the flag. ${flag.error}` : null;
+  const questionOpen = confirm !== undefined && asking !== "no";
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       <FormField
@@ -478,7 +576,7 @@ function NoteForm({
           setNote(event.target.value)
         }
       />
-      {failure ? (
+      {failure && !questionOpen ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">
           {failure}
         </p>

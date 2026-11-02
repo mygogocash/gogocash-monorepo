@@ -45,6 +45,7 @@ import {
   exportFileName,
   exportNote,
   exportQuery,
+  flagActivityKey,
   flagNote,
   isFiltered,
   listQuery,
@@ -228,6 +229,10 @@ export default function TransactionsPage() {
               text: `${transactionWhat(row)} · ${row._id}`,
             },
       );
+      // Who flagged this row has changed: its old answer is dropped, never
+      // drawn again. The rest (the list, the counts, the stored record) is
+      // read again.
+      queryClient.removeQueries({ queryKey: flagActivityKey(row._id) });
       void queryClient.invalidateQueries({
         queryKey: TRANSACTIONS_QUERY_ROOT,
       });

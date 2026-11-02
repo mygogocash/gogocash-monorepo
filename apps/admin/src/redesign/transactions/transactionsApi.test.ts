@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import client from "@/lib/axios/client";
 
-import { exportTransactionsCsv, setTransactionFlag } from "./transactionsApi";
+import {
+  exportTransactionsCsv,
+  getTransactionRecord,
+  setTransactionFlag,
+} from "./transactionsApi";
 
 vi.mock("@/lib/axios/client", () => ({
   default: { get: vi.fn(), put: vi.fn() },
@@ -46,6 +50,18 @@ describe("Export", () => {
     await expect(exportTransactionsCsv({})).rejects.toThrow(
       "The server sent no file.",
     );
+  });
+});
+
+describe("the stored record", () => {
+  it("reads one transaction by its id, encoded, and returns the answer as it came", async () => {
+    get.mockResolvedValue(reply({ _id: "a/b", flagged: true, raw: {} }));
+    await expect(getTransactionRecord("a/b")).resolves.toEqual({
+      _id: "a/b",
+      flagged: true,
+      raw: {},
+    });
+    expect(get).toHaveBeenCalledWith("/admin/transactions/a%2Fb");
   });
 });
 

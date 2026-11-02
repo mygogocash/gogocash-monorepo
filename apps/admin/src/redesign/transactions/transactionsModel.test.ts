@@ -11,6 +11,7 @@ import {
   FLAG_NOTE_MAX,
   NO_FILTERS,
   STATUS_OPTIONS,
+  TRANSACTIONS_QUERY_ROOT,
   TYPE_OPTIONS,
   canExportTransactions,
   canFlagTransactions,
@@ -18,14 +19,17 @@ import {
   exportFileName,
   exportNote,
   exportQuery,
+  flagActivityKey,
   flagNote,
   flagNoteProblem,
   flagSource,
   isFiltered,
   lastFlagBy,
   listQuery,
+  readFlagState,
   savedRow,
   transactionMoney,
+  transactionRecordKey,
   transactionStatusPill,
   transactionWhat,
   typeWord,
@@ -380,6 +384,15 @@ describe("who flagged it, from Platform activity", () => {
     expect(lastFlagBy([event({ actor_label: " " })])?.by).toBe("admin-1");
   });
 
+  it("given an event that names no actor at all > then nobody, so it is never an admin's flag", () => {
+    expect(
+      lastFlagBy([event({ actor_label: " ", actor_id: "  " })]),
+    ).toBeNull();
+    expect(
+      flagSource([event({ actor_label: "", actor_id: "" })], true, "none"),
+    ).toEqual({ kind: "system", quarantined: false, alsoAdmin: null });
+  });
+
   it("given the newest event removed the flag > then nobody is named", () => {
     expect(lastFlagBy([event({ metadata: { flagged: false } })])).toBeNull();
   });
@@ -396,34 +409,132 @@ describe("who flagged it, from Platform activity", () => {
 });
 
 describe("where the flag came from", () => {
-  it("given the newest flag event set it > then an admin's flag, with who and when", () => {
-    expect(flagSource([event()], true)).toEqual({
+  const SYSTEM = { kind: "system", quarantined: false, alsoAdmin: null };
+  const KRIT = { by: "krit.s", at: "2026-10-20T03:15:00.000Z" };
+
+  it("given the newest flag event set it and no system hold > then an admin's flag, with who and when", () => {
+    expect(flagSource([event()], true, "none")).toEqual({
       kind: "admin",
-      by: "krit.s",
-      at: "2026-10-20T03:15:00.000Z",
+      ...KRIT,
     });
-    expect(flagSource([event()], false)).toEqual({
+    expect(flagSource([event()], false, "none")).toEqual({
       kind: "admin",
-      by: "krit.s",
-      at: "2026-10-20T03:15:00.000Z",
+      ...KRIT,
     });
   });
 
   it("given an HQ admin and no admin flag as the newest event > then the system's", () => {
-    expect(flagSource([], true)).toEqual({ kind: "system" });
-    expect(flagSource([event({ metadata: { flagged: false } })], true)).toEqual(
-      { kind: "system" },
-    );
+    expect(flagSource([], true, "none")).toEqual(SYSTEM);
+    expect(
+      flagSource([event({ metadata: { flagged: false } })], true, "none"),
+    ).toEqual(SYSTEM);
   });
 
   it("given a country-scoped admin and no flag event at all > then unknown: Platform activity hides these events from that scope", () => {
-    expect(flagSource([], false)).toEqual({ kind: "hidden" });
+    expect(flagSource([], false, "none")).toEqual({ kind: "hidden" });
   });
 
   it("given a country-scoped admin who sees the newest event removed the flag > then the system's", () => {
     expect(
-      flagSource([event({ metadata: { flagged: false } })], false),
-    ).toEqual({ kind: "system" });
+      flagSource([event({ metadata: { flagged: false } })], false, "none"),
+    ).toEqual(SYSTEM);
+  });
+
+  it("given the system's own reason on the record > then the system's, even over a newer admin flag, which is kept to say so", () => {
+    expect(flagSource([event()], true, "reason")).toEqual({
+      kind: "system",
+      quarantined: false,
+      alsoAdmin: KRIT,
+    });
+    expect(flagSource([], false, "reason")).toEqual(SYSTEM);
+  });
+
+  it("given a conversion held for review > then the system's, held for review", () => {
+    expect(flagSource([event()], true, "quarantined")).toEqual({
+      kind: "system",
+      quarantined: true,
+      alsoAdmin: KRIT,
+    });
+    expect(flagSource([], false, "quarantined")).toEqual({
+      kind: "system",
+      quarantined: true,
+      alsoAdmin: null,
+    });
+  });
+});
+
+describe("the stored record, read when the panel opens", () => {
+  const ID = "665f0c0ffee0000000000c01";
+  function record(
+    overrides: Record<string, unknown> = {},
+    raw: Record<string, unknown> = {},
+  ) {
+    return {
+      ...row({ flagged: true, admin_flag_reason: " Member disputes it " }),
+      ...overrides,
+      raw: { _id: ID, flagged: true, ...raw },
+    };
+  }
+
+  it("given a record with no system reason > then the flag, the note trimmed, and no system hold", () => {
+    expect(readFlagState(record(), ID)).toEqual({
+      flagged: true,
+      note: "Member disputes it",
+      systemHold: "none",
+    });
+    expect(
+      readFlagState(record({ flagged: false }, { flag_reason: null }), ID),
+    ).toEqual({
+      flagged: false,
+      note: "Member disputes it",
+      systemHold: "none",
+    });
+  });
+
+  it("given the system's own reason on the record > then a system hold, even one a release left behind", () => {
+    expect(
+      readFlagState(record({}, { flag_reason: "amount_out_of_range" }), ID)
+        ?.systemHold,
+    ).toBe("reason");
+    expect(
+      readFlagState(record({}, { flag_reason: "   " }), ID)?.systemHold,
+    ).toBe("none");
+  });
+
+  it("given a conversion held for review > then quarantined, whatever its reason", () => {
+    expect(
+      readFlagState(record({ status: "quarantined" }), ID)?.systemHold,
+    ).toBe("quarantined");
+    expect(
+      readFlagState(
+        record({ status: " Quarantined " }, { flag_reason: "predates_mint" }),
+        ID,
+      )?.systemHold,
+    ).toBe("quarantined");
+  });
+
+  it("given an answer that is not this row's record > then nothing, so no flag control is drawn", () => {
+    expect(readFlagState(undefined, ID)).toBeNull();
+    expect(readFlagState({ success: true }, ID)).toBeNull();
+    expect(readFlagState(record({ _id: "other" }), ID)).toBeNull();
+    expect(readFlagState(record({ flagged: "true" }), ID)).toBeNull();
+    // The list's row, with no stored record beside it.
+    const noRecord = row({ flagged: true });
+    expect(readFlagState(noRecord, ID)).toBeNull();
+    expect(readFlagState({ ...noRecord, raw: "x" }, ID)).toBeNull();
+  });
+
+  it("keys each read by the row, under the page's root", () => {
+    expect(transactionRecordKey(ID)).toEqual([
+      ...TRANSACTIONS_QUERY_ROOT,
+      "record",
+      ID,
+    ]);
+    expect(flagActivityKey(ID)).toEqual([
+      ...TRANSACTIONS_QUERY_ROOT,
+      "flag-activity",
+      ID,
+    ]);
   });
 });
 

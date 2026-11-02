@@ -10,7 +10,7 @@ import type {
   AdminV2TransactionsQuery,
   AdminV2TransactionsResponse,
 } from "@gogocash/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -26,7 +26,19 @@ const api = vi.hoisted(() => ({
   getPlatformActivity: vi.fn(),
   exportTransactionsCsv: vi.fn(),
   setTransactionFlag: vi.fn(),
+  getTransactionRecord: vi.fn(),
   downloadCsv: vi.fn(),
+}));
+
+/**
+ * The server behind `GET /admin/transactions/:id`: the rows the list serves,
+ * each as the flag writes it accepted left it, with the system's own hold
+ * reason (`flag_reason`) when a test gives one.
+ */
+const server = vi.hoisted(() => ({
+  rows: [] as AdminV2TransactionRow[],
+  systemReasons: {} as Record<string, string>,
+  writes: [] as { id: string; flagged: boolean; reason: string }[],
 }));
 
 const perms = vi.hoisted(() => ({
@@ -46,7 +58,21 @@ vi.mock("@/lib/api/adminV2SharedApi", () => ({
 
 vi.mock("./transactionsApi", () => ({
   exportTransactionsCsv: api.exportTransactionsCsv,
-  setTransactionFlag: api.setTransactionFlag,
+  // A write the server accepted is what the record answers from then on.
+  setTransactionFlag: async (input: {
+    id: string;
+    flagged: boolean;
+    reason: string;
+  }) => {
+    const answer: unknown = await api.setTransactionFlag(input);
+    server.writes.push({
+      id: input.id,
+      flagged: input.flagged,
+      reason: input.reason,
+    });
+    return answer;
+  },
+  getTransactionRecord: api.getTransactionRecord,
 }));
 
 vi.mock("@/lib/csvExport", () => ({ downloadCsv: api.downloadCsv }));
@@ -71,6 +97,8 @@ vi.mock("@/hooks/usePermissions", () => ({
           : true,
   }),
 }));
+
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { memberLinks } from "../member/memberLinks";
 import TransactionsPage from "./TransactionsPage";
@@ -144,12 +172,39 @@ const COUNTS = { conversion: 1834, withdrawal: 205 };
 
 /** The list answers rows; a one-row read answers a frame's count. */
 function serve(rows: AdminV2TransactionRow[], total = rows.length) {
+  server.rows = [...rows];
   api.getTransactionList.mockImplementation(
     async (query: AdminV2TransactionsQuery) =>
       query.limit === 1
         ? answer([], COUNTS[query.type ?? "conversion"])
         : answer(rows, total),
   );
+}
+
+/**
+ * `GET /admin/transactions/:id` as the API answers it: the mapped row as
+ * stored now, and the stored record (`raw`), which carries the system's own
+ * `flag_reason` when it has one.
+ */
+async function storedRecord(id: string) {
+  const row = server.rows.find((candidate) => candidate._id === id);
+  if (!row) throw apiError(404, `Transaction ${id} not found`);
+  const last = server.writes.filter((write) => write.id === id).at(-1);
+  const now: AdminV2TransactionRow = last
+    ? { ...row, flagged: last.flagged, admin_flag_reason: last.reason }
+    : row;
+  const reason = server.systemReasons[id];
+  return {
+    ...now,
+    raw: {
+      _id: id,
+      flagged: now.flagged,
+      ...(reason ? { flag_reason: reason } : {}),
+      ...(now.admin_flag_reason
+        ? { admin_flag_reason: now.admin_flag_reason }
+        : {}),
+    },
+  };
 }
 
 const FLAG_EVENT: AdminV2ActivityListResponse = {
@@ -199,11 +254,15 @@ function activityFor(byId: Record<string, AdminV2ActivityListResponse>) {
   );
 }
 
-/** A flagged conversion the system held: no admin note, no admin flag event. */
+/**
+ * A conversion the system holds for review: quarantined, with the system's
+ * own reason on its record, no admin note and no admin flag event.
+ */
 const SYSTEM_HELD: AdminV2TransactionRow = {
   ...FLAGGED,
   _id: "665f0c0ffee0000000000c03",
   offer_name: "Agoda TH",
+  status: "quarantined",
   admin_flag_reason: undefined,
 };
 
@@ -211,10 +270,13 @@ function apiError(status: number, message: string) {
   return { response: { status, data: { statusCode: status, message } } };
 }
 
+/**
+ * The page's own query client, as the app builds it: answers kept 2 minutes,
+ * no re-read on mount, and only a 4xx left unretried. Every read on the page
+ * sets its own retry, so none is masked here.
+ */
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = makeQueryClient();
   const page = () => (
     <QueryClientProvider client={client}>
       <TransactionsPage />
@@ -260,12 +322,28 @@ function valueOf(scope: HTMLElement, label: string) {
   return (term.nextElementSibling?.textContent ?? "").trim();
 }
 
+/** The flag block reads the stored record first: wait for that read. */
+async function recordRead(panel: HTMLElement) {
+  await waitFor(() =>
+    expect(within(panel).queryByText("Loading the flag")).toBeNull(),
+  );
+  return panel;
+}
+
 async function openRow(row: AdminV2TransactionRow) {
   await table();
   fireEvent.click(
     screen.getByRole("button", { name: `View transaction ${row._id}` }),
   );
-  return screen.findByRole("dialog");
+  return recordRead(await screen.findByRole("dialog"));
+}
+
+/** Another row opened from the list, its record read. */
+async function switchTo(row: AdminV2TransactionRow, name: RegExp) {
+  fireEvent.click(
+    screen.getByRole("button", { name: `View transaction ${row._id}` }),
+  );
+  return recordRead(await screen.findByRole("dialog", { name }));
 }
 
 /** Remove flag asks first: the question, then its own Remove flag. */
@@ -288,6 +366,9 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue("_id,type\n665f0c0ffee0000000000c01,conversion");
   api.setTransactionFlag.mockReset().mockResolvedValue({ success: true });
+  server.writes = [];
+  server.systemReasons = { [SYSTEM_HELD._id]: "amount_out_of_range" };
+  api.getTransactionRecord.mockReset().mockImplementation(storedRecord);
   api.downloadCsv.mockReset();
 });
 
@@ -493,8 +574,19 @@ describe("the two frames", () => {
       screen.getByRole("button", { name: /Withdrawals\s*205/ }),
     ).toBeTruthy();
 
+    // Pressed again, it clears the type. The list for no type was read
+    // already, and the app's client draws that answer without reading again.
     fireEvent.click(conversions);
-    await waitFor(() => expect(lastListQuery()?.type).toBeUndefined());
+    await waitFor(() =>
+      expect(conversions.getAttribute("aria-pressed")).toBe("false"),
+    );
+    expect(
+      (screen.getByRole("combobox", { name: "Type" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(listCalls().every((query) => query.type !== "withdrawal")).toBe(
+      true,
+    );
   });
 
   it("counts with the search, status, range and flagged filters too", async () => {
@@ -647,7 +739,13 @@ describe("the pager", () => {
     await waitFor(() =>
       expect(listCalls().some((query) => query.page === 3)).toBe(true),
     );
-    await waitFor(() => expect(lastListQuery()?.page).toBe(1));
+    // Page 1 was read already: the pager shows it again from that answer.
+    await waitFor(() =>
+      expect(
+        screen.getByText(/^\d+$/, { selector: '[aria-current="page"]' })
+          .textContent,
+      ).toBe("1"),
+    );
   });
 
   it("marks the list busy while it reads, and not once it has answered", async () => {
@@ -793,8 +891,133 @@ describe("1B One opened, flag a dispute", () => {
       within(panel).getByText("Member says the order was cancelled"),
     ).toBeTruthy();
     expect(await screen.findByText(/Flagged: Shopee TH/)).toBeTruthy();
-    // The list and the frames are read again.
+    // The list and the frames are read again, and so is the stored record.
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
+    expect(
+      api.getTransactionRecord.mock.calls.filter(
+        ([id]) => id === CONVERSION._id,
+      ).length,
+    ).toBeGreaterThan(1);
+  });
+
+  it("reads the stored record when the panel opens, once, and offers Flag dispute only after it", async () => {
+    let answerRecord: () => void = () => {};
+    api.getTransactionRecord.mockImplementation(
+      (id: string) =>
+        new Promise((resolve) => {
+          answerRecord = () => resolve(storedRecord(id));
+        }),
+    );
+    renderPage();
+    await table();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `View transaction ${CONVERSION._id}`,
+      }),
+    );
+    const panel = await screen.findByRole("dialog");
+    expect(within(panel).getByText("Loading the flag")).toBeTruthy();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Flag dispute" }),
+    ).toBeNull();
+    answerRecord();
+    expect(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+    ).toBeTruthy();
+    expect(api.getTransactionRecord).toHaveBeenCalledTimes(1);
+    expect(api.getTransactionRecord).toHaveBeenCalledWith(CONVERSION._id);
+  });
+
+  it("after Flag dispute > while the stored record is read again > then no flag control drawn from the old answer", async () => {
+    renderPage();
+    const panel = await openRow(CONVERSION);
+    let answerRecord: () => void = () => {};
+    api.getTransactionRecord.mockImplementation(
+      (id: string) =>
+        new Promise((resolve) => {
+          answerRecord = () => resolve(storedRecord(id));
+        }),
+    );
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Dispute" },
+    });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Flag dispute" }),
+    );
+    expect(await screen.findByText("Flag saved")).toBeTruthy();
+    await waitFor(() =>
+      expect(api.getTransactionRecord).toHaveBeenCalledTimes(2),
+    );
+    // The old answer (not flagged) is never drawn while the new one loads.
+    expect(within(panel).getByText("Loading the flag")).toBeTruthy();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Flag dispute" }),
+    ).toBeNull();
+    answerRecord();
+    expect(await within(panel).findByText("Flagged as a dispute")).toBeTruthy();
+  });
+
+  it("given the stored record cannot be read > then the server's words, Try again, and no Flag dispute", async () => {
+    api.getTransactionRecord.mockRejectedValue(
+      apiError(500, "Internal server error"),
+    );
+    renderPage();
+    const panel = await openRow(CONVERSION);
+    expect(
+      await within(panel).findByText("Could not load the flag"),
+    ).toBeTruthy();
+    expect(within(panel).getByText("Internal server error")).toBeTruthy();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Flag dispute" }),
+    ).toBeNull();
+    // Read once: a failed read is not retried behind the admin's back.
+    expect(api.getTransactionRecord).toHaveBeenCalledTimes(1);
+
+    api.getTransactionRecord.mockImplementation(storedRecord);
+    fireEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+    expect(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+    ).toBeTruthy();
+  });
+
+  it("given an answer that is not this row's record > then no flag control", async () => {
+    api.getTransactionRecord.mockResolvedValue({ ...CONVERSION });
+    renderPage();
+    const panel = await openRow(CONVERSION);
+    expect(
+      await within(panel).findByText("Could not load the flag"),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        "The server's answer did not carry this transaction's record.",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+  });
+
+  it("given a stale list row the system has flagged since > then no Flag dispute, and the system's hold", async () => {
+    // The list still shows the row unflagged; the stored record is held.
+    serve([{ ...SYSTEM_HELD, flagged: false }]);
+    api.getTransactionRecord.mockImplementation(async (id: string) => ({
+      ...(await storedRecord(id)),
+      flagged: true,
+    }));
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    renderPage();
+    const panel = await openRow(SYSTEM_HELD);
+    expect(
+      await within(panel).findByRole("region", { name: "Held by the system" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Flag dispute" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
   });
 
   it("given a note of only spaces > then Flag stays off", async () => {
@@ -867,12 +1090,7 @@ describe("1B One opened, flag a dispute", () => {
     await waitFor(() => expect(api.setTransactionFlag).toHaveBeenCalled());
 
     // The write is still running when the admin opens another row.
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: `View transaction ${WITHDRAWAL._id}`,
-      }),
-    );
-    panel = await screen.findByRole("dialog", { name: /^Withdrawal/ });
+    panel = await switchTo(WITHDRAWAL, /^Withdrawal/);
     // The running write is kept: this row's box stays off until it ends.
     expect(
       (
@@ -904,14 +1122,70 @@ describe("1B One opened, flag a dispute", () => {
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
-  it("given an unflagged row with a note > then it says why the flag was removed", async () => {
+  it("given a write on one row ends after another row was opened > then the open row stays open", async () => {
+    let finish: () => void = () => {};
+    api.setTransactionFlag.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ ...CONVERSION, flagged: true, admin_flag_reason: "D" });
+        }),
+    );
+    renderPage();
+    const first = await openRow(CONVERSION);
+    fireEvent.change(
+      await within(first).findByRole("textbox", { name: "Reason" }),
+      { target: { value: "D" } },
+    );
+    fireEvent.click(
+      within(first).getByRole("button", { name: "Flag dispute" }),
+    );
+    await waitFor(() => expect(api.setTransactionFlag).toHaveBeenCalled());
+    const panel = await switchTo(WITHDRAWAL, /^Withdrawal/);
+
+    finish();
+    expect(await screen.findByText("Flag saved")).toBeTruthy();
+    // The finished write never puts its own row back over the one now open.
+    expect(screen.getByRole("dialog", { name: /^Withdrawal/ })).toBe(panel);
+    expect(screen.queryByRole("dialog", { name: /^Shopee TH/ })).toBeNull();
+  });
+
+  it("given a failed write > when the row is closed and opened again > then the old failure is gone", async () => {
+    api.setTransactionFlag.mockRejectedValue(
+      apiError(403, "You do not have permission to flag transactions"),
+    );
+    renderPage();
+    let panel = await openRow(CONVERSION);
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Dispute" },
+    });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Flag dispute" }),
+    );
+    expect(await within(panel).findByRole("alert")).toBeTruthy();
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close transaction" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    panel = await openRow(CONVERSION);
+    expect(
+      await within(panel).findByRole("textbox", { name: "Reason" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("given an unflagged row with a note > then it is the last admin note, never why the flag went", async () => {
     renderPage();
     const panel = await openRow(NO_MEMBER);
+    // A system release clears an admin's flag without touching the note, so
+    // the note may be the dispute's own reason.
     expect(
       within(panel).getByText(
-        "Flag removed earlier. Note: Checked with the bank: genuine",
+        "Last admin note: Checked with the bank: genuine",
       ),
     ).toBeTruthy();
+    expect(within(panel).queryByText(/Flag removed earlier/)).toBeNull();
     expect(valueOf(panel, "User ID")).toBe("—");
     expect(
       within(panel).queryByRole("link", { name: "Open member" }),
@@ -926,10 +1200,36 @@ describe("1B One opened, flag a dispute", () => {
     });
     view.focus();
     fireEvent.click(view);
-    await screen.findByRole("dialog");
+    const panel = await screen.findByRole("dialog");
+    expect(
+      within(panel).getByRole("button", { name: "Close transaction" }),
+    ).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(view);
+  });
+
+  it("given a flagged row open > when an unflagged row opens > then focus never jumps to the flag block, and Escape returns to the second View", async () => {
+    renderPage();
+    await table();
+    const firstView = screen.getByRole("button", {
+      name: `View transaction ${FLAGGED._id}`,
+    });
+    firstView.focus();
+    fireEvent.click(firstView);
+    await recordRead(await screen.findByRole("dialog"));
+
+    const secondView = screen.getByRole("button", {
+      name: `View transaction ${CONVERSION._id}`,
+    });
+    secondView.focus();
+    const panel = await switchTo(CONVERSION, /^Shopee TH/);
+    expect(document.activeElement).not.toBe(
+      within(panel).getByRole("group", { name: "Flag" }),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(secondView);
   });
 
   it("given a note typed on one row > when another row opens > then its reason box starts empty", async () => {
@@ -938,12 +1238,7 @@ describe("1B One opened, flag a dispute", () => {
     fireEvent.change(within(first).getByRole("textbox", { name: "Reason" }), {
       target: { value: "Member says the order was cancelled" },
     });
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: `View transaction ${WITHDRAWAL._id}`,
-      }),
-    );
-    const panel = await screen.findByRole("dialog", { name: /^Withdrawal/ });
+    const panel = await switchTo(WITHDRAWAL, /^Withdrawal/);
     expect(
       (
         within(panel).getByRole("textbox", {
@@ -1066,6 +1361,8 @@ describe("1C Flagged", () => {
       within(panel).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
     expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
+    // Read once: the app's client would retry a 500 three times first.
+    expect(api.getPlatformActivity).toHaveBeenCalledTimes(1);
   });
 
   it("given Platform activity has not answered > then no Remove flag yet", async () => {
@@ -1147,8 +1444,8 @@ describe("1C Flagged", () => {
       screen.queryByRole("dialog", { name: "Remove the flag?" }),
     ).toBeNull();
     expect(
-      within(panel).getByText(
-        "Flag removed earlier. Note: Partner confirmed the order",
+      await within(panel).findByText(
+        "Last admin note: Partner confirmed the order",
       ),
     ).toBeTruthy();
     // The pressed button is gone: focus lands on the new block, not the page.
@@ -1174,6 +1471,131 @@ describe("1C Flagged", () => {
       "Could not save the flag. flag reason must be at most 500 characters",
     );
     expect(within(panel).getByText("Flagged as a dispute")).toBeTruthy();
+    // Said once: the box behind the question does not repeat it.
+    expect(screen.getAllByRole("alert", { hidden: true })).toHaveLength(1);
+
+    // Cancel: the words move under the box, still once.
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Remove the flag?" }),
+      ).toBeNull(),
+    );
+    const alerts = screen.getAllByRole("alert", { hidden: true });
+    expect(alerts).toHaveLength(1);
+    expect(panel.contains(alerts[0])).toBe(true);
+
+    // Asked again: a fresh question shows no old failure.
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
+    const again = await screen.findByRole("dialog", {
+      name: "Remove the flag?",
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+    expect(screen.queryAllByRole("alert", { hidden: true })).toHaveLength(0);
+  });
+
+  it("given an admin's flag on a withdrawal > then the question says what Remove flag does to a withdrawal", async () => {
+    const disputed: AdminV2TransactionRow = {
+      ...WITHDRAWAL,
+      flagged: true,
+      admin_flag_reason: "Member says the money never arrived",
+    };
+    serve([disputed]);
+    activityFor({
+      [disputed._id]: flagEvent(disputed._id, { entity_type: "withdrawal" }),
+    });
+    renderPage();
+    const panel = await openRow(disputed);
+    fireEvent.change(
+      await within(panel).findByRole("textbox", {
+        name: "Why remove the flag",
+      }),
+      { target: { value: "Bank confirmed the transfer" } },
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
+    const ask = await screen.findByRole("dialog", { name: "Remove the flag?" });
+    expect(ask.textContent).toContain(
+      "The withdrawal is no longer marked as disputed.",
+    );
+    expect(ask.textContent).not.toContain("releases the hold on the order");
+  });
+
+  it("given Remove flag and then Flag dispute on one row > then the new flag is this admin's, read fresh, never the cached removal", async () => {
+    renderPage();
+    const panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
+    ).toBeTruthy();
+
+    // Remove flag: the newest event is now the removal.
+    activityFor({
+      [FLAGGED._id]: flagEvent(FLAGGED._id, {
+        _id: "act-2",
+        actor_label: "nok.p",
+        occurred_at: "2026-10-25T03:00:00.000Z",
+        metadata: { flagged: false },
+      }),
+    });
+    fireEvent.change(
+      within(panel).getByRole("textbox", { name: "Why remove the flag" }),
+      { target: { value: "Partner confirmed the order" } },
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
+    await confirmRemove();
+    expect(await screen.findByText("Flag removed")).toBeTruthy();
+    const reason = await within(panel).findByRole("textbox", {
+      name: "Reason",
+    });
+
+    // Flag dispute again: the newest event is now this admin's.
+    activityFor({
+      [FLAGGED._id]: flagEvent(FLAGGED._id, {
+        _id: "act-3",
+        actor_label: "mai.b",
+        occurred_at: "2026-11-02T05:00:00.000Z",
+      }),
+    });
+    fireEvent.change(reason, { target: { value: "Member disputes it again" } });
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Flag dispute" }),
+    );
+    expect(
+      await within(panel).findByText("Flagged by mai.b · 02/11/2026 · 12:00"),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Held by the system")).toBeNull();
+    expect(
+      within(panel).getByRole("button", { name: "Remove flag" }),
+    ).toBeTruthy();
+  });
+
+  it("given an admin's flag read earlier > when another admin removed it and the system flagged it again > then no Remove flag", async () => {
+    renderPage();
+    let panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Close transaction" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Elsewhere: nok.p removes the flag, then the system flags the row again.
+    activityFor({
+      [FLAGGED._id]: flagEvent(FLAGGED._id, {
+        _id: "act-2",
+        actor_label: "nok.p",
+        occurred_at: "2026-10-25T03:00:00.000Z",
+        metadata: { flagged: false },
+      }),
+    });
+    panel = await openRow(FLAGGED);
+    expect(
+      await within(panel).findByRole("region", { name: "Held by the system" }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/Flagged by krit\.s/)).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
   });
 
   it("names each row's own flagger", async () => {
@@ -1215,8 +1637,8 @@ describe("1C Flagged", () => {
       }) as HTMLTextAreaElement;
     expect(box().value).toBe("");
 
-    // Back to the first row, whose flagger is already read: nothing loads in
-    // between, and the second row's note stays with the second row.
+    // Back to the first row: who flagged it is read again, never drawn from
+    // the earlier answer, and the second row's note stays with that row.
     fireEvent.change(box(), { target: { value: "Note for the second row" } });
     fireEvent.click(
       screen.getByRole("button", { name: `View transaction ${FLAGGED._id}` }),
@@ -1226,11 +1648,17 @@ describe("1C Flagged", () => {
       await within(panel).findByText("Flagged by krit.s · 20/10/2026 · 10:15"),
     ).toBeTruthy();
     expect(box().value).toBe("");
+    expect(
+      api.getPlatformActivity.mock.calls.filter(
+        ([query]) =>
+          (query as { entity_id?: string }).entity_id === FLAGGED._id,
+      ),
+    ).toHaveLength(2);
   });
 });
 
 describe("1C Flagged: where the flag came from", () => {
-  it("given no admin flag in Platform activity > then Held by the system, a link to Held conversions, and no Remove flag", async () => {
+  it("given a conversion the system holds for review > then Held by the system, a link to Held conversions, and no Remove flag", async () => {
     serve([SYSTEM_HELD]);
     api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
     renderPage();
@@ -1242,7 +1670,7 @@ describe("1C Flagged: where the flag came from", () => {
       name: "Held by the system",
     });
     expect(box.textContent).toContain(
-      "Platform activity has no admin flag on this conversion, so the system held it, for example after a failed integrity check. Review and release it on Held conversions, which checks it first.",
+      "The system holds this conversion for review, for example after a failed integrity check. Review and release it on Held conversions, which checks it first.",
     );
     expect(
       within(panel)
@@ -1258,10 +1686,13 @@ describe("1C Flagged: where the flag came from", () => {
   });
 
   it("given the newest flag event removed the flag and the row is flagged again > then a system hold, and the old note only as the last admin note", async () => {
+    // No system reason on the record: only Platform activity says it.
     const reflagged: AdminV2TransactionRow = {
       ...SYSTEM_HELD,
+      status: "pending",
       admin_flag_reason: "Checked with partner: order is fine",
     };
+    server.systemReasons = {};
     serve([reflagged]);
     activityFor({
       [reflagged._id]: flagEvent(reflagged._id, {
@@ -1288,6 +1719,75 @@ describe("1C Flagged: where the flag came from", () => {
     ).toBeNull();
   });
 
+  it("given a conversion the system flagged but does not hold for review > then no link to Held conversions, which does not list it", async () => {
+    const soft: AdminV2TransactionRow = {
+      ...SYSTEM_HELD,
+      status: "approved",
+    };
+    server.systemReasons = { [soft._id]: "missing_merchant_id" };
+    serve([soft]);
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    renderPage();
+    const panel = await openRow(soft);
+    const box = await within(panel).findByRole("region", {
+      name: "Held by the system",
+    });
+    expect(box.textContent).toContain(
+      "The system flagged this conversion, for example when a partner's postback failed a check. Its own checks clear the flag; it is not released from this page.",
+    );
+    expect(box.textContent).not.toContain("Held conversions");
+    expect(
+      within(panel).queryByRole("link", { name: "Open Held conversions" }),
+    ).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+  });
+
+  it("given an admin's flag and then a system flag on the same row > then the system's hold, and no Remove flag, which would clear both", async () => {
+    // The newest flag event is the admin's; the system flagged the row after
+    // it without writing an event, and its reason is on the record.
+    const both: AdminV2TransactionRow = { ...FLAGGED, status: "approved" };
+    server.systemReasons = { [both._id]: "amount_out_of_range" };
+    serve([both]);
+    renderPage();
+    const panel = await openRow(both);
+    const box = await within(panel).findByRole("region", {
+      name: "Held by the system",
+    });
+    expect(
+      await within(box).findByText(
+        "An admin also flagged it: krit.s · 20/10/2026 · 10:15. Remove flag is off here, because it would clear the system's hold too.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(box).getByText(
+        "Last admin note: Partner says this order was cancelled",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Flagged as a dispute")).toBeNull();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+  });
+
+  it("given an admin's flag on a conversion the system holds for review > then the system's hold, and no Remove flag", async () => {
+    const held: AdminV2TransactionRow = { ...FLAGGED, status: "quarantined" };
+    serve([held]);
+    renderPage();
+    const panel = await openRow(held);
+    expect(
+      await within(panel).findByRole("region", { name: "Held by the system" }),
+    ).toBeTruthy();
+    expect(
+      await within(panel).findByRole("link", { name: "Open Held conversions" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Remove flag" }),
+    ).toBeNull();
+  });
+
   it("given a withdrawal the system flagged > then Held by the system, and no Held conversions link", async () => {
     const held: AdminV2TransactionRow = {
       ...WITHDRAWAL,
@@ -1295,6 +1795,9 @@ describe("1C Flagged: where the flag came from", () => {
       currency: "USDT",
       amount: 25,
       flagged: true,
+    };
+    server.systemReasons = {
+      [held._id]: "chain_record_failed_after_external_submission",
     };
     serve([held]);
     api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
@@ -1304,7 +1807,7 @@ describe("1C Flagged: where the flag came from", () => {
       name: "Held by the system",
     });
     expect(box.textContent).toContain(
-      "Platform activity has no admin flag on this withdrawal, so the system held it, for example when its on-chain record failed. It is not released from this page.",
+      "The system flagged this withdrawal, for example when its on-chain record failed. It is not released from this page.",
     );
     expect(
       within(panel).queryByRole("link", { name: "Open Held conversions" }),
@@ -1334,6 +1837,18 @@ describe("1C Flagged: where the flag came from", () => {
     expect(
       within(panel).queryByRole("button", { name: "Remove flag" }),
     ).toBeNull();
+  });
+
+  it("given an admin limited to one country and a system reason on the record > then Held by the system, which the record says", async () => {
+    perms.countrySet = ["TH"];
+    api.getPlatformActivity.mockResolvedValue(NO_EVENTS);
+    serve([SYSTEM_HELD]);
+    renderPage();
+    const panel = await openRow(SYSTEM_HELD);
+    expect(
+      await within(panel).findByRole("region", { name: "Held by the system" }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/country scope/)).toBeNull();
   });
 
   it("given an admin limited to one country and an admin's flag event > then who flagged it and Remove flag", async () => {
@@ -1375,19 +1890,35 @@ describe("1E No match", () => {
     renderPage();
     await table();
     serve([]);
+    const search = screen.getByRole("searchbox", {
+      name: "Search transactions",
+    }) as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "No such shop" } });
+    await waitFor(() => expect(lastListQuery()?.search).toBe("No such shop"));
     fireEvent.change(screen.getByRole("combobox", { name: "Flags" }), {
       target: { value: "true" },
     });
     fireEvent.click(screen.getByRole("radio", { name: "90D" }));
+    await waitFor(() =>
+      expect(lastListQuery()).toEqual({
+        page: 1,
+        limit: 10,
+        search: "No such shop",
+        range: "90d",
+        flagged: "true",
+      }),
+    );
 
     expect(
       await screen.findByText("No transactions match these filters"),
     ).toBeTruthy();
     serve(ROWS);
+    const before = listCalls().length;
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() =>
-      expect(lastListQuery()).toEqual({ page: 1, limit: 10 }),
-    );
+    // The list with no filter was read first, so its answer is drawn again.
+    expect(await table()).toBeTruthy();
+    // The typed search goes too, or it would come back once typing settles.
+    expect(search.value).toBe("");
     expect(
       (screen.getByRole("combobox", { name: "Flags" }) as HTMLSelectElement)
         .value,
@@ -1395,7 +1926,15 @@ describe("1E No match", () => {
     expect(
       screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
     ).toBe("true");
-    expect(await table()).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(
+      listCalls()
+        .slice(before)
+        .every((query) => !query.search),
+    ).toBe(true);
+    expect(
+      screen.queryByText("No transactions match these filters"),
+    ).toBeNull();
   });
 
   it("given no transaction at all > then no Clear filters", async () => {
@@ -1611,10 +2150,25 @@ describe("permissions", () => {
     perms.countrySet = ["TH"];
     const view = renderPage();
     await table();
+    await screen.findByRole("button", { name: /Withdrawals\s*205/ });
     const before = listCalls().length;
+    const conversionsBefore = countCalls("conversion").length;
+    const withdrawalsBefore = countCalls("withdrawal").length;
     perms.countrySet = ["VN"];
     view.rerenderPage();
+    // The list and both counts are read again: the app's client would draw
+    // a key without the scope from the other scope's answer.
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(countCalls("conversion").length).toBeGreaterThan(
+        conversionsBefore,
+      ),
+    );
+    await waitFor(() =>
+      expect(countCalls("withdrawal").length).toBeGreaterThan(
+        withdrawalsBefore,
+      ),
+    );
   });
 
   it("an admin with no country in scope reads nothing", async () => {
