@@ -292,6 +292,13 @@ describe("a list of rewards pays each reward on its own (decision A)", () => {
     // 14 minutes past now, which a new row could not send.
     vi.setSystemTime(now + 10 * MINUTE);
     expect(results([paidNow]).results[0]).toMatchObject(again);
+    // The same instant written in UTC is the same pay_at: compared as the
+    // instant, never as the text.
+    const inUtc = {
+      ...paidNow,
+      pay_at: new Date(now - 4 * MINUTE).toISOString(),
+    };
+    expect(results([inUtc]).results[0]).toMatchObject(again);
     expect(rowsOf("given")).toHaveLength(given);
     expect(results([row({ key: paidNow.key })]).results[0]).toMatchObject({
       outcome: "not_given",
