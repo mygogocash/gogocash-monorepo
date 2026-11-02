@@ -390,6 +390,43 @@ export function conversionMoney(amount: unknown, currency: string): string {
   return formatMoney(cutMoney2(value), currency);
 }
 
+/**
+ * The amount in the currency the partner reported, for a second line under
+ * the list's amount (founder, 2 Nov 2026: Vietnam and Philippines rows). Only
+ * a row ingest converted to USD carries it: #1953's FX receipt
+ * (`original_currency`, `original_sale_amount`, `original_payout`), which the
+ * list route projects and the classic list's View shows. THB and USD rows take
+ * the ledger path and have none, so they get no line. Cut to 2 decimals, never
+ * rounded. Null when the row has no receipt for this amount, or when the
+ * receipt's currency is the row's own (the line would repeat the one above).
+ */
+export function conversionOriginalMoney(
+  row: ConversionRow,
+  amount: "sale" | "commission",
+): string | null {
+  const currency = text(row.original_currency).toUpperCase();
+  if (!currency || currency === conversionCurrency(row)) return null;
+  const money = conversionMoney(
+    amount === "sale" ? row.original_sale_amount : row.original_payout,
+    currency,
+  );
+  return money === EMPTY_VALUE ? null : `Original: ${money}`;
+}
+
+/** Where a held conversion is released (redesign page 17, #4202). */
+export const HELD_CONVERSIONS_HREF = "/conversion/held";
+
+/**
+ * A row the list shows as Held: a quarantine with no API mark. It is released
+ * on Held conversions, never here (founder, 2 Nov 2026: the row links there).
+ */
+export function conversionIsHeld(row: ConversionRow): boolean {
+  return (
+    conversionStatusOverride(row) === null &&
+    canonicalConversionStatus(row.conversion_status) === "quarantined"
+  );
+}
+
 const PARTNER_LABELS: Record<string, string> = {
   involve: "Involve Asia",
   accesstrade: "AccessTrade",

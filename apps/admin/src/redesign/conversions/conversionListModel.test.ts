@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  HELD_CONVERSIONS_HREF,
   STATUS_FILTER_OPTIONS,
   SEARCH_BY_OPTIONS,
   canExportConversions,
@@ -14,10 +15,12 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionIsHeld,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
   conversionOrderIds,
+  conversionOriginalMoney,
   conversionPartner,
   conversionListHref,
   conversionStatusPill,
@@ -466,5 +469,107 @@ describe("who may act", () => {
     expect(canExportConversions("superadmin")).toBe(true);
     expect(canExportConversions("viewer")).toBe(false);
     expect(canExportConversions("accountant")).toBe(false);
+  });
+});
+
+describe("conversionOriginalMoney > the partner's own currency on a second line (founder, 2 Nov)", () => {
+  /** A Vietnam row as ingest stores it: USD on the ledger, VND kept (#1953). */
+  const vn = (overrides: Partial<ConversionRow> = {}) =>
+    row({
+      market: "VN",
+      currency: "USD",
+      sale_amount: "84.10",
+      payout: "4.20",
+      original_currency: "VND",
+      original_sale_amount: 2135000.999,
+      original_payout: 106750.5,
+      ingest_fx_rate: 25386.44,
+      ...overrides,
+    });
+
+  it("draws the sale and the commission in the partner's currency, cut to 2 decimals, never rounded", () => {
+    expect(conversionOriginalMoney(vn(), "sale")).toBe(
+      "Original: 2,135,000.99 VND",
+    );
+    expect(conversionOriginalMoney(vn(), "commission")).toBe(
+      "Original: 106,750.50 VND",
+    );
+  });
+
+  it("reads a Philippines row the same way, whatever the case of its currency", () => {
+    const ph = vn({
+      market: "PH",
+      original_currency: " php ",
+      original_sale_amount: 4870.259,
+      original_payout: 243.519,
+    });
+    expect(conversionOriginalMoney(ph, "sale")).toBe("Original: 4,870.25 PHP");
+    expect(conversionOriginalMoney(ph, "commission")).toBe(
+      "Original: 243.51 PHP",
+    );
+  });
+
+  it("draws nothing for a row ingest did not convert (THB and USD take the ledger path)", () => {
+    expect(conversionOriginalMoney(row(), "sale")).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_currency: null }), "sale"),
+    ).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_currency: "  " }), "commission"),
+    ).toBeNull();
+  });
+
+  it("draws nothing for an amount the receipt does not carry, never a dash or a zero", () => {
+    expect(
+      conversionOriginalMoney(vn({ original_sale_amount: null }), "sale"),
+    ).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_payout: undefined }), "commission"),
+    ).toBeNull();
+    // The other amount still shows.
+    expect(
+      conversionOriginalMoney(vn({ original_sale_amount: null }), "commission"),
+    ).toBe("Original: 106,750.50 VND");
+  });
+
+  it("draws nothing when the original currency is the row's own, so a line never repeats the amount above it", () => {
+    expect(
+      conversionOriginalMoney(
+        vn({ original_currency: "usd", original_sale_amount: 84.1 }),
+        "sale",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("conversionIsHeld > a Held row links to Held conversions (founder, 2 Nov)", () => {
+  it("is a quarantine with no API mark", () => {
+    expect(conversionIsHeld(row({ conversion_status: "quarantined" }))).toBe(
+      true,
+    );
+    expect(conversionIsHeld(row({ conversion_status: " Quarantined " }))).toBe(
+      true,
+    );
+  });
+
+  it("is not Held when the API marks the row: the mark is what the list shows", () => {
+    const marked = row({
+      conversion_status: "quarantined",
+      partner_reversal_open: true,
+    });
+    expect(conversionStatusPill(marked)).toMatchObject({
+      label: "Taken back",
+    });
+    expect(conversionIsHeld(marked)).toBe(false);
+  });
+
+  it("is never another status", () => {
+    for (const status of ["approved", "pending", "rejected", "paid", ""]) {
+      expect(conversionIsHeld(row({ conversion_status: status }))).toBe(false);
+    }
+  });
+
+  it("names the Held conversions page's route", () => {
+    expect(HELD_CONVERSIONS_HREF).toBe("/conversion/held");
   });
 });

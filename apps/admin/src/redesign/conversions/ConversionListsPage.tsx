@@ -27,7 +27,7 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
-import Button from "../ui/Button";
+import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -40,6 +40,7 @@ import Toast, { type ToastMessage } from "../ui/Toast";
 import ConversionPanel, { ConversionStatus } from "./ConversionPanel";
 import { readConversionAgain, readOneConversion } from "./conversionListApi";
 import {
+  HELD_CONVERSIONS_HREF,
   SEARCH_BY_OPTIONS,
   STATUS_FILTER_OPTIONS,
   canExportConversions,
@@ -49,10 +50,12 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionIsHeld,
   conversionListHref,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
+  conversionOriginalMoney,
   exportFileName,
   exportQuery,
   filtersFromUrl,
@@ -120,7 +123,7 @@ export default function ConversionListsPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { apiRole, can, countrySet = "all" } = usePermissions();
+  const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const { countries, options: marketOptions } = useLiveMarketFilterOptions();
 
@@ -391,6 +394,9 @@ export default function ConversionListsPage() {
         return (
           <TextCell
             strong
+            // Vietnam and Philippines rows: the partner's own amount under
+            // the USD one (founder, 2 Nov 2026).
+            sub={conversionOriginalMoney(row, "sale") ?? undefined}
             id={
               orderId
                 ? { value: orderId, copyLabel: `Copy order ID ${orderId}` }
@@ -407,7 +413,10 @@ export default function ConversionListsPage() {
       header: "Commission",
       width: "120px",
       cell: (row) => (
-        <TextCell strong>
+        <TextCell
+          strong
+          sub={conversionOriginalMoney(row, "commission") ?? undefined}
+        >
           {conversionMoney(row.payout, conversionCurrency(row))}
         </TextCell>
       ),
@@ -416,7 +425,20 @@ export default function ConversionListsPage() {
       key: "status",
       header: "Status",
       width: "minmax(0, 0.9fr)",
-      cell: (row) => <ConversionStatus row={row} />,
+      // A Held row links to Held conversions, where release lives (founder,
+      // 2 Nov 2026). That page is head office only, so a country team gets
+      // the pill alone. A link, never a release from here.
+      cell: (row) =>
+        isHq && conversionIsHeld(row) ? (
+          <span className="flex flex-col items-start gap-1">
+            <ConversionStatus row={row} />
+            <ButtonLink variant="text" href={HELD_CONVERSIONS_HREF}>
+              Open Held conversions
+            </ButtonLink>
+          </span>
+        ) : (
+          <ConversionStatus row={row} />
+        ),
     },
     {
       key: "action",

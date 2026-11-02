@@ -6,17 +6,23 @@ import Button from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import FormField from "../ui/FormField";
 import IdCopy from "../ui/IdCopy";
+import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import { rereadConversion } from "./refreshApi";
 import {
   MAX_REREAD_IDS,
   PARTNER_NAME,
   batchDoneWords,
+  batchStoppedWords,
   idFailureWords,
   parseConversionIds,
+  switchOffReason,
 } from "./refreshModel";
 
 type IdResult = { id: string; ok: boolean; words: string };
+
+/** The switch that keeps Apply off, as the page names it, and its reason. */
+type SwitchedOff = { switchName: string; reason: string };
 
 const COLUMNS: readonly DataTableColumn<IdResult>[] = [
   {
@@ -50,8 +56,17 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
  * One live region, always mounted, says how far a batch has got and then how
  * it ended, so the end is announced. The pressed button is disabled while the
  * batch runs, so focus moves to that line rather than to the page body.
+ *
+ * The switch that keeps Apply off greys this box too, with the same reason,
+ * because one switch stops every partner re-read (founder, 2 Nov). A batch
+ * that is running when the switch goes off stops before its next ID.
  */
-export default function RefreshByIds() {
+export default function RefreshByIds({
+  switchedOff,
+}: {
+  /** Set while partner re-reads are switched off; null while they are on. */
+  switchedOff: SwitchedOff | null;
+}) {
   const headingId = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +79,11 @@ export default function RefreshByIds() {
   const alive = useRef(true);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
+  // Read by the running batch between IDs, so it sees the switch go off.
+  const offRef = useRef(switchedOff);
+  useEffect(() => {
+    offRef.current = switchedOff;
+  }, [switchedOff]);
 
   useEffect(() => {
     alive.current = true;
@@ -86,6 +106,12 @@ export default function RefreshByIds() {
       statusRef.current?.focus();
     }
     for (const id of ids) {
+      const off = offRef.current;
+      if (off) {
+        setRunning(null);
+        setFinished(batchStoppedWords(answered, ids.length, off.switchName));
+        return;
+      }
       try {
         await rereadConversion(id);
         answered.push({ id, ok: true, words: "" });
@@ -120,6 +146,14 @@ export default function RefreshByIds() {
           {`The other way in: read a few ${PARTNER_NAME} conversions again right now. Moved here from Conversion lists.`}
         </p>
       </div>
+      {switchedOff ? (
+        <div className="flex flex-col gap-1">
+          <StateBlock variant="off" switchName={switchedOff.switchName} />
+          <p className="text-ggc-caption text-ggc-ink-faint m-0">
+            {`${switchOffReason(switchedOff.reason)} Reading these IDs again waits until it is back on.`}
+          </p>
+        </div>
+      ) : null}
       <form onSubmit={readAgain} className="flex flex-wrap items-start gap-3">
         <FormField
           className="min-w-[220px] flex-[2_1_280px]"
@@ -135,6 +169,7 @@ export default function RefreshByIds() {
             `Up to ${MAX_REREAD_IDS} at a time; separate them with |, a comma or a space.`
           }
           live={Boolean(error)}
+          disabled={switchedOff !== null}
           onChange={(event) => setText(event.target.value)}
         />
         <Button
@@ -142,7 +177,7 @@ export default function RefreshByIds() {
           type="submit"
           variant="secondary"
           className="mt-[26px]"
-          disabled={running !== null}
+          disabled={running !== null || switchedOff !== null}
         >
           Read these again
         </Button>
