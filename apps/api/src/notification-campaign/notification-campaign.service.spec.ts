@@ -1364,6 +1364,75 @@ describe('D5: every campaign needs a second admin (#4232)', () => {
       ).find(([filter]) => 'schedule_lease_token' in filter);
       expect(transition?.[1].$set).toMatchObject({ approval_required: true });
     });
+
+    /**
+     * A cancel write that honours its status filter and returns the stored
+     * row with the `$set` applied, so the spec sees which write matched.
+     */
+    function cancelAgainst(
+      h: ReturnType<typeof harness>,
+      row: Record<string, unknown>,
+    ) {
+      h.campaignModel.findOneAndUpdate.mockImplementation(((
+        filter: { status?: string | { $in: string[] } },
+        update: { $set: Record<string, unknown> },
+      ) => ({
+        lean: () => {
+          const wanted = filter.status;
+          const matches =
+            typeof wanted === 'string'
+              ? row.status === wanted
+              : Boolean(wanted?.$in.includes(String(row.status)));
+          return Promise.resolve(matches ? { ...row, ...update.$set } : null);
+        },
+      })) as never);
+    }
+
+    it.each(['draft', 'scheduled', 'review_required'])(
+      'when a %s campaign from before D5 is cancelled before it sends',
+      async (status) => {
+        const row = { _id: CAMPAIGN_ID, market: 'TH', ...PUSH_ONLY, status };
+        const h = harness({ campaign: row });
+        cancelAgainst(h, row);
+
+        await expect(
+          h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
+        ).resolves.toMatchObject({
+          status: 'cancelled',
+          approval_required: true,
+        });
+      },
+    );
+
+    it('but not when a campaign that started sending before D5 is cancelled', async () => {
+      const row = {
+        _id: CAMPAIGN_ID,
+        market: 'TH',
+        ...PUSH_ONLY,
+        status: 'sending',
+      };
+      const h = harness({ campaign: row });
+      cancelAgainst(h, row);
+
+      await expect(
+        h.service.cancel(String(CAMPAIGN_ID), undefined, 'TH'),
+      ).resolves.toMatchObject({
+        status: 'cancelled',
+        approval_required: false,
+      });
+      // The stamping write never reaches a campaign that is sending.
+      const writes = h.campaignModel.findOneAndUpdate.mock.calls as unknown as [
+        { status: { $in: string[] } },
+        { $set: Record<string, unknown> },
+      ][];
+      const stamping = writes.filter(
+        ([, update]) => 'approval_required' in update.$set,
+      );
+      expect(stamping.map(([filter]) => filter.status.$in)).toEqual([
+        ['draft', 'scheduled', 'review_required'],
+      ]);
+      expect(h.outboxModel.updateMany).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([

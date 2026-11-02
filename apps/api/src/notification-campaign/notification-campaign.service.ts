@@ -199,8 +199,9 @@ function sendBackRecord(
 
 /**
  * Whether the campaign needs, or needed, a second admin's approval. Since D5
- * (#4232) every campaign that can still send does, and every create, save and
- * send start stamps `approval_required` on the row. A campaign that started
+ * (#4232) every campaign that can still send does, and every create, save,
+ * send start and cancel before sending stamps `approval_required` on the row.
+ * A campaign that started
  * sending or was cancelled without the stamp left draft before D5, so it
  * answers the rule in force then: it must not read as an unapproved campaign
  * when no approval was asked for.
@@ -931,18 +932,46 @@ export class NotificationCampaignService {
     assertCanMutateGlobal(access);
     const scope = await this.resolveMarket(market, access);
     const campaignId = this.toObjectId(id);
+    const cancelledAt = new Date();
 
-    const cancelled = (await this.campaignModel
+    // D5 (#4232): a campaign cancelled before it started sending is cancelled
+    // under D5, like a save, so it is stamped. One already sending keeps the
+    // rule it started under (stamped only if it started under D5), so a send
+    // that began before D5 does not read as an unapproved one.
+    const cancelledUnsent = (await this.campaignModel
       .findOneAndUpdate(
         {
           _id: campaignId,
           market: scope,
-          status: { $in: [...CANCELLABLE_STATUSES] },
+          status: { $in: [...EDITABLE_STATUSES] },
         },
-        { $set: { status: 'cancelled', cancelled_at: new Date() } },
+        {
+          $set: {
+            status: 'cancelled',
+            cancelled_at: cancelledAt,
+            approval_required: true,
+          },
+        },
         { returnDocument: 'after' },
       )
       .lean()) as unknown as CampaignRow | null;
+    const cancelled =
+      cancelledUnsent ??
+      ((await this.campaignModel
+        .findOneAndUpdate(
+          {
+            _id: campaignId,
+            market: scope,
+            status: {
+              $in: CANCELLABLE_STATUSES.filter(
+                (status) => !EDITABLE_STATUSES.includes(status),
+              ),
+            },
+          },
+          { $set: { status: 'cancelled', cancelled_at: cancelledAt } },
+          { returnDocument: 'after' },
+        )
+        .lean()) as unknown as CampaignRow | null);
 
     if (!cancelled) {
       const existing = await this.requireCampaign(id, scope);

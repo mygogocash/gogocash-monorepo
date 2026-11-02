@@ -210,8 +210,9 @@ export class NotificationCampaignDoc {
   send_back?: { note: string; by: string; at: Date } | null;
 
   /**
-   * D5 (#4232): true on every campaign created, saved or started since every
-   * campaign needs a second admin. A sending, sent or cancelled campaign
+   * D5 (#4232): true on every campaign created, saved, started, or cancelled
+   * before it started sending, since every campaign needs a second admin. A
+   * sending, sent or cancelled campaign
    * without it left draft under the earlier rule (promotional, or in-app copy
    * with a claim), and the API answers `approval_required` by that rule, so a
    * campaign sent before D5 does not read as an unapproved one.
