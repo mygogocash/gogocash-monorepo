@@ -49,7 +49,8 @@ export type ScoreDetail = {
   breakdown: unknown;
 };
 
-function statusOf(error: unknown): number | undefined {
+/** The HTTP status of a failed request, as the admin client or axios rejects it. */
+export function statusOf(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const direct = (error as { status?: unknown }).status;
   if (typeof direct === "number") return direct;

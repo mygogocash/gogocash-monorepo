@@ -30,7 +30,11 @@ import IdCopy from "../ui/IdCopy";
 import MemberCell from "../ui/MemberCell";
 import StateBlock from "../ui/StateBlock";
 import SummaryFrames, { type SummaryType } from "../ui/SummaryFrames";
-import { getCreditScorePage, getScoringConfig } from "./creditScoreApi";
+import {
+  getCreditScorePage,
+  getScoringConfig,
+  statusOf,
+} from "./creditScoreApi";
 import {
   CREDIT_PAGE_SIZE,
   CREDIT_QUERY_ROOT,
@@ -70,14 +74,6 @@ const CSV_COLUMNS: readonly CsvColumn[] = [
 ];
 
 type Summary = AdminV2SummaryResponse<AdminV2CreditScoresSummary>;
-
-function statusOf(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const direct = (error as { status?: unknown }).status;
-  if (typeof direct === "number") return direct;
-  const response = (error as { response?: { status?: unknown } }).response;
-  return typeof response?.status === "number" ? response.status : undefined;
-}
 
 /**
  * Page 25 · Credit score (#4211). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=credit-score.
@@ -289,6 +285,7 @@ export default function CreditScorePage() {
           />
           <FormField
             label="to"
+            aria-label="Score to"
             type="number"
             inputMode="numeric"
             min={0}

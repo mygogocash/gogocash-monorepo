@@ -28,7 +28,8 @@ const h = vi.hoisted(() => ({
   perms: { apiRole: "superadmin" as string | undefined },
 }));
 
-vi.mock("./creditScoreApi", () => ({
+vi.mock("./creditScoreApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./creditScoreApi")>()),
   getCreditScorePage: h.getCreditScorePage,
   getScoringConfig: h.getScoringConfig,
   saveScoringConfig: h.saveScoringConfig,
@@ -520,6 +521,29 @@ describe("Credit score (#4211)", () => {
     );
   });
 
+  it("1C: two changes in the same minute both show in History", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.getCreditScoreAudit.mockResolvedValue([
+      { ...AUDIT[1], toScore: 700, timestamp: "2025-12-15T03:00:10.000Z" },
+      { ...AUDIT[1], toScore: 650, timestamp: "2025-12-15T03:00:05.000Z" },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await openMember(user, "jaruwat.t");
+    const history = within(panel).getByRole("region", { name: "History" });
+    expect(
+      await within(history).findByText("700 · Support adjustment by ploy.k"),
+    ).toBeInTheDocument();
+    expect(
+      within(history).getByText("650 · Support adjustment by ploy.k"),
+    ).toBeInTheDocument();
+    const keyWarnings = errors.mock.calls.filter((call) =>
+      String(call[0]).includes("same key"),
+    );
+    errors.mockRestore();
+    expect(keyWarnings).toEqual([]);
+  });
+
   it("1C: Escape closes the member and focus goes back to its View button", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -538,7 +562,7 @@ describe("Credit score (#4211)", () => {
     renderPage();
     await membersTable();
     await user.type(screen.getByLabelText("Score from"), "950");
-    await user.type(screen.getByLabelText("to"), "1000");
+    await user.type(screen.getByLabelText("Score to"), "1000");
     expect(
       await screen.findByText("No member in this score range"),
     ).toBeInTheDocument();
@@ -562,7 +586,7 @@ describe("Credit score (#4211)", () => {
     renderPage();
     await membersTable();
     await user.type(screen.getByLabelText("Score from"), "800");
-    await user.type(screen.getByLabelText("to"), "200");
+    await user.type(screen.getByLabelText("Score to"), "200");
     expect(await screen.findByText("Must be 800 or more.")).toBeInTheDocument();
     await waitFor(() => expect(lastListQuery()).not.toHaveProperty("minScore"));
   });

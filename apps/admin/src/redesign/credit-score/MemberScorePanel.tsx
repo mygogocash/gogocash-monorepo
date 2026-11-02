@@ -285,18 +285,24 @@ function History({ auditQ }: { auditQ: UseQueryResult<ScoreAuditRow[]> }) {
       <p className="text-ggc-body text-ggc-ink-muted m-0">No changes yet.</p>
     );
   }
+  // Its own list, not KeyValueList: that keys rows by label, and two changes
+  // in the same minute share one.
   return (
-    <KeyValueList
-      labelWidth={140}
-      parts={[
-        {
-          items: lines.map((entry) => ({
-            label: formatDateTimeLine(entry.when),
-            value: entry.text,
-          })),
-        },
-      ]}
-    />
+    <ol className="m-0 flex list-none flex-col p-0">
+      {lines.map((entry) => (
+        <li
+          key={entry.key}
+          className="border-ggc-line text-ggc-body grid grid-cols-[140px_minmax(0,1fr)] gap-3 border-t py-2 tabular-nums"
+        >
+          <span className="text-ggc-ink-muted">
+            {formatDateTimeLine(entry.when)}
+          </span>
+          <span className="text-ggc-ink min-w-0 [overflow-wrap:anywhere]">
+            {entry.text}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
