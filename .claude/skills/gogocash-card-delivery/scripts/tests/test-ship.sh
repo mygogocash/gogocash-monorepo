@@ -14,12 +14,15 @@ cat > "$T/hooks/pre-push" <<EOF
 #!/bin/sh
 echo "hook GH_TOKEN=\${GH_TOKEN:-unset}" >> "$T/hook.log"
 [ -f "$T/gate-fails" ] && { echo "[pre-push] FAILED: admin · tests" >&2; exit 1; }
+[ -f "$T/gate-fails-rejected" ] && { echo "[pre-push] FAILED: admin · tests (2 snapshots rejected)" >&2; exit 1; }
 echo "[pre-push] all gates passed" >&2
 EOF
 chmod +x "$T/bin/gh" "$T/bin/npm" "$T/hooks/pre-push"
 export PATH="$T/bin:$PATH" CARD_PUSH_WAIT=0
 unset GH_TOKEN
 pass=0; failn=0
+ok() { echo "PASS  $1"; pass=$((pass + 1)); }
+bad() { echo "FAIL  $1"; failn=$((failn + 1)); }
 check() { # check <name> <want-exit> <got-exit> <grep-pattern>
   if [ "$3" = "$2" ] && grep -qF -- "$4" "$T/out"; then echo "PASS  $1"; pass=$((pass + 1))
   else echo "FAIL  $1 (exit $3, want $2)"; sed 's/^/      /' "$T/out" | tail -6; failn=$((failn + 1)); fi
@@ -32,6 +35,7 @@ git push -q --no-verify origin main && git switch -q -c feat/x-4365 && : > "$T/h
 cd "$T"
 run() { "$RUNSH" "$SHIP" "$@" > "$T/out" 2>&1; echo $?; }
 
+check "card that is not a number refused" 1 "$(run 43a "$T/wt" feat/x-4365)" "usage"
 check "branch main refused" 1 "$(run 4365 "$T/wt" main)" "refusing to push to 'main'"
 check "branch production refused" 1 "$(run 4365 "$T/wt" production)" "refusing to push to 'production'"
 check "wrong branch refused" 1 "$(run 4365 "$T/wt" feat/other-4365)" "WRONG BRANCH"
@@ -63,10 +67,33 @@ touch "$T/gate-fails"; : > "$T/hook.log"
 check "failing gate: at most 3 tries in total" 3 "$(CARD_PUSH_TRIES=3 run 4365 "$T/wt" feat/x-4365)" "after 3 tries"
 [ "$(grep -c hook "$T/hook.log")" = 3 ] && { echo "PASS  the gate ran exactly 3 times"; pass=$((pass + 1)); } || { echo "FAIL  gate ran $(grep -c hook "$T/hook.log") times"; failn=$((failn + 1)); }
 rm "$T/gate-fails"
+# Round 3 L10: a gate log line that says "rejected" is not git's rejection; the tries go on.
+touch "$T/gate-fails-rejected"; : > "$T/hook.log"
+check "gate output saying 'rejected': still 3 tries" 3 "$(CARD_PUSH_TRIES=3 run 4365 "$T/wt" feat/x-4365)" "after 3 tries"
+[ "$(grep -c hook "$T/hook.log")" = 3 ] && ok "  ...the gate ran 3 times" || bad "  ...gate ran $(grep -c hook "$T/hook.log") times"
+rm "$T/gate-fails-rejected"
 # A remote rejection (non-fast-forward) is not retried.
 git clone -q "$T/origin.git" "$T/other" && (cd "$T/other" && git switch -q feat/x-4365 && g commit -q --allow-empty -m theirs && git push -q --no-verify origin feat/x-4365)
 : > "$T/hook.log"
 check "non-fast-forward is not retried" 3 "$(run 4365 "$T/wt" feat/x-4365)" "after 1 tries"
+# --- Round 3 M1: a fix agent's worktree sits on r<k>-fix-<card>; <branch> is the PR's branch.
+git -C "$T/wt" fetch -q origin
+git -C "$T/wt" switch -q --no-track -c r3-fix-4365 origin/feat/x-4365 && (cd "$T/wt" && g commit -q --allow-empty -m fix)
+: > "$T/hook.log"
+check "fix branch pushes HEAD to the PR branch" 0 "$(run 4365 "$T/wt" feat/x-4365)" "PUSH LANDED"
+[ "$(git -C "$T/origin.git" rev-parse feat/x-4365)" = "$(git -C "$T/wt" rev-parse HEAD)" ] && ok "  ...the PR branch on origin is HEAD" || bad "  ...the PR branch on origin did not move"
+git -C "$T/origin.git" rev-parse -q --verify refs/heads/r3-fix-4365 >/dev/null && bad "  ...a stray r3-fix-4365 reached origin" || ok "  ...no stray fix branch on origin"
+git -C "$T/wt" rev-parse -q --verify '@{u}' >/dev/null 2>&1 && bad "  ...the fix branch got an upstream" || ok "  ...the fix branch has no upstream"
+[ "$(grep -c hook "$T/hook.log")" = 1 ] && ok "  ...the gate ran once" || bad "  ...gate ran $(grep -c hook "$T/hook.log") times"
+PR0=$(git -C "$T/origin.git" rev-parse feat/x-4365); (cd "$T/wt" && g commit -q --allow-empty -m fix2)
+check "the fix branch's own name as <branch> refused" 1 "$(run 4365 "$T/wt" r3-fix-4365)" "the PR's branch"
+check "any fix-branch name as <branch> refused" 1 "$(run 4365 "$T/wt" r12-fix-77)" "the PR's branch"
+git -C "$T/origin.git" rev-parse -q --verify refs/heads/r3-fix-4365 >/dev/null && bad "  ...a stray r3-fix-4365 reached origin" || ok "  ...still no stray fix branch"
+git -C "$T/wt" switch -q --no-track -c r3-fix-9999
+check "a fix branch of another card refused" 1 "$(run 4365 "$T/wt" feat/x-4365)" "WRONG BRANCH"
+git -C "$T/wt" switch -q --no-track -c xr3-fix-4365
+check "a branch that only contains r3-fix-4365 refused" 1 "$(run 4365 "$T/wt" feat/x-4365)" "WRONG BRANCH"
+[ "$(git -C "$T/origin.git" rev-parse feat/x-4365)" = "$PR0" ] && ok "  ...refusals left the PR branch alone" || bad "  ...a refusal moved the PR branch"
 echo "ship tests: $pass passed, $failn failed"
 rm -rf "$T"
 [ "$failn" = 0 ]

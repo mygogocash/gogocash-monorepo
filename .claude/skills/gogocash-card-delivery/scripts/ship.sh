@@ -2,9 +2,14 @@
 # ship.sh <card> <worktree> <branch> [<path>...]
 #
 # Stage the named paths and commit with the message in $CARD_SCRATCH/<key>.commit
-# (key = $CARD_KEY or the card number), run knip, push, and confirm the remote head
-# equals HEAD. With no paths it skips the commit and only pushes (use this to retry).
+# (key = $CARD_KEY or the card number), run knip, push HEAD to <branch> on origin, and
+# confirm the remote head equals HEAD. With no paths it skips the commit and only pushes
+# (use this to retry, or to push a fix agent's commit after it returned pushed: false).
 #
+# <branch> is the PR's branch. The worktree must be on <branch>, or on this card's fix
+# branch r<k>-fix-<card> (a fix agent's worktree): then HEAD goes to <branch> and the fix
+# branch gets no upstream. A fix-branch name as <branch> is refused: it would create a
+# stray remote branch while the PR head stays where it was.
 # Refuses main, preview and production, and refuses to push from a tree with changes
 # left over (an untracked .local/ gh state folder is ignored): the pre-push gate tests
 # the working tree, so it must be the tree of the commit.
@@ -21,9 +26,16 @@ set -uo pipefail
 
 [ $# -ge 3 ] || { echo "usage: ship.sh <card> <worktree> <branch> [<path>...]" >&2; exit 1; }
 n=$1; w=$2; b=$3; shift 3
+case "$n" in ''|*[!0-9]*) echo "usage: ship.sh <card> <worktree> <branch> [<path>...]: <card> is the issue number" >&2; exit 1;; esac
 case "$b" in main|preview|production|'') echo "#$n refusing to push to '$b'"; exit 1;; esac
+if printf '%s\n' "$b" | grep -Eq '^r[0-9]+-fix-'; then
+  echo "#$n refusing to push to the fix branch '$b': pass the PR's branch (gh pr view <pr> --json headRefName)"; exit 1
+fi
 cd "$w" || exit 1
-[ "$(git branch --show-current)" = "$b" ] || { echo "#$n WRONG BRANCH $(git branch --show-current)"; exit 1; }
+cur=$(git branch --show-current)
+if [ "$cur" = "$b" ]; then up=(-u)                                   # the PR branch: track origin/<branch>
+elif printf '%s\n' "$cur" | grep -Eq "^r[0-9]+-fix-$n\$"; then up=()  # a fix worktree: no upstream
+else echo "#$n WRONG BRANCH $cur (want $b, or r<k>-fix-$n)"; exit 1; fi
 
 if [ $# -gt 0 ]; then
   msg="${CARD_SCRATCH:-}/${CARD_KEY:-$n}.commit"
@@ -52,13 +64,14 @@ tries=${CARD_PUSH_TRIES:-3}; wait_s=${CARD_PUSH_WAIT:-120}; try=1
 while :; do
   # An explicit target: with push.default=upstream, a bare "$b" would follow a branch's
   # upstream, which may be main.
-  out=$(git push -u origin "HEAD:refs/heads/$b" 2>&1)
+  out=$(git push ${up[@]+"${up[@]}"} origin "HEAD:refs/heads/$b" 2>&1)
   printf '%s\n' "$out" | grep -E 'FAILED|all gates|rejected|error|-> ' | tail -5
   if git fetch -q origin "$b" 2>/dev/null && [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$b")" ]; then
     echo "#$n PUSH LANDED $(git rev-parse --short HEAD)"; exit 0
   fi
-  # A remote rejection (non-fast-forward, permissions) will not pass on a retry.
-  printf '%s\n' "$out" | grep -q 'rejected' && break
+  # A remote rejection (non-fast-forward, permissions) will not pass on a retry. Only git's
+  # own "! [rejected]" or "! [remote rejected]" lines count, not a gate log line.
+  printf '%s\n' "$out" | grep -Eq '^[[:space:]]*! \[(remote )?rejected\]' && break
   [ "$try" -ge "$tries" ] && break
   echo "#$n push $try of $tries failed; next try in ${wait_s}s (not waiting for load)"
   try=$((try + 1))

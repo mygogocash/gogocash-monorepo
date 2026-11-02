@@ -18,12 +18,14 @@ async function dryRun(file, scenario, extra) {
   const src = readFileSync(join(dir, file), 'utf8')
   const run = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src.replace(/^export const meta = /, 'const meta = '))
   const calls = []
+  const prompts = {}
   const problems = []
   let round = 0
   let lastRound = ''
   const want = { build: extra.buildModel || 'opus', finish: extra.buildModel || 'opus', fix: extra.fixModel || 'opus', review: extra.reviewModel || 'opus' }
   const agent = async (prompt, opts) => {
     calls.push(opts.label)
+    prompts[opts.label] = prompt
     const stage = opts.label.split(' ')[0]
     if (opts.model !== want[stage]) problems.push(`${opts.label} model ${opts.model}, want ${want[stage]}`)
     if (/\$\{|undefined|\[object Object\]|\bnull\b/.test(prompt)) problems.push(`bad interpolation in ${opts.label}`)
@@ -47,6 +49,8 @@ async function dryRun(file, scenario, extra) {
     }
     if (opts.label.startsWith('fix') && !prompt.includes('at most 3 times in total')) problems.push(`${opts.label} lacks the 3-tries rule`)
     if (opts.label.startsWith('fix') && !prompt.includes('HEAD:refs/heads/')) problems.push(`${opts.label} lacks the explicit push target`)
+    // Round 3 M1: after pushed false the main session runs ship.sh in the agent's worktree.
+    if (!opts.label.startsWith('review') && !prompt.includes('the commit sha, your worktree path')) problems.push(`${opts.label} does not ask for the worktree path`)
     if (opts.label.startsWith('build') || opts.label.startsWith('finish')) {
       return { status: 'pr_open', reason: '', pr: 9999, branch: 'feat/x-1', head: 'abc', worktree: '/wt', summary: 's' }
     }
@@ -57,9 +61,9 @@ async function dryRun(file, scenario, extra) {
   const args = { card: 4365, title: 't', main: '/main', sp: '/sp', claimLabel: 'claimed:claude-test', ...extra }
   try {
     const out = await run(args, agent, parallel, () => {}, (m) => calls.push(`LOG ${m}`))
-    return { calls, out, problems }
+    return { calls, prompts, out, problems }
   } catch (e) {
-    return { calls, error: e.message, problems }
+    return { calls, prompts, error: e.message, problems }
   }
 }
 
@@ -86,6 +90,19 @@ const cases = [
   ['card-fix.js', 'pass', { pr: 9999, round: 3, startWithReview: true }, (r) => r.out.final === 'PASS' && r.out.reviewedHead === sha('beef1') && r.calls.join() === 'review #4365 r3'],
   ['card-fix.js', 'mismatch', { ...fixArgs, round: 2, lenses: ['auth', 'money'] }, (r) => failedRun(r) && fixes(r) === 1],
   ['card-fix.js', 'pass', { pr: 9999, round: 3 }, (r) => /needs args.findings/.test(r.error || '')],
+  // Round 3 L9: round 1 has no failed review to answer unless the run starts with a review.
+  ['card-fix.js', 'fail', { ...fixArgs, round: 1 }, (r) => /2 or more/.test(r.error || '')],
+  ['card-fix.js', 'pass', { pr: 9999, round: 1, startWithReview: true }, (r) => r.out.final === 'PASS' && r.calls.join() === 'review #4365 r1'],
+  // Round 3 L8: the live check reads the repo, board and gh account the run was given.
+  ['card-build.js', 'pass', {}, (r) => (r.prompts['build #4365'] || '').includes(
+    '`CARD_CLAIM_LABEL=claimed:claude-test CARD_REPO=mygogocash/gogocash-monorepo CARD_PROJECT=17 CARD_GH_USER=KunanonJ python3 /sp/card-check.py 4365`')],
+  ['card-build.js', 'pass', { repo: 'acme/widgets', project: 18, ghUser: 'octo' }, (r) => (r.prompts['build #4365'] || '').includes(
+    'CARD_REPO=acme/widgets CARD_PROJECT=18 CARD_GH_USER=octo python3')],
+  // Round 3 L7: this session's own PRs on a multi-part card are passed to the live check.
+  ['card-build.js', 'pass', { ownPrs: [5313, '5315'] }, (r) => (r.prompts['build #4365'] || '').includes('CARD_GH_USER=KunanonJ CARD_OWN_PRS=5313,5315 python3')],
+  ['card-build.js', 'pass', { ownPrs: ['53x'] }, (r) => /args.ownPrs must be a list of PR numbers/.test(r.error || '')],
+  ['card-build.js', 'pass', { ownPrs: 5313 }, (r) => /args.ownPrs must be a list of PR numbers/.test(r.error || '')],
+  ['card-build.js', 'pass', { ownPrs: [] }, (r) => r.out.final === 'PASS' && !(r.prompts['build #4365'] || '').includes('CARD_OWN_PRS=')],
   ['card-build.js', 'pass', { claimLabel: 'claimed:Claude X' }, (r) => /needs args.card/.test(r.error || '')],
   ['card-build.js', 'pass', { card: '43x' }, (r) => /must be an issue number/.test(r.error || '')],
 ]

@@ -52,7 +52,7 @@ gh project item-list 17 --owner mygogocash --limit 200 --format json --query '<f
 
 | Step | Who | How |
 | --- | --- | --- |
-| Live check | main session | `python3 card-check.py <n>...`. A board export from earlier is stale; check right before claiming |
+| Live check | main session | `python3 card-check.py <n>...`. A board export from earlier is stale; check right before claiming. A multi-part card: `CARD_OWN_PRS=<pr>,...` lists this session's open PRs on it, which then do not make it TAKEN |
 | Claim | main session | the claim label plus Status In progress (below), then check again |
 | Build | `card-build.js` | live check again, test-first build, Draft PR, status comment, Status In review |
 | Fresh review | workflow | rubric in section 3; report in `$CARD_SCRATCH/cards/<n>/` |
@@ -76,11 +76,19 @@ python3 "$CARD_SCRATCH/card-check.py" <n>   # another claim appeared: remove onl
 
 Launch, with absolute paths and `main` set to the primary checkout:
 `Workflow({scriptPath: "<CARD_SCRATCH>/workflows/card-build.js", args: {card, title, main, sp: "<CARD_SCRATCH>", claimLabel}})`.
+For the next part of a multi-part card, add `ownPrs: [<this session's open PRs on it>]`.
 Merge only under the founder's words for this run ("merge when reviews pass")
 or the standing P0/P1 rule in `gogocash-founder-decisions`; otherwise stop at
-PASS and report. Write the card note (what merged as `@MERGE@`, when it goes
-live, the Lows left as follow-ups), then run
+PASS and report. Write the card note from this template (keep every line; the
+proof check looks for the last one), then run
 `closeout.sh [--close-card] <pr> <card> <reviewedHead> <note> [<run>...]`.
+
+```markdown
+**Merged in #<pr>** (`@MERGE@`): <what merged, in one or two lines>.
+- Live: <when it reaches preview and production, or "on main only">.
+- Follow-ups (Lows): <each Low from the passing review, or "none">.
+- Not done / needs a human: <the founder or device check still owed, or "nothing">.
+```
 
 - `reviewedHead` is required. The workflows return it only for a PASS (`null`
   with `final: FAIL`); a head that moved after the PASS needs another review.
@@ -94,10 +102,13 @@ live, the Lows left as follow-ups), then run
   every merge wants. Pass `--close-card` only when this PR finishes the card
   (the close table in `gogocash-solve-issue`). Either way the card stays open,
   labelled `awaiting-founder-proof`, when the label is already there or this
-  note or a comment owes a founder or device check ("Not done / needs a human:"
-  anything but "nothing"), and while another open PR cites the card.
+  note, or a comment posted after the card's previous close-out note, owes a
+  founder or device check ("Not done / needs a human:" anything but
+  "nothing"), and while another open PR cites the card. Earlier comments were
+  settled at that close-out.
 - The claim stays while another open PR cites the card, and comes off with the
-  last one.
+  last one. Every open PR is listed (GitHub search lags new PRs). When none of
+  the PRs it names is this session's, remove the claim by hand.
 - A partial failure exits 6; rerun the same command, and finished steps skip.
   A rerun after the merge also finishes the cleanup when another session has
   claimed the card since, without writing to the card.
@@ -162,13 +173,23 @@ in `gogocash-admin-redesign-page`.
 - **Push at most 3 times in total**, 2 minutes apart, and only when the gate
   fails on timeouts or flaky tests that pass alone (`gogocash-ship-pr`
   section 2). Then the agent returns `pushed: false` with its commit sha, and
-  the main session pushes it (`ship.sh <card> <worktree> <branch>` with no
-  paths, from a clean tree).
+  the main session pushes it with `ship.sh <card> <worktree> <branch>`, no
+  paths, from a clean tree. `<branch>` is the PR's branch
+  (`gh pr view <pr> --json headRefName`), also for a fix agent, whose worktree
+  sits on `r<k>-fix-<card>` (`git worktree list | grep -- '-fix-<card>'`).
+  ship.sh then pushes HEAD to the PR branch and refuses a fix-branch name as
+  `<branch>`, which would only make a stray remote branch. After a fix push,
+  run `card-fix.js` with `startWithReview: true` and the next round.
 - **Push coordinator.** If this session's agents sit in a load-wait loop anyway,
   run `push-coord.sh <run>...` in the background with their run prefixes. It
   acts only in those worktrees, only on a clean branch whose upstream is
   `origin/<same name>` (never main, preview or production): it releases each
-  agent whose push landed and pushes the rest one at a time.
+  agent whose push landed and pushes the rest one at a time. So it covers only
+  a branch already pushed once to its own name, a build's second and later
+  pushes. It skips a build before its first push (no upstream) and every fix
+  branch `r<k>-fix-<card>` (its PR branch has another name). For those, stop
+  the workflow and recover by hand: a fix with `ship.sh` and `card-fix.js` as
+  above, a build with `card-finish.js` (section 5).
 
 ## 5. Recovery
 

@@ -49,6 +49,8 @@ git worktree add -q -b someone-else "$W/wf_cafebabe-123-2" main
 git worktree add -q --detach "$W/agent-0123456789abc" main
 git worktree add -q --detach "$W/agent-0123456789abc-x" main
 git worktree add -q --detach "$W/member-apis" main
+git worktree add -q --detach "$W/wf_deadbeef-abc-8" main
+git worktree lock --reason "held by hand for a device check" "$W/wf_deadbeef-abc-8"   # no pid: owner unknown
 cd "$T"
 printf 'Merged in #5313 (`@MERGE@`). Lows: none.\n' > "$T/note.md"
 
@@ -111,6 +113,13 @@ expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$S
 reset; echo fail > "$T/state/merge"; echo fail > "$T/state/undo"
 expect "merge refused and Draft fails -> exit 7, loud" 7 "$(run 5313 4365 "$SH" "$T/note.md")" 'IS STILL READY' 'NOT MERGED'
 [ "$(grep -c -- '--undo' "$T/state/calls.log")" = 2 ] && ok "  ...the undo was tried twice" || bad "  ...undo tries: $(grep -c -- '--undo' "$T/state/calls.log")"
+# Round 3 L2: a PR that is closed or merged meanwhile needs no Draft, and is no alarm.
+for st in CLOSED MERGED; do
+  reset; edit pr.json '.isDraft = false'; echo "$st" > "$T/state/undo"
+  expect "head moved, PR $st meanwhile -> exit 3, no STILL READY alarm" 3 "$(run 5313 4365 deadbeefcafe "$T/note.md")" '!IS STILL READY' '!pr merge'
+done
+reset; edit pr.json '.state = "CLOSED"'
+expect "closed PR -> exit 4, nothing written" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'PR 5313 is CLOSED' '!pr ready' '!pr merge' '!issue comment' '!issue edit'
 # --- default close-out: note once, unclaim with the last PR, card stays open In review (M1, M5)
 reset
 expect "merge, note, unclaim, card left open" 0 "$(run 5313 4365 "$SH" "$T/note.md")" 'CLOSEOUT DONE' 'note posted' 'removed claimed:test-session' 'left open' 'Status In review' '!issue close' '!awaiting-founder-proof'
@@ -139,6 +148,11 @@ reset; jq -n '[{number: 5311, title: "docs: part A", body: "Part of #4365"}, {nu
 expect "--close-card, another open PR -> kept open" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5311' '!issue close'
 reset; jq -n '[{number: 5400, title: "y", body: "Part of #43650"}]' > "$T/state/prs.json"
 expect "--close-card, clean -> Done and closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'Status Done' 'issue close 4365' 'removed claimed:test-session' 'CLOSEOUT DONE'
+# Round 3 L5: a sibling PR opened a moment ago is not in GitHub search yet; it still counts.
+reset; jq -n '[{number: 5316, title: "part C (#4365)", body: "Part of #4365", indexed: false}]' > "$T/state/prs.json"
+expect "--close-card, sibling PR not yet in search -> kept open, claim kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'open PRs 5316' 'claim kept' '!issue close' '!removed claimed'
+# Round 3 L6: the kept claim says what to do when none of the citing PRs is this session's.
+grep -qF 'remove claimed:test-session from #4365 by hand' "$T/out" && ok "  ...it names the manual unclaim" || bad "  ...no manual-unclaim line"
 # --- proof pending, in the house wording or only in this run's note (M2)
 reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel, founder sign-off"}]'
 expect "--close-card, 'Not done / needs a human: device check' -> kept, labelled" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' 'Status In review' '--add-label awaiting-founder-proof' '!issue close'
@@ -153,6 +167,41 @@ expect "--close-card, 'needs a human: nothing' -> closed" 0 "$(run --close-card 
 printf -- '- **Not done / needs a human:** "nothing"\n' > "$T/note-nothing2.md"
 reset
 expect "--close-card, bold 'needs a human: \"nothing\"' -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-nothing2.md")" 'issue close 4365'
+# Round 3 L4: the note template in SKILL.md, filled in, is what the proof check reads. Skipped
+# only in a session copy of scripts/, which has no SKILL.md next to it.
+TPL=$HERE/../../SKILL.md
+if [ -f "$TPL" ]; then
+  awk '/^```markdown$/ { f = 1; next } f && /^```$/ { exit } f' "$TPL" > "$T/tpl.md"
+  grep -q '^- Not done / needs a human: ' "$T/tpl.md" && grep -qF '@MERGE@' "$T/tpl.md" \
+    && ok "SKILL.md note template has @MERGE@ and the 'Not done / needs a human:' line" || bad "SKILL.md note template lost a line: $(cat "$T/tpl.md")"
+  fill() { sed -e 's/<pr>/5313/g' -e 's/^\(- [A-Za-z ()-]*:\) <.*$/\1 x./' -e 's/^\(\*\*Merged in #5313\*\* (`@MERGE@`):\) <.*$/\1 the page./' \
+    -e "s|^\\(- Not done / needs a human:\\) .*\$|\\1 $1|" "$T/tpl.md"; }
+  fill 'nothing.' > "$T/note-tpl-nothing.md"; fill 'check on the Pixel after the OTA.' > "$T/note-tpl-pixel.md"
+  grep -q '<' "$T/note-tpl-nothing.md" && bad "  ...a template placeholder was not filled: $(cat "$T/note-tpl-nothing.md")" || ok "  ...every placeholder filled"
+  reset
+  expect "--close-card, template note with 'nothing' -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-tpl-nothing.md")" 'issue close 4365' '!awaiting-founder-proof'
+  reset
+  expect "--close-card, template note 'check on the Pixel after the OTA' -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note-tpl-pixel.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
+else
+  echo "SKIP  SKILL.md note template (no SKILL.md next to scripts/)"
+fi
+# Round 3 L3: only comments after the newest close-out note count. An earlier PR's resolved
+# proof line (the founder removed the label since) does not re-add it.
+reset; edit issue.json '.comments += [{body: "**Status: Draft PR open #5200**\n- Not done / needs a human: device check on the Pixel"},
+  {body: "Merged in #5200. Not done / needs a human: device check\n\n<!-- card-closeout pr=5200 -->\n"}, {body: "Founder: looks good"}]'
+expect "--close-card, proof line only before an earlier close-out -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'issue close 4365' '!awaiting-founder-proof' '!CARD KEPT OPEN'
+reset; edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
+  {body: "**Status: Draft PR open #5313**\n- Not done / needs a human: device check on the Pixel"}]'
+expect "--close-card, proof line after the earlier close-out -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
+# Two earlier close-outs: the boundary is the newest one, not the first.
+reset; edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
+  {body: "- Not done / needs a human: device check on the Pixel"}, {body: "Merged in #5201.\n\n<!-- card-closeout pr=5201 -->\n"}, {body: "Founder: checked"}]'
+expect "--close-card, proof line between two earlier close-outs -> closed" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'issue close 4365' '!awaiting-founder-proof'
+# A rerun: this PR's own note is already posted; it is not the boundary.
+reset; edit pr.json '.state = "MERGED" | .mergeCommit = {oid: "abcdef1234567890abcdef1234567890abcdef12"}'
+edit issue.json '.comments += [{body: "Merged in #5200.\n\n<!-- card-closeout pr=5200 -->\n"},
+  {body: "- Not done / needs a human: device check on the Pixel"}, {body: "Merged in #5313.\n\n<!-- card-closeout pr=5313 -->\n"}]'
+expect "--close-card rerun, proof line before this PR's own note -> kept" 0 "$(run --close-card 5313 4365 "$SH" "$T/note.md")" 'already on #4365' 'CARD KEPT OPEN' '--add-label awaiting-founder-proof' '!issue close'
 # --- two PRs on one card: the claim stays until the last one (M1)
 reset; jq -n '[{number: 5313, title: "a (#4365)", body: "Part of #4365"}, {number: 5315, title: "b (#4365)", body: "Part of #4365"}]' > "$T/state/prs.json"
 expect "first of two PRs -> claim kept" 0 "$(run 5315 4365 "$SH" "$T/note.md")" 'claim kept: open PRs 5313' '!--remove-label'
@@ -183,7 +232,8 @@ sed 's/^/      /' "$T/out" | grep -E 'removed|kept|deleted|UNPUSHED|DIRTY|LOCKED
 gone() { [ ! -d "$W/$1" ] && ok "  removed $1" || bad "  $1 should be removed"; }
 kept() { [ -d "$W/$1" ] && ok "  kept $1" || bad "  $1 should be kept"; }
 gone wf_deadbeef-abc-1; kept wf_deadbeef-abc-2; gone wf_deadbeef-abc-3; kept wf_deadbeef-abc-4
-kept wf_deadbeef-abc-5; gone wf_deadbeef-abc-6; kept wf_deadbeef-abc-7
+kept wf_deadbeef-abc-5; gone wf_deadbeef-abc-6; kept wf_deadbeef-abc-7; kept wf_deadbeef-abc-8
+grep -qF "LOCKED (owner unknown), kept: $W/wf_deadbeef-abc-8" "$T/out" && ok "  ...abc-8 kept as locked by an unknown owner" || bad "  ...abc-8 not reported as LOCKED (owner unknown)"
 gone wf_cafebabe-123-1; gone wf_cafebabe-123-2; gone agent-0123456789abc; kept agent-0123456789abc-x; kept member-apis
 cd "$T/main"
 for b in feat/x-4365 r2-fix-4365; do git rev-parse -q --verify "refs/heads/$b" >/dev/null && bad "  branch $b should be deleted" || ok "  branch $b deleted"; done

@@ -9,6 +9,10 @@
 #   - skip it unless its branch is not main, preview or production, its upstream is
 #     origin/<the same branch name>, HEAD contains that upstream, and the tree is clean
 #     (untracked files included; an untracked .local/ gh state folder is ignored);
+#   - so it covers only a branch already pushed once to its own name (a build's second
+#     and later pushes). It skips a build branch before its first push (no upstream) and
+#     every fix branch r<k>-fix-<card> (its PR branch has another name): push those with
+#     ship.sh <card> <worktree> <PR branch>, then stop that workflow;
 #   - HEAD already equals the upstream: the push landed, so stop the wait loop (RELEASED);
 #   - otherwise, when the 1-minute load is below the limit, push the branch to its own name
 #     (the pre-push gate runs) and stop the wait loop once the push landed.
@@ -71,6 +75,10 @@ while :; do
     mine "$top" || continue
     b=$(git -C "$top" branch --show-current)
     case "$b" in main|preview|production|'') echo "SKIP branch '$b': $top"; continue;; esac
+    # A fix branch's PR branch has another name: a same-name branch on origin is a stray push.
+    if printf '%s\n' "$b" | grep -Eq '^r[0-9]+-fix-'; then
+      echo "SKIP fix branch $b: push it to the PR branch with ship.sh <card> <worktree> <PR branch>: $top"; continue
+    fi
     up=$(git -C "$top" rev-parse --abbrev-ref '@{u}' 2>/dev/null) || { echo "SKIP no upstream: $top"; continue; }
     [ "$up" = "origin/$b" ] || { echo "SKIP upstream $up is not origin/$b: $top"; continue; }
     git -C "$top" fetch -q origin "$b" 2>/dev/null

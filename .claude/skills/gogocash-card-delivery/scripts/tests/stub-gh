@@ -10,11 +10,22 @@ behaviour() { cat "$S/$1" 2>/dev/null || echo ok; }
 case "$1 $2" in
   "auth token") echo stubtoken ;;
   "pr view") jq -r "$jqexpr" "$S/pr.json" ;;
-  "pr list") jq -r "$jqexpr" "$S/prs.json" ;;
+  "pr list")
+    # GitHub search lags new PRs: with --search, a PR marked "indexed": false is not found.
+    case " $* " in
+      *" --search "*) jq '[.[] | select(.indexed != false)]' "$S/prs.json" | jq -r "$jqexpr" ;;
+      *) jq -r "$jqexpr" "$S/prs.json" ;;
+    esac ;;
   "issue view") jq -r "$jqexpr" "$S/issue.json" ;;
   "pr ready")
     case " $* " in
-      *" --undo "*) [ "$(behaviour undo)" = ok ] || { echo "HTTP 502" >&2; exit 1; }; upd pr.json '.isDraft = true' ;;
+      *" --undo "*)
+        case "$(behaviour undo)" in
+          ok) upd pr.json '.isDraft = true' ;;
+          # The PR was closed or merged meanwhile: the undo fails, and the state changes.
+          CLOSED|MERGED) upd pr.json ".state = \"$(behaviour undo)\""; echo "HTTP 422" >&2; exit 1 ;;
+          *) echo "HTTP 502" >&2; exit 1 ;;
+        esac ;;
       *) upd pr.json '.isDraft = false' ;;
     esac ;;
   "pr merge")

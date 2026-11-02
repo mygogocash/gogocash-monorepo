@@ -56,7 +56,7 @@ ${AVOID}- No production, staging, env var, Railway or database access. Add no ne
 - Never merge, never mark a PR ready, and never run gh pr merge. The main session merges.
 - Load the skills you need: the card's area skill (gogocash-admin, gogocash-api-testing, gogocash-app-testing, gogocash-identity and so on), gogocash-ship-pr (commit, push, PR) and gogocash-issue-style. Admin redesign cards: also gogocash-admin-redesign-page when it exists, and the design guide docs/design/admin-redesign/v2/README.md.
 - Use the scratch folder ${SP}/cards/${N}/ (create it).
-- NEVER wait for the machine load to drop: this machine runs many agents and the load stays high (gogocash-ship-pr section 2). If the pre-push gate fails only on timeouts or flaky tests that pass when run alone, push at most 3 times in total, 2 minutes apart. If it still fails, stop and RETURN pushed false (or status failed) with the reason 'gate flaky under load', the commit sha, the failing step and the failing test names; the main session pushes it.`
+- NEVER wait for the machine load to drop: this machine runs many agents and the load stays high (gogocash-ship-pr section 2). If the pre-push gate fails only on timeouts or flaky tests that pass when run alone, push at most 3 times in total, 2 minutes apart. If it still fails, stop and RETURN pushed false (or status failed) with the reason 'gate flaky under load', the commit sha, your worktree path, the failing step and the failing test names; the main session pushes it with ship.sh.`
 
 const REVIEW_RULES = `REVIEWER RULES (follow exactly)
 - Repo ${R}. Prefix every gh call with ${GH}. If the sandbox refuses that, use plain gh (the active account must be ${GH_USER}).

@@ -12,12 +12,17 @@ or ends with "-N" (this pipeline's branches). A passing mention does not count.
 
 Exit code: 0 when every card is FREE, 1 when any card is TAKEN, 2 on an error.
 
+A multi-part card keeps this session's earlier PRs open while the next part
+starts. List them in CARD_OWN_PRS: they are shown as "own PRs" and do not make
+the card TAKEN. A PR that is not listed still does.
+
 Environment:
   CARD_CLAIM_LABEL    this session's claim, e.g. claimed:claude-<session>.
                       Unset means every claimed:* label counts as someone else's.
   CARD_REPO           owner/name, default mygogocash/gogocash-monorepo
   CARD_PROJECT        project number, default 17
   CARD_GH_USER        gh account whose token is used, default KunanonJ
+  CARD_OWN_PRS        this session's open PRs on the card, e.g. 5313,5315
 
 JSON is parsed here with the json module. Do not pipe gh output through zsh
 `echo` into jq: zsh's echo expands backslash escapes and corrupts JSON bodies.
@@ -33,8 +38,18 @@ OWNER, NAME = REPO.split('/', 1)
 PROJECT = int(os.environ.get('CARD_PROJECT', '17'))
 GH_USER = os.environ.get('CARD_GH_USER', 'KunanonJ')
 OURS = os.environ.get('CARD_CLAIM_LABEL', '')
+OWN_PRS_RAW = os.environ.get('CARD_OWN_PRS', '')
 
-QUERY = '''query($owner:String!, $name:String!, $n:Int!) {
+
+def own_prs():
+    """The PR numbers in CARD_OWN_PRS (commas or spaces between them); ValueError otherwise."""
+    parts = [p for p in re.split(r'[\s,]+', OWN_PRS_RAW) if p]
+    if not all(p.isdigit() for p in parts):
+        raise ValueError('CARD_OWN_PRS must be PR numbers separated by commas, got %r' % OWN_PRS_RAW)
+    return {int(p) for p in parts}
+
+
+QUERY ='''query($owner:String!, $name:String!, $n:Int!) {
   repository(owner:$owner, name:$name) {
     issue(number:$n) {
       state
@@ -106,7 +121,10 @@ def check(n):
     ours = bool(OURS) and OURS in labels
     claims = [l for l in labels if l.startswith('claimed:') and l != OURS]
     assignees = [a['login'] for a in issue['assignees']['nodes']]
-    prs = ['#%d' % p['number'] for p in open_prs() if pr_claims(n, p)]
+    own = own_prs()
+    citing = [p['number'] for p in open_prs() if pr_claims(n, p)]
+    prs = ['#%d' % p for p in citing if p not in own]
+    mine = ['#%d' % p for p in citing if p in own]
 
     c = (issue['comments']['nodes'] or [{}])[0]
     last = '%s %s: %s' % (c.get('createdAt', ''), (c.get('author') or {}).get('login', ''),
@@ -122,14 +140,20 @@ def check(n):
         why.append('assignees=' + ','.join(assignees))
     if prs:
         why.append('open PRs=' + ','.join(prs))
-    print('%s #%d [%s]%s %s | last: %s' % ('FREE ' if not why else 'TAKEN', n, status,
-                                           ' (ours)' if ours else '', ' '.join(why), last))
+    print('%s #%d [%s]%s %s%s | last: %s' % ('FREE ' if not why else 'TAKEN', n, status,
+                                             ' (ours)' if ours else '', ' '.join(why),
+                                             ' own PRs=' + ','.join(mine) if mine else '', last))
     return not why
 
 
 def main(argv):
     if not argv or not all(a.isdigit() for a in argv):
         print('usage: card-check.py <card-number>...', file=sys.stderr)
+        return 2
+    try:
+        own_prs()
+    except ValueError as e:
+        print('ERROR %s' % e)
         return 2
     if not OURS:
         print('note: CARD_CLAIM_LABEL is unset, so every claimed:* label counts as taken',

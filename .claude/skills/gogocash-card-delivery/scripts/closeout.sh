@@ -19,10 +19,13 @@
 # After the merge:
 #   - post <note-file> once (@MERGE@ becomes the short merge sha; a hidden marker makes a
 #     rerun skip it);
-#   - keep the claim while another open PR still cites the card; remove it with the last PR;
+#   - keep the claim while another open PR still cites the card (every open PR is listed and
+#     filtered here, since GitHub search lags new PRs); remove it with the last PR, and say
+#     how to remove it by hand when none of those PRs is this session's;
 #   - --close-card sets Status Done and closes the card, unless a proof is pending (the label
-#     awaiting-founder-proof, or this note or a comment says "needs a human" other than
-#     "nothing", or awaits a founder or device check) or another open PR cites the card;
+#     awaiting-founder-proof, or this note or a comment after another PR's newest close-out
+#     note says "needs a human" other than "nothing", or awaits a founder or device check)
+#     or another open PR cites the card;
 #   - a card left open gets Status In review, plus awaiting-founder-proof when a proof is
 #     pending;
 #   - delete the remote branch, and the local one only when it holds nothing past the head.
@@ -78,6 +81,10 @@ ghk() { if [ -n "$TOK" ]; then GH_TOKEN="$TOK" gh "$@"; else gh "$@"; fi; }
 # ending with "(#<card>)". Plain mentions such as "see #<card>" or "(#<card>)" in the body
 # do not count. <card> is digits only, so it is safe inside the filter.
 CITES='(((.body // "") | test("(?i)part of #'"$card"'\\b")) or ((.title // "") | test("\\(#'"$card"'\\)\\s*$")))'
+MARK="<!-- card-closeout pr=$pr -->"
+# RECENT: gh --jq filter for the bodies of the comments after the newest close-out note of
+# another PR (this PR's own note, on a rerun, is kept). <pr> is digits only.
+RECENT='[.comments[].body] | (([to_entries[] | select(.value | contains("<!-- card-closeout pr=") and (contains("'"$MARK"'") | not)) | .key] | last) // -1) as $i | .[$i + 1:][]'
 
 pr_open=0; merged=0
 # back_to_draft: on exit without a merge, make sure the PR is a Draft; retry once, then shout.
@@ -110,7 +117,7 @@ cites=$(ghk pr view "$pr" --repo "$R" --json title,body --jq "$CITES") || refuse
 
 labels=$(ghk issue view "$card" --repo "$R" --json labels --jq '.labels[].name') || refuse "cannot read #$card"
 comments=$(ghk issue view "$card" --repo "$R" --json comments --jq '.comments[].body') || refuse "cannot read #$card comments"
-MARK="<!-- card-closeout pr=$pr -->"
+recent=$(ghk issue view "$card" --repo "$R" --json comments --jq "$RECENT") || refuse "cannot read #$card comments"
 noted=0; printf '%s\n' "$comments" | grep -qF "$MARK" && noted=1
 other=$(printf '%s\n' "$labels" | grep '^claimed:' | grep -vxF "$CLAIM" | tr '\n' ' ')
 ours=0; printf '%s\n' "$labels" | grep -qxF "$CLAIM" && ours=1
@@ -162,7 +169,9 @@ if [ "$card_writes" = 1 ]; then
     ghk issue comment "$card" --repo "$R" --body-file "$note.final" >/dev/null && echo "note posted on #$card" || failed "note on #$card"
   fi
 
-  if others=$(ghk pr list --repo "$R" --state open --limit 100 --search "$card in:body,title" --json number,title,body \
+  # Every open PR, filtered here: GitHub search lags new PRs, so a sibling opened a moment
+  # ago would be missed with --search.
+  if others=$(ghk pr list --repo "$R" --state open --limit 500 --json number,title,body \
       --jq ".[] | select(.number != $pr) | select($CITES) | .number" | tr '\n' ' '); then
     others=${others% }
   else
@@ -170,7 +179,10 @@ if [ "$card_writes" = 1 ]; then
   fi
   proof=0
   printf '%s\n' "$labels" | grep -qx 'awaiting-founder-proof' && proof=1
-  if [ "$proof" = 0 ] && pending_proof "$comments
+  # Only this note and the comments after another PR's newest close-out note count: an
+  # earlier PR's proof line was settled at its close-out (the founder removes the label
+  # once the check is done).
+  if [ "$proof" = 0 ] && pending_proof "$recent
 $(cat "$note")"; then proof=1; fi
 
   closing=0
@@ -199,7 +211,9 @@ $(cat "$note")"; then proof=1; fi
 
   # Keep the claim while another open PR cites the card, and until the note is posted.
   if [ "$ours" = 1 ]; then
-    if [ -n "$others" ]; then echo "claim kept: open PRs $others"
+    if [ -n "$others" ]; then
+      echo "claim kept: open PRs $others cite #$card. It comes off with the last of them;"
+      echo "  if none of them is this session's, remove $CLAIM from #$card by hand."
     elif [ "$fail" = 0 ]; then ghk issue edit "$card" --repo "$R" --remove-label "$CLAIM" >/dev/null && echo "removed $CLAIM" || failed "remove $CLAIM"
     else echo "claim kept until the failed steps pass"; fi
   fi

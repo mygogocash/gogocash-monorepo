@@ -19,6 +19,8 @@ export const meta = {
 //   lenses      e.g. ['auth', 'money'] for sign-in and money PRs: one reviewer per lens,
 //               PASS only when every lens passes (default: one general reviewer)
 //   avoid       issue numbers no agent may touch
+//   ownPrs      this session's open PRs on a multi-part card, e.g. [5313]: the live check does
+//               not count them as taken (any other open PR naming the card still does)
 //   repo, owner, project, ghUser, buildModel, fixModel, reviewModel, coAuthor   overrides of the defaults below
 // Never edit this file while a run that may be resumed still uses it
 // (resumeFromRunId replays cached results only for the unchanged prefix of agent() calls):
@@ -29,6 +31,9 @@ if (!A.card || !A.main || !A.sp || !/^claimed:[a-z0-9._-]+$/.test(A.claimLabel |
   throw new Error('card-build needs args.card, args.main, args.sp and args.claimLabel (claimed:<session>)')
 }
 if (!/^\d+$/.test(String(A.card))) throw new Error('card-build: args.card must be an issue number')
+if (A.ownPrs !== undefined && (!Array.isArray(A.ownPrs) || !A.ownPrs.every((p) => /^\d+$/.test(String(p))))) {
+  throw new Error('card-build: args.ownPrs must be a list of PR numbers, e.g. [5313]')
+}
 const N = A.card
 const MAIN = A.main
 const SP = A.sp
@@ -39,6 +44,10 @@ const PO = A.owner || R.split('/')[0]
 const PROJ = A.project || 17
 const GH_USER = A.ghUser || 'KunanonJ'
 const GH = `GH_TOKEN="$(gh auth token --user ${GH_USER})"`
+// The live check reads the same repo, board and gh account as the run, and skips this
+// session's own sibling PRs on a multi-part card.
+const OWN_PRS = (A.ownPrs || []).join(',')
+const CHECK = `CARD_CLAIM_LABEL=${CLAIM} CARD_REPO=${R} CARD_PROJECT=${PROJ} CARD_GH_USER=${GH_USER}${OWN_PRS ? ` CARD_OWN_PRS=${OWN_PRS}` : ''} python3 ${SCRIPTS}/card-check.py ${N}`
 // Models are passed explicitly per stage (gogocash-founder-decisions: Opus plans and reviews,
 // Haiku executes).
 // - review: Opus. The review is the merge gate.
@@ -61,7 +70,7 @@ ${AVOID}- No production, staging, env var, Railway or database access. Add no ne
 - Never merge, never mark a PR ready, and never run gh pr merge. The main session merges.
 - Load the skills you need: the card's area skill (gogocash-admin, gogocash-api-testing, gogocash-app-testing, gogocash-identity and so on), gogocash-ship-pr (commit, push, PR) and gogocash-issue-style. Admin redesign cards: also gogocash-admin-redesign-page when it exists, and the design guide docs/design/admin-redesign/v2/README.md.
 - Use the scratch folder ${SP}/cards/${N}/ (create it).
-- NEVER wait for the machine load to drop: this machine runs many agents and the load stays high (gogocash-ship-pr section 2). If the pre-push gate fails only on timeouts or flaky tests that pass when run alone, push at most 3 times in total, 2 minutes apart. If it still fails, stop and RETURN pushed false (or status failed) with the reason 'gate flaky under load', the commit sha, the failing step and the failing test names; the main session pushes it.`
+- NEVER wait for the machine load to drop: this machine runs many agents and the load stays high (gogocash-ship-pr section 2). If the pre-push gate fails only on timeouts or flaky tests that pass when run alone, push at most 3 times in total, 2 minutes apart. If it still fails, stop and RETURN pushed false (or status failed) with the reason 'gate flaky under load', the commit sha, your worktree path, the failing step and the failing test names; the main session pushes it with ship.sh.`
 
 const REVIEW_RULES = `REVIEWER RULES (follow exactly)
 - Repo ${R}. Prefix every gh call with ${GH}. If the sandbox refuses that, use plain gh (the active account must be ${GH_USER}).
@@ -109,8 +118,8 @@ const buildPrompt = `You build GitHub card #${N} on ${R} end to end, up to an OP
 ${RULES}
 
 STEPS
-0. Live status check, BEFORE anything else: run \`CARD_CLAIM_LABEL=${CLAIM} python3 ${SCRIPTS}/card-check.py ${N}\`. Our own claim (${CLAIM}, status In progress) is expected and prints FREE with "(ours)".
-   If it prints TAKEN, return status "blocked" with that reason, write no code and post nothing. Reasons are: another claimed:* label, assignees, an open PR from someone else naming #${N}, or the issue being closed.
+0. Live status check, BEFORE anything else: run \`${CHECK}\`. Our own claim (${CLAIM}, status In progress) is expected and prints FREE with "(ours)".
+   If it prints TAKEN, return status "blocked" with that reason, write no code and post nothing. Reasons are: another claimed:* label, assignees, an open PR naming #${N} that is not one of this session's own PRs listed in CARD_OWN_PRS, a board status other than Ready or Backlog without our claim, or the issue being closed.
    Also stop if the latest comments show another session or person working on it now.
 1. Read the card and ALL comments: \`gh issue view ${N} --repo ${R} --comments\`. The latest "Ready card", "Ready check" or "Refined spec" comment is the spec.
    Check it is truly buildable now: every blocker it names is merged or Done (check live), and its contract types and mock exist on main.
