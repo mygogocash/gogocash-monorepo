@@ -275,18 +275,47 @@ function takeBackWords(summary: PartnerRefreshSummary): string {
 }
 
 /**
+ * Held rows go to the apply too. The preview counts a held row only as held,
+ * but the apply's pull releases a row held until Involve confirms it, with
+ * Involve's status, so it can become approved and its commission moves
+ * (#5191 review M1). "5 held conversions go to our checks, ..."; empty when
+ * nothing is held.
+ */
+function heldWords(summary: PartnerRefreshSummary): string {
+  const held = summary.held_rows;
+  if (held === 0) return "";
+  return `${countWords(held)} held ${plural(held, "conversion goes", "conversions go")} to our checks, which can release ${plural(held, "it", "them")} with ${PARTNER_NAME}'s status, so ${plural(held, "it", "some")} can become approved. ${plural(held, "Its", "Their")} commission is not in this preview.`;
+}
+
+/**
+ * The "Will become approved" frame's foot for held rows, which its count
+ * leaves out. Null when nothing is held.
+ */
+export function heldFoot(summary: PartnerRefreshSummary): string | null {
+  const held = summary.held_rows;
+  if (held === 0) return null;
+  return `Not counted here: ${countWords(held)} held, which can still become approved`;
+}
+
+/**
  * Board 1B's facts: what moves, the money, the partner. A capped preview says
  * so first, and its counts are then given as the rows read only: the apply
- * reads further, so it may approve more and move more money.
+ * reads further, so it may approve more and move more money. With rows held,
+ * it never says that no conversion becomes approved: the apply can release
+ * them as approved.
  */
 export function confirmConsequence(summary: PartnerRefreshSummary): string {
   const { approved, approvedMoney, other } = previewFrames(summary);
   const cap = previewCapWords(summary);
-  const approvedPart =
-    approved === 0
-      ? `${cap ? "no" : "No"} conversion becomes approved.`
-      : `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
-  const opening = cap ? `${cap} In those rows, ${approvedPart}` : approvedPart;
+  const held = heldWords(summary);
+  let approvedPart = "";
+  if (approved > 0) {
+    approvedPart = `${countWords(approved)} ${plural(approved, "conversion becomes", "conversions become")} approved, with ${approvedMoney} commission; ${WITHDRAW_WHEN}.`;
+  } else if (!held) {
+    approvedPart = `${cap ? "no" : "No"} conversion becomes approved.`;
+  }
+  const facts = [approvedPart, held].filter(Boolean).join(" ");
+  const opening = cap ? `${cap} In those rows, ${facts}` : facts;
   return `${opening} ${countWords(other)} other ${plural(other, "change", "changes")}.${takeBackWords(summary)} Partner: ${PARTNER_NAME}. Statuses move forward only, and members see the change at once.`;
 }
 
