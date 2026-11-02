@@ -12,6 +12,7 @@ import { ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { DashboardService } from './dashboard.service';
 
 /*
@@ -23,6 +24,9 @@ import { DashboardService } from './dashboard.service';
  * one member's cashback is what that member's wallet pipeline shows for the
  * same orders, and that an order no wallet holds adds no cashback.
  *
+ * Review round 2 (L1): the share is read only for `include=share`; without
+ * it the lines carry no share and only the main conversion read is sent.
+ *
  * Lean CI skip, as the other *.mongo.spec.ts suites: set QA_LOCAL_MONGO_URI
  * to a loopback mongodb:// URI to run it.
  */
@@ -32,6 +36,8 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FEE = { system: 30, max_cap: 1000 };
 const FINANCIAL = ['approved', 'pending', 'paid'];
+/** What the controller passes for `include=share`. */
+const SHARE = { share: true } as const;
 
 describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
   const databaseName = `gogocash_dashboard_share_${process.pid}_${Date.now()}`;
@@ -146,7 +152,12 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
   });
 
   it('answers each period line with payout = member cashback + share to the satang, counting no cashback for an order no wallet holds', async () => {
-    const result = await service.getInsights('30d');
+    const result = await service.getInsights(
+      '30d',
+      HQ_ACCESS,
+      undefined,
+      SHARE,
+    );
 
     expect(result.currencyBreakdown).toEqual([
       {
@@ -245,15 +256,52 @@ describeLocalMongo("GoGoCash's share on a real MongoDB (#4366)", () => {
     expect(walletMinor).toBe(5788);
 
     // Member A alone is all of the THB cashback this period.
-    const result = await service.getInsights('30d');
+    const result = await service.getInsights(
+      '30d',
+      HQ_ACCESS,
+      undefined,
+      SHARE,
+    );
     const thb = result.currencyBreakdown.find(
       (line) => line.currency === 'THB',
     );
     expect(cutMoneyToMinor(thb!.memberCashback!)).toBe(walletMinor);
   });
 
+  it('answers the same money with no share on any line when the request does not ask for it (page 7)', async () => {
+    const asked = await service.getInsights('30d', HQ_ACCESS, undefined, SHARE);
+    const result = await service.getInsights('30d');
+
+    const lines = [
+      ...result.currencyBreakdown,
+      ...(result.priorCurrencyBreakdown ?? []),
+    ];
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(Object.keys(line)).toEqual([
+        'currency',
+        'conversions',
+        'gmv',
+        'payout',
+      ]);
+    }
+    expect(result.currencyBreakdown).toEqual(
+      asked.currencyBreakdown.map(({ currency, conversions, gmv, payout }) => ({
+        currency,
+        conversions,
+        gmv,
+        payout,
+      })),
+    );
+  });
+
   it('answers the All range with no period before and the share on its one list', async () => {
-    const result = await service.getInsights('all');
+    const result = await service.getInsights(
+      'all',
+      HQ_ACCESS,
+      undefined,
+      SHARE,
+    );
 
     expect(result.priorCurrencyBreakdown).toBeNull();
     expect(result.currencyBreakdown).toEqual([

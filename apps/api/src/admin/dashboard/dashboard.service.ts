@@ -1358,6 +1358,18 @@ export class DashboardService {
   }
 
   /**
+   * BE-27 (#4366): the share rows of each window, or null when the Fee
+   * Structure or the share read cannot be read. Never throws.
+   */
+  private async readShare(
+    window: DashboardRangeWindow,
+    countrySet: AdminCountrySet,
+  ): Promise<CurrencyShareRows | null> {
+    const fee = await this.readWalletFee();
+    return fee ? this.readCurrencyShare(window, countrySet, fee) : null;
+  }
+
+  /**
    * BE-27 (#4366): the share rows of each window, or null. Never throws.
    * Bounded by `SHARE_READ_MAX_TIME_MS`: on a timeout or any other failure
    * the share is left out and the rest of the dashboard still answers.
@@ -1424,15 +1436,15 @@ export class DashboardService {
     rawRange = '30d',
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    // BE-27 (#4366, review round 2): GoGoCash's share is read only when the
+    // request asks for it (`include=share`, the Executive overview). Without
+    // it this read sends exactly the reads it sent before #4366.
+    { share = false }: { share?: boolean } = {},
   ) {
     // Resolved before anything is read, so a refused market costs no query.
     // Every market-scoped block below reads this set, never `access` directly.
     const countrySet = insightsCountrySet(market, access);
     const now = new Date();
-    // BE-27 (#4366): the share facets need the wallet's fee to price orders.
-    // Read before the growth queries start, so every read below is still
-    // sent in the order it is written.
-    const walletFee = await this.readWalletFee();
     // Kicked off first so the growth queries overlap the main aggregation
     // fan-out below. Always trailing-30d from now — deliberately independent
     // of the selected range, because MAU / retention definitions are fixed
@@ -2187,11 +2199,12 @@ export class DashboardService {
       priorPeriodUserFilter
         ? this.userModel.countDocuments(priorPeriodUserFilter)
         : Promise.resolve<number | null>(null),
-      // BE-27 (#4366): GoGoCash's share, its own bounded read. Sent last, so
-      // every read above is still sent in the order it is written.
-      walletFee
-        ? this.readCurrencyShare(window, countrySet, walletFee)
-        : Promise.resolve(null),
+      // BE-27 (#4366): GoGoCash's share, only when asked for: the Fee
+      // Structure read, then the share's own bounded read, both beside the
+      // reads above and sent after them, so those are sent as written.
+      share
+        ? this.readShare(window, countrySet)
+        : Promise.resolve<CurrencyShareRows | null>(null),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;

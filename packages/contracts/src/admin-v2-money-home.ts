@@ -417,7 +417,8 @@ export interface AdminV2TransactionsResponse {
  * share on a period line (`AdminV2DashboardPeriodMoney`, #4366) is NEW. This
  * contract types the request and the money blocks; the answer's other blocks
  * keep their admin types (`DashboardInsightsResponse` in
- * `apps/admin/src/types/api.ts`).
+ * `apps/admin/src/types/api.ts`). The share is read only when the request
+ * asks for it (`include`, NEW): page 7 never does.
  */
 export const ADMIN_V2_DASHBOARD_INSIGHTS_PATH = "/admin/dashboard/insights";
 
@@ -449,6 +450,12 @@ export type AdminV2DashboardRange =
 
 export const ADMIN_V2_DASHBOARD_MARKET_MESSAGE =
   "market must be a two-letter ISO 3166-1 alpha-2 code";
+/**
+ * NEW (BE-27, #4366): the one `include` value. It asks for GoGoCash's share
+ * on the period lines (`AdminV2DashboardPeriodMoney`).
+ */
+export const ADMIN_V2_DASHBOARD_INCLUDE_SHARE = "share";
+export const ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE = "include must be share";
 /** The most Top brands rows one answer carries. */
 export const ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT = 8;
 /** The `currency` of a line whose conversions have no currency on record. */
@@ -470,10 +477,19 @@ export const ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY = "UNKNOWN";
  *   conversions, members and withdrawals; MyCashback reach, clicks,
  *   catalogue health, rewards and quests have no market and are not
  *   narrowed.
+ * - `include` (NEW, #4366): `ADMIN_V2_DASHBOARD_INCLUDE_SHARE` asks for
+ *   GoGoCash's share on the period lines. Only the Executive overview
+ *   (page 10) sends it: the share is one more database read that prices
+ *   every counted order (bounded at 3 seconds; on `all` it may run out and
+ *   leave the share out). Left out, the API reads exactly what it read
+ *   before #4366 and no line carries the share. Any other value (another
+ *   word, another case, empty, sent twice) is 400 with
+ *   `ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE`.
  */
 export interface AdminV2DashboardInsightsQuery {
   range?: AdminV2DashboardRange;
   market?: string;
+  include?: typeof ADMIN_V2_DASHBOARD_INCLUDE_SHARE;
 }
 
 /**
@@ -515,15 +531,16 @@ export interface AdminV2DashboardCurrencyMoney {
  * conversion counts in `payout` and, paid in full, in `memberCashback`, so it
  * adds nothing to the share.
  *
- * Both come together or not at all. The API leaves both out when it cannot
- * read the Fee Structure, when its share read does not finish within its
- * time bound (3 seconds on the database), or when a line's sums do not add
- * up to the satang; an API from before #4366 leaves them out too. Show "Not
+ * Both come together or not at all, and only when the request sends
+ * `include=share` (`AdminV2DashboardInsightsQuery`); without it no line
+ * carries them. With it, the API still leaves both out when it cannot read
+ * the Fee Structure, when its share read does not finish within its time
+ * bound (3 seconds on the database), or when a line's sums do not add up to
+ * the satang; an API from before #4366 leaves them out too. Show "Not
  * available yet" then, never 0. Amounts in different currencies are never
  * added together.
  */
-export interface AdminV2DashboardPeriodMoney
-  extends AdminV2DashboardCurrencyMoney {
+export interface AdminV2DashboardPeriodMoney extends AdminV2DashboardCurrencyMoney {
   memberCashback?: number;
   gogocashShare?: number;
 }
@@ -586,8 +603,9 @@ export interface AdminV2DashboardInsightsMoney {
    * One line per currency in the window: most conversions first, then by
    * the stored code (so a missing code sorts first). The lines'
    * `conversions` add up to the KPI conversion count, and the THB line
-   * equals the KPI sale and payout totals. Each line carries GoGoCash's
-   * share when the API can work it out (`AdminV2DashboardPeriodMoney`).
+   * equals the KPI sale and payout totals. With `include=share`, each line
+   * carries GoGoCash's share when the API can work it out
+   * (`AdminV2DashboardPeriodMoney`).
    */
   currencyBreakdown: AdminV2DashboardPeriodMoney[];
   /**

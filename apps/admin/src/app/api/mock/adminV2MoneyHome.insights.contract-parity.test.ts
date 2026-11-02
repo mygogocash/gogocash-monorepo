@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_INSIGHTS_PATH,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
@@ -308,7 +310,10 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
 
   it("the mock answers every top-level key the API answers, and the contract's rows exactly", async () => {
     for (const range of ["30d", "all"]) {
-      const { status, body } = await call({ range });
+      const { status, body } = await call({
+        range,
+        include: ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
+      });
       expect(status, range).toBe(200);
       const answer = body as Record<string, unknown>;
       // growth_truth is optional on the API (absent when its read fails) and
@@ -330,7 +335,8 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
       expect(lines.length, range).toBeGreaterThan(0);
       for (const line of lines) {
         expectShape(line, "AdminV2DashboardPeriodMoney", `${range} line`);
-        // The mock always prices the share, as the API with a readable fee.
+        // Asked for, the mock prices the share, as the API with a readable
+        // fee.
         expect(Object.keys(line as object), `${range} line`).toEqual(
           expect.arrayContaining(periodLineKeys()),
         );
@@ -358,6 +364,17 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
         }
       ).priorCurrencyBreakdown,
     ).toBeNull();
+    // Not asked for (page 7), no line carries the share, as on the API.
+    const plain = (await call({ range: "30d" })).body as {
+      currencyBreakdown: object[];
+      priorCurrencyBreakdown: object[];
+    };
+    for (const line of [
+      ...plain.currencyBreakdown,
+      ...plain.priorCurrencyBreakdown,
+    ]) {
+      expectShape(line, "AdminV2DashboardCurrencyMoney", "plain line");
+    }
   });
 
   it("pins the request words and limits as literals", () => {
@@ -374,6 +391,8 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(ADMIN_V2_DASHBOARD_MARKET_MESSAGE).toBe(
       "market must be a two-letter ISO 3166-1 alpha-2 code",
     );
+    expect(ADMIN_V2_DASHBOARD_INCLUDE_SHARE).toBe("share");
+    expect(ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE).toBe("include must be share");
     expect(ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT).toBe(8);
     expect(ADMIN_V2_DASHBOARD_UNKNOWN_CURRENCY).toBe("UNKNOWN");
     expect(ADMIN_V2_OUT_OF_SCOPE_MESSAGE).toBe(
@@ -387,6 +406,19 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(API_DTO).toContain("@Matches(/^([A-Za-z]{2})?$/, {");
     expect(API_DTO).toContain(
       `message: '${ADMIN_V2_DASHBOARD_MARKET_MESSAGE}',`,
+    );
+    // #4366 review round 2: GoGoCash's share only for include=share.
+    expect(API_DTO).toContain(
+      `@IsIn(['${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}'], { message: '${ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE}' })`,
+    );
+    expect(API_DTO).toContain(
+      `include?: '${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}';`,
+    );
+    expect(API_CONTROLLER).toContain(
+      `{ share: query.include === '${ADMIN_V2_DASHBOARD_INCLUDE_SHARE}' },`,
+    );
+    expect(CONTRACT).toContain(
+      "include?: typeof ADMIN_V2_DASHBOARD_INCLUDE_SHARE;",
     );
     expect(API_RANGE).toContain(
       `const requested = rawRange?.trim() || '${ADMIN_V2_DASHBOARD_DEFAULT_RANGE}';`,
@@ -523,8 +555,15 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
     expect(cashback).toContain("{ $isNumber: '$payoutNew' },");
     expect(cashback).toContain("{ $gt: ['$payoutNew', 0] },");
     expect(cashback).toContain("cutMoneyToMinorExpression('$payoutNew'),");
+    // Read only when asked for, beside the other reads.
     expect(API_SERVICE).toContain(
-      "? this.readCurrencyShare(window, countrySet, walletFee)",
+      "{ share = false }: { share?: boolean } = {},",
+    );
+    expect(API_SERVICE).toContain(
+      "share\n        ? this.readShare(window, countrySet)\n        : Promise.resolve<CurrencyShareRows | null>(null),",
+    );
+    expect(API_SERVICE).toContain(
+      "return fee ? this.readCurrencyShare(window, countrySet, fee) : null;",
     );
     expect(API_SERVICE).toContain("{ maxTimeMS: SHARE_READ_MAX_TIME_MS },");
     expect(API_SERVICE).not.toContain("currencyShare: currencyShareStages(");
@@ -536,6 +575,14 @@ describe("Admin v2 dashboard insights: the mock matches the API and the contract
   });
 
   it("refuses and fails in the API's envelope", async () => {
+    const badInclude = await call({ include: "Share" });
+    expect(badInclude.status).toBe(400);
+    expect(badInclude.body).toEqual({
+      statusCode: 400,
+      message: ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+      timestamp: expect.any(String),
+      path: "/admin/dashboard/insights?include=[redacted]",
+    });
     const bad = await call({ market: "VNM" });
     expect(bad.status).toBe(400);
     expect(bad.body).toEqual({

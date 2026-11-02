@@ -15,6 +15,9 @@ const FORBIDDEN =
 const OUT_OF_SCOPE = "This record is outside your assigned markets.";
 const INTERNAL = "Internal server error";
 const MARKET_MESSAGE = "market must be a two-letter ISO 3166-1 alpha-2 code";
+const INCLUDE_MESSAGE = "include must be share";
+/** The query page 10 sends for GoGoCash's share (#4366). */
+const SHARE = { include: "share" } as const;
 
 /** NOW minus whole days of 24 hours, as ISO text. */
 const daysAgo = (days: number) =>
@@ -138,8 +141,8 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     ]);
   });
 
-  it("gives GoGoCash's share on each period line: the commission less what members' wallets show, each order cut before the sum (#4366)", () => {
-    const body = insights();
+  it("gives GoGoCash's share on each period line when asked (include=share): the commission less what members' wallets show, each order cut before the sum (#4366)", () => {
+    const body = insights(SHARE);
     // THB cashback at the 30% fee: 50.009 -> 35.0063 -> 35.00, 12.346 ->
     // 8.6422 -> 8.64, 0.10 -> 0.07, 0.20 -> 0.14, 1.50 -> 1.05. That is 44.90
     // of the 64.14 commission, so 19.24 is GoGoCash's. USD: Agoda's wallet
@@ -155,17 +158,69 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       periodLine("THB", 2, 800, 40, 28, 12),
       periodLine("USD", 1, 30, 1.5, 1.05, 0.45),
     ]);
-    expect(insights({ market: "VN" }).currencyBreakdown).toEqual([
+    expect(insights({ ...SHARE, market: "VN" }).currencyBreakdown).toEqual([
       periodLine("USD", 3, 61.01, 2.03, 1.02, 1.01),
     ]);
+  });
+
+  it("answers the period lines without the share when the request does not ask for it, as the API does for page 7 (#4366 review round 2)", () => {
+    const queries: Record<string, string>[] = [
+      {},
+      { range: "all" },
+      { range: "7d", market: "VN" },
+    ];
+    for (const query of queries) {
+      const body = insights(query);
+      const label = JSON.stringify(query);
+      const lines = [
+        ...body.currencyBreakdown,
+        ...(body.priorCurrencyBreakdown ?? []),
+      ];
+      expect(lines.length, label).toBeGreaterThan(0);
+      for (const row of lines) {
+        expect(Object.keys(row), label).toEqual(MONEY_KEYS);
+      }
+      // Only the share goes: the money is the asked-for answer's.
+      const asked = insights({ ...query, ...SHARE });
+      expect(body.currencyBreakdown, label).toEqual(
+        asked.currencyBreakdown.map(({ currency, conversions, gmv, payout }) =>
+          line(currency, conversions, gmv, payout),
+        ),
+      );
+      expect(body.topOffers, label).toEqual(asked.topOffers);
+      expect(body.kpis, label).toEqual(asked.kpis);
+    }
+  });
+
+  it("refuses an include that is not share with the DTO's words", () => {
+    for (const include of ["Share", "SHARE", "shares", " share", "", "all"]) {
+      expect(answer(call({ include })).body, include).toEqual(
+        apiError(
+          400,
+          INCLUDE_MESSAGE,
+          "/admin/dashboard/insights?include=[redacted]",
+        ),
+      );
+    }
+    const twice = tryMockAdminV2MoneyHomeRequest({
+      method: "GET",
+      path: INSIGHTS.split("/"),
+      searchParams: new URLSearchParams([
+        ["include", "share"],
+        ["include", "share"],
+      ]),
+      body: undefined,
+      role: "super_admin",
+    });
+    expect(twice?.status).toBe(400);
   });
 
   it("answers the period lines without the share in the no-share state, as the API does when it cannot work the share out (#4274's Not available yet)", () => {
     setState("no-share");
     const queries: Record<string, string>[] = [
-      {},
-      { range: "all" },
-      { market: "VN" },
+      SHARE,
+      { ...SHARE, range: "all" },
+      { ...SHARE, market: "VN" },
     ];
     for (const query of queries) {
       const body = insights(query);
@@ -180,9 +235,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       }
     }
     // Only the share goes: the money is the success answer's.
-    const without = insights();
+    const without = insights(SHARE);
     vi.unstubAllEnvs();
-    const withShare = insights();
+    const withShare = insights(SHARE);
     expect(without.currencyBreakdown).toEqual(
       withShare.currencyBreakdown.map(
         ({ currency, conversions, gmv, payout }) =>
@@ -195,7 +250,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
 
   it("answers success for every other key in the no-share state", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "*:no-share");
-    expect(insights().currencyBreakdown[0]).not.toHaveProperty("gogocashShare");
+    expect(insights(SHARE).currencyBreakdown[0]).not.toHaveProperty(
+      "gogocashShare",
+    );
     for (const path of [
       "admin/transactions",
       "admin/referral-unpaid",
@@ -218,7 +275,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     ];
     let lines = 0;
     for (const query of queries) {
-      const body = insights(query);
+      const body = insights({ ...query, ...SHARE });
       const label = JSON.stringify(query);
       for (const row of [
         ...body.currencyBreakdown,

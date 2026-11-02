@@ -29,10 +29,10 @@
  *            only (stranded accounts), outside your markets (unpaid
  *            bonuses, dashboard insights), no permission (transactions);
  *   no-share dashboard insights only: the success answer with no
- *            `memberCashback` or `gogocashShare` on any period line, as the
- *            API answers when it cannot work GoGoCash's share out (#4366),
- *            so the "Not available yet" state can be seen. Other keys
- *            answer success.
+ *            `memberCashback` or `gogocashShare` on any period line even
+ *            for `include=share`, as the API answers when it cannot work
+ *            GoGoCash's share out (#4366), so the "Not available yet"
+ *            state can be seen. Other keys answer success.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="transactions:empty,referral-unpaid:error" npm run dev
@@ -50,8 +50,9 @@
  * amounts are whole satang divided by 100 once per total (`owedTotal` and
  * each `byReason` share); transaction amounts are stored values, passed
  * through uncut; dashboard money cuts each conversion to whole satang or
- * cents and adds integers, and GoGoCash's share on a period line (#4366) is
- * the commission less the member cashback in whole satang or cents, the
+ * cents and adds integers, and GoGoCash's share on a period line (#4366,
+ * only for `include=share`) is the commission less the member cashback in
+ * whole satang or cents, the
  * cashback priced at a 30% fee unless a conversion names what its wallet
  * shows, and 0 for a conversion no member's wallet holds. No other
  * arithmetic touches money.
@@ -63,6 +64,8 @@
  */
 import {
   ADMIN_V2_DASHBOARD_DEFAULT_RANGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE,
+  ADMIN_V2_DASHBOARD_INCLUDE_SHARE,
   ADMIN_V2_DASHBOARD_MARKET_MESSAGE,
   ADMIN_V2_DASHBOARD_RANGE_PRESETS,
   ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT,
@@ -1396,8 +1399,8 @@ function currencyTallies(
  * BE-27 (#4366): the period's lines, each with its member cashback and
  * GoGoCash's share (the commission less that cashback), both added as whole
  * satang or cents, so `payout` = `memberCashback` + `gogocashShare` to the
- * satang. Without `shareOn` (the `no-share` state) the lines carry neither,
- * as the API's lines when it cannot work the share out.
+ * satang. Without `shareOn` (no `include=share`, or the `no-share` state)
+ * the lines carry neither, as the API's lines then.
  */
 function periodLines(
   seeds: readonly DashboardConversionSeed[],
@@ -1654,6 +1657,15 @@ function dashboardInsights(
   if (rawMarket !== null && !MARKET_SHAPE.test(rawMarket)) {
     return apiError(400, ADMIN_V2_DASHBOARD_MARKET_MESSAGE, path);
   }
+  // BE-27 (#4366): `include=share` asks for GoGoCash's share; anything else
+  // (another word or case, empty, sent twice) is the DTO's 400.
+  const include = searchParams.getAll("include");
+  if (
+    include.length > 1 ||
+    (include.length === 1 && include[0] !== ADMIN_V2_DASHBOARD_INCLUDE_SHARE)
+  ) {
+    return apiError(400, ADMIN_V2_DASHBOARD_INCLUDE_MESSAGE, path);
+  }
   const market = parseIso2(rawMarket);
   const now = Date.now();
   const selected = dashboardWindow(searchParams.get("range"), now);
@@ -1670,9 +1682,9 @@ function dashboardInsights(
     });
   const current = within(selected.current);
   const prior = selected.prior === null ? null : within(selected.prior);
-  // BE-27 (#4366): `no-share` answers the lines the API answers when it
-  // cannot work GoGoCash's share out.
-  const shareOn = state !== "no-share";
+  // BE-27 (#4366): the share only when asked for, as on the API; `no-share`
+  // answers the lines the API answers when it cannot work the share out.
+  const shareOn = include.length === 1 && state !== "no-share";
   const base = buildDashboardInsights(
     new URLSearchParams({ range: selected.range }),
   );
