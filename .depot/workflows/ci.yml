@@ -81,6 +81,12 @@ jobs:
           package-manager-cache: false
       - name: Hidden code (before anything executes)
         run: node scripts/check-hidden-code.mjs
+      # Merge conflict markers in the lines this change adds (#5307). The
+      # pre-commit hook does not run on a rebase pick, under --no-verify or in
+      # a checkout without the hooks. HEAD is the PR's merge commit (or the new
+      # main commit), so HEAD^1..HEAD is exactly what lands on main.
+      - name: Conflict markers (lines this change adds)
+        run: node scripts/check-conflict-markers.mjs --range HEAD^1..HEAD
       - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
         id: filter
         with:

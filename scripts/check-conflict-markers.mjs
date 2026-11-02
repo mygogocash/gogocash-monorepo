@@ -1,26 +1,54 @@
 #!/usr/bin/env node
 /**
- * check-conflict-markers — refuse a commit that stages merge conflict markers.
+ * check-conflict-markers — refuse merge conflict markers in the lines a change adds.
  *
  * WHY. After a conflicted `git merge origin/main`, `git add` marks a file
  * resolved whether or not its markers are gone, and the commit then carries
  * them (#5307). The pre-commit hook runs this before the commit is made.
  *
- * WHAT. Only lines this commit adds (`git diff --cached`), so a file that
- * already showed a marker can still be edited. Only text: git prints no lines
- * for a binary file. A line starting with `<<<<<<< ` or `>>>>>>> ` is refused.
- * A line that is exactly `=======` is refused only in a file that also adds one
- * of those two, because Markdown underlines a heading with it.
+ * WHAT. Only lines this change adds, so a file that already showed a marker
+ * can still be edited. Only text: git prints no lines for a binary file. A line
+ * that is `<<<<<<<`, `|||||||` (diff3 and zdiff3 add it) or `>>>>>>>`, alone or
+ * followed by a space and a label, is refused. A line that is exactly
+ * `=======` is refused only in a file that also adds one of those three,
+ * because Markdown underlines a heading with it.
+ *
+ * MODES.
+ *   (no argument)     the staged lines, `git diff --cached`: the pre-commit hook.
+ *   --range <a>..<b>  the lines `git diff <a>..<b>` adds. A rebase pick,
+ *                     `--no-verify` or a checkout without the hooks never runs
+ *                     pre-commit, so CI runs `--range HEAD^1..HEAD` on the
+ *                     change it tests.
  *
  * Exit 0 clean, 1 markers found, 2 usage or git error.
  */
 import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const OPENING = "<<<<<<< ";
-const CLOSING = ">>>>>>> ";
+const MARKER = /^(?:<{7}|\|{7}|>{7})(?: |$)/;
 const SEPARATOR = "=======";
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)/;
+
+// The escapes git's C-style quoting uses for a path (quote.c).
+const ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/**
+ * The path on a `+++ ` header. Git ends it with a tab when the path holds a
+ * space, and quotes it, octal bytes and all, when it holds a non-ASCII byte,
+ * a control character, `"` or `\`.
+ */
+function headerPath(header) {
+  const name = header.slice(4).replace(/\t$/, "");
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const bytes = [];
+  for (const [, escaped, plain] of name.slice(1, -1).matchAll(/\\([0-7]{3}|.)|([^\\]+)/gsu)) {
+    if (plain !== undefined) bytes.push(...Buffer.from(plain, "utf8"));
+    else if (escaped.length === 3) bytes.push(Number.parseInt(escaped, 8));
+    else bytes.push(ESCAPES[escaped] ?? escaped.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
 
 /**
  * Marker lines among the added lines of a unified diff, as
@@ -47,7 +75,7 @@ export function findConflictMarkers(diff) {
       continue;
     }
     if (!inHunk) {
-      if (raw.startsWith("+++ ")) file = raw.slice(4);
+      if (raw.startsWith("+++ ")) file = headerPath(raw);
       continue;
     }
     if (raw.startsWith(" ")) {
@@ -59,11 +87,11 @@ export function findConflictMarkers(diff) {
     const text = raw.slice(1).replace(/\r$/, "");
     const line = next;
     next += 1;
-    const opensOrCloses = text.startsWith(OPENING) || text.startsWith(CLOSING);
-    if (!opensOrCloses && text !== SEPARATOR) continue;
+    const marker = MARKER.test(text);
+    if (!marker && text !== SEPARATOR) continue;
 
     const entry = byFile.get(file) ?? { paired: false, lines: [] };
-    entry.paired ||= opensOrCloses;
+    entry.paired ||= marker;
     entry.lines.push({ file, line, text });
     byFile.set(file, entry);
   }
@@ -71,52 +99,79 @@ export function findConflictMarkers(diff) {
   return [...byFile.values()].filter((e) => e.paired).flatMap((e) => e.lines);
 }
 
-function stagedDiff() {
+function readDiff(range) {
   // Fixed flags, whatever the user's git config says: no colour codes, no
   // external diff tool or textconv rewriting the lines, no a/ b/ prefixes.
+  // The range comes after the flags and before `--`, so git reads it as a
+  // revision range and nothing else.
   return execFileSync(
     "git",
     [
       "diff",
-      "--cached",
       "--no-color",
       "--no-ext-diff",
       "--no-textconv",
       "--no-prefix",
       "--unified=0",
+      ...(range === null ? ["--cached"] : [range, "--"]),
     ],
     { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
   );
 }
 
+/** `{ range }` for valid arguments, or an error message. */
+function parseArgs(args) {
+  if (args.length === 0) return { range: null };
+  if (args[0] !== "--range") return `unknown argument: ${args[0]}`;
+  const [, range, ...extra] = args;
+  if (!range || range.startsWith("-")) {
+    return "--range needs a revision range, such as origin/main...HEAD";
+  }
+  if (extra.length > 0) return `unknown argument: ${extra[0]}`;
+  return { range };
+}
+
 function main() {
-  if (process.argv.length > 2) {
-    console.error(`check-conflict-markers: unknown argument: ${process.argv[2]}`);
+  const options = parseArgs(process.argv.slice(2));
+  if (typeof options === "string") {
+    console.error(`check-conflict-markers: ${options}`);
     return 2;
   }
+  const label = options.range ?? "index";
   let findings;
   try {
-    findings = findConflictMarkers(stagedDiff());
+    findings = findConflictMarkers(readDiff(options.range));
   } catch (error) {
     const detail = error.stderr?.toString().trim() || error.message;
     console.error(`check-conflict-markers: ${detail}`);
     return 2;
   }
   if (findings.length === 0) {
-    console.log("check-conflict-markers: index: clean.");
+    console.log(`check-conflict-markers: ${label}: clean.`);
     return 0;
   }
-  console.log("check-conflict-markers: index: FAILED\n");
+  console.log(`check-conflict-markers: ${label}: FAILED\n`);
   for (const { file, line, text } of findings) {
     console.log(`  ${file}:${line}  ${text.slice(0, 60)}`);
   }
   console.log(
-    `\n${findings.length} merge conflict marker line(s) staged. Finish the ` +
-      "merge in each file, delete the marker lines, and `git add` it again.",
+    `\n${findings.length} merge conflict marker line(s) ` +
+      (options.range === null
+        ? "staged. Finish the merge in each file, delete the marker lines, and `git add` it again."
+        : `added in ${options.range}. Finish the merge in each file, delete the marker lines, and commit the fix.`),
   );
   return 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/** True when node runs this file, by whatever path, symlinks included. */
+function isEntryPoint() {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   process.exitCode = main();
 }

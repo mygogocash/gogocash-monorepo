@@ -49,7 +49,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 
 | Skill | When |
 | --- | --- |
-| `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; money PRs stay Draft until a fresh review passes; done means verify-gogocash proof attached |
+| `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; every PR opens as a Draft and is marked ready only right before the merge, on a branch that contains `origin/main`; done means verify-gogocash proof attached |
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates; attach verify proof before ready-for-review |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |

@@ -221,8 +221,8 @@ asking for a review.
 
 - Run `npm run typecheck -w gogocash-admin`, `npm run lint:ci -w gogocash-admin`
   and the item 6 loop.
-- **Rules-to-tests table**, in the PR body before the first push and before
-  every fix-round push. One row for every rule drawn on the page's boards or
+- **Rules-to-tests table.** Write it before the first push and put it in the
+  body when you open the PR. Update it before every fix-round push. One row for every rule drawn on the page's boards or
   spec, with the test that pins it and whether a mutant was tried (item 1).
   A rule with no test is a gap: fix it or say so in the row.
 

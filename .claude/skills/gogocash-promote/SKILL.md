@@ -15,13 +15,17 @@ This skill is the **procedure**. Do not force-push `preview` or `production`.
 
 ## Merge a PR
 
+The PR is a Draft until this step, and its branch must contain `origin/main`.
+Run the stale-base check in `gogocash-ship-pr` section 4 **before** you wait
+for the gate: if the branch is behind, merge `origin/main` and push first, so
+the gate you wait for runs on the new head.
+
 Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**. SKIPPED
 siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not merge
 while the gate is QUEUED or IN_PROGRESS.
 
-The PR is a Draft until this step, and its branch must contain `origin/main`.
-Run the stale-base check in `gogocash-ship-pr` section 4 first, then
-`gh pr ready <n>` right before the merge, and `gh pr ready <n> --undo` if the
+Run the stale-base check again right before `gh pr ready <n>` (chained with
+`&&`, as in ship-pr section 4), then merge, and `gh pr ready <n> --undo` if the
 merge does not land.
 
 House merge is **squash**, bound to the checked SHA:

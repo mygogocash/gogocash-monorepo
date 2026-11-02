@@ -58,10 +58,13 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
   5. `JS-only, OTA` or `needs a native build`;
   6. the flag posture;
   7. `Part of #N`.
-- **`node_modules`:** run `npm ci` in each worktree, and retry it if it fails.
-  Never symlink `node_modules` to another worktree: its workspace links
-  (`@gogocash/contracts -> ../../packages/contracts`) then resolve to that
-  worktree's source, so the gate tests code that is not yours.
+- **`node_modules`:** run `npm ci` in each worktree. Retry it once after a
+  network or timeout error. A lockfile that does not match `package.json` is a
+  bug to fix, not a retry. Never symlink `node_modules` to another worktree:
+  its workspace links (`@gogocash/contracts -> ../../packages/contracts`) then
+  resolve to that worktree's source, so the gate tests code that is not yours.
+- **Stale base first:** run the section 4 check before the push that starts the
+  gate. A branch that is behind spends a whole gate cycle for nothing.
 - **Push:** `git push -u origin <branch>` in the background. The pre-push gate
   takes 7-13 minutes for `apps/app` and tests the *working tree*, so do not edit
   while it runs. Do not wait for the load to drop: many agents share this
@@ -117,25 +120,36 @@ not started. If it fails, fix it, push, and poll again.
 **Stale base.** A PR green on its own head can still break `main` after `main`
 moves (#5318 review, H1: a test that landed 32 s after the gate passed turned
 the merged tree red). The founder agreed on 2 Nov to require up-to-date
-branches on `main`. Before you mark it ready:
+branches (R139), but the org is on GitHub Free: branch protection and rulesets
+return 403 "Upgrade to GitHub Pro", so that setting needs a paid plan, and
+`mergeStateStatus` never says `BEHIND` (#5284 read `CLEAN` 17 commits behind
+on 2 Nov). This git check is the only guard:
 
 ```bash
 git fetch origin main && git merge-base --is-ancestor origin/main <head-sha>
 ```
 
-If that fails, or `gh pr view <n> --json mergeStateStatus` says `BEHIND`, merge
-`origin/main` into the branch, push, and poll the gate again on the **new**
-head. Trust the git check: until the up-to-date rule is on, a branch that is
-behind reads `CLEAN` (#5284 was 17 commits behind on 2 Nov). After resolving a
-conflict, check no markers remain before `git add`, chained with `&&`:
-`! grep -rnE '^(<<<<<<<|>>>>>>>)' <files> && git add <files>`. The pre-commit
-hook also refuses staged markers (`scripts/check-conflict-markers.mjs`).
+Run it with `HEAD` before the push that starts the gate (section 2), and again
+in the merge command below. If it fails, merge `origin/main` into the branch, push,
+poll the gate on the **new** head, and run it again. `main` can move while that
+gate runs, so repeat until the check passes with no new merge.
 
-Then mark it ready and merge, bound to the full SHA you checked:
+After resolving a conflict, check no markers remain before `git add`, chained
+with `&&`: `! grep -nE '^(<{7}|\|{7}|>{7})( |$)' <files> && git add <files>`.
+The pre-commit hook refuses staged markers, and CI refuses markers in the lines
+a PR adds, which also catches a rebase or a `--no-verify` commit
+(`scripts/check-conflict-markers.mjs`).
+
+Then check the base once more, mark it ready and merge, bound to the full SHA
+whose gate you polled:
 
 ```bash
-gh pr ready <n> && gh pr merge <n> --squash --match-head-commit <head-sha>
+git fetch origin main && git merge-base --is-ancestor origin/main <head-sha> \
+  && gh pr ready <n> && gh pr merge <n> --squash --match-head-commit <head-sha>
 ```
+
+If the check fails here, nothing was marked ready: merge `origin/main` and go
+round again.
 
 If the merge does not land (`gh pr view <n> --json state` is not `MERGED`), put
 it back to Draft at once: `gh pr ready <n> --undo`.
