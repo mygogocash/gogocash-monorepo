@@ -693,6 +693,29 @@ describe("1C One friend opened", () => {
     expect(
       await within(panel).findByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
     ).toBeTruthy();
+    // Trying again cannot change a refusal, so there is no Try again.
+    expect(within(panel).queryByRole("button", { name: "Try again" })).toBe(
+      null,
+    );
+    expect(within(panel).queryByText(/^Could not load/)).toBeNull();
+  });
+
+  it("a receipt that failed for another reason offers Try again", async () => {
+    h.getReferralReceipt.mockRejectedValueOnce(
+      apiError(500, "Internal server error"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    expect(
+      await within(panel).findByText("Could not load this friend's bonuses"),
+    ).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Try again" }));
+    expect(await within(panel).findByText("3 of 10 used")).toBeTruthy();
   });
 });
 
@@ -821,13 +844,27 @@ describe("permissions", () => {
     }
   });
 
-  it("a refusal shows the server's words", async () => {
+  it("a refusal shows the server's words, with no Try again", async () => {
     h.getReferralPayouts.mockRejectedValue(
       apiError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
     );
     renderPage();
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE)).toBeTruthy();
+    expect(await screen.findByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE)).toBeTruthy();
+    // An admin outside Thailand is refused; trying again cannot change that.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(
+      screen.queryByText("Could not load the referral payouts"),
+    ).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("a refused summary is a refusal too", async () => {
+    h.getReferralPayoutsSummary.mockRejectedValue(
+      apiError(403, ADMIN_V2_OUT_OF_SCOPE_MESSAGE),
+    );
+    renderPage();
+    expect(await screen.findByText(ADMIN_V2_OUT_OF_SCOPE_MESSAGE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("every control has an accessible name", async () => {
@@ -858,17 +895,20 @@ describe("Export (CSV)", () => {
 
     expect(
       await screen.findByText(
-        "Exported the first 4 of 1,032 rows. Pick a shorter period for the rest.",
+        "Exported the first 4 of 1,032 rows of paid bonuses, last 30 days. Pick a shorter period for the rest.",
       ),
     ).toBeTruthy();
+    const window = periodOf("30D", Date.now());
     expect(h.getReferralPayouts).toHaveBeenLastCalledWith({
       page: 1,
       limit: 1000,
       state: "paid",
-      ...periodOf("30D", Date.now()),
+      ...window,
     });
     const [filename, csv] = h.downloadCsv.mock.calls[0] as [string, string];
-    expect(filename).toBe("referral-payouts.csv");
+    expect(filename).toBe(
+      `referral-payouts-paid-${window.from}-to-${window.to}.csv`,
+    );
     expect(csv.split("\r\n")[0]).toBe(
       "paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus,status,currency,taken_back",
     );
@@ -882,7 +922,11 @@ describe("Export (CSV)", () => {
     await user.click(screen.getByRole("button", { name: /^Not paid/ }));
     await table("Not paid");
     await user.click(screen.getByRole("button", { name: "Export (CSV)" }));
-    expect(await screen.findByText("Exported 3 rows.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Exported 3 rows of bonuses not paid, any reason.",
+      ),
+    ).toBeTruthy();
     expect(h.getUnpaidReferralBonuses).toHaveBeenLastCalledWith({
       page: 1,
       limit: 1000,
@@ -905,5 +949,504 @@ describe("Export (CSV)", () => {
       await screen.findByText("Could not export: Internal server error"),
     ).toBeTruthy();
     expect(h.downloadCsv).not.toHaveBeenCalled();
+  });
+
+  it("Waiting or voided exports its own rows, to a file named for it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: /^Waiting or voided/ }),
+    );
+    await table("Waiting or voided");
+    await user.click(screen.getByRole("button", { name: "Export (CSV)" }));
+    expect(
+      await screen.findByText(
+        "Exported 2 rows of bonuses waiting or voided, last 30 days.",
+      ),
+    ).toBeTruthy();
+    const window = periodOf("30D", Date.now());
+    expect(h.getReferralPayouts).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 1000,
+      state: "not_paid",
+      ...window,
+    });
+    const [filename, csv] = h.downloadCsv.mock.calls[0] as [string, string];
+    expect(filename).toBe(
+      `referral-payouts-waiting-or-voided-${window.from}-to-${window.to}.csv`,
+    );
+    expect(csv).toContain(",9.75,pending,");
+    expect(csv).not.toContain("18.45");
+  });
+
+  it("the owed export keeps the reason picked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Why not paid" }),
+      "stuck",
+    );
+    await waitFor(() =>
+      expect(h.getUnpaidReferralBonuses).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        reason: "stuck",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Export (CSV)" }));
+    expect(
+      await screen.findByText(
+        "Exported 3 rows of bonuses not paid, Retry overdue.",
+      ),
+    ).toBeTruthy();
+    expect(h.getUnpaidReferralBonuses).toHaveBeenLastCalledWith({
+      page: 1,
+      limit: 1000,
+      reason: "stuck",
+    });
+    const [filename] = h.downloadCsv.mock.calls[0] as [string, string];
+    expect(filename).toBe("referral-unpaid-stuck.csv");
+  });
+});
+
+describe("money in its own currency (R102), cut and never rounded (#3106)", () => {
+  async function openPanel(conversionId: string) {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", {
+        name: `View bonus for conversion ${conversionId}`,
+      }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await within(panel).findByText("3 of 10 used");
+    return panel;
+  }
+
+  it("a USD row opens with no THB in the panel, and adds nothing up", async () => {
+    const panel = await openPanel("4418702");
+    expect(panel.textContent).not.toContain("THB");
+    expect(
+      within(panel).getByText(
+        "This bonus was paid in USD. The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.",
+      ),
+    ).toBeTruthy();
+    // Each purchase's own amount, with no code.
+    const purchases = within(panel).getByRole("table", { name: "Purchases" });
+    expect(within(purchases).getByText("12.30")).toBeTruthy();
+    expect(within(purchases).getByText("123.00")).toBeTruthy();
+    // The sums would add amounts whose currency is unknown: never shown.
+    expect(panel.textContent).not.toContain("39.70");
+    expect(panel.textContent).not.toContain("397.00");
+    expect(within(panel).getAllByText("Waiting on the server")).toHaveLength(2);
+  });
+
+  it("a row whose currency cannot be read opens with no THB either", async () => {
+    const panel = await openPanel("4418655");
+    expect(panel.textContent).not.toContain("THB");
+    expect(
+      within(panel).getByText(
+        "This bonus's currency cannot be read. The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.",
+      ),
+    ).toBeTruthy();
+    expect(panel.textContent).not.toContain("39.70");
+  });
+
+  it("a THB row cuts each amount and each sum, never rounding", async () => {
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      lines: [{ ...RECEIPT.lines[0], bonus: 12.309, friend_received: 123.009 }],
+      totals: {
+        slots: 3,
+        conversions: 1,
+        friendReceived: 123.009,
+        earned: 12.309,
+      },
+    });
+    const panel = await openPanel("4419023");
+    expect(within(panel).getAllByText("12.30 THB")).toHaveLength(2);
+    expect(within(panel).getAllByText("123.00 THB")).toHaveLength(2);
+    expect(panel.textContent).not.toContain("12.31");
+    expect(panel.textContent).not.toContain("123.01");
+    expect(
+      within(panel).getByText(
+        "The sums count paid bonuses, a bonus taken back included.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("the page cuts the frames, the rows, the owed amounts and the owed total", async () => {
+    h.getReferralPayoutsSummary.mockResolvedValue({
+      summary: {
+        ...SUMMARY,
+        totals: { paid: { amount: 6420.509, currency: "THB" } },
+        items: {
+          USD: {
+            counts: { paid: 2 },
+            totals: { paid: { amount: 3.509, currency: "USD" } },
+          },
+        },
+      },
+    });
+    h.getUnpaidReferralBonuses.mockImplementation(
+      async (query: { limit?: number }) =>
+        query.limit === 1
+          ? owed(OWED_ROWS.slice(0, 1), 486.999, 41)
+          : owed(
+              [{ ...OWED_ROWS[0], owed: 31.509 }, ...OWED_ROWS.slice(1)],
+              34.269,
+            ),
+    );
+    h.getReferralPayouts.mockResolvedValue(
+      page([payout({ bonus: 18.459 })], 1),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const list = await table();
+    expect(screen.getByRole("button", { name: /^Paid/ }).textContent).toContain(
+      "6,420.50 THB · 3.50 USD",
+    );
+    expect(
+      screen.getByRole("button", { name: /^Not paid/ }).textContent,
+    ).toContain("486.99 THB the system could not pay");
+    expect(within(list).getByText("18.45 THB")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    const owedList = await table("Not paid");
+    expect(within(owedList).getByText("31.50 THB")).toBeTruthy();
+    expect(screen.getByText("3 bonuses · 34.26 THB owed")).toBeTruthy();
+  });
+});
+
+describe("a new period, search or reason never shows the old totals", () => {
+  it("the frames show loading until the new period's summary arrives", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    expect(screen.getByRole("button", { name: /^Paid/ }).textContent).toContain(
+      "6,420.50 THB · 3.50 USD · 1 in an unknown currency · last 30 days",
+    );
+    h.getReferralPayoutsSummary.mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole("radio", { name: "7D" }));
+    expect(await screen.findByText("Loading the totals")).toBeTruthy();
+    // The 30-day total never stands under the 7-day words.
+    expect(screen.queryByText(/6,420\.50 THB/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Paid/ })).toBeNull();
+    // The controls stay where they were.
+    expect(
+      screen.getByRole("radio", { name: "7D" }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("the frames show loading until the searched summary arrives", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    h.getReferralPayoutsSummary.mockReturnValue(new Promise(() => {}));
+    await user.type(
+      screen.getByRole("searchbox", {
+        name: "Search User ID or conversion ID",
+      }),
+      INVITER,
+    );
+    expect(await screen.findByText("Loading the totals")).toBeTruthy();
+    expect(screen.queryByText(/6,420\.50 THB/)).toBeNull();
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search User ID or conversion ID",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe(INVITER);
+  });
+
+  it("the owed line shows loading until the new reason's total arrives", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    expect(screen.getByText("3 bonuses · 34.26 THB owed")).toBeTruthy();
+    h.getUnpaidReferralBonuses.mockImplementation(
+      (query: { reason?: string }) =>
+        query.reason
+          ? new Promise(() => {})
+          : Promise.resolve(owed(OWED_ROWS, 34.26)),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Why not paid" }),
+      "stuck",
+    );
+    expect(await screen.findByText("Loading the total owed")).toBeTruthy();
+    expect(screen.queryByText("3 bonuses · 34.26 THB owed")).toBeNull();
+  });
+});
+
+describe("each frame keeps its own rows, and a change starts again from page 1", () => {
+  it("another frame never shows this frame's rows while its own read is on the way", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    h.getReferralPayouts.mockImplementation((query: { state?: string }) =>
+      query.state === "not_paid"
+        ? new Promise(() => {})
+        : Promise.resolve(page(PAID_ROWS, 1032)),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /^Waiting or voided/ }),
+    );
+    expect(await screen.findByText("Loading referral payouts")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("4419023")).toBeNull();
+  });
+
+  it("a new period reads page 1", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getAllByRole("button", { name: "Next" })[0]);
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, state: "paid" }),
+      ),
+    );
+    await user.click(screen.getByRole("radio", { name: "7D" }));
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        state: "paid",
+        ...periodOf("7D", Date.now()),
+      }),
+    );
+  });
+
+  it("another frame reads page 1, closes the panel and clears the export note", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getAllByRole("button", { name: "Next" })[0]);
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, state: "paid" }),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Export (CSV)" }));
+    await screen.findByText(/^Exported the first 4 of 1,032 rows/);
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    await screen.findByRole("dialog");
+
+    await user.click(
+      screen.getByRole("button", { name: /^Waiting or voided/ }),
+    );
+    await table("Waiting or voided");
+    expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, state: "not_paid" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText(/^Exported/)).toBeNull();
+  });
+
+  it("a new reason reads page 1", async () => {
+    h.getUnpaidReferralBonuses.mockImplementation(
+      async (query: { limit?: number }) =>
+        query.limit === 1
+          ? owed(OWED_ROWS.slice(0, 1), 486, 41)
+          : owed(OWED_ROWS, 34.26, 60),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    await user.click(screen.getAllByRole("button", { name: "Next" })[0]);
+    await waitFor(() =>
+      expect(h.getUnpaidReferralBonuses).toHaveBeenLastCalledWith({
+        page: 2,
+        limit: 25,
+      }),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Why not paid" }),
+      "gave_up",
+    );
+    await waitFor(() =>
+      expect(h.getUnpaidReferralBonuses).toHaveBeenLastCalledWith({
+        page: 1,
+        limit: 25,
+        reason: "gave_up",
+      }),
+    );
+  });
+});
+
+describe("a failed read on the Not paid side fails the page", () => {
+  it("a failed Not paid count is a failed page, never a 0", async () => {
+    h.getUnpaidReferralBonuses.mockImplementation(
+      async (query: { limit?: number }) => {
+        if (query.limit === 1) throw apiError(500, "The owed count broke");
+        return owed(OWED_ROWS, 34.26);
+      },
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("The owed count broke")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Not paid/ })).toBeNull();
+  });
+
+  it("a failed owed list is a failed page", async () => {
+    h.getUnpaidReferralBonuses.mockImplementation(
+      async (query: { limit?: number }) => {
+        if (query.limit === 1) return owed(OWED_ROWS.slice(0, 1), 486, 41);
+        throw apiError(500, "The owed list broke");
+      },
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("The owed list broke")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("Not paid ignores the period and the search", () => {
+  it("draws no period there, and typing there re-reads nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    const summaries = h.getReferralPayoutsSummary.mock.calls.length;
+    const ledgers = h.getReferralPayouts.mock.calls.length;
+    await user.type(
+      screen.getByRole("searchbox", {
+        name: "Search User ID or conversion ID",
+      }),
+      "4418702",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(h.getReferralPayoutsSummary.mock.calls.length).toBe(summaries);
+    expect(h.getReferralPayouts.mock.calls.length).toBe(ledgers);
+    expect(screen.getByRole("button", { name: /^Paid/ })).toBeTruthy();
+
+    // Back on Paid, the box's words apply.
+    await user.click(screen.getByRole("button", { name: /^Paid/ }));
+    await waitFor(() =>
+      expect(h.getReferralPayouts).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "4418702", state: "paid" }),
+      ),
+    );
+    expect(screen.getByRole("radiogroup")).toBeTruthy();
+  });
+});
+
+describe("the side panel from any row", () => {
+  it("View on a Not paid row shows the bonus owed and why, not 'No bonus yet'", async () => {
+    h.getReferralReceipt.mockResolvedValue({
+      ...RECEIPT,
+      lines: [],
+      totals: { slots: 0, conversions: 0, friendReceived: 0, earned: 0 },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4418702" }),
+    );
+    const panel = await screen.findByRole("dialog", {
+      name: "Bonus for mali.s's purchases",
+    });
+    expect(await within(panel).findByText("No bonus paid yet")).toBeTruthy();
+    expect(within(panel).queryByText("No bonus yet")).toBeNull();
+    expect(within(panel).getByText("31.50 THB")).toBeTruthy();
+    expect(
+      within(panel).getByText("Tried for 8 nights, then stopped"),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByText("Nothing retries it on its own."),
+    ).toBeTruthy();
+  });
+
+  it("a Not paid row that could not be valued says so, never 0", async () => {
+    h.getUnpaidReferralBonuses.mockImplementation(
+      async (query: { limit?: number }) =>
+        query.limit === 1
+          ? owed(OWED_ROWS.slice(0, 1), 486, 41)
+          : owed([{ ...OWED_ROWS[0], owed: null }], 0),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(screen.getByRole("button", { name: /^Not paid/ }));
+    await table("Not paid");
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4418702" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await within(panel).findByText("3 of 10 used");
+    expect(within(panel).getByText("Could not be valued")).toBeTruthy();
+    expect(within(panel).queryByText("0.00 THB")).toBeNull();
+    // The owed list values every bonus in THB, so the friend's sums print THB.
+    expect(within(panel).getByText("397.00 THB")).toBeTruthy();
+    expect(within(panel).getByText("39.70 THB")).toBeTruthy();
+  });
+
+  it("a row with no friend User ID says so instead of loading forever", async () => {
+    h.getReferralPayouts.mockResolvedValue(
+      page([payout({ friendId: "", friendName: "" })]),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    await user.click(
+      screen.getByRole("button", { name: "View bonus for conversion 4419023" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    expect(
+      within(panel).getByText(
+        "This bonus has no friend User ID on record, so the friend's bonuses cannot be read.",
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Loading this friend's bonuses")).toBe(
+      null,
+    );
+    expect(h.getReferralReceipt).not.toHaveBeenCalled();
+  });
+});
+
+describe("the period follows the clock", () => {
+  it("a period picked days after the page opened reads that day's window", async () => {
+    const opened = Date.now();
+    const user = userEvent.setup();
+    renderPage();
+    await table();
+    const later = opened + 2 * 86_400_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await user.click(screen.getByRole("radio", { name: "7D" }));
+      await waitFor(() =>
+        expect(h.getReferralPayouts).toHaveBeenLastCalledWith({
+          page: 1,
+          limit: 25,
+          state: "paid",
+          ...periodOf("7D", later),
+        }),
+      );
+      expect(periodOf("7D", later)).not.toEqual(periodOf("7D", opened));
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

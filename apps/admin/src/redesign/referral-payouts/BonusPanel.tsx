@@ -9,7 +9,7 @@ import type {
   ReferralReceiptLine,
 } from "@/types/adminModules";
 
-import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
+import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import { memberLinks } from "../member/memberLinks";
 import { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -19,9 +19,14 @@ import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
 import StateBlock from "../ui/StateBlock";
 import {
   QUERY_ROOT,
+  THB,
+  isRefusal,
   lineNote,
+  money,
+  panelMoney,
   percentList,
   rateWords,
+  reasonWords,
   slotsWords,
 } from "./referralPayoutsModel";
 
@@ -34,13 +39,22 @@ export type OpenBonus = {
   inviterName: string;
   friendId: string;
   friendName: string;
+  /**
+   * The currency the opened bonus was credited in, as its row says: the
+   * ledger's `bonusCurrency` (null when it cannot be read), THB for an owed
+   * row. The receipt sends none per purchase, so this decides how the panel
+   * prints money (R102).
+   */
+  currency: string | null;
+  /** Set when a Not paid row was opened: the bonus owed, and why it was not paid. */
+  owed?: { amount: number | null; reason: string };
 };
-
-/** The receipt prints every amount in THB, as the classic receipt does. */
-const THB = "THB";
 
 const FOOTNOTE =
   "Bonuses are cut to 2 decimals, never rounded. The friend's own cashback is not touched; the bonus comes out of GoGoCash's fee.";
+
+const NO_FRIEND_ID =
+  "This bonus has no friend User ID on record, so the friend's bonuses cannot be read.";
 
 function nameOf(name: string, fallback: string): string {
   return name.trim() || fallback;
@@ -52,70 +66,119 @@ function idItem(label: string, id: string, copyLabel: string): KeyValueItem {
     : { label, value: EMPTY_VALUE };
 }
 
-/** A 403: the server refused, and trying again cannot change its answer. */
-function isRefusal(error: unknown): boolean {
-  const status =
-    (error as { response?: { status?: unknown } } | null)?.response?.status ??
-    (error as { status?: unknown } | null)?.status;
-  return status === 403;
+/** One purchase's cashback and bonus, each in `code` ("" prints no code). */
+function lineColumns(
+  code: string,
+): readonly DataTableColumn<ReferralReceiptLine>[] {
+  return [
+    {
+      key: "purchase",
+      header: "Purchase",
+      width: "minmax(0, 1fr)",
+      cell: (line) => (
+        <span className="flex min-w-0 flex-col items-start gap-0.5">
+          {line.conversion_id ? (
+            <IdCopy
+              id={line.conversion_id}
+              copyLabel={`Copy conversion ID ${line.conversion_id}`}
+            />
+          ) : (
+            <span className="text-ggc-body text-ggc-ink-muted">
+              {EMPTY_VALUE}
+            </span>
+          )}
+          <span className="text-ggc-caption text-ggc-ink-faint">
+            {lineNote(line)}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "cashback",
+      header: "Cashback",
+      width: "96px",
+      align: "end",
+      cell: (line) => <TextCell>{money(line.friend_received, code)}</TextCell>,
+    },
+    {
+      key: "bonus",
+      header: "Bonus",
+      width: "88px",
+      align: "end",
+      cell: (line) => <TextCell strong>{money(line.bonus, code)}</TextCell>,
+    },
+  ];
 }
 
-const LINE_COLUMNS: readonly DataTableColumn<ReferralReceiptLine>[] = [
-  {
-    key: "purchase",
-    header: "Purchase",
-    width: "minmax(0, 1fr)",
-    cell: (line) => (
-      <span className="flex min-w-0 flex-col items-start gap-0.5">
-        {line.conversion_id ? (
-          <IdCopy
-            id={line.conversion_id}
-            copyLabel={`Copy conversion ID ${line.conversion_id}`}
-          />
-        ) : (
-          <span className="text-ggc-body text-ggc-ink-muted">
-            {EMPTY_VALUE}
-          </span>
-        )}
-        <span className="text-ggc-caption text-ggc-ink-faint">
-          {lineNote(line)}
-        </span>
-      </span>
-    ),
-  },
-  {
-    key: "cashback",
-    header: "Cashback",
-    width: "96px",
-    align: "end",
-    cell: (line) => (
-      <TextCell>
-        {line.friend_received === null
-          ? EMPTY_VALUE
-          : formatMoney(line.friend_received, THB)}
-      </TextCell>
-    ),
-  },
-  {
-    key: "bonus",
-    header: "Bonus",
-    width: "88px",
-    align: "end",
-    cell: (line) => <TextCell strong>{formatMoney(line.bonus, THB)}</TextCell>,
-  },
-];
+/** Board 1B's row in the panel: the bonus owed, in THB, and why it was not paid. */
+function OwedBlock({
+  owed,
+}: {
+  owed: { amount: number | null; reason: string };
+}) {
+  const why = reasonWords(owed.reason);
+  return (
+    <KeyValueList
+      title="Not paid"
+      labelWidth={170}
+      parts={[
+        {
+          items: [
+            {
+              label: "Bonus owed",
+              value:
+                owed.amount === null
+                  ? "Could not be valued"
+                  : money(owed.amount, THB),
+              tone: owed.amount === null ? "muted" : undefined,
+            },
+            {
+              label: "Why not paid",
+              value: (
+                <span className="flex flex-col gap-0.5">
+                  <span>{why.label}</span>
+                  <span className="text-ggc-caption text-ggc-ink-muted">
+                    {why.detail}
+                  </span>
+                </span>
+              ),
+            },
+          ],
+        },
+      ]}
+    />
+  );
+}
 
 function ReceiptBody({
   receipt,
   openedConversion,
   rate,
+  currency,
+  owed,
 }: {
   receipt: ReferralReceipt;
   openedConversion: string;
   rate: number | null;
+  currency: string | null;
+  owed: boolean;
 }) {
   const percents = receipt.lines.map((line) => line.percent);
   const { totals } = receipt;
+  const { code, note } = panelMoney(currency);
+  const sums: KeyValueItem[] = [
+    {
+      label: `Friend's cashback, ${totals.conversions} ${
+        totals.conversions === 1 ? "purchase" : "purchases"
+      }`,
+      value: note ? EMPTY_VALUE : money(totals.friendReceived, code),
+    },
+    { label: "Rate", value: percentList(percents) },
+    {
+      label: "Paid to the inviter",
+      value: note ? EMPTY_VALUE : money(totals.earned, code),
+    },
+  ];
   return (
     <>
       <KeyValueList
@@ -171,45 +234,46 @@ function ReceiptBody({
       </StateBlock>
       <DetailPanelSection title="Purchases">
         {receipt.lines.length === 0 ? (
-          <StateBlock
-            variant="empty"
-            title="No bonus yet"
-            text="The inviter earns from this friend's approved purchases."
-          />
+          owed ? (
+            <StateBlock
+              variant="empty"
+              title="No bonus paid yet"
+              text="The bonus above is owed: the nightly payout could not send it."
+            />
+          ) : (
+            <StateBlock
+              variant="empty"
+              title="No bonus yet"
+              text="The inviter earns from this friend's approved purchases."
+            />
+          )
         ) : (
           <>
+            {note ? (
+              <p className="text-ggc-caption text-ggc-ink-muted m-0">{note}</p>
+            ) : null}
             <DataTable
               title="Purchases"
-              columns={LINE_COLUMNS}
+              columns={lineColumns(code)}
               rows={receipt.lines}
               rowKey={(line) => line.conversion_id}
               selectedKey={openedConversion || null}
               minWidth={360}
               density="compact"
             />
-            <KeyValueList
-              labelWidth={170}
-              parts={[
-                {
-                  items: [
-                    {
-                      label: `Friend's cashback, ${totals.conversions} ${
-                        totals.conversions === 1 ? "purchase" : "purchases"
-                      }`,
-                      value: formatMoney(totals.friendReceived, THB),
-                    },
-                    { label: "Rate", value: percentList(percents) },
-                    {
-                      label: "Paid to the inviter",
-                      value: formatMoney(totals.earned, THB),
-                    },
-                  ],
-                },
-              ]}
-            />
-            <p className="text-ggc-caption text-ggc-ink-muted m-0">
-              The sums count paid bonuses, a bonus taken back included.
-            </p>
+            {note ? (
+              // R102: amounts whose currency is unknown are never added up.
+              <StateBlock variant="waiting">
+                <KeyValueList labelWidth={170} parts={[{ items: sums }]} />
+              </StateBlock>
+            ) : (
+              <>
+                <KeyValueList labelWidth={170} parts={[{ items: sums }]} />
+                <p className="text-ggc-caption text-ggc-ink-muted m-0">
+                  The sums count paid bonuses, a bonus taken back included.
+                </p>
+              </>
+            )}
           </>
         )}
       </DetailPanelSection>
@@ -242,12 +306,18 @@ export default function BonusPanel({
 
   let body = null;
   if (bonus) {
-    if (receiptQ.isError) {
+    let receipt;
+    if (!friendId) {
+      // No friend to read: say so, never a loading block that never ends.
+      receipt = (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">{NO_FRIEND_ID}</p>
+      );
+    } else if (receiptQ.isError) {
       const words = getApiErrorMessage(
         receiptQ.error,
         "The server did not answer.",
       );
-      body = isRefusal(receiptQ.error) ? (
+      receipt = isRefusal(receiptQ.error) ? (
         <p className="text-ggc-body text-ggc-ink-muted m-0">{words}</p>
       ) : (
         <StateBlock
@@ -258,7 +328,7 @@ export default function BonusPanel({
         />
       );
     } else if (!receiptQ.data) {
-      body = (
+      receipt = (
         <StateBlock
           variant="loading"
           shape="lines"
@@ -267,14 +337,22 @@ export default function BonusPanel({
         />
       );
     } else {
-      body = (
+      receipt = (
         <ReceiptBody
           receipt={receiptQ.data}
           openedConversion={bonus.conversionId}
           rate={rate}
+          currency={bonus.currency}
+          owed={bonus.owed !== undefined}
         />
       );
     }
+    body = (
+      <>
+        {bonus.owed ? <OwedBlock owed={bonus.owed} /> : null}
+        {receipt}
+      </>
+    );
   }
 
   const links = bonus ? (

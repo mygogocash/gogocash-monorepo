@@ -14,11 +14,15 @@ import {
   bonusAmount,
   bonusWords,
   emptyState,
+  exportFileName,
   exportedWords,
   isPayoutView,
+  isRefusal,
   lineNote,
   liveRules,
+  money,
   owedCsvRows,
+  panelMoney,
   owedLine,
   payoutCsvRows,
   payoutFrames,
@@ -212,6 +216,26 @@ describe("payoutFrames: Paid, Waiting or voided, and Not paid", () => {
     expect(owed.sub).toBe("486.00 THB the system could not pay");
   });
 
+  it("cuts every total to 2 decimals, never rounds (#3106)", () => {
+    const cut = payoutFrames({
+      summary: summary({
+        totals: { paid: { amount: 6420.509, currency: "THB" } },
+        items: {
+          USD: {
+            counts: { paid: 2 },
+            totals: { paid: { amount: 3.509, currency: "USD" } },
+          },
+        },
+      }),
+      owed: { total: 41, owedTotal: 486.999 },
+      range: "30D",
+    });
+    expect(cut[0].sub).toBe(
+      "6,420.50 THB · 3.50 USD · 1 in an unknown currency · last 30 days",
+    );
+    expect(cut[2].sub).toBe("486.99 THB the system could not pay");
+  });
+
   it("Not paid says nothing is owed at zero", () => {
     const owed = payoutFrames({
       summary: summary(),
@@ -255,6 +279,54 @@ describe("bonusAmount: each bonus in its own currency", () => {
 
   it("never calls an unreadable currency THB", () => {
     expect(bonusAmount(7.2, null)).toBe("7.20, currency unknown");
+  });
+
+  it("cuts to 2 decimals, never rounds (#3106)", () => {
+    expect(bonusAmount(1.239, "THB")).toBe("1.23 THB");
+    expect(bonusAmount(3.509, "USD")).toBe("3.50 USD");
+    expect(bonusAmount(1.239, null)).toBe("1.23, currency unknown");
+  });
+});
+
+describe("money: cut to 2 decimals, never rounded (#3106)", () => {
+  it("cuts, as the server's Paid total does", () => {
+    expect(money(1.239, "THB")).toBe("1.23 THB");
+    expect(money(1234.005, "THB")).toBe("1,234.00 THB");
+    expect(money(0.999, "USD")).toBe("0.99 USD");
+  });
+
+  it("keeps an amount that is already cut, through float noise", () => {
+    expect(money(6.37, "THB")).toBe("6.37 THB");
+    expect(money(0.1 + 0.2, "THB")).toBe("0.30 THB");
+  });
+
+  it("cuts a negative amount toward zero", () => {
+    expect(money(-1.239, "THB")).toBe("-1.23 THB");
+  });
+
+  it("prints the amount alone with no code, and a dash for no number", () => {
+    expect(money(3.509, "")).toBe("3.50");
+    expect(money(null, "THB")).toBe("—");
+    expect(money(Number.NaN, "THB")).toBe("—");
+  });
+});
+
+describe("panelMoney: the side panel never puts THB on another currency (R102)", () => {
+  it("a THB row prints THB and adds up, as the classic receipt does", () => {
+    expect(panelMoney("THB")).toEqual({ code: "THB", note: null });
+  });
+
+  it("any other currency prints no code and adds nothing up, and says why", () => {
+    expect(panelMoney("USD")).toEqual({
+      code: "",
+      note: "This bonus was paid in USD. The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.",
+    });
+  });
+
+  it("a currency that cannot be read is never THB", () => {
+    const { code, note } = panelMoney(null);
+    expect(code).toBe("");
+    expect(note).toMatch(/^This bonus's currency cannot be read\. /);
   });
 });
 
@@ -406,16 +478,47 @@ describe("export", () => {
     });
   });
 
-  it("stops at 1,000 rows and says so", () => {
+  it("stops at 1,000 rows and says so, naming the frame and the period", () => {
     expect(EXPORT_LIMIT).toBe(1000);
-    expect(exportedWords(1000, 1032, "paid")).toBe(
-      "Exported the first 1,000 of 1,032 rows. Pick a shorter period for the rest.",
+    expect(
+      exportedWords(1000, 1032, { view: "paid", range: "30D", reason: "" }),
+    ).toBe(
+      "Exported the first 1,000 of 1,032 rows of paid bonuses, last 30 days. Pick a shorter period for the rest.",
     );
-    expect(exportedWords(1000, 1200, "owed")).toBe(
-      "Exported the first 1,000 of 1,200 rows. Pick one reason at a time for the rest.",
+    expect(
+      exportedWords(1000, 1200, { view: "owed", range: "30D", reason: "" }),
+    ).toBe(
+      "Exported the first 1,000 of 1,200 rows of bonuses not paid, any reason. Pick one reason at a time for the rest.",
     );
-    expect(exportedWords(25, 25, "not_paid")).toBe("Exported 25 rows.");
-    expect(exportedWords(1, 1, "owed")).toBe("Exported 1 row.");
+    expect(
+      exportedWords(25, 25, { view: "not_paid", range: "All", reason: "" }),
+    ).toBe("Exported 25 rows of bonuses waiting or voided, all time.");
+    expect(
+      exportedWords(1, 1, { view: "owed", range: "7D", reason: "stuck" }),
+    ).toBe("Exported 1 row of bonuses not paid, Retry overdue.");
+  });
+
+  it("names each file for its frame and period, so two exports never share a name", () => {
+    const window = { from: "2026-10-04", to: "2026-11-02" };
+    expect(exportFileName({ view: "paid", period: window, reason: "" })).toBe(
+      "referral-payouts-paid-2026-10-04-to-2026-11-02.csv",
+    );
+    expect(
+      exportFileName({ view: "not_paid", period: window, reason: "" }),
+    ).toBe("referral-payouts-waiting-or-voided-2026-10-04-to-2026-11-02.csv");
+    expect(exportFileName({ view: "paid", period: {}, reason: "" })).toBe(
+      "referral-payouts-paid-all-time.csv",
+    );
+    // The owed list has no period: it is every bonus owed today.
+    expect(exportFileName({ view: "owed", period: window, reason: "" })).toBe(
+      "referral-unpaid.csv",
+    );
+    expect(
+      exportFileName({ view: "owed", period: window, reason: "gave_up" }),
+    ).toBe("referral-unpaid-gave_up.csv");
+    expect(
+      exportFileName({ view: "owed", period: window, reason: "toString" }),
+    ).toBe("referral-unpaid.csv");
   });
 });
 
@@ -433,6 +536,7 @@ describe("owedLine: the owed list's own total", () => {
   it("counts the bonuses and their THB", () => {
     expect(owedLine(41, 486)).toBe("41 bonuses · 486.00 THB owed");
     expect(owedLine(1, 0.66)).toBe("1 bonus · 0.66 THB owed");
+    expect(owedLine(2, 1.239)).toBe("2 bonuses · 1.23 THB owed");
   });
 });
 
@@ -469,5 +573,20 @@ describe("the side panel's words (1C)", () => {
       "Waiting for partner",
     );
     expect(lineNote({ state: "voided", paid_at: null })).toBe("Voided");
+  });
+});
+
+describe("isRefusal: a 403, which trying again cannot change", () => {
+  it("reads the status from an axios error or a plain one", () => {
+    expect(isRefusal({ response: { status: 403 } })).toBe(true);
+    expect(isRefusal({ status: 403 })).toBe(true);
+  });
+
+  it("anything else is not a refusal", () => {
+    expect(isRefusal({ response: { status: 500 } })).toBe(false);
+    expect(isRefusal({ status: 401 })).toBe(false);
+    expect(isRefusal(new Error("Network Error"))).toBe(false);
+    expect(isRefusal(null)).toBe(false);
+    expect(isRefusal("403")).toBe(false);
   });
 });

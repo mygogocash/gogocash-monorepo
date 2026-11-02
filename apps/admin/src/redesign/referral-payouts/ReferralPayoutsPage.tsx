@@ -16,7 +16,7 @@ import { downloadCsv, toCsv } from "@/lib/csvExport";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { ReferralPayoutRow } from "@/types/adminModules";
 
-import { EMPTY_VALUE, formatMoney } from "../format";
+import { EMPTY_VALUE } from "../format";
 import PageHeader from "../PageHeader";
 import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
@@ -36,11 +36,15 @@ import {
   PAYOUT_CSV_COLUMNS,
   QUERY_ROOT,
   REASON_OPTIONS,
+  THB,
   bonusAmount,
   bonusWords,
   emptyState,
+  exportFileName,
   exportedWords,
   isPayoutView,
+  isRefusal,
+  money,
   owedCsvRows,
   owedLine,
   payoutCsvRows,
@@ -114,6 +118,7 @@ function ledgerBonus(row: ReferralPayoutRow): OpenBonus {
     inviterName: row.inviterName,
     friendId: row.friendId,
     friendName: row.friendName,
+    currency: row.bonusCurrency,
   };
 }
 
@@ -126,6 +131,9 @@ function owedBonus(row: AdminV2ReferralUnpaidRow): OpenBonus {
     inviterName: row.inviter.username,
     friendId: row.friend._id,
     friendName: row.friend.username,
+    // The owed list values every bonus in THB.
+    currency: THB,
+    owed: { amount: row.owed, reason: row.reason },
   };
 }
 
@@ -211,7 +219,7 @@ function owedColumns(
           strong
           sub={row.owed === null ? "Could not be valued" : undefined}
         >
-          {row.owed === null ? EMPTY_VALUE : formatMoney(row.owed, "THB")}
+          {row.owed === null ? EMPTY_VALUE : money(row.owed, THB)}
         </TextCell>
       ),
     },
@@ -250,7 +258,8 @@ function owedColumns(
  */
 export default function ReferralPayoutsPage() {
   const queryClient = useQueryClient();
-  const [nowMs] = useState(() => Date.now());
+  // Worked out again whenever a period is picked (`pickRange`).
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [view, setView] = useState<PayoutView>("paid");
   const [range, setRange] = useState<FiledRange>("30D");
   const [searchInput, setSearchInput] = useState("");
@@ -262,8 +271,11 @@ export default function ReferralPayoutsPage() {
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<ExportNote | null>(null);
 
-  // One box, read after a pause in typing, from page 1.
+  // One box, read after a pause in typing, from page 1. Not paid ignores the
+  // search, so what is typed there waits for a ledger frame and re-reads
+  // nothing behind the owed list.
   useEffect(() => {
+    if (view === "owed") return;
     const next = searchInput.trim();
     if (next === search) return;
     const timer = setTimeout(() => {
@@ -271,7 +283,7 @@ export default function ReferralPayoutsPage() {
       setPage(1);
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [searchInput, search]);
+  }, [searchInput, search, view]);
 
   const period = periodOf(range, nowMs);
   // The ledger and its summary share the period and the search; `state` is
@@ -346,6 +358,8 @@ export default function ReferralPayoutsPage() {
   }
 
   function pickRange(next: FiledRange) {
+    // A page left open past midnight reads the new day's window.
+    setNowMs(Date.now());
     setRange(next);
     setPage(1);
   }
@@ -364,6 +378,9 @@ export default function ReferralPayoutsPage() {
   async function exportCsv() {
     setExporting(true);
     setExportNote(null);
+    // The file and the note name the frame and the period (or the reason).
+    const scope = { view, range, reason };
+    const fileName = exportFileName({ view, period, reason });
     try {
       if (view === "owed") {
         const all = await getUnpaidReferralBonuses({
@@ -371,13 +388,10 @@ export default function ReferralPayoutsPage() {
           limit: EXPORT_LIMIT,
           ...owedFilter,
         });
-        downloadCsv(
-          "referral-unpaid.csv",
-          toCsv(owedCsvRows(all.data), OWED_CSV_COLUMNS),
-        );
+        downloadCsv(fileName, toCsv(owedCsvRows(all.data), OWED_CSV_COLUMNS));
         setExportNote({
           ok: true,
-          text: exportedWords(all.data.length, all.meta.total, view),
+          text: exportedWords(all.data.length, all.meta.total, scope),
         });
       } else {
         const all = await getReferralPayouts({
@@ -387,12 +401,12 @@ export default function ReferralPayoutsPage() {
           ...shared,
         });
         downloadCsv(
-          "referral-payouts.csv",
+          fileName,
           toCsv(payoutCsvRows(all.data), PAYOUT_CSV_COLUMNS),
         );
         setExportNote({
           ok: true,
-          text: exportedWords(all.data.length, all.total, view),
+          text: exportedWords(all.data.length, all.total, scope),
         });
       }
     } catch (error) {
@@ -424,17 +438,24 @@ export default function ReferralPayoutsPage() {
   );
 
   if (pageError) {
+    const words = getApiErrorMessage(pageError, "The server did not answer.");
     return (
       <div className="relative flex min-w-0 flex-col gap-6">
         {header}
-        <StateBlock
-          variant="error"
-          what="the referral payouts"
-          reason={getApiErrorMessage(pageError, "The server did not answer.")}
-          onRetry={() =>
-            void queryClient.invalidateQueries({ queryKey: QUERY_ROOT })
-          }
-        />
+        {isRefusal(pageError) ? (
+          // A 403 (an admin outside Thailand): the server's words, and no
+          // Try again, since trying again cannot change its answer.
+          <p className="text-ggc-body text-ggc-ink-muted m-0">{words}</p>
+        ) : (
+          <StateBlock
+            variant="error"
+            what="the referral payouts"
+            reason={words}
+            onRetry={() =>
+              void queryClient.invalidateQueries({ queryKey: QUERY_ROOT })
+            }
+          />
+        )}
       </div>
     );
   }
@@ -462,14 +483,18 @@ export default function ReferralPayoutsPage() {
     );
   }
 
-  const frames = payoutFrames({
-    summary: summaryQ.data.summary,
-    owed: {
-      total: owedCountQ.data.meta.total,
-      owedTotal: owedCountQ.data.meta.owedTotal,
-    },
-    range,
-  });
+  // A new period or search keeps the old summary only so the page stays put;
+  // its totals are never shown under the new period's words.
+  const frames = summaryQ.isPlaceholderData
+    ? null
+    : payoutFrames({
+        summary: summaryQ.data.summary,
+        owed: {
+          total: owedCountQ.data.meta.total,
+          owedTotal: owedCountQ.data.meta.owedTotal,
+        },
+        range,
+      });
 
   const total = view === "owed" ? owedQ.data?.meta.total : ledgerQ.data?.total;
   const pager = {
@@ -545,14 +570,25 @@ export default function ReferralPayoutsPage() {
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
       {header}
-      <SummaryFrames
-        totals={[]}
-        types={frames}
-        pressedKey={view}
-        onToggle={(key) => {
-          if (isPayoutView(key)) pickView(key);
-        }}
-      />
+      {frames ? (
+        <SummaryFrames
+          totals={[]}
+          types={frames}
+          pressedKey={view}
+          onToggle={(key) => {
+            if (isPayoutView(key)) pickView(key);
+          }}
+        />
+      ) : (
+        <div aria-busy="true">
+          <StateBlock
+            variant="loading"
+            shape="frames"
+            count={3}
+            label="Loading the totals"
+          />
+        </div>
+      )}
       <section
         aria-labelledby="referral-payouts-heading"
         className="flex min-w-0 flex-col gap-3"
@@ -565,11 +601,14 @@ export default function ReferralPayoutsPage() {
             {LIST_TEXT[view].title}
           </h2>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <RangeToggle
-              options={FILED_RANGES}
-              value={range}
-              onChange={pickRange}
-            />
+            {view === "owed" ? null : (
+              // Not paid is every bonus owed today: no period applies to it.
+              <RangeToggle
+                options={FILED_RANGES}
+                value={range}
+                onChange={pickRange}
+              />
+            )}
             <Button
               variant="secondary"
               icon="download"
@@ -584,9 +623,19 @@ export default function ReferralPayoutsPage() {
           {LIST_TEXT[view].line}
         </p>
         {view === "owed" && owedQ.data ? (
-          <p className="text-ggc-body text-ggc-ink m-0 font-bold tabular-nums">
-            {owedLine(owedQ.data.meta.total, owedQ.data.meta.owedTotal)}
-          </p>
+          owedQ.isPlaceholderData ? (
+            // The last answer's total is another reason's or page's: never shown.
+            <StateBlock
+              variant="loading"
+              shape="lines"
+              count={1}
+              label="Loading the total owed"
+            />
+          ) : (
+            <p className="text-ggc-body text-ggc-ink m-0 font-bold tabular-nums">
+              {owedLine(owedQ.data.meta.total, owedQ.data.meta.owedTotal)}
+            </p>
+          )
         ) : null}
         <FilterBar
           searchLabel={SEARCH_LABEL}

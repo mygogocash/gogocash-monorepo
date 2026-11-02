@@ -1,7 +1,8 @@
-import type {
-  AdminV2ReferralPayoutsSummary,
-  AdminV2ReferralUnpaidReason,
-  AdminV2ReferralUnpaidRow,
+import {
+  cutMoney2,
+  type AdminV2ReferralPayoutsSummary,
+  type AdminV2ReferralUnpaidReason,
+  type AdminV2ReferralUnpaidRow,
 } from "@gogocash/contracts";
 
 import type { CsvColumn } from "@/lib/csvExport";
@@ -44,9 +45,30 @@ export const QUERY_ROOT = ["admin", "referral-payouts", "v2"] as const;
 export const EXPORT_LIMIT = 1000;
 
 /** The market the ledger pays in; the owed list values every bonus in THB. */
-const THB = "THB";
+export const THB = "THB";
 
 const COUNT = new Intl.NumberFormat("en-US");
+
+/**
+ * `1,290.00 THB`: cut to 2 decimals, never rounded (#3106), as the server
+ * cuts its totals, so 1.239 prints 1.23. An empty code prints the amount
+ * alone ("3.50"). No number prints a dash, never 0.
+ */
+export function money(amount: number | null | undefined, code: string): string {
+  if (typeof amount !== "number" || !Number.isFinite(amount)) {
+    return EMPTY_VALUE;
+  }
+  return formatMoney(cutMoney2(amount).toFixed(2), code).trimEnd();
+}
+
+/** A 403: the server refused, and trying again cannot change its answer. */
+export function isRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const status =
+    (error as { response?: { status?: unknown } }).response?.status ??
+    (error as { status?: unknown }).status;
+  return status === 403;
+}
 
 function bonuses(count: number): string {
   return count === 1 ? "bonus" : "bonuses";
@@ -120,8 +142,12 @@ function bangkokDay(ms: number): string {
 }
 
 /**
- * The window the ledger and its summary read, on Bangkok days as the API
- * cuts them: 30D is today and the 29 days before it. All sends no dates.
+ * The window the ledger and its summary read: 30D is Bangkok's today and the
+ * 29 calendar days before it. All sends no dates. The API reads each date as
+ * a UTC day (`dayStart` / `dayEnd` in referrals.service.ts), so the window
+ * runs from 07:00 Bangkok on the first day to 06:59 Bangkok the morning after
+ * the last; it always holds now. The page works it out again whenever a
+ * period is picked, so a page left open past midnight moves on.
  */
 export function periodOf(
   range: FiledRange,
@@ -148,11 +174,11 @@ function paidMoney(summary: AdminV2ReferralPayoutsSummary): string {
     .sort()
     .map((code) => {
       const total = summary.items[code].totals.paid;
-      return formatMoney(total.amount, total.currency);
+      return money(total.amount, total.currency);
     });
   const unknown = summary.counts.paid_currency_unknown ?? 0;
   return [
-    formatMoney(thb.amount, thb.currency),
+    money(thb.amount, thb.currency),
     ...others,
     ...(unknown > 0 ? [`${COUNT.format(unknown)} in an unknown currency`] : []),
   ].join(" · ");
@@ -198,7 +224,7 @@ export function payoutFrames({
       unit: bonuses(owed.total),
       sub:
         owed.total > 0
-          ? `${formatMoney(owed.owedTotal, THB)} the system could not pay`
+          ? `${money(owed.owedTotal, THB)} the system could not pay`
           : "Nothing owed",
       title: "Show the bonuses the system could not pay",
       pressedTitle: "Showing the bonuses the system could not pay",
@@ -224,8 +250,29 @@ export const LIST_TEXT: Record<PayoutView, { title: string; line: string }> = {
 
 /** One bonus in its own currency; one that cannot be read is never THB. */
 export function bonusAmount(bonus: number, currency: string | null): string {
-  if (currency) return formatMoney(bonus, currency);
-  return `${formatMoney(bonus, "").trimEnd()}, currency unknown`;
+  if (currency) return money(bonus, currency);
+  return `${money(bonus, "")}, currency unknown`;
+}
+
+/**
+ * The side panel's money (1C). The receipt sends no currency per purchase
+ * yet (server part on #4195), so the opened row's currency stands for the
+ * friend's bonuses only when it is THB, as the classic receipt prints them.
+ * Any other currency, or one that cannot be read, prints each amount with no
+ * code and adds nothing up (R102), with a note that says why.
+ */
+export function panelMoney(currency: string | null): {
+  code: string;
+  note: string | null;
+} {
+  if (currency === THB) return { code: THB, note: null };
+  const said = currency
+    ? `This bonus was paid in ${currency}.`
+    : "This bonus's currency cannot be read.";
+  return {
+    code: "",
+    note: `${said} The receipt does not say each purchase's currency yet, so its amounts carry no code and are not added up.`,
+  };
 }
 
 /**
@@ -419,7 +466,7 @@ export function owedCsvRows(
 
 /** The owed list's own total, over every page and for the reason picked. */
 export function owedLine(total: number, owedTotal: number): string {
-  return `${COUNT.format(total)} ${bonuses(total)} · ${formatMoney(owedTotal, THB)} owed`;
+  return `${COUNT.format(total)} ${bonuses(total)} · ${money(owedTotal, THB)} owed`;
 }
 
 /**
@@ -465,18 +512,63 @@ export function lineNote(
     : words;
 }
 
-/** What an export says, including when it stopped at the 1,000-row ceiling. */
+export type ExportScope = {
+  view: PayoutView;
+  range: FiledRange;
+  /** The Why not paid filter as picked; "" is any reason. */
+  reason: string;
+};
+
+/** Which rows an export holds: the frame, and its period or its reason. */
+function exportWhat({ view, range, reason }: ExportScope): string {
+  if (view === "owed") {
+    const picked = reasonParam(reason);
+    return `bonuses not paid, ${picked ? REASON_WORDS[picked].option : "any reason"}`;
+  }
+  const what = view === "paid" ? "paid bonuses" : "bonuses waiting or voided";
+  return `${what}, ${periodWords(range)}`;
+}
+
+/**
+ * What an export says: which frame and period it holds, and when it stopped
+ * at the 1,000-row ceiling.
+ */
 export function exportedWords(
   count: number,
   total: number,
-  view: PayoutView,
+  scope: ExportScope,
 ): string {
+  const what = exportWhat(scope);
   if (total > count) {
     const rest =
-      view === "owed"
+      scope.view === "owed"
         ? "Pick one reason at a time for the rest."
         : "Pick a shorter period for the rest.";
-    return `Exported the first ${COUNT.format(count)} of ${COUNT.format(total)} rows. ${rest}`;
+    return `Exported the first ${COUNT.format(count)} of ${COUNT.format(total)} rows of ${what}. ${rest}`;
   }
-  return `Exported ${COUNT.format(count)} ${count === 1 ? "row" : "rows"}.`;
+  return `Exported ${COUNT.format(count)} ${count === 1 ? "row" : "rows"} of ${what}.`;
+}
+
+/**
+ * The export's file name, per frame and period, so a Paid export and a
+ * Waiting or voided one never overwrite each other. The owed list has no
+ * period (it is every bonus owed today); its name carries the reason picked.
+ */
+export function exportFileName({
+  view,
+  period,
+  reason,
+}: {
+  view: PayoutView;
+  period: { from?: string; to?: string };
+  reason: string;
+}): string {
+  if (view === "owed") {
+    const picked = reasonParam(reason);
+    return picked ? `referral-unpaid-${picked}.csv` : "referral-unpaid.csv";
+  }
+  const frame = view === "paid" ? "paid" : "waiting-or-voided";
+  const when =
+    period.from && period.to ? `${period.from}-to-${period.to}` : "all-time";
+  return `referral-payouts-${frame}-${when}.csv`;
 }
