@@ -4,7 +4,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  HELD_CONVERSIONS_HREF,
   STATUS_FILTER_OPTIONS,
+  UNCLAIMED_CONVERSIONS_HREF,
   SEARCH_BY_OPTIONS,
   canExportConversions,
   canReadAgainFromPartner,
@@ -14,10 +16,12 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionHoldLink,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
   conversionOrderIds,
+  conversionOriginalMoney,
   conversionPartner,
   conversionListHref,
   conversionStatusPill,
@@ -466,5 +470,165 @@ describe("who may act", () => {
     expect(canExportConversions("superadmin")).toBe(true);
     expect(canExportConversions("viewer")).toBe(false);
     expect(canExportConversions("accountant")).toBe(false);
+  });
+});
+
+describe("conversionOriginalMoney > the partner's own currency on a second line (founder, 2 Nov)", () => {
+  /** A Vietnam row as ingest stores it: USD on the ledger, VND kept (#1953). */
+  const vn = (overrides: Partial<ConversionRow> = {}) =>
+    row({
+      market: "VN",
+      currency: "USD",
+      sale_amount: "84.10",
+      payout: "4.20",
+      original_currency: "VND",
+      original_sale_amount: 2135000.999,
+      original_payout: 106750.5,
+      ingest_fx_rate: 25386.44,
+      ...overrides,
+    });
+
+  it("draws the sale and the commission in the partner's currency, cut to 2 decimals, never rounded", () => {
+    expect(conversionOriginalMoney(vn(), "sale")).toBe(
+      "Original: 2,135,000.99 VND",
+    );
+    expect(conversionOriginalMoney(vn(), "commission")).toBe(
+      "Original: 106,750.50 VND",
+    );
+  });
+
+  it("reads a Philippines row the same way, whatever the case of its currency", () => {
+    const ph = vn({
+      market: "PH",
+      original_currency: " php ",
+      original_sale_amount: 4870.259,
+      original_payout: 243.519,
+    });
+    expect(conversionOriginalMoney(ph, "sale")).toBe("Original: 4,870.25 PHP");
+    expect(conversionOriginalMoney(ph, "commission")).toBe(
+      "Original: 243.51 PHP",
+    );
+  });
+
+  it("draws nothing for a row ingest did not convert (THB and USD take the ledger path)", () => {
+    expect(conversionOriginalMoney(row(), "sale")).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_currency: null }), "sale"),
+    ).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_currency: "  " }), "commission"),
+    ).toBeNull();
+  });
+
+  it("draws nothing for an amount the receipt does not carry, never a dash or a zero", () => {
+    expect(
+      conversionOriginalMoney(vn({ original_sale_amount: null }), "sale"),
+    ).toBeNull();
+    expect(
+      conversionOriginalMoney(vn({ original_payout: undefined }), "commission"),
+    ).toBeNull();
+    // The other amount still shows.
+    expect(
+      conversionOriginalMoney(vn({ original_sale_amount: null }), "commission"),
+    ).toBe("Original: 106,750.50 VND");
+  });
+
+  it("draws nothing when the original currency is the row's own, so a line never repeats the amount above it", () => {
+    expect(
+      conversionOriginalMoney(
+        vn({ original_currency: "usd", original_sale_amount: 84.1 }),
+        "sale",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("conversionHoldLink > a Held row links to the page that lists it (founder, 2 Nov; review r1 M1)", () => {
+  const HELD_LINK = {
+    href: "/conversion/held",
+    label: "Open Held conversions",
+  };
+
+  function held(overrides: Partial<ConversionRow> = {}): ConversionRow {
+    return row({
+      conversion_status: "quarantined",
+      flag_reason: "unmatched_attribution",
+      ...overrides,
+    });
+  }
+
+  it.each([
+    "unmatched_attribution",
+    "predates_mint",
+    "unconfirmed_first_approval",
+  ])(
+    "a hold for %s links to Held conversions: that page lists exactly these reasons",
+    (reason) => {
+      expect(conversionHoldLink(held({ flag_reason: reason }))).toEqual(
+        HELD_LINK,
+      );
+    },
+  );
+
+  it("an untagged-link hold links to Unclaimed, where Attach member gives it a member", () => {
+    expect(
+      conversionHoldLink(held({ flag_reason: "unattributed_manual_link" })),
+    ).toEqual({ href: "/conversion/unclaimed", label: "Open Unclaimed" });
+  });
+
+  it.each([
+    "forged_quest_reward_name",
+    "forged_referral_bonus_name",
+    "amount_out_of_range",
+    "order_compensated",
+    "programme_cashback_not_allowed",
+    "missing_merchant_id",
+    "unattributed_guest",
+  ])(
+    "a hold for %s gets no link: no page lists it, so a link would lead nowhere",
+    (reason) => {
+      expect(conversionHoldLink(held({ flag_reason: reason }))).toBeNull();
+    },
+  );
+
+  it("a hold with no reason, or a reason spelt differently, gets no link: both pages match the stored reason exactly", () => {
+    for (const reason of [
+      null,
+      undefined,
+      "",
+      "Unmatched_Attribution",
+      " unmatched_attribution",
+      "UNATTRIBUTED_MANUAL_LINK",
+    ]) {
+      expect(conversionHoldLink(held({ flag_reason: reason }))).toBeNull();
+    }
+  });
+
+  it("a status stored with other casing or padding gets no link: both pages ask for exactly quarantined", () => {
+    const padded = held({ conversion_status: " Quarantined " });
+    // The list still calls it Held; only the link waits for an exact match.
+    expect(conversionStatusPill(padded)).toMatchObject({ label: "Held" });
+    expect(conversionHoldLink(padded)).toBeNull();
+  });
+
+  it("is not a link when the API marks the row: the mark is what the list shows", () => {
+    const marked = held({ partner_reversal_open: true });
+    expect(conversionStatusPill(marked)).toMatchObject({
+      label: "Taken back",
+    });
+    expect(conversionHoldLink(marked)).toBeNull();
+  });
+
+  it("is never a link on another status, whatever the reason says", () => {
+    for (const status of ["approved", "pending", "rejected", "paid", ""]) {
+      expect(
+        conversionHoldLink(held({ conversion_status: status })),
+      ).toBeNull();
+    }
+  });
+
+  it("names the two pages' routes", () => {
+    expect(HELD_CONVERSIONS_HREF).toBe("/conversion/held");
+    expect(UNCLAIMED_CONVERSIONS_HREF).toBe("/conversion/unclaimed");
   });
 });

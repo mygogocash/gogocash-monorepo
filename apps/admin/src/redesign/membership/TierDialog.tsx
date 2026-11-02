@@ -10,8 +10,14 @@ import StateBlock from "../ui/StateBlock";
 import type { TierDraft, TierDraftField } from "./membershipModel";
 import PopUp from "./PopUp";
 
+// What the server does with a saved price (founder, 2 Nov 2026: the notice
+// says what the server does). PUT /admin/membership/tiers/:id sets the tier's
+// one `price` in place; a membership keeps only its `tier_id`, so every read
+// shows the new price for current members too. No charge reads it: Stripe
+// checkout uses configured price IDs, and GoGoPass renewals come from the
+// store through RevenueCat.
 const PRICE_RULE =
-  "A new price applies to new members and at each member's next renewal, never mid-period.";
+  "A saved price shows at once for everyone on this tier, current members included: the server keeps no price per member. It changes no charge; what members pay is set with the billing provider.";
 const SUPER_ADMIN_RULE = "Only a Super Admin can change prices.";
 
 // Off also refuses a store renewal (customer-entitlement.service.ts).

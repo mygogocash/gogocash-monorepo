@@ -110,6 +110,7 @@ import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
+import { tryMockBrandProgramOrderRequest } from "@/lib/mockBrandProgramOrder";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
 import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
@@ -7405,6 +7406,11 @@ export async function handleMockApiRequest(
   // returns null for everything else and shares no route with Phases 1 and 2.
   const adminV2BrandsMarketingHit = tryMockAdminV2BrandsMarketingRequest(input);
   if (adminV2BrandsMarketingHit) return adminV2BrandsMarketingHit;
+
+  // #4537: the brand page and its program order (Primary, 2nd, 3rd), for the
+  // fixture brands only; null for everything else.
+  const brandProgramOrderHit = tryMockBrandProgramOrderRequest(input);
+  if (brandProgramOrderHit) return brandProgramOrderHit;
 
   // #4225: Program rules report for the redesign page (empty / error / refused
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).

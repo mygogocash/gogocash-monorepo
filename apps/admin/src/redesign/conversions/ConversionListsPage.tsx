@@ -27,7 +27,7 @@ import type { ConversionQuery, ResponseConversion } from "@/types/api";
 
 import PageHeader from "../PageHeader";
 import { EMPTY_VALUE } from "../format";
-import Button from "../ui/Button";
+import Button, { ButtonLink } from "../ui/Button";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
@@ -48,10 +48,12 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
+  conversionHoldLink,
   conversionListHref,
   conversionMemberId,
   conversionMemberName,
   conversionMoney,
+  conversionOriginalMoney,
   exportFileName,
   exportQuery,
   filtersFromUrl,
@@ -119,7 +121,7 @@ export default function ConversionListsPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { apiRole, can, countrySet = "all" } = usePermissions();
+  const { apiRole, can, countrySet = "all", isHq } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
   const { countries, options: marketOptions } = useLiveMarketFilterOptions();
 
@@ -387,6 +389,9 @@ export default function ConversionListsPage() {
         return (
           <TextCell
             strong
+            // Vietnam and Philippines rows: the partner's own amount under
+            // the USD one (founder, 2 Nov 2026).
+            sub={conversionOriginalMoney(row, "sale") ?? undefined}
             id={
               orderId
                 ? { value: orderId, copyLabel: `Copy order ID ${orderId}` }
@@ -403,7 +408,10 @@ export default function ConversionListsPage() {
       header: "Commission",
       width: "120px",
       cell: (row) => (
-        <TextCell strong>
+        <TextCell
+          strong
+          sub={conversionOriginalMoney(row, "commission") ?? undefined}
+        >
           {conversionMoney(row.payout, conversionCurrency(row))}
         </TextCell>
       ),
@@ -412,7 +420,23 @@ export default function ConversionListsPage() {
       key: "status",
       header: "Status",
       width: "minmax(0, 0.9fr)",
-      cell: (row) => <ConversionStatus row={row} />,
+      // A Held row links to the page that lists its hold: Held conversions,
+      // where release lives (founder, 2 Nov 2026), or Unclaimed for an
+      // untagged-link order. Both pages are head office only, so a country
+      // team gets the pill alone. A link, never a release from here.
+      cell: (row) => {
+        const hold = isHq ? conversionHoldLink(row) : null;
+        return hold ? (
+          <span className="flex flex-col items-start gap-1">
+            <ConversionStatus row={row} />
+            <ButtonLink variant="text" href={hold.href}>
+              {hold.label}
+            </ButtonLink>
+          </span>
+        ) : (
+          <ConversionStatus row={row} />
+        );
+      },
     },
     {
       key: "action",

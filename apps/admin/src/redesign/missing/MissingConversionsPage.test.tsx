@@ -1167,9 +1167,11 @@ describe("Missing conversions: the drawn boards", () => {
     expect(steps.textContent).not.toContain("cashback is withdrawable");
   });
 
-  it("2E Approved, the wallet gate already open > the cashback reads withdrawable, but the partner's payment is still the next step", async () => {
+  it("2E Approved, the wallet gate already open > no 'withdrawable' until the partner pays, and the partner's payment is still the next step (founder, 2 Nov)", async () => {
     // The mock's approved claim, and folded pre-cutoff rows in production:
-    // `withdrawable` with no paid word. Steps 4 and 5 never follow the wallet.
+    // `withdrawable` with no paid word. Steps 4 and 5 never follow the wallet,
+    // and neither does the cashback line: only a partner-paid claim says
+    // "withdrawable".
     const early = claim({
       ...APPROVED,
       partnerSettlement: {
@@ -1184,10 +1186,13 @@ describe("Missing conversions: the drawn boards", () => {
     const panel = await openClaim("LZ-5502011021", early);
     const answer = await partnersAnswer(panel);
     expect(within(answer).getByText("Approved")).toBeTruthy();
-    expect(within(answer).getByText("51.61 THB · withdrawable")).toBeTruthy();
+    expect(
+      within(answer).getByText("51.61 THB · waiting for the partner to pay")
+        .className,
+    ).not.toContain("text-ggc-accent-strong");
+    expect(panel.textContent).not.toMatch(/withdrawable/i);
     const steps = within(panel).getByRole("list", { name: "Progress" });
     expect(steps.textContent).toContain("(next step)");
-    expect(steps.textContent).not.toContain("cashback is withdrawable");
   });
 
   it("2F Paid > Paid, the partner's payment time and the member's withdrawable cashback", async () => {

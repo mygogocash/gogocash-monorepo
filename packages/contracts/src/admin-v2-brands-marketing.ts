@@ -710,3 +710,43 @@ export interface AdminV2CampaignSendBackResponse {
   };
   changed: boolean;
 }
+
+/* ---------- #4537: each country's program order (Brands page 2A) ---------- */
+
+/**
+ * NEW route, `PUT`: `superadmin`, the same roles as today's
+ * `PUT /admin/brand-pages/:brand/:country/main-link`, and the admin's
+ * markets. Moves one program to a place in one country's order (0 = Primary,
+ * 1 = 2nd and so on); the programs between shift by one. Answers the brand
+ * page (`GET /admin/brand-pages/:brand/:country`), whose programs then carry
+ * `place` and come in the order.
+ *
+ * Customers get the Primary. Once an order is saved, when the Primary stops
+ * working (switched off, paused by the partner, cashback not allowed, taps
+ * failing) they get the next live program in the order that "Partner allows
+ * cashback" was answered Yes for, even on another partner.
+ *
+ * Refusals: 400 on the All tab (an order is per country); 400 a place past
+ * the last program; 404 a program that is not part of this brand in this
+ * country; 409 when the program that would be Primary is not live, the
+ * partner does not allow cashback on it, or "Partner allows cashback" is not
+ * answered (`code` CASHBACK_ALLOWED_UNANSWERED), the same checks as Make main
+ * link; 409 a move other than to Primary while the country has no Primary.
+ */
+export function adminV2BrandProgramOrderPath(
+  brandId: string,
+  country: string,
+): string {
+  return `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}/order`;
+}
+
+/** The highest place the route accepts (`@Max`); a brand has far fewer. */
+export const ADMIN_V2_BRAND_PROGRAM_ORDER_MAX_PLACE = 99;
+
+/** `PUT .../order` body. Any other key is 400. */
+export interface AdminV2BrandProgramOrderRequest {
+  /** The program (offer `_id`) to move. */
+  offer_id: string;
+  /** 0 = Primary, 1 = 2nd, and so on. */
+  place: number;
+}
