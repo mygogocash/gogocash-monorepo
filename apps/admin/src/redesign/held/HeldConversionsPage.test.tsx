@@ -10,15 +10,25 @@ import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
 const h = vi.hoisted(() => ({
   useHeldConversions: vi.fn(),
-  perms: { role: "super_admin", isHq: true },
+  previewHeldConversion: vi.fn(),
+  perms: {
+    role: "super_admin",
+    apiRole: undefined as string | undefined,
+    isHq: true,
+  },
 }));
 
 vi.mock("./useHeldConversions", () => ({
   useHeldConversions: h.useHeldConversions,
 }));
+vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
+  previewHeldConversion: h.previewHeldConversion,
+}));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     role: h.perms.role,
+    apiRole: h.perms.apiRole,
     isHq: h.perms.isHq,
     can: (permission: Permission) =>
       (
@@ -29,7 +39,13 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 import { formatDateTimeLine } from "../format";
 import HeldConversionsPage from "./HeldConversionsPage";
-import { BOARD_ROWS, boardList, emptyList, heldRow } from "./heldFixtures";
+import {
+  BOARD_ROWS,
+  boardList,
+  emptyList,
+  heldPreview,
+  heldRow,
+} from "./heldFixtures";
 
 type HookAnswer = {
   data?: HeldConversionList;
@@ -87,6 +103,7 @@ function rowFor(id: string): HTMLElement {
 
 beforeEach(() => {
   h.perms.role = "super_admin";
+  h.perms.apiRole = undefined;
   h.perms.isHq = true;
 });
 
@@ -268,9 +285,55 @@ describe("Held conversions, page 17 (#4202)", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it("Permission · a viewer (analyst@gogocash.co) still loads the page and sees no decision control", () => {
-    h.perms.role = "viewer";
+  it("1F · a refusal shows the server's head-office-only words", () => {
+    answer({
+      isError: true,
+      error: {
+        status: 403,
+        data: {
+          statusCode: 403,
+          message: "Money and attribution decisions are HQ-only.",
+        },
+      },
+    });
+    renderPage();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Could not load held conversions");
+    expect(alert).toHaveTextContent(
+      "Money and attribution decisions are HQ-only.",
+    );
+  });
+
+  it("Permission · only a head-office approver gets Review, Release and Keep; a viewer (analyst@gogocash.co) loads the page and sees none", async () => {
+    h.perms.role = "admin";
+    h.perms.apiRole = "approver";
+    h.previewHeldConversion.mockImplementation((id: string) => {
+      const row = BOARD_ROWS.find(
+        (candidate) => candidate.conversion_id === id,
+      );
+      return row
+        ? Promise.resolve(heldPreview(row))
+        : Promise.reject(new Error(id));
+    });
     answer({ data: boardList });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const approverPanel = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    expect(
+      await within(approverPanel).findByRole("radio", { name: "Release" }),
+    ).toBeEnabled();
+    expect(
+      within(approverPanel).getByRole("radio", { name: "Keep on hold" }),
+    ).toBeInTheDocument();
+    cleanup();
+    h.previewHeldConversion.mockClear();
+    h.perms.role = "viewer";
+    h.perms.apiRole = "viewer";
     renderPage();
     expect(
       screen.getByRole("table", { name: "Held conversions" }),
@@ -279,8 +342,16 @@ describe("Held conversions, page 17 (#4202)", () => {
       screen.getAllByRole("button", { name: /^View held conversion / }),
     ).toHaveLength(10);
     expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "View held conversion 90401" }),
+    );
+    const viewerPanel = screen.getByRole("dialog", {
+      name: "Shopee TH · 1,290.00 THB",
+    });
+    expect(within(viewerPanel).queryByRole("radio")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Release/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Keep on hold/ })).toBeNull();
+    expect(h.previewHeldConversion).not.toHaveBeenCalled();
   });
 
   it("HQ only · an admin outside head office reads the rule and nothing is asked of the server", () => {
@@ -351,5 +422,23 @@ describe("Held conversions, page 17 (#4202)", () => {
     answer({ data: boardList });
     renderPage();
     expect(screen.getByText("Sample data")).toBeInTheDocument();
+  });
+
+  it("shows no Sample data chip on the real API", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+    answer({ data: boardList });
+    renderPage();
+    expect(screen.queryByText("Sample data")).toBeNull();
+  });
+
+  it("a cut list says it shows the 500 oldest, and that the counts and payout cover only those", () => {
+    answer({ data: { ...boardList, truncated: true, total: 500 } });
+    renderPage();
+    expect(screen.getByText("10 of the 500 oldest")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Biggest payout first, in each currency. Payout held: 2,364.60 THB · 18.50 USD. Only the 500 oldest held conversions are listed; the reason counts and the payout held cover only those.",
+      ),
+    ).toBeInTheDocument();
   });
 });

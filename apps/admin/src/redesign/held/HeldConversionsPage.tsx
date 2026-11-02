@@ -21,6 +21,8 @@ import StateBlock from "../ui/StateBlock";
 import SummaryFrames from "../ui/SummaryFrames";
 import HeldPanel from "./HeldPanel";
 import {
+  canDecideHeld,
+  countLine,
   evidenceWords,
   filterHeld,
   heldFrames,
@@ -42,21 +44,23 @@ const SUBTITLE =
  * Held conversions, redesign page 17 (#4202), behind
  * NEXT_PUBLIC_ADMIN_DESIGN_MIX=held on /conversion/held.
  *
- * This slice draws 1A (three reason frames that filter, biggest payout first,
- * search, pager, "Kept by" on kept rows), 1D loading, 1E nothing held, 1F
- * could not load, and the facts of 1B in the side panel. Release and Keep (the
- * rest of 1B, and 1C) come in slice 2. Same data as the classic panel (#2889):
- * GET /admin/money-operations/held-conversions, at most 500 rows, head office
- * only.
+ * Boards: 1A (three reason frames that filter, biggest payout first, search,
+ * pager, "Kept by" on kept rows), 1B the side panel with Release and Keep for
+ * an admin who may decide (Review), 1C Release off when the server says it
+ * cannot, 1D loading, 1E nothing held, 1F could not load. Same data and API
+ * client as the classic panel (#2889): the held list (the 500 oldest), then
+ * preview and decide; every decision re-reads the list. Head office only.
  */
 export default function HeldConversionsPage() {
-  const { isHq } = usePermissions();
+  const { isHq, apiRole, can } = usePermissions();
+  const canDecide = canDecideHeld(isHq, apiRole, can);
   const query = useHeldConversions(isHq);
   const [reason, setReason] = useState<HeldReason | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   const list = query.data;
   const sorted = useMemo(
@@ -153,7 +157,7 @@ export default function HeldConversionsPage() {
               Conversions
             </h2>
             <span className="rounded-ggc-pill border-ggc-line bg-ggc-subtle text-ggc-caption text-ggc-ink-muted border px-2 py-0.5 tabular-nums">
-              {`${visible.length} of ${list.total}`}
+              {countLine(visible.length, list)}
             </span>
           </div>
           <p className="text-ggc-body text-ggc-ink-muted m-0">
@@ -178,7 +182,10 @@ export default function HeldConversionsPage() {
           ) : (
             <DataTable
               title="Held conversions"
-              columns={heldColumns((id) => setSelectedId(id))}
+              columns={heldColumns((id) => {
+                setDone(null);
+                setSelectedId(id);
+              }, canDecide)}
               rows={pageRows}
               rowKey={(row) => String(row.conversion_id)}
               selectedKey={selectedId}
@@ -203,9 +210,19 @@ export default function HeldConversionsPage() {
   return (
     <div className="relative flex min-w-0 flex-col gap-6">
       {header}
+      {done ? <Notice tone="confirmation">{done}</Notice> : null}
       {body}
       <DetailPanelDock>
-        <HeldPanel row={selected} onClose={() => setSelectedId(null)} />
+        <HeldPanel
+          row={selected}
+          canDecide={canDecide}
+          onClose={() => setSelectedId(null)}
+          onDecided={(message) => {
+            setDone(message);
+            setSelectedId(null);
+          }}
+          onListChanged={() => void query.refetch()}
+        />
       </DetailPanelDock>
     </div>
   );
@@ -213,6 +230,7 @@ export default function HeldConversionsPage() {
 
 function heldColumns(
   open: (id: string) => void,
+  canDecide: boolean,
 ): DataTableColumn<HeldConversionRow>[] {
   return [
     {
@@ -276,14 +294,16 @@ function heldColumns(
       align: "end",
       cell: (row) => {
         const id = String(row.conversion_id);
+        // Review an open hold this admin may decide; View the rest.
+        const verb = canDecide && row.open_hold ? "Review" : "View";
         return (
           <Button
             size="sm"
-            variant="secondary"
-            aria-label={`View held conversion ${id}`}
+            variant={verb === "Review" ? "primary" : "secondary"}
+            aria-label={`${verb} held conversion ${id}`}
             onClick={() => open(id)}
           >
-            View
+            {verb}
           </Button>
         );
       },

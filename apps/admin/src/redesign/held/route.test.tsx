@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HeldConversionsRoute from "@/app/(admin)/(others-pages)/conversion/held/page";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import ConversionSubNav from "@/components/conversion/ConversionSubNav";
 import HeldConversionsPanel from "@/components/money-operations/HeldConversionsPanel";
 
 import HeldConversionsPage from "./HeldConversionsPage";
@@ -43,6 +44,7 @@ describe("/conversion/held: the design-mix switch (#4202)", () => {
     const page = await HeldConversionsRoute(props);
     expect(isValidElement(page) && page.type).not.toBe(HeldConversionsPage);
     expect(findElement(page, PageBreadcrumb)).not.toBeNull();
+    expect(findElement(page, ConversionSubNav)).not.toBeNull();
     expect(findElement(page, HeldConversionsPanel)).not.toBeNull();
   });
 
@@ -50,6 +52,8 @@ describe("/conversion/held: the design-mix switch (#4202)", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "");
     const page = await HeldConversionsRoute(props);
     expect(isValidElement(page) && page.type).not.toBe(HeldConversionsPage);
+    expect(findElement(page, PageBreadcrumb)).not.toBeNull();
+    expect(findElement(page, ConversionSubNav)).not.toBeNull();
     expect(findElement(page, HeldConversionsPanel)).not.toBeNull();
   });
 });
