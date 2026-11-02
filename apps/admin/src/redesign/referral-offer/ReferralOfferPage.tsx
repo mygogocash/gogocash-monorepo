@@ -7,14 +7,15 @@ import { usePermissions } from "@/hooks/usePermissions";
 import apiClient from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
-import { REFERRAL_COPY_ROWS } from "@/lib/referralProgrammeCopy";
+import {
+  REFERRAL_COPY_ROWS,
+  type ReferralCopyField,
+} from "@/lib/referralProgrammeCopy";
 
 import PageHeader from "../PageHeader";
 import BilingualFields, { type BilingualValue } from "../ui/BilingualFields";
 import Button, { ButtonLink } from "../ui/Button";
-import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
-import PhonePreview from "../ui/PhonePreview";
 import RangeToggle from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
 import Toast, { type ToastMessage } from "../ui/Toast";
@@ -27,12 +28,14 @@ import {
   draftFromCopy,
   lineErrorsFrom,
   lineMessage,
-  otherPageFacts,
+  otherPageLines,
   parseReferralOffer,
   previewWords,
   readRefused,
+  recordAfterSave,
   saveBody,
   saveProblems,
+  wordingHelper,
   type ReferralCardText,
   type ReferralDraft,
   type ReferralLineError,
@@ -51,6 +54,18 @@ type PreviewLanguage = (typeof PREVIEW_LANGUAGES)[number];
 const LANGUAGES = [{ code: "en" }, { code: "th" }] as const;
 
 const LANGUAGE_NAME = { en: "English", th: "Thai" } as const;
+
+/**
+ * What each line is for, in the 1A board's words, by the line's English box.
+ * The tag's line says "at the foot" where the board says "on top": the app
+ * draws the tag at the foot of the card, and the preview follows the app.
+ */
+const LINE_HINT: Partial<Record<ReferralCopyField, string>> = {
+  cash_tag_en: "The small tag at the foot of the card.",
+  cash_lead_en: "Next to the big percentage.",
+  cash_body_en: "{percent} is filled in for you.",
+  cash_fine_en: "{limit} is filled in for you.",
+};
 
 /**
  * Referral offer (redesign tab 45, #4234). Behind
@@ -108,8 +123,8 @@ export default function ReferralOfferPage() {
       setEdits(null);
       wordingHeading.current?.focus();
       setToast({
-        title: "Card wording saved",
-        text: "Members read the new words the next time they open the referral card.",
+        title: "Wording saved",
+        text: "Members read it on the referral screen from their next app open.",
       });
     },
     onError: (error, input) => {
@@ -149,13 +164,14 @@ export default function ReferralOfferPage() {
       </Notice>
     );
   } else if (offerQuery.isError || !read || !saved || !draft) {
+    // The 1E board's words when the server gives no reason of its own.
     body = (
       <StateBlock
         variant="error"
-        what="the referral offer"
+        what="the referral wording"
         reason={getApiErrorMessage(
           offerQuery.error,
-          "the server did not answer.",
+          "The server did not answer. Try again in a moment.",
         )}
         onRetry={() => void offerQuery.refetch()}
       />
@@ -198,7 +214,7 @@ export default function ReferralOfferPage() {
         title="Referral offer"
         icon="tag"
         tile="accent"
-        subtitle="Change the words members read on the app's referral card, in English and Thai, and see the card as they will."
+        subtitle="The words members read on the referral card in the app, in English and Thai. The numbers come from the Referral program and fill in on their own."
       />
       {body}
       <Toast message={toast} onClose={() => setToast(null)} />
@@ -237,12 +253,21 @@ function OfferBody({
 }: OfferBodyProps) {
   const wordingId = useId();
   const changes = changedLines(draft, saved);
-  const sendBody = saveBody(draft, read.copy);
-  const problems = saveProblems(sendBody);
-  const problemLines = REFERRAL_COPY_ROWS.filter(
-    (row) => problems[row.en] || problems[row.th],
-  ).length;
-  const canSave = canEdit && changes > 0 && problemLines === 0 && !saving;
+  // Judged on the record the save would leave, as the server judges it; the
+  // save sends only the changed lines.
+  const after = recordAfterSave(draft, read.copy);
+  const problems = saveProblems(after);
+  const blocked = Object.values(problems).some(Boolean);
+  const canSave = canEdit && changes > 0 && !blocked && !saving;
+  const numbers = { percent: read.percent, limit: read.firstPurchases };
+  const lineContext = {
+    draft,
+    saved,
+    problems,
+    refusal,
+    readErrors: read.errors,
+    numbers,
+  };
 
   // A reason the server gave for a field that is not one of the eight boxes.
   const known = new Set<string>(
@@ -255,49 +280,48 @@ function OfferBody({
 
   const previewCode = language === "ไทย" ? "th" : "en";
   const shown = previewWords(draft, saved, read);
-  const card = cardPreview(shown.draft, previewCode, {
-    percent: read.percent,
-    limit: read.firstPurchases,
-  });
+  const card = cardPreview(shown.draft, previewCode, numbers);
   const notShown = cardNotice(read);
 
   function save() {
-    if (canSave) onSave(sendBody);
+    if (canSave) onSave(saveBody(draft, read.copy));
   }
 
   return (
     <>
-      {/* The right column is the phone's width: 390px screen and a 12px bezel. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_414px]">
+      {/* The 1A board: the wording beside a 340px column for the card. */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         {canEdit ? (
           <section
             aria-labelledby={wordingId}
-            className="rounded-ggc-xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col gap-6 border px-5 py-5"
+            className="rounded-ggc-2xl border-ggc-line bg-ggc-surface flex min-w-0 flex-col border px-6 py-5"
           >
-            <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-col gap-0.5 pb-3">
               <h2
                 id={wordingId}
                 ref={wordingHeading}
                 tabIndex={-1}
-                className="text-ggc-section-title text-ggc-ink m-0 font-bold"
+                className="text-ggc-card-title text-ggc-ink m-0 font-bold"
               >
                 Card wording
               </h2>
               <p className="text-ggc-body text-ggc-ink-muted m-0">
-                Four lines, in English and Thai. Empty both boxes of a line to
-                go back to the app&apos;s own sentence.
+                {wordingHelper(problems, after)}
               </p>
             </div>
 
             {refusal ? (
-              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+              <p
+                role="alert"
+                className="text-ggc-body text-ggc-danger m-0 pb-3"
+              >
                 {refusal.message}
               </p>
             ) : null}
             {otherErrors.map((error) => (
               <p
                 key={`${error.field}:${error.reason}`}
-                className="text-ggc-body text-ggc-danger m-0"
+                className="text-ggc-body text-ggc-danger m-0 pb-3"
               >
                 {error.reason}
               </p>
@@ -308,30 +332,25 @@ function OfferBody({
                 en: draft[row.en],
                 th: draft[row.th],
               };
-              const messages = (["en", "th"] as const).flatMap((code) => {
-                const text = lineMessage(
-                  row[code],
-                  draft,
-                  saved,
-                  problems,
-                  refusal,
-                  read.errors,
-                );
-                return text ? [{ code, text }] : [];
-              });
               return (
-                <div key={row.en} className="flex min-w-0 flex-col gap-1.5">
+                <div
+                  key={row.en}
+                  className="border-ggc-line min-w-0 border-t py-4"
+                >
                   <BilingualFields
                     label={row.label}
-                    hint={row.hint}
+                    hint={LINE_HINT[row.en]}
                     languages={LANGUAGES}
                     value={value}
                     placeholders={row.slot ? [`{${row.slot}}`] : []}
-                    multiline={row.lines > 1}
-                    // Half again the classic page's rows: the boxes sit two
-                    // to a line, so each is half as wide.
-                    rows={row.lines + Math.ceil(row.lines / 2)}
+                    // The board's sizes: one-line boxes, and three rows for
+                    // the full explanation.
+                    multiline={row.en === "cash_body_en"}
                     disabled={saving}
+                    errors={{
+                      en: lineMessage(row.en, lineContext),
+                      th: lineMessage(row.th, lineContext),
+                    }}
                     onChange={(next) =>
                       onEdit({
                         ...draft,
@@ -340,37 +359,25 @@ function OfferBody({
                       })
                     }
                   />
-                  {/* Always drawn, so a problem that appears is announced. The
-                      kit cannot tie it to its box yet. */}
-                  <div role="status" className="flex min-w-0 flex-col gap-1.5">
-                    {messages.map((message) => (
-                      <p
-                        key={message.code}
-                        className="text-ggc-caption text-ggc-danger m-0"
-                      >
-                        {`${LANGUAGE_NAME[message.code]}: ${message.text}`}
-                      </p>
-                    ))}
-                  </div>
                 </div>
               );
             })}
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 pt-4">
               <Button disabled={!canSave} onClick={save}>
                 {saving ? "Saving…" : "Save wording"}
               </Button>
-              {changes > 0 && problemLines > 0 ? (
-                <>
-                  <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-                    {problemLines === 1
-                      ? "1 line needs fixing before the wording can be saved."
-                      : `${problemLines} lines need fixing before the wording can be saved.`}
-                  </p>
-                  <Button variant="text" onClick={onDiscard}>
-                    Discard changes
-                  </Button>
-                </>
+              {changes === 0 && !blocked ? (
+                <p className="text-ggc-body text-ggc-ink-muted m-0">
+                  Save turns on when a line changes.
+                </p>
+              ) : null}
+              {/* The unsaved bar stays away while a line needs fixing, so the
+                  way back sits here. */}
+              {changes > 0 && blocked ? (
+                <Button variant="text" onClick={onDiscard}>
+                  Discard changes
+                </Button>
               ) : null}
             </div>
           </section>
@@ -380,10 +387,10 @@ function OfferBody({
           </Notice>
         )}
 
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-ggc-card-title text-ggc-ink m-0 font-bold">
-              The card as members see it
+            <h2 className="text-ggc-caption text-ggc-ink-muted m-0 font-normal">
+              {`How members see it (${LANGUAGE_NAME[previewCode]})`}
             </h2>
             <RangeToggle
               options={PREVIEW_LANGUAGES}
@@ -393,14 +400,12 @@ function OfferBody({
             />
           </div>
           {notShown ? <Notice tone="rule">{notShown}</Notice> : null}
-          {/* A flex row, so the phone keeps its own width in the column. */}
-          <div className="flex">
-            <PhonePreview
-              label={`Referral card preview, ${LANGUAGE_NAME[previewCode]}`}
-            >
-              <ReferralCardArt card={card} code={previewCode} />
-            </PhonePreview>
-          </div>
+          <figure
+            aria-label={`Referral card preview, ${LANGUAGE_NAME[previewCode]}`}
+            className="m-0"
+          >
+            <ReferralCardArt card={card} code={previewCode} />
+          </figure>
           {shown.note ? (
             <p className="text-ggc-caption text-ggc-ink-muted m-0">
               {shown.note}
@@ -410,7 +415,7 @@ function OfferBody({
         </div>
       </div>
 
-      {canEdit && problemLines === 0 ? (
+      {canEdit && !blocked ? (
         <UnsavedBar
           changes={changes}
           saveWhat="wording"
@@ -423,7 +428,11 @@ function OfferBody({
   );
 }
 
-/** The referral screen's cash card, at the app's order: the number, the key sentence, then View more. */
+/**
+ * The referral screen's cash card, opened, in the app's order: the number with
+ * the key sentence, the full explanation, the condition, and the tag at the
+ * card's foot. The 1A board's sizes; no phone frame.
+ */
 function ReferralCardArt({
   card,
   code,
@@ -434,67 +443,44 @@ function ReferralCardArt({
   return (
     <div
       lang={code}
-      className="bg-ggc-subtle flex h-full w-full flex-col gap-3 p-5"
+      className="rounded-ggc-2xl border-ggc-line bg-ggc-surface flex flex-col gap-2 border p-4"
     >
-      <p className="text-ggc-caption text-ggc-ink-muted m-0 font-medium">
-        {code === "th" ? "ชวนเพื่อน" : "Invite friends"}
+      <p className="m-0 flex items-baseline gap-2">
+        <span className="text-ggc-stat-large text-ggc-accent font-bold tabular-nums">
+          {card.value}
+        </span>
+        <span className="text-ggc-body text-ggc-ink font-medium">
+          {card.lead}
+        </span>
       </p>
-      <div className="rounded-ggc-xl border-ggc-accent-tint-line bg-ggc-accent-tint flex flex-col gap-3 border p-4">
-        <div className="flex items-start gap-3">
-          <div className="flex shrink-0 flex-col gap-0.5">
-            <span className="text-ggc-stat-large text-ggc-accent-strong font-bold tabular-nums">
-              {card.value}
-            </span>
-            <span className="text-ggc-caption text-ggc-ink-muted">
-              {card.tag}
-            </span>
-          </div>
-          <p className="text-ggc-body text-ggc-ink m-0 font-medium">
-            {card.lead}
-          </p>
-        </div>
-        <hr className="border-ggc-accent-tint-line m-0 border-t" />
-        <p className="text-ggc-body text-ggc-ink m-0">{card.body}</p>
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">{card.fine}</p>
-      </div>
+      <p className="text-ggc-control-sm text-ggc-ink-muted m-0">{card.body}</p>
+      <p className="text-ggc-caption text-ggc-ink-faint m-0">{card.fine}</p>
+      <p className="m-0">
+        <span className="rounded-ggc-pill bg-ggc-accent-soft text-ggc-caption text-ggc-accent-strong inline-flex px-2 py-0.5 font-bold">
+          {card.tag}
+        </span>
+      </p>
     </div>
   );
 }
 
-/** The one grey box: the numbers the card quotes, read only, and where they are set. */
+/** The one grey box (1A): where the numbers the card quotes are set. */
 function SetOnOtherPages({ read }: { read: ReferralOfferRead }) {
   const headingId = useId();
-  const facts = otherPageFacts(read);
   return (
     <section
       aria-labelledby={headingId}
-      className="rounded-ggc-xl bg-ggc-subtle flex min-w-0 flex-col gap-3 px-4 py-4"
+      className="rounded-ggc-xl bg-ggc-subtle flex min-w-0 flex-col gap-1.5 px-4 py-3.5"
     >
-      <div className="flex flex-col gap-0.5">
-        <h2
-          id={headingId}
-          className="text-ggc-card-title text-ggc-ink m-0 font-bold"
-        >
-          Set on other pages
-        </h2>
-        <p className="text-ggc-caption text-ggc-ink-muted m-0">
-          The payout engine pays on these, and the card fills them in. Change
-          them on Referral program.
+      <h2 id={headingId} className="text-ggc-body text-ggc-ink m-0 font-bold">
+        Set on other pages
+      </h2>
+      {otherPageLines(read).map((text) => (
+        <p key={text} className="text-ggc-body text-ggc-ink-muted m-0">
+          {text}
         </p>
-      </div>
-      <KeyValueList
-        labelWidth={140}
-        parts={[
-          {
-            items: facts.map((fact) => ({
-              label: fact.label,
-              value: fact.value,
-              tone: fact.muted ? "muted" : undefined,
-            })),
-          },
-        ]}
-      />
-      <div>
+      ))}
+      <div className="pt-1.5">
         <ButtonLink href="/referral" size="sm">
           Open Referral program
         </ButtonLink>

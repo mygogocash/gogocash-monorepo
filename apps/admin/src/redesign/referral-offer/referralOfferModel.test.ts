@@ -9,13 +9,35 @@ import {
   draftFromCopy,
   lineErrorsFrom,
   lineMessage,
-  otherPageFacts,
+  otherPageLines,
   parseReferralOffer,
   previewWords,
   readRefused,
+  recordAfterSave,
   saveBody,
   saveProblems,
+  wordingHelper,
+  type ReferralDraft,
+  type ReferralRefusal,
 } from "./referralOfferModel";
+
+/** lineMessage's context, with the numbers the read carried. */
+function context(
+  draft: ReferralDraft,
+  saved: ReferralDraft,
+  problems: ReturnType<typeof saveProblems>,
+  refusal: ReferralRefusal | null = null,
+  readErrors: { field: string; reason: string }[] = [],
+) {
+  return {
+    draft,
+    saved,
+    problems,
+    refusal,
+    readErrors,
+    numbers: { percent: 15, limit: 10 },
+  };
+}
 
 const SERVER_READ = {
   referral_bonus_percent: 15,
@@ -31,11 +53,10 @@ const SERVER_READ = {
 };
 
 describe("parseReferralOffer", () => {
-  it("reads the rate, the three numbers, the stored words and the server's line errors", () => {
+  it("reads the rate, the purchase limit, the switch, the stored words and the server's line errors", () => {
     const read = parseReferralOffer(SERVER_READ);
     expect(read.percent).toBe(15);
     expect(read.firstPurchases).toBe(10);
-    expect(read.windowDays).toBe(90);
     expect(read.bonusOn).toBe(true);
     expect(read.copy).toEqual({
       cash_lead_en: "of what your friend earns back",
@@ -52,7 +73,7 @@ describe("parseReferralOffer", () => {
       reward: { inviter_max_conversions: 10 },
       errors: [],
     });
-    expect(read.windowDays).toBeNull();
+    expect(parseReferralOffer({ reward: {} }).firstPurchases).toBeNull();
     expect(read.bonusOn).toBeNull();
     expect(parseReferralOffer(null).percent).toBeNull();
   });
@@ -122,22 +143,43 @@ describe("changedLines", () => {
   });
 });
 
-describe("saveBody", () => {
-  it("sends all eight boxes and never a number", () => {
+describe("saveBody and recordAfterSave", () => {
+  it("an untouched draft sends nothing, and the record it would leave is all eight boxes, never a number", () => {
     const saved = draftFromCopy({});
-    const body = saveBody(saved, {});
-    expect(Object.keys(body).sort()).toEqual(
+    expect(saveBody(saved, {})).toEqual({});
+    const record = recordAfterSave(saved, {});
+    expect(Object.keys(record).sort()).toEqual(
       Object.keys(REFERRAL_SHIPPED_COPY).sort(),
     );
-    expect(Object.values(body).every((value) => value === "")).toBe(true);
+    expect(Object.values(record).every((value) => value === "")).toBe(true);
   });
 
-  it("a changed line sends both languages, the untouched one included", () => {
-    const saved = draftFromCopy({});
+  it("sends only the line the operator changed, both languages of it, so a save never writes back words another admin saved since", () => {
+    // This visit read Every time / ทุกครั้ง on the first line. Another admin
+    // may have changed it since: an untouched line is left out of the save,
+    // and the server keeps what it holds.
+    const stored = { cash_tag_en: "Every time", cash_tag_th: "ทุกครั้ง" };
+    const saved = draftFromCopy(stored);
     const draft = { ...saved, cash_lead_en: " of your friend's cashback " };
-    const body = saveBody(draft, {});
-    expect(body.cash_lead_en).toBe("of your friend's cashback");
-    expect(body.cash_lead_th).toBe(REFERRAL_SHIPPED_COPY.cash_lead_th);
+    expect(saveBody(draft, stored)).toEqual({
+      cash_lead_en: "of your friend's cashback",
+      cash_lead_th: REFERRAL_SHIPPED_COPY.cash_lead_th,
+    });
+  });
+
+  it("two changed lines send those two lines only", () => {
+    const saved = draftFromCopy({});
+    const draft = {
+      ...saved,
+      cash_tag_th: "ทุกครั้ง",
+      cash_fine_en: "Counts on {limit} buys.",
+    };
+    expect(Object.keys(saveBody(draft, {})).sort()).toEqual([
+      "cash_fine_en",
+      "cash_fine_th",
+      "cash_tag_en",
+      "cash_tag_th",
+    ]);
   });
 
   it("a line put back to the app's own words, or emptied, stores nothing", () => {
@@ -151,19 +193,21 @@ describe("saveBody", () => {
       cash_tag_en: REFERRAL_SHIPPED_COPY.cash_tag_en,
       cash_tag_th: "",
     };
-    const body = saveBody(draft, stored);
-    expect(body.cash_tag_en).toBe("");
-    expect(body.cash_tag_th).toBe("");
+    expect(saveBody(draft, stored)).toEqual({
+      cash_tag_en: "",
+      cash_tag_th: "",
+    });
   });
 
-  it("an untouched line sends what is stored, trimmed", () => {
+  it("the record an untouched line leaves is what is stored, trimmed, and the line is not sent", () => {
     const stored = { cash_tag_en: " Every time ", cash_tag_th: "ทุกครั้ง" };
     const saved = draftFromCopy(stored);
     const draft = { ...saved, cash_fine_en: "Counts on {limit} buys." };
-    const body = saveBody(draft, stored);
-    expect(body.cash_tag_en).toBe("Every time");
-    expect(body.cash_tag_th).toBe("ทุกครั้ง");
-    expect(body.cash_fine_th).toBe(REFERRAL_SHIPPED_COPY.cash_fine_th);
+    const record = recordAfterSave(draft, stored);
+    expect(record.cash_tag_en).toBe("Every time");
+    expect(record.cash_tag_th).toBe("ทุกครั้ง");
+    expect(record.cash_fine_th).toBe(REFERRAL_SHIPPED_COPY.cash_fine_th);
+    expect(saveBody(draft, stored)).not.toHaveProperty("cash_tag_en");
   });
 
   it("English left as the app's, Thai rewritten: both go, the Thai as typed", () => {
@@ -172,24 +216,10 @@ describe("saveBody", () => {
       ...saved,
       cash_lead_th: " ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ ",
     };
-    const body = saveBody(draft, {});
-    expect(body.cash_lead_en).toBe(REFERRAL_SHIPPED_COPY.cash_lead_en);
-    expect(body.cash_lead_th).toBe("ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ");
-  });
-
-  it("an untouched line stored in the app's own words goes back unchanged, so the trail records only what changed", () => {
-    const stored = {
-      cash_tag_en: REFERRAL_SHIPPED_COPY.cash_tag_en,
-      cash_tag_th: REFERRAL_SHIPPED_COPY.cash_tag_th,
-    };
-    const draft = {
-      ...draftFromCopy(stored),
-      cash_lead_en: "of what your friend earns back",
-    };
-    const body = saveBody(draft, stored);
-    expect(body.cash_tag_en).toBe(REFERRAL_SHIPPED_COPY.cash_tag_en);
-    expect(body.cash_tag_th).toBe(REFERRAL_SHIPPED_COPY.cash_tag_th);
-    expect(body.cash_lead_en).toBe("of what your friend earns back");
+    expect(saveBody(draft, {})).toEqual({
+      cash_lead_en: REFERRAL_SHIPPED_COPY.cash_lead_en,
+      cash_lead_th: "ของเงินคืนเพื่อน ทุกครั้งที่ซื้อ",
+    });
   });
 
   it("half a stored pair is never completed behind the operator's back: it needs fixing before any save", () => {
@@ -198,10 +228,11 @@ describe("saveBody", () => {
       ...draftFromCopy(stored),
       cash_lead_en: "of what your friend earns back",
     };
-    const body = saveBody(draft, stored);
-    expect(body.cash_tag_en).toBe("Every time");
-    expect(body.cash_tag_th).toBe("");
-    expect(Object.keys(saveProblems(body))).toEqual(["cash_tag_th"]);
+    const record = recordAfterSave(draft, stored);
+    expect(record.cash_tag_en).toBe("Every time");
+    expect(record.cash_tag_th).toBe("");
+    expect(Object.keys(saveProblems(record))).toEqual(["cash_tag_th"]);
+    expect(saveBody(draft, stored)).not.toHaveProperty("cash_tag_th");
   });
 });
 
@@ -212,20 +243,33 @@ describe("saveProblems and lineMessage", () => {
       ...saved,
       cash_body_en: "You get a share of what they earned.",
     };
-    const problems = saveProblems(saveBody(draft, {}));
+    const problems = saveProblems(recordAfterSave(draft, {}));
     expect(Object.keys(problems)).toEqual(["cash_body_en"]);
   });
 
-  it("the kit already says a locked word is missing, so the line adds nothing", () => {
+  it("a box that lost its locked word says so in the board's words (1C), with the number the engine pays today", () => {
     const saved = draftFromCopy({});
     const draft = {
       ...saved,
       cash_body_en: "You get a share of what they earned.",
+      cash_fine_th: "นับคำสั่งซื้อแรก",
     };
-    const problems = saveProblems(saveBody(draft, {}));
+    const problems = saveProblems(recordAfterSave(draft, {}));
+    expect(lineMessage("cash_body_en", context(draft, saved, problems))).toBe(
+      "This line needs {percent}. The English line lost {percent}. Put it back where the number belongs; it is filled in from what the engine pays (15% today).",
+    );
+    expect(lineMessage("cash_fine_th", context(draft, saved, problems))).toBe(
+      "This line needs {limit}. The Thai line lost {limit}. Put it back where the number belongs; it is filled in from what the engine pays (the first 10 approved purchases today).",
+    );
+    // A number the read did not carry is never guessed.
     expect(
-      lineMessage("cash_body_en", draft, saved, problems, null, []),
-    ).toBeNull();
+      lineMessage("cash_body_en", {
+        ...context(draft, saved, problems),
+        numbers: { percent: null, limit: null },
+      }),
+    ).toBe(
+      "This line needs {percent}. The English line lost {percent}. Put it back where the number belongs; it is filled in from what the engine pays.",
+    );
   });
 
   it("an emptied box on a line with a locked word still says to write it", () => {
@@ -235,35 +279,37 @@ describe("saveProblems and lineMessage", () => {
     };
     const saved = draftFromCopy(stored);
     const draft = { ...saved, cash_body_en: "" };
-    const problems = saveProblems(saveBody(draft, stored));
+    const problems = saveProblems(recordAfterSave(draft, stored));
     expect(
-      lineMessage("cash_body_en", draft, saved, problems, null, []),
+      lineMessage("cash_body_en", context(draft, saved, problems)),
     ).toMatch(/^Write the English too/);
   });
 
   it("a line longer than the server takes is refused here, each Thai mark counted as the server counts it", () => {
     const saved = draftFromCopy({});
     const longEnglish = { ...saved, cash_tag_en: "a".repeat(121) };
-    expect(saveProblems(saveBody(longEnglish, {})).cash_tag_en).toBe(
+    expect(saveProblems(recordAfterSave(longEnglish, {})).cash_tag_en).toBe(
       "Too long for the card: 121 characters, and this line takes at most 120. Each Thai vowel and tone mark counts as one.",
     );
     expect(
-      saveProblems(saveBody({ ...saved, cash_tag_en: "a".repeat(120) }, {})),
+      saveProblems(
+        recordAfterSave({ ...saved, cash_tag_en: "a".repeat(120) }, {}),
+      ),
     ).toEqual({});
     // 40 characters to a reader, 120 as the server counts them: within the cap.
     const thai = "ที่ชี้".repeat(20);
     expect(thai).toHaveLength(120);
-    expect(saveProblems(saveBody({ ...saved, cash_tag_th: thai }, {}))).toEqual(
-      {},
-    );
     expect(
-      saveProblems(saveBody({ ...saved, cash_tag_th: `${thai}ก` }, {}))
+      saveProblems(recordAfterSave({ ...saved, cash_tag_th: thai }, {})),
+    ).toEqual({});
+    expect(
+      saveProblems(recordAfterSave({ ...saved, cash_tag_th: `${thai}ก` }, {}))
         .cash_tag_th,
     ).toMatch(/^Too long for the card: 121 characters/);
     // An emoji is one, as the server counts it.
     expect(
       saveProblems(
-        saveBody({ ...saved, cash_tag_en: `${"a".repeat(119)}🎉` }, {}),
+        recordAfterSave({ ...saved, cash_tag_en: `${"a".repeat(119)}🎉` }, {}),
       ),
     ).toEqual({});
     // So is a symbol with its emoji presentation mark (U+263A U+FE0F).
@@ -271,17 +317,55 @@ describe("saveProblems and lineMessage", () => {
     expect(smile).toHaveLength(2);
     expect(
       saveProblems(
-        saveBody({ ...saved, cash_tag_en: `${"a".repeat(119)}${smile}` }, {}),
+        recordAfterSave(
+          { ...saved, cash_tag_en: `${"a".repeat(119)}${smile}` },
+          {},
+        ),
       ),
     ).toEqual({});
   });
 
+  it.each([
+    ["cash_tag_en", 120],
+    ["cash_tag_th", 120],
+    ["cash_lead_en", 200],
+    ["cash_lead_th", 200],
+    ["cash_body_en", 600],
+    ["cash_body_th", 600],
+    ["cash_fine_en", 300],
+    ["cash_fine_th", 300],
+  ] as const)(
+    "%s takes %i characters, as the server's @MaxLength does, and refuses one more",
+    (field, max) => {
+      const saved = draftFromCopy({});
+      const slot = field.startsWith("cash_body")
+        ? "{percent}"
+        : field.startsWith("cash_fine")
+          ? "{limit}"
+          : "";
+      const text = (extra: number) =>
+        `${slot}${"a".repeat(max - slot.length + extra)}`;
+      expect(
+        saveProblems(recordAfterSave({ ...saved, [field]: text(0) }, {}))[
+          field
+        ],
+      ).toBeUndefined();
+      expect(
+        saveProblems(recordAfterSave({ ...saved, [field]: text(1) }, {}))[
+          field
+        ],
+      ).toBe(
+        `Too long for the card: ${max + 1} characters, and this line takes at most ${max}. Each Thai vowel and tone mark counts as one.`,
+      );
+    },
+  );
+
   it("a rule the kit does not know shows on its line", () => {
     const saved = draftFromCopy({});
     const draft = { ...saved, cash_lead_en: "of what your friend spends" };
-    const problems = saveProblems(saveBody(draft, {}));
+    const problems = saveProblems(recordAfterSave(draft, {}));
     expect(
-      lineMessage("cash_lead_en", draft, saved, problems, null, []),
+      lineMessage("cash_lead_en", context(draft, saved, problems)),
     ).toMatch(/spends or pays/);
   });
 
@@ -289,12 +373,12 @@ describe("saveProblems and lineMessage", () => {
     const stored = { cash_tag_en: "Always", cash_tag_th: "" };
     const saved = draftFromCopy(stored);
     const readErrors = [{ field: "cash_tag_en", reason: "Server says no." }];
-    expect(lineMessage("cash_tag_en", saved, saved, {}, null, readErrors)).toBe(
-      "Server says no.",
-    );
+    expect(
+      lineMessage("cash_tag_en", context(saved, saved, {}, null, readErrors)),
+    ).toBe("Server says no.");
     const edited = { ...saved, cash_tag_en: "Always on" };
     expect(
-      lineMessage("cash_tag_en", edited, saved, {}, null, readErrors),
+      lineMessage("cash_tag_en", context(edited, saved, {}, null, readErrors)),
     ).toBeNull();
   });
 
@@ -305,13 +389,45 @@ describe("saveProblems and lineMessage", () => {
       draft,
       errors: [{ field: "cash_lead_en", reason: "Too long for the card." }],
     };
-    expect(lineMessage("cash_lead_en", draft, saved, {}, refusal, [])).toBe(
-      "Too long for the card.",
-    );
+    expect(
+      lineMessage("cash_lead_en", context(draft, saved, {}, refusal)),
+    ).toBe("Too long for the card.");
     const edited = { ...draft, cash_lead_en: "of their cashback" };
     expect(
-      lineMessage("cash_lead_en", edited, saved, {}, refusal, []),
+      lineMessage("cash_lead_en", context(edited, saved, {}, refusal)),
     ).toBeNull();
+  });
+});
+
+describe("wordingHelper", () => {
+  it("says how to get the app's own sentence back while nothing needs fixing", () => {
+    const record = recordAfterSave(draftFromCopy({}), {});
+    expect(wordingHelper(saveProblems(record), record)).toBe(
+      "Leave both boxes of a line empty to use the app's own sentence.",
+    );
+  });
+
+  it("says Save stays off until every line has its number while a box lost one (1C)", () => {
+    const draft = {
+      ...draftFromCopy({}),
+      cash_body_th: "คุณได้ส่วนแบ่งของเงินคืนเพื่อน",
+    };
+    const record = recordAfterSave(draft, {});
+    expect(wordingHelper(saveProblems(record), record)).toBe(
+      "Save stays off until every line has its number.",
+    );
+  });
+
+  it("says every line must be fixed while any other rule is broken, a lost number included", () => {
+    const draft = {
+      ...draftFromCopy({}),
+      cash_body_th: "คุณได้ส่วนแบ่งของเงินคืนเพื่อน",
+      cash_lead_en: "of what your friend spends",
+    };
+    const record = recordAfterSave(draft, {});
+    expect(wordingHelper(saveProblems(record), record)).toBe(
+      "Save stays off until every line is fixed.",
+    );
   });
 });
 
@@ -463,34 +579,34 @@ describe("readRefused", () => {
       true,
     );
     expect(readRefused({ status: 503 })).toBe(false);
+    // Any other refusal of the read may pass on a retry.
+    expect(readRefused({ status: 400 })).toBe(false);
+    expect(readRefused({ status: 404 })).toBe(false);
+    expect(readRefused({ status: 429 })).toBe(false);
     expect(readRefused(new Error("offline"))).toBe(false);
     expect(readRefused(null)).toBe(false);
   });
 });
 
-describe("otherPageFacts", () => {
-  it("shows the rate, the first purchases, the window and the bonus switch", () => {
-    expect(otherPageFacts(parseReferralOffer(SERVER_READ))).toEqual([
-      { label: "Inviter's share", value: "15% of a friend's cashback" },
-      { label: "Paid on a friend's first", value: "10 approved purchases" },
-      { label: "Purchase window", value: "90 days from signing up" },
-      { label: "Referral bonus", value: "On for new sign-ups" },
+describe("otherPageLines", () => {
+  it("names where the share, the switch and the purchase limit are set, with today's numbers (1A)", () => {
+    expect(otherPageLines(parseReferralOffer(SERVER_READ))).toEqual([
+      "15% and the bonus switch: Referral program",
+      "First 10 approved purchases: set in the payout engine",
     ]);
   });
 
-  it("says Not available yet for a fact the answer does not carry", () => {
-    const facts = otherPageFacts(
-      parseReferralOffer({
-        referral_bonus_percent: 15,
-        reward: { inviter_max_conversions: 1, referral_bonus_enabled: false },
-      }),
+  it("names the place without a number the answer does not carry, and says one purchase in the singular", () => {
+    expect(
+      otherPageLines(
+        parseReferralOffer({ reward: { inviter_max_conversions: 1 } }),
+      ),
+    ).toEqual([
+      "The inviter's share and the bonus switch: Referral program",
+      "First approved purchase: set in the payout engine",
+    ]);
+    expect(otherPageLines(parseReferralOffer({}))[1]).toBe(
+      "How many approved purchases count: set in the payout engine",
     );
-    expect(facts[1].value).toBe("1 approved purchase");
-    expect(facts[2]).toEqual({
-      label: "Purchase window",
-      value: "Not available yet",
-      muted: true,
-    });
-    expect(facts[3].value).toBe("Off for new sign-ups");
   });
 });

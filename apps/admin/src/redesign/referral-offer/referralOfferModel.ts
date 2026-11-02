@@ -33,8 +33,6 @@ export type ReferralOfferRead = {
   percent: number | null;
   /** How many of a friend's approved purchases pay, the number in {limit}. */
   firstPurchases: number | null;
-  /** Days a newly referred friend has to make a purchase that counts. */
-  windowDays: number | null;
   /** The Referral bonus switch for new sign-ups. */
   bonusOn: boolean | null;
   /** The stored sentences, raw. A field with nothing stored is absent. */
@@ -46,8 +44,11 @@ export type ReferralOfferRead = {
 /** What every box holds: all eight, always text. */
 export type ReferralDraft = Record<ReferralCopyField, string>;
 
-/** What the save sends: all eight boxes, and never a number. */
-export type ReferralSaveBody = Record<ReferralCopyField, string>;
+/** The record a save would leave, as this visit read it: all eight boxes, and never a number. */
+export type ReferralSaveRecord = Record<ReferralCopyField, string>;
+
+/** What the save sends: both boxes of each changed line, and never a number. */
+export type ReferralSaveBody = Partial<ReferralSaveRecord>;
 
 /** A refused save: the boxes as they were sent, and the server's reasons per line. */
 export type ReferralRefusal = {
@@ -92,7 +93,6 @@ export function parseReferralOffer(raw: unknown): ReferralOfferRead {
       finite(body.referral_bonus_percent) ??
       finite(reward.inviter_reward_percent),
     firstPurchases: finite(reward.inviter_max_conversions),
-    windowDays: finite(reward.friend_purchase_window_days),
     bonusOn:
       typeof reward.referral_bonus_enabled === "boolean"
         ? reward.referral_bonus_enabled
@@ -152,34 +152,54 @@ function isAppOwn(field: ReferralCopyField, text: string): boolean {
 }
 
 /**
- * All eight boxes, trimmed, for one PATCH: what the boxes show is what is
- * saved.
+ * The record the save would leave, all eight boxes trimmed, as this visit
+ * read it. The page judges this record, as the server judges the record it
+ * would leave, so a stored line the app does not serve keeps Save off too.
  *
- * A line nobody changed goes back as it is stored, so a save changes only the
- * lines the operator changed, and the audit trail records only those.
- *
- * A changed line sends both languages, so the pair stays whole (the server
- * refuses half a pair). A changed line whose two boxes are empty or read the
- * app's own words stores nothing: the app goes on serving its own sentence,
- * and a later change to that sentence in the app reaches members.
+ * A line nobody changed stays as it is stored. A changed line keeps both
+ * languages, so the pair stays whole (the server refuses half a pair). A
+ * changed line whose two boxes are empty or read the app's own words stores
+ * nothing: the app goes on serving its own sentence, and a later change to
+ * that sentence in the app reaches members.
+ */
+export function recordAfterSave(
+  draft: ReferralDraft,
+  stored: ReferralCopyDraft,
+): ReferralSaveRecord {
+  const saved = draftFromCopy(stored);
+  const after = {} as ReferralSaveRecord;
+  for (const row of REFERRAL_COPY_ROWS) {
+    if (!lineChanged(row, draft, saved)) {
+      after[row.en] = stored[row.en]?.trim() ?? "";
+      after[row.th] = stored[row.th]?.trim() ?? "";
+      continue;
+    }
+    const en = draft[row.en].trim();
+    const th = draft[row.th].trim();
+    const appOwn = isAppOwn(row.en, en) && isAppOwn(row.th, th);
+    after[row.en] = appOwn ? "" : en;
+    after[row.th] = appOwn ? "" : th;
+  }
+  return after;
+}
+
+/**
+ * What one PATCH sends: both boxes of each line the operator changed, and
+ * nothing for a line nobody touched. The server merges the save into what it
+ * holds, so a line another admin changed since this visit's read keeps their
+ * words, and the audit trail records only what this operator changed.
  */
 export function saveBody(
   draft: ReferralDraft,
   stored: ReferralCopyDraft,
 ): ReferralSaveBody {
   const saved = draftFromCopy(stored);
-  const body = {} as ReferralSaveBody;
+  const after = recordAfterSave(draft, stored);
+  const body: ReferralSaveBody = {};
   for (const row of REFERRAL_COPY_ROWS) {
-    if (!lineChanged(row, draft, saved)) {
-      body[row.en] = stored[row.en]?.trim() ?? "";
-      body[row.th] = stored[row.th]?.trim() ?? "";
-      continue;
-    }
-    const en = draft[row.en].trim();
-    const th = draft[row.th].trim();
-    const appOwn = isAppOwn(row.en, en) && isAppOwn(row.th, th);
-    body[row.en] = appOwn ? "" : en;
-    body[row.th] = appOwn ? "" : th;
+    if (!lineChanged(row, draft, saved)) continue;
+    body[row.en] = after[row.en];
+    body[row.th] = after[row.th];
   }
   return body;
 }
@@ -208,20 +228,21 @@ function serverLength(text: string): number {
 }
 
 /**
- * Field -> what is wrong, judged on what the save would send. The server
- * judges the same record and stays the authority; this is so the operator
- * sees the problem while typing. Any entry keeps Save off.
+ * Field -> what is wrong, judged on the record the save would leave
+ * (`recordAfterSave`). The server judges the record it would leave and stays
+ * the authority; this is so the operator sees the problem while typing. Any
+ * entry keeps Save off.
  *
  * The wording rules first, then the length the server takes: an overlong box
  * is otherwise refused before the wording rules run, in a message that names
  * no line.
  */
 export function saveProblems(
-  body: ReferralSaveBody,
+  after: ReferralSaveRecord,
 ): Partial<Record<ReferralCopyField, string>> {
-  const problems = checkReferralCopyDraft(body);
+  const problems = checkReferralCopyDraft(after);
   for (const field of FIELDS) {
-    const length = serverLength(body[field]);
+    const length = serverLength(after[field]);
     if (problems[field] || length <= MAX_LENGTH[field]) continue;
     problems[field] =
       `Too long for the card: ${length} characters, and this line takes at most ${MAX_LENGTH[field]}. Each Thai vowel and tone mark counts as one.`;
@@ -229,30 +250,77 @@ export function saveProblems(
   return problems;
 }
 
+function rowOf(field: ReferralCopyField) {
+  return REFERRAL_COPY_ROWS.find(
+    (candidate) => candidate.en === field || candidate.th === field,
+  );
+}
+
+/** The locked word a box with text no longer holds, or null. */
+function lostSlot(field: ReferralCopyField, text: string): string | null {
+  const slot = rowOf(field)?.slot;
+  if (!slot || text.trim() === "") return null;
+  return text.includes(`{${slot}}`) ? null : slot;
+}
+
+/**
+ * The line under the four lines' heading: how to get the app's own sentence
+ * back, or why Save is off. One emptied box is half a pair, which the server
+ * refuses, so the board's "Leave a box empty" reads "both boxes" here.
+ */
+export function wordingHelper(
+  problems: Partial<Record<ReferralCopyField, string>>,
+  after: ReferralSaveRecord,
+): string {
+  const fields = FIELDS.filter((field) => problems[field]);
+  if (fields.length === 0) {
+    return "Leave both boxes of a line empty to use the app's own sentence.";
+  }
+  return fields.every((field) => lostSlot(field, after[field]) !== null)
+    ? "Save stays off until every line has its number."
+    : "Save stays off until every line is fixed.";
+}
+
+/** Today's number in a locked word, as the 1C board quotes it. */
+function todayIs(
+  slot: string,
+  numbers: { percent: number | null; limit: number | null },
+): string {
+  if (slot === "percent") {
+    return numbers.percent === null ? "" : ` (${numbers.percent}% today)`;
+  }
+  return numbers.limit === null
+    ? ""
+    : ` (the first ${numbers.limit} approved purchases today)`;
+}
+
+/** What lineMessage reads besides the box. */
+export type LineContext = {
+  draft: ReferralDraft;
+  saved: ReferralDraft;
+  problems: Partial<Record<ReferralCopyField, string>>;
+  refusal: ReferralRefusal | null;
+  readErrors: readonly ReferralLineError[];
+  numbers: { percent: number | null; limit: number | null };
+};
+
 /**
  * The one message under a box, or null.
  *
- * The page's own rule first. A box that lost its locked word is skipped: the
- * BilingualFields kit already turns it red and says so. Then the server's
- * reason, but only while the box still holds the text the server judged.
+ * The page's own rule first; a box that lost its locked word says so in the
+ * 1C board's words, with today's number. Then the server's reason, but only
+ * while the box still holds the text the server judged.
  */
 export function lineMessage(
   field: ReferralCopyField,
-  draft: ReferralDraft,
-  saved: ReferralDraft,
-  problems: Partial<Record<ReferralCopyField, string>>,
-  refusal: ReferralRefusal | null,
-  readErrors: readonly ReferralLineError[],
+  { draft, saved, problems, refusal, readErrors, numbers }: LineContext,
 ): string | null {
   const problem = problems[field];
   if (problem) {
-    const row = REFERRAL_COPY_ROWS.find(
-      (candidate) => candidate.en === field || candidate.th === field,
-    );
-    const text = draft[field].trim();
-    const kitSaysIt =
-      row?.slot != null && text !== "" && !text.includes(`{${row.slot}}`);
-    return kitSaysIt ? null : problem;
+    const slot = lostSlot(field, draft[field]);
+    if (slot === null) return problem;
+    const language = rowOf(field)?.en === field ? "English" : "Thai";
+    return `This line needs {${slot}}. The ${language} line lost {${slot}}. Put it back where the number belongs; it is filled in from what the engine pays${todayIs(slot, numbers)}.`;
   }
   const refused = refusal?.errors.find((error) => error.field === field);
   if (refused && draft[field].trim() === refusal?.draft[field].trim()) {
@@ -389,39 +457,23 @@ export function cardPreview(
   };
 }
 
-export type OtherPageFact = { label: string; value: string; muted?: true };
-
-const NOT_YET = "Not available yet";
-
-/** "Set on other pages": the numbers the card quotes, read only. */
-export function otherPageFacts(read: ReferralOfferRead): OtherPageFact[] {
-  const fact = (label: string, value: string | null): OtherPageFact =>
-    value === null ? { label, value: NOT_YET, muted: true } : { label, value };
-  const { percent, firstPurchases, windowDays, bonusOn } = read;
+/**
+ * "Set on other pages" (1A): where the numbers the card quotes are set, with
+ * today's values. A number the read did not carry is left out, never guessed.
+ */
+export function otherPageLines(read: ReferralOfferRead): string[] {
+  const { percent, firstPurchases } = read;
+  const share = percent === null ? "The inviter's share" : `${percent}%`;
+  let purchases: string;
+  if (firstPurchases === null) {
+    purchases = "How many approved purchases count";
+  } else if (firstPurchases === 1) {
+    purchases = "First approved purchase";
+  } else {
+    purchases = `First ${firstPurchases} approved purchases`;
+  }
   return [
-    fact(
-      "Inviter's share",
-      percent === null ? null : `${percent}% of a friend's cashback`,
-    ),
-    fact(
-      "Paid on a friend's first",
-      firstPurchases === null
-        ? null
-        : `${firstPurchases} approved ${firstPurchases === 1 ? "purchase" : "purchases"}`,
-    ),
-    fact(
-      "Purchase window",
-      windowDays === null
-        ? null
-        : `${windowDays} ${windowDays === 1 ? "day" : "days"} from signing up`,
-    ),
-    fact(
-      "Referral bonus",
-      bonusOn === null
-        ? null
-        : bonusOn
-          ? "On for new sign-ups"
-          : "Off for new sign-ups",
-    ),
+    `${share} and the bonus switch: Referral program`,
+    `${purchases}: set in the payout engine`,
   ];
 }
