@@ -116,10 +116,10 @@ describe("/notifications: the design-mix switch for campaigns (#4239)", () => {
     }
   });
 
-  it("given tab=members (slice 1) > then today's Member emails tab stays", () => {
+  it("given tab=members > then the redesigned page, which opens on Campaigns", () => {
     routeAt("members");
-    expect(screen.getByText("today's tab")).toBeTruthy();
-    expect(screen.queryByTestId("campaigns-page")).toBeNull();
+    expect(screen.getByTestId("campaigns-page")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
   });
 
   it("given every piece of /notifications on > then ops and catalog reach their own pages, and no tab reaches this one", async () => {

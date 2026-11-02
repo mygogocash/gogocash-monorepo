@@ -201,11 +201,11 @@ export function mergeCompareRows(
  * The kept balance after the merge: the two cut balances added in whole
  * satang, never rounded (#3106), as the contract and the mock add them.
  *
- * #4336 may change this rule. Moving the raw wallet rows and cutting once
- * gives 1,385.748 → 1,385.74 THB for the mock's pair, where adding the two cut
- * balances gives 1,385.73 THB. The server PR picks one rule for both the
- * preview and the 10D result; if it changes what the page should show, it
- * leaves a note on #4337 and this function follows it.
+ * The rule is settled (#4336 slice B1): the 10A preview and the 10D result
+ * both show this sum. The kept wallet itself then reads its raw total cut
+ * once, which can differ from it by 0.01 either way once a balance is below
+ * 0 (the contract's money note): 1,385.748 → 1,385.74 THB for the mock's
+ * pair, against 1,385.73 THB here.
  */
 export function mergedWalletBalance(
   kept: AdminV2MemberMergeAccount,

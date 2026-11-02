@@ -18,6 +18,7 @@ import Notice from "../ui/Notice";
 import {
   CUSTOM_ROLE_AREAS,
   STARTING_SETS,
+  actionCountLine,
   draftChanged,
   heldLeftOutNote,
   limitToCustomRole,
@@ -70,7 +71,8 @@ function initialStart(target: RoleEditorTarget): Start {
 
 /**
  * Board 1C, Make a role (and Edit, the same panel for a custom role): the
- * name, what it is for, where it starts from, and the ticks. The ticks offer
+ * name, where it starts from, what it is for, the ticks, and a running count
+ * of the ticks over the buttons. The ticks offer
  * only what a custom role may hold (D6, #4348); a ready set or a built-in role
  * is cut down to that, and the panel names what it left out. A custom role
  * saved before the list shrank keeps those actions on a rename; the note says
@@ -165,6 +167,8 @@ export default function RoleEditorPanel({
   }
 
   const title = editing ? `Edit ${editing.label}` : "Make a role";
+  /** Board 1C's running count, named for the role as typed so far. */
+  const countName = label.trim() || (editing ? editing.label : "New role");
   const actionsProblemId = `${idPrefix}-actions-problem`;
 
   return (
@@ -185,6 +189,9 @@ export default function RoleEditorPanel({
               {error}
             </p>
           ) : null}
+          <p className="text-ggc-caption text-ggc-ink-muted m-0">
+            {`${countName}: ${actionCountLine(permissions.length)}`}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={busy} onClick={submit}>
               {editing ? "Save role" : "Make role"}
@@ -198,7 +205,7 @@ export default function RoleEditorPanel({
     >
       <FormField
         id={labelId}
-        label="Role name"
+        label="Name"
         value={label}
         disabled={busy}
         state={problems.label ? "invalid" : "default"}
@@ -207,20 +214,6 @@ export default function RoleEditorPanel({
         }
         onChange={(event: ChangeEvent<HTMLInputElement>) =>
           setLabel(event.target.value)
-        }
-      />
-      <FormField
-        id={descriptionId}
-        as="textarea"
-        label="What it is for"
-        optional
-        rows={2}
-        value={description}
-        disabled={busy}
-        state={problems.description ? "invalid" : "default"}
-        help={problems.description ?? "Up to 200 characters."}
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-          setDescription(event.target.value)
         }
       />
       {editing ? null : (
@@ -236,6 +229,20 @@ export default function RoleEditorPanel({
           }
         />
       )}
+      <FormField
+        id={descriptionId}
+        as="textarea"
+        label="What it is for"
+        optional
+        rows={2}
+        value={description}
+        disabled={busy}
+        state={problems.description ? "invalid" : "default"}
+        help={problems.description ?? "Up to 200 characters."}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+          setDescription(event.target.value)
+        }
+      />
       {leftOutNote ? (
         <div role="note">
           <Notice tone="rule">{leftOutNote}</Notice>

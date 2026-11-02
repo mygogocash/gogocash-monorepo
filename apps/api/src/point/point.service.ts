@@ -129,6 +129,7 @@ import {
   isAccountClosed,
   isWalletFrozen,
 } from 'src/admin/wallets/frozen-wallet-refusal';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
@@ -908,14 +909,16 @@ export class PointService {
   /**
    * #5124: lock the grant recipient's member row inside the grant transaction
    * and refuse a closed account or a frozen wallet. Throws to write nothing.
+   * #4336 (#5199 review M2): a merged account is not locked: refused too.
    */
   private async assertAdminPointRecipientOpen(
     recipientId: string,
     session: ClientSession,
   ): Promise<void> {
+    const memberId = new Types.ObjectId(recipientId);
     const member = await this.userModel
       .findOneAndUpdate(
-        { _id: new Types.ObjectId(recipientId) },
+        { _id: memberId, ...NOT_MERGED },
         { $inc: { withdraw_lock_seq: 1 } },
         {
           returnDocument: 'after',
@@ -926,6 +929,7 @@ export class PointService {
       .lean()
       .exec();
     if (!member) {
+      await refuseIfMerged(this.userModel, memberId, session);
       throw new BadRequestException('That member does not exist.');
     }
     if (isAccountClosed(member)) {

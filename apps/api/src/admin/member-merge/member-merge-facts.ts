@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import {
   ADMIN_V2_MEMBER_MERGE_ENTITLEMENT_ID,
   ADMIN_V2_MEMBER_MERGE_FACTS,
@@ -10,6 +12,11 @@ import {
   type AdminV2MemberMergeStore,
 } from '@gogocash/contracts';
 
+import {
+  assertInScope,
+  marketCodesOf,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { isSyntheticFirebaseId } from 'src/auth/social-link-policy';
 import { resolveGoGoPassBenefitEnvironment } from 'src/customer-billing/gogopass-benefits';
 import { isCountedMobile } from 'src/user/sign-in-methods';
@@ -19,6 +26,44 @@ import { isCountedMobile } from 'src/user/sign-in-methods';
  * sheet (`packages/contracts/src/admin-v2-member-merge.ts`). No reads here;
  * MemberMergePreviewService loads the rows.
  */
+
+/**
+ * The only `users` fields read before the scope check (#4336 slice B1, L1 of
+ * the #5165 review): no contact or sign-in field of a member outside the
+ * admin's markets is loaded.
+ */
+export const MEMBER_MERGE_SCOPE_PROJECTION = { _id: 1, market: 1 } as const;
+
+/**
+ * Both stored forms of a member id. `user_id` on withdraws, withdraw methods,
+ * conversions, points and memberships is a Mixed path (#2867,
+ * `audit/mixed-object-id-paths.ts`) that Mongoose does not cast, so a filter
+ * on one form misses rows stored in the other.
+ */
+export function memberMergeIdForms(id: Types.ObjectId): {
+  $in: [Types.ObjectId, string];
+} {
+  return { $in: [id, id.toHexString()] };
+}
+
+/**
+ * The name shown for the account a closed account went into (L5 of the #5165
+ * review): it is a third member, so its name only inside the admin's
+ * markets, its id otherwise or when the row is gone.
+ */
+export function memberMergeKeptName(
+  kept: MemberMergeUserRow | null,
+  keptId: Types.ObjectId,
+  access: AdminGeoAccess,
+): string {
+  if (!kept) return keptId.toHexString();
+  try {
+    assertInScope(marketCodesOf(kept), access.countrySet);
+  } catch {
+    return keptId.toHexString();
+  }
+  return memberMergeName(kept);
+}
 
 /** The `users` fields the preview reads. Nothing else leaves Mongo. */
 export const MEMBER_MERGE_USER_PROJECTION = {
@@ -242,7 +287,7 @@ function isGoGoPassRow(
  * reads as one the kept account "keeps". `renews` is RevenueCat's
  * `will_renew`, the flag decision A blocks on.
  */
-export function memberMergeGoGoPass(
+function memberMergeGoGoPass(
   row: MemberMergeMembershipRow | null,
   now: Date,
   env: NodeJS.ProcessEnv = process.env,
@@ -258,6 +303,82 @@ export function memberMergeGoGoPass(
     renewsAt: endDate.toISOString(),
     store: storeOf(row.provider_store),
   };
+}
+
+/** The later date first; a missing date last. */
+function laterFirst(left: Date | null, right: Date | null): number {
+  return (right?.getTime() ?? -Infinity) - (left?.getTime() ?? -Infinity);
+}
+
+/**
+ * The member's GoGoPass from all of their `memberships` rows (#4336 slice B1,
+ * L3 of the #5165 review). `memberships.user_id` is Mixed (#2867) and its
+ * unique index treats an ObjectId and its hex string as different keys, so a
+ * member can hold one row under each form: a legacy admin row under the
+ * string and the RevenueCat projector's row under the ObjectId. Every row is
+ * read; the pass is chosen by rule, never by which row Mongo returns first: a
+ * renewing pass wins (so `both_gogopass` cannot be skipped), then the later
+ * period end, then the store name.
+ */
+export function memberMergeGoGoPassOf(
+  rows: readonly MemberMergeMembershipRow[],
+  now: Date,
+  env: NodeJS.ProcessEnv = process.env,
+): AdminV2MemberMergeGoGoPass | null {
+  const passes = rows
+    .map((row) => memberMergeGoGoPass(row, now, env))
+    .filter((pass): pass is AdminV2MemberMergeGoGoPass => pass !== null);
+  passes.sort(
+    (left, right) =>
+      Number(right.renews) - Number(left.renews) ||
+      laterFirst(new Date(left.renewsAt), new Date(right.renewsAt)) ||
+      String(left.store).localeCompare(String(right.store)),
+  );
+  return passes[0] ?? null;
+}
+
+/**
+ * The admin-granted membership the label names when there is no current
+ * pass: a current, active, non-RevenueCat row, the latest end first, then the
+ * tier id, so two rows under the two id forms always give the same answer.
+ */
+export function memberMergeTierRow(
+  rows: readonly MemberMergeMembershipRow[],
+  now: Date,
+): MemberMergeMembershipRow | null {
+  const current = rows.filter((row) => {
+    const endDate = validDate(row.end_date);
+    return (
+      row.source !== 'revenuecat' &&
+      text(row.status).toLowerCase() === 'active' &&
+      endDate !== null &&
+      endDate.getTime() > now.getTime()
+    );
+  });
+  current.sort(
+    (left, right) =>
+      laterFirst(validDate(left.end_date), validDate(right.end_date)) ||
+      String(left.tier_id).localeCompare(String(right.tier_id)),
+  );
+  return current[0] ?? null;
+}
+
+/**
+ * Where `users.merged_into_user_id` points (#4336 slice B1, L4 of the #5165
+ * review). Fails closed: any stored value other than null or absent means the
+ * account was merged. A value that is not an id still reads as merged, with no
+ * id to name, so a wrong-typed write can never reopen a closed account.
+ */
+export type MemberMergePointer =
+  { merged: false } | { merged: true; keptId: Types.ObjectId | null };
+
+export function memberMergePointer(value: unknown): MemberMergePointer {
+  if (value === undefined || value === null) return { merged: false };
+  if (value instanceof Types.ObjectId) return { merged: true, keptId: value };
+  if (typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value)) {
+    return { merged: true, keptId: new Types.ObjectId(value.toLowerCase()) };
+  }
+  return { merged: true, keptId: null };
 }
 
 /**

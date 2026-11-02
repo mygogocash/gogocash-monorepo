@@ -1059,18 +1059,18 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     }
   });
 
-  it("slice 1: Member emails stays today's tab, linked for a Super Admin only", async () => {
+  it("the Member emails switch is a Super Admin's only, and no link leads to today's tab", async () => {
     renderPage();
     await screen.findByRole("table", { name: "Campaigns" });
-    expect(screen.getByRole("link", { name: "Member emails" })).toHaveAttribute(
-      "href",
-      "/notifications?tab=members",
-    );
+    expect(
+      screen.getByRole("radio", { name: "Member emails" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Member emails" })).toBeNull();
     cleanup();
     h.apiRole = "approver";
     renderPage();
     await screen.findByRole("table", { name: "Campaigns" });
-    expect(screen.queryByRole("link", { name: "Member emails" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Member emails" })).toBeNull();
   });
 
   it("every control has an accessible name: the list, a campaign, a question and New campaign", async () => {

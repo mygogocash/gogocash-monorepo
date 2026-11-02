@@ -7,10 +7,10 @@ import CampaignsPage from "./CampaignsPage";
 
 /**
  * Tabs of /notifications this route hands back to today's page: `ops` (page
- * 78) and `catalog` (page 79) have their own tab routes, and `members` stays
- * today's Member emails tab until slice 2 builds board 1E.
+ * 78) and `catalog` (page 79) have their own tab routes. `members` opens this
+ * page on Campaigns: board 1E is read only when a Super Admin opens it.
  */
-const LEGACY_TABS = new Set(["ops", "catalog", "members"]);
+const LEGACY_TABS = new Set(["ops", "catalog"]);
 
 /**
  * Tab 50, Campaigns and email (#4239): `/notifications` with the `campaigns`

@@ -11,6 +11,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { fetchAdminEmailMembers } from "@/lib/adminEmailsApi";
 import {
   approveNotificationCampaign,
   cancelNotificationCampaign,
@@ -20,6 +21,8 @@ import {
   sendNotificationCampaign,
   updateNotificationCampaign,
 } from "@/lib/notificationCampaignApi";
+
+import { MEMBER_EMAILS_PAGE_SIZE } from "./campaignsModel";
 
 /** Every read on this page sits under this key. */
 const ROOT = ["admin", "campaigns"] as const;
@@ -112,4 +115,24 @@ export type CampaignWrites = ReturnType<typeof useCampaignWrites>;
 /** True while any campaign write runs. */
 export function useWriting(): boolean {
   return useIsMutating({ mutationKey: WRITE_KEY }) > 0;
+}
+
+/**
+ * GET /admin/emails/members (board 1E). Every answered read writes one
+ * access-log entry on the API (admin-emails.controller.ts), so the page
+ * reads only while the list is open, once per opening and per page: never
+ * from a cache, never again behind the admin's back, never retried.
+ */
+export function useMemberEmails(market: string, page: number) {
+  return useQuery({
+    queryKey: [...ROOT, "member-emails", market, page],
+    queryFn: () =>
+      fetchAdminEmailMembers(market, page, MEMBER_EMAILS_PAGE_SIZE),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
 }
