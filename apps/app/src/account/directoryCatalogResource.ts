@@ -41,6 +41,8 @@ export function mapCatalogBrandsToDirectoryStores(
     position: index + 1,
     showGrabCoupon: brand.showGrabCoupon,
     expireInDays: brand.expireInDays,
+    isPlatform: brand.isPlatform,
+    isTopBrand: brand.isTopBrand,
     shopType: "normal" as const,
     tint: brand.tint,
   }));

@@ -1,0 +1,424 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { HeldConversionRow } from "@/lib/api/moneyOperationsApi";
+
+const api = vi.hoisted(() => ({
+  previewHeldConversion: vi.fn(),
+  decideHeldConversion: vi.fn(),
+}));
+
+vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/moneyOperationsApi")>()),
+  previewHeldConversion: api.previewHeldConversion,
+  decideHeldConversion: api.decideHeldConversion,
+}));
+
+import HeldDecision from "./HeldDecision";
+import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
+
+const REASON = "Matched the order in the partner export";
+const KEY_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
+const TICK = "I read the click proof above";
+const STALE =
+  "This record changed after you previewed it. Nothing was written. Preview it again.";
+const FORBIDDEN =
+  "You don't have permission for this action. Ask an administrator if you need access.";
+
+function board(id: string): HeldConversionRow {
+  const row = BOARD_ROWS.find((candidate) => candidate.conversion_id === id);
+  if (!row) throw new Error(`no board row ${id}`);
+  return row;
+}
+
+function renderDecision(row: HeldConversionRow) {
+  const onDecided = vi.fn();
+  const onListChanged = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <HeldDecision
+        row={row}
+        onDecided={onDecided}
+        onListChanged={onListChanged}
+      />
+    </QueryClientProvider>,
+  );
+  return { onDecided, onListChanged };
+}
+
+/** The decide request bodies, in order. */
+function sentBodies(): Record<string, unknown>[] {
+  return api.decideHeldConversion.mock.calls.map(
+    ([body]) => body as Record<string, unknown>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
+  it("1B · draws Release and Keep from the preview, Keep first, and sends nothing before the reason and the tick", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    const release = await screen.findByRole("radio", { name: "Release" });
+    const keep = screen.getByRole("radio", { name: "Keep on hold" });
+    expect(api.previewHeldConversion).toHaveBeenCalledWith("90401");
+    expect(release).toBeEnabled();
+    expect(release).not.toBeChecked();
+    expect(keep).toBeChecked();
+    expect(release).toHaveAccessibleDescription(
+      "Gives back the status the partner reported: Approved. The member can withdraw it at once.",
+    );
+    expect(keep).toHaveAccessibleDescription(
+      "Stays held and unpaid. A later reviewed release is still possible.",
+    );
+    const tick = screen.getByRole("checkbox", { name: TICK });
+    const action = screen.getByRole("button", { name: "Keep on hold" });
+    expect(tick).toBeDisabled();
+    expect(action).toBeDisabled();
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      "too short",
+    );
+    expect(tick).toBeDisabled();
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      " but long enough now",
+    );
+    expect(tick).toBeEnabled();
+    expect(action).toBeDisabled();
+    expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("1B · Release sends exactly the DTO's six fields: the preview token, the trimmed reason and a fresh key", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    api.decideHeldConversion.mockResolvedValue({
+      released: true,
+      conversion_id: "90401",
+      restored_status: "approved",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000001",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided, onListChanged } = renderDecision(board("90401"));
+    await user.click(await screen.findByRole("radio", { name: "Release" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      `  ${REASON}  `,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    );
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    expect(sentBodies()).toEqual([
+      {
+        conversion_id: "90401",
+        decision: "release",
+        reason: REASON,
+        confirm: true,
+        preview_token: "tok-90401-aaaaaaaa",
+        idempotency_key: expect.stringMatching(KEY_SHAPE),
+      },
+    ]);
+    expect(onDecided).toHaveBeenCalledWith(
+      "You released conversion 90401. It now shows the partner's status: Approved. Saved in Platform activity.",
+    );
+    expect(onListChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("1B · Keep sends keep with the reason and reports it", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90452")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      conversion_id: "90452",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000002",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90452"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() =>
+      expect(onDecided).toHaveBeenCalledWith(
+        "You kept conversion 90452 on hold. Saved in Platform activity.",
+      ),
+    );
+    expect(sentBodies()[0]).toMatchObject({
+      conversion_id: "90452",
+      decision: "keep",
+      reason: REASON,
+      confirm: true,
+      preview_token: "tok-90452-aaaaaaaa",
+    });
+  });
+
+  it("1C · the partner rejected it: Release is off with the server's reason and Keep stays on", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90433")));
+    renderDecision(board("90433"));
+    const release = await screen.findByRole("radio", { name: "Release" });
+    expect(release).toBeDisabled();
+    expect(release).toHaveAccessibleDescription(
+      "Cannot release. The partner rejected it.",
+    );
+    const keep = screen.getByRole("radio", { name: "Keep on hold" });
+    expect(keep).toBeEnabled();
+    expect(keep).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Keep on hold" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+  });
+
+  it("1C · a USD payout waiting for the day's exchange rate: Release is off and Keep stays on", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90480")));
+    renderDecision(board("90480"));
+    const release = await screen.findByRole("radio", { name: "Release" });
+    expect(release).toBeDisabled();
+    expect(release).toHaveAccessibleDescription(
+      "Cannot release. Waiting for the day's exchange rate.",
+    );
+    expect(screen.getByRole("radio", { name: "Keep on hold" })).toBeEnabled();
+  });
+
+  it("1C · the preview's answer wins: a row the list showed releasable is off when the server now says it cannot", async () => {
+    api.previewHeldConversion.mockResolvedValue(
+      heldPreview(
+        heldRow({
+          conversion_id: "90401",
+          payout: "1290.00",
+          awaiting_fx: true,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "fx_pending",
+          },
+        }),
+      ),
+    );
+    renderDecision(board("90401"));
+    expect(
+      await screen.findByRole("radio", { name: "Release" }),
+    ).toBeDisabled();
+  });
+
+  it("nothing to decide when the server allows neither", async () => {
+    api.previewHeldConversion.mockResolvedValue(
+      heldPreview(
+        heldRow({
+          open_hold: false,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "already_released",
+          },
+        }),
+      ),
+    );
+    renderDecision(board("90411"));
+    expect(
+      await screen.findByText(
+        "Nothing to decide: this conversion is no longer an open hold.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Keep on hold" })).toBeDisabled();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: TICK })).toBeNull();
+  });
+
+  it("no preview token, no decide: the tick and the button stay off", async () => {
+    api.previewHeldConversion.mockResolvedValue(
+      heldPreview(board("90401"), null),
+    );
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    expect(screen.getByRole("checkbox", { name: TICK })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Keep on hold" })).toBeDisabled();
+    expect(api.decideHeldConversion).not.toHaveBeenCalled();
+  });
+
+  it("a refused decide shows the server's words; the retry is a new attempt: new key, new preview, same reason", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(heldPreview(board("90401"), "tok-90401-first-000"))
+      .mockResolvedValueOnce(
+        heldPreview(board("90401"), "tok-90401-second-00"),
+      );
+    api.decideHeldConversion
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: STALE },
+      })
+      .mockResolvedValueOnce({
+        kept: true,
+        conversion_id: "90401",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000003",
+        replayed: false,
+      });
+    const user = userEvent.setup();
+    const { onDecided, onListChanged } = renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(STALE);
+    expect(onListChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    expect(await screen.findByRole("textbox", { name: "Reason" })).toHaveValue(
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    const [first, second] = sentBodies();
+    expect(first.preview_token).toBe("tok-90401-first-000");
+    expect(second.preview_token).toBe("tok-90401-second-00");
+    expect(second.reason).toBe(REASON);
+    expect(second.idempotency_key).toEqual(expect.stringMatching(KEY_SHAPE));
+    expect(second.idempotency_key).not.toBe(first.idempotency_key);
+    expect(onListChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 200 refusal reads its code as words, re-reads the list, and the retry is a new attempt with a new key", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    api.decideHeldConversion.mockResolvedValue({
+      released: false,
+      reason: "fx_pending",
+      operation_status: "refused",
+      idempotency_key: "server-echo-0000004",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided, onListChanged } = renderDecision(board("90401"));
+    await user.click(await screen.findByRole("radio", { name: "Release" }));
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), REASON);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not done: Waiting for the day's exchange rate.",
+    );
+    expect(onListChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    await user.click(await screen.findByRole("checkbox", { name: TICK }));
+    await user.click(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    );
+    await waitFor(() =>
+      expect(api.decideHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = sentBodies();
+    expect(second.idempotency_key).not.toBe(first.idempotency_key);
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+
+  it("no answer from the server: the retry reuses the same key and preview, and the list is not read again", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    api.decideHeldConversion
+      .mockRejectedValueOnce(
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+      )
+      .mockResolvedValueOnce({
+        kept: true,
+        conversion_id: "90401",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000005",
+        replayed: true,
+      });
+    const user = userEvent.setup();
+    const { onDecided, onListChanged } = renderDecision(board("90401"));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      REASON,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+    expect(onListChanged).not.toHaveBeenCalled();
+    expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    const [first, second] = sentBodies();
+    expect(second.idempotency_key).toBe(first.idempotency_key);
+    expect(second.preview_token).toBe(first.preview_token);
+  });
+
+  it("the preview's own refusal shows the server's words, and Try again asks again", async () => {
+    api.previewHeldConversion
+      .mockRejectedValueOnce({
+        status: 403,
+        data: { statusCode: 403, message: FORBIDDEN },
+      })
+      .mockResolvedValueOnce(heldPreview(board("90401")));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load the decision");
+    expect(alert).toHaveTextContent(FORBIDDEN);
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("radio", { name: "Release" }),
+    ).toBeInTheDocument();
+    expect(api.previewHeldConversion).toHaveBeenCalledTimes(2);
+  });
+
+  it("A11y · the cards are one named group and every control has a name", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    renderDecision(board("90401"));
+    const group = await screen.findByRole("group", {
+      name: "Release or keep on hold",
+    });
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", { name: "Your decision" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Reason" }),
+    ).toHaveAccessibleDescription(
+      "At least 10 characters. Saved in Platform activity.",
+    );
+    for (const button of screen.getAllByRole("button")) {
+      const name =
+        button.getAttribute("aria-label") ?? button.textContent ?? "";
+      expect(name.trim().length).toBeGreaterThan(0);
+    }
+  });
+});

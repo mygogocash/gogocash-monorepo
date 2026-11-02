@@ -1,0 +1,244 @@
+"use client";
+
+import { useId, useState, type ReactNode } from "react";
+
+import Button from "../ui/Button";
+import KeyValueList, { type KeyValueItem } from "../ui/KeyValueList";
+import StateBlock from "../ui/StateBlock";
+import RulesEditor, { PayoutsValue } from "./RulesEditor";
+import {
+  draftFrom,
+  hasPeriod,
+  isRefusal,
+  periodLines,
+  periodStatus,
+  ruleLines,
+  serverWords,
+  type Programme,
+} from "./referralProgramModel";
+
+const CARD =
+  "rounded-ggc-xl bg-ggc-surface flex flex-col gap-4 border px-5 py-5";
+const RULES_LINE =
+  "What a member earns when a friend they invited shops. GoGoCash pays it from its own fee, so the friend's cashback is untouched.";
+const EDIT_LINE =
+  "Only the boxes can change. The window and the bonus switch apply to friends who sign up from now on.";
+const PERIOD_LINE =
+  "A short window with its own conversions and cap, for friends who join inside it.";
+
+type Props = {
+  programme: Programme | null;
+  pending: boolean;
+  /** A read is in flight: the card shows its loading state over any cached value. */
+  fetching: boolean;
+  error: unknown;
+  onRetry: () => void;
+  /** Super Admin only: the route is `@Roles('superadmin')` (point.controller.ts). */
+  canChange: boolean;
+  onSaved: () => void;
+  onPlan: () => void;
+  onPause: () => void;
+  onResume: () => void;
+};
+
+function CardHead({
+  id,
+  title,
+  text,
+  action,
+}: {
+  id: string;
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
+        <h2
+          id={id}
+          className="text-ggc-section-title text-ggc-ink m-0 font-bold"
+        >
+          {title}
+        </h2>
+        <p className="text-ggc-body text-ggc-ink-muted m-0">{text}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** A refusal's words, with no Try again: asking again cannot change the answer. */
+function Refusal({ error }: { error: unknown }) {
+  return (
+    <p className="text-ggc-body text-ggc-ink-muted m-0">{serverWords(error)}</p>
+  );
+}
+
+/** Board 1A's two Super Admin cards, How inviters earn and Special bonus period, from one read. */
+export default function ProgrammeCards({
+  programme,
+  pending,
+  fetching,
+  error,
+  onRetry,
+  canChange,
+  onSaved,
+  onPlan,
+  onPause,
+  onResume,
+}: Props) {
+  const rulesId = useId();
+  const periodId = useId();
+  const [editing, setEditing] = useState(false);
+  const [nowMs] = useState(() => Date.now());
+  const draft = programme ? draftFrom(programme) : null;
+  // While a read runs, the cached state is not shown and Edit, Pause and Resume are off.
+  // An open editor keeps its own copy, so a read that lands meanwhile does not disturb it.
+  const reading = fetching && !editing;
+
+  let rules: ReactNode;
+  let period: ReactNode;
+  if (error) {
+    rules = isRefusal(error) ? (
+      <Refusal error={error} />
+    ) : (
+      <StateBlock
+        variant="error"
+        what="how inviters earn"
+        reason={serverWords(error)}
+        onRetry={onRetry}
+      />
+    );
+    period = isRefusal(error) ? (
+      <Refusal error={error} />
+    ) : (
+      <StateBlock
+        variant="error"
+        what="the special bonus period"
+        reason={serverWords(error)}
+        onRetry={onRetry}
+      />
+    );
+  } else if (pending || !programme || reading) {
+    rules = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={8}
+        label="Loading how inviters earn"
+      />
+    );
+    period = (
+      <StateBlock
+        variant="loading"
+        shape="lines"
+        count={2}
+        label="Loading the special bonus period"
+      />
+    );
+  } else {
+    rules =
+      editing && draft ? (
+        <RulesEditor
+          programme={programme}
+          initial={draft}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onSaved();
+          }}
+        />
+      ) : (
+        <KeyValueList
+          labelWidth={170}
+          parts={[
+            {
+              items: [
+                ...ruleLines(programme),
+                {
+                  label: "Payouts",
+                  value: (
+                    <PayoutsValue
+                      paused={programme.paused}
+                      onPause={canChange ? onPause : undefined}
+                      onResume={canChange ? onResume : undefined}
+                    />
+                  ),
+                },
+              ],
+            },
+          ]}
+        />
+      );
+    if (hasPeriod(programme.period)) {
+      const items: KeyValueItem[] = periodLines(
+        programme.period,
+        programme.percent,
+      );
+      const status = periodStatus(programme.period, nowMs);
+      if (status) items.unshift({ label: "Status", pill: status });
+      period = <KeyValueList labelWidth={170} parts={[{ items }]} />;
+    } else {
+      period = (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">None planned</p>
+      );
+    }
+  }
+
+  const editButton =
+    canChange && programme && !editing ? (
+      <Button
+        variant="secondary"
+        size="header"
+        icon="sliders"
+        disabled={draft === null || reading}
+        title={
+          draft === null
+            ? "Some rules did not load, so they cannot be edited"
+            : undefined
+        }
+        aria-label="Edit how inviters earn"
+        onClick={() => setEditing(true)}
+      >
+        Edit
+      </Button>
+    ) : undefined;
+  const planButton =
+    canChange && programme ? (
+      <Button
+        variant="secondary"
+        size="header"
+        icon="calendar"
+        onClick={onPlan}
+      >
+        Plan a bonus period
+      </Button>
+    ) : undefined;
+
+  return (
+    <>
+      <section
+        aria-labelledby={rulesId}
+        className={`${CARD} ${editing ? "border-ggc-accent" : "border-ggc-line"}`}
+      >
+        <CardHead
+          id={rulesId}
+          title="How inviters earn"
+          text={editing ? EDIT_LINE : RULES_LINE}
+          action={editButton}
+        />
+        {rules}
+      </section>
+      <section aria-labelledby={periodId} className={`${CARD} border-ggc-line`}>
+        <CardHead
+          id={periodId}
+          title="Special bonus period"
+          text={PERIOD_LINE}
+          action={planButton}
+        />
+        {period}
+      </section>
+    </>
+  );
+}

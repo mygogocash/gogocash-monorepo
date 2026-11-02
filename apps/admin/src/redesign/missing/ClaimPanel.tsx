@@ -56,6 +56,8 @@ type Props = {
   row: MissingOrderClaim | undefined;
   countrySet: unknown;
   canFetch: boolean;
+  /** `brands:manage`: the tick and the note box. Without it the panel reads only. */
+  canWrite: boolean;
   /** The signed-in admin's name, for the record line a tick writes. */
   adminName: string | null;
   onClose: () => void;
@@ -73,6 +75,7 @@ export default function ClaimPanel({
   row,
   countrySet,
   canFetch,
+  canWrite,
   adminName,
   onClose,
 }: Props) {
@@ -103,6 +106,7 @@ export default function ClaimPanel({
         <ClaimBody
           key={detailQ.data.id}
           claim={detailQ.data}
+          canWrite={canWrite}
           adminName={adminName}
         />
       ) : detailQ.isError ? (
@@ -129,9 +133,11 @@ function lowerFirst(text: string) {
 
 function ClaimBody({
   claim,
+  canWrite,
   adminName,
 }: {
   claim: MissingOrderClaim;
+  canWrite: boolean;
   adminName: string | null;
 }) {
   const qc = useQueryClient();
@@ -156,7 +162,9 @@ function ClaimBody({
   const note = trackingNote(claim);
   const tracking = claim.partnerTracking ?? null;
   const answer = partnerAnswer(claim);
-  const canFile = canFileWithPartner(claim);
+  const fileable = canFileWithPartner(claim);
+  // A viewer still sees what to file (the member tag), never the tick.
+  const canFile = canWrite && fileable;
   const record = claim.partnerSubmittedAt
     ? {
         by: claim.partnerSubmittedByName?.trim() || "an admin",
@@ -191,7 +199,7 @@ function ClaimBody({
       value: formatMoney(claim.orderAmount, claim.currency || "THB"),
       copy: { text: String(claim.orderAmount), label: "Copy sale amount" },
     },
-    ...(canFile
+    ...(fileable
       ? [
           {
             label: "Member tag (Sub ID 1)",
@@ -237,6 +245,15 @@ function ClaimBody({
               {
                 label: answer.dateLabel,
                 value: formatDateTimeLine(answer.date),
+              },
+            ]
+          : []),
+        ...(answer.cashback
+          ? [
+              {
+                label: "Member's cashback",
+                value: answer.cashback.text,
+                tone: answer.cashback.tone,
               },
             ]
           : []),
@@ -396,7 +413,7 @@ function ClaimBody({
       <div className="flex flex-col gap-2">
         <NotesTimeline
           notes={notes}
-          onAddNote={(text) => addNote.mutate(text)}
+          onAddNote={canWrite ? (text) => addNote.mutate(text) : undefined}
         />
         {addNote.isError ? (
           <p role="alert" className="text-ggc-body text-ggc-danger m-0">

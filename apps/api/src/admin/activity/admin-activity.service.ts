@@ -25,6 +25,7 @@ import {
 } from './admin-activity-read';
 import {
   ADMIN_ACTIVITY_EXPORT_MAX_ROWS,
+  parseActivityChanges,
   renderActivityCsv,
   type ActivityExportRow,
 } from './admin-activity-export';
@@ -61,6 +62,8 @@ export type ListActivityQuery = {
   action?: string;
   entity_type?: string;
   entity_id?: string;
+  /** #3982: brand + its programmes. */
+  brand_id?: string;
   search?: string;
   include_reads?: boolean | string;
 };
@@ -157,10 +160,15 @@ export class AdminActivityService {
       this.activityModel.countDocuments(filter).exec(),
     ]);
 
-    const data = rows.map((row) => ({
-      ...row,
-      metadata: this.redactMetadata(row.metadata),
-    }));
+    const data = rows.map((row) => {
+      const metadata = this.redactMetadata(row.metadata);
+      return {
+        ...row,
+        metadata,
+        // #3960: same parser as the CSV export's changes column.
+        changes: parseActivityChanges(metadata),
+      };
+    });
 
     return { data, total, page, limit };
   }
@@ -237,11 +245,17 @@ export class AdminActivityService {
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'entity_id',
     );
+    const brandId = this.boundedText(
+      query.brand_id,
+      ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
+      'brand_id',
+    );
 
     const includeReads =
       query.include_reads === true ||
       query.include_reads === 'true' ||
       Boolean(entityId) ||
+      Boolean(brandId) ||
       (typeof action === 'string' && isAdminReadAction(action));
     if (!includeReads) {
       filter.access_kind = { $ne: 'read' };
@@ -266,7 +280,18 @@ export class AdminActivityService {
     }
 
     const extra: Record<string, unknown>[] = [];
-    if (entityId) {
+    if (brandId) {
+      // #3982: brand info rows + every programme event stamped with this brand.
+      // Drop a conflicting entity_type so the brand page can ask by brand alone.
+      delete filter.entity_type;
+      extra.push({
+        $or: [
+          { entity_type: 'brand', entity_id: brandId },
+          { 'metadata.brand_id': brandId },
+          { 'metadata.subject_ids': brandId },
+        ],
+      });
+    } else if (entityId) {
       extra.push({
         $or: [{ entity_id: entityId }, { 'metadata.subject_ids': entityId }],
       });

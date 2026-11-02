@@ -28,11 +28,20 @@
 //                                     GHSA-crvj-82cr-hjcx)
 //   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
 //   hono < 4.13.7                     (GHSA-hxh3-vqpv-xpqv)
+//   #180 zod < 4.6.6                  (GHSA-mrhx-c7xc-m3w5 / CVE-2023-54404)
 //   ip-address <= 10.7.0              (GHSA-rpw4-54j3-4h4q / GHSA-2vr4-cq9g-pvrc /
 //                                     GHSA-j6r3-76f7-8jcv / GHSA-h3mg-xc3c-68pw)
 //   js-yaml 5.0.0–5.4.0               (GHSA-r3ph-w7gj-g6xm)
 //   dompurify <= 3.4.15               (GHSA-6688-9rhm-gjv2 / GHSA-p98j-92pf-mc4p)
 //   @grpc/grpc-js < 1.13.6            (GHSA-m9gg-hp2v-232j / GHSA-f596-whhp-79r4)
+//   #178/#179/#187/#191 happy-dom < 21.0.4 (GHSA-834v-8h66-3h79 /
+//                                     GHSA-c8p4-j97h-3vg8)
+//   #182 body-parser 1.x < 1.20.9     (GHSA-27r3-jxmh-p828, the firebase-tools
+//                                     and exegesis dev copies)
+//   #183-#186 fast-uri 3.x < 3.1.9    (GHSA-w74x-v6f9-j3xg / GHSA-xhq7-xmqj-769h /
+//                                     GHSA-wjr9-j795-jxcr / GHSA-333x-w4r6-6crp)
+//   #177 ip-address <= 10.7.3         (GHSA-rxp7-6hxx-x8q5)
+//   #190 @hono/node-server < 2.1.3    (GHSA-rmxm-3fg6-px4f)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -250,6 +259,115 @@ test("manifest > csv-parse > override pins the patched floor", () => {
   );
 });
 
+// Dependabot #180 (CVE-2023-54404): zod before 4.6.6 parses every element of an
+// oversized array, map or set, recording an issue per failing element, so an
+// oversized input can exhaust memory. 4.6.6 rejects a container over its
+// declared size bound (.max, .length or .size) before parsing any element;
+// containers without a declared bound are unchanged. There is no fixed 3.x, so
+// this override is repo-wide on purpose, unlike the narrow uuid overrides: a
+// parent-scoped pin would let any future 3.x consumer bring the CVE back. Every
+// current consumer's declared range admits the pinned version (#5161). The floor
+// covers package versions only: 4.6.7 still ships the legacy implementation at
+// `zod/v3` without that check, and admin-mcp's stdio server validates tool
+// arguments with `zod/v3` advertised schemas, so a local stdio caller can still
+// reach it. Moving those schemas to `zod/v4` is a follow-up on #5161.
+test("lockfile > zod > no copy below 4.6.6 (Dependabot #180)", () => {
+  // By installed name too: an npm alias (node_modules/zod3 -> zod@3) keeps its
+  // own path but records name "zod".
+  const stale = Object.entries(lock.packages ?? {})
+    .filter(
+      ([path, meta]) =>
+        meta?.name === "zod" ||
+        path === "node_modules/zod" ||
+        path.endsWith("/node_modules/zod"),
+    )
+    .map(([path, meta]) => ({ path, version: meta.version }))
+    .filter(({ version }) => compareVersions(version, "4.6.6") < 0);
+  assert.deepEqual(
+    stale,
+    [],
+    "zod below 4.6.6 (CVE-2023-54404: memory exhaustion validating oversized arrays); keep the zod override and regenerate package-lock.json (see #5161)",
+  );
+});
+
+test("manifest > zod > override pins the patched floor", () => {
+  const override = manifest.overrides?.zod;
+  assert.equal(typeof override, "string", "zod must be overridden at the root (#5161)");
+  assert.ok(
+    compareVersions(override, "4.6.6") >= 0,
+    "the zod override must stay on 4.6.6 or later so the MCP SDK and lint tooling cannot keep a 3.x copy (#5161)",
+  );
+});
+
+// One `||` alternative of a declared zod range: `*`, x[.y[.z]], or ^/~ with one
+// to three numeric parts. Those are the only shapes in the tree today. Anything
+// else fails loudly, so a new shape is a deliberate widening, not a silent pass.
+function zodRangePartAdmits(version, part, range) {
+  if (part === "*") return true;
+  const match = /^([\^~]?)([1-9]\d*)(?:\.(\d+))?(?:\.(\d+))?$/.exec(part);
+  assert.ok(
+    match,
+    `unsupported zod range ${JSON.stringify(range)}: widen zodRangePartAdmits deliberately`,
+  );
+  const [, operator, majorText, minorText, patchText] = match;
+  const bound = [majorText, minorText ?? "0", patchText ?? "0"].join(".");
+  const [major, minor] = parseVersion(version);
+  const sameMajor = major === Number(majorText);
+  const sameMinor = sameMajor && minor === Number(minorText);
+  if (operator === "") {
+    if (minorText === undefined) return sameMajor;
+    if (patchText === undefined) return sameMinor;
+    return compareVersions(version, bound) === 0;
+  }
+  if (compareVersions(version, bound) < 0) return false;
+  if (operator === "~" && minorText !== undefined) return sameMinor;
+  return sameMajor;
+}
+
+// The repo-wide override forces the pinned zod on every consumer, so a consumer
+// whose declared range excludes it would run on a version it was not written
+// for, which shows up at run time rather than at install. Fail here instead,
+// and decide per consumer.
+test("lockfile > zod > every declared range admits the pinned override (#5161)", () => {
+  const pinned = manifest.overrides?.zod;
+  const admitsPinned = (range) =>
+    String(range)
+      .split("||")
+      .map((part) => part.trim())
+      .some((part) => zodRangePartAdmits(pinned, part, range));
+  const excluded = Object.entries(lock.packages ?? {}).flatMap(([path, meta]) =>
+    ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+      .map((section) => meta?.[section]?.zod)
+      .filter((range) => range !== undefined && !admitsPinned(range))
+      .map((range) => ({ path: path || "(root)", range })),
+  );
+  assert.deepEqual(
+    excluded,
+    [],
+    `a zod consumer's declared range excludes the pinned zod ${pinned}, so the repo-wide override would force it onto a version it was not written for (#5161)`,
+  );
+});
+
+test("zodRangePartAdmits > given each supported shape > then it follows npm semver", () => {
+  const admits = (version, range) =>
+    range.split("||").some((part) => zodRangePartAdmits(version, part.trim(), range));
+  assert.equal(admits("4.6.7", "^3.25 || ^4.0"), true);
+  assert.equal(admits("4.6.7", "^3.25.28 || ^4"), true);
+  assert.equal(admits("4.6.7", "^4.6.7"), true);
+  assert.equal(admits("4.6.7", "^4.7.0"), false);
+  assert.equal(admits("4.6.7", "~4.1.0"), false);
+  assert.equal(admits("4.6.7", "~4.6.0"), true);
+  assert.equal(admits("4.6.7", "~4"), true);
+  assert.equal(admits("4.6.7", "4.6.7"), true);
+  assert.equal(admits("4.6.7", "4.6"), true);
+  assert.equal(admits("4.6.7", "4.5"), false);
+  assert.equal(admits("4.6.7", "3"), false);
+  assert.equal(admits("4.6.7", "*"), true);
+  for (const unsupported of [">=3.25 <5", "latest", "x", "^0.2.7"]) {
+    assert.throws(() => admits("4.6.7", unsupported), /unsupported zod range/);
+  }
+});
+
 test("lockfile > postcss > every copy is >= 8.5.10 (Dependabot #24)", () => {
   const stale = lockEntriesFor("postcss").filter(
     ({ version }) => compareVersions(version, "8.5.10") < 0,
@@ -349,7 +467,7 @@ test("manifest > hono > override pins the patched floor", () => {
 // 2026-10-18 (Expo 58 stable move): the transitive advisories npm audit fix
 // could clear without a forced major, held by root overrides.
 for (const [name, floor, why] of [
-  ["ip-address", "10.7.1", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs)"],
+  ["ip-address", "10.7.4", "express-rate-limit's IPv6 key helpers (SSRF-class classifier bugs; 10.7.4 fixes the Address6 zone scan, Dependabot #177)"],
   ["dompurify", "3.4.16", "posthog-js's sanitiser"],
   ["@grpc/grpc-js", "1.13.6", "Firebase's unused Firestore copy, mapped onto the 1.14 line"],
 ]) {
@@ -358,6 +476,23 @@ for (const [name, floor, why] of [
       ({ version }) => compareVersions(version, floor) < 0,
     );
     assert.deepEqual(stale, [], `${name} below ${floor} (${why}) — restore the override and regenerate package-lock.json`);
+  });
+}
+
+// 2026-11-01: lockfile-only floors from #4924. Neither package has a root
+// override: the parents' carets admit the fix, so only the lockfile holds it.
+// Until each version clears min-release-age=7 (follow-redirects 1.16.2 on
+// 2026-11-01T21:32Z, node-forge 1.4.1 on 2026-11-03T04:44Z) a fresh resolve
+// would pick the older, vulnerable release.
+for (const [name, floor, why] of [
+  ["node-forge", "1.4.1", "Expo tooling RSA PKCS#1 v1.5 signature forgery, CVE-2026-85393, Dependabot #123"],
+  ["follow-redirects", "1.16.2", "axios redirect handling, CVE-2026-116689"],
+]) {
+  test(`lockfile > ${name} > no copy below ${floor}`, () => {
+    const stale = lockEntriesFor(name).filter(
+      ({ version }) => compareVersions(version, floor) < 0,
+    );
+    assert.deepEqual(stale, [], `${name} below ${floor} (${why}): run npm update ${name} --package-lock-only`);
   });
 }
 
@@ -481,22 +616,73 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
     {
       exceljs: manifest.overrides?.["exceljs@4.4.0"]?.uuid,
       gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
-      xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
     },
     {
       exceljs: "11.1.1",
       gaxios: "11.1.1",
-      xcode: "11.1.1",
     },
   );
 });
 
-test("lockfile > @hono/node-server > MCP HTTP transport is on all published security fixes", () => {
+// Dependabot #190 (GHSA-rmxm-3fg6-px4f): serveStatic decoded the request path a
+// second time before 2.1.3. The SDK loads this package only for its HTTP
+// transport and both MCP servers here use stdio, but the pin still moves. The
+// override is checked as a floor, not a literal, for the reason given in the
+// brace-expansion test above.
+test("lockfile > @hono/node-server > MCP HTTP transport is on all published security fixes (Dependabot #190)", () => {
   const stale = lockEntriesFor("@hono/node-server").filter(
-    ({ version }) => compareVersions(version, "2.0.11") < 0,
+    ({ version }) => compareVersions(version, "2.1.3") < 0,
   );
-  assert.deepEqual(stale, []);
-  assert.equal(manifest.overrides?.["@hono/node-server"], "2.0.11");
+  assert.deepEqual(
+    stale,
+    [],
+    "@hono/node-server below 2.1.3 (GHSA-rmxm-3fg6-px4f): raise the root override and regenerate package-lock.json",
+  );
+  const pin = manifest.overrides?.["@hono/node-server"];
+  assert.ok(
+    typeof pin === "string" &&
+      compareVersions(pin, "2.1.3") >= 0 &&
+      compareVersions(pin, "3.0.0") < 0,
+    `root @hono/node-server override must stay on the 2.x line at 2.1.3 or above, found ${JSON.stringify(pin)}`,
+  );
+});
+
+// Dependabot #183-#186: fast-uri ships three API lines, each patched on its own
+// (2.4.8 / 3.1.9 / 4.2.3). The root override pins the 3.x copy that ajv uses.
+test("lockfile > fast-uri > every copy is on its patched line (Dependabot #183-#186)", () => {
+  const floors = { 2: "2.4.8", 3: "3.1.9", 4: "4.2.3" };
+  const stale = lockEntriesFor("fast-uri").filter(({ version }) => {
+    const floor = floors[parseVersion(version)[0]];
+    return floor === undefined || compareVersions(version, floor) < 0;
+  });
+  assert.deepEqual(
+    stale,
+    [],
+    "fast-uri below its patched line (2.4.8 / 3.1.9 / 4.2.3): raise the root override and regenerate package-lock.json",
+  );
+});
+
+// Dependabot #178/#179/#187/#191: happy-dom is the vitest DOM. 21.0.0 turned CSS
+// and iframe loading off by default (GHSA-c8p4-j97h-3vg8, SSRF) and 21.0.4 fixed
+// the ESM compiler injection (GHSA-834v-8h66-3h79). Dependabot reads each
+// workspace manifest as well as the lockfile, so the declared ranges carry the
+// floor too.
+test("lockfile > happy-dom > every copy and every declared range is >= 21.0.4 (Dependabot #178/#179/#187/#191)", () => {
+  const stale = lockEntriesFor("happy-dom").filter(
+    ({ version }) => compareVersions(version, "21.0.4") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "happy-dom below 21.0.4 (GHSA-834v-8h66-3h79 / GHSA-c8p4-j97h-3vg8): raise the declared ranges and regenerate package-lock.json",
+  );
+  for (const path of ["package.json", "apps/admin/package.json", "apps/app/package.json"]) {
+    const range = JSON.parse(readFileSync(resolve(repoRoot, path), "utf8")).devDependencies?.["happy-dom"];
+    assert.ok(
+      typeof range === "string" && compareVersions(range.replace(/^[\^~]/, ""), "21.0.4") >= 0,
+      `${path} declares happy-dom ${JSON.stringify(range)}; its floor must be 21.0.4 or higher`,
+    );
+  }
 });
 
 // sharp reaches libvips, so the floor covers BOTH the wrapper and its @img/*
@@ -803,9 +989,9 @@ test("lockfile > multer > every copy is >= 2.5.0 (CVE-2026-77078 / CVE-2026-8233
 });
 
 // body-parser has two release lines in this tree. The GHSA-27r3-jxmh-p828 fix
-// lands in 2.4.0, so the floor reads the 2.x copies only. The 1.20.6 copies
-// under firebase-tools and exegesis are not covered by this floor. Their fix
-// (1.20.9) clears the release-age rule later, so it is not part of this check.
+// lands in 2.4.0 for the root Express 5 copy and in 1.20.9 for the dev copies
+// under firebase-tools and exegesis (Dependabot #182), so each line has its own
+// floor below.
 test("lockfile > body-parser > no 2.x copy below 2.4.0 (GHSA-27r3-jxmh-p828)", () => {
   const stale = lockEntriesFor("body-parser").filter(
     ({ version }) => version?.startsWith("2.") && compareVersions(version, "2.4.0") < 0,
@@ -814,6 +1000,17 @@ test("lockfile > body-parser > no 2.x copy below 2.4.0 (GHSA-27r3-jxmh-p828)", (
     stale,
     [],
     "body-parser 2.x below 2.4.0 (GHSA-27r3-jxmh-p828). Restore the 2.4.0 pin on the root copy and regenerate package-lock.json",
+  );
+});
+
+test("lockfile > body-parser > no 1.x copy below 1.20.9 (Dependabot #182, GHSA-27r3-jxmh-p828)", () => {
+  const stale = lockEntriesFor("body-parser").filter(
+    ({ version }) => version?.startsWith("1.") && compareVersions(version, "1.20.9") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "body-parser 1.x below 1.20.9 (GHSA-27r3-jxmh-p828). The firebase-tools and exegesis ranges already admit 1.20.9: run npm update body-parser --package-lock-only",
   );
 });
 

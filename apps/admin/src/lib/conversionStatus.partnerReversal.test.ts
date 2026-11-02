@@ -58,3 +58,48 @@ describe("conversionStatus > partner take-back (#3107 D3-B follow-up 2)", () => 
     ]).toEqual([null, null, null, null, null, null]);
   });
 });
+
+/*
+ * 18B (#4812): an inviter's referral bonus take-back or give-back line reads
+ * the short Status words "Taken back" and "Given back" in the partner line's
+ * colours (founder, 1 Nov 2026, #4812); its full title stays on the line's
+ * description and offer. A partner's line with no subject reads as before,
+ * "Taken back" and "Restored".
+ */
+describe("conversionStatus > referral bonus take-back and give-back (18B #4812, R119)", () => {
+  const line = (kind: string, subject?: unknown) => ({
+    row_kind: "partner_reversal",
+    partner_reversal_kind: kind,
+    ...(subject === undefined ? {} : { partner_reversal_subject: subject }),
+  });
+
+  it("given a referral bonus line > reads Taken back in red and Given back in green (founder, 1 Nov 2026, #4812)", () => {
+    expect([
+      conversionStatusOverride(line("take_back", "referral_bonus")),
+      conversionStatusOverride(line("restore", "referral_bonus")),
+    ]).toEqual([
+      { label: "Taken back", tone: "negative" },
+      { label: "Given back", tone: "positive" },
+    ]);
+  });
+
+  it("given a partner's line with no subject or another one > reads Taken back and Restored, as before (R119)", () => {
+    expect([
+      conversionStatusOverride(line("take_back")),
+      conversionStatusOverride(line("restore")),
+      conversionStatusOverride(line("take_back", "partner")),
+      conversionStatusOverride(line("restore", "Referral_Bonus")),
+    ]).toEqual([
+      { label: "Taken back", tone: "negative" },
+      { label: "Restored", tone: "positive" },
+      { label: "Taken back", tone: "negative" },
+      { label: "Restored", tone: "positive" },
+    ]);
+  });
+
+  it("given a referral bonus line of a kind it does not know > no override (R119)", () => {
+    expect(conversionStatusOverride(line("other", "referral_bonus"))).toBe(
+      null,
+    );
+  });
+});

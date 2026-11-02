@@ -22,6 +22,23 @@ const nextDirectiveCompatibility = {
   },
 };
 
+/**
+ * AST form of the money-arithmetic ban (raw `.reduce` over `.amount`).
+ * Production gate is baseline-aware `scripts/lint-money-arithmetic.mjs`
+ * (oxlint has no baseline/grandfather for restricted-syntax). This block
+ * only covers `lint-fixtures/money-arithmetic/**` so the selector stays
+ * proven without forcing a mass refactor of grandfathered call sites.
+ */
+const moneyArithmeticRestrictedSyntax = [
+  "error",
+  {
+    selector:
+      "CallExpression[callee.property.name='reduce'] MemberExpression[property.name=/^amount/]",
+    message:
+      "Raw .reduce over amount* fields is banned — use @gogocash/contracts sumByCurrency / MinorUnits. CI ratchet: scripts/lint-money-arithmetic.mjs",
+  },
+];
+
 /** @type {import("eslint").Linter.Config[]} */
 const config = [
   {
@@ -55,6 +72,19 @@ const config = [
       "react-hooks/refs": "error",
       "react-hooks/set-state-in-effect": "error",
       "react-hooks/static-components": "error",
+    },
+  },
+  {
+    files: ["lint-fixtures/money-arithmetic/**/*.{js,jsx,ts,tsx}"],
+    languageOptions: {
+      parser: typescriptParser,
+      parserOptions: {
+        ecmaVersion: "latest",
+        sourceType: "module",
+      },
+    },
+    rules: {
+      "no-restricted-syntax": moneyArithmeticRestrictedSyntax,
     },
   },
 ];

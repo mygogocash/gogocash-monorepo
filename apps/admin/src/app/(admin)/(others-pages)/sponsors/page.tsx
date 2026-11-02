@@ -1,5 +1,7 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import SponsorsConsole from "@/components/sponsors/SponsorsConsole";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import SponsorsPage from "@/redesign/sponsors/SponsorsPage";
 import { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -10,8 +12,13 @@ export const metadata: Metadata = {
   title: "Sponsors | GoGoCash Admin",
 };
 
-export default async function SponsorsPage(props: DefaultAppPageProps) {
+/**
+ * Quest › Sponsors — classic console, or redesign tab 64 (#4254) when
+ * `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `sponsors`.
+ */
+export default async function SponsorsRoutePage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("sponsors")) return <SponsorsPage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="GoGoQuest Sponsors" />

@@ -167,11 +167,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "setPendingSponsorGoIntent",
       "resolveSponsorGoRedirect",
-      "Opening sponsored shop",
+      // Drawing A (#3671): shared GoGoTrack opening frame (was "Opening sponsored shop").
+      "GoGoTrackOpeningGuide",
+      "Opening the shop",
     ],
     routeId: "sponsorGo",
     routeMarkers: ["CustomerSponsorGoScreen"],
-    screenFiles: ["src/screens/CustomerSponsorGoScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerSponsorGoScreen.tsx",
+      "src/screens/guide/gototrack/GoGoTrackOpeningGuide.tsx",
+      "src/screens/guide/gototrack/gototrackOpeningCopy.ts",
+    ],
     userFlow:
       "Customer opens a sponsored short link, signs in if needed, then resumes the tracked merchant hop.",
   },
@@ -421,7 +427,14 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: ["offer_id", "deeplink", "Copy Link"],
     routeId: "profileOffers",
     routeMarkers: ["CustomerProfileOffersScreen"],
-    screenFiles: ["src/screens/CustomerProfileOffersScreen.tsx"],
+    // #3673 — guide kit + fixture model hold offer_id / deeplink / Copy Link;
+    // the screen wires clipboard + resolveMyOfferRows.
+    screenFiles: [
+      "src/screens/CustomerProfileOffersScreen.tsx",
+      "src/screens/guide/offer/OfferGuide.tsx",
+      "src/screens/guide/offer/offerGuideModel.ts",
+      "src/screens/guide/offer/offerGuideCopy.ts",
+    ],
     userFlow: "Customer views activated offers and copies each offer deeplink.",
   },
   {

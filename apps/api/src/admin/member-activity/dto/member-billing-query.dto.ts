@@ -4,11 +4,9 @@ import { IsInt, IsOptional, Max, Min } from 'class-validator';
 
 import {
   GOGOPASS_BILLING_PAGE_DEFAULT,
+  GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
   GOGOPASS_BILLING_PAGE_MAX,
 } from 'src/customer-billing/gogopass-billing-member-data.service';
-
-// The same page bound as the activity read.
-const MAX_PAGE = 1_000;
 
 /**
  * #4069: `GET /admin/members/:userId/billing` query. The global
@@ -16,12 +14,16 @@ const MAX_PAGE = 1_000;
  * The reader clamps both values again.
  */
 export class MemberBillingQueryDto {
-  @ApiPropertyOptional({ minimum: 1, maximum: MAX_PAGE, default: 1 })
+  @ApiPropertyOptional({
+    minimum: 1,
+    maximum: GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE,
+    default: 1,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(MAX_PAGE)
+  @Max(GOGOPASS_BILLING_PAGE_LIMIT_MAX_PAGE)
   page?: number;
 
   @ApiPropertyOptional({

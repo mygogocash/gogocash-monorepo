@@ -412,9 +412,14 @@ describe('PointController', () => {
         banner_th: [{ originalname: 'th.png' }],
       } as never;
 
-      const result = controller.createQuest(dto, files);
+      const req = {} as Request;
+      const result = controller.createQuest(dto, files, req);
 
-      expect(pointService.createQuest).toHaveBeenCalledWith(dto, files);
+      expect(pointService.createQuest).toHaveBeenCalledWith(
+        dto,
+        files,
+        undefined,
+      );
       expect(result).toBe(RESULT);
     });
   });
@@ -435,12 +440,19 @@ describe('PointController', () => {
         banner_en: [{ originalname: 'replacement-en.png' }],
       } as never;
 
-      const result = controller.updateQuestCampaign('quest-636', dto, files);
+      const req = {} as Request;
+      const result = controller.updateQuestCampaign(
+        'quest-636',
+        dto,
+        files,
+        req,
+      );
 
       expect(pointService.updateQuestCampaign).toHaveBeenCalledWith(
         'quest-636',
         dto,
         files,
+        undefined,
       );
       expect(result).toBe(RESULT);
     });
@@ -479,9 +491,10 @@ describe('PointController', () => {
         status: 'close',
       } as never;
 
-      controller.closeQuest(dto);
+      const req = {} as Request;
+      controller.closeQuest(dto, req);
 
-      expect(pointService.closeQuest).toHaveBeenCalledWith(dto);
+      expect(pointService.closeQuest).toHaveBeenCalledWith(dto, undefined);
     });
   });
 

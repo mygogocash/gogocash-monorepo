@@ -16,6 +16,7 @@ import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { optionalAdminActor } from '../activity/admin-activity.actor';
 import { SearchService } from './search.service';
 import {
   CreateFeaturedTermDto,
@@ -27,6 +28,7 @@ import {
   BulkImportBlacklistDto,
   CreateSearchRuleDto,
   UpdateSearchRuleDto,
+  SearchRuleClashCheckDto,
 } from './dto/search.dto';
 
 @ApiTags('Search Config')
@@ -56,12 +58,22 @@ export class SearchController {
     );
   }
 
+  @Post('rules/clash-check')
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  clashCheck(@Body() dto: SearchRuleClashCheckDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.checkRuleClash(dto, access),
+    );
+  }
+
   @Post('rules')
   @Roles('support')
   @RequirePermission('brands:manage')
   createRule(@Body() dto: CreateSearchRuleDto, @Req() req: Request) {
+    const actor = optionalAdminActor(req);
     return this.resolveAccess(req).then((access) =>
-      this.searchService.createRule(dto, access),
+      this.searchService.createRule(dto, access, actor),
     );
   }
 
@@ -74,7 +86,7 @@ export class SearchController {
     @Req() req: Request,
   ) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.updateRule(id, dto, access),
+      this.searchService.updateRule(id, dto, access, optionalAdminActor(req)),
     );
   }
 
@@ -83,7 +95,7 @@ export class SearchController {
   @RequirePermission('brands:manage')
   deleteRule(@Param('id') id: string, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.deleteRule(id, access),
+      this.searchService.deleteRule(id, access, optionalAdminActor(req)),
     );
   }
 
@@ -99,7 +111,11 @@ export class SearchController {
   @RequirePermission('brands:manage')
   createFeaturedTerm(@Body() dto: CreateFeaturedTermDto, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.createFeaturedTerm(dto, access),
+      this.searchService.createFeaturedTerm(
+        dto,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -108,7 +124,11 @@ export class SearchController {
   @RequirePermission('brands:manage')
   reorderFeaturedTerms(@Body() dto: ReorderTermsDto, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.reorderFeaturedTerms(dto.order, access),
+      this.searchService.reorderFeaturedTerms(
+        dto.order,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -121,7 +141,12 @@ export class SearchController {
     @Req() req: Request,
   ) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.updateFeaturedTerm(id, dto, access),
+      this.searchService.updateFeaturedTerm(
+        id,
+        dto,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -130,7 +155,11 @@ export class SearchController {
   @RequirePermission('brands:manage')
   deleteFeaturedTerm(@Param('id') id: string, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.deleteFeaturedTerm(id, access),
+      this.searchService.deleteFeaturedTerm(
+        id,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -186,7 +215,11 @@ export class SearchController {
   @RequirePermission('brands:manage')
   createBlacklistEntry(@Body() dto: CreateBlacklistDto, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.createBlacklistEntry(dto, access),
+      this.searchService.createBlacklistEntry(
+        dto,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -195,7 +228,11 @@ export class SearchController {
   @RequirePermission('brands:manage')
   deleteBlacklistEntry(@Param('id') id: string, @Req() req: Request) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.deleteBlacklistEntry(id, access),
+      this.searchService.deleteBlacklistEntry(
+        id,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 
@@ -207,7 +244,11 @@ export class SearchController {
     @Req() req: Request,
   ) {
     return this.resolveAccess(req).then((access) =>
-      this.searchService.bulkImportBlacklist(dto.keywords, access),
+      this.searchService.bulkImportBlacklist(
+        dto.keywords,
+        access,
+        optionalAdminActor(req),
+      ),
     );
   }
 }

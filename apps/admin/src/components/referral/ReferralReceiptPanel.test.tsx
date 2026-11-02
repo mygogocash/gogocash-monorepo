@@ -103,6 +103,36 @@ describe("ReferralReceiptPanel", () => {
     expect(within(row).getByText("—")).toBeInTheDocument();
   });
 
+  /*
+   * 18B (#4812, R119): a paid line the clawback took back stays paid and in the
+   * totals (founder, R119). Its Status says so; the money and the footer stay
+   * as the API sent them.
+   */
+  it("given paid lines taken back > then each Status says so and the money stays whole (R119)", () => {
+    renderPanel({
+      lines: [
+        { ...RECEIPT.lines[0], takenBack: "open" },
+        { ...RECEIPT.lines[1], takenBack: "final" },
+      ],
+    });
+    const open = within(
+      screen.getByRole("row", { name: /4419023/ }),
+    ).getAllByRole("cell");
+    const final = within(
+      screen.getByRole("row", { name: /4371640/ }),
+    ).getAllByRole("cell");
+
+    expect([open[4].textContent, final[4].textContent]).toEqual([
+      "Paid, taken back",
+      "Paid, taken back (final)",
+    ]);
+    expect(open[3].textContent).toContain("42");
+    expect(final[3].textContent).toContain("11");
+    const foot = screen.getByText("2 conversions").closest("tr");
+    expect(within(foot!).getByText("356")).toBeInTheDocument();
+    expect(within(foot!).getByText("53")).toBeInTheDocument();
+  });
+
   it("given a line > then the conversion ID can be copied", () => {
     renderPanel();
     expect(screen.getByText("4419023")).toBeInTheDocument();

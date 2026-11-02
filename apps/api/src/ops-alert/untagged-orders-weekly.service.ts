@@ -6,9 +6,11 @@ import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
 } from 'src/admin/commission-management/affiliate-networks';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { bangkokIsoWeek, type BangkokIsoWeek } from 'src/utils/bangkok-day';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { OpsAlertService } from './ops-alert.service';
+import { UntaggedOrderAlertSettingsService } from './untagged-order-alert-settings.service';
 import {
   UNTAGGED_ORDER_MATCH,
   UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV,
@@ -47,14 +49,26 @@ export interface UntaggedShopWeek {
   count: number;
   /** The same shop's count the week before, for the trend. */
   previous_count: number;
+  /**
+   * Brand page id for "Open brand" (#4201). Null when the offer has no
+   * `brand_id` yet (legacy / unmatched programme).
+   */
+  brand_page_id: string | null;
 }
 
 /**
  * A shop-week as read, with the partner source the alert claims on. Internal:
- * the admin page gets `UntaggedShopWeek`, which leaves the source out.
+ * the admin page gets `UntaggedShopWeek` (no `source`; `brand_page_id` filled
+ * in `weeklyReport`).
  */
-interface ShopWeekRead extends UntaggedShopWeek {
+interface ShopWeekRead {
+  week: string;
   source: string;
+  network: string;
+  offer_id: number;
+  shop: string;
+  count: number;
+  previous_count: number;
 }
 
 export interface UntaggedWeeklyReport {
@@ -99,6 +113,9 @@ export class UntaggedOrdersWeeklyService {
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     private readonly opsAlerts: OpsAlertService,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
+    private readonly alertSettings?: UntaggedOrderAlertSettingsService,
   ) {}
 
   async weeklyReport(
@@ -106,10 +123,12 @@ export class UntaggedOrdersWeeklyService {
     weeks: number = REPORT_WEEKS,
   ): Promise<UntaggedWeeklyReport> {
     const read = await this.readWeeks(now, weeks);
+    const brandByOffer = await this.brandPageIdsForRows(read.rows);
+    const settings = await this.resolveAlertSettings();
     return {
       timezone: 'Asia/Bangkok',
-      threshold: resolveUntaggedOrderWeeklyThreshold().threshold,
-      alert_enabled: isUntaggedOrderAlertEnabled(),
+      threshold: settings.weekly_threshold,
+      alert_enabled: settings.alert_enabled,
       weeks: read.weeks,
       // Named fields, so nothing read for the alert reaches the page.
       rows: read.rows.map((row) => ({
@@ -119,8 +138,67 @@ export class UntaggedOrdersWeeklyService {
         shop: row.shop,
         count: row.count,
         previous_count: row.previous_count,
+        brand_page_id:
+          brandByOffer.get(`${row.source}:${row.offer_id}`) ?? null,
       })),
     };
+  }
+
+  /** #4955 — stored settings when wired; else env (tests / legacy inject). */
+  private async resolveAlertSettings(): Promise<{
+    weekly_threshold: number;
+    alert_enabled: boolean;
+  }> {
+    if (this.alertSettings) {
+      return this.alertSettings.read();
+    }
+    const { threshold, fallback } = resolveUntaggedOrderWeeklyThreshold();
+    if (fallback) {
+      this.logger.warn(
+        `untagged_orders_misconfigured setting=${UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV} fallback=${threshold}`,
+      );
+    }
+    return {
+      weekly_threshold: threshold,
+      alert_enabled: isUntaggedOrderAlertEnabled(),
+    };
+  }
+
+  /**
+   * Resolve offer_id (+ partner source) → brand Mongo id for the brand page.
+   * Offers without `brand_id` stay null so the UI keeps "Waiting on the server"
+   * only for those shops.
+   */
+  private async brandPageIdsForRows(
+    rows: readonly ShopWeekRead[],
+  ): Promise<Map<string, string>> {
+    const pairs = new Map<string, { source: string; offer_id: number }>();
+    for (const row of rows) {
+      const key = `${row.source}:${row.offer_id}`;
+      if (!Number.isFinite(row.offer_id)) continue;
+      pairs.set(key, { source: row.source, offer_id: row.offer_id });
+    }
+    const out = new Map<string, string>();
+    if (pairs.size === 0) return out;
+
+    const offerIds = [...new Set([...pairs.values()].map((p) => p.offer_id))];
+    const offers = await this.offerModel
+      .find(
+        { offer_id: { $in: offerIds } },
+        { offer_id: 1, source: 1, brand_id: 1 },
+      )
+      .lean()
+      .exec();
+
+    for (const offer of offers) {
+      const offerId = Number(offer.offer_id);
+      if (!Number.isFinite(offerId) || !offer.brand_id) continue;
+      const source = String(offer.source ?? 'involve');
+      const key = `${source}:${offerId}`;
+      if (!pairs.has(key)) continue;
+      out.set(key, String(offer.brand_id));
+    }
+    return out;
   }
 
   private async readWeeks(
@@ -238,16 +316,12 @@ export class UntaggedOrdersWeeklyService {
   async sweepAndAlert(
     now: Date = new Date(),
   ): Promise<{ shops: number; status: UntaggedOrdersAlertStatus }> {
-    if (!isUntaggedOrderAlertEnabled()) {
+    const settings = await this.resolveAlertSettings();
+    if (!settings.alert_enabled) {
       return { shops: 0, status: 'disabled' };
     }
     try {
-      const { threshold, fallback } = resolveUntaggedOrderWeeklyThreshold();
-      if (fallback) {
-        this.logger.warn(
-          `untagged_orders_misconfigured setting=${UNTAGGED_ORDER_WEEKLY_THRESHOLD_ENV} fallback=${threshold}`,
-        );
-      }
+      const threshold = settings.weekly_threshold;
       const read = await this.readWeeks(now, ALERT_WEEKS);
 
       let shops = 0;

@@ -1,6 +1,9 @@
 import {
   classifyInvolveMintTier,
+  involveMintQuotaCovers,
+  involveMintQuotaHeadroom,
   involveMintQuotaWarns,
+  involveMintQuotaWindowStart,
   readInvolveMintQuotaPolicy,
   shouldRationInvolveMint,
 } from './involve-mint-quota.policy';
@@ -90,5 +93,22 @@ describe('involve mint quota policy (#2258)', () => {
     expect(custom.cap).toBe(500);
     expect(custom.highWaterPct).toBe(90);
     expect(custom.floorPct.new).toBe(30);
+  });
+
+  it('counts the same rolling window the quota service uses, and treats cap 0 as uncapped', () => {
+    const now = new Date('2026-11-01T00:00:00.000Z');
+    expect(involveMintQuotaWindowStart(policy, now).toISOString()).toBe(
+      '2026-10-02T00:00:00.000Z',
+    );
+    const room = involveMintQuotaHeadroom(policy, 40);
+    expect(room).toEqual({ capped: true, left: 960 });
+    expect(involveMintQuotaCovers(room, 960)).toBe(true);
+    expect(involveMintQuotaCovers(room, 961)).toBe(false);
+    const open = involveMintQuotaHeadroom(
+      readInvolveMintQuotaPolicy({ INVOLVE_MINT_QUOTA_CAP: '0' }),
+      5000,
+    );
+    expect(open.capped).toBe(false);
+    expect(involveMintQuotaCovers(open, 5000)).toBe(true);
   });
 });

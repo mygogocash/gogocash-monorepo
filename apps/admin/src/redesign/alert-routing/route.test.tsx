@@ -5,6 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import NotificationsPage from "@/app/(admin)/(others-pages)/notifications/page";
 
+const search = vi.hoisted(() => ({ tab: null as string | null }));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({
+    get: (key: string) => (key === "tab" ? search.tab : null),
+  }),
+  usePathname: () => "/notifications",
+}));
+
+vi.mock("./AlertRoutingPage", () => ({
+  default: () => <div>Alert routing redesign</div>,
+}));
+
 import AlertRoutingRoute from "./route";
 
 const props = {
@@ -23,9 +36,10 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  search.tab = null;
 });
 
-describe("/notifications?tab=ops: the design-mix switch (#4357)", () => {
+describe("/notifications?tab=ops: the design-mix switch (#4270)", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=alert-routing > then the tab route wraps today's page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,alert-routing");
     const route = findElement(
@@ -46,9 +60,18 @@ describe("/notifications?tab=ops: the design-mix switch (#4357)", () => {
     ).toBeNull();
   });
 
-  it("given the stub > then today's tab renders unchanged", () => {
+  it("given tab=ops > then the redesigned page, not today's tab", () => {
+    search.tab = "ops";
+    render(<AlertRoutingRoute legacy={<p>today's tab</p>} />);
+    expect(screen.getByText("Alert routing redesign")).toBeTruthy();
+    expect(screen.queryByText("today's tab")).toBeNull();
+  });
+
+  it("given another tab > then today's page stays", () => {
+    search.tab = "campaigns";
     render(<AlertRoutingRoute legacy={<p>today's tab</p>} />);
     expect(screen.getByText("today's tab")).toBeTruthy();
+    expect(screen.queryByText("Alert routing redesign")).toBeNull();
   });
 
   it("given every piece of this route off > then the page is today's page, untouched", async () => {

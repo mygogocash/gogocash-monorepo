@@ -357,6 +357,29 @@ describe("admin v2 shared mock matches the contract (#4375)", () => {
     },
   );
 
+  it("lets the membership paid count be null, and the mock draws it so (#4361)", async () => {
+    const blocks = CONTRACT.match(
+      /export interface AdminV2MembershipCounts \{[\s\S]*?\n\}/g,
+    );
+    expect(blocks).toHaveLength(1);
+    const block = blocks![0];
+    expect(
+      block.match(/^ {2}paid_this_month: number \| null;$/gm),
+    ).toHaveLength(1);
+    expect(block.match(/^ {2}left_this_month: number;$/gm)).toHaveLength(1);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_V2_MOCK", "membership-summary:unrecorded");
+    const r = await call(ADMIN_V2_SUMMARY_PATHS.membership);
+    expect(r.status).toBe(200);
+    const counts = (r.body as { summary: { counts: Obj } }).summary.counts;
+    expectShape(
+      counts,
+      fields(CONTRACT, "AdminV2MembershipCounts"),
+      "membership counts",
+    );
+    expect(counts.paid_this_month).toBeNull();
+    expect(typeof counts.left_this_month).toBe("number");
+  });
+
   it("activity events and their changes answer the contract, reads included", async () => {
     const r = await call(ADMIN_V2_ACTIVITY_PATH, {
       include_reads: "true",

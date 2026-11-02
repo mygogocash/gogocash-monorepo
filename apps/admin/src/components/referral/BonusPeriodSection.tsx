@@ -154,6 +154,21 @@ export default function BonusPeriodSection() {
       setEditing(false);
       return;
     }
+    /*
+     * #5239: "Number" with an empty, zero or fractional box. Number("") is 0,
+     * and a period's 0 means no limit at all, so it would have been saved as
+     * Unlimited. Stop before anything is sent.
+     */
+    const conversions = Number(draft.conversions);
+    if (
+      draft.conversionsMode === "number" &&
+      !(Number.isInteger(conversions) && conversions >= 1)
+    ) {
+      toast.error(
+        "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+      );
+      return;
+    }
     setSaving(true);
     try {
       /*
@@ -169,7 +184,7 @@ export default function BonusPeriodSection() {
             ? null
             : draft.conversionsMode === "unlimited"
               ? 0
-              : Number(draft.conversions),
+              : conversions,
         bonus_period_max_cap: draft.cap === "" ? null : Number(draft.cap),
       };
       const res = await apiClient.saveReferralProgramme<ProgrammeResponse>(

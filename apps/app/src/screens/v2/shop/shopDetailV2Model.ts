@@ -31,6 +31,10 @@ export type ShopDetailV2Shop = {
   readonly showExtraCashbackTag?: boolean;
   readonly extraCashback: string;
   readonly expireInDays?: number | null;
+  /** #3885 — Brand info "Platform brand". */
+  readonly isPlatform?: boolean;
+  /** #3885 — Brand info "Top brand". */
+  readonly isTopBrand?: boolean;
   readonly upsizeRates?: readonly {
     readonly name: string;
     readonly previousRate?: string | null;
@@ -235,23 +239,36 @@ export function resolveShopV2CouponSummary(
   return { count: coupons.length, titles };
 }
 
-export type ShopV2ChipId = "upsize" | "bestRate" | "extraCashback" | "expire";
+export type ShopV2ChipId =
+  | "upsize"
+  | "bestRate"
+  | "platformBrand"
+  | "topBrand"
+  | "extraCashback"
+  | "expire";
 
 /** Chips only for data that exists — never an invented badge. */
 export function resolveShopV2Chips({
   bestRate,
   expireInDays,
+  isPlatform,
+  isTopBrand,
   showExtraCashbackTag,
   upsizeCount,
 }: {
   readonly bestRate: boolean;
   readonly expireInDays: number | null | undefined;
+  readonly isPlatform?: boolean;
+  readonly isTopBrand?: boolean;
   readonly showExtraCashbackTag: boolean | undefined;
   readonly upsizeCount: number;
 }): readonly ShopV2ChipId[] {
   const chips: ShopV2ChipId[] = [];
   if (upsizeCount > 0) chips.push("upsize");
   if (bestRate) chips.push("bestRate");
+  // #3885 — Brand info switches; only an explicit true shows each tag.
+  if (isPlatform === true) chips.push("platformBrand");
+  if (isTopBrand === true) chips.push("topBrand");
   // #472 — only an explicit admin `true` shows the tag.
   if (showExtraCashbackTag === true) chips.push("extraCashback");
   if (typeof expireInDays === "number" && expireInDays > 0) chips.push("expire");

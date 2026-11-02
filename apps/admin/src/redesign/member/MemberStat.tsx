@@ -13,7 +13,10 @@ const TONE: Record<Tone, { box: string; value: string }> = {
     value: "text-ggc-warning",
   },
   // design-ok: #FFF8F5 and #F3C2AE are the board's red stat fill and line.
-  red: { box: "border-[#F3C2AE] bg-[#FFF8F5]", value: "text-ggc-danger" },
+  red: {
+    box: "border-[#F3C2AE] bg-[#FFF8F5] dark:bg-ggc-danger-soft",
+    value: "text-ggc-danger",
+  },
 };
 
 /**

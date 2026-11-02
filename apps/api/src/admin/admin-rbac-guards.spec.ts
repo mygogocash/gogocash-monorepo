@@ -10,15 +10,28 @@ import { WalletsController } from './wallets/wallets.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
+import { AdminProductAccessController } from 'src/product-access/admin-product-access.controller';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inbox.controller';
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
+import { MembershipController } from './membership/membership.controller';
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
+import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
+import { FindCampaignController } from './find-campaign/find-campaign.controller';
+import { CategoryOrderController } from './category-order/category-order.controller';
+import { SearchController } from './search/search.controller';
+import { DiscoverController } from './discover/discover.controller';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
+import { BrandController } from 'src/brand/brand.controller';
+import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { AdminCatalogController } from 'src/catalog/catalog.controller';
+import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
+import { MemberMergeController } from './member-merge/member-merge.controller';
+import { MemberMergeSwitchGuard } from './member-merge/member-merge-switch';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -30,6 +43,14 @@ const GUARDS_METADATA = '__guards__';
 function rolesOf(method: string): string[] {
   return (
     (Reflect.getMetadata(ROLES_KEY, proto[method] as object) as string[]) ?? []
+  );
+}
+function permissionsOf(method: string): string[] {
+  return (
+    (Reflect.getMetadata(
+      PERMISSIONS_KEY,
+      proto[method] as object,
+    ) as string[]) ?? []
   );
 }
 function isPublic(method: string): boolean {
@@ -55,6 +76,14 @@ describe('AdminController RBAC wiring', () => {
       expect(rolesOf('invite')).toContain('approver');
       expect(rolesOf('invite')).not.toContain('superadmin');
     });
+
+    it.each(['createRole', 'updateRole', 'deleteRole'])(
+      '%s is superadmin + adminUsers:manage (#4262)',
+      (method) => {
+        expect(rolesOf(method)).toContain('superadmin');
+        expect(permissionsOf(method)).toContain('adminUsers:manage');
+      },
+    );
   });
 
   describe('public routes are @Public (token/credential authenticated, no admin JWT)', () => {
@@ -632,10 +661,22 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'listMyCashbackUsersGet',
     ],
     [
+      'GET /admin/product-access/summary',
+      AdminProductAccessController,
+      'summary',
+      'list',
+    ],
+    [
       'GET /admin/withdraw-fee-coupons/summary',
       WithdrawFeeCouponsController,
       'summary',
       'list',
+    ],
+    [
+      'GET /admin/market-availability/summary',
+      AdminMarketAvailabilityController,
+      'summary',
+      'read',
     ],
   ];
   const guard = new RolesGuard(new Reflector());
@@ -733,6 +774,26 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
     }
   });
 
+  it('the product access summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      expect(() =>
+        run(AdminProductAccessController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the product access summary is not readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'list']) {
+      const handler = handlerOf(AdminProductAccessController, method);
+      expect(handler).toBeDefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    }
+  });
+
   it('the fee coupons summary refuses a custom role, even one that manages coupons, like the list', () => {
     for (const method of ['summary', 'list']) {
       expect(() =>
@@ -742,6 +803,29 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           permissions: ['coupon:manage'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(() =>
+        run(AdminMarketAvailabilityController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary is readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_MCP_READ_KEY,
+          handlerOf(AdminMarketAvailabilityController, method),
+        ),
+      ).toBe(true);
     }
   });
 
@@ -895,6 +979,668 @@ describe('BE-30 unpaid list carries viewer like the paid ledger (#4195)', () => 
 
   it('refuses a custom role, like the paid ledger', () => {
     for (const method of [unpaid, paid]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+describe('BE-25 score history carries the audit read guards (#3480)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = CreditScoresController;
+  const history = 'getScoreHistory';
+  const audit = 'getAudit';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => CreditScoresController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/credit-scores/:userId/history declares the same roles, permission and guards as GET /admin/credit-scores/:userId/audit', () => {
+    expect(handlerOf(history)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(history))).toEqual(
+        Reflect.getMetadata(key, handlerOf(audit)),
+      );
+    }
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(history))).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, CreditScoresController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+  });
+
+  it('lets every built-in admin role read, like the audit', () => {
+    for (const method of [history, audit]) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, like the audit', () => {
+    for (const method of [history, audit]) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #3890: Find campaign takes Create brand's bar (`support` + brands:manage).
+ * Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('BE-26 Find campaign carries Create brand guards (#3890)', () => {
+  const findHandler = (
+    FindCampaignController.prototype as unknown as Record<string, object>
+  ).find;
+  const createHandler = (
+    BrandController.prototype as unknown as Record<string, object>
+  ).create;
+  const guard = new RolesGuard(new Reflector());
+  const runFind = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => findHandler,
+      getClass: () => FindCampaignController,
+    } as unknown as ExecutionContext);
+
+  it('POST /admin/find-campaign declares support + brands:manage like POST /brand', () => {
+    expect(findHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, findHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, findHandler)).toEqual(
+      Reflect.getMetadata(PERMISSIONS_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, findHandler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, findHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support and up with brands:manage through', () => {
+    expect(
+      runFind({
+        sub: 'support-1',
+        role: 'support',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+    expect(
+      runFind({
+        sub: 'super-1',
+        role: 'superadmin',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+  });
+
+  it('refuses a viewer and a custom role without brands:manage', () => {
+    expect(() => runFind({ sub: 'viewer-1', role: 'viewer' })).toThrow(
+      ForbiddenException,
+    );
+    expect(() =>
+      runFind({
+        sub: 'custom-1',
+        role: 'inbox_reader',
+        permissions: ['inbox:view'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #3971: Brands list summary takes the list's viewer bar (market check is in
+ * the service). Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Brands list summary carries the list viewer bar (#3971)', () => {
+  const brandPagesProto = BrandPagesController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const summaryHandler = brandPagesProto.summary;
+  const listHandler = brandPagesProto.list;
+  const guard = new RolesGuard(new Reflector());
+  const runSummary = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => summaryHandler,
+      getClass: () => BrandPagesController,
+    } as unknown as ExecutionContext);
+
+  it('GET /admin/brand-pages/summary declares viewer like GET /admin/brand-pages', () => {
+    expect(summaryHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, summaryHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, listHandler),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, summaryHandler)).toEqual(['viewer']);
+    expect(
+      Reflect.getMetadata(PERMISSIONS_KEY, summaryHandler),
+    ).toBeUndefined();
+  });
+
+  it('lets a viewer and support through', () => {
+    expect(runSummary({ sub: 'viewer-1', role: 'viewer' })).toBe(true);
+    expect(runSummary({ sub: 'support-1', role: 'support' })).toBe(true);
+  });
+});
+
+/**
+ * #4246 BE-14: GET /point/admin-quest/:id/live-scoring is every admin role
+ * (`viewer`). Checked with the REAL RolesGuard on the REAL route metadata so
+ * dropping `@Roles('viewer')` (or narrowing it) fails here. `score-status`
+ * stays Super Admin.
+ */
+describe('BE-14 live-scoring is viewer like the quest list (#4246)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = PointController;
+  const live = 'getQuestLiveScoring';
+  const list = 'getAdminQuestOpen';
+  const scoreStatus = 'getQuestProvisionalScoreStatus';
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => PointController,
+    } as unknown as ExecutionContext);
+
+  it('GET /point/admin-quest/:id/live-scoring declares viewer like GET /point/admin-get-quest', () => {
+    expect(handlerOf(live)).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(
+      Reflect.getMetadata(ROLES_KEY, handlerOf(list)),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(live))).toEqual(['viewer']);
+    expect(Reflect.getMetadata(ROLES_KEY, handlerOf(scoreStatus))).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('lets every built-in admin role read', () => {
+    for (const role of [
+      'viewer',
+      'support',
+      'approver',
+      'superadmin',
+      'accountant',
+    ]) {
+      expect(run(live, { sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a custom role', () => {
+    expect(() =>
+      run(live, {
+        sub: 'custom-1',
+        role: 'quest_reader',
+        permissions: ['users:view'],
+      }),
+    ).toThrow(ForbiddenException);
+  });
+});
+
+/**
+ * #4216: category order and search clash-check take Create brand's bar
+ * (`support` + brands:manage). Checked with the REAL RolesGuard.
+ */
+describe('BE-16 category order and search clash-check guards (#4216)', () => {
+  const orderHandler = (
+    CategoryOrderController.prototype as unknown as Record<string, object>
+  ).saveOrder;
+  const clashHandler = (
+    SearchController.prototype as unknown as Record<string, object>
+  ).clashCheck;
+  const createHandler = (
+    BrandController.prototype as unknown as Record<string, object>
+  ).create;
+  const guard = new RolesGuard(new Reflector());
+  const run = (
+    handler: object,
+    Class: unknown,
+    user: Record<string, unknown>,
+  ) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => Class,
+    } as unknown as ExecutionContext);
+
+  it('PUT /admin/category-order declares support + brands:manage like POST /brand', () => {
+    expect(orderHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, orderHandler)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, createHandler),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, orderHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('POST /admin/search/rules/clash-check declares support + brands:manage', () => {
+    expect(clashHandler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, clashHandler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, clashHandler)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support with brands:manage through both routes', () => {
+    const user = {
+      sub: 'support-1',
+      role: 'support',
+      permissions: ['brands:manage'],
+    };
+    expect(run(orderHandler, CategoryOrderController, user)).toBe(true);
+    expect(run(clashHandler, SearchController, user)).toBe(true);
+  });
+
+  it('refuses a viewer on both routes', () => {
+    const user = { sub: 'viewer-1', role: 'viewer' };
+    expect(() => run(orderHandler, CategoryOrderController, user)).toThrow(
+      ForbiddenException,
+    );
+    expect(() => run(clashHandler, SearchController, user)).toThrow(
+      ForbiddenException,
+    );
+  });
+});
+
+/**
+ * #4255: shop link-name check is a viewer catalog read (no write permission).
+ */
+describe('GET /admin/catalog/shops/slug-check (#4255)', () => {
+  const handler = AdminCatalogController.prototype.checkShopSlug;
+
+  it('inherits viewer from AdminCatalogController with no extra permission', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, AdminCatalogController)).toEqual([
+      'viewer',
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+  });
+});
+
+/**
+ * #5127: Discover reads are viewer + brands:view (the SearchController split,
+ * #279); every write stays support + brands:manage.
+ */
+describe('Discover admin read/write split (#5127)', () => {
+  const proto = DiscoverController.prototype as unknown as Record<
+    string,
+    object
+  >;
+  const guard = new RolesGuard(new Reflector());
+  const run = (handler: object, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => DiscoverController,
+    } as unknown as ExecutionContext);
+  const writes = ['reorderItems', 'addItem', 'updateItem', 'deleteItem'];
+
+  it('lets a viewer with brands:view read the sections', () => {
+    expect(
+      run(proto.getSections, {
+        sub: 'v-1',
+        role: 'viewer',
+        permissions: ['brands:view'],
+      }),
+    ).toBe(true);
+  });
+
+  it('lets a custom role read only with brands:view (#5133 L4c)', () => {
+    expect(
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(proto.getSections, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses a viewer and a custom role on a route with no own @Roles (#5133 L2)', () => {
+    const unannotated = {};
+    expect(() =>
+      run(unannotated, {
+        sub: 'v-1',
+        role: 'viewer',
+        permissions: ['brands:view'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(unannotated, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses a viewer on every write and admits support with brands:manage', () => {
+    for (const name of writes) {
+      expect(() => run(proto[name], { sub: 'v-1', role: 'viewer' })).toThrow(
+        ForbiddenException,
+      );
+      expect(
+        run(proto[name], {
+          sub: 's-1',
+          role: 'support',
+          permissions: ['brands:manage'],
+        }),
+      ).toBe(true);
+    }
+  });
+});
+
+/**
+ * #4209 (BE-10): the three GoGoPass admin reads are `viewer`, like the member
+ * billing read (`GET /admin/members/:userId/billing`). Checked with the REAL
+ * RolesGuard on the REAL route metadata: every built-in rank reads, a custom
+ * role is refused (there is no permission list to pass with), and none of the
+ * three is reachable through the admin MCP.
+ */
+describe('BE-10 GoGoPass admin reads are viewer, not MCP (#4209)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = AdminGoGoPassController;
+  const methods = ['summary', 'members', 'member'] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => AdminGoGoPassController,
+    } as unknown as ExecutionContext);
+
+  it('declares viewer, AuthAdminGuard and RolesGuard, no permission, no MCP key and no rate limit', () => {
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, AdminGoGoPassController),
+    ).toEqual([AuthAdminGuard, RolesGuard]);
+    for (const target of [AdminGoGoPassController, ...methods.map(handlerOf)]) {
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, target)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, target)).toBeUndefined();
+    }
+    for (const method of methods) {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'viewer',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(RATE_LIMIT_KEY, handlerOf(method)),
+      ).toBeUndefined();
+      expect(
+        Reflect.getMetadata(GUARDS_METADATA, handlerOf(method)),
+      ).toBeUndefined();
+    }
+  });
+
+  it('lets every built-in admin role read', () => {
+    for (const method of methods) {
+      for (const role of [
+        'viewer',
+        'support',
+        'approver',
+        'superadmin',
+        'accountant',
+      ]) {
+        expect(run(method, { sub: `${role}-1`, role })).toBe(true);
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    for (const method of methods) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'withdraw:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4336 slice A: merging two member accounts is Super Admin only. Both routes
+ * declare `superadmin` on the handler, behind AuthAdminGuard and RolesGuard at
+ * the class; the write also carries the switch guard, so it refuses while
+ * MEMBER_MERGE_ENABLED is off before any body check. Checked with the REAL
+ * RolesGuard: every built-in rank below Super Admin (the Accountant
+ * included) and any custom role is refused, and neither route is reachable
+ * through the admin MCP.
+ */
+describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () => {
+  type Routed = { prototype: object };
+  const controller: Routed = MemberMergeController;
+  const methods = ['preview', 'merge'] as const;
+  const guard = new RolesGuard(new Reflector());
+  const handlerOf = (method: string) =>
+    (controller.prototype as Record<string, object>)[method];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MemberMergeController,
+    } as unknown as ExecutionContext);
+
+  it('declares superadmin on each handler, the class guards, and no permission or MCP key', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, MemberMergeController)).toEqual(
+      [AuthAdminGuard, RolesGuard],
+    );
+    for (const target of [MemberMergeController, ...methods.map(handlerOf)]) {
+      expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, target)).toBeUndefined();
+      expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, target)).toBeUndefined();
+    }
+    for (const method of methods) {
+      expect(handlerOf(method)).toBeDefined();
+      expect(Reflect.getMetadata(ROLES_KEY, handlerOf(method))).toEqual([
+        'superadmin',
+      ]);
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, handlerOf(method)),
+      ).toBeUndefined();
+    }
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, handlerOf('preview')),
+    ).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handlerOf('merge'))).toEqual([
+      MemberMergeSwitchGuard,
+    ]);
+  });
+
+  it('lets a Super Admin through and refuses every other built-in role', () => {
+    for (const method of methods) {
+      expect(run(method, { sub: 'owner-1', role: 'superadmin' })).toBe(true);
+      for (const role of ['viewer', 'support', 'approver', 'accountant']) {
+        expect(() => run(method, { sub: `${role}-1`, role })).toThrow(
+          ForbiddenException,
+        );
+      }
+    }
+  });
+
+  it('refuses a custom role, whatever it holds', () => {
+    for (const method of methods) {
+      expect(() =>
+        run(method, {
+          sub: 'custom-1',
+          role: 'ops_custom',
+          permissions: ['users:view', 'adminUsers:manage', 'withdraw:approve'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+ * transactions and Platform activity exports (a bulk export is not a
+ * read-only viewer's list), 10 a minute, and not MCP-readable. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Conversion list export guards (#4364)', () => {
+  const handler = proto.exportConversionList as object;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminController,
+    } as unknown as ExecutionContext);
+
+  it('declares support, the rate limit at 10 a minute, and no MCP access', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets support and up through', () => {
+    for (const role of [
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a viewer, the Accountant, a session with no role and a custom role', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'acct-1', role: 'accountant' },
+      { sub: 'legacy-1' },
+      {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'conversion:manage'],
+      },
+    ]) {
+      expect(() => run(user)).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4361 (BE-02, page 26): the membership summary takes the membership list's
+ * guards: the class's AuthAdminGuard, RolesGuard and `superadmin`. The BE-02
+ * table above cannot hold it (its second test lets every built-in role
+ * read). Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('the membership summary carries its list guards (#4361)', () => {
+  const guard = new RolesGuard(new Reflector());
+  const summary = 'getMembersSummary';
+  const list = 'getMembers';
+  const handlerOf = (method: string) =>
+    (MembershipController.prototype as unknown as Record<string, object>)[
+      method
+    ];
+  const run = (method: string, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handlerOf(method),
+      getClass: () => MembershipController,
+    } as unknown as ExecutionContext);
+
+  it('declares the same roles, permission, guards, MCP keys and rate limit as the list', () => {
+    expect(handlerOf(summary)).toBeDefined();
+    for (const key of [
+      ROLES_KEY,
+      PERMISSIONS_KEY,
+      GUARDS_METADATA,
+      ADMIN_MCP_READ_KEY,
+      ADMIN_MCP_WRITE_KEY,
+      RATE_LIMIT_KEY,
+    ]) {
+      expect(Reflect.getMetadata(key, handlerOf(summary))).toEqual(
+        Reflect.getMetadata(key, handlerOf(list)),
+      );
+    }
+    expect(Reflect.getMetadata(GUARDS_METADATA, MembershipController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, MembershipController)).toEqual([
+      'superadmin',
+    ]);
+  });
+
+  it('lets a superadmin read, like the list', () => {
+    for (const method of [summary, list]) {
+      expect(run(method, { sub: 'super-1', role: 'superadmin' })).toBe(true);
+    }
+  });
+
+  it.each(['viewer', 'support', 'approver', 'accountant'])(
+    'refuses %s, like the list',
+    (role) => {
+      for (const method of [summary, list]) {
+        expect(() => run(method, { sub: `${role}-1`, role })).toThrow(
+          ForbiddenException,
+        );
+      }
+    },
+  );
+
+  it('refuses a custom role, like the list', () => {
+    for (const method of [summary, list]) {
       expect(() =>
         run(method, {
           sub: 'custom-1',

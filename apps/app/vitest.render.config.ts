@@ -88,6 +88,10 @@ export default defineConfig({
       // Bottom nav fires a selection haptic on tab press; expo-haptics also
       // rides expo-modules-core, so it gets the same treatment.
       { find: "expo-haptics", replacement: stub("expoHapticsStub.ts") },
+      // ThemeProvider renders expo-status-bar's StatusBar. Since 58.0.4 the real
+      // package loads the "expo" entry, whose Expo.fx reads __DEV__ while the
+      // render setup is still importing ThemeProvider, before it defines __DEV__.
+      { find: "expo-status-bar", replacement: stub("expoStatusBarStub.ts") },
       // EAS Observe wraps the root layout and marks TTI on the cold-start entry
       // routes (/login, /register, /wallet) plus the home screen; the real package
       // is a native module — same ExpoGlobal trap. Metrics only flow from device

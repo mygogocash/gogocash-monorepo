@@ -1,4 +1,5 @@
-import type { MyOfferRecord } from "@mobile/api/offersTypes";
+import type { AccountDataSource } from "@mobile/auth/routeGuard";
+import { isMyOfferList, type MyOfferRecord } from "@mobile/api/offersTypes";
 
 // View-model row matching the screen's fixture shape (myOfferRows).
 export type MyOfferRow = {
@@ -7,6 +8,8 @@ export type MyOfferRow = {
   id: string;
   offer_id: string;
   offer_name: string;
+  /** #4938 (D12): a Shopee TH row; the screen shows no Copy Link on it. */
+  shareRestricted: boolean;
 };
 
 const MONTH_LABELS = [
@@ -30,5 +33,29 @@ export function mapMyOffersToRows(records: MyOfferRecord[]): MyOfferRow[] {
     id: record._id || `my-offer-${index}`,
     offer_id: record.offer_id === undefined ? "" : String(record.offer_id),
     offer_name: record.offer_name?.trim() ?? "",
+    shareRestricted: record.share_restricted === true,
   }));
+}
+
+/**
+ * #3673 — pick rows for My Offer. Demo Agoda/Shopee rows are fixtures-only.
+ * Live/backend (and disabled) never fall back to those hard-coded samples when
+ * the payload is not a bare my-offers list — return empty instead.
+ */
+export function resolveMyOfferRows({
+  data,
+  fixtureRows,
+  source,
+}: {
+  data: unknown;
+  fixtureRows: readonly MyOfferRow[];
+  source: AccountDataSource;
+}): readonly MyOfferRow[] {
+  if (source === "fixtures") {
+    return fixtureRows;
+  }
+  if (isMyOfferList(data)) {
+    return mapMyOffersToRows(data);
+  }
+  return [];
 }

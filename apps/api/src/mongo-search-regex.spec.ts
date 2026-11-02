@@ -15,6 +15,8 @@ const mongoSearchSources = [
 const mongoQueryHelperSources = [
   'src/admin/admin.service.ts',
   'src/admin/credit-scores/credit-scores.service.ts',
+  // #4209: the GoGoPass member search (username part or member id).
+  'src/admin/gogopass/admin-gogopass.service.ts',
   'src/admin/membership/membership.service.ts',
   'src/admin/missing-orders/missing-orders.service.ts',
   'src/admin/referrals/referrals.service.ts',
@@ -24,7 +26,7 @@ const mongoQueryHelperSources = [
   'src/brand/brand.service.ts',
   'src/catalog/catalog.service.ts',
   'src/catalog/commerce.service.ts',
-  'src/catalog/media.service.ts',
+  // media.service no longer builds regex/search queries (#4255 multipart upload).
   'src/gototrack/gototrack.service.ts',
   'src/offer/offer.service.ts',
   'src/point/point.service.ts',

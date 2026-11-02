@@ -42,9 +42,9 @@ export function platformFromShopLink(link: string | undefined): string | undefin
 }
 
 /**
- * Boosted cashback → display percent. `cashbackRate` is a fraction (0.015),
- * shown as "1.5%". OPEN-4 (raw boosted vs after-margin) is deferred to the
- * founder; v1 shows the boosted rate directly.
+ * Boosted cashback → display percent. `cashbackRate` is a fraction. The
+ * explore API sends the member fraction (partner × (1 - system fee), cut to
+ * 2 decimals, #3129 item 4), so 0.0105 is shown as "1.05%".
  */
 export function formatXtraCashback(rate: number | undefined): string {
   if (rate == null || !Number.isFinite(rate) || rate <= 0) return "";

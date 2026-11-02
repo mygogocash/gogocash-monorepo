@@ -14,7 +14,53 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { evaluateLanes, evaluatePush } from "./check-commit-provenance.mjs";
+import {
+  evaluateLanes,
+  evaluatePush,
+  githubApi,
+  GITHUB_API_MAX_RETRY_DELAY_MS,
+  GITHUB_API_RETRY_BUDGET_MS,
+  isRateLimitStatus,
+  parseRetryAfterMs,
+} from "./check-commit-provenance.mjs";
+
+/** Tiny Response-like stand-in for githubApi's fetchImpl. */
+function fakeResponse(status, body, headers = {}) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        const key = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
+        return key === undefined ? null : String(headers[key]);
+      },
+    },
+    async json() {
+      return typeof body === "function" ? body() : body;
+    },
+    async text() {
+      return typeof body === "string" ? body : JSON.stringify(body ?? {});
+    },
+  };
+}
+
+const verifiedCommitPayload = (sha = "abc123def0") => ({
+  sha,
+  commit: {
+    verification: { verified: true, reason: "valid" },
+    committer: { name: "GitHub", email: "noreply@github.com" },
+  },
+  parents: [],
+});
+
+const unverifiedCommitPayload = (sha = "deadbeef01") => ({
+  sha,
+  commit: {
+    verification: { verified: false, reason: "unsigned" },
+    committer: { name: "forger", email: "forger@example.invalid" },
+  },
+  parents: [],
+});
 
 const script = fileURLToPath(new URL("./check-commit-provenance.mjs", import.meta.url));
 
@@ -351,4 +397,173 @@ test("check-commit-provenance > CLI > given a lane push with no token > then it 
 
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /refusing to report a pass/);
+});
+
+// --- Transient GitHub API retries (G2 / GOG-30) --------------------------------
+// githubApi used to throw on the first non-2xx. A 5xx/429 flake then made the
+// whole provenance check exit 2 and block preview promotion. Retries cover
+// transient transport failures only; verification results are never retried.
+
+test("githubApi > retry-then-success > given 503 then 200 > then it returns the commit", async () => {
+  const sleeps = [];
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return fakeResponse(503, { message: "unavailable" });
+    return fakeResponse(200, verifiedCommitPayload("oksha00001"));
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+
+  const commit = await api.commit("oksha00001");
+
+  assert.equal(calls, 2);
+  assert.equal(sleeps.length, 1);
+  assert.ok(sleeps[0] >= 0);
+  assert.equal(commit.sha, "oksha00001");
+  assert.equal(commit.verified, true);
+});
+
+test("githubApi > retry-exhausted-fails > given persistent 503 > then it fails closed after retries", async () => {
+  const sleeps = [];
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return fakeResponse(503, { message: "unavailable" });
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+    },
+  });
+
+  await assert.rejects(() => api.commit("tip"), /GET commits\/tip → HTTP 503/);
+  assert.equal(calls, 4, "bounded retry: 4 attempts");
+  assert.equal(sleeps.length, 3, "sleep between attempts only");
+});
+
+test("githubApi > genuine mismatch-fails > given a verified API body with unsigned commit > then evaluatePush still reports the mismatch", async () => {
+  // A successful HTTP response that says the commit is unsigned is a real
+  // provenance finding, not a transport flake — never retry the verification.
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls += 1;
+    if (String(url).includes("/compare/")) {
+      return fakeResponse(200, {
+        status: "ahead",
+        total_commits: 1,
+        commits: [unverifiedCommitPayload("deadbeef01")],
+      });
+    }
+    return fakeResponse(200, unverifiedCommitPayload("deadbeef01"));
+  };
+
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl,
+    sleepImpl: async () => {
+      assert.fail("genuine verification mismatch must not sleep/retry");
+    },
+  });
+
+  const result = await evaluatePush(
+    { ref: "refs/heads/main", before: "base000001", after: "deadbeef01", forced: false },
+    api,
+  );
+
+  assert.equal(calls, 2, "compare + tip commit only; no retries");
+  assert.equal(result.violations.length, 1);
+  assert.match(result.violations[0], /unverified commit deadbeef01/);
+});
+
+test("parseRetryAfterMs > given 503 with x-ratelimit-reset an hour away > then it uses short backoff, not the hour window", () => {
+  // Regression for the 2026-11-01 main timeouts: GitHub puts x-ratelimit-reset
+  // on almost every response. Honouring it on 503 slept until the job's
+  // 5-minute timeout cancelled the check.
+  const nowMs = 1_700_000_000_000;
+  const hourFromNowSec = Math.floor(nowMs / 1000) + 3600;
+  const response = fakeResponse(503, { message: "unavailable" }, {
+    "x-ratelimit-reset": String(hourFromNowSec),
+  });
+
+  const delay = parseRetryAfterMs(response, 1, { status: 503, bodyText: "unavailable", nowMs });
+
+  assert.ok(delay < 1_000, `expected short backoff, got ${delay}ms`);
+  assert.ok(delay <= GITHUB_API_MAX_RETRY_DELAY_MS);
+});
+
+test("parseRetryAfterMs > given 429 with huge Retry-After > then the delay is capped", () => {
+  const response = fakeResponse(429, { message: "rate limited" }, { "retry-after": "3600" });
+  const delay = parseRetryAfterMs(response, 1, {
+    status: 429,
+    bodyText: "rate limited",
+    nowMs: Date.now(),
+  });
+  assert.equal(delay, GITHUB_API_MAX_RETRY_DELAY_MS);
+  assert.equal(isRateLimitStatus(429), true);
+});
+
+test("githubApi > non-retryable-404-fails-fast > given HTTP 404 > then it throws without sleeping", async () => {
+  let calls = 0;
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl: async () => {
+      calls += 1;
+      return fakeResponse(404, { message: "Not Found" });
+    },
+    sleepImpl: async () => {
+      assert.fail("404 must not retry");
+    },
+  });
+
+  await assert.rejects(() => api.commit("missing"), /HTTP 404/);
+  assert.equal(calls, 1);
+});
+
+test("githubApi > retry-budget-exhausted > given persistent 503 past budget > then it fails closed without waiting out the job timeout", async () => {
+  const sleeps = [];
+  let calls = 0;
+  let now = 1_000;
+  const api = githubApi({
+    repository: "mygogocash/gogocash-monorepo",
+    token: "test-token",
+    fetchImpl: async () => {
+      calls += 1;
+      return fakeResponse(503, { message: "unavailable" }, {
+        // Would previously sleep ~1h — must not.
+        "x-ratelimit-reset": String(Math.floor(now / 1000) + 3600),
+      });
+    },
+    sleepImpl: async (ms) => {
+      sleeps.push(ms);
+      now += ms;
+    },
+    nowImpl: () => now,
+    retryBudgetMs: 8_000,
+    fetchTimeoutMs: 0,
+  });
+
+  await assert.rejects(() => api.commit("tip"), /HTTP 503/);
+  assert.ok(calls >= 2, `expected multiple attempts within budget, got ${calls}`);
+  assert.ok(
+    sleeps.every((ms) => ms <= GITHUB_API_MAX_RETRY_DELAY_MS),
+    `uncapped sleep(s): ${sleeps.join(",")}`,
+  );
+  assert.ok(
+    now - 1_000 <= GITHUB_API_RETRY_BUDGET_MS,
+    `spent ${now - 1_000}ms — must stay under the provenance job timeout`,
+  );
 });

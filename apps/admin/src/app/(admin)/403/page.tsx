@@ -1,8 +1,12 @@
 import Link from "next/link";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import AccessDeniedPage from "@/redesign/errors/AccessDeniedPage";
 
 export const metadata = { title: "Access denied | GoGoCash Admin" };
 
 export default function ForbiddenPage() {
+  // Redesign page 82 · 1A (#4334), behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=errors.
+  if (isAdminDesignMixOn("errors")) return <AccessDeniedPage />;
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
       <p className="text-title-md font-bold text-gray-800 dark:text-white/90">

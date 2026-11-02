@@ -2,8 +2,11 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
+import { AppChromeModule } from '../app-chrome/app-chrome.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
@@ -11,6 +14,7 @@ import { User, UserSchema } from '../user/schemas/user.schema';
 
 import { AdminProductAccessController } from './admin-product-access.controller';
 import { ProductAccessMeController } from './product-access-me.controller';
+import { ProductAccessSummaryService } from './product-access-summary.service';
 import { ProductAccessService } from './product-access.service';
 import {
   ProductAccessGrant,
@@ -29,10 +33,17 @@ import {
       { name: ProductAccessGrant.name, schema: ProductAccessGrantSchema },
       { name: User.name, schema: UserSchema },
     ]),
+    // The admin's countries and the app menu switches, for the reach the
+    // Product access confirm shows (#4361).
+    AdminScopeModule,
+    AppChromeModule,
+    // #4703: the grants list writes an admin access-log entry per read.
+    AdminActivityModule,
   ],
   controllers: [AdminProductAccessController, ProductAccessMeController],
   providers: [
     ProductAccessService,
+    ProductAccessSummaryService,
     AuthAdminGuard,
     RolesGuard,
     RateLimitGuard,

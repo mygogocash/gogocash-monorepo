@@ -20,6 +20,27 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" && nvm use "$NODE_VERSION" >/dev/null 2>&1 || true
 export PATH="$(dirname "$(nvm which "$NODE_VERSION" 2>/dev/null)" 2>/dev/null):$HOME/minio-bin:$PATH"
 
+# ── Lockfile drift → npm ci ───────────────────────────────────────────────────
+# Snapshots run npm ci only in cloud-install.sh. When package-lock.json moves
+# after the snapshot was built, knip/expo/turbo in node_modules go stale and
+# pre-push fails for the wrong reason (agents then use --no-verify). Reconcile
+# only when the lockfile hash differs from node_modules/.lock-hash.
+LOCK_HASH="$(sha256sum "$REPO_ROOT/package-lock.json" | awk '{print $1}')"
+STAMP_FILE="$REPO_ROOT/node_modules/.lock-hash"
+STAMP_HASH=""
+if [ -f "$STAMP_FILE" ]; then
+  STAMP_HASH="$(tr -d '[:space:]' < "$STAMP_FILE" || true)"
+fi
+if [ ! -d "$REPO_ROOT/node_modules" ] || [ "$STAMP_HASH" != "$LOCK_HASH" ]; then
+  log "package-lock.json drifted from node_modules/.lock-hash — running npm ci"
+  npm ci
+  mkdir -p "$REPO_ROOT/node_modules"
+  printf '%s\n' "$LOCK_HASH" > "$STAMP_FILE"
+  log "wrote node_modules/.lock-hash"
+else
+  log "lockfile stamp matches — skip npm ci"
+fi
+
 MONGO_URI_LOCAL="mongodb://localhost:27017/gogocash?replicaSet=rs0"
 
 # ── MongoDB single-node replica set ───────────────────────────────────────────

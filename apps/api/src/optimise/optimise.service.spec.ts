@@ -22,6 +22,14 @@ function makeService(
     find: jest.fn(() => ({
       lean: () => Promise.resolve(options.transitions ?? []),
     })),
+    // #3982: commercial before-read on each campaign upsert.
+    findOne: jest.fn(() => {
+      const query = {
+        select: jest.fn(() => query),
+        lean: jest.fn(() => ({ exec: () => Promise.resolve(null) })),
+      };
+      return query;
+    }),
   };
   const deeplinkModel = {
     findOne: jest.fn().mockReturnValue(leanExec(null)),
@@ -86,7 +94,10 @@ describe('OptimiseService', () => {
         ]),
       );
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 2 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 2,
+        feedRows: [{ offer_id: 1001 }, { offer_id: 1002 }],
+      });
 
       expect(offerModel.updateOne).toHaveBeenCalledTimes(2);
       expect(offerModel.updateOne).toHaveBeenNthCalledWith(
@@ -226,7 +237,10 @@ describe('OptimiseService', () => {
         .spyOn(service, 'fetchCampaignFeed')
         .mockResolvedValue(feed([{ name: 'no-id', status: 'live' }]));
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 0,
+        feedRows: [],
+      });
       expect(offerModel.updateOne).not.toHaveBeenCalled();
     });
 
@@ -234,7 +248,10 @@ describe('OptimiseService', () => {
       const { service, offerModel } = makeService();
       jest.spyOn(service, 'fetchCampaignFeed').mockResolvedValue(feed([]));
 
-      await expect(service.syncOffers()).resolves.toEqual({ upserted: 0 });
+      await expect(service.syncOffers()).resolves.toEqual({
+        upserted: 0,
+        feedRows: [],
+      });
       expect(offerModel.updateMany).not.toHaveBeenCalled();
     });
 
@@ -256,7 +273,10 @@ describe('OptimiseService', () => {
             feed([{ productId: 1001, name: 'A', status: 'live' }]),
           );
 
-        await expect(service.syncOffers()).resolves.toEqual({ upserted: 1 });
+        await expect(service.syncOffers()).resolves.toEqual({
+          upserted: 1,
+          feedRows: [{ offer_id: 1001 }],
+        });
 
         expect(hideWrites(offerModel)).toHaveLength(0);
         expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
@@ -656,6 +676,9 @@ describe('OptimiseService', () => {
 
       await expect(settle(service.syncOffers())).resolves.toEqual({
         upserted: 50,
+        feedRows: Array.from({ length: 50 }, (_, i) => ({
+          offer_id: i + 1,
+        })),
       });
 
       expect(offerModel.updateOne).toHaveBeenCalledTimes(50);

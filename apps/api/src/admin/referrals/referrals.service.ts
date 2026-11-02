@@ -8,7 +8,9 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
+  ADMIN_V2_REFERRAL_PAYOUT_STATES,
   ADMIN_V2_REFERRAL_UNPAID_REASONS,
+  type AdminV2ReferralPayoutState,
   type AdminV2ReferralPayoutsCounts,
   type AdminV2ReferralPayoutsSummary,
   type AdminV2ReferralUnpaidMeta,
@@ -27,7 +29,9 @@ import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import {
   referralBonusPaidAt,
   referralBonusStateOf,
+  referralBonusTakenBackOf,
   type ReferralBonusState,
+  type ReferralBonusTakenBack,
 } from 'src/point/referral-bonus-state';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { dashboardRange } from '../dashboard/dashboard-range';
@@ -203,12 +207,19 @@ export type ReferralInsights = {
     currency: string;
     count: number;
     amount: number;
+    /** 18B (#4812): how many of them were taken back; sent only when one was. */
+    taken_back_count?: number;
   }[];
   /**
    * #4361: paid bonuses whose currency cannot be read (no bonus row, or a
    * code that is not three letters), in no total. Sent only when there is one.
    */
   bonus_paid_currency_unknown?: number;
+  /**
+   * 18B (#4812): of the THB bonuses in `bonus_paid`, how many the clawback took
+   * back. They stay in `bonus_paid`, which is gross. Sent only when there is one.
+   */
+  bonus_paid_taken_back?: number;
 };
 
 type ReferralInsightPeopleRow = {
@@ -272,6 +283,47 @@ function unpaidReasonOf(
     ADMIN_V2_REFERRAL_UNPAID_REASONS,
     'reason filter',
   );
+}
+
+/**
+ * #4195 BE-30b: the payout ledger's state filter as asked, or null for every
+ * row. The pipe already refuses any other value
+ * (`ReferralPayoutListQueryDto`); this stops an internal caller's misspelt
+ * state, or a row state such as `pending`, from reading as every row.
+ */
+function payoutFrameOf(
+  state: string | undefined,
+): AdminV2ReferralPayoutState | null {
+  if (state === undefined) return null;
+  return requireOneOf(state, ADMIN_V2_REFERRAL_PAYOUT_STATES, 'state filter');
+}
+
+/**
+ * #4195 BE-30b: whether a payout in this state belongs to the asked frame,
+ * by the split the summary counts: `paid`, or `not_paid` (waiting for the
+ * partner, or voided).
+ */
+function inPayoutFrame(
+  state: ReferralBonusState,
+  frame: AdminV2ReferralPayoutState,
+): boolean {
+  return frame === 'paid' ? state === 'paid' : state !== 'paid';
+}
+
+/** The payout fields the ledger reads for its rows and their states. */
+const PAYOUT_LEDGER_FIELDS =
+  'referrer_id referee_id source_conversion_id bonus_amount idempotency_key voided_at createdAt';
+
+/** A payout row as the ledger reads it, lean. */
+type LedgerPayoutRow = Record<string, unknown> & {
+  _id?: { toString(): string };
+  voided_at?: unknown;
+  createdAt?: unknown;
+};
+
+/** The key a payout shares with its bonus row; '' when it has none. */
+function payoutKeyOf(row: Record<string, unknown>): string {
+  return String(row.idempotency_key ?? '');
 }
 
 /**
@@ -356,6 +408,8 @@ function payoutBonusCurrencyOf(
 type PayoutWithState = Record<string, unknown> & {
   state: ReferralBonusState;
   bonus_currency: string | null;
+  /** 18B (#4812): a paid bonus taken back; it stays paid and in every total. */
+  taken_back?: ReferralBonusTakenBack;
 };
 
 /**
@@ -399,6 +453,23 @@ function paidByCurrencyOf(rows: readonly PayoutWithState[]): {
     others,
     unknown,
   };
+}
+
+/**
+ * 18B (#4812): how many paid bonuses the clawback took back, per currency, for
+ * the insights to show beside Bonus paid. It follows `paidByCurrencyOf`: a
+ * bonus whose currency cannot be read joins no count, as it joins no total.
+ */
+function takenBackByCurrencyOf(
+  rows: readonly PayoutWithState[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.state !== 'paid' || row.taken_back === undefined) continue;
+    if (row.bonus_currency === null) continue;
+    counts.set(row.bonus_currency, (counts.get(row.bonus_currency) ?? 0) + 1);
+  }
+  return counts;
 }
 
 @Injectable()
@@ -1365,7 +1436,9 @@ export class ReferralsService {
       ),
       inviterId
         ? this.userModel
-            .findById(inviterId)
+            // The inviter can live in another market. An admin who cannot see
+            // that market gets no header rather than the inviter's name.
+            .findOne(mergeMarketScope({ _id: inviterId }, access.countrySet))
             .select('username')
             .lean()
             .exec()
@@ -1614,11 +1687,14 @@ export class ReferralsService {
     ]);
     // #4361: Bonus paid is THB only; a bonus credited in another currency is
     // listed apart, and one whose currency cannot be read is counted apart.
-    const paid = paidByCurrencyOf(
-      await this.payoutsWithStates(
-        payouts as unknown as Record<string, unknown>[],
-      ),
+    const withStates = await this.payoutsWithStates(
+      payouts as unknown as Record<string, unknown>[],
     );
+    const paid = paidByCurrencyOf(withStates);
+    // 18B (#4812): of the paid bonuses, how many the clawback took back, split
+    // by currency as Bonus paid is. They stay in Bonus paid, which is gross
+    // (founder, R119).
+    const takenBack = takenBackByCurrencyOf(withStates);
 
     const row = people[0];
     const friendsJoined = countOf(row?.friends_joined);
@@ -1642,11 +1718,20 @@ export class ReferralsService {
               currency: other.currency,
               count: other.count,
               amount: other.minor / 100,
+              // 18B (#4812): sent only when one of them was taken back.
+              ...(takenBack.has(other.currency)
+                ? { taken_back_count: takenBack.get(other.currency) }
+                : {}),
             })),
           }
         : {}),
       ...(paid.unknown > 0
         ? { bonus_paid_currency_unknown: paid.unknown }
+        : {}),
+      // 18B (#4812): of the THB bonuses in Bonus paid, how many were taken
+      // back; sent only when there is one.
+      ...(takenBack.has(REFERRAL_CURRENCY)
+        ? { bonus_paid_taken_back: takenBack.get(REFERRAL_CURRENCY) }
         : {}),
     };
   }
@@ -1669,6 +1754,11 @@ export class ReferralsService {
    * refuses anyone who cannot see Thailand. When a second market starts paying,
    * the row needs a country stamped on it at write time — far cheaper now,
    * while the collection is still empty.
+   *
+   * #4195 BE-30b: `state` keeps one frame's rows, `paid` or `not_paid`
+   * (waiting for the partner, or voided), by the split the summary counts,
+   * narrowed before the page is cut. It only narrows: a kept row is the row
+   * the unfiltered ledger shows.
    */
   async listPayouts(
     query: {
@@ -1677,10 +1767,12 @@ export class ReferralsService {
       search?: string;
       from?: string;
       to?: string;
+      state?: string;
     },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    const frame = payoutFrameOf(query.state);
 
     const page = Math.max(1, Number(query.page) || 1);
     // A thousand, not the list's hundred: the CSV export asks for everything
@@ -1692,26 +1784,11 @@ export class ReferralsService {
     const filter = this.payoutLedgerFilter(query);
     if (!filter) return this.emptyPayoutPage(page, limit);
 
-    const [rows, total] = await Promise.all([
-      this.referralPayoutModel
-        .find(filter)
-        .select(
-          'referrer_id referee_id source_conversion_id bonus_amount idempotency_key voided_at createdAt',
-        )
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.referralPayoutModel.countDocuments(filter).exec(),
-    ]);
-
-    // #3484 S2b: each payout shows the state of its bonus row.
-    const bonusByKey = await this.bonusRowsByPayoutKey(
-      rows.map((r) =>
-        String((r as { idempotency_key?: unknown }).idempotency_key ?? ''),
-      ),
-    );
+    // #3484 S2b: each payout shows the state of its bonus row, read with it.
+    const { rows, total, bonusByKey } =
+      frame === null
+        ? await this.payoutLedgerPage(filter, skip, limit)
+        : await this.payoutLedgerFramePage(filter, frame, skip, limit);
 
     const partyIds = [
       ...new Set(
@@ -1741,9 +1818,7 @@ export class ReferralsService {
     return {
       data: rows.map((r) => {
         const input = {
-          bonus: bonusByKey.get(
-            String((r as { idempotency_key?: unknown }).idempotency_key ?? ''),
-          ),
+          bonus: bonusByKey.get(payoutKeyOf(r)),
           payout: r as { voided_at?: unknown; createdAt?: unknown },
         };
         return {
@@ -1751,6 +1826,10 @@ export class ReferralsService {
           state: referralBonusStateOf(input),
           // Set only for a paid bonus: a waiting or voided one has no paid date.
           paid_at: referralBonusPaidAt(input),
+          // 18B (#4812): a paid bonus taken back stays paid; this says so.
+          ...(referralBonusTakenBackOf(input)
+            ? { taken_back: referralBonusTakenBackOf(input) }
+            : {}),
           conversion_id: (r as { source_conversion_id?: number })
             .source_conversion_id,
           inviter: party((r as { referrer_id?: unknown }).referrer_id),
@@ -1767,6 +1846,81 @@ export class ReferralsService {
         limit,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  }
+
+  /**
+   * The ledger's page with no state filter, read as before: one page of
+   * payouts, newest first, counted in Mongo, and the bonus rows of that page.
+   */
+  private async payoutLedgerPage(
+    filter: Record<string, any>,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const [page, total] = await Promise.all([
+      this.referralPayoutModel
+        .find(filter)
+        .select(PAYOUT_LEDGER_FIELDS)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.referralPayoutModel.countDocuments(filter).exec(),
+    ]);
+    const rows = page as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(rows.map(payoutKeyOf));
+    return { rows, total, bonusByKey };
+  }
+
+  /**
+   * #4195 BE-30b: one frame's page. A row's state is read from its bonus row,
+   * in another collection, so Mongo cannot count a frame: this reads every
+   * payout the search and period match, newest first, and their bonus rows,
+   * both bounded at the summary's time limit (a read that runs out fails the
+   * list, never an empty page). It keeps the rows whose state is in the
+   * frame, by the rule the summary counts with, then cuts the page, so
+   * `total` is the frame's count.
+   */
+  private async payoutLedgerFramePage(
+    filter: Record<string, any>,
+    frame: AdminV2ReferralPayoutState,
+    skip: number,
+    limit: number,
+  ): Promise<{
+    rows: LedgerPayoutRow[];
+    total: number;
+    bonusByKey: Map<string, Record<string, unknown>>;
+  }> {
+    const payouts = (await this.referralPayoutModel
+      .find(filter)
+      .select(PAYOUT_LEDGER_FIELDS)
+      .sort({ createdAt: -1 })
+      .lean()
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .exec()) as unknown as LedgerPayoutRow[];
+    const bonusByKey = await this.bonusRowsByPayoutKey(
+      payouts.map(payoutKeyOf),
+      ADMIN_V2_SUMMARY_MAX_TIME_MS,
+    );
+    const kept = payouts.filter((row) =>
+      inPayoutFrame(
+        referralBonusStateOf({
+          bonus: bonusByKey.get(payoutKeyOf(row)),
+          payout: row,
+        }),
+        frame,
+      ),
+    );
+    return {
+      rows: kept.slice(skip, skip + limit),
+      total: kept.length,
+      bonusByKey,
     };
   }
 
@@ -1906,7 +2060,7 @@ export class ReferralsService {
     const read = this.conversionModel
       .find(
         { referral_bonus_payout_key: { $in: unique, $type: 'string' } },
-        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency',
+        'referral_bonus_payout_key conversion_status referral_bonus_settled_at currency referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
       )
       .lean();
     // #4361: the summary bounds this read; every other caller reads unbounded.
@@ -1936,7 +2090,13 @@ export class ReferralsService {
       const state = referralBonusStateOf({ bonus, payout: row });
       // Minted after the cut-over with no bonus row: damaged data, read as waiting.
       if (!bonus && state === 'pending') unbacked += 1;
-      return { ...row, state, bonus_currency: payoutBonusCurrencyOf(bonus) };
+      const takenBack = referralBonusTakenBackOf({ bonus, payout: row });
+      return {
+        ...row,
+        state,
+        bonus_currency: payoutBonusCurrencyOf(bonus),
+        ...(takenBack ? { taken_back: takenBack } : {}),
+      };
     });
     if (unbacked > 0) {
       this.logger.warn(

@@ -9,13 +9,36 @@ import client from "@/lib/axios/client";
 import {
   ADMIN_V2_BRAND_LIST_PATH,
   ADMIN_V2_BRAND_LIST_SUMMARY_PATH,
+  ADMIN_V2_BRAND_SHOP_SLUG_CHECK_PATH,
   ADMIN_V2_CATEGORY_ORDER_PATH,
+  ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH,
+  ADMIN_V2_FIND_CAMPAIGN_PATH,
+  ADMIN_V2_SEARCH_RULE_CLASH_CHECK_PATH,
+  adminV2BrandCountriesPath,
+  adminV2BrandPath,
+  adminV2BrandSwitchPath,
+  adminV2CampaignSendBackPath,
+  type AdminV2BrandCountriesRequest,
+  type AdminV2BrandCountriesResponse,
   type AdminV2BrandListQuery,
   type AdminV2BrandListResponse,
   type AdminV2BrandListSummary,
   type AdminV2BrandListSummaryQuery,
+  type AdminV2BrandShopSlugCheck,
+  type AdminV2BrandShopSlugCheckQuery,
+  type AdminV2BrandSwitchedOff,
+  type AdminV2BrandSwitchRequest,
+  type AdminV2BrandSwitchResponse,
+  type AdminV2BrandSwitchState,
+  type AdminV2CampaignSendBackRequest,
+  type AdminV2CampaignSendBackResponse,
   type AdminV2CategoryOrderRequest,
   type AdminV2CategoryOrderResponse,
+  type AdminV2CountriesWithRegionsResponse,
+  type AdminV2FindCampaignRequest,
+  type AdminV2FindCampaignResponse,
+  type AdminV2SearchRuleClashCheckRequest,
+  type AdminV2SearchRuleClashCheckResponse,
   type AdminV2SummaryResponse,
 } from "@gogocash/contracts";
 
@@ -43,6 +66,100 @@ export async function saveCategoryOrder(
 ): Promise<AdminV2CategoryOrderResponse> {
   const { data } = await client.put<AdminV2CategoryOrderResponse>(
     ADMIN_V2_CATEGORY_ORDER_PATH,
+    body,
+  );
+  return data;
+}
+
+/** #3981: switch a brand off (a reason required) or on again. */
+export async function switchBrand(
+  brandId: string,
+  body: AdminV2BrandSwitchRequest,
+): Promise<AdminV2BrandSwitchResponse> {
+  const { data } = await client.patch<AdminV2BrandSwitchResponse>(
+    adminV2BrandSwitchPath(brandId),
+    body,
+  );
+  return data;
+}
+
+/**
+ * #3981: whether a brand is switched off, and who switched it off, when and
+ * why. Read from today's `GET /brand/:id`, which carries both keys.
+ */
+export async function getBrandSwitchState(
+  brandId: string,
+): Promise<AdminV2BrandSwitchState> {
+  const { data } = await client.get<{
+    disabled?: boolean;
+    switched_off?: AdminV2BrandSwitchedOff | null;
+  }>(adminV2BrandPath(brandId));
+  return {
+    disabled: data?.disabled === true,
+    switched_off: data?.switched_off ?? null,
+  };
+}
+
+/** #3890: find a partner campaign from a pasted tracking link. */
+export async function findCampaign(
+  body: AdminV2FindCampaignRequest,
+): Promise<AdminV2FindCampaignResponse> {
+  const { data } = await client.post<AdminV2FindCampaignResponse>(
+    ADMIN_V2_FIND_CAMPAIGN_PATH,
+    body,
+  );
+  return data;
+}
+
+/** #4216: dry-run search rule clash check for the rule being typed. */
+export async function checkSearchRuleClash(
+  body: AdminV2SearchRuleClashCheckRequest,
+): Promise<AdminV2SearchRuleClashCheckResponse> {
+  const { data } = await client.post<AdminV2SearchRuleClashCheckResponse>(
+    ADMIN_V2_SEARCH_RULE_CLASH_CHECK_PATH,
+    body,
+  );
+  return data;
+}
+
+/** #4365: countries grouped by region for the Create brand picker. */
+export async function getCountriesWithRegions(): Promise<AdminV2CountriesWithRegionsResponse> {
+  const { data } = await client.get<AdminV2CountriesWithRegionsResponse>(
+    ADMIN_V2_COUNTRIES_WITH_REGIONS_PATH,
+  );
+  return data;
+}
+
+/** #4365: replace a brand's country list (empty = worldwide). */
+export async function saveBrandCountries(
+  brandId: string,
+  body: AdminV2BrandCountriesRequest,
+): Promise<AdminV2BrandCountriesResponse> {
+  const { data } = await client.put<AdminV2BrandCountriesResponse>(
+    adminV2BrandCountriesPath(brandId),
+    body,
+  );
+  return data;
+}
+
+/** #4365: whether Create brand would accept this shop slug. */
+export async function checkBrandShopSlug(
+  query: AdminV2BrandShopSlugCheckQuery,
+): Promise<AdminV2BrandShopSlugCheck> {
+  const { data } = await client.get<AdminV2BrandShopSlugCheck>(
+    ADMIN_V2_BRAND_SHOP_SLUG_CHECK_PATH,
+    { params: query },
+  );
+  return data;
+}
+
+/** #4232 BE-18: send a campaign back to draft with a note. */
+export async function sendBackCampaign(
+  campaignId: string,
+  body: AdminV2CampaignSendBackRequest,
+): Promise<AdminV2CampaignSendBackResponse> {
+  const { data } = await client.post<AdminV2CampaignSendBackResponse>(
+    adminV2CampaignSendBackPath(campaignId),
     body,
   );
   return data;

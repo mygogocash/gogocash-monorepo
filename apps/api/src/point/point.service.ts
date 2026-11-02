@@ -58,7 +58,10 @@ import {
   summariseReferralFriends,
   type ReferralFriendSummary,
 } from './referral-invite-summary';
-import { referralBonusStateOf } from './referral-bonus-state';
+import {
+  referralBonusStateOf,
+  referralBonusTakenBackOf,
+} from './referral-bonus-state';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { formatBangkokQuestDate } from './quest-range-containment';
@@ -119,6 +122,13 @@ import {
   legacySocialPayoutKey,
 } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
+import {
+  MEMBER_CREDIT_STATE_PROJECTION,
+  closedAccountPointsRefusal,
+  frozenWalletPointsRefusal,
+  isAccountClosed,
+  isWalletFrozen,
+} from 'src/admin/wallets/frozen-wallet-refusal';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
@@ -164,6 +174,11 @@ import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
 import { maskPublicDisplayName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import {
+  auditActivityValue,
+  diffActivityFields,
+  summarizeActivityChanges,
+} from '../admin/activity/admin-activity-changes';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
@@ -706,6 +721,14 @@ export class PointService {
             return;
           }
 
+          // #5124: no points to a frozen wallet (decision A on #3504) or to a
+          // closed account (anonymized, or deletion scheduled). The member row
+          // is locked in this transaction, the per-member serialization point
+          // withdrawals and wallet adjustments use, so a freeze or closure
+          // that lands after the recipient lookup is still refused. A replay
+          // of a grant committed before it returned above.
+          await this.assertAdminPointRecipientOpen(recipientId, session);
+
           const [created] = await this.pointModel.create([ledgerEffect], {
             session,
           });
@@ -880,6 +903,37 @@ export class PointService {
       });
     }
     return String(exact[0]._id);
+  }
+
+  /**
+   * #5124: lock the grant recipient's member row inside the grant transaction
+   * and refuse a closed account or a frozen wallet. Throws to write nothing.
+   */
+  private async assertAdminPointRecipientOpen(
+    recipientId: string,
+    session: ClientSession,
+  ): Promise<void> {
+    const member = await this.userModel
+      .findOneAndUpdate(
+        { _id: new Types.ObjectId(recipientId) },
+        { $inc: { withdraw_lock_seq: 1 } },
+        {
+          returnDocument: 'after',
+          session,
+          projection: MEMBER_CREDIT_STATE_PROJECTION,
+        },
+      )
+      .lean()
+      .exec();
+    if (!member) {
+      throw new BadRequestException('That member does not exist.');
+    }
+    if (isAccountClosed(member)) {
+      throw closedAccountPointsRefusal();
+    }
+    if (isWalletFrozen(member)) {
+      throw frozenWalletPointsRefusal();
+    }
   }
 
   private async refreshQuestProjectionForPoint(point: Point): Promise<void> {
@@ -1143,6 +1197,7 @@ export class PointService {
           | 'has_shopped'
           | 'bonus_conversion_count'
           | 'bonus_earned'
+          | 'bonus_taken_back_count'
           | 'bonus_pending'
           | 'bonus_pending_count',
           unknown
@@ -1154,6 +1209,9 @@ export class PointService {
         has_shopped: summary?.hasShopped ?? false,
         bonus_conversion_count: summary?.bonusConversionCount ?? 0,
         bonus_earned: summary?.bonusEarned ?? 0,
+        // 18B (#4812): of the paid bonuses, how many were taken back. Earned
+        // stays gross; the app says "Taken back" beside it.
+        bonus_taken_back_count: summary?.bonusTakenBackCount ?? 0,
         // #3484 S2b: the bonus still waiting for the partner, beside what is earned.
         bonus_pending: summary?.bonusPending ?? 0,
         // The waiting purchases, counted beside the dots. The app does not read it yet.
@@ -1255,12 +1313,14 @@ export class PointService {
               {
                 referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
               },
-              'referral_bonus_payout_key conversion_status referral_bonus_settled_at',
+              'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
             )
             .lean()) as unknown as {
             referral_bonus_payout_key?: unknown;
             conversion_status?: unknown;
             referral_bonus_settled_at?: unknown;
+            referral_bonus_reversal_open_at?: unknown;
+            referral_bonus_reversal_final_at?: unknown;
           }[]);
     const bonusByKey = new Map(
       bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
@@ -1271,14 +1331,18 @@ export class PointService {
         approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
           String(id),
         ),
-        payouts: payouts.map((row) => ({
-          refereeId: String(row.referee_id ?? ''),
-          bonusAmount: Number(row.bonus_amount ?? 0),
-          state: referralBonusStateOf({
+        payouts: payouts.map((row) => {
+          const input = {
             bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
             payout: row,
-          }),
-        })),
+          };
+          return {
+            refereeId: String(row.referee_id ?? ''),
+            bonusAmount: Number(row.bonus_amount ?? 0),
+            state: referralBonusStateOf(input),
+            takenBack: referralBonusTakenBackOf(input),
+          };
+        }),
       }),
       currency: String(
         (latestBonus as { currency?: unknown } | null)?.currency ?? '',
@@ -1715,13 +1779,12 @@ export class PointService {
           conversion: [], // ไม่มีประวัติการซื้อ
           extra_point_received: 0,
           bonus_over_300_received: 0,
-          point_social_reward:
-            addPointSocial.find(
-              (item) => item._id.toString() === ref._id.toString(),
-            )?.totalAddPointSocial || 0, // เพิ่มแต้มจาก Social Reward ถ้ามี
+          // The social loop below adds the social points to this row.
+          point_social_reward: 0,
         };
 
         pointsList.push(newUserObj); // ดันใส่ Array หลัก
+        pointsMap.set(userIdStr, newUserObj);
       }
     });
 
@@ -3227,7 +3290,11 @@ export class PointService {
     return this.questTaskStateInspector.withTaskConfigEditFence(id, persist);
   }
 
-  async updateQuestRewards(id: string, payload: UpdateQuestRewardsDto) {
+  async updateQuestRewards(
+    id: string,
+    payload: UpdateQuestRewardsDto,
+    actor?: AdminActor,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
@@ -3382,6 +3449,26 @@ export class PointService {
           message: economicChange
             ? 'Quest economics became frozen while saving. Reload and create a new revision.'
             : 'Quest reward configuration changed. Reload and try again.',
+        });
+      }
+      if (actor?.id && economicChange) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'quest.rewards.updated',
+          entity_type: 'quest',
+          entity_id: String(questId),
+          summary: 'Updated quest rewards',
+          metadata: {
+            changes: [
+              {
+                field: 'rewards',
+                from: auditActivityValue(currentRewards),
+                to: auditActivityValue(normalizedRewards),
+              },
+            ],
+          },
         });
       }
       return this.adminQuestRecord(updated as any, { canonicalize: true });
@@ -3695,9 +3782,52 @@ export class PointService {
     };
   }
 
+  private readonly questCampaignAuditFields = [
+    'name',
+    'start_date',
+    'end_date',
+    'description_en',
+    'description_th',
+    'facebook_post',
+    'facebook_page',
+    'line',
+    'quest_type',
+    'status',
+  ] as const;
+
+  private async appendQuestCampaignActivity(input: {
+    actor?: AdminActor;
+    questId: string;
+    isCreate: boolean;
+    before?: Record<string, unknown> | null;
+    after: Record<string, unknown>;
+  }): Promise<void> {
+    if (!input.actor?.id) return;
+    const fields = [...this.questCampaignAuditFields];
+    const beforeRow = Object.fromEntries(
+      fields.map((field) => [field, input.before?.[field] ?? null]),
+    );
+    const afterRow = Object.fromEntries(
+      fields.map((field) => [field, input.after[field]]),
+    );
+    const changes = diffActivityFields(beforeRow, afterRow, fields);
+    if (changes.length === 0) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: input.isCreate ? 'quest.created' : 'quest.updated',
+      entity_type: 'quest',
+      entity_id: input.questId,
+      summary: summarizeActivityChanges(changes),
+      metadata: { changes },
+    });
+  }
+
   async createQuest(
     createQuestDto: CreateQuestDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
     const requestKey = createQuestDto.request_key?.trim();
     if (!requestKey) {
@@ -4077,6 +4207,13 @@ export class PointService {
               : 'This quest changed while you were editing. Reload and try again.',
           });
         }
+        await this.appendQuestCampaignActivity({
+          actor,
+          questId: String(questId),
+          isCreate: isCreateRequest,
+          before: existingQuestRecord as unknown as Record<string, unknown>,
+          after: saved as unknown as Record<string, unknown>,
+        });
         return this.adminQuestRecord(saved as any, { canonicalize: true });
       };
       return economicCommitFence ? economicCommitFence(persist) : persist();
@@ -4117,6 +4254,13 @@ export class PointService {
       ...(qaMarker ? { qaMarker } : {}),
       ...(qaCleanupNonceHash ? { qaCleanupNonceHash } : {}),
     });
+    await this.appendQuestCampaignActivity({
+      actor,
+      questId: String(questId),
+      isCreate: isCreateRequest,
+      before: existingQuestRecord as unknown as Record<string, unknown>,
+      after: saved as unknown as Record<string, unknown>,
+    });
     return this.adminQuestRecord(saved as any, { canonicalize: true });
   }
 
@@ -4124,12 +4268,18 @@ export class PointService {
     questId: string,
     updateQuestCampaignDto: UpdateQuestCampaignDto,
     files: QuestBannerFiles = {},
+    actor?: AdminActor,
   ) {
-    return this.createQuest({ ...updateQuestCampaignDto, _id: questId }, files);
+    return this.createQuest(
+      { ...updateQuestCampaignDto, _id: questId },
+      files,
+      actor,
+    );
   }
 
-  async closeQuest(closeQuestDto: CloseQuestDto) {
+  async closeQuest(closeQuestDto: CloseQuestDto, actor?: AdminActor) {
     const questId = requireObjectId(closeQuestDto.quest_id, 'quest id');
+    const before = await this.questModel.findById(questId).lean();
     const expectedCampaignRevision = closeQuestDto.expected_campaign_revision;
     const updated = await this.questModel
       .findOneAndUpdate(
@@ -4154,6 +4304,26 @@ export class PointService {
         code: QUEST_CONFIG_REVISION_CONFLICT,
         message:
           'Quest status changed or this revision is still a draft. Reload and try again.',
+      });
+    }
+    if (actor?.id && before) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'quest.closed',
+        entity_type: 'quest',
+        entity_id: String(questId),
+        summary: 'status open → close',
+        metadata: {
+          changes: [
+            {
+              field: 'status',
+              from: auditActivityValue((before as { status?: unknown }).status),
+              to: 'close',
+            },
+          ],
+        },
       });
     }
     return this.adminQuestRecord(
@@ -4241,6 +4411,16 @@ export class PointService {
       );
     }
     return this.questProvisionalScore.adminStatus(id);
+  }
+
+  /** Viewer-safe live-scoring flag for Quest home (#4246 BE-14). */
+  async getQuestLiveScoring(id: string) {
+    if (!this.questProvisionalScore) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score status is unavailable',
+      );
+    }
+    return this.questProvisionalScore.liveScoring(id);
   }
 
   async getQuestAdmin(access: AdminGeoAccess = HQ_ACCESS) {

@@ -2012,6 +2012,43 @@ describe('QuestConversionLifecycleService', () => {
       expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
     });
 
+    /**
+     * #4952 — nothing sends a numeric product id today, but the task-v2
+     * durable path must key it the same way as the string form so a future
+     * partner payload cannot open a second claim for the same line.
+     */
+    it("on the task-v2 path, a numeric Lotus's product id keys the same line as its string form", async () => {
+      const mocks = makeService();
+      useClaimStore(mocks);
+      // Default makeService keeps the durable journal required (task-v2 path).
+      mocks.transactions.durableJournalRequired.mockResolvedValue(true);
+
+      await expect(
+        mocks.service.ingest(lotusApproval({ adv_sub3: 12345678 })),
+      ).resolves.toMatchObject({ outcome: 'applied' });
+      await expect(
+        mocks.service.ingest(
+          lotusApproval({
+            conversion_id: 880000003,
+            provider_conversion_id: '880000003',
+            adv_sub3: '12345678',
+          }),
+        ),
+      ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+      expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({
+            reason: 'merchant_order_identity_conflict',
+          }),
+        }),
+        expect.anything(),
+      );
+      expect(mocks.transactions.durableJournalRequired).toHaveBeenCalled();
+    });
+
     it("refuses the same Lotus's TH order line arriving under a second provider identity", async () => {
       const mocks = makeService();
       useClaimStore(mocks);

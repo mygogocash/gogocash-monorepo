@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
@@ -13,6 +14,8 @@ import RewardsPage from "./RewardsPage";
 
 const mocks = vi.hoisted(() => ({
   createConversionReward: vi.fn(),
+  getRewardHistory: vi.fn(),
+  getRewardGivers: vi.fn(),
 }));
 
 const session = vi.hoisted(() => ({
@@ -34,6 +37,16 @@ vi.mock("next-auth/react", () => ({
 vi.mock("@/lib/api", () => ({
   default: { createConversionReward: mocks.createConversionReward },
 }));
+
+vi.mock("@/lib/api/adminModulesApi", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/api/adminModulesApi")>();
+  return {
+    ...actual,
+    getRewardHistory: mocks.getRewardHistory,
+    getRewardGivers: mocks.getRewardGivers,
+  };
+});
 
 const MEMBER_ID = "507f1f77bcf86cd799439011";
 
@@ -83,12 +96,28 @@ function receipts() {
   return screen.getByRole("table", { name: "This browser's receipts" });
 }
 
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <RewardsPage />
+    </QueryClientProvider>,
+  );
+}
+
 describe("RewardsPage", () => {
   beforeEach(() => {
     session.status = "authenticated";
     session.id = "admin-1";
     session.name = "admin.ad";
     mocks.createConversionReward.mockReset();
+    mocks.getRewardHistory.mockResolvedValue({
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    });
+    mocks.getRewardGivers.mockResolvedValue([]);
     window.localStorage.clear();
     Object.defineProperty(window.navigator, "locks", {
       configurable: true,
@@ -108,8 +137,8 @@ describe("RewardsPage", () => {
     cleanup();
   });
 
-  it("shows the one grant main can pay, and leaves the unmerged sections out", () => {
-    render(<RewardsPage />);
+  it("shows the one grant main can pay, and leaves multi-give sections out", async () => {
+    renderPage();
 
     expect(
       screen.getByRole("heading", {
@@ -125,22 +154,24 @@ describe("RewardsPage", () => {
     expect(screen.getByText("No receipts in this browser yet.")).toBeTruthy();
     expect(screen.queryByText("Sample data")).toBeNull();
     expect(screen.queryByText("Ready to give")).toBeNull();
-    expect(screen.queryByText("Given rewards")).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: "Given rewards" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("search", { name: "Search given rewards" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review reward" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear list" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Give \d+ rewards/ }),
     ).toBeNull();
-    expect(screen.queryByLabelText("Paid date")).toBeNull();
     expect(screen.queryByLabelText("Paid time")).toBeNull();
     expect(screen.queryByLabelText("Reference (optional)")).toBeNull();
-    expect(screen.queryByLabelText("Type")).toBeNull();
     expect(screen.queryByText("Scheduled")).toBeNull();
-    expect(screen.queryByRole("columnheader", { name: "Reason" })).toBeNull();
   });
 
   it("keeps Give reward off until the member ID is 24 characters", async () => {
-    render(<RewardsPage />);
+    renderPage();
     const user = userEvent.setup();
     await user.type(
       screen.getByRole("textbox", { name: "Reward name" }),
@@ -161,7 +192,7 @@ describe("RewardsPage", () => {
   });
 
   it("rejects a third decimal before calling the route", async () => {
-    render(<RewardsPage />);
+    renderPage();
     const user = userEvent.setup();
     await user.type(
       screen.getByRole("textbox", { name: "Reward name" }),
@@ -191,7 +222,7 @@ describe("RewardsPage", () => {
           payout: 76,
         }),
       );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
 
     await user.click(screen.getByRole("button", { name: "Give reward" }));
@@ -251,7 +282,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward.mockRejectedValueOnce(
       new Error("temporary failure"),
     );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
 
     await user.click(screen.getByRole("button", { name: "Give reward" }));
@@ -274,7 +305,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward.mockRejectedValueOnce(
       Object.assign(new Error("User not found"), { status: 400 }),
     );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
 
     await user.click(screen.getByRole("button", { name: "Give reward" }));
@@ -291,7 +322,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward.mockRejectedValueOnce(
       Object.assign(new Error("Idempotency conflict"), { status: 409 }),
     );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
 
     await user.click(screen.getByRole("button", { name: "Give reward" }));
@@ -311,7 +342,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward
       .mockRejectedValueOnce(new Error("network response lost"))
       .mockImplementationOnce(resolveAuthoritatively());
-    const firstRender = render(<RewardsPage />);
+    const firstRender = renderPage();
     const firstUser = await fillReward();
 
     await firstUser.click(screen.getByRole("button", { name: "Give reward" }));
@@ -321,7 +352,7 @@ describe("RewardsPage", () => {
     const firstKey = mocks.createConversionReward.mock.calls[0][1];
     firstRender.unmount();
 
-    render(<RewardsPage />);
+    renderPage();
     const retryUser = await fillReward();
     await retryUser.click(screen.getByRole("button", { name: "Give reward" }));
     await screen.findByText(/reward granted as an approved conversion/i);
@@ -336,7 +367,7 @@ describe("RewardsPage", () => {
         provider_conversion_id: "admin-reward:server-8123",
       }),
     );
-    const firstRender = render(<RewardsPage />);
+    const firstRender = renderPage();
     const firstUser = await fillReward();
 
     await firstUser.click(screen.getByRole("button", { name: "Give reward" }));
@@ -345,7 +376,7 @@ describe("RewardsPage", () => {
     const firstKey = mocks.createConversionReward.mock.calls[0][1] as string;
     firstRender.unmount();
 
-    render(<RewardsPage />);
+    renderPage();
     await screen.findByText("Confirmed server receipt");
     expect(screen.getByText(firstKey)).toBeTruthy();
     const retryUser = await fillReward();
@@ -367,7 +398,7 @@ describe("RewardsPage", () => {
       original(key, value);
     };
     try {
-      render(<RewardsPage />);
+      renderPage();
       const user = await fillReward();
       await user.click(screen.getByRole("button", { name: "Give reward" }));
 
@@ -390,7 +421,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward.mockImplementationOnce(
       resolveAuthoritatively({ _id: "42" }),
     );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
     await user.click(screen.getByRole("button", { name: "Give reward" }));
     await screen.findByText("Confirmed server receipt");
@@ -417,7 +448,7 @@ describe("RewardsPage", () => {
     mocks.createConversionReward.mockImplementationOnce(
       resolveAuthoritatively({ reward_idempotency_actor_id: "admin-2" }),
     );
-    render(<RewardsPage />);
+    renderPage();
     const user = await fillReward();
 
     await user.click(screen.getByRole("button", { name: "Give reward" }));
@@ -436,7 +467,7 @@ describe("RewardsPage", () => {
 
   it("stays closed when nobody is signed in", () => {
     session.status = "unauthenticated";
-    render(<RewardsPage />);
+    renderPage();
 
     expect(screen.getByRole("textbox", { name: "Given by" })).toHaveValue(
       "Not signed in",

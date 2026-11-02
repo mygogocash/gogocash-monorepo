@@ -1,0 +1,183 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import type { AdminOpsRoutingResponse } from "@gogocash/contracts";
+
+import { fetchAdminOpsRouting } from "@/lib/adminEmailsApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+import PageHeader from "../PageHeader";
+import DataTable, { type DataTableColumn } from "../ui/DataTable";
+import IdCopy from "../ui/IdCopy";
+import Notice from "../ui/Notice";
+import StateBlock from "../ui/StateBlock";
+import {
+  ALERT_PAGE_SIZE,
+  alertAbout,
+  alertTitle,
+  formatCopiedRoles,
+  pageSlice,
+  roleWord,
+} from "./alertRoutingModel";
+
+type AlertRow = AdminOpsRoutingResponse["events"][number];
+
+const COLUMNS: readonly DataTableColumn<AlertRow>[] = [
+  {
+    key: "alert",
+    header: "Alert",
+    width: "minmax(0, 1.3fr)",
+    cell: (row) => (
+      <span className="text-ggc-body text-ggc-ink font-medium">
+        {alertTitle(row.key)}
+      </span>
+    ),
+  },
+  {
+    key: "about",
+    header: "What it is about",
+    width: "minmax(220px, 1fr)",
+    cell: (row) => (
+      <IdCopy
+        id={alertAbout(row.key)}
+        copyLabel={`Copy event key ${row.key}`}
+      />
+    ),
+  },
+  {
+    key: "roles",
+    header: "Copied roles",
+    width: "minmax(160px, 0.9fr)",
+    cell: (row) => (
+      <span className="text-ggc-body text-ggc-ink">
+        {formatCopiedRoles(row.roles)}
+      </span>
+    ),
+  },
+];
+
+/**
+ * Alert routing (redesign tab 78, #4270). Behind
+ * NEXT_PUBLIC_ADMIN_DESIGN_MIX=alert-routing on `/notifications?tab=ops`.
+ *
+ * Read only: who gets each alert lives on the server (D1). The shared mailbox
+ * address is never returned or shown — only whether it is configured.
+ */
+export default function AlertRoutingPage() {
+  const [page, setPage] = useState(1);
+  const routingQuery = useQuery({
+    queryKey: ["admin", "emails", "ops-routing"] as const,
+    queryFn: fetchAdminOpsRouting,
+  });
+
+  const events = routingQuery.data?.events ?? [];
+  const adminEmails = routingQuery.data?.admin_emails ?? [];
+  const mailboxConfigured =
+    routingQuery.data?.shared_mailbox_configured ?? false;
+
+  const rows = useMemo(
+    () => pageSlice(events, page, ALERT_PAGE_SIZE),
+    [events, page],
+  );
+
+  let body;
+  if (routingQuery.isPending) {
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={6}
+        label="Loading alert routing"
+      />
+    );
+  } else if (routingQuery.isError) {
+    body = (
+      <StateBlock
+        variant="error"
+        what="alert routing"
+        reason={getApiErrorMessage(
+          routingQuery.error,
+          "the server did not answer.",
+        )}
+        onRetry={() => void routingQuery.refetch()}
+      />
+    );
+  } else {
+    body = (
+      <>
+        <Notice tone="rule">
+          Shared mailbox stays in environment config and is never shown here.
+          Role copies use the admin emails on file. Who gets each alert is set
+          on the server — this page is read only.
+        </Notice>
+
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          Team mailbox:{" "}
+          <span className="text-ggc-ink font-medium">
+            {mailboxConfigured ? "Configured" : "Missing"}
+          </span>
+        </p>
+
+        <section
+          aria-labelledby="alert-routing-admins"
+          className="flex flex-col gap-2"
+        >
+          <h2
+            id="alert-routing-admins"
+            className="text-ggc-card-title text-ggc-ink m-0 font-bold"
+          >
+            Admins who get copies
+          </h2>
+          {adminEmails.length === 0 ? (
+            <Notice tone="rule">
+              No admin emails on file. Super admin and admin-tier addresses are
+              missing, so role copies cannot go out until they are added.
+            </Notice>
+          ) : (
+            <ul className="border-ggc-line rounded-ggc-xl m-0 flex list-none flex-col gap-0 overflow-hidden border p-0">
+              {adminEmails.map((row) => (
+                <li
+                  key={`${row.role}:${row.email}`}
+                  className="border-ggc-line flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b px-4 py-3 last:border-b-0"
+                >
+                  <span className="text-ggc-body text-ggc-ink font-medium">
+                    {row.email}
+                  </span>
+                  <span className="text-ggc-caption text-ggc-ink-muted">
+                    {roleWord(row.role)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <DataTable
+          title="Alerts"
+          columns={COLUMNS}
+          rows={rows}
+          rowKey={(row) => row.key}
+          density="list"
+          pager={{
+            page,
+            pageSize: ALERT_PAGE_SIZE,
+            total: events.length,
+            onPageChange: setPage,
+          }}
+        />
+      </>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6">
+      <PageHeader
+        title="Alert routing"
+        icon="bell"
+        subtitle="Which team alerts go out by email, and which admins get a copy. Changes are made on the server."
+      />
+      {body}
+    </div>
+  );
+}

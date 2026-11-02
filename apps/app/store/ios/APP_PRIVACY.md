@@ -13,59 +13,74 @@ Account deletion: in-app + `https://app.gogocash.co/account-deletion`
 
 ## Privacy nutrition labels
 
-Answer **Yes, we collect data from this app** → then declare:
+Answer **Yes, we collect data from this app** → then declare the rows below.
+These rows are the label published in App Store Connect on 1 Nov 2026.
 
-### Contact Info
-
-| Data type | Linked to user | Used for tracking | Purpose |
+| Data type | Purposes | Linked | Tracking |
 | --- | --- | --- | --- |
-| Phone Number | Yes | No | App Functionality, Account Management |
-| Email Address | Yes | No | App Functionality, Account Management |
-| Name | Yes | No | App Functionality |
+| Name, Email Address, Phone Number, Other Financial Info | App Functionality | Yes | No |
+| Physical Address | App Functionality | Yes | No |
+| User ID | App Functionality, Analytics | Yes | No |
+| Coarse Location | App Functionality, Third-Party Advertising, Analytics | Yes | No |
+| Device ID | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
+| Product Interaction | Analytics, Third-Party Advertising, App Functionality | Yes | Yes |
+| Advertising Data | Third-Party Advertising, Analytics | Yes | Yes |
+| Other Usage Data | Analytics | Yes | No |
+| Purchase History | App Functionality | Yes | No |
+| Other User Content | App Functionality | Yes | No |
+| Other Data | Analytics, App Functionality | Yes | No |
+| Crash Data | Analytics, App Functionality | Yes | No |
+| Performance Data, Other Diagnostic Data | Third-Party Advertising, Analytics, App Functionality | Yes | No |
 
-### Identifiers
-
-| Data type | Linked to user | Used for tracking | Purpose |
-| --- | --- | --- | --- |
-| User ID | Yes | No | App Functionality, Analytics |
-| Device ID | Yes | **Yes** (IDFA via ATT, only if the member allows tracking) | Analytics (PostHog, **only after consent**); Third-Party Advertising (Google AdMob rewarded video) |
-
-### Advertising Data
-
-| Data type | Linked to user | Used for tracking | Purpose |
-| --- | --- | --- | --- |
-| Advertising Data | Yes | **Yes** | Third-Party Advertising — Google AdMob rewarded video (impressions / attribution) |
-
-### Financial Info
-
-| Data type | Linked to user | Used for tracking | Purpose |
-| --- | --- | --- | --- |
-| Other Financial Info | Yes | No | App Functionality — PromptPay / bank payout methods for withdrawals |
-
-### Product Interaction / Usage Data
-
-| Data type | Linked to user | Used for tracking | Purpose |
-| --- | --- | --- | --- |
-| Product Interaction | Yes | No | Analytics — PostHog consent-gated product events |
-
-### Diagnostics / Crash Data
-
-| Data type | Collected |
-| --- | --- |
-| Crash Data | **No** — Sentry is not used / disabled by founder policy |
-| Performance Data | No |
+- Other Financial Info is the PromptPay or bank payout method for withdrawals.
+- Physical Address is the legal address in Profile, Personal Information
+  (street, city, state, zip and country, kept for verification), saved with
+  `PUT /user/profile`. Birthdate from the same form is covered by Other
+  Data; gender is shown there but never saved.
+- Device ID: IDFA is read only if the member allows tracking under ATT.
+- Diagnostic and identifier sources: EAS Observe, Google Mobile Ads,
+  reCAPTCHA Enterprise (phone sign-in), Google Sign-In, the LINE SDK (User
+  ID), Facebook, Firebase, and PostHog (handled errors and API latency, under
+  the identified member, after the member allows analytics).
+- Other Usage Data and Other Data are declared because Google Sign-In's
+  privacy manifest declares them (linked); it also uses Coarse Location for
+  App Functionality.
+- Purchase History is the missing-order claim: the shop, order ID, purchase
+  date and amount go to `/offer/saveMissingOrder`, and the claim is kept and
+  shown back to the member. Other User Content is the claim's free-text note.
+- Google Mobile Ads also declares Third-Party Advertising on Performance Data
+  and Other Diagnostic Data, so those rows carry it.
+- Not declared, on purpose (founder's call, 1 Nov 2026, #5116):
+  - **Developer's Advertising or Marketing**, which Google Mobile Ads declares
+    on six types: GoGoCash runs no house or cross-promotion ads through AdMob,
+    only third-party rewarded video.
+  - **Product Personalization**, which Facebook's login kit declares on Product
+    Interaction and User ID: Limited Login personalises nothing.
+- Crash Data, Performance Data and Other Diagnostic Data are all linked,
+  because reCAPTCHA Enterprise and PostHog link them to the member.
+- Sentry is inert because the production EAS environment sets no DSN. It starts
+  only when a DSN is set. `SENTRY_DISABLE_AUTO_UPLOAD=true` turns off source-map
+  auto-upload on the store profiles.
 
 ### Not collected in this store binary
 
-- Precise / Coarse Location
+- Precise Location
 - Contacts, Photos, Camera, Microphone
 - Browsing History
-- Purchases (no App Store IAP / GoGoPass is **off**)
-- Other Usage Data from installed apps — **GoGoTrack is off**; no Usage Access on iOS store path
+- GoGoSpend's spending data: GoGoSpend ships in the binary, but production
+  product access is Allowlist with no grants (1 Nov 2026). Before anyone is
+  granted it, check that Purchase History, Other Financial Info (income rows)
+  and Photos or Videos (uploaded slips held until they are parsed) cover it.
+- Usage of other installed apps: **GoGoTrack is off**, and there is no Usage
+  Access on the iOS store path. Other Usage Data above covers Google Sign-In
+  only.
+
+Coarse Location is not listed here because it is now declared above: Google
+Mobile Ads' own privacy manifest declares it.
 
 ---
 
-## Facebook Login (1.0.12+) — DRAFT, owner review before submitting
+## Facebook Login (1.0.12+)
 
 Native Facebook sign-in uses Meta's SDK with **Limited Login** on iOS: no
 tracking permission is requested and no Graph access token is used (the OIDC
@@ -73,10 +88,13 @@ authentication token goes to Firebase Auth). Automatic app events, advertiser-ID
 collection and SDK auto-init are off; the SDK starts only after consent.
 
 - Email Address, Name and User ID above also cover Facebook sign-in; purposes
-  unchanged (App Functionality, Account Management), **not used for tracking**.
-- **Open before submit:** check the Facebook SDK's own privacy manifest
-  (`PrivacyInfo.xcprivacy` in the shipped FBSDK pods) for any data type it
-  declares that this table does not, and add it. Do not submit from this draft alone.
+  as in the table above, **not used for tracking**.
+- User ID stays **not used for tracking** although Facebook's login kit manifest
+  declares it, because the app uses Limited Login with auto events off.
+- The declarations above are published in App Store Connect (1 Nov 2026).
+- The Facebook SDK privacy manifests also list **Other Data Types** (not linked,
+  Analytics). Other Data is declared above anyway, linked, because Google
+  Sign-In declares it.
 
 ---
 
@@ -90,7 +108,10 @@ collection and SDK auto-init are off; the SDK starts only after consent.
 
 The IPA includes `react-native-google-mobile-ads` and `expo-tracking-transparency`.
 `NSUserTrackingUsageDescription` and `SKAdNetworkItems` are in Info.plist.
-ATT is requested when the member taps Watch on Daily Bonus, not on first launch.
+From 1.0.12 (50), ATT is requested once on first launch, after the first
+screen is up (founder's call after the 1 Nov 2026 rejection, #5116). If it is
+still undetermined when a member taps Watch, it is asked again then, before
+the ads SDK starts.
 Denied ATT still loads non-personalised ads. Rewarded ads were turned on on
 24 Oct 2026: the JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is `"1"` on the
 store profiles (closed test, beta, production and the profiles extending
@@ -98,8 +119,8 @@ them) and `"0"` on internal ones. The native SDK is in the binary either way,
 so the tracking answer above does not change with the flag.
 
 The PDPA consent sheet must not say "cookie" (Guideline 5.1.2(i), 2026-08-13)
-and must not claim the iOS app does not track. iOS copy names AdMob; Android
-copy is unchanged.
+and must not claim the iOS app does not track. iOS copy names neither AdMob nor
+ATT; Android copy is unchanged.
 
 ### 2026-08-13 — Guideline 5.1.2(i) rejection (historical)
 

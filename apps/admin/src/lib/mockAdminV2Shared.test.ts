@@ -363,6 +363,33 @@ for (const c of SUMMARY_CASES) {
   });
 }
 
+describe("GET admin/membership/users/summary while the billing record is not recording (#4361)", () => {
+  it("draws unrecorded: paid_this_month null, never 0, with the left count kept", () => {
+    draw("membership-summary:unrecorded");
+    const r = call("admin/membership/users/summary");
+    expect(r?.status).toBe(200);
+    expect(summaryOf(r)?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+    expect(summaryOf(r)?.totals).toEqual({});
+    expect(summaryOf(r)?.items).toEqual({});
+  });
+
+  it("draws unrecorded for the membership summary only: another summary still answers success", () => {
+    draw("*:unrecorded");
+    expect(summaryOf(call("admin/conversion-all/summary"))?.counts).toEqual({
+      pending: 1834,
+      approved: 83120,
+      rejected: 757,
+    });
+    expect(summaryOf(call("admin/membership/users/summary"))?.counts).toEqual({
+      left_this_month: 3,
+      paid_this_month: null,
+    });
+  });
+});
+
 describe("GET offer/admin/category/list/summary", () => {
   it("has one item per category, cat1 first with 3 brands and 3 terms brands", () => {
     const r = call("offer/admin/category/list/summary");
@@ -610,6 +637,7 @@ describe("GET admin/feature-status", () => {
     expect(byKey.support_chat).toBe(true);
     expect(byKey.gogopass).toBe(false);
     expect(byKey.mycashback_adjudication).toBe(false);
+    expect(byKey.auto_brand_card_tags).toBe(false);
   });
 
   it("answers every role", () => {
@@ -623,7 +651,7 @@ describe("GET admin/feature-status", () => {
       expect(call("admin/feature-status", {}, role)?.status, role).toBe(200);
   });
 
-  it("draws empty: the same ten, every one off", () => {
+  it("draws empty: the same keys, every one off", () => {
     draw("feature-status:empty");
     const list = features(call("admin/feature-status")) ?? [];
     expect(list.map((f) => f.key)).toEqual([...ADMIN_V2_FEATURE_KEYS]);

@@ -482,10 +482,50 @@ describe("BE-31 transactions", () => {
       status: "rejected",
       date: expect.any(String),
       flagged: true,
+      admin_flag_reason: "Bank name does not match the account",
       rejection_code: "payout_details_expired",
     });
     expect(body.data[2]).not.toHaveProperty("offer_name");
     expect(body.data[2]).not.toHaveProperty("rejection_code");
+  });
+
+  it("BE-31b: carries the admin's flag note on a row that has one, flagged or cleared, and no key on a row with none", () => {
+    const rows = bodyOf<AdminV2TransactionsResponse>(call(TRANSACTIONS)).data;
+    const noteOf = (tag: string) =>
+      rows.find((row) => row._id === id(tag))?.admin_flag_reason;
+    expect(noteOf("c02")).toBe("Partner says this order was cancelled");
+    expect(noteOf("d02")).toBe("Bank name does not match the account");
+    // A cleared flag keeps the note it was cleared with.
+    expect(rows.find((row) => row._id === id("c04"))).toMatchObject({
+      flagged: false,
+      admin_flag_reason: "Checked with Shopee: genuine",
+    });
+    // Flagged by the system, with no admin note.
+    const c05 = rows.find((row) => row._id === id("c05"));
+    expect(c05?.flagged).toBe(true);
+    expect(c05).not.toHaveProperty("admin_flag_reason");
+    expect(rows[0]).not.toHaveProperty("admin_flag_reason");
+  });
+
+  it("BE-31b: a whole User ID finds that member's conversions and withdrawals, trimmed and in any case", () => {
+    // A withdrawal names its member only by user_id.
+    expect(transactionIds({ search: member(3) })).toEqual([id("d01")]);
+    expect(
+      transactionIds({ search: `  ${member(1).toUpperCase()}  ` }),
+    ).toEqual([id("c01"), id("c04")]);
+    expect(
+      transactionIds({
+        search: member(5),
+        type: "withdrawal",
+        flagged: "true",
+      }),
+    ).toEqual([id("d02")]);
+  });
+
+  it("BE-31b: part of a User ID, or a longer value, finds no withdrawal by its member", () => {
+    for (const search of [member(3).slice(0, 23), `${member(3)}0`]) {
+      expect(transactionIds({ search, type: "withdrawal" })).toEqual([]);
+    }
   });
 
   it("passes stored amounts through uncut, each in its own currency", () => {

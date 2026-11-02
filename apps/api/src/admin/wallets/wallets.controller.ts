@@ -28,6 +28,10 @@ import {
   ResolveCashbackRequestDto,
 } from './dto/wallet.dto';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 @ApiTags('Admin Wallets')
 @Controller('admin/wallets')
@@ -37,6 +41,7 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class WalletsController {
   constructor(
     private readonly walletsService: WalletsService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -46,10 +51,29 @@ export class WalletsController {
       : Promise.resolve(HQ_ACCESS);
   }
 
+  /**
+   * #4703: every member's email, up to 100 a page, to the viewer tier. GET
+   * /user's rate limit, and each read writes one admin access-log entry (the
+   * count, page and member ids; never the search). If that write fails, the
+   * read fails.
+   */
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get()
   async findAll(@Query() query: WalletQueryDto, @Req() req?: Request) {
-    return this.walletsService.findAll(query, await this.resolveAccess(req));
+    const result = await this.walletsService.findAll(
+      query,
+      await this.resolveAccess(req),
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'wallet.list_viewed',
+      entity_type: 'wallet',
+      summary: 'Viewed wallet list',
+      search: query.search,
+      result: { data: result.data, pagination: result.meta },
+    });
+    return result;
   }
 
   @Roles('viewer')

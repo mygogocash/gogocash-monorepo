@@ -1599,6 +1599,11 @@ describe('WithdrawService', () => {
       // #3483: the conversion path first checks the key was not already
       // spent on a reward record.
       mocks.walletAdjustmentModel.findOne.mockReturnValue(queryResult(null));
+      // #5124: the grant locks the member row in its transaction and reads
+      // the frozen flag from it. Not frozen here.
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({ exec: async () => ({ _id: rewardUserId }) }),
+      });
     });
 
     afterAll(() => {
@@ -2058,6 +2063,50 @@ describe('WithdrawService', () => {
         }),
       );
       expect(mocks.conversionModel.create).toHaveBeenCalled();
+    });
+
+    // #5124: Create Reward now refuses a frozen wallet, but quest rank prizes
+    // stay as they are until the founder answers batch question 5.
+    it('pays a winner whose wallet is frozen exactly as before (#5124, pending founder batch question 5)', async () => {
+      mocks.userModel.findById.mockResolvedValue({
+        _id: winnerId,
+        wallet_frozen: true,
+      });
+      mocks.userModel.findOneAndUpdate.mockReturnValue({
+        lean: () => ({
+          exec: async () => ({ _id: winnerId, wallet_frozen: true }),
+        }),
+      });
+      const created = { _id: new Types.ObjectId() };
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+
+      const result = await mocks.service.distributeQuestRank(
+        body,
+        commandKey,
+        actor,
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          offer_name: 'reward_conversion_quest',
+          conversion_status: 'approved',
+          quest_synthetic_reward: true,
+          payout: 1200,
+          currency: 'THB',
+          user_id: winnerId,
+          adv_sub3: questId,
+          adv_sub5: '1',
+          quest_payout_key: commandKey,
+        }),
+      );
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      // No member lock and no frozen-wallet read on the quest path.
+      expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 

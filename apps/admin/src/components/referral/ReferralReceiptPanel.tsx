@@ -2,7 +2,7 @@
 
 import CopyButton from "@/components/ui/CopyButton";
 import type { ReferralReceipt } from "@/types/adminModules";
-import { BONUS_STATE_LABEL } from "./referralBonusState";
+import { bonusStateLabelOf } from "./referralBonusState";
 
 /**
  * Why one friend earned their inviter what the Referrals table says.
@@ -187,8 +187,10 @@ export default function ReferralReceiptPanel({
                     <td className="px-2 py-2 text-right whitespace-nowrap">
                       <Money value={line.bonus} />
                     </td>
+                    {/* 18B (#4812, R119): a paid bonus taken back says so
+                        here; its money stays in the totals. */}
                     <td className="text-head-sm px-2 py-2 text-right whitespace-nowrap">
-                      {BONUS_STATE_LABEL[line.state]}
+                      {bonusStateLabelOf(line.state, line.takenBack)}
                     </td>
                     <td className="text-head-sm px-2 py-2 text-right whitespace-nowrap tabular-nums">
                       {dateOf(line.paid_at)}

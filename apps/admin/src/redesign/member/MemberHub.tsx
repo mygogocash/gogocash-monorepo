@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { ButtonLink, IconButton } from "../ui/Button";
@@ -410,15 +410,118 @@ function HubCardView({ card, links }: { card: HubCard; links: MemberLinks }) {
   }
 }
 
+/**
+ * The head's More actions. Its one item today is "Merge with another account"
+ * (#4337, board 1A), for a Super Admin with the `merge` piece on. Without an
+ * item it is drawn as the board has it, and does not open.
+ */
+function MoreActions({ mergeHref }: { mergeHref: string | null }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const firstItemRef = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    firstItemRef.current?.focus();
+    const onPointer = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!mergeHref) {
+    return (
+      <IconButton
+        label="More actions"
+        icon="more"
+        size={36}
+        bordered
+        strokeWidth={2.5}
+        aria-disabled="true"
+      />
+    );
+  }
+  return (
+    <div
+      ref={wrapRef}
+      className="relative"
+      // Tab out of the menu closes it (the menu-button pattern; Shift+Tab is
+      // on the menu below). A blur with no new target (a click on nothing,
+      // the window losing focus, a click on More actions in Safari) is left
+      // to the click-outside and Esc handlers above.
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next && !wrapRef.current?.contains(next)) setOpen(false);
+      }}
+    >
+      <IconButton
+        ref={buttonRef}
+        label="More actions"
+        icon="more"
+        size={36}
+        bordered
+        strokeWidth={2.5}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      />
+      {open ? (
+        <div
+          role="menu"
+          aria-label="More actions"
+          // Shift+Tab from the item lands on More actions, still inside the
+          // wrapper, so the blur above keeps the menu open. Close it here and
+          // move focus where Shift+Tab goes. Tab forward leaves the wrapper,
+          // and the blur closes it.
+          onKeyDown={(event) => {
+            if (event.key !== "Tab" || !event.shiftKey) return;
+            event.preventDefault();
+            setOpen(false);
+            buttonRef.current?.focus();
+          }}
+          className="border-ggc-line bg-ggc-surface-raised rounded-ggc-md shadow-ggc-panel absolute top-9 right-0 z-20 flex min-w-[200px] flex-col border py-1"
+        >
+          <Link
+            ref={firstItemRef}
+            href={mergeHref}
+            role="menuitem"
+            // The list-row focus ring (TransactionalEmailsPage), inset so the
+            // menu's edge does not cut it.
+            className="text-ggc-body text-ggc-ink hover:bg-ggc-subtle focus-visible:outline-ggc-focus px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          >
+            Merge with another account
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function MemberHub({
   model,
   links,
   sample = false,
+  mergeHref = null,
 }: {
   model: MemberHubModel;
   links: MemberLinks;
   /** The dashed "Sample data" chip, while the page reads the mock API. */
   sample?: boolean;
+  /** More actions › Merge with another account; null leaves the menu shut. */
+  mergeHref?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -460,15 +563,7 @@ export default function MemberHub({
               Edit member
             </ButtonLink>
           )}
-          {/* Drawn with no menu behind it yet, so it shows but does not open. */}
-          <IconButton
-            label="More actions"
-            icon="more"
-            size={36}
-            bordered
-            strokeWidth={2.5}
-            aria-disabled="true"
-          />
+          <MoreActions mergeHref={mergeHref} />
         </div>
         {model.stats.length > 0 ? (
           <dl className="border-ggc-line m-0 flex flex-wrap gap-x-10 gap-y-3 border-t pt-4">

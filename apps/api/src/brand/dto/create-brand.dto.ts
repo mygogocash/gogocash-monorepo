@@ -11,6 +11,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 
 /**
  * Payload for `POST /brand` — creates a new parent Brand entity. Country
@@ -112,6 +113,7 @@ export class CreateBrandDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUrl({ require_tld: false })
+  @IsNotPartnerTrackingUrl()
   support_url?: string;
 
   @ApiPropertyOptional()

@@ -30,7 +30,11 @@
  *            found, live scoring not switched on;
  *   error    500 { statusCode: 500, message: "Internal server error" }
  *            (the drawn "Could not load");
- *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" }.
+ *   refused  403 { statusCode: 403, message: <the API's words>, error: "Forbidden" };
+ *   unrecorded  membership-summary only: the drawn numbers with
+ *            paid_this_month null, as the API answers while the GoGoPass
+ *            billing record is not recording ("Not recorded yet"). Every
+ *            other route answers success.
  * "*" applies to every key; an exact key wins over "*". Unknown keys and
  * states are ignored. Example:
  *   NEXT_PUBLIC_ADMIN_V2_MOCK="feature-status:empty,member-lookup:refused" npm run dev
@@ -112,10 +116,15 @@ const NONE: AdminV2SummaryNone = {};
 
 /* ---------- Drawn states and responses ---------- */
 
-type Drawn = "empty" | "error" | "refused";
+type Drawn = "empty" | "error" | "refused" | "unrecorded";
 
 function isDrawn(state: string): state is Drawn {
-  return state === "empty" || state === "error" || state === "refused";
+  return (
+    state === "empty" ||
+    state === "error" ||
+    state === "refused" ||
+    state === "unrecorded"
+  );
 }
 
 /** The state drawn for `key`: an exact key wins over "*"; null means success. */
@@ -242,10 +251,15 @@ function creditScoresReply(
 
 function membershipReply(
   empty: boolean,
+  unrecorded = false,
 ): AdminV2SummaryResponse<AdminV2MembershipSummary> {
-  const counts: AdminV2MembershipCounts = empty
-    ? { left_this_month: 0, paid_this_month: 0 }
-    : { left_this_month: 3, paid_this_month: 41 };
+  // #4361: paid_this_month is null while the GoGoPass billing record is not
+  // recording (the frame's "Not recorded yet"), drawn with
+  // `membership-summary:unrecorded`.
+  const counts: AdminV2MembershipCounts = {
+    left_this_month: empty ? 0 : 3,
+    paid_this_month: unrecorded ? null : empty ? 0 : 41,
+  };
   return { summary: block(counts, NONE, NONE) };
 }
 
@@ -723,6 +737,12 @@ const FEATURES: Record<AdminV2FeatureKey, FeatureFixture> = {
     when_off:
       "Link owner answers that it is switched off. The contested list still works.",
   },
+  auto_brand_card_tags: {
+    label: "Automatic Grab Coupon and Extra cashback tags",
+    enabled: false,
+    when_off:
+      "App brand cards still follow the hand-set Extra cashback and Grab Coupon switches. Brand info already shows live Upsize and Coupon rows. Engineering turns this on when the Brands redesign goes live.",
+  },
 };
 
 function featureReply(empty: boolean): AdminV2FeatureStatusResponse {
@@ -917,6 +937,9 @@ const ROUTE_KEYS = new Map<string, string>([
   ["admin/withdraw-fee-coupons/summary", "fee-coupons-summary"],
   ["admin/market-availability/summary", "markets-summary"],
   ["admin/rewards/summary", "rewards-summary"],
+  /** #4178: Given rewards list + Given by dropdown (empty fixtures). */
+  ["admin/rewards", "rewards-history"],
+  ["admin/rewards/givers", "rewards-givers"],
   ["admin/activity", "activity"],
   ["admin/feature-status", "feature-status"],
   ["admin/members/lookup", "member-lookup"],
@@ -970,7 +993,9 @@ export function tryMockAdminV2SharedRequest(
     case "credit-scores-summary":
       return respond(key, (empty) => ok(creditScoresReply(empty)));
     case "membership-summary":
-      return respond(key, (empty) => ok(membershipReply(empty)));
+      return respond(key, (empty) =>
+        ok(membershipReply(empty, stateFor(key) === "unrecorded")),
+      );
     case "product-access-summary":
       return respond(key, (empty) => ok(productAccessReply(empty)));
     case "categories-summary":
@@ -981,6 +1006,15 @@ export function tryMockAdminV2SharedRequest(
       return respond(key, (empty) => ok(marketsReply(empty)));
     case "rewards-summary":
       return respond(key, (empty) => ok(rewardsReply(empty)));
+    case "rewards-history":
+      return respond(key, () =>
+        ok({
+          data: [],
+          meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+        }),
+      );
+    case "rewards-givers":
+      return respond(key, () => ok({ data: [] }));
     case "activity":
       return respond(key, (empty) =>
         activityReply(query, empty ? [] : activityFixture(Date.now())),

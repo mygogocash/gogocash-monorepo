@@ -153,11 +153,21 @@ export interface Referral {
  */
 export type ReferralBonusState = "pending" | "paid" | "voided";
 
+/**
+ * 18B (#4812, R119): a paid bonus the clawback took back. `open` while it can
+ * still be given back; `final` once the friend's order ended rejected (never
+ * given back, and its slot is freed). The bonus stays paid and in every total
+ * (founder, R119); this only says so beside its amount.
+ */
+export type ReferralBonusTakenBack = "open" | "final";
+
 /** One conversion that earned the inviter a bonus, as the receipt panel prints it. */
 export interface ReferralReceiptLine {
   conversion_id: string;
   /** Where this line's bonus stands. */
   state: ReferralBonusState;
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  takenBack?: ReferralBonusTakenBack;
   /** When the bonus was paid, ISO-8601. Null unless it is paid. */
   paid_at: string | null;
   /** What the friend received. Null on payouts written before it was recorded. */
@@ -199,6 +209,8 @@ export interface ReferralPayoutRow {
   id: string;
   /** Where the bonus stands (#3484 S2b). */
   state: ReferralBonusState;
+  /** 18B (#4812, R119): set only on a paid bonus the clawback took back. */
+  takenBack?: ReferralBonusTakenBack;
   /** When the bonus was paid, ISO-8601. Empty unless it is paid. */
   paidAt: string;
   /** The friend's purchase that earned it. */
@@ -288,9 +300,24 @@ export interface ReferralInsights {
     currency: string;
     count: number;
     amount: number;
+    /**
+     * 18B (#4812, R119): of this currency's paid bonuses, how many the clawback
+     * took back. They stay in `count` and `amount`, which are gross (founder,
+     * R119). Absent when the API sends none.
+     */
+    takenBackCount?: number;
   }[];
-  /** #4361: paid bonuses whose currency cannot be read; in no total. */
+  /**
+   * #4361: paid bonuses whose currency cannot be read; in no total. 18B
+   * (#4812, R119): and in no taken-back count either.
+   */
   bonusPaidCurrencyUnknown: number;
+  /**
+   * 18B (#4812, R119): of the THB bonuses in `bonusPaid`, how many the clawback
+   * took back. They stay in `bonusPaid`, which is gross (founder, R119);
+   * another currency's count is on its own line. Absent when there are none.
+   */
+  bonusPaidTakenBack?: number;
 }
 
 /**

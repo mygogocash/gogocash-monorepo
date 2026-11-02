@@ -24,6 +24,15 @@ function setup(input: {
       };
       return query;
     }),
+    // #3982: commercial before-read on each upsert (select → lean → exec).
+    findOne: jest.fn(() => {
+      const query = {
+        select: jest.fn(() => query),
+        session: jest.fn(() => query),
+        lean: jest.fn(() => ({ exec: () => Promise.resolve(null) })),
+      };
+      return query;
+    }),
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
   };

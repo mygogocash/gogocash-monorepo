@@ -39,6 +39,8 @@ export type ReferralPointRecord = {
   bonus_conversion_count?: number;
   /** What those purchases have paid the inviter, added up. */
   bonus_earned?: number;
+  /** 18B (#4812): of those, how many were taken back; still in `bonus_earned`. */
+  bonus_taken_back_count?: number;
   /** Currency of `bonus_earned`; empty until the first bonus is paid. */
   bonus_currency?: string;
 };

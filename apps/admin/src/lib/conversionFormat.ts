@@ -1,3 +1,5 @@
+import { referralBonusLineTitle } from "./conversionType";
+
 /**
  * Builds the conversion "description" line from its adv_sub parameters.
  * Empty/blank parts are dropped so the line never shows dangling separators.
@@ -8,16 +10,19 @@ export function conversionAdvSummary(row: {
   adv_sub3?: unknown;
   adv_sub4?: unknown;
   row_kind?: unknown;
+  partner_reversal_kind?: unknown;
+  partner_reversal_subject?: unknown;
   reason?: unknown;
   reference?: unknown;
   given_by?: unknown;
 }): string {
   // #3107 review r2 LOW 5: a take-back or restore line reads its reason,
-  // "<Brand> notice: <reason>".
+  // "<Brand> notice: <reason>". 18B (#4812, R119): a referral bonus's line with
+  // no reason reads its own title, never "Partner notice".
   if (row.row_kind === "partner_reversal") {
     return typeof row.reason === "string" && row.reason.trim()
       ? row.reason.trim()
-      : "Partner notice";
+      : (referralBonusLineTitle(row) ?? "Partner notice");
   }
   // #3483: a reward reads "reason, ref <reference> · given by <admin>".
   if (row.row_kind === "reward") {

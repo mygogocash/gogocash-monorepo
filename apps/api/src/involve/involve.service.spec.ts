@@ -76,11 +76,22 @@ type DeeplinkModelMock = {
 };
 
 function query<T>(value: T) {
+  // Supports both `await q.lean()` and `await q.select().lean().exec()`
+  // (#3982 commercial before-read on catalogue sync).
+  const leanResult = {
+    exec: () => Promise.resolve(value),
+    then: (
+      onFulfilled: (value: T) => unknown,
+      onRejected?: (reason: unknown) => unknown,
+    ) => Promise.resolve(value).then(onFulfilled, onRejected),
+  };
   const result = {
     session: jest.fn(),
-    lean: jest.fn().mockResolvedValue(value),
+    select: jest.fn(),
+    lean: jest.fn(() => leanResult),
   };
   result.session.mockReturnValue(result);
+  result.select.mockReturnValue(result);
   return result;
 }
 
@@ -6046,7 +6057,14 @@ describe('InvolveService', () => {
         expect(update.$set).not.toHaveProperty(field);
         expect(update.$setOnInsert).not.toHaveProperty(field);
       }
-      expect(offerModel.findOne).not.toHaveBeenCalled();
+      // #3982: findOne is the commercial before-read only — never a media copy.
+      expect(offerModel.findOne).toHaveBeenCalled();
+      expect(
+        offerModel.findOne.mock.results[0]?.value.select,
+      ).toHaveBeenCalledWith(expect.stringContaining('commissions'));
+      expect(
+        offerModel.findOne.mock.results[0]?.value.select,
+      ).toHaveBeenCalledWith(expect.not.stringMatching(/\blogo\b|\bbanner\b/));
     });
 
     it('findAll > marks missing campaigns unavailable without disabling or unpublishing them', async () => {

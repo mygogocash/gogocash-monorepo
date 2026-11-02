@@ -4,6 +4,9 @@ import client from "@/lib/axios/client";
 import {
   creditQuestPrize,
   deleteMemberPersonalData,
+  getGoGoPassMember,
+  getGoGoPassMembers,
+  getGoGoPassSummary,
   getMemberSignIns,
   getScoreHistory,
   grantPoints,
@@ -148,5 +151,32 @@ describe("admin v2 members and quest client, slice 2 (#4379)", () => {
     expect(post).toHaveBeenCalledWith("/withdraw/distribute-quest-rank", body, {
       headers: { "Idempotency-Key": key, "X-Expected-Admin-Id": "admin-1" },
     });
+  });
+
+  it("getGoGoPassSummary calls the summary path", async () => {
+    const fixture = { entitlementId: "gogopass", pilotMembers: 0 };
+    get.mockResolvedValue(reply(fixture) as never);
+    await expect(getGoGoPassSummary()).resolves.toEqual(fixture);
+    expect(get).toHaveBeenCalledWith("/admin/gogopass");
+  });
+
+  it("getGoGoPassMembers calls the list path with its query", async () => {
+    const fixture = {
+      data: [],
+      meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+    };
+    get.mockResolvedValue(reply(fixture) as never);
+    await expect(
+      getGoGoPassMembers({ q: "aria", status: "active", page: 1, limit: 20 }),
+    ).resolves.toEqual(fixture);
+    expect(get).toHaveBeenCalledWith("/admin/gogopass/members", {
+      params: { q: "aria", status: "active", page: 1, limit: 20 },
+    });
+  });
+
+  it("getGoGoPassMember encodes the member id in the path", async () => {
+    get.mockResolvedValue(reply({ userId: "a/b" }) as never);
+    await expect(getGoGoPassMember("a/b")).resolves.toEqual({ userId: "a/b" });
+    expect(get).toHaveBeenCalledWith("/admin/gogopass/members/a%2Fb");
   });
 });

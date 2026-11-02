@@ -634,7 +634,12 @@ describe('BrandService', () => {
       );
       const brandId = new Types.ObjectId();
       const save = jest.fn().mockResolvedValue(undefined);
-      brandModel.findById.mockResolvedValue({ _id: brandId, save });
+      const brand: Record<string, unknown> = {
+        _id: brandId,
+        save,
+        switched_off: { reason: 'Contract paused', offer_ids: [] },
+      };
+      brandModel.findById.mockResolvedValue(brand);
       offerModel.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
       await expect(service.softDelete(String(brandId))).resolves.toEqual({
@@ -643,6 +648,9 @@ describe('BrandService', () => {
       });
 
       expect(save).toHaveBeenCalledWith();
+      expect(brand.disabled).toBe(true);
+      // #3981 follow-up to #4910: a deleted brand keeps no switch-off record.
+      expect(brand.switched_off).toBeUndefined();
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },
         { $set: { disabled: true } },
@@ -666,7 +674,7 @@ describe('BrandService', () => {
 
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
-        { $set: { disabled: true } },
+        { $set: { disabled: true }, $unset: { switched_off: 1 } },
         { returnDocument: 'after', session },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
@@ -2182,6 +2190,38 @@ describe('BrandService', () => {
           tracking_link: 'https://invl.me/xyz',
         }),
       );
+    });
+
+    // #4939 AC 7: a paste attach stores no partner rate (`commissions: []`),
+    // so its member rate has nothing to be held to and is never refused.
+    it('attachIntegration > manual paste with Cashback 4.9 while the ceiling refusal is on > still attaches with the rate (#4939)', async () => {
+      const previous = process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+      process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = '1';
+      try {
+        const brandId = new Types.ObjectId();
+        const integration = stubManualAttachWrites(brandId);
+
+        await expect(
+          service.attachIntegration(
+            String(brandId),
+            {
+              source: 'manual',
+              sync_mode: 'manual',
+              tracking_link: 'https://invl.me/xyz',
+              countries: ['Thailand'],
+              commission_store: 4.9,
+            } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).resolves.toEqual(expect.objectContaining(integration));
+        expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+          expect.objectContaining({ commission_store: 4.9, commissions: [] }),
+        );
+      } finally {
+        if (previous === undefined)
+          delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = previous;
+      }
     });
 
     it('attachIntegration > managed candidate > claims ownership and writes Brand-authored catalog identity', async () => {
@@ -3785,7 +3825,8 @@ describe('BrandService', () => {
         expect.objectContaining({
           commission_type: 'flat',
           commission_note: 'flat – manual',
-          proposed_commissions: [{ Commission: '12 USD' }],
+          // #5176: the amount form the member-rate rule reads.
+          proposed_commissions: [{ Commission: 'USD 12.00' }],
         }),
       );
       expect(
@@ -3827,6 +3868,40 @@ describe('BrandService', () => {
         }),
       );
       expect(preview.summary.matched).toBe(1);
+    });
+
+    // #5176: a flat amount with no currency used to be stored as a bare "5",
+    // which the member-rate rule reads as a 5% partner rate.
+    it('previewBulkImpactAttach > given a flat 5 with no currency > then the row is invalid and nothing is proposed for it', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.find.mockReturnValue(
+        makeLeanQuery([
+          { _id: brandId, brand_name: 'OPPO', default_country: 'Thailand' },
+        ]),
+      );
+      offerModel.find.mockReturnValue(makeLeanQuery([]));
+
+      const preview = await service.previewBulkImpactAttach({
+        rows: [
+          {
+            brand_name: 'OPPO',
+            campaign_id: 99999,
+            tracking_link: 'https://oppoth.pxf.io/c/6999675/111/99999',
+            commission_type: 'flat',
+            default_rate: 5,
+          },
+        ],
+      });
+
+      expect(preview.summary.invalid).toBe(1);
+      expect(preview.invalid[0]).toEqual(
+        expect.objectContaining({
+          status: 'invalid_commission',
+          reason: 'flat_currency_must_be_3_letter_code',
+        }),
+      );
+      expect(preview.invalid[0]?.proposed_commissions).toBeUndefined();
+      expect(preview.summary.matched).toBe(0);
     });
 
     it('commitBulkImpactAttach > re-run updates commission without creating a second Impact offer', async () => {
@@ -3953,7 +4028,7 @@ describe('BrandService', () => {
         expect.objectContaining({ source: 'impact' }),
         {
           $set: {
-            commissions: [{ Commission: '5 THB' }],
+            commissions: [{ Commission: 'THB 5.00' }],
           },
         },
         expect.any(Object),
@@ -5217,6 +5292,322 @@ describe('BrandService', () => {
         },
         { returnDocument: 'after', runValidators: true },
       );
+    });
+  });
+
+  // #4939 (D10): behind MEMBER_RATE_CEILING_REFUSE_ENABLED, an integration
+  // PATCH or a bulk Impact commit that raises a member rate above partner x
+  // (1 - fee), cut, is refused before it is written.
+  describe('member rate ceiling refusal (#4939)', () => {
+    const ENV = 'MEMBER_RATE_CEILING_REFUSE_ENABLED';
+    const previous = process.env[ENV];
+    const actor = { id: 'admin-1', label: 'Admin' };
+    let logSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      logSpy = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      logSpy.mockRestore();
+      if (previous === undefined) delete process.env[ENV];
+      else process.env[ENV] = previous;
+    });
+
+    function arrangeIntegration(stored: Record<string, unknown> = {}) {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      const row = {
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'optimise',
+        offer_id: 42,
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 2.94,
+        ...stored,
+      };
+      offerModel.findOne.mockReturnValue(makeLeanQuery(row));
+      return { brandId, integrationId, row };
+    }
+
+    it('updateIntegration > given 1 and 4.9 on a 4.2% partner rate > then 409 MEMBER_RATE_ABOVE_PARTNER and nothing is written (AC 8)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration();
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 4.9,
+      });
+
+      const failure = await service
+        .updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4.9 } as never,
+          actor,
+        )
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(ConflictException);
+      expect((failure as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        code: 'MEMBER_RATE_ABOVE_PARTNER',
+        message:
+          'Cashback 4.9% is above what the partner pays after our 30% fee. Set it to at most 2.94%.',
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('updateIntegration > given 1 and the limit 2.94 > then it saves (AC 8)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration({
+        commission_store: 2.5,
+      });
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 2.94,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 2.94 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { commission_store: 2.94 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > given 1 and 4.9 lowered to 3.5 > then it saves and is still flagged (AC 6)', async () => {
+      process.env[ENV] = '1';
+      const { brandId, integrationId, row } = arrangeIntegration({
+        commission_store: 4.9,
+      });
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 3.5,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 3.5 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'offer.member_rate.above_partner' }),
+      );
+    });
+
+    it('updateIntegration > given dry-run > then 4.9 saves, the would-be refusal is logged and the flag says would_refuse (AC 11)', async () => {
+      process.env[ENV] = 'dry-run';
+      const { brandId, integrationId, row } = arrangeIntegration();
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        ...row,
+        commission_store: 4.9,
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 4.9 } as never,
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalled();
+      expect(logSpy).toHaveBeenCalledWith(
+        `member_rate_refuse_dry_run offer=${String(integrationId)} path=integration-patch fields=commission_store`,
+      );
+      expect(adminActivity.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'offer.member_rate.above_partner',
+          metadata: expect.objectContaining({ would_refuse: true }),
+        }),
+      );
+    });
+
+    // #5176 (review L4 of #5142): off is today's save, pinned on purpose
+    // rather than by a bare mock that would throw if the check ran.
+    it.each([[undefined], ['0'], ['true'], ['']])(
+      'updateIntegration > given the switch %j (off) and 4.9 on a 4.2% partner rate > then it saves, reads no stored row, logs nothing and flags without would_refuse',
+      async (value) => {
+        if (value === undefined) delete process.env[ENV];
+        else process.env[ENV] = value;
+        const { brandId, integrationId, row } = arrangeIntegration();
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          ...row,
+          commission_store: 4.9,
+        });
+
+        await service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { commission_store: 4.9 } as never,
+          actor,
+        );
+
+        expect(offerModel.findOne).not.toHaveBeenCalled();
+        expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: integrationId, brand_id: brandId },
+          { $set: { commission_store: 4.9 } },
+          { returnDocument: 'after', runValidators: true },
+        );
+        expect(logSpy).not.toHaveBeenCalled();
+        const flag = adminActivity.append.mock.calls
+          .map(([entry]) => entry as { action: string; metadata: object })
+          .find((entry) => entry.action === 'offer.member_rate.above_partner');
+        expect(flag?.metadata).toEqual(
+          expect.objectContaining({
+            status: 'over_ceiling',
+            findings: [
+              { field: 'commission_store', member: '4.9%', ceiling: '2.94%' },
+            ],
+          }),
+        );
+        expect(flag?.metadata).not.toHaveProperty('would_refuse');
+      },
+    );
+
+    function arrangeBulk(
+      brands: Array<{ name: string; campaignId: number }>,
+    ): Array<{ brandId: Types.ObjectId; integrationId: Types.ObjectId }> {
+      const ids = brands.map(() => ({
+        brandId: new Types.ObjectId(),
+        integrationId: new Types.ObjectId(),
+      }));
+      brandModel.find.mockReturnValue(
+        makeLeanQuery(
+          brands.map((brand, index) => ({
+            _id: ids[index]!.brandId,
+            brand_name: brand.name,
+            default_country: 'Thailand',
+          })),
+        ),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery(
+          brands.map((brand, index) => ({
+            _id: ids[index]!.integrationId,
+            brand_id: ids[index]!.brandId,
+            source: 'impact',
+            tracking_link: `https://oppoth.pxf.io/c/6999675/3845909/${brand.campaignId}`,
+            provider_external_id: String(brand.campaignId),
+            offer_id: brand.campaignId,
+          })),
+        ),
+      );
+      return ids;
+    }
+
+    it('commitBulkImpactAttach > given a 4.259% row and the switch unset > then it stores 4.25% and the member rate 2.97 (AC 9, #5126)', async () => {
+      const [ids] = arrangeBulk([{ name: 'OPPO', campaignId: 50849 }]);
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({ _id: ids!.integrationId, commission_store: 2 }),
+      );
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'percent',
+              default_rate: 4.259,
+            },
+          ],
+        },
+        actor,
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'impact' }),
+        {
+          $set: {
+            commissions: [{ Commission: '4.25%' }],
+            commission_store: 2.97,
+          },
+        },
+        expect.any(Object),
+      );
+      expect(result.commission_updated).toEqual([
+        expect.objectContaining({ commission_store: 2.97 }),
+      ]);
+    });
+
+    it('commitBulkImpactAttach > given 1 and a row above the limit (Fee Structure raised mid-commit) > then that row goes to errors unwritten and the next row goes on (AC 9)', async () => {
+      process.env[ENV] = '1';
+      const [oppo, vivo] = arrangeBulk([
+        { name: 'OPPO', campaignId: 50849 },
+        { name: 'VIVO', campaignId: 60001 },
+      ]);
+      // The import's own fee read (preview) sees 0%; the rule's read, a moment
+      // later, sees 30%. The 4% row then stores 4, above the 2.8 limit.
+      feeRateModel.findOne.mockReturnValueOnce({
+        select: jest.fn().mockReturnValue(makeLeanQuery({ system: 0 })),
+      });
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          source: 'impact',
+          commissions: [{ Commission: '10%' }],
+          commission_store: 2,
+        }),
+      );
+      offerModel.findOneAndUpdate.mockReturnValue(
+        makeAwaitableQuery({ _id: vivo!.integrationId }),
+      );
+
+      const result = await service.commitBulkImpactAttach(
+        {
+          rows: [
+            {
+              brand_name: 'OPPO',
+              campaign_id: 50849,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/50849',
+              commission_type: 'percent',
+              default_rate: 4,
+            },
+            {
+              brand_name: 'VIVO',
+              campaign_id: 60001,
+              tracking_link: 'https://oppoth.pxf.io/c/6999675/3845909/60001',
+              commission_type: 'flat',
+              default_rate: 5,
+              currency: 'THB',
+            },
+          ],
+        },
+        actor,
+      );
+
+      expect(result.errors).toEqual([
+        {
+          row_index: 0,
+          brand_id: String(oppo!.brandId),
+          brand_name: 'OPPO',
+          reason:
+            'Cashback 4% is above what the partner pays after our 30% fee. Set it to at most 2.8%.',
+        },
+      ]);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: vivo!.integrationId }),
+        { $set: { commissions: [{ Commission: 'THB 5.00' }] } },
+        expect.any(Object),
+      );
+      expect(result.commission_updated).toEqual([
+        expect.objectContaining({ brand_name: 'VIVO' }),
+      ]);
     });
   });
 

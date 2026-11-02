@@ -1,0 +1,424 @@
+// @vitest-environment happy-dom
+/**
+ * Platform activity redesign (#3959): one render test per drawn state 1A–1H,
+ * plus the viewer permission gate.
+ */
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AdminV2ActivityListResponse } from "@gogocash/contracts";
+
+const api = vi.hoisted(() => ({
+  getPlatformActivity: vi.fn(),
+  exportPlatformActivityCsv: vi.fn(),
+  downloadPlatformActivityCsv: vi.fn(),
+  getWithdraws: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  role: "admin" as string,
+  denied: new Set<string>(),
+}));
+
+vi.mock("@/lib/api/adminV2SharedApi", () => ({
+  getPlatformActivity: api.getPlatformActivity,
+}));
+
+vi.mock("./exportActivity", () => ({
+  exportPlatformActivityCsv: api.exportPlatformActivityCsv,
+  downloadPlatformActivityCsv: api.downloadPlatformActivityCsv,
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: { getWithdraws: api.getWithdraws },
+}));
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        email:
+          perms.role === "viewer" ? "analyst@gogocash.co" : "admin@gogocash.co",
+        role: perms.role,
+        apiRole: perms.role === "viewer" ? "viewer" : "approver",
+      },
+    },
+  }),
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => !perms.denied.has(permission),
+    apiRole: perms.role === "viewer" ? "viewer" : "approver",
+    role: perms.role,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/utils/helper", () => ({
+  pathImage: (src: string) => `/media/${src}`,
+}));
+
+import PlatformActivityPage, {
+  PERSONAL_DATA_TAB_PERMISSION,
+} from "./PlatformActivityPage";
+import {
+  FIXTURE_BRAND_GROUP,
+  FIXTURE_LIST,
+  FIXTURE_READ,
+  FIXTURE_TOP_BRANDS,
+  FIXTURE_WAITING_CHANGES,
+  FIXTURE_WITHDRAW,
+  FIXTURE_WITHDRAW_ROW,
+} from "./activityFixtures";
+
+function reply(
+  data: AdminV2ActivityListResponse["data"],
+): AdminV2ActivityListResponse {
+  return { data, total: data.length, page: 1, limit: 25 };
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <PlatformActivityPage />
+    </QueryClientProvider>,
+  );
+}
+
+async function loaded() {
+  await waitFor(() => {
+    expect(api.getPlatformActivity).toHaveBeenCalled();
+  });
+  await act(async () => {});
+}
+
+beforeEach(() => {
+  perms.role = "admin";
+  perms.denied.clear();
+  api.getPlatformActivity.mockResolvedValue(reply(FIXTURE_LIST));
+  api.exportPlatformActivityCsv.mockResolvedValue("id,summary\n");
+  api.getWithdraws.mockResolvedValue({
+    data: [FIXTURE_WITHDRAW_ROW],
+    total: 1,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("PlatformActivityPage: drawn states", () => {
+  it("1A Platform activity, day by day", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Changed the withdrawal fee")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Platform activity" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Approved a withdrawal")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("1B One change opened", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Fee rate changed/i }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Fee rate changed/i }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Fee rate changed" });
+    expect(within(panel).getByText("system · TH: 5 % → 6 %")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Close change" }),
+    ).toBeTruthy();
+  });
+
+  it("1C Loading", () => {
+    api.getPlatformActivity.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Loading platform activity")).toBeTruthy();
+  });
+
+  it("1D No changes for these filters", async () => {
+    api.getPlatformActivity.mockResolvedValue(reply([]));
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("No changes for these filters")).toBeTruthy();
+    });
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+  });
+
+  it("1E Could not load", async () => {
+    api.getPlatformActivity.mockRejectedValue({
+      response: { data: { message: "Activity store timed out" } },
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Could not load platform activity/i),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText("Activity store timed out")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("1F Views of personal data", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockImplementation(
+      async (query: { include_reads?: boolean }) =>
+        reply(
+          query.include_reads
+            ? [FIXTURE_READ]
+            : FIXTURE_LIST.filter((e) => e.access_kind !== "read"),
+        ),
+    );
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Changed the withdrawal fee")).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Views of personal data" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Viewed a member's activity")).toBeTruthy();
+    });
+    expect(api.getPlatformActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ include_reads: true }),
+    );
+  });
+
+  it("1G Brands linked to a group, opened", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_BRAND_GROUP]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Brands linked to a group/i }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Brands linked to a group/i }),
+    );
+    const panel = screen.getByRole("dialog");
+    expect(
+      within(panel).getByRole("heading", {
+        level: 2,
+        name: "Brands linked to a group",
+      }),
+    ).toBeTruthy();
+    expect(within(panel).getByText("o-shopee-a")).toBeTruthy();
+    expect(within(panel).getByText("TH")).toBeTruthy();
+  });
+
+  it("1H Top brands saved", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_TOP_BRANDS]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Top brands saved/i }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Top brands saved/i }),
+    );
+    const panel = screen.getByRole("dialog");
+    expect(
+      within(panel).getByRole("heading", {
+        level: 2,
+        name: "Top brands saved",
+      }),
+    ).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Shopee TH" })).toBeTruthy();
+    expect(within(panel).getByRole("link", { name: "Lazada TH" })).toBeTruthy();
+  });
+
+  it("Esc closes the panel and returns focus to the opener", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Fee rate changed/i }),
+      ).toBeTruthy();
+    });
+    const opener = screen.getByRole("button", {
+      name: /Open Fee rate changed/i,
+    });
+    await user.click(opener);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("opens a withdrawal with amount calculation, User ID copy and slip", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_WITHDRAW]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: /Open Withdrawal status changed/i,
+        }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Withdrawal status changed/i }),
+    );
+    const panel = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(within(panel).getByText("Requested")).toBeTruthy();
+    });
+    expect(within(panel).getByText("To send")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", {
+        name: /Copy member User ID 665f0c0ffee00000000000a1/,
+      }),
+    ).toBeTruthy();
+    expect(within(panel).getByAltText("Payment slip")).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Save slip" }),
+    ).toBeTruthy();
+  });
+
+  it("greys before/after when the server has not shipped changes[]", async () => {
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_WAITING_CHANGES]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Open Category created/i }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Category created/i }),
+    );
+    expect(screen.getAllByText("Waiting on the server").length).toBeGreaterThan(
+      0,
+    );
+  });
+});
+
+describe("PlatformActivityPage: permissions", () => {
+  it("viewer (analyst@gogocash.co) loads with no Export, and personal tab follows users:view", async () => {
+    perms.role = "viewer";
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Platform activity" }),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Views of personal data" }),
+    ).toBeTruthy();
+  });
+
+  it("hides Views of personal data without users:view", async () => {
+    perms.denied.add(PERSONAL_DATA_TAB_PERMISSION);
+    expect(PERSONAL_DATA_TAB_PERMISSION).toBe("users:view");
+    renderPage();
+    await loaded();
+    expect(
+      screen.queryByRole("button", { name: "Views of personal data" }),
+    ).toBeNull();
+  });
+
+  it("shows the server's refusal words on a 403", async () => {
+    api.getPlatformActivity.mockRejectedValue({
+      response: {
+        status: 403,
+        data: { message: "This record is outside your assigned markets." },
+      },
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByText("This record is outside your assigned markets."),
+      ).toBeTruthy();
+    });
+  });
+
+  it("Export calls GET /admin/activity/export for support+", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => {
+      expect(api.exportPlatformActivityCsv).toHaveBeenCalled();
+      expect(api.downloadPlatformActivityCsv).toHaveBeenCalled();
+    });
+  });
+
+  it("hides the slip when withdraw:view is refused", async () => {
+    perms.denied.add("withdraw:view");
+    const user = userEvent.setup();
+    api.getPlatformActivity.mockResolvedValue(reply([FIXTURE_WITHDRAW]));
+    renderPage();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", {
+          name: /Open Withdrawal status changed/i,
+        }),
+      ).toBeTruthy();
+    });
+    await user.click(
+      screen.getByRole("button", { name: /Open Withdrawal status changed/i }),
+    );
+    await screen.findByRole("dialog");
+    expect(api.getWithdraws).not.toHaveBeenCalled();
+    expect(screen.queryByAltText("Payment slip")).toBeNull();
+  });
+});
+
+describe("PlatformActivityPage: a11y names", () => {
+  it("names search, action filter and more filters", async () => {
+    renderPage();
+    await loaded();
+    expect(
+      screen.getByRole("search", { name: "Search activity" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Action")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More filters" }));
+    expect(screen.getByLabelText("From date")).toBeTruthy();
+    expect(screen.getByLabelText("Person who did it")).toBeTruthy();
+    expect(screen.getByLabelText("Record ID")).toBeTruthy();
+  });
+});

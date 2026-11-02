@@ -18,10 +18,16 @@ import { type ClientSession, Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  diffActivityFields,
+  summarizeActivityChanges,
+} from 'src/admin/activity/admin-activity-changes';
 import {
   Deeplink,
   XTRA_CLICK_SOURCE,
 } from 'src/involve/schemas/deeplink.schema';
+import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -87,6 +93,12 @@ import {
   StoredMediaService,
 } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER, type MediaFolder } from 'src/media/media-folders.config';
+import {
+  applyAutoBrandCardTags,
+  autoExtraCashbackTag,
+  autoGrabCouponTag,
+} from './auto-brand-card-tags';
+import { isAutoBrandCardTagsEnabled } from './auto-brand-card-tags.enabled';
 import { parseOfferDisplayTagsField } from './offer-display-tags.util';
 import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
@@ -809,6 +821,25 @@ const MY_OFFERS_MAX_LIMIT = 50;
  * out rather than served. #3111: so is an AccessTrade quicklink row's link,
  * which carries no member tag and has no slot this code could add one to.
  */
+/**
+ * #4216 — placed categories (`sort_order` set) first by index, then unplaced
+ * oldest-first when both have `createdAt`. Missing timestamps keep relative
+ * order (do not treat as epoch zero — that scrambled legacy fixture rows).
+ */
+function compareCategoriesByDisplayOrder(
+  a: { sort_order?: number | null; createdAt?: Date | string | null },
+  b: { sort_order?: number | null; createdAt?: Date | string | null },
+): number {
+  const aPlaced = typeof a.sort_order === 'number';
+  const bPlaced = typeof b.sort_order === 'number';
+  if (aPlaced && bPlaced && a.sort_order !== b.sort_order) {
+    return (a.sort_order as number) - (b.sort_order as number);
+  }
+  if (aPlaced !== bPlaced) return aPlaced ? -1 : 1;
+  if (a.createdAt == null || b.createdAt == null) return 0;
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+}
+
 function withMemberTaggedXtraClickLink<
   T extends { source?: string; deeplink?: string; destination_url?: string },
 >(row: T, userId: Types.ObjectId): T {
@@ -1164,10 +1195,13 @@ export class OfferService implements OnApplicationBootstrap {
       preserveAdminPartnerFallback: admin,
       customerName: !admin,
     });
+    const tagged = admin
+      ? presented
+      : await this.withAutoBrandCardTags(presented);
     // Admin only. `mintability` must never appear on a customer response.
     const presentedData = admin
-      ? await this.attachMintability(presented)
-      : presented.map((offer) =>
+      ? await this.attachMintability(tagged)
+      : tagged.map((offer) =>
           pickPublicOfferListItem(offer as unknown as Record<string, any>),
         );
     const total = await this.offerModel.countDocuments(listFilter);
@@ -1385,7 +1419,8 @@ export class OfferService implements OnApplicationBootstrap {
       dataExtra,
       CUSTOMER_NAME,
     );
-    return presented.map((offer) =>
+    const tagged = await this.withAutoBrandCardTags(presented);
+    return tagged.map((offer) =>
       pickPublicOfferListItem(offer as unknown as Record<string, any>),
     );
   }
@@ -1411,9 +1446,8 @@ export class OfferService implements OnApplicationBootstrap {
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
-    const [presentedOffer] = await this.projectLinkedBrandPresentation(
-      [offer],
-      CUSTOMER_NAME,
+    const [presentedOffer] = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation([offer], CUSTOMER_NAME),
     );
     const picked = pickPublicOfferDetail(
       presentedOffer as Record<string, any> | null,
@@ -1837,14 +1871,8 @@ export class OfferService implements OnApplicationBootstrap {
             String(body.categories ?? 'Shopping').trim() || 'Shopping',
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: no partner rate is known at create (see the enforced path).
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
@@ -1937,14 +1965,12 @@ export class OfferService implements OnApplicationBootstrap {
           categories,
           countries,
           countries_iso: countriesIso,
-          commissions: [
-            {
-              Commission:
-                commissionStore != null && !Number.isNaN(commissionStore)
-                  ? `${commissionStore}%`
-                  : '0%',
-            },
-          ],
+          // #5125: `commissions` is the partner rate; the member-rate rule
+          // reads it as the ceiling. Create Brand asks only for the member
+          // rate (`commission_store`), so it stores no partner rate, as the
+          // paste attaches do (`brand.service.ts`). Copying the member rate
+          // here made every new brand look above its own limit.
+          commissions: [],
           special_commissions: [],
           tracking_link: trackingLink,
           commission_tracking: 'CPS',
@@ -2155,13 +2181,18 @@ export class OfferService implements OnApplicationBootstrap {
     search: string,
     now: Date = new Date(),
   ): Promise<AdminV2SummaryResponse<AdminV2CategoriesSummary>> {
-    const categories: Array<{ _id: unknown; name?: unknown }> =
-      await this.categoryModel
-        .find(this.activeCategoryFilter(search))
-        .select('_id name')
-        .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
-        .lean()
-        .exec();
+    const categories: Array<{
+      _id: unknown;
+      name?: unknown;
+      sort_order?: number | null;
+      createdAt?: Date;
+    }> = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .select('_id name sort_order createdAt')
+      .maxTimeMS(ADMIN_V2_SUMMARY_MAX_TIME_MS)
+      .lean()
+      .exec();
+    categories.sort(compareCategoriesByDisplayOrder);
     const count = (filter: Record<string, unknown>) =>
       this.offerModel
         .countDocuments(filter as never)
@@ -2189,7 +2220,10 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   private async findActiveCategories(search: string) {
-    return this.categoryModel.find(this.activeCategoryFilter(search)).lean();
+    const categories = await this.categoryModel
+      .find(this.activeCategoryFilter(search))
+      .lean();
+    return [...categories].sort(compareCategoriesByDisplayOrder);
   }
 
   /**
@@ -2253,10 +2287,19 @@ export class OfferService implements OnApplicationBootstrap {
         offer.offer_name,
       ]),
     );
-    return list.map((item) => ({
-      ...withMemberTaggedXtraClickLink(item, user._id),
-      offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
-    }));
+    return list.map((item) => {
+      const row = withMemberTaggedXtraClickLink(item, user._id);
+      // #4938 (founder decision D12): Shopee TH's terms forbid sharing its
+      // links in chat apps. A Shopee TH row is marked so the app hides Copy,
+      // and its link is left out so no app version, old or new, can copy it.
+      const shareRestricted = isShopeeThLinkRow(item);
+      const { deeplink: _restricted, ...withoutLink } = row;
+      return {
+        ...(shareRestricted ? (withoutLink as typeof row) : row),
+        offer_name: offerNames.get(offerKey(item.source, item.offer_id)),
+        share_restricted: shareRestricted,
+      };
+    });
   }
 
   async favoriteOfferByUser(
@@ -2356,9 +2399,8 @@ export class OfferService implements OnApplicationBootstrap {
         (offer): offer is Record<string, unknown> =>
           typeof offer === 'object' && offer !== null && '_id' in offer,
       );
-    const presentedOffers = await this.projectLinkedBrandPresentation(
-      populatedOffers,
-      CUSTOMER_NAME,
+    const presentedOffers = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(populatedOffers, CUSTOMER_NAME),
     );
     // #3130: favorites are member-visible, so their product-type rows get the same public projection as the anonymous offer routes.
     const publicOffers = presentedOffers.map((offer) =>
@@ -2568,6 +2610,66 @@ export class OfferService implements OnApplicationBootstrap {
         return [String(row._id), toTopBrandCard(offer, brand)];
       }),
     );
+  }
+
+  /**
+   * #3984 — when `AUTO_BRAND_CARD_TAGS_ENABLED=1`, replace the two app tags
+   * on customer offer payloads with live Upsize / Grab Coupon answers. Off
+   * means the stored hand-set switches are unchanged. Brand info rollups are
+   * computed separately on the brand page and are not gated by this switch.
+   */
+  private async withAutoBrandCardTags<T>(offers: readonly T[]): Promise<T[]> {
+    if (!isAutoBrandCardTagsEnabled() || offers.length === 0) {
+      return [...offers];
+    }
+    const now = new Date();
+    const nowMs = now.getTime();
+    const rows = offers as unknown as Array<Record<string, unknown>>;
+    const offerIds = rows
+      .map((row) => row._id)
+      .filter(
+        (id): id is Types.ObjectId | string =>
+          Boolean(id) && Types.ObjectId.isValid(String(id)),
+      )
+      .map((id) =>
+        id instanceof Types.ObjectId ? id : new Types.ObjectId(String(id)),
+      );
+    const coupons =
+      offerIds.length === 0
+        ? []
+        : ((await this.couponModel
+            .find({
+              archived_at: { $exists: false },
+              offer_id: { $in: offerIds },
+            })
+            .lean()) as unknown as Record<string, unknown>[]);
+    const couponsByOffer = new Map<string, Record<string, unknown>[]>();
+    for (const coupon of coupons) {
+      const offerId =
+        coupon.offer_id &&
+        typeof coupon.offer_id === 'object' &&
+        coupon.offer_id !== null &&
+        '_id' in (coupon.offer_id as object)
+          ? String((coupon.offer_id as { _id: unknown })._id)
+          : String(coupon.offer_id ?? '');
+      if (!offerId || offerId === 'undefined') continue;
+      const list = couponsByOffer.get(offerId) ?? [];
+      list.push(coupon);
+      couponsByOffer.set(offerId, list);
+    }
+    return rows.map((row) => {
+      const id = String(row._id ?? '');
+      const forOffer = couponsByOffer.get(id) ?? [];
+      return {
+        ...row,
+        offer_display_tags: applyAutoBrandCardTags({
+          stored: row.offer_display_tags,
+          autoEnabled: true,
+          extraCashback: autoExtraCashbackTag(row, nowMs),
+          grabCoupon: autoGrabCouponTag(forOffer, now),
+        }),
+      };
+    }) as T[];
   }
 
   /**
@@ -2802,6 +2904,7 @@ export class OfferService implements OnApplicationBootstrap {
   async updateCoupon(
     body: UpdateCouponDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     assertCouponUpdateRuntimeShape(body);
     const offerId = requireObjectId(String(body.offer_id), 'offer_id');
@@ -2880,17 +2983,69 @@ export class OfferService implements OnApplicationBootstrap {
         ? { terms_and_conditions: body.terms_and_conditions.trim() }
         : {}),
     };
+    const couponAuditKeys = Object.keys(patch);
+    const couponAuditRow = (row: Record<string, unknown>) =>
+      Object.fromEntries(couponAuditKeys.map((key) => [key, row[key]]));
     if (body?.id) {
-      return this.couponModel.findByIdAndUpdate(
-        requireObjectId(body.id),
+      const couponId = requireObjectId(body.id);
+      const before = await this.couponModel.findById(couponId).lean().exec();
+      const updated = await this.couponModel.findByIdAndUpdate(
+        couponId,
         mongoSetUpdate(patch),
         { returnDocument: 'after' },
       );
+      if (actor?.id && before && updated && this.adminActivity) {
+        const beforeRow = couponAuditRow(
+          before as unknown as Record<string, unknown>,
+        );
+        const afterRow = couponAuditRow(
+          updated.toObject() as unknown as Record<string, unknown>,
+        );
+        const changes = diffActivityFields(
+          beforeRow,
+          afterRow,
+          couponAuditKeys,
+        );
+        if (changes.length > 0) {
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'brand_coupon.updated',
+            entity_type: 'brand_coupon',
+            entity_id: String(couponId),
+            summary: summarizeActivityChanges(changes),
+            metadata: { changes },
+          });
+        }
+      }
+      return updated;
     }
-    return this.couponModel.create({
+    const created = await this.couponModel.create({
       ...patch,
       disabled: disabled as boolean,
     });
+    if (actor?.id && this.adminActivity) {
+      const afterRow = couponAuditRow(
+        created.toObject() as unknown as Record<string, unknown>,
+      );
+      const changes = diffActivityFields(
+        Object.fromEntries(couponAuditKeys.map((key) => [key, null])),
+        afterRow,
+        couponAuditKeys,
+      );
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'brand_coupon.created',
+        entity_type: 'brand_coupon',
+        entity_id: String(created._id),
+        summary: summarizeActivityChanges(changes),
+        metadata: { changes },
+      });
+    }
+    return created;
   }
 
   async getCoupon(
@@ -2985,6 +3140,26 @@ export class OfferService implements OnApplicationBootstrap {
     );
 
     if (archived) {
+      if (this.adminActivity) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.adminId,
+          actor_label: actor.adminEmail?.trim() || actor.adminId,
+          action: 'brand_coupon.archived',
+          entity_type: 'brand_coupon',
+          entity_id: couponId.toHexString(),
+          summary: 'Archived brand coupon',
+          metadata: {
+            changes: [
+              {
+                field: 'archived_at',
+                from: null,
+                to: archivedAt.toISOString(),
+              },
+            ],
+          },
+        });
+      }
       return {
         alreadyArchived: false,
         archived: true,
@@ -3131,9 +3306,8 @@ export class OfferService implements OnApplicationBootstrap {
         } as any)
         .select(PUBLIC_OFFER_LIST_SELECT)
         .lean();
-      const presentedOffers = await this.projectLinkedBrandPresentation(
-        offers,
-        CUSTOMER_NAME,
+      const presentedOffers = await this.withAutoBrandCardTags(
+        await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
       );
       const offerById = new Map(
         presentedOffers.map((offer) => [String((offer as any)._id), offer]),
@@ -3183,9 +3357,8 @@ export class OfferService implements OnApplicationBootstrap {
       .select(PUBLIC_OFFER_EXTRA_POINT_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    const presented = await this.projectLinkedBrandPresentation(
-      offers,
-      CUSTOMER_NAME,
+    const presented = await this.withAutoBrandCardTags(
+      await this.projectLinkedBrandPresentation(offers, CUSTOMER_NAME),
     );
     return presented.map((offer) => {
       const row = offer as unknown as Record<string, any>;

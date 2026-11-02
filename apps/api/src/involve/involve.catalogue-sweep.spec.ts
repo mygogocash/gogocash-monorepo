@@ -41,6 +41,15 @@ function setup(input: {
       };
       return query;
     }),
+    // #3982: commercial before-read on each upsert (select → lean → exec).
+    findOne: jest.fn(() => {
+      const query = {
+        select: jest.fn(() => query),
+        session: jest.fn(() => query),
+        lean: jest.fn(() => ({ exec: () => Promise.resolve(null) })),
+      };
+      return query;
+    }),
     updateOne: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({}),
     // The #3118 flag read in the in-mint relink (involveProgrammeForbidsCashback).
@@ -437,7 +446,7 @@ describe('InvolveService mint circuit hide: #3112 S1 saved reason', () => {
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
         entity_id: String(id),
-        summary: 'Hid Shop X: shopping links kept failing to generate',
+        summary: 'Involve mint circuit hid Shop X · Partner sync',
         metadata: expect.objectContaining({ was_live: false }),
       }),
     );

@@ -1,0 +1,58 @@
+{
+  "findings": [
+    {
+      "file": "apps/admin/src/lib/mockAdminV2MoneyHome.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "( (sum, seed) => sum + (seed.owed_satang ?? 0), 0, )",
+      "count": 1
+    },
+    {
+      "file": "apps/admin/src/lib/mockApiCore.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "((sum, row) => sum + Number(row.payout), 0)",
+      "count": 1
+    },
+    {
+      "file": "apps/admin/src/lib/myCashbackList.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "((sum, row) => sum + (Number(row?.amount) || 0), 0)",
+      "count": 1
+    },
+    {
+      "file": "apps/api/src/admin/admin.service.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "((sum, row) => sum + (Number(row.amount_total) || 0), 0)",
+      "count": 1
+    },
+    {
+      "file": "apps/api/src/admin/payout-details-expiry/payout-details-expiry.service.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "( (sum, companion) => sum + (Number(companion.amount_total) || 0), 0, )",
+      "count": 1
+    },
+    {
+      "file": "apps/api/src/involve/involve.service.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "(async (accPromise, item) => { const acc = await accPromise; const payout = item.payoutNew || 0; if (item.currency === 'USD') { return acc +",
+      "count": 4
+    },
+    {
+      "file": "apps/api/src/spend/mappers/parse-spend-file.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "((sum, row) => sum + row.amount_minor, 0)",
+      "count": 1
+    },
+    {
+      "file": "apps/api/src/spend/spend.service.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "((sum, row) => sum + row.amount_minor, 0)",
+      "count": 2
+    },
+    {
+      "file": "apps/api/src/user/user.service.ts",
+      "rule": "no-raw-money-reduce",
+      "snippet": "( (acc, cashback) => { cashback.balance?.forEach((balance) => { const currency = balance.currency || 'THB'; acc[currency] = { ...balance, am",
+      "count": 1
+    }
+  ]
+}

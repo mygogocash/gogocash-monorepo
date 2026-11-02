@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsOptional,
   IsString,
   IsNumber,
@@ -11,6 +12,10 @@ import {
   Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH,
+  ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX,
+} from '@gogocash/contracts';
 import {
   SEARCH_RULE_TREATMENTS,
   type SearchRuleTreatment,
@@ -112,4 +117,37 @@ export class CreateBlacklistDto {
 
 export class BulkImportBlacklistDto {
   @IsArray() keywords: string[];
+}
+
+/**
+ * #4216 — dry-run clash check for a rule being typed (page 35).
+ * Any other key is 400 (`forbidNonWhitelisted`).
+ */
+export class SearchRuleClashCheckDto {
+  @ApiProperty()
+  @IsMongoId()
+  offer_id: string;
+
+  @ApiProperty({ enum: SEARCH_RULE_TREATMENTS })
+  @IsIn(SEARCH_RULE_TREATMENTS)
+  treatment: SearchRuleTreatment;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMaxSize(ADMIN_V2_SEARCH_RULE_KEYWORDS_MAX)
+  @IsString({ each: true })
+  @MaxLength(ADMIN_V2_SEARCH_RULE_KEYWORD_MAX_LENGTH, { each: true })
+  keywords: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1000)
+  weight?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsMongoId()
+  rule_id?: string;
 }

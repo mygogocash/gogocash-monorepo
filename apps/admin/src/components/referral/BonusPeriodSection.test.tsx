@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +27,10 @@ vi.mock("@/lib/api", () => api);
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({ can: () => true }),
 }));
+const toast = vi.hoisted(() => ({
+  default: { success: vi.fn(), error: vi.fn() },
+}));
+vi.mock("react-hot-toast", () => toast);
 
 import BonusPeriodSection from "./BonusPeriodSection";
 
@@ -77,5 +87,83 @@ describe("BonusPeriodSection", () => {
     expect(
       screen.queryByRole("button", { name: "Launch special bonus period" }),
     ).toBeNull();
+  });
+});
+
+async function launchWithDates() {
+  await show({});
+  await userEvent.click(
+    screen.getByRole("button", { name: "Launch special bonus period" }),
+  );
+  fireEvent.change(screen.getByLabelText(/^Starts/), {
+    target: { value: "2026-11-01" },
+  });
+  fireEvent.change(screen.getByLabelText(/^Ends/), {
+    target: { value: "2026-11-30" },
+  });
+}
+
+describe("BonusPeriodSection save (#5239)", () => {
+  it("PIN: given Unlimited and an empty cap > then it sends the days, 0 for Unlimited and null for the cap", async () => {
+    api.default.saveReferralProgramme.mockResolvedValue({ reward: {} });
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Unlimited" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(api.default.saveReferralProgramme).toHaveBeenCalledTimes(1),
+    );
+    expect(api.default.saveReferralProgramme.mock.calls[0]?.[0]).toEqual({
+      bonus_period_starts_at: "2026-11-01",
+      bonus_period_ends_at: "2026-11-30",
+      bonus_period_max_conversions: 0,
+      bonus_period_max_cap: null,
+    });
+  });
+
+  it("given Number with the box emptied > then nothing is sent, because 0 would mean no limit", async () => {
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Number" }));
+    fireEvent.change(screen.getByDisplayValue("25"), {
+      target: { value: "" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    expect(toast.default.error).toHaveBeenCalledWith(
+      "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+    );
+  });
+
+  it("given Number with a fractional box > then nothing is sent, because 2.5 is not a whole number", async () => {
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Number" }));
+    fireEvent.change(screen.getByDisplayValue("25"), {
+      target: { value: "2.5" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    expect(toast.default.error).toHaveBeenCalledWith(
+      "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+    );
+  });
+
+  it("given Number with a zero box > then nothing is sent, because 0 would mean no limit", async () => {
+    await launchWithDates();
+
+    await userEvent.click(screen.getByRole("button", { name: "Number" }));
+    fireEvent.change(screen.getByDisplayValue("25"), {
+      target: { value: "0" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(api.default.saveReferralProgramme).not.toHaveBeenCalled();
+    expect(toast.default.error).toHaveBeenCalledWith(
+      "Earned conversion(s) must be a whole number of 1 or more. To remove the limit, choose Unlimited.",
+    );
   });
 });

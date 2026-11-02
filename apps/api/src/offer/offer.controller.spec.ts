@@ -282,7 +282,11 @@ describe('OfferController', () => {
       await controller.updateCoupon(makeRequest(), body);
 
       expect(service.updateCoupon).toHaveBeenCalledTimes(1);
-      expect(service.updateCoupon).toHaveBeenCalledWith(body, HQ_ACCESS);
+      expect(service.updateCoupon).toHaveBeenCalledWith(
+        body,
+        HQ_ACCESS,
+        undefined,
+      );
     });
 
     it('updateCoupon > requires coupon:manage in addition to approver rank', () => {

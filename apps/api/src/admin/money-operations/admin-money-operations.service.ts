@@ -87,6 +87,11 @@ import {
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
 import {
+  HELD_CONVERSION_RULES,
+  heldConversionRuleFor,
+} from './held-conversion-rules';
+import { isAdminPartnerRefreshApplyEnabled } from './partner-refresh-enabled';
+import {
   claimFenceRefusal,
   claimMatchState,
   claimRefsByOrderNumber,
@@ -96,6 +101,7 @@ import {
   type ClaimMatch,
   type ClaimRef,
 } from './unclaimed-claims';
+import type { PartnerRefreshPartner } from './dto/money-operation.dto';
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
@@ -401,6 +407,15 @@ export class AdminMoneyOperationsService {
    * (`predates_mint`, `unconfirmed_first_approval`). Other holds guard other
    * threats and have no Release here, as in the conversion table.
    */
+  /**
+   * #4955 — static SEC-9 hold rules the redesign Held page can show. Auto
+   * decide stays off until the founder rule + security review land.
+   */
+  listHeldConversionRules(access: AdminGeoAccess) {
+    this.assertHq(access);
+    return { rules: [...HELD_CONVERSION_RULES] };
+  }
+
   async listHeldConversions(access: AdminGeoAccess) {
     this.assertHq(access);
     const rows = (await this.conversionModel
@@ -1451,6 +1466,380 @@ export class AdminMoneyOperationsService {
     );
   }
 
+  /**
+   * #4955 — generalised partner refresh preview. Involve reuses the Involve
+   * cohort re-read; other networks get a local cohort plan (apply pulls the
+   * month via existing JobService sync helpers). ID-batch is Involve-only
+   * until JobService exposes per-id sync for the others (no withdraw edits).
+   */
+  async previewPartnerRefresh(
+    input: {
+      partner: PartnerRefreshPartner;
+      cohort?: string;
+      offer_id?: number;
+      conversion_ids?: string[];
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    const mode = this.partnerRefreshMode(input);
+    if (mode.kind === 'ids') {
+      if (input.partner !== 'involve') {
+        throw new BadRequestException(
+          'Per-conversion-id refresh is Involve-only until other partners gain a single-record sync.',
+        );
+      }
+      const ids = mode.conversion_ids;
+      const summary = {
+        partner: input.partner,
+        mode: 'conversion_ids' as const,
+        conversion_ids: ids,
+        count: ids.length,
+        apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+        note: 'Apply will call Involve sync for each id when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.',
+      };
+      return this.savePreview(
+        'partner.refresh',
+        actor,
+        {
+          partner: input.partner,
+          conversion_ids: ids,
+        },
+        { partner: input.partner, conversion_ids: ids },
+        summary,
+      );
+    }
+
+    const range = this.cohortRange(mode.cohort);
+    if (input.partner === 'involve') {
+      const [read, cohortBefore] = await Promise.all([
+        this.jobService.previewInvolveCohortReRead(mode.cohort, {
+          maxPages: REFRESH_PREVIEW_MAX_PAGES,
+        }),
+        this.cohortStats(mode.cohort),
+      ]);
+      const rows =
+        mode.offer_id === undefined
+          ? read.rows
+          : read.rows.filter(
+              (entry) => Number(entry.row.offer_id) === mode.offer_id,
+            );
+      const diff = this.summarizeCohortPreview(rows);
+      const summary = {
+        partner: 'involve' as const,
+        mode: 'cohort' as const,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+        range,
+        cohort_before: cohortBefore,
+        ...diff,
+        in_lookback: read.cohortInLookback,
+        pages_read: read.pagesRead,
+        truncated: read.truncated === 'page_cap',
+        apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+        note: [
+          'Statuses only move forward.',
+          mode.offer_id !== undefined
+            ? `Preview filtered to offer_id=${mode.offer_id}; apply still re-reads the whole Involve month.`
+            : 'Apply re-reads the whole Involve month.',
+          'Apply requires ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.',
+        ].join(' '),
+      };
+      return this.savePreview(
+        'partner.refresh',
+        actor,
+        {
+          partner: 'involve',
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+        },
+        {
+          partner: 'involve',
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+          transitions: diff.transitions,
+        },
+        summary,
+      );
+    }
+
+    if (input.partner === 'impact') {
+      throw new BadRequestException(
+        'Impact admin refresh needs a public single-month JobService entry; use the nightly re-read for now.',
+      );
+    }
+
+    const cohortBefore = await this.cohortStatsForSource(
+      mode.cohort,
+      input.partner,
+      mode.offer_id,
+    );
+    const summary = {
+      partner: input.partner,
+      mode: 'cohort' as const,
+      cohort: mode.cohort,
+      offer_id: mode.offer_id ?? null,
+      range,
+      cohort_before: cohortBefore,
+      apply_enabled: isAdminPartnerRefreshApplyEnabled(),
+      note: [
+        `Apply will pull ${input.partner} rows for ${mode.cohort} via JobService when ADMIN_PARTNER_REFRESH_APPLY_ENABLED=1.`,
+        mode.offer_id !== undefined
+          ? `offer_id=${mode.offer_id} is recorded for the operator; the partner pull is still the whole month.`
+          : 'Whole-month partner pull.',
+      ].join(' '),
+    };
+    return this.savePreview(
+      'partner.refresh',
+      actor,
+      {
+        partner: input.partner,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+      },
+      {
+        partner: input.partner,
+        cohort: mode.cohort,
+        offer_id: mode.offer_id ?? null,
+      },
+      summary,
+    );
+  }
+
+  async applyPartnerRefresh(
+    input: {
+      partner: PartnerRefreshPartner;
+      cohort?: string;
+      offer_id?: number;
+      conversion_ids?: string[];
+    } & {
+      reason: string;
+      confirm: true;
+      preview_token: string;
+      idempotency_key: string;
+    },
+    actor: AdminActor,
+    access: AdminGeoAccess,
+  ) {
+    this.assertHq(access);
+    if (!isAdminPartnerRefreshApplyEnabled()) {
+      throw new ForbiddenException(
+        'Partner refresh apply is switched off (ADMIN_PARTNER_REFRESH_APPLY_ENABLED is not 1).',
+      );
+    }
+    const mode = this.partnerRefreshMode(input);
+    const params =
+      mode.kind === 'ids'
+        ? { partner: input.partner, conversion_ids: mode.conversion_ids }
+        : {
+            partner: input.partner,
+            cohort: mode.cohort,
+            offer_id: mode.offer_id ?? null,
+          };
+
+    return this.runApply(
+      {
+        operation: 'partner.refresh',
+        lockKey: `partner-refresh:${input.partner}:${mode.kind === 'ids' ? mode.conversion_ids.join(',') : mode.cohort}`,
+        lockStaleMs: REFRESH_LOCK_STALE_MS,
+        params,
+        actor,
+        input,
+        requirePreview: () =>
+          this.requirePreview(
+            'partner.refresh',
+            actor,
+            params,
+            input.preview_token,
+          ),
+      },
+      async () => {
+        if (mode.kind === 'ids') {
+          if (input.partner !== 'involve') {
+            throw new BadRequestException(
+              'Per-conversion-id refresh is Involve-only.',
+            );
+          }
+          const results: Array<{ conversion_id: string; ok: boolean }> = [];
+          for (const conversionId of mode.conversion_ids) {
+            try {
+              await this.jobService.syncConversionByConversionId(conversionId);
+              results.push({ conversion_id: conversionId, ok: true });
+            } catch {
+              results.push({ conversion_id: conversionId, ok: false });
+            }
+          }
+          const result = {
+            partner: 'involve' as const,
+            mode: 'conversion_ids' as const,
+            results,
+            synced: results.filter((r) => r.ok).length,
+          };
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.partner_refresh',
+            entity_type: 'conversion_ids',
+            entity_id: mode.conversion_ids[0] ?? 'batch',
+            summary: `Partner refresh (Involve ids): ${result.synced}/${results.length} synced`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              result,
+            },
+          });
+          return { status: 'completed', result, before: {}, after: {} };
+        }
+
+        if (input.partner === 'involve') {
+          const before = { cohort: await this.cohortStats(mode.cohort) };
+          const run = await this.jobService.reconcileInvolveHistoricalCohorts({
+            cohorts: [mode.cohort],
+            reReadOpenTakeBack: true,
+          });
+          const month = run.cohorts.find(
+            (entry) => entry.cohort === mode.cohort,
+          );
+          const after = { cohort: await this.cohortStats(mode.cohort) };
+          const result = {
+            partner: 'involve' as const,
+            mode: 'cohort' as const,
+            cohort: mode.cohort,
+            offer_id: mode.offer_id ?? null,
+            ingested: month?.ingested ?? 0,
+            skipped_final: month?.skippedFinal ?? 0,
+            skipped_backwards: month?.skippedBackwards ?? 0,
+          };
+          await this.adminActivity.append({
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.partner_refresh',
+            entity_type: 'conversion_cohort',
+            entity_id: `${input.partner}:${mode.cohort}`,
+            summary: `Partner refresh (Involve ${mode.cohort}): ${result.ingested} rows pulled`,
+            metadata: {
+              idempotency_key: input.idempotency_key,
+              reason: input.reason,
+              before,
+              after,
+              result,
+            },
+          });
+          return { status: 'completed', result, before, after };
+        }
+
+        if (input.partner === 'impact') {
+          throw new BadRequestException(
+            'Impact admin refresh apply is not available yet.',
+          );
+        }
+
+        const range = this.cohortRange(mode.cohort);
+        const before = {
+          cohort: await this.cohortStatsForSource(
+            mode.cohort,
+            input.partner,
+            mode.offer_id,
+          ),
+        };
+        if (input.partner === 'optimise') {
+          await this.jobService.syncOptimiseConversions(
+            range.start_date,
+            range.end_date,
+          );
+        } else {
+          await this.jobService.syncAccesstradeConversions(
+            range.start_date,
+            range.end_date,
+          );
+        }
+        const after = {
+          cohort: await this.cohortStatsForSource(
+            mode.cohort,
+            input.partner,
+            mode.offer_id,
+          ),
+        };
+        const result = {
+          partner: input.partner,
+          mode: 'cohort' as const,
+          cohort: mode.cohort,
+          offer_id: mode.offer_id ?? null,
+          range,
+        };
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'conversion.partner_refresh',
+          entity_type: 'conversion_cohort',
+          entity_id: `${input.partner}:${mode.cohort}`,
+          summary: `Partner refresh (${input.partner} ${mode.cohort})`,
+          metadata: {
+            idempotency_key: input.idempotency_key,
+            reason: input.reason,
+            before,
+            after,
+            result,
+          },
+        });
+        return { status: 'completed', result, before, after };
+      },
+    );
+  }
+
+  private partnerRefreshMode(input: {
+    cohort?: string;
+    offer_id?: number;
+    conversion_ids?: string[];
+  }):
+    | { kind: 'cohort'; cohort: string; offer_id?: number }
+    | { kind: 'ids'; conversion_ids: string[] } {
+    const ids = (input.conversion_ids ?? [])
+      .map((id) => id.trim())
+      .filter(Boolean);
+    const hasIds = ids.length > 0;
+    const hasCohort =
+      typeof input.cohort === 'string' && input.cohort.length > 0;
+    if (hasIds === hasCohort) {
+      throw new BadRequestException(
+        'Send either cohort (month mode) or conversion_ids (ID batch), not both or neither.',
+      );
+    }
+    if (hasIds) {
+      if (ids.length > 50) {
+        throw new BadRequestException('conversion_ids is capped at 50.');
+      }
+      return { kind: 'ids', conversion_ids: [...new Set(ids)] };
+    }
+    return {
+      kind: 'cohort',
+      cohort: input.cohort as string,
+      offer_id: input.offer_id,
+    };
+  }
+
+  private async cohortStatsForSource(
+    cohort: string,
+    source: string,
+    offerId?: number,
+  ): Promise<{ count: number }> {
+    const range = this.cohortRange(cohort);
+    const match: Record<string, unknown> = {
+      source,
+      datetime_conversion: {
+        $gte: new Date(`${range.start_date}T00:00:00.000Z`),
+        $lte: new Date(`${range.end_date}T23:59:59.999Z`),
+      },
+    };
+    if (offerId !== undefined) match.offer_id = offerId;
+    const count = await this.conversionModel.countDocuments(match).exec();
+    return { count };
+  }
+
   // ---------------------------------------------------------------------------
   // Shared machinery
   // ---------------------------------------------------------------------------
@@ -1627,6 +2016,8 @@ export class AdminMoneyOperationsService {
             note: raw.hold_kept_note ?? null,
           }
         : null,
+      // #4955 — rule metadata for SEC-9 reasons; null for other holds.
+      rule: heldConversionRuleFor(row.flag_reason),
     };
   }
 

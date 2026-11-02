@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { xtraMemberRate } from '../offer/member-rate-rule';
 import {
   INVOLVE_SHOP_MARKETPLACE,
   INVOLVE_SHOP_SOURCE,
@@ -8,6 +9,11 @@ import {
 } from './schemas/involve-shop.schema';
 import { INVOLVE_CAMPAIGN_SOURCE } from './schemas/involve-campaign.schema';
 import { mapCategoryKey } from './involve-xtra.category-map';
+
+export {
+  xtraMemberRate,
+  xtraPartnerFractionFloor,
+} from '../offer/member-rate-rule';
 
 // Raw row shapes from the Involve Publisher API (subset used; see spec §6).
 export interface ShopeeXtraRow {
@@ -86,8 +92,58 @@ export interface MappedCampaign {
 }
 
 /**
+ * #3129 item 4. The public shop row shows the member rate: partner fraction
+ * × (1 - system fee), cut to 2 decimals. The stored partner fraction is left
+ * as Involve sent it. A row with no numeric rate is returned unchanged.
+ */
+export function presentXtraShopRate<T extends { cashbackRate?: unknown }>(
+  row: T,
+  feePercent: number,
+): T {
+  if (
+    typeof row.cashbackRate !== 'number' ||
+    !Number.isFinite(row.cashbackRate)
+  ) {
+    return row;
+  }
+  const memberRate = xtraMemberRate(row.cashbackRate, feePercent);
+  if (memberRate === row.cashbackRate) return row;
+  return { ...row, cashbackRate: memberRate };
+}
+
+/**
+ * Highest / lowest cashback is the member rate, not the stored partner
+ * fraction. `latest` keeps the caller's order. Equal member rates keep the
+ * incoming order (the query already tie-breaks on `_id`).
+ */
+export function orderXtraShopsByMemberRate<
+  T extends { cashbackRate?: unknown },
+>(
+  rows: readonly T[],
+  sort: 'highest_cashback' | 'lowest_cashback' | 'latest' | undefined,
+  feePercent: number,
+): T[] {
+  const presented = rows.map((row) => presentXtraShopRate(row, feePercent));
+  if (sort === 'latest') return presented;
+  const direction = sort === 'lowest_cashback' ? 1 : -1;
+  return presented
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const leftRate =
+        typeof left.row.cashbackRate === 'number' ? left.row.cashbackRate : 0;
+      const rightRate =
+        typeof right.row.cashbackRate === 'number' ? right.row.cashbackRate : 0;
+      if (leftRate !== rightRate) return (leftRate - rightRate) * direction;
+      return left.index - right.index;
+    })
+    .map((entry) => entry.row);
+}
+
+/**
  * REQ-DM-2 — parse `commission_rate` ("0.0150" → 0.015). Returns null for
  * empty/malformed input so the caller rejects the row instead of storing NaN.
+ * This is the partner fraction that sync stores. The member cut happens at
+ * read time (`presentXtraShopRate`), never here.
  */
 export function parseCashbackRate(
   raw: string | number | null | undefined,

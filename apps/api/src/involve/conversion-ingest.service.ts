@@ -219,14 +219,18 @@ type StoredTrustState = {
 };
 
 /**
- * #3133 F3: how far an Optimise or AccessTrade postback got, for its notice
- * log row. Only `upsertFromNetworkPostback` passes one; the pull never does.
+ * #3133 F3: how far an Optimise, AccessTrade or Impact postback got, for its
+ * notice log row. Only `upsertFromNetworkPostback` passes one; the pull never
+ * does.
  */
 interface NetworkNoticeTrail {
   /** `save` from the write onwards; a throw before it is a lookup failure. */
   phase: 'lookup' | 'save';
   /** Set only when the notice was skipped on purpose, never on a failure. */
-  dropped?: 'released_row_postback' | 'partner_reversal_refused';
+  dropped?:
+    | 'released_row_postback'
+    | 'partner_reversal_refused'
+    | 'impact_notice_without_mint';
 }
 
 /**
@@ -1896,6 +1900,19 @@ export class ConversionIngestService {
         : null;
     if (claimAttachment) {
       matched = true;
+    }
+    // #3111: an Impact notice must not insert a conversion id without a mint
+    // (or manual-offer) receipt. Quarantining still writes on first insert and
+    // would fix attribution for good; the nightly pull may still store
+    // unmatched rows for forensics. Optimise / AccessTrade / Involve keep
+    // today's quarantine-and-store path.
+    if (
+      source === 'impact' &&
+      lifecycleOptions.adapter === 'postback' &&
+      !matched
+    ) {
+      if (trail) trail.dropped = 'impact_notice_without_mint';
+      return null;
     }
     // #3108: a reviewed release is a receipt the authoritative pull counts, as
     // the claim-attach is: a held order the operator released stays attributed

@@ -3,6 +3,8 @@ import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import BannerInactiveSlotsSection from "@/components/banner/BannerInactiveSlotsSection";
 import AppOpenPopupStatusTable from "@/components/banner/AppOpenPopupStatusTable";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import RedesignedPopupStatusPage from "@/redesign/popup-status/PopupStatusPage";
 import type { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -21,10 +23,15 @@ const items: BreadcrumbItem[] = [
   { label: "Popup status" },
 ];
 
+/**
+ * Pop-up status — classic tables, or redesign tab 55 (#4244) when
+ * `NEXT_PUBLIC_ADMIN_DESIGN_MIX` includes `popup-status`.
+ */
 export default async function BannerPopupHistoryPage(
   props: DefaultAppPageProps,
 ) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("popup-status")) return <RedesignedPopupStatusPage />;
   return (
     <div>
       <PageBreadcrumb pageTitle="Popup status" items={items} />

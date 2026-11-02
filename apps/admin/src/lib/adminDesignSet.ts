@@ -143,7 +143,8 @@ export const ADMIN_STATUS_TAG_COLORS = [
  * that folder the guide's tokens are as off-set as any other value.
  *
  * Every entry is backed by a `--text-ggc-*` or `--color-ggc-*` token in
- * globals.css. Light values only; dark mode is parked (owner, 14 Oct 2026).
+ * globals.css: light in its `@theme` block, dark in its `.dark` block (D2,
+ * #4348; #4358).
  */
 export const ADMIN_REDESIGN_DIR = "src/redesign/";
 

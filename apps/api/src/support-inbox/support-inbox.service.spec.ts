@@ -334,6 +334,14 @@ function makeService(seed?: {
           users.find((row) => String(row._id) === String(id)) ?? null,
       }),
     }),
+    find: (filter: { _id?: { $in?: unknown[] } }) => ({
+      select: () => ({
+        lean: async () => {
+          const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
+          return users.filter((row) => ids.has(String(row._id)));
+        },
+      }),
+    }),
     findOne: (filter: { id_line?: string }) => ({
       select: () => ({
         lean: async () =>

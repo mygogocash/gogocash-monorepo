@@ -88,6 +88,73 @@ describe("the referral payout and receipt fixtures (#3484 S2b L6)", () => {
     expect(rows.every((row) => row.bonus_currency === "THB")).toBe(true);
   });
 
+  /*
+   * #4195 BE-30b: the ledger filters by the split the two frames count, paid
+   * or "Waiting or voided", narrowed before the page is cut, as the API does.
+   */
+  describe("given the ledger's state filter (#4195 BE-30b)", () => {
+    function ledger(query: Record<string, string>) {
+      return tryMockAdminFeaturesRequest({
+        method: "GET",
+        path: ["admin", "referral-payouts"],
+        searchParams: new URLSearchParams(query),
+        body: undefined,
+      });
+    }
+    type Page = {
+      data: { _id: string; state: string }[];
+      meta: { total: number; page: number; limit: number; totalPages: number };
+    };
+
+    it("then paid keeps the paid rows only, and counts only them", () => {
+      const all = ledger({ page: "1", limit: "100" })?.body as Page;
+      const paid = ledger({ page: "1", limit: "100", state: "paid" })
+        ?.body as Page;
+
+      expect(paid.data.length).toBeGreaterThan(0);
+      expect(paid.data.every((row) => row.state === "paid")).toBe(true);
+      // Every row but the waiting one and the voided one.
+      expect(paid.meta.total).toBe(all.meta.total - 2);
+    });
+
+    it("then not_paid keeps the waiting and the voided rows, and counts only them", () => {
+      const notPaid = ledger({ page: "1", limit: "100", state: "not_paid" })
+        ?.body as Page;
+
+      expect(notPaid.data.map((row) => row._id)).toEqual([
+        "pay_waiting_1",
+        "pay_voided_1",
+      ]);
+      expect(notPaid.meta).toEqual({
+        total: 2,
+        page: 1,
+        limit: 100,
+        totalPages: 1,
+      });
+    });
+
+    it("then it narrows before the page is cut", () => {
+      const page2 = ledger({ page: "2", limit: "1", state: "not_paid" })
+        ?.body as Page;
+
+      expect(page2.data.map((row) => row._id)).toEqual(["pay_voided_1"]);
+      expect(page2.meta.total).toBe(2);
+    });
+
+    it.each(["pending", "voided", "PAID", ""])(
+      "then state=%p is refused with 400 in the contract words",
+      (state) => {
+        const result = ledger({ state });
+
+        expect(result?.status).toBe(400);
+        expect(result?.body).toEqual({
+          statusCode: 400,
+          message: "state must be one of the following values: paid, not_paid",
+        });
+      },
+    );
+  });
+
   it("given a friend's receipt > then every line says where its bonus stands, and the totals carry the slots", () => {
     const friendId = payoutRows()[0]!.friend._id;
     const result = tryMockAdminFeaturesRequest({
@@ -98,13 +165,130 @@ describe("the referral payout and receipt fixtures (#3484 S2b L6)", () => {
     });
     expect(result?.status).toBe(200);
     const body = result?.body as {
-      lines: { state?: string }[];
+      lines: { state?: string; taken_back?: string }[];
       totals: { slots?: number };
     };
 
     expect(body.lines.length).toBeGreaterThan(0);
     expect(body.lines.every((line) => line.state !== undefined)).toBe(true);
-    expect(body.totals.slots).toBe(body.lines.length);
+    // 18B (#4812, R119): as the API counts them, every bonus but a voided one
+    // and but a final take-back, whose slot the clawback freed. This friend
+    // now carries the final take-back, so the slots are one fewer than the
+    // lines.
+    expect(body.totals.slots).toBe(
+      body.lines.filter(
+        (line) => line.state !== "voided" && line.taken_back !== "final",
+      ).length,
+    );
+  });
+});
+
+/*
+ * 18B (#4812, R119): the mock shows a paid bonus the clawback took back, open
+ * and final, in the ledger, in that friend's receipt and in the insights, with
+ * the API's own field names. Each stays paid and in every total.
+ */
+describe("the taken-back referral bonus fixtures (18B #4812, R119)", () => {
+  type LedgerRow = {
+    _id: string;
+    state: string;
+    taken_back?: string;
+    paid_at: string | null;
+    conversion_id: number;
+    friend: { _id: string };
+    bonus: number;
+  };
+  const ledger = (): LedgerRow[] => {
+    const result = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referral-payouts"],
+      searchParams: new URLSearchParams({ page: "1", limit: "1000" }),
+      body: undefined,
+    });
+    expect(result?.status).toBe(200);
+    const body = result?.body as { data: LedgerRow[] };
+    return body.data;
+  };
+
+  it("given the payout ledger > then one paid bonus is taken back open and one final, both still paid and whole (R119)", () => {
+    const takenBack = ledger().filter((row) => "taken_back" in row);
+
+    expect(takenBack.map((row) => row.taken_back).sort()).toEqual([
+      "final",
+      "open",
+    ]);
+    expect(takenBack.every((row) => row.state === "paid")).toBe(true);
+    expect(takenBack.every((row) => row.bonus === 32)).toBe(true);
+    expect(new Set(takenBack.map((row) => row.friend._id)).size).toBe(1);
+  });
+
+  it("given that friend's receipt > then the same conversions are taken back, and only the final one frees its slot (R119)", () => {
+    const takenBack = ledger().filter((row) => "taken_back" in row);
+    const friendId = takenBack[0]!.friend._id;
+    const body = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referrals", friendId, "receipt"],
+      searchParams: new URLSearchParams(),
+      body: undefined,
+    })?.body as {
+      lines: {
+        conversion_id: string;
+        state: string;
+        taken_back?: string;
+        bonus: number;
+      }[];
+      totals: { slots: number; conversions: number; earned: number };
+    };
+
+    expect(
+      body.lines
+        .filter((line) => "taken_back" in line)
+        .map((line) => [line.conversion_id, line.taken_back])
+        .sort(),
+    ).toEqual(
+      takenBack
+        .map((row) => [String(row.conversion_id), row.taken_back])
+        .sort(),
+    );
+    expect(body.lines.every((line) => line.state === "paid")).toBe(true);
+    expect(body.totals.slots).toBe(body.lines.length - 1);
+    // R119: gross, as the API keeps them; every paid line is counted and
+    // earned.
+    expect(body.totals.conversions).toBe(body.lines.length);
+    expect(body.totals.earned).toBe(
+      body.lines.reduce((sum, line) => sum + line.bonus, 0),
+    );
+  });
+
+  it("given the insights > then they count the THB bonuses taken back and one other currency's apart, and keep Bonus paid gross (R119)", () => {
+    const insights = tryMockAdminFeaturesRequest({
+      method: "GET",
+      path: ["admin", "referral-insights"],
+      searchParams: new URLSearchParams({ range: "30d" }),
+      body: undefined,
+    })?.body as {
+      bonus_paid: number;
+      bonus_paid_taken_back?: number;
+      bonus_paid_other_currencies?: Record<string, unknown>[];
+    };
+    // R119: the fixture pays one bonus a day back from a day ago, so the
+    // 30-day window holds the newest 30 paid days, counted from the newest
+    // bonus rather than from this test's clock.
+    const paid = ledger().filter((row) => row.state === "paid");
+    const newest = Math.max(...paid.map((row) => Date.parse(row.paid_at!)));
+    const inWindow = paid.filter(
+      (row) => Date.parse(row.paid_at!) >= newest - 29 * 86_400_000,
+    );
+
+    expect(inWindow.filter((row) => "taken_back" in row)).toHaveLength(2);
+    expect(insights.bonus_paid_taken_back).toBe(2);
+    expect(insights.bonus_paid).toBe(
+      inWindow.reduce((sum, row) => sum + row.bonus, 0),
+    );
+    // R119: one other currency, with its own count, never in the THB one.
+    expect(insights.bonus_paid_other_currencies).toEqual([
+      { currency: "USD", count: 2, amount: 3.5, taken_back_count: 1 },
+    ]);
   });
 });
 

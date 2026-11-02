@@ -14,9 +14,24 @@ const TH = {
   countrySet: ['TH'],
 };
 
+function leanExec<T>(value: T) {
+  return { lean: () => ({ exec: () => Promise.resolve(value) }) };
+}
+
 function makeController(access: unknown = HQ) {
   const rejectionReasons = {
     listOpen: jest.fn().mockResolvedValue([{ note_key: 'n' }]),
+    listMapped: jest.fn().mockResolvedValue([
+      {
+        note_key: 'weird partner wording',
+        sample_note: 'Weird partner wording',
+        source: 'involve',
+        type: 'item_no_earn',
+        mapped_by: 'admin-1',
+        mapped_at: new Date('2026-10-20T07:00:00.000Z'),
+        sightings: 3,
+      },
+    ]),
     mapNote: jest.fn().mockResolvedValue({
       note_key: 'weird partner wording',
       type: 'item_no_earn',
@@ -27,13 +42,26 @@ function makeController(access: unknown = HQ) {
     resolveFromRequest: jest.fn().mockResolvedValue(access),
   };
   const adminActivity = { append: jest.fn().mockResolvedValue(undefined) };
+  const userAdminModel = {
+    find: jest.fn().mockReturnValue(
+      leanExec([
+        {
+          _id: 'admin-1',
+          email: 'admin@gogocash.co',
+          username: 'ops',
+        },
+      ]),
+    ),
+  };
   return {
     rejectionReasons,
     adminActivity,
+    userAdminModel,
     controller: new RejectionReasonsAdminController(
       rejectionReasons as never,
       adminScope as never,
       adminActivity as never,
+      userAdminModel as never,
     ),
   };
 }
@@ -42,7 +70,7 @@ const request = (
   user: Record<string, unknown> = { sub: 'admin-1', username: 'ops' },
 ) => ({ user }) as never;
 
-describe('RejectionReasonsAdminController (#3131)', () => {
+describe('RejectionReasonsAdminController (#3131 / #4201)', () => {
   it('lists open notes for HQ, passing a numeric limit through', async () => {
     const { controller, rejectionReasons } = makeController();
 
@@ -55,16 +83,41 @@ describe('RejectionReasonsAdminController (#3131)', () => {
     expect(rejectionReasons.listOpen).toHaveBeenLastCalledWith(undefined);
   });
 
-  it('refuses a country-scoped admin on both routes', async () => {
+  it('lists saved notes with admin labels for HQ (#4201)', async () => {
+    const { controller, rejectionReasons, userAdminModel } = makeController();
+
+    await expect(controller.listMapped(request(), '10')).resolves.toEqual({
+      items: [
+        {
+          note_key: 'weird partner wording',
+          sample_note: 'Weird partner wording',
+          source: 'involve',
+          type: 'item_no_earn',
+          mapped_by: 'admin-1',
+          mapped_by_label: 'admin@gogocash.co',
+          mapped_at: '2026-10-20T07:00:00.000Z',
+          sightings: 3,
+        },
+      ],
+    });
+    expect(rejectionReasons.listMapped).toHaveBeenCalledWith(10);
+    expect(userAdminModel.find).toHaveBeenCalled();
+  });
+
+  it('refuses a country-scoped admin on every route', async () => {
     const { controller, rejectionReasons, adminActivity } = makeController(TH);
 
     await expect(controller.listUnmapped(request())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(controller.listMapped(request())).rejects.toBeInstanceOf(
       ForbiddenException,
     );
     await expect(
       controller.mapNote({ note: 'x', type: 'other' }, request()),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(rejectionReasons.listOpen).not.toHaveBeenCalled();
+    expect(rejectionReasons.listMapped).not.toHaveBeenCalled();
     expect(rejectionReasons.mapNote).not.toHaveBeenCalled();
     expect(adminActivity.append).not.toHaveBeenCalled();
   });

@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { probeInvolveTrackingHop } from 'src/involve/involve-tracking-hop';
+import { probeOptimiseTrackingHop } from 'src/optimise/optimise-tracking-hop';
 import {
   programmeRulesAutoReturnGate,
   programmeRulesConflict,
@@ -21,7 +22,12 @@ jest.mock('src/involve/involve-tracking-hop', () => ({
   ...jest.requireActual('src/involve/involve-tracking-hop'),
   probeInvolveTrackingHop: jest.fn(),
 }));
+jest.mock('src/optimise/optimise-tracking-hop', () => ({
+  ...jest.requireActual('src/optimise/optimise-tracking-hop'),
+  probeOptimiseTrackingHop: jest.fn(),
+}));
 const probe = probeInvolveTrackingHop as jest.Mock;
+const optimiseProbe = probeOptimiseTrackingHop as jest.Mock;
 
 const merchantHop = {
   class: 'merchant',
@@ -166,6 +172,8 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
   beforeEach(() => {
     probe.mockReset();
     probe.mockResolvedValue(merchantHop);
+    optimiseProbe.mockReset();
+    optimiseProbe.mockResolvedValue(merchantHop);
     delete process.env.TRACKING_LIVENESS_PROBES_ENABLED;
     delete process.env.CATALOGUE_AUTO_RETURN_ENABLED;
     delete process.env.CATALOGUE_VISIBILITY_EMAILS_ENABLED;
@@ -969,5 +977,103 @@ describe('#3112 S2 CatalogueAutoReturnService', () => {
     await expect(service.returnRelistedInvolve(feed, now)).resolves.toEqual(
       expect.objectContaining({ returned: [] }),
     );
+  });
+
+  describe('Optimise auto-return (#3112)', () => {
+    it('only looks at live, hidden Optimise programmes with a partner-list reason (no mint circuit)', async () => {
+      const { service, offerModel, query } = setup([]);
+
+      await service.returnRelistedOptimise(feed, now);
+
+      expect(offerModel.find).toHaveBeenCalledWith({
+        source: 'optimise',
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        cashback_allowed: { $ne: false },
+        partner_availability: 'unavailable',
+        tracking_link: { $type: 'string' },
+        $and: [
+          {
+            $or: [
+              { offer_id: { $in: [3317] } },
+              { provider_offer_id: { $in: [3317] } },
+            ],
+          },
+          {
+            partner_hidden_reason: {
+              $in: ['partner_dropped', 'link_paused'],
+            },
+          },
+        ],
+      });
+      expect(query.limit).toHaveBeenCalledWith(AUTO_RETURN_MAX_PER_RUN);
+    });
+
+    it('probes with the Optimise hop checker, not Involve', async () => {
+      const row = hiddenRow({
+        source: 'optimise',
+        tracking_link: 'https://clk.omgt1.com/c/3317',
+      });
+      const { service } = setup([row]);
+      process.env.TRACKING_LIVENESS_PROBES_ENABLED = '1';
+
+      await service.returnRelistedOptimise(feed, now);
+
+      expect(optimiseProbe).toHaveBeenCalledWith(
+        'https://clk.omgt1.com/c/3317',
+      );
+      expect(probe).not.toHaveBeenCalled();
+    });
+
+    it('is report-only while the switch is off: wouldReturn, no write', async () => {
+      const row = hiddenRow({
+        source: 'optimise',
+        tracking_link: 'https://clk.omgt1.com/c/3317',
+      });
+      const { service, offerModel } = setup([row]);
+      process.env.TRACKING_LIVENESS_PROBES_ENABLED = '1';
+
+      const report = await service.returnRelistedOptimise(feed, now);
+
+      expect(report).toEqual(
+        expect.objectContaining({
+          enabled: false,
+          wouldReturn: [String(row._id)],
+          returned: [],
+        }),
+      );
+      expect(returnWrites(offerModel)).toHaveLength(0);
+    });
+
+    it('with the switch on, returns a listed Optimise programme whose link opens the shop', async () => {
+      const row = hiddenRow({
+        source: 'optimise',
+        tracking_link: 'https://clk.omgt1.com/c/3317',
+      });
+      const { service, offerModel } = setup([row]);
+      process.env.TRACKING_LIVENESS_PROBES_ENABLED = '1';
+      process.env.CATALOGUE_AUTO_RETURN_ENABLED = '1';
+      offerModel.updateOne.mockResolvedValue({ matchedCount: 1 });
+
+      const report = await service.returnRelistedOptimise(feed, now);
+
+      expect(report.returned).toEqual([String(row._id)]);
+      expect(returnWrites(offerModel)).toEqual([
+        [
+          expect.objectContaining({
+            _id: row._id,
+            source: 'optimise',
+            partner_availability: 'unavailable',
+            partner_hidden_reason: 'partner_dropped',
+          }),
+          expect.objectContaining({
+            $set: expect.objectContaining({
+              partner_availability: 'available',
+              tracking_liveness_applied_by_id: 'catalogue-auto-return:optimise',
+            }),
+          }),
+        ],
+      ]);
+    });
   });
 });

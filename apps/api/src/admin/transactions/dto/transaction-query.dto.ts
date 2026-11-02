@@ -35,7 +35,9 @@ export class TransactionQueryDto implements Pick<
   limit?: string;
 
   @ApiPropertyOptional({
-    description: 'Search by user email, username, or offer name',
+    // #4195 BE-31b: what the service reads; email and username never were.
+    description:
+      'Part of a shop name or affiliate sub (conversions), or of an account or bank name (withdrawals), case ignored; or a whole User ID, exactly',
   })
   @IsOptional()
   @IsString()

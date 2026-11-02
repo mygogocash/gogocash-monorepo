@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+
+import { handleMockApiRequest } from "@/lib/mockApiCore";
+
+/**
+ * #5239: the classic Referral page's mock answers the programme save the way
+ * the API does: the special bonus period's four fields stored and refused in
+ * the API's words, and the payouts hold saved on its own. The tests share the
+ * module's state, so each one sets what it reads first.
+ */
+
+type Answer = Awaited<ReturnType<typeof handleMockApiRequest>>;
+
+const call = (method: "GET" | "PATCH", body?: Record<string, unknown>) =>
+  handleMockApiRequest({
+    method,
+    path: ["point", "admin-referral-programme"],
+    searchParams: new URLSearchParams(),
+    body,
+    role: "super_admin",
+  });
+const rewardOf = (answer: Answer) =>
+  (answer?.body as { reward?: Record<string, unknown> } | undefined)?.reward;
+const messageOf = (answer: Answer) =>
+  (answer?.body as { message?: string } | undefined)?.message;
+
+const PERIOD = {
+  bonus_period_starts_at: "2026-11-01",
+  bonus_period_ends_at: "2026-11-30T16:59:59.999Z",
+  bonus_period_max_conversions: 25,
+  bonus_period_max_cap: 200.5,
+};
+const STORED = {
+  bonus_period_starts_at: "2026-11-01T00:00:00.000Z",
+  bonus_period_ends_at: "2026-11-30T16:59:59.999Z",
+  bonus_period_max_conversions: 25,
+  bonus_period_max_cap: 200.5,
+};
+const CLEARED = {
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
+};
+const HOLD_WORDS =
+  "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
+
+describe("mock API > PATCH point/admin-referral-programme (#5239)", () => {
+  it("stores the four period fields as the API does, and null clears them", async () => {
+    expect((await call("PATCH", PERIOD)).status).toBe(200);
+    expect(rewardOf(await call("GET"))).toMatchObject(STORED);
+
+    expect((await call("PATCH", CLEARED)).status).toBe(200);
+    expect(rewardOf(await call("GET"))).toMatchObject(CLEARED);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    [
+      "a number for a date",
+      { bonus_period_starts_at: 20261101 },
+      "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+    ],
+    [
+      "a day that does not exist",
+      { bonus_period_starts_at: "2026-02-30" },
+      "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+    ],
+    [
+      "a time with no zone",
+      { bonus_period_ends_at: "2026-11-30T23:59" },
+      "bonus_period_ends_at must be a date like 2026-11-30, or null to clear it",
+    ],
+    [
+      "a fractional count",
+      { bonus_period_max_conversions: 2.5 },
+      "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+    ],
+    [
+      "a negative count",
+      { bonus_period_max_conversions: -1 },
+      "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+    ],
+    [
+      "a count over the ceiling",
+      { bonus_period_max_conversions: 1001 },
+      "bonus_period_max_conversions cannot be more than 1000",
+    ],
+    [
+      "a negative cap",
+      { bonus_period_max_cap: -1 },
+      "bonus_period_max_cap cannot be negative. Use 0 for no ceiling.",
+    ],
+    [
+      "a cap with 3 decimals",
+      { bonus_period_max_cap: 50.555 },
+      "bonus_period_max_cap can have at most 2 decimal places",
+    ],
+    [
+      "a cap as text",
+      { bonus_period_max_cap: "200" },
+      "bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null",
+    ],
+  ])(
+    "refuses %s in the API's words and keeps the stored period",
+    async (_case, body, words) => {
+      await call("PATCH", PERIOD);
+
+      const answer = await call("PATCH", body);
+
+      expect(answer.status).toBe(400);
+      expect(messageOf(answer)).toContain(words);
+      expect(rewardOf(await call("GET"))).toMatchObject(STORED);
+    },
+  );
+
+  it("refuses an end before the start and a lone date in the service's words", async () => {
+    await call("PATCH", CLEARED);
+
+    const backwards = await call("PATCH", {
+      ...PERIOD,
+      bonus_period_starts_at: "2026-12-01",
+      bonus_period_ends_at: "2026-11-01",
+    });
+    expect(backwards.status).toBe(400);
+    expect(messageOf(backwards)).toBe(
+      "The special bonus period was not saved. The period cannot end before it starts.",
+    );
+
+    const lone = await call("PATCH", { bonus_period_starts_at: "2026-11-01" });
+    expect(lone.status).toBe(400);
+    expect(messageOf(lone)).toBe(
+      "The special bonus period was not saved. A special bonus period needs both dates. One on its own does nothing at all.",
+    );
+  });
+
+  it("saves the payouts hold only on its own, as the API does", async () => {
+    expect((await call("PATCH", { referral_bonus_paused: true })).status).toBe(
+      200,
+    );
+    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(true);
+
+    const stale = await call("PATCH", {
+      inviter_reward_percent: 12,
+      referral_bonus_paused: false,
+    });
+    expect(stale.status).toBe(400);
+    expect(messageOf(stale)).toBe(HOLD_WORDS);
+    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(true);
+
+    expect((await call("PATCH", { referral_bonus_paused: false })).status).toBe(
+      200,
+    );
+    expect(rewardOf(await call("GET"))?.referral_bonus_paused).toBe(false);
+  });
+});

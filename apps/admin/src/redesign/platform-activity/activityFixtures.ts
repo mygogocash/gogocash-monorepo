@@ -1,0 +1,177 @@
+/**
+ * Drawn-state fixtures for Platform activity (#3959). Times are fixed so day
+ * groups stay stable in tests.
+ */
+import type { AdminV2ActivityEvent } from "@gogocash/contracts";
+
+import type { DataWithdrawsList } from "@/types/api";
+
+const DAY_A = "2026-10-28T10:15:00.000Z"; // Bangkok 28 Oct afternoon
+const DAY_A_EARLIER = "2026-10-28T04:00:00.000Z";
+const DAY_B = "2026-10-27T09:30:00.000Z";
+
+export const FIXTURE_FEE: AdminV2ActivityEvent = {
+  _id: "act_fee",
+  occurred_at: DAY_A,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "fee.rate_updated",
+  entity_type: "fee_rate",
+  entity_id: "fee-1",
+  summary: "Changed the withdrawal fee",
+  metadata: { market: "TH" },
+  access_kind: "write",
+  changes: [
+    {
+      field: "system",
+      country: "TH",
+      before: 5,
+      after: 6,
+      before_unit: "%",
+      after_unit: "%",
+    },
+  ],
+};
+
+export const FIXTURE_WITHDRAW: AdminV2ActivityEvent = {
+  _id: "act_withdraw",
+  occurred_at: DAY_A_EARLIER,
+  actor_type: "admin",
+  actor_id: "a2",
+  actor_label: "mod@gogocash.co",
+  action: "withdraw.status_changed",
+  entity_type: "withdraw",
+  entity_id: "665f0c0ffee0000000000wd1",
+  summary: "Approved a withdrawal",
+  metadata: { from: "pending", to: "approved" },
+  access_kind: "write",
+  changes: [
+    {
+      field: null,
+      country: null,
+      before: "pending",
+      after: "approved",
+      before_unit: null,
+      after_unit: null,
+    },
+  ],
+};
+
+export const FIXTURE_READ: AdminV2ActivityEvent = {
+  _id: "act_read",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "member.activity_viewed",
+  entity_type: "user",
+  entity_id: "665f0c0ffee00000000000a1",
+  summary: "Viewed a member's activity",
+  metadata: { result_count: 12 },
+  access_kind: "read",
+  expire_at: "2027-10-27T09:30:00.000Z",
+  changes: [],
+};
+
+export const FIXTURE_TOP_BRANDS: AdminV2ActivityEvent = {
+  _id: "act_top_brands",
+  occurred_at: DAY_A,
+  actor_type: "admin",
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "top_brands.saved",
+  entity_type: "top_brands",
+  entity_id: "TH",
+  summary: "Saved top brands",
+  metadata: {
+    market: "TH",
+    brands_desktop: [
+      { offer_id: "o-shopee", brand_id: "b-shopee", name: "Shopee TH" },
+      { offer_id: "o-lazada", brand_id: "b-lazada", name: "Lazada TH" },
+    ],
+    brands_mobile: [
+      { offer_id: "o-shopee", brand_id: "b-shopee", name: "Shopee TH" },
+    ],
+    previous_brands_desktop: [
+      { offer_id: "o-lazada", brand_id: "b-lazada", name: "Lazada TH" },
+    ],
+    previous_brands_mobile: [],
+  },
+  access_kind: "write",
+  changes: [],
+};
+
+export const FIXTURE_BRAND_GROUP: AdminV2ActivityEvent = {
+  _id: "act_brand_group",
+  occurred_at: DAY_B,
+  actor_type: "admin",
+  actor_id: "a2",
+  actor_label: "mod@gogocash.co",
+  action: "brand.grouping.applied",
+  entity_type: "brand",
+  entity_id: "b-shopee",
+  summary: "Grouped 2 links into Shopee (TH)",
+  metadata: {
+    grouping_id: "grp-1",
+    country: "TH",
+    offer_ids: ["o-shopee-a", "o-shopee-b"],
+    brand_created: false,
+    brand_before: { name: "Shopee" },
+    brand_after: { name: "Shopee" },
+  },
+  access_kind: "write",
+  changes: [],
+};
+
+/**
+ * Event whose live list has not yet shipped `changes` (#3960 BE-03). Typed as
+ * a partial so tests can assert the greyed "Waiting on the server" panel.
+ */
+export const FIXTURE_WAITING_CHANGES = {
+  _id: "act_waiting",
+  occurred_at: DAY_A,
+  actor_type: "admin" as const,
+  actor_id: "a1",
+  actor_label: "admin@gogocash.co",
+  action: "category.created",
+  entity_type: "category",
+  entity_id: "cat1",
+  summary: "Created a category",
+  metadata: { market: "TH" },
+  access_kind: "write" as const,
+} as unknown as AdminV2ActivityEvent;
+
+export const FIXTURE_LIST: AdminV2ActivityEvent[] = [
+  FIXTURE_FEE,
+  FIXTURE_TOP_BRANDS,
+  FIXTURE_WITHDRAW,
+  FIXTURE_BRAND_GROUP,
+  FIXTURE_READ,
+];
+
+export const FIXTURE_WITHDRAW_ROW: DataWithdrawsList = {
+  _id: "665f0c0ffee0000000000wd1",
+  user_id: {
+    _id: "665f0c0ffee00000000000a1",
+    username: "somchai",
+    email: "somchai@example.com",
+    address: "",
+  },
+  address: "",
+  account_number: "1234567890",
+  account_name: "Somchai Jaidee",
+  bank_name: "Kasikornbank",
+  amount_total: 500,
+  amount_net: 480,
+  percent_fee: 4,
+  status: "approved",
+  method: "bank",
+  tx_hash: "",
+  conversion_id: [],
+  currency: "THB",
+  createdAt: new Date(DAY_A_EARLIER),
+  updatedAt: new Date(DAY_A_EARLIER),
+  __v: 0,
+  slip_file: "withdraw-slips/demo-slip.png",
+};

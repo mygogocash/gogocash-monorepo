@@ -98,7 +98,10 @@ function build(
   });
   const service = new GolinkResolveService(
     offerModel as never,
-    { findShopCoverage } as never,
+    {
+      findShopCoverage,
+      memberRateFeePercent: async () => 30,
+    } as never,
   );
   return { service, filters, projections, findShopCoverage };
 }
@@ -300,7 +303,7 @@ describe('GolinkResolveService.resolve', () => {
           merchant_id: 103877,
           offer_name: 'Shopee',
           offer_name_display: 'OPA Official',
-          commission_store: 71.47,
+          commission_store: 50.02,
           isXtra: true,
           xtraShopId: 12700335,
         },
@@ -328,7 +331,8 @@ describe('GolinkResolveService.resolve', () => {
         country: 'TH',
         preview: preview(PRODUCT),
       });
-      expect(decision?.offer).toMatchObject({ commission_store: 1.24 });
+      // 0.012489 is 1.2489%. Times 0.7 is 0.87423, cut to 0.87.
+      expect(decision?.offer).toMatchObject({ commission_store: 0.87 });
     });
 
     it('does not call a shop row without a tracking link coverage', async () => {
@@ -582,7 +586,7 @@ describe('GolinkResolveService.resolve — what it returns and logs', () => {
 
     expect(decision?.offer).toMatchObject({
       isXtra: true,
-      commission_store: 71.47,
+      commission_store: 50.02,
     });
     expect(decision?.offer).not.toHaveProperty('product_type');
   });

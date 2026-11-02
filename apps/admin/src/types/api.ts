@@ -770,7 +770,7 @@ export type TrackingLivenessRow = {
   merchant_id: number;
   offer_name: string;
   offer_name_display?: string;
-  source: "involve";
+  source: "involve" | "accesstrade" | "optimise" | "impact";
   tracking_link_host: string | null;
   preview_host: string | null;
   provider_offer_id: number | null;
