@@ -158,8 +158,10 @@ export class AdminGoGoPassService {
           )
           .exec()) as MemberRow[]);
     const pilot = rows.filter((row) => this.inPilot(row, now));
-    const waivers = await this.waiversThisMonth(pilot, now);
-    const points = await this.netPoints(rows.map((row) => row.user_id));
+    const [waivers, points] = await Promise.all([
+      this.waiversThisMonth(pilot, now),
+      this.netPoints(rows.map((row) => row.user_id)),
+    ]);
 
     let waiverCount = 0;
     let satang = 0;
@@ -303,12 +305,11 @@ export class AdminGoGoPassService {
       user: { username: user.username },
     };
 
-    const waivers = await this.waiversThisMonth(
-      this.inPilot(row, now) ? [row] : [],
-      now,
-    );
+    const [waivers, points] = await Promise.all([
+      this.waiversThisMonth(this.inPilot(row, now) ? [row] : [], now),
+      this.netPoints([objectId]),
+    ]);
     const tally = waivers.get(String(objectId)) ?? { count: 0, satang: 0 };
-    const points = await this.netPoints([objectId]);
     const recorded = isGoGoPassBillingLedgerEnabled(env);
     const endDate = validDate(row.end_date);
     return {

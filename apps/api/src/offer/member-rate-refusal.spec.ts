@@ -6,6 +6,7 @@ import {
   memberRateRefusalMessage,
   memberRateRefusals,
   memberRateRefuseMode,
+  refusesAboveLimit,
 } from './member-rate-refusal';
 import { classifyMemberRates } from './member-rate-rule';
 
@@ -411,4 +412,92 @@ describe('enforceMemberRateCeiling (#4939)', () => {
     ).toBe(false);
     expect(logSpy).not.toHaveBeenCalled();
   });
+});
+
+/*
+ * #5176 (review L1 of #5142): the brand page's "New saves above it are
+ * refused." must agree with the save. On each row, at `1`, it is true exactly
+ * when raising that row's values from nothing would be refused.
+ */
+describe('refusesAboveLimit (#5176)', () => {
+  const xtra = [
+    { shopName: 'Boosted', cashbackRate: 0.05, commissionRateRaw: '0.042' },
+  ];
+  it.each([
+    [
+      'manual',
+      {
+        source: 'manual',
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 4.9,
+      },
+      false,
+    ],
+    [
+      'Xtra shop only',
+      {
+        source: 'involve',
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 2.94,
+        xtra_shops: xtra,
+      },
+      false,
+    ],
+    [
+      'no partner rate',
+      { source: 'impact', commissions: [], commission_store: 4.9 },
+      false,
+    ],
+    [
+      'at the limit',
+      {
+        source: 'involve',
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 2.94,
+      },
+      false,
+    ],
+    [
+      'Cashback above',
+      {
+        source: 'involve',
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 4.9,
+      },
+      true,
+    ],
+    [
+      'Cashback and an Xtra shop above',
+      {
+        source: 'involve',
+        commissions: [{ Commission: '4.2%' }],
+        commission_store: 4.9,
+        xtra_shops: xtra,
+      },
+      true,
+    ],
+    [
+      'USD amount above',
+      {
+        source: 'impact',
+        commissions: [{ Commission: 'USD 9.10' }],
+        product_type: [
+          { name: 'Plan', pay_in: 'cash', amount: 6.38, currency: 'USD' },
+        ],
+      },
+      true,
+    ],
+  ])(
+    'given %s > then refusesAboveLimit at 1 agrees with the save, and dry-run and off never refuse',
+    (_label, row, expected) => {
+      const findings = classifyMemberRates(row, 30).findings;
+
+      expect(refusesAboveLimit('refuse', row, findings)).toBe(expected);
+      expect(memberRateRefusals(null, row, 30).refusals.length > 0).toBe(
+        expected,
+      );
+      expect(refusesAboveLimit('dry-run', row, findings)).toBe(false);
+      expect(refusesAboveLimit('off', row, findings)).toBe(false);
+    },
+  );
 });

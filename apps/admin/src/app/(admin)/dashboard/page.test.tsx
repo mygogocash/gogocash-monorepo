@@ -29,6 +29,16 @@ afterEach(() => {
 });
 
 describe("/dashboard", () => {
+  it("keeps the old dashboard, untouched, with the design mix unset", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "");
+    render(await DashboardPage(props));
+
+    expect(screen.getByTestId("legacy-welcome")).toBeTruthy();
+    expect(screen.getByTestId("legacy-insights")).toBeTruthy();
+    expect(screen.getByTestId("legacy-activity")).toBeTruthy();
+    expect(screen.queryByTestId("redesign-dashboard")).toBeNull();
+  });
+
   it("keeps the old dashboard while the dashboard piece is off", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     render(await DashboardPage(props));

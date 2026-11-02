@@ -28,8 +28,10 @@ import {
   pictureTypeOf,
   __resetSessionMergeIdsForTest,
   forgetSessionMergeId,
+  markMergeSent,
   sessionMergeId,
   toMergeRequest,
+  unansweredMergeKept,
   type MergePicture,
 } from "./memberMergeModel";
 
@@ -467,6 +469,31 @@ describe("sessionMergeId > one mergeId per pair and kept side for the browser se
     expect(sessionMergeId("u1", "u4")).toBe(
       "dddddddd-0000-4000-8000-000000000004",
     );
+  });
+});
+
+describe("unansweredMergeKept > a merge sent with no definite answer yet (review F1 on #5160)", () => {
+  afterEach(() => {
+    __resetSessionMergeIdsForTest();
+  });
+
+  it("found from either direction; only a definite answer for that side drops it", () => {
+    expect(unansweredMergeKept("u1", "u4")).toBeNull();
+    markMergeSent("u1", "u4");
+    expect(unansweredMergeKept("u1", "u4")).toBe("u1");
+    expect(unansweredMergeKept("u4", "u1")).toBe("u1");
+    expect(unansweredMergeKept("u1", "u7")).toBeNull();
+    // The other side's answer says nothing about this one.
+    forgetSessionMergeId("u4", "u1");
+    expect(unansweredMergeKept("u4", "u1")).toBe("u1");
+    forgetSessionMergeId("u1", "u4");
+    expect(unansweredMergeKept("u4", "u1")).toBeNull();
+  });
+
+  it("the test reset empties it with the ids", () => {
+    markMergeSent("u1", "u4");
+    __resetSessionMergeIdsForTest();
+    expect(unansweredMergeKept("u1", "u4")).toBeNull();
   });
 });
 

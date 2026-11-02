@@ -364,6 +364,37 @@ describe("withdraw-fee team coupons", () => {
   });
 });
 
+describe("withdraw-fee coupon partial edits (#5157)", () => {
+  it("a PATCH that carries only quantity changes a limited coupon's total uses, as the API does", async () => {
+    const created = await call("POST", ["admin", "withdraw-fee-coupons"], {
+      body: {
+        code: "LIMIT5",
+        name: "Limited perk",
+        discount_mode: "percent",
+        discount_value: 10,
+        unlimited_quantity: false,
+        quantity: 5,
+        usage_per_user: 1,
+        start_at: "2026-10-31T17:00:00.000Z",
+        end_at: "2026-11-30T16:59:59.999Z",
+      },
+    });
+    expect(created.status).toBe(200);
+    const id = (created.body as { _id: string })._id;
+    const patched = await call("PATCH", ["admin", "withdraw-fee-coupons", id], {
+      body: { quantity: 7 },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({
+      quantity: 7,
+      unlimited_quantity: false,
+      name: "Limited perk",
+      start_at: "2026-10-31T17:00:00.000Z",
+      end_at: "2026-11-30T16:59:59.999Z",
+    });
+  });
+});
+
 describe("coupon archive parity", () => {
   it("archives a coupon from admin history and the customer offer response", async () => {
     const before = await call("GET", ["offer", "get-coupon"], {

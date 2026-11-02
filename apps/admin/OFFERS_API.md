@@ -255,8 +255,10 @@ with `code: "MEMBER_RATE_ABOVE_PARTNER"` and a message naming each value and
 its limit, and nothing is written; lowering a rate or sending it back
 unchanged still saves. The brand page reads
 `GET /admin/offer/:id/member-rate-check` (`viewer` + `brands:view`, read
-only) to show the warning; `refuses_above` is true while saves above the
-ceiling are refused.
+only) to show the warning; `refuses_above` is true when saves above the
+ceiling are refused on that programme: the switch is `1`, it is not a
+Create Brand programme (`source: manual`), and a rate an admin saves is above
+the ceiling (an Xtra shop alone never makes it true).
 
 Programme rules (#3130 slice D). Going live also needs the programme's
 promotion rules, recorded by a Super Admin from the partner's terms with a
