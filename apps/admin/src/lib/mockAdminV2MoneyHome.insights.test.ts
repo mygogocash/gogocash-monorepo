@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cutMoneyToMinor } from "@gogocash/contracts";
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { buildDashboardInsights } from "@/lib/dashboardInsightsBuilder";
 import type { MockApiResult } from "@/lib/mockApiCore";
@@ -26,6 +27,19 @@ const line = (
   gmv: number,
   payout: number,
 ) => ({ currency, conversions, gmv, payout });
+
+/** A period line with GoGoCash's share (#4366), in the API's key order. */
+const periodLine = (
+  currency: string,
+  conversions: number,
+  gmv: number,
+  payout: number,
+  memberCashback: number,
+  gogocashShare: number,
+) => ({ currency, conversions, gmv, payout, memberCashback, gogocashShare });
+
+const MONEY_KEYS = ["currency", "conversions", "gmv", "payout"];
+const PERIOD_KEYS = [...MONEY_KEYS, "memberCashback", "gogocashShare"];
 
 /** A Top brands or By partner row: `gmv` and `payout` are the THB line, or 0. */
 function expectThbOnlyRow(
@@ -117,15 +131,70 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     // THB payout: 50.009 -> 50.00 and 12.346 -> 12.34 (never 50.01 or
     // 12.35), plus 0.10, 0.20 and 1.50. The raw amounts' sum would cut to
     // 64.15. USD payout: 2.019 -> 2.01, 0.019 -> 0.01 twice, plus 1.00.
-    expect(body.currencyBreakdown).toEqual([
+    expect(body.currencyBreakdown).toMatchObject([
       line("THB", 8, 1275.85, 64.14),
       line("USD", 4, 81.01, 3.03),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
   });
 
+  it("gives GoGoCash's share on each period line: the commission less what members' wallets show, each order cut before the sum (#4366)", () => {
+    const body = insights();
+    // THB cashback at the 30% fee: 50.009 -> 35.0063 -> 35.00, 12.346 ->
+    // 8.6422 -> 8.64, 0.10 -> 0.07, 0.20 -> 0.14, 1.50 -> 1.05. That is 44.90
+    // of the 64.14 commission, so 19.24 is GoGoCash's. USD: Agoda's wallet
+    // shows its Max cap of 1.00, 0.019 -> 0.0133 -> 0.01 twice, 1.00 -> 0.70.
+    expect(body.currencyBreakdown).toEqual([
+      periodLine("THB", 8, 1275.85, 64.14, 44.9, 19.24),
+      periodLine("USD", 4, 81.01, 3.03, 1.72, 1.31),
+      periodLine("UNKNOWN", 1, 75, 3.5, 2.45, 1.05),
+    ]);
+    expect(body.priorCurrencyBreakdown).toEqual([
+      periodLine("THB", 2, 800, 40, 28, 12),
+      periodLine("USD", 1, 30, 1.5, 1.05, 0.45),
+    ]);
+    expect(insights({ market: "VN" }).currencyBreakdown).toEqual([
+      periodLine("USD", 3, 61.01, 2.03, 1.02, 1.01),
+    ]);
+  });
+
+  it("keeps payout = member cashback + GoGoCash's share to the satang on every period line, and never puts the share on a Top brands or By partner line", () => {
+    const queries: Record<string, string>[] = [
+      {},
+      { market: "TH" },
+      { market: "VN" },
+      { market: "PH" },
+      { range: "7d" },
+      { range: "90d" },
+      { range: "all" },
+      { range: "custom:2026-08-01:2026-10-30" },
+    ];
+    let lines = 0;
+    for (const query of queries) {
+      const body = insights(query);
+      const label = JSON.stringify(query);
+      for (const row of [
+        ...body.currencyBreakdown,
+        ...(body.priorCurrencyBreakdown ?? []),
+      ]) {
+        lines += 1;
+        expect(Object.keys(row), label).toEqual(PERIOD_KEYS);
+        expect(cutMoneyToMinor(row.payout), `${label} ${row.currency}`).toBe(
+          cutMoneyToMinor(row.memberCashback!) +
+            cutMoneyToMinor(row.gogocashShare!),
+        );
+      }
+      for (const row of [...body.topOffers, ...body.networkBreakdown]) {
+        for (const money of row.moneyByCurrency) {
+          expect(Object.keys(money), label).toEqual(MONEY_KEYS);
+        }
+      }
+    }
+    expect(lines).toBeGreaterThan(10);
+  });
+
   it("keeps the period before for the change lines, and none for all", () => {
-    expect(insights().priorCurrencyBreakdown).toEqual([
+    expect(insights().priorCurrencyBreakdown).toMatchObject([
       line("THB", 2, 800, 40),
       line("USD", 1, 30, 1.5),
     ]);
@@ -257,7 +326,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       from: "2026-10-17T17:00:00.000Z",
       to: "2026-10-18T16:59:59.999Z",
     });
-    expect(body.currencyBreakdown).toEqual([
+    expect(body.currencyBreakdown).toMatchObject([
       line("UNKNOWN", 1, 75, 3.5),
       line("THB", 1, 0, 0),
     ]);
@@ -280,11 +349,11 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       from: "2026-10-23T17:00:00.000Z",
       to: "2026-10-30T16:59:59.999Z",
     });
-    expect(week.currencyBreakdown).toEqual([
+    expect(week.currencyBreakdown).toMatchObject([
       line("THB", 4, 1250.85, 62.64),
       line("USD", 2, 50.51, 2.02),
     ]);
-    expect(week.priorCurrencyBreakdown).toEqual([
+    expect(week.priorCurrencyBreakdown).toMatchObject([
       line("THB", 4, 25, 1.5),
       line("USD", 2, 30.5, 1.01),
       line("UNKNOWN", 1, 75, 3.5),
@@ -295,23 +364,25 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
     const week = insights({ range: " 7d " });
     expect(week.range).toBe("7d");
     expect(week.period).toEqual({ from: daysAgo(7), to: NOW.toISOString() });
-    expect(week.currencyBreakdown).toEqual([
+    expect(week.currencyBreakdown).toMatchObject([
       line("THB", 5, 1275.85, 64.14),
       line("USD", 2, 50.51, 2.02),
     ]);
-    expect(week.priorCurrencyBreakdown).toEqual([
+    expect(week.priorCurrencyBreakdown).toMatchObject([
       line("THB", 3, 0, 0),
       line("USD", 2, 30.5, 1.01),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
     const quarter = insights({ range: "90d" });
-    expect(quarter.currencyBreakdown).toEqual([
+    expect(quarter.currencyBreakdown).toMatchObject([
       line("THB", 19, 2905.85, 145.39),
       line("USD", 5, 111.01, 4.53),
       line("UNKNOWN", 1, 75, 3.5),
       line("US D", 1, 40, 2),
     ]);
-    expect(quarter.priorCurrencyBreakdown).toEqual([line("THB", 3, 210, 10.5)]);
+    expect(quarter.priorCurrencyBreakdown).toMatchObject([
+      line("THB", 3, 210, 10.5),
+    ]);
   });
 
   it("reads anything else as 30d, as the API does (it never lowercases)", () => {
@@ -410,8 +481,8 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
 
   it("narrows to one market in any case; TH also counts conversions stored without a market", () => {
     const vn = insights({ market: "VN" });
-    expect(vn.currencyBreakdown).toEqual([line("USD", 3, 61.01, 2.03)]);
-    expect(vn.priorCurrencyBreakdown).toEqual([line("USD", 1, 30, 1.5)]);
+    expect(vn.currencyBreakdown).toMatchObject([line("USD", 3, 61.01, 2.03)]);
+    expect(vn.priorCurrencyBreakdown).toMatchObject([line("USD", 1, 30, 1.5)]);
     expect(vn.topOffers.map((row) => row.offerId)).toEqual([404]);
     expect(vn.networkBreakdown.map((row) => row.networkId)).toEqual([
       "optimise",
@@ -425,14 +496,14 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       vn.currencyBreakdown,
     );
     const th = insights({ market: "TH" });
-    expect(th.currencyBreakdown).toEqual([
+    expect(th.currencyBreakdown).toMatchObject([
       line("THB", 8, 1275.85, 64.14),
       line("UNKNOWN", 1, 75, 3.5),
     ]);
     expect(th.topOffers.map((row) => row.offerId)).toEqual([
       101, 202, 303, 710,
     ]);
-    expect(insights({ market: "PH" }).currencyBreakdown).toEqual([
+    expect(insights({ market: "PH" }).currencyBreakdown).toMatchObject([
       line("USD", 1, 20, 1),
     ]);
     expect(insights({ market: "" }).currencyBreakdown).toEqual(
@@ -473,7 +544,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
   it("never counts quest rewards written as conversions", () => {
     const body = insights({ range: "7d" });
     expect(body.kpis.current.conversionCount).toBe(7);
-    expect(body.currencyBreakdown[0]).toEqual(line("THB", 5, 1275.85, 64.14));
+    expect(body.currencyBreakdown[0]).toMatchObject(
+      line("THB", 5, 1275.85, 64.14),
+    );
     expect(body.topOffers.map((row) => row.offerId)).not.toContain(0);
   });
 
@@ -506,7 +579,7 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
       from: "2026-08-10T17:00:00.000Z",
       to: "2026-08-11T16:59:59.999Z",
     });
-    expect(day.currencyBreakdown).toEqual([
+    expect(day.currencyBreakdown).toMatchObject([
       line("THB", 8, 230, 11.25),
       line("US D", 1, 40, 2),
     ]);
@@ -667,7 +740,9 @@ describe("BE-28 and BE-27 dashboard insights (#4378)", () => {
   it("counts a conversion exactly seven days old in the 7d window (the window is inclusive)", () => {
     const week = insights({ range: "7d" });
     expect(week.kpis.current.conversionCount).toBe(7);
-    expect(week.currencyBreakdown[0]).toEqual(line("THB", 5, 1275.85, 64.14));
+    expect(week.currencyBreakdown[0]).toMatchObject(
+      line("THB", 5, 1275.85, 64.14),
+    );
     expect(week.topOffers.find((row) => row.offerId === 710)).toMatchObject({
       offerName: "Boundary Shop",
       networkId: "involve",

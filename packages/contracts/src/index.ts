@@ -1069,6 +1069,7 @@ export type {
   AdminV2DashboardInsightsMoney,
   AdminV2DashboardInsightsQuery,
   AdminV2DashboardNetwork,
+  AdminV2DashboardPeriodMoney,
   AdminV2DashboardRange,
   AdminV2DashboardRangePreset,
   AdminV2DashboardTopOffer,

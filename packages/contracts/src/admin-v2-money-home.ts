@@ -16,7 +16,8 @@
  *   Transactions search by a whole User ID (page 16).
  * - BE-28 (#3679) and BE-27 (#4366): money per currency and the country
  *   filter on the dashboard insights (pages 7 and 10), typed as the API
- *   answers today (#4416, #3678).
+ *   answers today (#4416, #3678), and GoGoCash's share of partner
+ *   commission on each period line (BE-27, #4366).
  *
  * Every route keeps today's answer; each NEW part is marked NEW. A client
  * treats a NEW response field as optional until its server ticket ships it,
@@ -26,7 +27,7 @@
  * Field case follows the API module each route lives in. Erasable TypeScript
  * only: the API loads this file at Node runtime.
  *
- * BE-27's GoGoCash share joins the insights types once #4366 defines it.
+ * BE-27's GoGoCash share is gross share (#4366, decided 1 Nov 2026).
  * BE-06 (the Cash flow feed) waits on open decisions recorded on #4378.
  * BE-12 (a list of rewards in one give, a later payout and its cancel) was
  * decided on #3504 (decision A, 1 Nov 2026) and is typed in
@@ -412,9 +413,10 @@ export interface AdminV2TransactionsResponse {
  * Today's route, `viewer` (a custom role is refused: the route has no
  * `@RequirePermission`). One read feeds the Platform dashboard (page 7) and
  * the Executive overview (page 10). The country filter (`market`, #3678) and
- * the money per currency (#4416, `68f73aca4`) are live, so nothing below is
- * NEW. This contract types the request and the money blocks; the answer's
- * other blocks keep their admin types (`DashboardInsightsResponse` in
+ * the money per currency (#4416, `68f73aca4`) are live; only GoGoCash's
+ * share on a period line (`AdminV2DashboardPeriodMoney`, #4366) is NEW. This
+ * contract types the request and the money blocks; the answer's other blocks
+ * keep their admin types (`DashboardInsightsResponse` in
  * `apps/admin/src/types/api.ts`).
  */
 export const ADMIN_V2_DASHBOARD_INSIGHTS_PATH = "/admin/dashboard/insights";
@@ -493,6 +495,34 @@ export interface AdminV2DashboardCurrencyMoney {
   payout: number;
 }
 
+/**
+ * A period line (`currencyBreakdown`, `priorCurrencyBreakdown`): one
+ * currency's money and, NEW (BE-27, #4366), GoGoCash's share of partner
+ * commission. Founder decision, 1 Nov 2026: gross share. For the orders
+ * `payout` counts (approved, pending and paid, in this currency):
+ * - `memberCashback`: what those orders pay members, as their wallets show
+ *   it (the wallet's own fee, Max cap, saved purchase terms and locked
+ *   cashback); each order cut to 2 decimals, and an order whose wallet shows
+ *   nothing, 0 or less adds 0.
+ * - `gogocashShare`: `payout` minus `memberCashback`, so `payout` =
+ *   `memberCashback` + `gogocashShare` to the satang. Below 0 when an order's
+ *   cashback was locked above a later, lower partner payout.
+ * Referral bonuses, rewards, compensation, MyCashback and withdrawal fees
+ * are their own figures and are not taken off. A referral bonus stored as a
+ * conversion counts in `payout` and, paid in full, in `memberCashback`, so it
+ * adds nothing to the share.
+ *
+ * Both come together or not at all. The API leaves both out when it cannot
+ * read the Fee Structure, or when a line's sums do not add up to the satang;
+ * an API from before #4366 leaves them out too. Show "Not available yet"
+ * then, never 0. Amounts in different currencies are never added together.
+ */
+export interface AdminV2DashboardPeriodMoney
+  extends AdminV2DashboardCurrencyMoney {
+  memberCashback?: number;
+  gogocashShare?: number;
+}
+
 /** A Top brands row: one partner offer with conversions in the window. */
 export interface AdminV2DashboardTopOffer {
   offerId: number;
@@ -551,14 +581,15 @@ export interface AdminV2DashboardInsightsMoney {
    * One line per currency in the window: most conversions first, then by
    * the stored code (so a missing code sorts first). The lines'
    * `conversions` add up to the KPI conversion count, and the THB line
-   * equals the KPI sale and payout totals.
+   * equals the KPI sale and payout totals. Each line carries GoGoCash's
+   * share when the API can work it out (`AdminV2DashboardPeriodMoney`).
    */
-  currencyBreakdown: AdminV2DashboardCurrencyMoney[];
+  currencyBreakdown: AdminV2DashboardPeriodMoney[];
   /**
    * The same for the period before; null for `all`, which has none. Pair a
    * line with `currencyBreakdown` by `currency`, never by position.
    */
-  priorCurrencyBreakdown: AdminV2DashboardCurrencyMoney[] | null;
+  priorCurrencyBreakdown: AdminV2DashboardPeriodMoney[] | null;
   /**
    * At most `ADMIN_V2_DASHBOARD_TOP_OFFERS_LIMIT` offers: most conversions
    * first, then by `networkId`, `providerAccount` and `offerId`.

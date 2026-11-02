@@ -45,7 +45,10 @@
  * amounts are whole satang divided by 100 once per total (`owedTotal` and
  * each `byReason` share); transaction amounts are stored values, passed
  * through uncut; dashboard money cuts each conversion to whole satang or
- * cents and adds integers. No other arithmetic touches money.
+ * cents and adds integers, and GoGoCash's share on a period line (#4366) is
+ * the commission less the member cashback in whole satang or cents, the
+ * cashback priced at a 30% fee unless a conversion names what its wallet
+ * shows. No other arithmetic touches money.
  *
  * Not modelled: the pipe refuses unknown and repeated query keys; the mock
  * ignores both. The typed client sends neither. The dashboard reads as head
@@ -79,6 +82,7 @@ import {
   type AdminV2DashboardCurrencyMoney,
   type AdminV2DashboardInsightsMoney,
   type AdminV2DashboardNetwork,
+  type AdminV2DashboardPeriodMoney,
   type AdminV2DashboardRangePreset,
   type AdminV2DashboardTopOffer,
   type AdminV2MoneyHomeErrorBody,
@@ -815,13 +819,20 @@ type DashboardConversionSeed = {
   network_account?: string;
   /** A quest reward written as a conversion: never commercial. */
   quest_synthetic_reward?: true;
+  /**
+   * BE-27 (#4366): what the member's wallet shows for it (the API's
+   * `payoutNew`), when a Max cap, saved terms or a locked cashback set it.
+   * Absent: the payout less `MOCK_WALLET_FEE_PERCENT`.
+   */
+  member_cashback?: number;
 };
 
 /**
  * TH, VN and PH conversions dated back from now. In the last 30 days: THB
  * (one padded " thb ", one legacy "PAID", one rejected, one quarantined),
- * USD from VN and PH, and one with no currency or market; amounts with more
- * than 2 decimals; two quest rewards that never count. Read only.
+ * USD from VN and PH (one held to a Max cap), and one with no currency or
+ * market; amounts with more than 2 decimals; two quest rewards that never
+ * count. Read only.
  */
 const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
   {
@@ -915,6 +926,8 @@ const DASHBOARD_CONVERSIONS: readonly DashboardConversionSeed[] = [
     merchant_id: 9404,
     source: "optimise",
     provider_account: "opt-vn",
+    // Held to Agoda's Max cap of 1.00 USD.
+    member_cashback: 1,
   },
   {
     _id: "665f0c0ffee0000000000e08",
@@ -1256,11 +1269,35 @@ function fromMinor(minors: readonly number[]): number {
   return minors.reduce((sum, minor) => sum + minor, 0) / 100;
 }
 
-/** A group's conversions, and the cut money (whole satang or cents) of those whose money counts. */
-type MoneyTally = { conversions: number; gmv: number[]; payout: number[] };
+/**
+ * A group's conversions, and the cut money (whole satang or cents) of those
+ * whose money counts: the sale, the commission and (#4366) what the
+ * members' wallets show for them.
+ */
+type MoneyTally = {
+  conversions: number;
+  gmv: number[];
+  payout: number[];
+  cashback: number[];
+};
 
 function emptyTally(): MoneyTally {
-  return { conversions: 0, gmv: [], payout: [] };
+  return { conversions: 0, gmv: [], payout: [], cashback: [] };
+}
+
+/** The Fee Structure fee the mock prices a member's cashback with. */
+const MOCK_WALLET_FEE_PERCENT = 30;
+
+/**
+ * BE-27 (#4366): what one conversion pays its member, as the API's
+ * `walletCashbackMinor` reads the wallet's `payoutNew`: above 0, cut to
+ * whole satang or cents; anything else is 0.
+ */
+function walletCashbackMinor(seed: DashboardConversionSeed): number {
+  const paid =
+    seed.member_cashback ??
+    seed.payout - (seed.payout * MOCK_WALLET_FEE_PERCENT) / 100;
+  return paid > 0 ? cutMoneyToMinor(paid) : 0;
 }
 
 /** `conversionCurrencyKey`: the stored code, trimmed, upper case ("" when absent). */
@@ -1289,6 +1326,7 @@ function tally(
   if (thbOnly && currencyCode(seed) !== "THB") return;
   total.gmv.push(cutMoneyToMinor(seed.sale_amount));
   total.payout.push(cutMoneyToMinor(seed.payout));
+  total.cashback.push(walletCashbackMinor(seed));
 }
 
 /** A binary text order, as MongoDB's `$sort` and the API's comparator use. */
@@ -1306,6 +1344,19 @@ function moneyLines(
   seeds: readonly DashboardConversionSeed[],
   order: "code" | "label",
 ): AdminV2DashboardCurrencyMoney[] {
+  return currencyTallies(seeds, order).map(([code, total]) => ({
+    currency: currencyLabel(code),
+    conversions: total.conversions,
+    gmv: fromMinor(total.gmv),
+    payout: fromMinor(total.payout),
+  }));
+}
+
+/** Each stored code's tally, in the order `moneyLines` describes. */
+function currencyTallies(
+  seeds: readonly DashboardConversionSeed[],
+  order: "code" | "label",
+): [string, MoneyTally][] {
   const byCode = new Map<string, MoneyTally>();
   for (const seed of seeds) {
     const code = currencyCode(seed);
@@ -1315,18 +1366,31 @@ function moneyLines(
   }
   const sortText = (code: string) =>
     order === "code" ? code : currencyLabel(code);
-  return [...byCode.entries()]
-    .sort(
-      ([codeA, a], [codeB, b]) =>
-        b.conversions - a.conversions ||
-        byText(sortText(codeA), sortText(codeB)),
-    )
-    .map(([code, total]) => ({
-      currency: currencyLabel(code),
-      conversions: total.conversions,
-      gmv: fromMinor(total.gmv),
-      payout: fromMinor(total.payout),
-    }));
+  return [...byCode.entries()].sort(
+    ([codeA, a], [codeB, b]) =>
+      b.conversions - a.conversions || byText(sortText(codeA), sortText(codeB)),
+  );
+}
+
+/**
+ * BE-27 (#4366): the period's lines, each with its member cashback and
+ * GoGoCash's share (the commission less that cashback), both added as whole
+ * satang or cents, so `payout` = `memberCashback` + `gogocashShare` to the
+ * satang. The mock always has a fee, so the share is never left out.
+ */
+function periodLines(
+  seeds: readonly DashboardConversionSeed[],
+): AdminV2DashboardPeriodMoney[] {
+  const added = (minors: readonly number[]) =>
+    minors.reduce((sum, minor) => sum + minor, 0);
+  return currencyTallies(seeds, "code").map(([code, total]) => ({
+    currency: currencyLabel(code),
+    conversions: total.conversions,
+    gmv: fromMinor(total.gmv),
+    payout: fromMinor(total.payout),
+    memberCashback: fromMinor(total.cashback),
+    gogocashShare: (added(total.payout) - added(total.cashback)) / 100,
+  }));
 }
 
 /** `totalsGroup`: every conversion counted, THB-only money (the KPI totals). */
@@ -1607,8 +1671,8 @@ function dashboardInsights(
               100_000,
           ) / 100_000
         : null,
-    currencyBreakdown: moneyLines(current, "code"),
-    priorCurrencyBreakdown: prior === null ? null : moneyLines(prior, "code"),
+    currencyBreakdown: periodLines(current),
+    priorCurrencyBreakdown: prior === null ? null : periodLines(prior),
     topOffers: topOffers(current),
     networkBreakdown: networkBreakdown(current),
   };
