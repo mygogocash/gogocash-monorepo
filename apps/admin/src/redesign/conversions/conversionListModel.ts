@@ -17,6 +17,7 @@ import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import {
   canonicalConversionStatus,
   conversionStatusOverride,
+  isReleasableQuarantineReason,
   type ConversionStatusOverride,
 } from "@/lib/conversionStatus";
 import { marketDisplayName, parseMarketFilter } from "@/lib/marketFilter";
@@ -416,15 +417,44 @@ export function conversionOriginalMoney(
 /** Where a held conversion is released (redesign page 17, #4202). */
 export const HELD_CONVERSIONS_HREF = "/conversion/held";
 
+/** Where a held untagged Involve order gets a member (Unclaimed, #3108). */
+export const UNCLAIMED_CONVERSIONS_HREF = "/conversion/unclaimed";
+
+/** The hold Unclaimed lists: the API's `UNATTRIBUTED_LINK_REASON`. */
+const UNATTRIBUTED_LINK_REASON = "unattributed_manual_link";
+
+/** A Held row's way to the page where its hold is worked. */
+export type ConversionHoldLink = { href: string; label: string };
+
 /**
- * A row the list shows as Held: a quarantine with no API mark. It is released
- * on Held conversions, never here (founder, 2 Nov 2026: the row links there).
+ * Where a Held row is worked, or null when no page lists it. The list never
+ * releases or attaches anything itself (founder, 2 Nov 2026: a Held row links
+ * to Held conversions).
+ *
+ * The link goes only to a page that lists the row (review round 1, M1), so it
+ * matches each page's own query exactly, as the classic Release button does:
+ * - Held conversions lists `quarantined` rows held for a releasable reason
+ *   (`listHeldConversions`, `RELEASABLE_QUARANTINE_REASONS`).
+ * - Unclaimed lists `quarantined` rows held as `unattributed_manual_link`
+ *   (`listUnclaimedConversions`), where Attach member gives one a member.
+ *
+ * Every other hold (a forged reward name, an amount out of range, a
+ * compensated order and the rest) guards a different threat and is on
+ * neither page, so it gets the Held pill alone. A row the API marks shows its
+ * mark, not Held, and gets no link either.
  */
-export function conversionIsHeld(row: ConversionRow): boolean {
-  return (
-    conversionStatusOverride(row) === null &&
-    canonicalConversionStatus(row.conversion_status) === "quarantined"
-  );
+export function conversionHoldLink(
+  row: ConversionRow,
+): ConversionHoldLink | null {
+  if (conversionStatusOverride(row) !== null) return null;
+  if (row.conversion_status !== "quarantined") return null;
+  if (isReleasableQuarantineReason(row.flag_reason)) {
+    return { href: HELD_CONVERSIONS_HREF, label: "Open Held conversions" };
+  }
+  if (row.flag_reason === UNATTRIBUTED_LINK_REASON) {
+    return { href: UNCLAIMED_CONVERSIONS_HREF, label: "Open Unclaimed" };
+  }
+  return null;
 }
 
 const PARTNER_LABELS: Record<string, string> = {

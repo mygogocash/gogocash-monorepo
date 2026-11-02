@@ -40,7 +40,6 @@ import Toast, { type ToastMessage } from "../ui/Toast";
 import ConversionPanel, { ConversionStatus } from "./ConversionPanel";
 import { readConversionAgain, readOneConversion } from "./conversionListApi";
 import {
-  HELD_CONVERSIONS_HREF,
   SEARCH_BY_OPTIONS,
   STATUS_FILTER_OPTIONS,
   canExportConversions,
@@ -50,7 +49,7 @@ import {
   conversionCurrency,
   conversionExportReady,
   conversionFirstOrderId,
-  conversionIsHeld,
+  conversionHoldLink,
   conversionListHref,
   conversionMemberId,
   conversionMemberName,
@@ -425,20 +424,23 @@ export default function ConversionListsPage() {
       key: "status",
       header: "Status",
       width: "minmax(0, 0.9fr)",
-      // A Held row links to Held conversions, where release lives (founder,
-      // 2 Nov 2026). That page is head office only, so a country team gets
-      // the pill alone. A link, never a release from here.
-      cell: (row) =>
-        isHq && conversionIsHeld(row) ? (
+      // A Held row links to the page that lists its hold: Held conversions,
+      // where release lives (founder, 2 Nov 2026), or Unclaimed for an
+      // untagged-link order. Both pages are head office only, so a country
+      // team gets the pill alone. A link, never a release from here.
+      cell: (row) => {
+        const hold = isHq ? conversionHoldLink(row) : null;
+        return hold ? (
           <span className="flex flex-col items-start gap-1">
             <ConversionStatus row={row} />
-            <ButtonLink variant="text" href={HELD_CONVERSIONS_HREF}>
-              Open Held conversions
+            <ButtonLink variant="text" href={hold.href}>
+              {hold.label}
             </ButtonLink>
           </span>
         ) : (
           <ConversionStatus row={row} />
-        ),
+        );
+      },
     },
     {
       key: "action",

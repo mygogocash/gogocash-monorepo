@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import Button from "../ui/Button";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
@@ -60,6 +67,13 @@ const COLUMNS: readonly DataTableColumn<IdResult>[] = [
  * The switch that keeps Apply off greys this box too, with the same reason,
  * because one switch stops every partner re-read (founder, 2 Nov). A batch
  * that is running when the switch goes off stops before its next ID.
+ *
+ * Greyed, the box stays usable without sight (review round 1, L3). The reason
+ * sits in a second live region, always mounted, so greying is announced even
+ * when nothing else changes. It is the description of the disabled field and
+ * button, so a screen reader that reaches them says why. When the field or
+ * button held focus as it went grey, focus moves to the reason, because a
+ * disabled control drops focus to the page body.
  */
 export default function RefreshByIds({
   switchedOff,
@@ -68,6 +82,7 @@ export default function RefreshByIds({
   switchedOff: SwitchedOff | null;
 }) {
   const headingId = useId();
+  const reasonId = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState<{
@@ -79,11 +94,25 @@ export default function RefreshByIds({
   const alive = useRef(true);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const reasonRef = useRef<HTMLDivElement | null>(null);
   // Read by the running batch between IDs, so it sees the switch go off.
   const offRef = useRef(switchedOff);
   useEffect(() => {
     offRef.current = switchedOff;
   }, [switchedOff]);
+
+  // Before paint, while the control just disabled still holds focus: browsers
+  // drop that focus to the page body a moment later. Focus that is elsewhere
+  // on the page stays where it is.
+  const isOff = switchedOff !== null;
+  useLayoutEffect(() => {
+    if (!isOff) return;
+    const focused = document.activeElement;
+    if (focused && formRef.current?.contains(focused)) {
+      reasonRef.current?.focus();
+    }
+  }, [isOff]);
 
   useEffect(() => {
     alive.current = true;
@@ -146,15 +175,29 @@ export default function RefreshByIds({
           {`The other way in: read a few ${PARTNER_NAME} conversions again right now. Moved here from Conversion lists.`}
         </p>
       </div>
-      {switchedOff ? (
-        <div className="flex flex-col gap-1">
-          <StateBlock variant="off" switchName={switchedOff.switchName} />
-          <p className="text-ggc-caption text-ggc-ink-faint m-0">
-            {`${switchOffReason(switchedOff.reason)} Reading these IDs again waits until it is back on.`}
-          </p>
-        </div>
-      ) : null}
-      <form onSubmit={readAgain} className="flex flex-wrap items-start gap-3">
+      {/* Always mounted, so a screen reader hears the box go grey; empty, it
+          takes no room. */}
+      <div
+        ref={reasonRef}
+        id={reasonId}
+        role="status"
+        tabIndex={-1}
+        className={switchedOff ? "flex flex-col gap-1 outline-none" : "sr-only"}
+      >
+        {switchedOff ? (
+          <>
+            <StateBlock variant="off" switchName={switchedOff.switchName} />
+            <p className="text-ggc-caption text-ggc-ink-faint m-0">
+              {`${switchOffReason(switchedOff.reason)} Reading these IDs again waits until it is back on.`}
+            </p>
+          </>
+        ) : null}
+      </div>
+      <form
+        ref={formRef}
+        onSubmit={readAgain}
+        className="flex flex-wrap items-start gap-3"
+      >
         <FormField
           className="min-w-[220px] flex-[2_1_280px]"
           label="Conversion IDs, one or many"
@@ -169,7 +212,8 @@ export default function RefreshByIds({
             `Up to ${MAX_REREAD_IDS} at a time; separate them with |, a comma or a space.`
           }
           live={Boolean(error)}
-          disabled={switchedOff !== null}
+          disabled={isOff}
+          aria-describedby={isOff ? reasonId : undefined}
           onChange={(event) => setText(event.target.value)}
         />
         <Button
@@ -177,7 +221,8 @@ export default function RefreshByIds({
           type="submit"
           variant="secondary"
           className="mt-[26px]"
-          disabled={running !== null || switchedOff !== null}
+          disabled={running !== null || isOff}
+          aria-describedby={isOff ? reasonId : undefined}
         >
           Read these again
         </Button>

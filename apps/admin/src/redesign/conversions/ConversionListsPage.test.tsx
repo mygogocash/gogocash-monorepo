@@ -1635,11 +1635,27 @@ describe("founder calls of 2 Nov 2026", () => {
     ingest_fx_rate: 25386.44,
   };
 
+  /** Held for a missing click record: Held conversions lists it. */
   const HELD: ConversionRow = {
     ...ROW_A,
     conversion_id: 600102,
     offer_name: "Lazada TH - CPS",
     conversion_status: "quarantined",
+    flag_reason: "unmatched_attribution",
+  };
+
+  /** Held for a forged reward name: no page lists it, so no link (r1 M1). */
+  const HELD_FORGED: ConversionRow = {
+    ...HELD,
+    conversion_id: 600103,
+    flag_reason: "forged_quest_reward_name",
+  };
+
+  /** An untagged-link order: worked on Unclaimed, not Held (r1 M1). */
+  const HELD_UNTAGGED: ConversionRow = {
+    ...HELD,
+    conversion_id: 600104,
+    flag_reason: "unattributed_manual_link",
   };
 
   it("a Vietnam row shows the partner's own amount on a second line, cut to 2 decimals; a Thai row shows none", async () => {
@@ -1682,15 +1698,41 @@ describe("founder calls of 2 Nov 2026", () => {
     ).toBeNull();
   });
 
-  it("a country team does not get the link: Held conversions is head office only", async () => {
-    perms.countrySet = ["TH"];
-    api.getConversion.mockResolvedValue(listOf([HELD]));
+  it("a row held for a reason Held conversions does not list gets the Held pill and no link (r1 M1)", async () => {
+    api.getConversion.mockResolvedValue(listOf([HELD_FORGED]));
     renderPage();
     const list = await table();
     const rows = within(list).getAllByRole("row");
     const status = cellUnder(list, rows[1], "Status");
     expect(within(status).getByText("Held")).toBeTruthy();
     expect(within(status).queryByRole("link")).toBeNull();
+  });
+
+  it("an untagged-link hold links to Unclaimed, where Attach member lives, not to Held conversions (r1 M1)", async () => {
+    api.getConversion.mockResolvedValue(listOf([HELD_UNTAGGED]));
+    renderPage();
+    const list = await table();
+    const rows = within(list).getAllByRole("row");
+    const status = cellUnder(list, rows[1], "Status");
+    expect(within(status).getByText("Held")).toBeTruthy();
+    const link = within(status).getByRole("link", { name: "Open Unclaimed" });
+    expect(link.getAttribute("href")).toBe("/conversion/unclaimed");
+    expect(
+      within(status).queryByRole("link", { name: "Open Held conversions" }),
+    ).toBeNull();
+  });
+
+  it("a country team does not get either link: Held conversions and Unclaimed are head office only", async () => {
+    perms.countrySet = ["TH"];
+    api.getConversion.mockResolvedValue(listOf([HELD, HELD_UNTAGGED]));
+    renderPage();
+    const list = await table();
+    const rows = within(list).getAllByRole("row");
+    for (const row of [rows[1], rows[2]]) {
+      const status = cellUnder(list, row, "Status");
+      expect(within(status).getByText("Held")).toBeTruthy();
+      expect(within(status).queryByRole("link")).toBeNull();
+    }
   });
 });
 
