@@ -17,7 +17,7 @@ import {
   exportedWords,
   isPayoutView,
   lineNote,
-  liveRate,
+  liveRules,
   owedCsvRows,
   owedLine,
   payoutCsvRows,
@@ -84,17 +84,31 @@ describe("ruleLine: the live rate, never a fixed number", () => {
   });
 });
 
-describe("liveRate: the fee record's referral_bonus_percent", () => {
-  it("reads the first fee record", () => {
-    expect(liveRate([{ referral_bonus_percent: 10 }])).toBe(10);
+describe("liveRules: the rate and limit the payout engine runs on", () => {
+  it("reads GET /point/referral-programme's rate and limit", () => {
+    expect(
+      liveRules({ referral_bonus_percent: 10, inviter_max_conversions: 10 }),
+    ).toEqual({ rate: 10, maxConversions: 10 });
+    expect(
+      liveRules({ referral_bonus_percent: 12.5, inviter_max_conversions: 5 }),
+    ).toEqual({ rate: 12.5, maxConversions: 5 });
   });
 
-  it("is null when the record is missing or the value is not a number", () => {
-    expect(liveRate(undefined)).toBeNull();
-    expect(liveRate([])).toBeNull();
-    expect(liveRate([{}])).toBeNull();
-    expect(liveRate([{ referral_bonus_percent: "10" }])).toBeNull();
-    expect(liveRate([{ referral_bonus_percent: Number.NaN }])).toBeNull();
+  it("drops a value it cannot read, never guessing one", () => {
+    expect(liveRules(undefined)).toEqual({ rate: null, maxConversions: null });
+    expect(liveRules({})).toEqual({ rate: null, maxConversions: null });
+    expect(
+      liveRules({
+        referral_bonus_percent: "10",
+        inviter_max_conversions: Number.NaN,
+      }),
+    ).toEqual({ rate: null, maxConversions: null });
+    expect(
+      liveRules({ referral_bonus_percent: -1, inviter_max_conversions: 2.5 }),
+    ).toEqual({ rate: null, maxConversions: null });
+    expect(
+      liveRules({ referral_bonus_percent: 101, inviter_max_conversions: 0 }),
+    ).toEqual({ rate: null, maxConversions: null });
   });
 });
 

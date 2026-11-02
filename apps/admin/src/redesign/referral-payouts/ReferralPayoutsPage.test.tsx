@@ -30,9 +30,9 @@ import type {
 const h = vi.hoisted(() => ({
   getReferralPayouts: vi.fn(),
   getReferralReceipt: vi.fn(),
-  getReferrals: vi.fn(),
   getReferralPayoutsSummary: vi.fn(),
   getUnpaidReferralBonuses: vi.fn(),
+  getLiveReferralRules: vi.fn(),
   getFee: vi.fn(),
   downloadCsv: vi.fn(),
   perms: { role: "super_admin", apiRole: "superadmin" },
@@ -41,7 +41,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/api/adminModulesApi", () => ({
   getReferralPayouts: h.getReferralPayouts,
   getReferralReceipt: h.getReferralReceipt,
-  getReferrals: h.getReferrals,
 }));
 
 vi.mock("@/lib/api/adminV2SharedApi", () => ({
@@ -52,6 +51,13 @@ vi.mock("@/lib/api/adminV2MoneyHomeApi", () => ({
   getUnpaidReferralBonuses: h.getUnpaidReferralBonuses,
 }));
 
+vi.mock("./referralRulesApi", () => ({
+  getLiveReferralRules: h.getLiveReferralRules,
+}));
+
+// The fee record is only the engine's fallback: page 58's Rules editor sets
+// the rate the engine pays without touching it. It is mocked to a stale 15%
+// so a page that quoted it would be caught.
 vi.mock("@/lib/api", () => {
   const api = { getFee: h.getFee };
   return { default: api, apiClient: api };
@@ -301,15 +307,8 @@ beforeEach(() => {
     query.state === "not_paid" ? page(WAITING_ROWS) : page(PAID_ROWS, 1032),
   );
   h.getReferralReceipt.mockResolvedValue(RECEIPT);
-  h.getReferrals.mockResolvedValue({
-    data: [],
-    page: 1,
-    limit: 1,
-    total: 0,
-    totalPages: 1,
-    maxConversions: 10,
-  });
-  h.getFee.mockResolvedValue([{ _id: "fee", referral_bonus_percent: 10 }]);
+  h.getLiveReferralRules.mockResolvedValue({ rate: 10, maxConversions: 10 });
+  h.getFee.mockResolvedValue([{ _id: "fee", referral_bonus_percent: 15 }]);
 });
 
 afterEach(() => {
@@ -427,16 +426,39 @@ describe("1A Referral payouts", () => {
     );
   });
 
-  it("the live rate follows the fee record, and a missing rate is never guessed", async () => {
-    h.getFee.mockResolvedValue([{ _id: "fee", referral_bonus_percent: 12.5 }]);
-    h.getReferrals.mockRejectedValue(apiError(500, "Internal server error"));
+  it("quotes the rate the engine pays, never the stale fee record", async () => {
+    renderPage();
+    await screen.findByText(/\(10% today\)/);
+    expect(h.getLiveReferralRules).toHaveBeenCalled();
+    // The fee record says 15% here; the engine pays 10%.
+    expect(screen.queryByText(/15%/)).toBeNull();
+    expect(h.getFee).not.toHaveBeenCalled();
+  });
+
+  it("follows a changed rate, and names no number it does not have", async () => {
+    h.getLiveReferralRules.mockResolvedValue({
+      rate: 12.5,
+      maxConversions: null,
+    });
     renderPage();
     expect(
       await screen.findByText(
         "An inviter earns the Referral program rate (12.5% today) of a friend's cashback, on the friend's first approved conversions, up to the program's limit. Paid from GoGoCash's fee. Thailand only.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByText(/15%/)).toBeNull();
+  });
+
+  it("a failed rules read leaves the numbers out and the page loads", async () => {
+    h.getLiveReferralRules.mockRejectedValue(
+      apiError(500, "Internal server error"),
+    );
+    renderPage();
+    await table();
+    expect(
+      await screen.findByText(
+        "An inviter earns the Referral program rate of a friend's cashback, on the friend's first approved conversions, up to the program's limit. Paid from GoGoCash's fee. Thailand only.",
+      ),
+    ).toBeTruthy();
   });
 });
 

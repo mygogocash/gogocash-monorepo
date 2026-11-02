@@ -53,9 +53,9 @@ function bonuses(count: number): string {
 }
 
 /**
- * The rule under the title, with the live rate from the fee record (10%
- * today) and the program's limit. A number it does not have is left out,
- * never filled with a guess.
+ * The rule under the title, with the live Referral program rate (10% today)
+ * and the program's limit. A number it does not have is left out, never
+ * filled with a guess.
  */
 export function ruleLine(
   rate: number | null,
@@ -72,12 +72,42 @@ export function ruleLine(
   return `An inviter earns ${rateWords} of a friend's cashback, ${limitWords}. Paid from GoGoCash's fee. Thailand only.`;
 }
 
-/** `referral_bonus_percent` on the fee record (`GET /admin/get-fee-rate`). */
-export function liveRate(
-  fees: readonly { referral_bonus_percent?: unknown }[] | undefined,
-): number | null {
-  const value = fees?.[0]?.referral_bonus_percent;
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+export type LiveReferralRules = {
+  /** The percent of the friend's cashback the engine pays, 0 to 100. */
+  rate: number | null;
+  /** How many of one friend's approved purchases pay the inviter. */
+  maxConversions: number | null;
+};
+
+/**
+ * The rate and limit the payout engine runs on, as
+ * `GET /point/referral-programme` answers them (`getForApp`): the Referral
+ * program's own rate, which falls back to the fee record's
+ * `referral_bonus_percent` only when the program has none. The fee record
+ * alone can be stale: the Rules editor sets the program's rate without it.
+ * A value out of the API's own range reads as unknown.
+ */
+export function liveRules(answer: unknown): LiveReferralRules {
+  const body =
+    typeof answer === "object" && answer !== null
+      ? (answer as {
+          referral_bonus_percent?: unknown;
+          inviter_max_conversions?: unknown;
+        })
+      : {};
+  const rate = body.referral_bonus_percent;
+  const max = body.inviter_max_conversions;
+  return {
+    rate:
+      typeof rate === "number" &&
+      Number.isFinite(rate) &&
+      rate >= 0 &&
+      rate <= 100
+        ? rate
+        : null,
+    maxConversions:
+      typeof max === "number" && Number.isInteger(max) && max > 0 ? max : null,
+  };
 }
 
 const DAY_MS = 86_400_000;

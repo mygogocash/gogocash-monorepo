@@ -8,9 +8,8 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { apiClient } from "@/lib/api";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
-import { getReferralPayouts, getReferrals } from "@/lib/api/adminModulesApi";
+import { getReferralPayouts } from "@/lib/api/adminModulesApi";
 import { getUnpaidReferralBonuses } from "@/lib/api/adminV2MoneyHomeApi";
 import { getReferralPayoutsSummary } from "@/lib/api/adminV2SharedApi";
 import { downloadCsv, toCsv } from "@/lib/csvExport";
@@ -42,7 +41,6 @@ import {
   emptyState,
   exportedWords,
   isPayoutView,
-  liveRate,
   owedCsvRows,
   owedLine,
   payoutCsvRows,
@@ -53,6 +51,7 @@ import {
   ruleLine,
   type PayoutView,
 } from "./referralPayoutsModel";
+import { getLiveReferralRules } from "./referralRulesApi";
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -245,10 +244,11 @@ function owedColumns(
  * Boards: 1A the Paid list under three frames; 1B the Not paid frame picked
  * (the owed list, with the reason in words and the Why not paid filter); 1C
  * one friend opened in the side panel; 1D loading; 1E nothing paid yet; 1F
- * could not load. Reads only, all at the viewer floor:
+ * could not load. Reads only, all at the viewer floor or open:
  * GET /admin/referral-payouts (with `state`), its /summary,
  * GET /admin/referral-unpaid (with `reason`), the friend's receipt, and the
- * live rate from GET /admin/get-fee-rate. Nothing here pays anyone.
+ * engine's live rate and limit from GET /point/referral-programme. Nothing
+ * here pays anyone.
  */
 export default function ReferralPayoutsPage() {
   const queryClient = useQueryClient();
@@ -330,19 +330,14 @@ export default function ReferralPayoutsPage() {
     retry: false,
     placeholderData: keepPreviousData,
   });
-  // The rule line: the live rate from the fee record and the program's limit.
-  const rateQ = useQuery({
-    queryKey: [...QUERY_ROOT, "rate"],
-    queryFn: async () => liveRate(await apiClient.getFee()),
+  // The rule line: the rate and limit the payout engine runs on. A failed
+  // read leaves the numbers out of the line; it never fails the page.
+  const rulesQ = useQuery({
+    queryKey: [...QUERY_ROOT, "rules"],
+    queryFn: getLiveReferralRules,
     retry: false,
   });
-  const limitQ = useQuery({
-    queryKey: [...QUERY_ROOT, "limit"],
-    queryFn: async () =>
-      (await getReferrals({ page: 1, limit: 1 })).maxConversions,
-    retry: false,
-  });
-  const rate = rateQ.data ?? null;
+  const rate = rulesQ.data?.rate ?? null;
 
   function pickView(next: PayoutView) {
     if (next === view) return;
@@ -425,7 +420,7 @@ export default function ReferralPayoutsPage() {
       title="Referral payouts"
       icon="gift"
       tile="accent"
-      subtitle={ruleLine(rate, limitQ.data ?? null)}
+      subtitle={ruleLine(rate, rulesQ.data?.maxConversions ?? null)}
       sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
     />
   );
