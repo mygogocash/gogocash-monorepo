@@ -1748,3 +1748,254 @@ describe("RankPrizesPage: review round 3 (#4252)", () => {
     ).toBeTruthy();
   });
 });
+
+describe("RankPrizesPage: review round 4 (#4252)", () => {
+  const REFUSED_400 = {
+    status: 400,
+    data: {
+      statusCode: 400,
+      message: "Prize amount must be between 0 and 1,000,000.",
+    },
+  };
+
+  function freshClient() {
+    return new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+  }
+
+  function isOff(name: string): boolean {
+    return (screen.getByRole("button", { name }) as HTMLButtonElement).disabled;
+  }
+
+  /** Add rank 6 → Save, with the save held until the test answers it. */
+  async function addSaveOnItsWay() {
+    const save = held<ResponseQuestDate>();
+    api.saveQuestRewards.mockReturnValueOnce(save.promise);
+    const { user, panel } = await openAddRank();
+    await user.type(within(panel).getByLabelText("Prize"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+    return { user, panel, save };
+  }
+
+  it("L-1 Esc while a save is on its way keeps the panel, so its refusal shows where it was made", async () => {
+    const { user, panel, save } = await addSaveOnItsWay();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Add rank 6" })).toBe(panel);
+
+    await act(async () => {
+      save.reject(REFUSED_400);
+    });
+    const alert = await within(panel).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Prizes were not saved. Nothing changed.",
+    );
+    expect(alert.textContent).toContain(
+      "Prize amount must be between 0 and 1,000,000.",
+    );
+    expect(
+      (within(panel).getByLabelText("Prize") as HTMLInputElement).value,
+    ).toBe("150");
+  });
+
+  it("L-1 the panel's close button does nothing while a save is on its way, and closes once it is back", async () => {
+    const { user, panel, save } = await addSaveOnItsWay();
+    await user.click(
+      within(panel).getByRole("button", { name: "Close add rank 6" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Add rank 6" })).toBe(panel);
+
+    await act(async () => {
+      save.reject(REFUSED_400);
+    });
+    await within(panel).findByRole("alert");
+    await user.click(
+      within(panel).getByRole("button", { name: "Close add rank 6" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Add rank 6" })).toBeNull(),
+    );
+  });
+
+  it("L-1 no other panel opens while a save is on its way, so its answer never lands in another rank's panel", async () => {
+    const { save } = await addSaveOnItsWay();
+    await waitFor(() => expect(isOff("Edit rank 2")).toBe(true));
+    expect(isOff("Edit how prizes are paid")).toBe(true);
+    expect(isOff("Add a rank")).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "Rank 2" })).toBeNull();
+
+    await act(async () => {
+      save.reject(REFUSED_400);
+    });
+    const panel = screen.getByRole("dialog", { name: "Add rank 6" });
+    expect((await within(panel).findByRole("alert")).textContent).toContain(
+      "Prizes were not saved. Nothing changed.",
+    );
+    expect(isOff("Edit rank 2")).toBe(false);
+    expect(isOff("Edit how prizes are paid")).toBe(false);
+    expect(isOff("Add a rank")).toBe(false);
+  });
+
+  it("L-1 a refusal whose panel closed under it (its quest left the list and came back mid-save) shows on the page", async () => {
+    const client = freshClient();
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE, JANUARY])
+      .mockResolvedValueOnce([JANUARY])
+      .mockResolvedValue([FIXTURE_QUEST_BEFORE, JANUARY]);
+    const save = held<ResponseQuestDate>();
+    api.saveQuestRewards.mockReturnValueOnce(save.promise);
+    const user = userEvent.setup();
+    renderPage(client);
+    await user.click(await screen.findByRole("button", { name: "Add a rank" }));
+    const panel = await screen.findByRole("dialog", { name: "Add rank 6" });
+    await user.type(within(panel).getByLabelText("Prize"), "150");
+    await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+    await waitFor(() => expect(api.saveQuestRewards).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await screen.findByText(/That quest is no longer in your list/),
+    ).toBeTruthy();
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    await screen.findByRole("table", { name: "Rank prizes" });
+    expect(screen.queryByRole("dialog", { name: "Add rank 6" })).toBeNull();
+
+    await act(async () => {
+      save.reject(REFUSED_400);
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "Prizes were not saved. Nothing changed. Prize amount must be between 0 and 1,000,000.",
+    );
+  });
+
+  it("L-2 an ended quest says its prizes are fixed, not settled, so it never reads as paid", async () => {
+    serve(FIXTURE_QUEST_ENDED, CAPS_ENDED);
+    renderPage();
+    expect(
+      await screen.findByText(
+        "This quest has ended. The prizes are fixed, so nothing here can change.",
+      ),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("settled");
+  });
+
+  it("L-3 a rank whose currency alone changed under an open edit says so", async () => {
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE])
+      .mockResolvedValue([
+        {
+          ...FIXTURE_QUEST_BEFORE,
+          config_revision: 5,
+          rewards: FIXTURE_PRIZES.map((prize) =>
+            prize.rank === 3 ? { ...prize, currency: "USD" } : prize,
+          ),
+        },
+      ]);
+    api.saveQuestRewards.mockRejectedValueOnce(CONFLICT);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit rank 3" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "Rank 3" });
+    await user.clear(within(panel).getByLabelText("Prize"));
+    await user.type(within(panel).getByLabelText("Prize"), "550");
+    await user.click(within(panel).getByRole("button", { name: "Save prize" }));
+
+    expect(
+      await within(panel).findByText(
+        "Rank 3 changed while you were editing: it is now 500.00 USD. Check it, then save again.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("L-3 a quest that leaves the list and comes back does not bring back the panel that was open on it", async () => {
+    const client = freshClient();
+    api.fetchAdminQuests
+      .mockResolvedValueOnce([FIXTURE_QUEST_BEFORE, JANUARY])
+      .mockResolvedValueOnce([JANUARY])
+      .mockResolvedValue([FIXTURE_QUEST_BEFORE, JANUARY]);
+    const user = userEvent.setup();
+    renderPage(client);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit rank 2" }),
+    );
+    const panel = await screen.findByRole("dialog", { name: "Rank 2" });
+    await user.clear(within(panel).getByLabelText("Prize"));
+    await user.type(within(panel).getByLabelText("Prize"), "999");
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await screen.findByText(/That quest is no longer in your list/),
+    ).toBeTruthy();
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await screen.findByRole("table", { name: "Rank prizes" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Rank 2" })).toBeNull();
+    expect(api.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  describe("L-3 the running-quest ask after a refusal", () => {
+    async function askRefusedOnce() {
+      serve(FIXTURE_QUEST_RUNNING, CAPS_RUNNING);
+      api.saveQuestRewards.mockRejectedValueOnce(REFUSED_400);
+      const { user, panel } = await openAddRank();
+      await user.type(within(panel).getByLabelText("Prize"), "150");
+      await user.click(within(panel).getByRole("button", { name: "Add rank" }));
+      const ask = await screen.findByRole("dialog", { name: RUNNING_ASK });
+      await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+      expect((await within(ask).findByRole("alert")).textContent).toContain(
+        "Prize amount must be between 0 and 1,000,000.",
+      );
+      return { user, panel, ask };
+    }
+
+    it("Confirm again clears the last refusal while the new try is on its way", async () => {
+      const { user, ask } = await askRefusedOnce();
+      const save = held<ResponseQuestDate>();
+      api.saveQuestRewards.mockReturnValueOnce(save.promise);
+      await user.click(within(ask).getByRole("button", { name: "Add rank 6" }));
+      await waitFor(() =>
+        expect(api.saveQuestRewards).toHaveBeenCalledTimes(2),
+      );
+      expect(within(ask).queryByRole("alert")).toBeNull();
+      await act(async () => {
+        save.resolve({
+          ...FIXTURE_QUEST_RUNNING,
+          rewards: [
+            ...FIXTURE_PRIZES,
+            { rank: 6, reward: 150, currency: "THB" },
+          ],
+        });
+      });
+      expect(await screen.findByText("Rank 6 added: 150.00 THB.")).toBeTruthy();
+    });
+
+    it("Cancel drops the refusal with the ask, so it never moves into the panel under it", async () => {
+      const { user, panel, ask } = await askRefusedOnce();
+      await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: RUNNING_ASK })).toBeNull(),
+      );
+      expect(within(panel).queryByRole("alert")).toBeNull();
+      expect(
+        (within(panel).getByLabelText("Prize") as HTMLInputElement).value,
+      ).toBe("150");
+    });
+  });
+});

@@ -420,6 +420,12 @@ export default function RankPrizesPage() {
   const rankToAdd = nextRank(prizes);
   const canAdd = canEdit && rankToAdd <= MAX_RANK;
   const saving = saveM.isPending;
+  // The save on its way is for the quest on screen. It is pinned to the panel
+  // it came from as well as to its quest: until it is back no other panel
+  // opens and its own panel stays (Esc and the close button wait too), so its
+  // answer always lands where it was made. A save whose quest left the list
+  // answers on the page instead, and never holds the quest picked next.
+  const savingHere = saving && saveM.variables?.pending.quest._id === quest._id;
   const name = questTitle(quest);
   const questLine = questStartLine(quest, nowMs);
 
@@ -429,15 +435,22 @@ export default function RankPrizesPage() {
       : null;
   // The list read again no longer has the open rank (another admin removed
   // it, or the ladder renumbered): close its panel. The refusal it was
-  // showing stays, on the page (`goneError`), whichever of the two lands
+  // showing stays, on the page (`strandedError`), whichever of the two lands
   // first, so it never vanishes with the panel.
   if (panel?.kind === "edit" && !editing) {
     setPanel({ kind: "gone", rank: panel.rank });
   }
-  const goneError =
-    panel?.kind === "gone" && saveError && !asking
-      ? `Rank ${panel.rank} is no longer in this quest's prizes. ${saveError}`
-      : null;
+  // A refusal with no panel or ask to show it in shows on the page. Besides
+  // a gone rank, that is a save whose quest left the list on its way (which
+  // closed its panel) and came back before the answer.
+  const strandedError =
+    !saveError || asking
+      ? null
+      : panel?.kind === "gone"
+        ? `Rank ${panel.rank} is no longer in this quest's prizes. ${saveError}`
+        : panel === null
+          ? saveError
+          : null;
   // The open rank holds another prize now: the panel shows that prize again
   // and says so, so one more Save never overwrites a prize nobody opened.
   const changedNote =
@@ -473,6 +486,7 @@ export default function RankPrizesPage() {
   }
 
   function close() {
+    if (savingHere) return;
     setPanel(null);
     setSaveError(null);
   }
@@ -593,6 +607,7 @@ export default function RankPrizesPage() {
           <Button
             variant="text"
             aria-label={`Edit rank ${row.rank}`}
+            disabled={savingHere}
             onClick={() => openEdit(row)}
           >
             Edit
@@ -618,9 +633,9 @@ export default function RankPrizesPage() {
         />
 
         {pageMessages}
-        {goneError ? (
+        {strandedError ? (
           <p role="alert" className={ALERT}>
-            {goneError}
+            {strandedError}
           </p>
         ) : null}
 
@@ -636,7 +651,7 @@ export default function RankPrizesPage() {
         {stage === "frozen" ? <Notice tone="rule">{frozenNow}</Notice> : null}
         {stage === "ended" ? (
           <Notice tone="rule">
-            This quest has ended. The prizes are settled, so nothing here can
+            This quest has ended. The prizes are fixed, so nothing here can
             change.
           </Notice>
         ) : null}
@@ -664,6 +679,7 @@ export default function RankPrizesPage() {
                 variant="secondary"
                 size="header"
                 aria-label="Edit how prizes are paid"
+                disabled={savingHere}
                 onClick={() => open({ kind: "payout" })}
               >
                 Edit
@@ -702,6 +718,7 @@ export default function RankPrizesPage() {
                 variant="secondary"
                 size="header"
                 icon="plus"
+                disabled={savingHere}
                 onClick={() => open({ kind: "add" })}
               >
                 Add a rank

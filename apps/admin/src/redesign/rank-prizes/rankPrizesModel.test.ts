@@ -34,6 +34,7 @@ import {
   rankPrizesStage,
   rankPrizesStageNow,
   rankRemoval,
+  savedPrizeKey,
   sortedPrizes,
   withAddedRank,
   withPrize,
@@ -41,6 +42,15 @@ import {
 } from "./rankPrizesModel";
 
 describe("rank prizes > the prize list", () => {
+  it("given the same amount in another currency > then the saved prize reads as changed (review round 4)", () => {
+    const thb = { rank: 3, reward: 500, currency: "THB" };
+    expect(savedPrizeKey({ ...thb, currency: "USD" })).not.toBe(
+      savedPrizeKey(thb),
+    );
+    expect(savedPrizeKey({ ...thb, reward: 550 })).not.toBe(savedPrizeKey(thb));
+    expect(savedPrizeKey({ ...thb, rank: 4 })).toBe(savedPrizeKey(thb));
+  });
+
   it("given saved prizes out of order > then they read by rank", () => {
     const shuffled = [FIXTURE_PRIZES[2], FIXTURE_PRIZES[0], FIXTURE_PRIZES[1]];
     expect(sortedPrizes(shuffled).map((p) => p.rank)).toEqual([1, 2, 3]);
