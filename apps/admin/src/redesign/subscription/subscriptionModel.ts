@@ -309,18 +309,21 @@ function planOf(
 }
 
 /**
- * When the grace after a failed payment ends: the due date plus the plan's
- * grace days. The list and the panel both count it this way, so one
- * subscriber has one grace end, and a retry that fails again never moves it.
- * Null when the plan or the date is unknown.
+ * When the grace after a failed payment ends: the day that payment failed
+ * plus the plan's grace days (board 1C: declined 02/10, 3 grace days, grace
+ * ends 05/10). A Payment failed row's `nextBillingDate` is the next cycle's
+ * payment (board 1C: Next payment 02/11), never the one that failed, so it
+ * dates no grace (review r4 M1; the meaning is asked on #5286). Null when
+ * the plan, its grace days or the date is unknown.
  */
 function graceEnds(
-  row: Pick<Subscription, "nextBillingDate" | "planId">,
+  failedOn: string,
+  row: Pick<Subscription, "planId">,
   plans: readonly SubscriptionPlan[],
 ): string | null {
   const plan = planOf(row, plans);
   if (!plan || !Number.isFinite(plan.gracePeriodDays)) return null;
-  const end = addDays(row.nextBillingDate, plan.gracePeriodDays);
+  const end = addDays(failedOn, plan.gracePeriodDays);
   return end === null ? null : dateWords(end);
 }
 
@@ -337,12 +340,12 @@ function autoRenewOf(row: Pick<Subscription, "autoRenew">): boolean | null {
  * The line under Started. A paused subscription has no date for when it
  * paused in this read, so it has no second line; nor has a row whose next
  * billing date cannot be read, nor an active row whose auto-renew the
- * server did not send (Renews or Ends would be a guess).
+ * server did not send (Renews or Ends would be a guess). Nor has a Payment
+ * failed row: the list read carries no failure date, and its next billing
+ * date is the next cycle's, so a "Retry until" would be counted from the
+ * wrong day (review r4 M1). The panel names the failure from the payments.
  */
-export function startedSubLine(
-  row: Subscription,
-  plans: readonly SubscriptionPlan[],
-): string | null {
+export function startedSubLine(row: Subscription): string | null {
   const next = dateWords(row.nextBillingDate);
   if (next === EMPTY_VALUE) return null;
   switch (row.status) {
@@ -353,10 +356,6 @@ export function startedSubLine(
     }
     case "trialing":
       return `Trial ends ${next}`;
-    case "past_due": {
-      const until = graceEnds(row, plans);
-      return until ? `Retry until ${until}` : `Payment due ${next}`;
-    }
     case "cancelled":
       return `Ends ${next}`;
     default:
@@ -508,7 +507,8 @@ export function planLine(
  * that will not renew, and for a status the page does not know (the API's
  * `expired`): no payment is claimed that may never come. An active plan
  * whose auto-renew the server did not send has a null value, drawn as
- * "Waiting on the server": neither a payment nor an end is claimed.
+ * "Waiting on the server": neither a payment nor an end is claimed. A
+ * Payment failed row's date is the next cycle's payment, as on board 1C.
  */
 export function nextPaymentItem(
   row: Subscription,
@@ -541,23 +541,30 @@ export function rowCurrency(
 }
 
 /**
- * The Payment failed note. The failed payment's date comes from the history
- * once it has loaded, else the due date. The grace end is the list's own
- * (the due date plus the plan's grace days), so both say the same day.
+ * The Payment failed note, from the payments: the day the failed payment
+ * failed, and the grace counted from that day. Null when the payments are
+ * not in hand or name no failure since the last paid one: no date is taken
+ * from the next billing date, the next cycle's payment (review r4 M1), so
+ * the panel draws the note as waiting on the server, never a guessed day.
  */
 export function failedNotice(
   row: Subscription,
   history: readonly Payment[] | null,
   plans: readonly SubscriptionPlan[],
-): string {
-  const failedOn =
-    (history ? failedPayment(history)?.date : null) ?? row.nextBillingDate;
-  const failed = `The payment on ${dateWords(failedOn)} failed.`;
-  const until = graceEnds(row, plans);
+): string | null {
+  const failedOn = history ? failedPayment(history)?.date : undefined;
+  if (failedOn === undefined) return null;
+  const on = dateWords(failedOn);
+  if (on === EMPTY_VALUE) return null;
+  const failed = `The payment on ${on} failed.`;
+  const until = graceEnds(failedOn, row, plans);
   return until
     ? `${failed} Grace ends ${until}; then the plan pauses.`
     : failed;
 }
+
+/** The note's shape while the server names no failure: drawn greyed. */
+export const FAILED_NOTICE_WAITING = `The payment on ${EMPTY_VALUE} failed. Grace ends ${EMPTY_VALUE}; then the plan pauses.`;
 
 /** The pop-up's line under "Edit plan: …"; null when the count is unknown. */
 export function subscribersLine(count: number): string | null {

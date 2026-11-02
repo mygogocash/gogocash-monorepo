@@ -104,7 +104,9 @@ export const SUB_FAILED = row({
   userName: "somchai.j",
   email: "somchai@example.com",
   startDate: "2026-09-14",
-  nextBillingDate: "2026-10-24",
+  // The next cycle's payment, as on board 1C; the one that failed (24/10)
+  // is in the history (review r4 M1).
+  nextBillingDate: "2026-11-24",
   status: "past_due",
 });
 

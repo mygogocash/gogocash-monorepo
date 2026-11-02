@@ -102,7 +102,7 @@ type Editor =
  * get no edit control, and a refused read shows the API's own words.
  */
 export default function SubscriptionPage() {
-  const { apiRole } = usePermissions();
+  const { apiRole, isHq } = usePermissions();
   const mayEdit = isSuperadminApiRole(apiRole);
   const queryClient = useQueryClient();
 
@@ -324,11 +324,7 @@ export default function SubscriptionPage() {
           onClearFilters={clearFilters}
         />
       ) : (
-        <StateBlock
-          variant="empty"
-          title="No subscribers yet"
-          text="Subscribers show here from their first payment."
-        />
+        <StateBlock variant="empty" {...noSubscribersWords(isHq)} />
       );
     } else if (listQ.data.data.length === 0) {
       // Subscriptions exist, but this page has none yet: page 1 is on its way.
@@ -337,7 +333,7 @@ export default function SubscriptionPage() {
       list = (
         <DataTable
           title="Subscriptions"
-          columns={subscriptionColumns(plans, setOpenRow)}
+          columns={subscriptionColumns(setOpenRow)}
           rows={listQ.data.data}
           rowKey={rowKey}
           selectedKey={panelRow ? rowKey(panelRow) : null}
@@ -545,8 +541,25 @@ function SubscriptionsSection({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The list's empty words. The list is held to the admin's markets, but the
+ * frames are not (the server's stats count every market, review r4 L2,
+ * #5286): an admin held to some markets is never told no one subscribes
+ * while the frames count every market.
+ */
+function noSubscribersWords(isHq: boolean): { title: string; text: string } {
+  return isHq
+    ? {
+        title: "No subscribers yet",
+        text: "Subscribers show here from their first payment.",
+      }
+    : {
+        title: "No subscribers in your markets yet",
+        text: "The frames above count every market. Subscribers in your markets show here from their first payment.",
+      };
+}
+
 function subscriptionColumns(
-  plans: readonly SubscriptionPlan[],
   onView: (row: Subscription) => void,
 ): DataTableColumn<Subscription>[] {
   return [
@@ -568,7 +581,7 @@ function subscriptionColumns(
       header: "Started",
       width: "170px",
       cell: (row) => (
-        <TextCell sub={startedSubLine(row, plans)}>
+        <TextCell sub={startedSubLine(row)}>
           {formatDateTimeParts(row.startDate).date}
         </TextCell>
       ),

@@ -21,6 +21,7 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import ReadProblem, { RefreshProblem } from "./ReadProblem";
 import {
+  FAILED_NOTICE_WAITING,
   SUBSCRIPTION_QUERY_ROOT,
   canCancelSubscription,
   failedNotice,
@@ -150,7 +151,6 @@ function SubscriberFacts({
     const read = paymentHistory(detailQ.data);
     payments = read ? { kind: "list", payments: read } : { kind: "waiting" };
   }
-  const history = payments.kind === "list" ? payments.payments : null;
   const next = nextPaymentItem(row, plans);
 
   return (
@@ -185,8 +185,7 @@ function SubscriberFacts({
       {row.status === "past_due" ? (
         <Notice tone="rule">
           <strong className="font-bold">Payment failed</strong>
-          <br />
-          {failedNotice(row, history, plans)}
+          <FailedWords row={row} payments={payments} plans={plans} />
         </Notice>
       ) : null}
 
@@ -199,6 +198,43 @@ function SubscriberFacts({
         onRetry={() => void detailQ.refetch()}
       />
     </>
+  );
+}
+
+/**
+ * The Payment failed note's sentence: the failure and its grace, from the
+ * payments. While they load or could not load, the Payments part below says
+ * so and the note names no day. Payments that name no failure (or no
+ * server for them) draw the sentence as waiting: never a day taken from the
+ * next payment (review r4 M1).
+ */
+function FailedWords({
+  row,
+  payments,
+  plans,
+}: {
+  row: Subscription;
+  payments: PaymentsState;
+  plans: readonly SubscriptionPlan[];
+}) {
+  if (payments.kind === "loading" || payments.kind === "error") return null;
+  const words = failedNotice(
+    row,
+    payments.kind === "list" ? payments.payments : null,
+    plans,
+  );
+  if (words) {
+    return (
+      <>
+        <br />
+        {words}
+      </>
+    );
+  }
+  return (
+    <div className="mt-1">
+      <StateBlock variant="waiting">{FAILED_NOTICE_WAITING}</StateBlock>
+    </div>
   );
 }
 
