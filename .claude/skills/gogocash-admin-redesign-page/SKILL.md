@@ -28,9 +28,14 @@ page's boards.
   route switches with `if (isAdminDesignMixOn("<piece>")) return <Page />;`
   (see `app/(admin)/(others-pages)/membership/page.tsx`). The mix fails
   closed, so the classic page must stay untouched with the piece off.
-- **A page at a new path** also needs its line in `PIECE_ROUTED_PATHS`
-  (`redesign/frame/frameNav.ts`). Several PRs edit that list at once (#5189
-  conflicted with #5186), so merge `origin/main` before you push.
+- **A page at a new path** also needs its menu line in
+  `redesign/frame/frameNav.ts`. If it replaces a classic menu line (Winners,
+  Rank prizes), add it to `PIECE_ROUTED_PATHS`, keyed by the classic path. If
+  it has no classic line (Quest tasks, #5128), give it its own line in
+  `FRAME_SECTIONS` and add that path to `PIECE_GATED_PATHS`, which hides the
+  line while the piece is off (widen the map's `"quest-tasks"` type). Several
+  PRs edit these lists at once (#5189 conflicted with #5186), so merge
+  `origin/main` before you push.
 - **Only the panel goes in `DetailPanelDock`.** Never wrap the whole page in
   it: #5189 (round 5, High) did, and the page could not scroll in the real
   frame. See the note in `redesign/rank-prizes/RankPrizesPage.tsx`.
@@ -57,7 +62,8 @@ against `viewer`.
   editor key and 56 tests stayed green.
 - **Pattern:** break each guard on purpose, one at a time, from a backup copy
   (not `git checkout`), run the page's tests, and restore. A mutant that does
-  not compile proves nothing. List the kills in the PR body.
+  not compile proves nothing. List the kills in the rules-to-tests table
+  (last section).
 
 **2. Re-read on every visit.** `makeQueryClient()` sets `refetchOnMount: false`,
 a 2-minute `staleTime` and a 30-minute `gcTime`. A query that feeds a write, a
@@ -69,8 +75,10 @@ queryClient.invalidateQueries({ queryKey })` before you say it worked. With
   tests on library defaults passed, and 4 of 43 failed under `makeQueryClient()`.
 - **Pattern:** `refetchOnMount: "always"` as in
   `redesign/rank-prizes/RankPrizesPage.tsx`; the awaited re-read as in
-  `redesign/conversions/ConversionListsPage.tsx` or the `onSuccess` of
-  `redesign/fee-coupons/FeeCouponsPage.tsx`. Tests render inside a
+  `redesign/conversions/ConversionListsPage.tsx`, which awaits it inside
+  `mutationFn`, so `onSuccess` sets the notice only after the re-read. Await it
+  in `mutationFn`, or first in `onSuccess`, never after the notice is set.
+  Tests render inside a
   `QueryClientProvider` with `makeQueryClient()` from `@/lib/query/queryClient`
   (`renderPage` in `redesign/mycashback-users/MyCashbackUsersPage.test.tsx`).
   Never `new QueryClient(` in a redesign test. For error paths keep
@@ -213,6 +221,18 @@ asking for a review.
 
 - Run `npm run typecheck -w gogocash-admin`, `npm run lint:ci -w gogocash-admin`
   and the item 6 loop.
+- **Rules-to-tests table**, in the PR body before the first push and before
+  every fix-round push. One row for every rule drawn on the page's boards or
+  spec, with the test that pins it and whether a mutant was tried (item 1).
+  A rule with no test is a gap: fix it or say so in the row.
+
+  | Rule (board or spec) | Test that pins it | Mutant tried |
+  | --- | --- | --- |
+  | Clear filters resets every filter | `<file>`: `<test name>` | Yes, killed |
+  | A 403 shows the server's words, no Try again | none yet | No |
+
+  The reviewer then checks a list instead of finding untested rules one round
+  at a time: #5284, #5189, #5275 and #5283 took 5 or 6 rounds that way.
 - **Every redesign page PR opens as a Draft** and stays one until its fresh
   review passes and `CI / CI gate` is green. Mark it ready only right before
   the merge (`gh pr merge --match-head-commit`): cursor[bot] merges green PRs

@@ -15,8 +15,8 @@ Merge and promote rules: `gogocash-promote`. Red CI: `gogocash-depot-ci`.
 
 | Founder says | Do | Do not |
 | --- | --- | --- |
-| `commit+pr` | Commit, push, and open a **ready** PR (not a draft). Money, security or privacy PR: open it as a **Draft** (see below) | Merge |
-| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds. **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing |
+| `commit+pr` | Commit, push, and open a **Draft** PR, every PR. cursor[bot] merges a green PR that is ready (#5138), so mark it ready only right before the merge (section 4) | Merge, or mark it ready |
+| `… if ci pass merge it` | Also merge once `CI / CI gate` succeeds on a head that contains `origin/main` (section 4). **Do not ask again.** Money, security or privacy PR: only after its fresh review passes too | Merge while the gate is red, queued, or missing, or the branch is behind `main` |
 | `… cleanup worktree and branch` | Also delete the remote and local branch, the worktree, and this session's leftovers | Leave "that one too" for them to point out |
 | a bare "yes" to a multi-option question | Only the reversible option | Push, merge, or restart anything |
 
@@ -75,7 +75,7 @@ gh api repos/mygogocash/gogocash-monorepo --jq .permissions.push   # true
 ## 3. Open the PR
 
 ```bash
-gh pr create --repo mygogocash/gogocash-monorepo --base main --head <branch> \
+gh pr create --draft --repo mygogocash/gogocash-monorepo --base main --head <branch> \
   --title "<commit subject>" --body-file /tmp/pr-<branch>.md
 ```
 
@@ -108,9 +108,33 @@ gh api "repos/mygogocash/gogocash-monorepo/commits/<head-sha>/check-runs?filter=
 ```
 
 Keep polling until it prints `completed success`. No output means the gate has
-not started. If it fails, fix it, push, and poll again. Then merge, bound to the
-SHA you checked:
-`gh pr merge <n> --squash --match-head-commit <head-sha>`.
+not started. If it fails, fix it, push, and poll again.
+
+**Stale base.** A PR green on its own head can still break `main` after `main`
+moves (#5318 review, H1: a test that landed 32 s after the gate passed turned
+the merged tree red). The founder agreed on 2 Nov to require up-to-date
+branches on `main`. Before you mark it ready:
+
+```bash
+git fetch origin main && git merge-base --is-ancestor origin/main <head-sha>
+```
+
+If that fails, or `gh pr view <n> --json mergeStateStatus` says `BEHIND`, merge
+`origin/main` into the branch, push, and poll the gate again on the **new**
+head. Trust the git check: until the up-to-date rule is on, a branch that is
+behind reads `CLEAN` (#5284 was 17 commits behind on 2 Nov). After resolving a
+conflict, check no markers remain before `git add`, chained with `&&`:
+`! grep -rnE '^(<<<<<<<|>>>>>>>)' <files> && git add <files>`. The pre-commit
+hook also refuses staged markers (`scripts/check-conflict-markers.mjs`).
+
+Then mark it ready and merge, bound to the full SHA you checked:
+
+```bash
+gh pr ready <n> && gh pr merge <n> --squash --match-head-commit <head-sha>
+```
+
+If the merge does not land (`gh pr view <n> --json state` is not `MERGED`), put
+it back to Draft at once: `gh pr ready <n> --undo`.
 
 ### Several PRs in one go
 
@@ -139,15 +163,16 @@ Founder rule (26 Oct 2026): CI turns green long before a review round finishes,
 and a green ready PR gets merged from the GitHub page. #4085 merged with a known
 HIGH bug that way.
 
-1. Open as a Draft: `gh pr create --draft …` (or `gh pr ready <n> --undo`).
-   GitHub disables Merge on drafts; CI still runs.
+1. It opens as a Draft, like every PR (`gh pr ready <n> --undo` if it was
+   not). GitHub disables Merge on drafts; CI still runs.
 2. Run a fresh-context review (a separate agent that has not seen your
    reasoning). Give it the diff, the facts, and what to attack. It writes its
    report to a file and returns a short verdict.
 3. Fix its findings, then run round 2 on the fix commit. Fixes can break things
    too.
-4. Mark ready (`gh pr ready <n>`) only when the review passes **and** the gate is
-   green; update the PR body with both. Then the founder's merge words apply.
+4. When the review passes **and** the gate is green, update the PR body with
+   both. Then the founder's merge words apply, and section 4 marks it ready
+   right before the merge.
 
 Prove the tests are not confirming their own premise: break each piece of the
 fix on purpose and check that a test goes red. Restore from a backup copy, not

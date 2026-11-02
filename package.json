@@ -97,7 +97,7 @@
     "test:lessons": "node --test scripts/check-lessons.test.mjs",
     "check:links": "node scripts/check-markdown-links.mjs",
     "check:hidden-code": "node scripts/check-hidden-code.mjs",
-    "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs",
+    "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs scripts/check-conflict-markers.test.mjs",
     "check:hidden-code:branches": "node scripts/check-hidden-code.mjs --each-ref refs/remotes/origin/",
     "check:provenance": "node scripts/check-commit-provenance.mjs",
     "test:provenance": "node --test scripts/check-commit-provenance.test.mjs",

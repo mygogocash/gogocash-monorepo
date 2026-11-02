@@ -19,6 +19,11 @@ Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**. SKIPPED
 siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not merge
 while the gate is QUEUED or IN_PROGRESS.
 
+The PR is a Draft until this step, and its branch must contain `origin/main`.
+Run the stale-base check in `gogocash-ship-pr` section 4 first, then
+`gh pr ready <n>` right before the merge, and `gh pr ready <n> --undo` if the
+merge does not land.
+
 House merge is **squash**, bound to the checked SHA:
 
 ```bash
@@ -35,8 +40,10 @@ gh api -X PUT repos/mygogocash/gogocash-monorepo/pulls/<n>/merge \
 ```
 
 Label `automerge` is the standing "squash when green" instruction
-(`.depot/workflows/automerge.yml`). Do not also push the feature branch onto
-`preview`.
+(`.depot/workflows/automerge.yml`). It skips drafts, does not run again when a
+draft is marked ready (it runs on `labeled` and `synchronize`), and checks only
+the head, not the base. So: stale-base check, `gh pr ready`, then the label.
+Do not also push the feature branch onto `preview`.
 
 Squash-merging a **lane-reconcile** PR that must restore orphan commits is
 the exception — that needs a true merge commit. See deploy-lanes
