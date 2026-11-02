@@ -901,6 +901,12 @@ export class QuestConversionLifecycleService {
       base_payout: number(conversion.base_payout),
       bonus_payout: number(conversion.bonus_payout),
       quest_synthetic_reward: conversion.quest_synthetic_reward === true,
+      // #4336 review round 2 (MR2-2): the account whose tag or click made a
+      // moved or forwarded order, so the quest referral half reads the same
+      // friend as the cash bonus. Only on such rows; not in the payload hash.
+      ...(conversion.merged_from_user_id != null
+        ? { merged_from_user_id: String(conversion.merged_from_user_id) }
+        : {}),
       ...immutableAttributionBundle(conversion),
     };
   }

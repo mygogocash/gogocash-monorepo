@@ -51,6 +51,9 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       exec: jest.fn().mockResolvedValue(thaiMember),
     })),
     findOneAndUpdate: jest.fn(),
+    // #4336 (founder answer 3 B): the accounts merged into the member. None.
+    find: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) })),
+    updateMany: jest.fn(),
   };
   const session = {
     withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
@@ -171,6 +174,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       status: 'scheduled',
       deletionScheduledFor: expect.any(String),
       anonymizedAt: null,
+      mergedAccountIds: [],
     });
     expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);

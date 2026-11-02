@@ -1,5 +1,11 @@
 import { Types } from 'mongoose';
 
+import {
+  resolveMergedUserId,
+  storedObjectId,
+  type MergeLinkRow,
+} from './merged-account';
+
 /**
  * The inviter-chain walk behind every door that writes `User.referred_by`
  * (#2608).
@@ -104,18 +110,41 @@ export interface ReferredByLookup {
   };
 }
 
+type InviterRow = MergeLinkRow & { referred_by?: unknown };
+
 /**
- * One hop of the walk against the member collection: `_id` and `referred_by`
- * only, never the rest of the member.
+ * One hop of the walk against the member collection: `_id`, `referred_by`
+ * and the merge pointer only, never the rest of the member.
+ *
+ * #4336 review round 1 money L3: an inviter that was merged into another
+ * account is that account (`referred_by` keeps naming the closed one), so a
+ * hop follows the merge pointer before the walk compares it. Otherwise a
+ * loop through a merged account (K invited by C, C merged into K) was
+ * "clear". The pointer is read raw (lean), and a merge link that cannot be
+ * followed throws, so the walk fails closed. Each walk reads a row once.
  */
 export function referredByReader(userModel: ReferredByLookup): ReferredByRead {
+  const rows = new Map<string, Promise<InviterRow | null>>();
+  const read = (id: Types.ObjectId): Promise<InviterRow | null> => {
+    const key = id.toHexString();
+    let row = rows.get(key);
+    if (!row) {
+      row = userModel
+        .findById(id)
+        .select('_id referred_by merged_into_user_id')
+        .lean()
+        .exec() as Promise<InviterRow | null>;
+      rows.set(key, row);
+    }
+    return row;
+  };
   return async (userId: string) => {
     if (!Types.ObjectId.isValid(userId)) return null;
-    const row = await userModel
-      .findById(new Types.ObjectId(userId))
-      .select('_id referred_by')
-      .lean()
-      .exec();
-    return (row as { referred_by?: unknown } | null)?.referred_by ?? null;
+    const row = await read(new Types.ObjectId(userId));
+    const next = row?.referred_by ?? null;
+    const nextId =
+      typeof next === 'string' ? storedObjectId(next.trim()) : null;
+    if (!nextId) return next;
+    return (await resolveMergedUserId(nextId, read)).toHexString();
   };
 }

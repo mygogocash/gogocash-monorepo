@@ -34,6 +34,9 @@ export const AUTH_FLOW_ERROR_CODES = [
   'AGE_ATTESTATION_REQUIRED',
   'PHONE_LINK_REQUIRED',
   'EMAIL_LINK_REQUIRED',
+  // A closed (merged) account's phone or password refused by the kept
+  // account's own check (#4336). The app shows its generic sign-in copy.
+  'MERGED_SIGN_IN_REFUSED',
   // Email change refusals (apps/app/src/auth/emailLink.ts).
   'NO_CURRENT_EMAIL',
   'CURRENT_EMAIL_MISMATCH',

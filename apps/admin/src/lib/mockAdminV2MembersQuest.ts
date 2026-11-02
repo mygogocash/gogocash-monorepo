@@ -927,7 +927,10 @@ function deleteMemberData(body: unknown, path: string): MockApiResult {
   return deletionAnswer("scheduled", scheduled);
 }
 
-/** The answer's three keys from the member's state; 201, as the API. */
+/**
+ * The answer's keys from the member's state; 201, as the API. No mock member
+ * has an account merged into it (#4336), so `mergedAccountIds` is empty.
+ */
 function deletionAnswer(
   status: AdminV2MemberDeletionResponse["status"],
   state: AdminV2MemberDeletionState,
@@ -936,6 +939,7 @@ function deletionAnswer(
     status,
     deletionScheduledFor: state.deletionScheduledFor,
     anonymizedAt: state.anonymizedAt,
+    mergedAccountIds: [],
   };
   return { status: 201, body: answer };
 }

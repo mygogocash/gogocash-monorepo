@@ -1,9 +1,20 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { UserSchema } from 'src/user/schemas/user.schema';
 
 import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { AccountRegistrationService } from './account-registration.service';
+
+/**
+ * #4336 review round 1 money L4: a read WITHOUT `lean` returns a full
+ * Mongoose document, as production does; it drops a merge pointer it cannot
+ * cast. Reads by id answer through it unless they ask for `lean`.
+ */
+const HydratingUserModel = mongoose.model(
+  'AccountRegistrationSpecUser',
+  UserSchema,
+);
 
 describe('AccountRegistrationService', () => {
   const originalEnv = process.env;
@@ -20,6 +31,12 @@ describe('AccountRegistrationService', () => {
       referrer?: Record<string, unknown> | null;
       /** Owner of a looked-up short referral code; default none. */
       codeOwner?: Record<string, unknown> | null;
+      /**
+       * #4336 slice C: accounts an `_id` lookup finds by id (a merge chain).
+       * When set, an `_id` lookup answers from this list, and an id not in it
+       * is no account.
+       */
+      accounts?: Record<string, unknown>[];
       topologyError?: Error;
       pointWriteError?: Error;
       acceptanceWriteError?: Error;
@@ -50,14 +67,41 @@ describe('AccountRegistrationService', () => {
       endSession: jest.fn().mockResolvedValue(undefined),
     };
     const connection = { startSession: jest.fn().mockResolvedValue(session) };
+    const accountById = (id: unknown) => {
+      if (options.accounts) {
+        return (
+          options.accounts.find(
+            (account) => String(account._id) === String(id),
+          ) ?? null
+        );
+      }
+      return options.referrer === undefined
+        ? { _id: referrerId, disabled: false }
+        : options.referrer;
+    };
+    const asRead = (
+      row: Record<string, unknown> | null,
+      queryOptions: unknown,
+    ) =>
+      row &&
+      options.accounts &&
+      (queryOptions as { lean?: unknown } | undefined)?.lean !== true
+        ? HydratingUserModel.hydrate(row)
+        : row;
     const userModel = {
-      findOne: jest.fn().mockImplementation(async (filter) => {
-        if (filter.id_firebase) return options.existing ?? null;
-        if (filter.referral_code) return options.codeOwner ?? null;
-        return options.referrer === undefined
-          ? { _id: referrerId, disabled: false }
-          : options.referrer;
-      }),
+      findOne: jest
+        .fn()
+        .mockImplementation(async (filter, _projection, queryOptions) => {
+          if (filter.id_firebase) return options.existing ?? null;
+          if (filter.referral_code) return options.codeOwner ?? null;
+          return asRead(accountById(filter._id), queryOptions);
+        }),
+      // #4336 review round 1: the raw merge-link reads.
+      findById: jest
+        .fn()
+        .mockImplementation(async (id, _projection, queryOptions) =>
+          asRead(accountById(id), queryOptions),
+        ),
       create: jest.fn().mockResolvedValue([
         {
           _id: refereeId,
@@ -926,11 +970,12 @@ describe('AccountRegistrationService', () => {
       mocks.service.registerVerified({ ...input(), referral_id: 'K7M2QX' }),
     ).resolves.toMatchObject({ created: true });
 
-    // The code lookup uses the canonical stored form.
+    // The code lookup uses the canonical stored form, and reads the owner raw
+    // (lean, #4336 review round 1 money L4).
     expect(mocks.userModel.findOne).toHaveBeenCalledWith(
       { referral_code: 'K7M2QX' },
-      null,
-      expect.anything(),
+      { _id: 1, merged_into_user_id: 1 },
+      expect.objectContaining({ lean: true }),
     );
     expect(mocks.userModel.create).toHaveBeenCalledWith(
       [expect.objectContaining({ referred_by: referrerId.toHexString() })],
@@ -938,6 +983,109 @@ describe('AccountRegistrationService', () => {
     );
     // Attribution is the whole effect — no signup bonus rides along with it.
     expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  describe('an invite from a closed (merged) account (#4336 slice C)', () => {
+    const keptId = new Types.ObjectId();
+    const closedId = new Types.ObjectId();
+    const middleId = new Types.ObjectId();
+
+    it('given the short code of a closed account > then the friend is attributed to the kept account', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      delete process.env.MEMBER_MERGE_ENABLED;
+      const mocks = makeService({
+        codeOwner: { _id: closedId, merged_into_user_id: keptId },
+        accounts: [{ _id: keptId }],
+      });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: 'K7M2QX',
+      });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ referred_by: keptId.toHexString() })],
+        expect.anything(),
+      );
+    });
+
+    it('given an invite link naming a closed account in a chain (A into B, B into C) > then the friend is attributed to C', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService({
+        accounts: [
+          { _id: closedId, merged_into_user_id: middleId.toHexString() },
+          { _id: middleId, merged_into_user_id: keptId },
+          { _id: keptId },
+        ],
+      });
+
+      await mocks.service.registerVerified({
+        ...input(),
+        referral_id: closedId.toHexString(),
+      });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ referred_by: keptId.toHexString() })],
+        expect.anything(),
+      );
+    });
+
+    it('given an invite link naming a closed account whose pointer is malformed > then no referral, never the closed account (review round 1 money L4)', async () => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService({
+        accounts: [{ _id: closedId, merged_into_user_id: 'Somchai' }],
+      });
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          referral_id: closedId.toHexString(),
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.not.objectContaining({ referred_by: expect.anything() })],
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['a malformed pointer', 'Somchai'],
+      ['a pointer to no account', new Types.ObjectId()],
+    ])(
+      'given the inviter holds %s > then no referral, and the sign-up still succeeds',
+      async (_label, pointer) => {
+        process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+        const viaCode = makeService({
+          codeOwner: { _id: closedId, merged_into_user_id: pointer },
+          accounts: [],
+        });
+        await expect(
+          viaCode.service.registerVerified({
+            ...input(),
+            referral_id: 'K7M2QX',
+          }),
+        ).resolves.toMatchObject({ created: true });
+        expect(viaCode.userModel.create).toHaveBeenCalledWith(
+          [expect.not.objectContaining({ referred_by: expect.anything() })],
+          expect.anything(),
+        );
+
+        const viaLink = makeService({
+          accounts: [{ _id: closedId, merged_into_user_id: pointer }],
+        });
+        await expect(
+          viaLink.service.registerVerified({
+            ...input(),
+            referral_id: closedId.toHexString(),
+          }),
+        ).resolves.toMatchObject({ created: true });
+        expect(viaLink.userModel.create).toHaveBeenCalledWith(
+          [expect.not.objectContaining({ referred_by: expect.anything() })],
+          expect.anything(),
+        );
+      },
+    );
   });
 
   it('ignores an unknown short code without blocking account creation', async () => {

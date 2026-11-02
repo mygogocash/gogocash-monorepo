@@ -28,6 +28,9 @@ type TestHandoffDeleteFilter = {
 
 function makeService() {
   const userService = {
+    // #4336 review round 1 F2: the raw merge-link read every sign-in,
+    // refresh and hand-off makes. Default: never merged.
+    findMergeLink: jest.fn(async (id: unknown) => ({ _id: id })),
     findOne: jest.fn().mockResolvedValue({
       _id: { toString: () => USER_ID },
       email: 'member@gogocash.co',
