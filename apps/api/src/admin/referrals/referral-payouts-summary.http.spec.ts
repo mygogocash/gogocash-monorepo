@@ -11,6 +11,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import {
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
+  ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
   ADMIN_V2_SUMMARY_PATHS,
 } from '@gogocash/contracts';
 import request from 'supertest';
@@ -167,6 +168,26 @@ describe('GET /admin/referral-payouts/summary over HTTP (#4361)', () => {
     );
   });
 
+  /*
+   * #4195 BE-30b: the summary takes the list's own filters, so it takes the
+   * list's `state` too and hands it on; the service ignores it, so picking a
+   * frame never zeroes the other (pinned in referral-payouts-summary.spec.ts).
+   */
+  it.each(['paid', 'not_paid'])(
+    "takes the list's state=%s and hands the query on in the scope this request resolves to",
+    async (state) => {
+      const res = await request(app.getHttpServer())
+        .get(PATH)
+        .query({ state, search: '700003' })
+        .expect(200);
+      expect(res.body).toEqual(ANSWER);
+      expect(service.referralPayoutsSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ state, search: '700003' }),
+        TH_ONLY,
+      );
+    },
+  );
+
   it.each([
     [
       "the unpaid list's reason",
@@ -174,9 +195,11 @@ describe('GET /admin/referral-payouts/summary over HTTP (#4361)', () => {
       'property reason should not exist',
     ],
     [
-      'a frame as a filter',
-      { state: 'paid' },
-      'property state should not exist',
+      // #4195 BE-30b: the list takes `state` now, so its summary does too;
+      // a value that is no frame is still refused.
+      'a state that is no frame',
+      { state: 'pending' },
+      ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE,
     ],
     [
       'a page that is not a number',
@@ -206,6 +229,90 @@ describe('GET /admin/referral-payouts/summary over HTTP (#4361)', () => {
     expect(res.status).toBe(500);
     expect(res.body.summary).toBeUndefined();
     expect(JSON.stringify(res.body)).not.toContain('exceeded time limit');
+  });
+
+  /*
+   * #4195 BE-30b: the ledger itself (and its CSV export, which is this list
+   * read with a larger limit) takes `state`, the split the two frames count.
+   */
+  describe('the ledger state filter (#4195 BE-30b)', () => {
+    const LEDGER = '/admin/referral-payouts';
+
+    it.each(['paid', 'not_paid'])(
+      'takes state=%s with the other keys and gives the service the query as sent, in the scope this request resolves to',
+      async (state) => {
+        await request(app.getHttpServer())
+          .get(LEDGER)
+          .query({
+            state,
+            search: '700003',
+            from: '2026-11-01',
+            to: '2026-11-30',
+            page: '2',
+            limit: '1000',
+          })
+          .expect(200);
+        expect(service.listPayouts).toHaveBeenCalledWith(
+          {
+            state,
+            search: '700003',
+            from: '2026-11-01',
+            to: '2026-11-30',
+            page: '2',
+            limit: '1000',
+          },
+          TH_ONLY,
+        );
+        expect(scope.resolveFromRequest).toHaveBeenCalledWith(
+          expect.objectContaining({ user: ADMIN }),
+        );
+      },
+    );
+
+    it.each([
+      ['a row state', 'pending'],
+      ['the other row state', 'voided'],
+      ['another case', 'PAID'],
+      ['a blank', ''],
+    ])(
+      'refuses %s (%p) with 400 in the contract words, before the scope or the ledger',
+      async (_label, state) => {
+        const res = await request(app.getHttpServer())
+          .get(LEDGER)
+          .query({ state })
+          .expect(400);
+        expect(res.body.message).toBe(ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE);
+        expect(scope.resolveFromRequest).not.toHaveBeenCalled();
+        expect(service.listPayouts).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a repeated state in the contract words', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`${LEDGER}?state=paid&state=not_paid`)
+        .expect(400);
+      expect(res.body.message).toBe(ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE);
+      expect(service.listPayouts).not.toHaveBeenCalled();
+    });
+
+    it('reports a bad state before a bad page, the own key of the DTO first', async () => {
+      const res = await request(app.getHttpServer())
+        .get(LEDGER)
+        .query({ state: 'waiting', page: 'abc' })
+        .expect(400);
+      expect(res.body.message).toBe(
+        `${ADMIN_V2_REFERRAL_PAYOUT_STATE_MESSAGE}, page must be a number string`,
+      );
+    });
+
+    it("still refuses the unpaid list's reason", async () => {
+      const res = await request(app.getHttpServer())
+        .get(LEDGER)
+        .query({ reason: 'stuck' })
+        .expect(400);
+      expect(res.body.message).toContain('property reason should not exist');
+      expect(service.listPayouts).not.toHaveBeenCalled();
+    });
   });
 });
 

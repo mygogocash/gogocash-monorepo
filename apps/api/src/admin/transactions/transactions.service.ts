@@ -45,8 +45,43 @@ export interface UnifiedTransaction {
   date: string;
   offer_name?: string;
   flagged: boolean;
+  /**
+   * #4195 BE-31b: the note the admin sent with the last Flag or Remove flag,
+   * as stored. Absent when none is stored.
+   */
+  admin_flag_reason?: string;
   /** Why the system ended a withdrawal, when it did (#3473). */
   rejection_code?: WithdrawRejectionCode;
+}
+
+/**
+ * #4195 BE-31b: the admin's flag note as a row field, only when one is
+ * stored. It is `admin_flag_reason`, written by `flagTransaction` on Flag
+ * and on Remove flag, and never the system's own `flag_reason`.
+ */
+function adminFlagNoteOf(doc: { admin_flag_reason?: unknown }): {
+  admin_flag_reason?: string;
+} {
+  const note = doc.admin_flag_reason;
+  return typeof note === 'string' && note.trim() !== ''
+    ? { admin_flag_reason: note }
+    : {};
+}
+
+/** A whole User ID: 24 hex characters, once trimmed and lower-cased. */
+const MEMBER_ID_HEX = /^[0-9a-f]{24}$/;
+
+/**
+ * #4195 BE-31b: the clause a search adds to find a member's rows by a whole
+ * User ID, `user_id` matched exactly; none when the search is not one. Part
+ * of an id, or a longer value, adds nothing, so it never finds a row by its
+ * member. Email and username are never searched.
+ */
+function memberIdClauses(search: string): { user_id: Types.ObjectId }[] {
+  const candidate = search.trim().toLowerCase();
+  return MEMBER_ID_HEX.test(candidate)
+    ? [{ user_id: new Types.ObjectId(candidate) }]
+    : [];
 }
 
 /**
@@ -140,6 +175,9 @@ export class TransactionsService {
    * the page, so `total` and `totalPages` count only the rows kept. They only
    * narrow: a kept row is the row the unfiltered list shows, its amount and
    * currency as stored.
+   *
+   * #4195 BE-31b: each row carries the admin's flag note when one is stored,
+   * and `search` also finds a member's rows by a whole User ID.
    */
   async findAll(
     query: {
@@ -426,6 +464,7 @@ export class TransactionsService {
       filter.$or = [
         { offer_name: { $regex: safeSearch, $options: 'i' } },
         { aff_sub1: { $regex: safeSearch, $options: 'i' } },
+        ...memberIdClauses(search),
       ];
     }
 
@@ -447,6 +486,7 @@ export class TransactionsService {
       filter.$or = [
         { account_name: { $regex: safeSearch, $options: 'i' } },
         { bank_name: { $regex: safeSearch, $options: 'i' } },
+        ...memberIdClauses(search),
       ];
     }
 
@@ -468,6 +508,7 @@ export class TransactionsService {
         String(c.datetime_conversion ?? ''),
       offer_name: c.offer_name,
       flagged: c.flagged ?? false,
+      ...adminFlagNoteOf(c),
     };
   }
 
@@ -481,6 +522,7 @@ export class TransactionsService {
       status: w.status ?? '',
       date: w.createdAt?.toISOString?.() ?? String(w.createdAt ?? ''),
       flagged: w.flagged ?? false,
+      ...adminFlagNoteOf(w),
       rejection_code: w.rejection_code,
     };
   }

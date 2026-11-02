@@ -25,7 +25,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ReferralsService } from './referrals.service';
 import {
   ReferralInsightsQueryDto,
-  ReferralPayoutQueryDto,
+  ReferralPayoutListQueryDto,
   ReferralQueryDto,
   ReferralUnpaidQueryDto,
   ReferralUserQueryDto,
@@ -85,11 +85,14 @@ export class ReferralsController {
    * The payout ledger: every referral bonus actually paid. Read-only, so
    * `viewer` — the same bar as the receipt it opens from, and the same money it
    * describes. Thailand-only, enforced in the service.
+   *
+   * #4195 BE-30b: `state` keeps one frame's rows, paid or waiting-or-voided
+   * (`ReferralPayoutListQueryDto`).
    */
   @Roles('viewer')
   @Get('referral-payouts')
   async listPayouts(
-    @Query() query: ReferralPayoutQueryDto,
+    @Query() query: ReferralPayoutListQueryDto,
     @Req() req?: Request,
   ) {
     return this.referralsService.listPayouts(
@@ -105,11 +108,14 @@ export class ReferralsController {
    * Thailand-only in the service like the ledger. Stricter than the ledger in
    * two ways: a session with no admin identity is refused first, and without
    * the scope service nothing is counted as head office.
+   *
+   * #4195 BE-30b: it takes the ledger's own query, `state` included, and the
+   * service ignores `state`, so picking a frame never zeroes the other.
    */
   @Roles('viewer')
   @Get('referral-payouts/summary')
   async listPayoutsSummary(
-    @Query() query: ReferralPayoutQueryDto,
+    @Query() query: ReferralPayoutListQueryDto,
     @Req() req: Request,
   ) {
     requireAdminActor(req);

@@ -249,10 +249,31 @@ export interface AdminV2CreditScoresSummary {
   asOf: string;
 }
 
-/** Page 26, this Bangkok calendar month. `superadmin`. */
+/**
+ * Page 26, this Bangkok calendar month (the month `asOf` falls in).
+ * `superadmin`. Both counts take the list's query and the admin's country
+ * scope; `left_this_month` drops the list's `status`, which its frame sets.
+ * An admin whose assignment resolves to no country gets zeros (paid still
+ * null while the billing record is not recording), as the list lists no
+ * rows.
+ */
 export interface AdminV2MembershipCounts {
+  /**
+   * Memberships that ended this month and have not come back: status
+   * `expired` with its end date in the month (the time ran out, a free trial
+   * that was not continued, or the account was deleted), or status
+   * `cancelled` with its cancel date in the month (an admin cancel).
+   */
   left_this_month: number;
-  paid_this_month: number;
+  /**
+   * GoGoPass members charged this month: a first payment or a renewal above
+   * 0 in production, dated by the purchase time, each member once, among the
+   * members the list holds. A free-trial start is not a charge; a charge
+   * refunded later still counts. Null while the GoGoPass billing record
+   * (#4069) is not recording (its switch is off, or its indexes are not
+   * built): the frame says "Not recorded yet", never 0.
+   */
+  paid_this_month: number | null;
 }
 
 export interface AdminV2MembershipSummary {
@@ -278,9 +299,22 @@ export const ADMIN_V2_PRODUCT_ACCESS_PRODUCTS = ["spend", "compare"] as const;
 export type AdminV2ProductAccessProduct =
   (typeof ADMIN_V2_PRODUCT_ACCESS_PRODUCTS)[number];
 
-/** Page 29, per product. `viewer`. */
+/**
+ * Page 29, per product. `viewer`, like the Product access list. Each figure
+ * covers every country where its product is on, so the block goes only to
+ * an admin whose countries include every country where either product is
+ * on (head office always). Any other admin, and one whose assignment
+ * resolves to no country, gets 403 with `ADMIN_V2_OUT_OF_SCOPE_MESSAGE` and
+ * neither figure.
+ */
 export interface AdminV2ProductAccessItemCounts {
-  /** Active members in the countries where the product is on: who "Everyone" reaches. */
+  /**
+   * Who "Everyone" reaches: the accounts placed in a country where the
+   * product is on (its app menu switch is live) that are not switched off,
+   * so can still sign in. An account with no stored market counts as TH.
+   * GoGoCompare's "Everyone" also opens it to visitors who are not signed
+   * in; they are not counted. 0 when the product is on in no country.
+   */
   everyone_reach: number;
 }
 

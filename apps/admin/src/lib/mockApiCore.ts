@@ -110,6 +110,9 @@ import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
+import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
+import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
+import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -2536,7 +2539,12 @@ function handleMockGET(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -6233,16 +6241,46 @@ async function handleMockPATCH(
   }
 
   if (joined === "point/admin-referral-programme") {
+    /*
+     * #5239: the API's refusals in its own words and order: the DTO's field
+     * rules (the global pipe runs first), then the payouts hold saved on its
+     * own, then the service's period rules on the record the save would leave
+     * behind.
+     */
+    const fieldRefusal = mockBonusPeriodFieldRefusal(b);
+    if (fieldRefusal) return jsonErr(400, { message: fieldRefusal });
+    if (
+      typeof b.referral_bonus_paused === "boolean" &&
+      Object.keys(b).some(
+        (field) => field !== "referral_bonus_paused" && b[field] !== undefined,
+      )
+    ) {
+      return jsonErr(400, { message: MOCK_REFERRAL_HOLD_ALONE_MESSAGE });
+    }
+    const ruleRefusal = mockBonusPeriodRuleRefusal(b);
+    if (ruleRefusal) return jsonErr(400, { message: ruleRefusal });
+
     for (const [field, value] of Object.entries(b)) {
       /*
        * The campaign fields are the only ones here that can be CLEARED, so
        * they cannot ride the copy/number loop below: that loop reads an empty
        * value as "no change", which would leave yesterday's campaign quietly
-       * running after an operator emptied the boxes to switch it off.
+       * running after an operator emptied the boxes to switch it off. Dates
+       * are kept as the API answers them, ISO instants.
        */
       if (field.startsWith("bonus_period_")) {
-        if (value === null || value === "") delete mockReferralCampaign[field];
-        else mockReferralCampaign[field] = value as string | number;
+        if (value === null) delete mockReferralCampaign[field];
+        else if (typeof value === "string") {
+          mockReferralCampaign[field] = new Date(value).toISOString();
+        } else mockReferralCampaign[field] = value as number;
+        continue;
+      }
+      // #5239: the two switches, kept as booleans the way the API keeps them.
+      if (
+        field === "referral_bonus_enabled" ||
+        field === "referral_bonus_paused"
+      ) {
+        if (typeof value === "boolean") mockReferralSwitches[field] = value;
         continue;
       }
       if (typeof value === "number" && field.startsWith("inviter_")) {
@@ -6258,7 +6296,12 @@ async function handleMockPATCH(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward, ...mockReferralCampaign },
+      reward: {
+        ...mockReferralReward,
+        ...mockReferralSwitches,
+        ...MOCK_NO_BONUS_PERIOD,
+        ...mockReferralCampaign,
+      },
       errors: [],
     });
   }
@@ -6294,6 +6337,141 @@ const mockReferralReward: Record<string, number> = {
  * everyday number applies inside the window too".
  */
 const mockReferralCampaign: Record<string, string | number> = {};
+
+/**
+ * #5239: the two switches, in this process, as booleans the way the API keeps
+ * them. Seeded with the API's defaults: the bonus off and payouts running.
+ */
+const mockReferralSwitches: Record<string, boolean> = {
+  referral_bonus_enabled: false,
+  referral_bonus_paused: false,
+};
+
+/** The period as the API answers it when none is set: four nulls (#5239). */
+const MOCK_NO_BONUS_PERIOD = {
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
+};
+
+/** SaveReferralProgrammeDto's words (apps/api/src/point/dto/save-referral-programme.dto.ts). */
+const MOCK_BONUS_PERIOD_WORDS = {
+  starts:
+    "bonus_period_starts_at must be a date like 2026-11-01, or null to clear it",
+  ends: "bonus_period_ends_at must be a date like 2026-11-30, or null to clear it",
+  conversions:
+    "bonus_period_max_conversions must be a whole number of 0 or more (0 means no limit), or null",
+  conversionsCeiling: "bonus_period_max_conversions cannot be more than 1000",
+  cap: "bonus_period_max_cap must be an amount of 0 or more (0 means no ceiling), or null",
+  capDecimals: "bonus_period_max_cap can have at most 2 decimal places",
+  capNegative: "bonus_period_max_cap cannot be negative. Use 0 for no ceiling.",
+  capCeiling: "bonus_period_max_cap cannot be more than 100000000",
+};
+
+/** ReferralProgrammeService's words (apps/api/src/point/referral-programme.service.ts). */
+const MOCK_REFERRAL_HOLD_ALONE_MESSAGE =
+  "Nothing was saved. Pausing or resuming payouts must be saved on its own, without other changes. Reload the page and try again.";
+const MOCK_BONUS_PERIOD_NOT_SAVED = "The special bonus period was not saved.";
+
+const MOCK_BONUS_PERIOD_DATE =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+
+/** A real calendar day, in one of the two shapes the API takes. */
+function mockIsBonusPeriodDate(value: unknown): boolean {
+  if (typeof value !== "string" || !MOCK_BONUS_PERIOD_DATE.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month - 1 &&
+    calendar.getUTCDate() === day &&
+    !Number.isNaN(new Date(value).getTime())
+  );
+}
+
+/** hasAtMostDecimalPlaces from apps/api/src/common/admin-money-amount.ts. */
+function mockHasAtMostDecimalPlaces(value: number, maximum: number): boolean {
+  const [coefficient, exponentRaw] = value.toString().toLowerCase().split("e");
+  const fractionLength = coefficient.split(".")[1]?.length ?? 0;
+  const exponent = exponentRaw === undefined ? 0 : Number(exponentRaw);
+  return (
+    Number.isSafeInteger(exponent) &&
+    Math.max(0, fractionLength - exponent) <= maximum
+  );
+}
+
+/**
+ * The DTO's refusal of a period field, in its words, or null. A value of the
+ * wrong type gets the type rule only; the API also lists its other rules.
+ */
+function mockBonusPeriodFieldRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const words: string[] = [];
+  const sent = (field: string) =>
+    body[field] !== undefined && body[field] !== null;
+  if (
+    sent("bonus_period_starts_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_starts_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.starts);
+  }
+  if (
+    sent("bonus_period_ends_at") &&
+    !mockIsBonusPeriodDate(body.bonus_period_ends_at)
+  ) {
+    words.push(MOCK_BONUS_PERIOD_WORDS.ends);
+  }
+  const conversions = body.bonus_period_max_conversions;
+  if (sent("bonus_period_max_conversions")) {
+    if (
+      typeof conversions !== "number" ||
+      !Number.isInteger(conversions) ||
+      conversions < 0
+    ) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversions);
+    } else if (conversions > 1000) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.conversionsCeiling);
+    }
+  }
+  const cap = body.bonus_period_max_cap;
+  if (sent("bonus_period_max_cap")) {
+    if (typeof cap !== "number" || !Number.isFinite(cap)) {
+      words.push(MOCK_BONUS_PERIOD_WORDS.cap);
+    } else {
+      if (!mockHasAtMostDecimalPlaces(cap, 2)) {
+        words.push(MOCK_BONUS_PERIOD_WORDS.capDecimals);
+      }
+      if (cap < 0) words.push(MOCK_BONUS_PERIOD_WORDS.capNegative);
+      if (cap > 100000000) words.push(MOCK_BONUS_PERIOD_WORDS.capCeiling);
+    }
+  }
+  return words.length > 0 ? words.join(", ") : null;
+}
+
+/** The service's period rules on the record the save would leave, or null. */
+function mockBonusPeriodRuleRefusal(
+  body: Record<string, unknown>,
+): string | null {
+  const dateAfter = (
+    field: "bonus_period_starts_at" | "bonus_period_ends_at",
+  ) => {
+    const value = field in body ? body[field] : mockReferralCampaign[field];
+    return typeof value === "string" ? new Date(value).getTime() : null;
+  };
+  const from = dateAfter("bonus_period_starts_at");
+  const to = dateAfter("bonus_period_ends_at");
+  if ((from === null) !== (to === null)) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} A special bonus period needs both dates. One on its own does nothing at all.`;
+  }
+  if (from !== null && to !== null && to < from) {
+    return `${MOCK_BONUS_PERIOD_NOT_SAVED} The period cannot end before it starts.`;
+  }
+  return null;
+}
 
 /**
  * The rate the preview quotes. Read off the mock fee singleton when it carries
@@ -7189,6 +7367,26 @@ export async function handleMockApiRequest(
   // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
   const heldConversionsHit = tryMockHeldConversionsRequest(input);
   if (heldConversionsHit) return heldConversionsHit;
+
+  // #4236: Invite claims board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-claims:<state>). Before
+  // mockAdminFeatures, which answers the same two routes for the classic page.
+  const inviteClaimsHit = tryMockInviteClaimsRequest(input);
+  if (inviteClaimsHit) return inviteClaimsHit;
+
+  // #4235: Invite funnel empty, error and refused states for the redesign
+  // page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-funnel:<state>). Before
+  // mockAdminFeatures, which answers the same route for the classic page.
+  const inviteFunnelHit = tryMockInviteFunnelRequest(input);
+  if (inviteFunnelHit) return inviteFunnelHit;
+
+  // #4233: Referral program, the Super Admin only rules, the pause and the
+  // drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=referral-program:<state>). Before
+  // mockAdminFeatures, which answers the frames, the table and one referral
+  // for the classic page, and before the core's own programme handlers.
+  const referralProgramHit = tryMockReferralProgramRequest(input);
+  if (referralProgramHit) return referralProgramHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
