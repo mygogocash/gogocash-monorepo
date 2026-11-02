@@ -10,6 +10,7 @@
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,6 +20,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { makeQueryClient } from "@/lib/query/queryClient";
 
 import { formatDateTimeParts } from "../format";
 import {
@@ -131,10 +134,11 @@ const SWITCH_ON: FeatureRow = {
   whenOff: "Members cannot buy GoGoPass.",
 };
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <GoGoPassPage />
@@ -144,6 +148,18 @@ function renderPage() {
 
 function lastMembersQuery(): unknown {
   return api.getGoGoPassMembers.mock.calls.at(-1)?.[0];
+}
+
+/** Every list read so far, in order. */
+function membersQueries(): unknown[] {
+  return api.getGoGoPassMembers.mock.calls.map(([query]) => query);
+}
+
+/** Lets real time pass: past the search box's 300 ms typing pause. */
+async function settle(ms = 400) {
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, ms));
+  });
 }
 
 async function membersTable() {
@@ -669,6 +685,129 @@ describe("GoGoPassPage: search, status and pager (AC 6)", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search members" }),
     ).toBeVisible();
+  });
+});
+
+/**
+ * On the app's own query client (`makeQueryClient`: a 2 minute `staleTime`,
+ * no refetch on mount), so a list page already read comes from the cache, as
+ * in the browser. Each test asserts every list read, not only the last one:
+ * each read is a logged personal-data read (`gogopass.members_viewed`).
+ */
+describe("GoGoPassPage: filters and paging, every list read (#5178, review L1, L2, L6 on #5134)", () => {
+  const statusBox = () => screen.getByRole("combobox", { name: "Status" });
+  const searchBox = () =>
+    screen.getByRole("searchbox", { name: "Search members" });
+
+  it.each([
+    [
+      "a status",
+      () => fireEvent.change(statusBox(), { target: { value: "cancelled" } }),
+      { status: "cancelled", page: 1, limit: 20 },
+    ],
+    [
+      "a search",
+      () => fireEvent.change(searchBox(), { target: { value: "niran" } }),
+      { q: "niran", page: 1, limit: 20 },
+    ],
+  ])(
+    "L6: %s picked on page 2 reads page 1 of the new filter only, never its page 2",
+    async (_name, pick, expected) => {
+      api.getGoGoPassMembers.mockResolvedValue(
+        membersPage(undefined, { total: 45 }),
+      );
+      renderPage(makeQueryClient());
+      await membersTable();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      await waitFor(() => {
+        expect(lastMembersQuery()).toStrictEqual({ page: 2, limit: 20 });
+      });
+      const before = membersQueries().length;
+
+      pick();
+      await waitFor(() => {
+        expect(lastMembersQuery()).toStrictEqual(expected);
+      });
+      await settle();
+      expect(membersQueries().slice(before)).toStrictEqual([expected]);
+    },
+  );
+
+  it("L1, L6: Clear filters with a search and a status clears both at once, with no read of the old search", async () => {
+    api.getGoGoPassMembers.mockImplementation(
+      async (query: { q?: string; status?: string }) =>
+        query.q || query.status ? membersPage([]) : membersPage(),
+    );
+    renderPage(makeQueryClient());
+    await membersTable();
+    fireEvent.change(statusBox(), { target: { value: "expired" } });
+    await screen.findByText("No members match this search");
+    fireEvent.change(searchBox(), { target: { value: "somchai" } });
+    await waitFor(() => {
+      expect(lastMembersQuery()).toStrictEqual({
+        q: "somchai",
+        status: "expired",
+        page: 1,
+        limit: 20,
+      });
+    });
+    await screen.findByText("No members match this search");
+    const before = membersQueries().length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    // The unfiltered first page is still in the cache, so nothing is read:
+    // above all, no read with the old search and no status.
+    expect(await membersTable()).toBeInTheDocument();
+    expect(searchBox()).toHaveValue("");
+    expect(statusBox()).toHaveValue("");
+    await settle();
+    expect(membersQueries().slice(before)).toStrictEqual([]);
+    expect(await membersTable()).toBeInTheDocument();
+  });
+
+  it("L2: a page past the end (the list shrank after Next) goes back to page 1 and reads it again: never No members yet", async () => {
+    let total = 45;
+    api.getGoGoPassMembers.mockImplementation(
+      async (query: { page: number }) =>
+        query.page === 1
+          ? membersPage(undefined, { total })
+          : membersPage([], { total, page: query.page }),
+    );
+    renderPage(makeQueryClient());
+    await membersTable();
+    expect(
+      screen.getByText("Showing 1 to 20 of 45 results"),
+    ).toBeInTheDocument();
+    const before = membersQueries().length;
+
+    // Members expire or are anonymized between the two reads.
+    total = 20;
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      await screen.findByText("Showing 1 to 20 of 20 results"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No members yet")).toBeNull();
+    // Page 1 is read again: the cached one still says 45.
+    expect(membersQueries().slice(before)).toStrictEqual([
+      { page: 2, limit: 20 },
+      { page: 1, limit: 20 },
+    ]);
+    expect(
+      (screen.getByRole("button", { name: "Next" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await settle();
+    expect(membersQueries().slice(before)).toHaveLength(2);
+  });
+
+  it("L2: the empty state is decided on meta.total: no rows on page 1 but a total above 0 keeps the table and its pager", async () => {
+    api.getGoGoPassMembers.mockResolvedValue(membersPage([], { total: 3 }));
+    renderPage(makeQueryClient());
+    expect(await membersTable()).toBeInTheDocument();
+    expect(screen.queryByText("No members yet")).toBeNull();
+    expect(screen.getByText("Showing 1 to 3 of 3 results")).toBeInTheDocument();
+    await settle();
+    expect(membersQueries()).toStrictEqual([{ page: 1, limit: 20 }]);
   });
 });
 

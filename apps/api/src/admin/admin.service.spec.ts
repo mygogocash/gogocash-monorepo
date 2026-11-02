@@ -12703,12 +12703,14 @@ describe('AdminService', () => {
         else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = value;
         try {
           feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+          // #5176: a row with a value above its limit, the only kind of row
+          // the warning (and so this wording) is shown on.
           offerModel.findById.mockReturnValue(
             makeQuery({
               _id: new Types.ObjectId().toString(),
               countries_iso: ['TH'],
               commissions: [{ Commission: '4.2%' }],
-              commission_store: 2.94,
+              commission_store: 4.9,
             }),
           );
 
@@ -12717,6 +12719,125 @@ describe('AdminService', () => {
           );
 
           expect(check.refuses_above).toBe(refuses);
+        } finally {
+          if (previous === undefined)
+            delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+          else process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = previous;
+        }
+      },
+    );
+
+    // #5176 (review L1 of #5142): at `1` the brand page says "New saves above
+    // it are refused." only on a row whose saves the switch refuses: not a
+    // Create Brand row (`manual`), and with a value an admin saves above its
+    // limit. Xtra shops and values with no partner rate are never refused.
+    const boostedXtraShop = {
+      shopId: 1001,
+      shopName: 'Boosted',
+      cashbackRate: 0.05,
+      commissionRateRaw: '0.042',
+    };
+    it.each([
+      [
+        'a Create Brand row (manual) with Cashback 4.9 on a copied 4.2%',
+        {
+          source: 'manual',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [],
+        { above: true, refuses: false },
+      ],
+      [
+        'an offer at its limit whose only finding above it is an Xtra shop',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+        },
+        [boostedXtraShop],
+        { above: true, refuses: false },
+      ],
+      [
+        'a Cashback with no partner rate to compare with',
+        { source: 'impact', commissions: [], commission_store: 4.9 },
+        [],
+        { above: false, refuses: false },
+      ],
+      [
+        'a Cashback at its limit',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+        },
+        [],
+        { above: false, refuses: false },
+      ],
+      [
+        'an Involve row with Cashback 4.9 on a 4.2% partner rate',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+      [
+        'an Xtra shop above its limit and a Cashback above it too',
+        {
+          source: 'involve',
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 4.9,
+        },
+        [boostedXtraShop],
+        { above: true, refuses: true },
+      ],
+      [
+        'an upsize rate above the limit on a row with no source (read as Involve)',
+        {
+          commissions: [{ Commission: '4.2%' }],
+          commission_store: 2.94,
+          upsize_special_commission: 3,
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+      [
+        'a USD 6.38 member amount on a USD 9.10 partner amount',
+        {
+          source: 'impact',
+          commissions: [{ Commission: 'USD 9.10' }],
+          product_type: [
+            { name: 'Plan', pay_in: 'cash', amount: 6.38, currency: 'USD' },
+          ],
+        },
+        [],
+        { above: true, refuses: true },
+      ],
+    ])(
+      'given the switch at 1 and %s > then refuses_above is only true where a save is refused',
+      async (_label, row, shops, expected) => {
+        const previous = process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;
+        process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED = '1';
+        try {
+          feeRateModel.findOne.mockReturnValue(makeQuery({ system: 30 }));
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: new Types.ObjectId().toString(),
+              countries_iso: ['TH'],
+              ...row,
+            }),
+          );
+          involveShopModel.find.mockReturnValue(makeQuery(shops));
+
+          const check = await service.getOfferMemberRateCheck(
+            new Types.ObjectId().toString(),
+          );
+
+          expect(check.above_partner).toBe(expected.above);
+          expect(check.refuses_above).toBe(expected.refuses);
         } finally {
           if (previous === undefined)
             delete process.env.MEMBER_RATE_CEILING_REFUSE_ENABLED;

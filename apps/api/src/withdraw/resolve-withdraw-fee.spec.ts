@@ -523,6 +523,108 @@ describe('applyWithdrawFeeCouponDiscount', () => {
     expect(result).toEqual({ ok: false, reason: 'coupon_expired' });
   });
 
+  describe('the coupon window edges (#5170)', () => {
+    // A coupon for 1 to 30 Nov on Bangkok days (UTC+7, no daylight saving):
+    // it starts at 00:00 on 1 Nov and ends at the last millisecond of 30 Nov,
+    // Bangkok time. The engine compares instants, so both edges count and the
+    // millisecond outside each edge does not. Every test passes `now`, so none
+    // reads the clock.
+    const startAt = new Date('2026-10-31T17:00:00.000Z');
+    const endAt = new Date('2026-11-30T16:59:59.999Z');
+    const applied = {
+      ok: true,
+      discount: 10,
+      finalFee: 10,
+      couponCode: 'SAVE10',
+      couponId: 'c1',
+      couponName: 'Save 10',
+    };
+
+    function applyAt(when: Date) {
+      return applyWithdrawFeeCouponDiscount({
+        baseFee: 20,
+        currency: 'THB',
+        method: 'bank_transfer',
+        coupon: coupon({ start_at: startAt, end_at: endAt }),
+        userRedemptionCount: 0,
+        now: when,
+      });
+    }
+
+    it('applyWithdrawFeeCouponDiscount > given 1 ms before the start > then coupon_not_started', () => {
+      expect(applyAt(new Date('2026-10-31T16:59:59.999Z'))).toEqual({
+        ok: false,
+        reason: 'coupon_not_started',
+      });
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given now is exactly the start > then the coupon applies', () => {
+      expect(applyAt(new Date('2026-10-31T17:00:00.000Z'))).toEqual(applied);
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given 23:30 on 30 Nov in Bangkok > then the coupon applies', () => {
+      const when = new Date('2026-11-30T23:30:00.000+07:00');
+      expect(when.toISOString()).toBe('2026-11-30T16:30:00.000Z');
+      expect(applyAt(when)).toEqual(applied);
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given now is exactly the end > then the coupon applies', () => {
+      expect(applyAt(new Date('2026-11-30T16:59:59.999Z'))).toEqual(applied);
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given 1 ms after the end > then coupon_expired', () => {
+      expect(applyAt(new Date('2026-11-30T17:00:00.000Z'))).toEqual({
+        ok: false,
+        reason: 'coupon_expired',
+      });
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given 00:30 on 1 Dec in Bangkok, still 30 Nov in UTC > then coupon_expired', () => {
+      const when = new Date('2026-12-01T00:30:00.000+07:00');
+      expect(when.toISOString()).toBe('2026-11-30T17:30:00.000Z');
+      expect(applyAt(when)).toEqual({ ok: false, reason: 'coupon_expired' });
+    });
+
+    describe('a coupon on UTC days, as the classic page saved it before #5157 (#5215)', () => {
+      // Before #5157 the classic page saved a 1 to 30 Nov coupon on UTC days,
+      // from 00:00:00.000Z on 1 Nov to 23:59:59.000Z on 30 Nov, and such a row
+      // keeps that window until its dates change. Both edges fall inside a
+      // Bangkok day (07:00 on 1 Nov and 06:59:59 on 1 Dec), so comparing
+      // Bangkok calendar days would let this coupon apply 7 hours before its
+      // start and about 17 hours after its end. The engine compares instants.
+      // Every test passes `now`, so none reads the clock.
+      const utcStartAt = new Date('2026-11-01T00:00:00.000Z');
+      const utcEndAt = new Date('2026-11-30T23:59:59.000Z');
+
+      function applyUtcDayCouponAt(when: Date) {
+        return applyWithdrawFeeCouponDiscount({
+          baseFee: 20,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon: coupon({ start_at: utcStartAt, end_at: utcEndAt }),
+          userRedemptionCount: 0,
+          now: when,
+        });
+      }
+
+      it('applyWithdrawFeeCouponDiscount > given 1 ms before a UTC-day start, the same Bangkok day (1 Nov) > then coupon_not_started', () => {
+        const when = new Date('2026-10-31T23:59:59.999Z');
+        expect(applyUtcDayCouponAt(when)).toEqual({
+          ok: false,
+          reason: 'coupon_not_started',
+        });
+      });
+
+      it('applyWithdrawFeeCouponDiscount > given 1 s after a UTC-day end, the same Bangkok day (1 Dec) > then coupon_expired', () => {
+        const when = new Date('2026-12-01T00:00:00.000Z');
+        expect(applyUtcDayCouponAt(when)).toEqual({
+          ok: false,
+          reason: 'coupon_expired',
+        });
+      });
+    });
+  });
+
   it('applyWithdrawFeeCouponDiscount > given exhausted quantity > then rejects', () => {
     const result = applyWithdrawFeeCouponDiscount({
       baseFee: 20,

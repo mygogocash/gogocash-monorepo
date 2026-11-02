@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { DiscoverService } from './discover.service';
@@ -57,6 +61,19 @@ describe('DiscoverService', () => {
       expect.objectContaining({
         $push: expect.any(Object),
       }),
+      { upsert: true, returnDocument: 'after' },
+    );
+  });
+
+  it('bumps __v on every add so a concurrent reorder save is refused (#5133 L1)', async () => {
+    model.findOneAndUpdate.mockResolvedValue({
+      type: 'trending_offer',
+      items: [{ offer_id: '10' }],
+    });
+    await service.addItem('trending_offer', { offer_id: '10' });
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      { type: 'trending_offer' },
+      expect.objectContaining({ $inc: { __v: 1 } }),
       { upsert: true, returnDocument: 'after' },
     );
   });
@@ -177,6 +194,71 @@ describe('DiscoverService', () => {
       expect(section.save).not.toHaveBeenCalled();
       expect(section.items).toHaveLength(3);
       expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('accepts the same offer_id twice when the section holds it twice (#5133 L4a)', async () => {
+      const section: any = {
+        type: 'trending_offer',
+        items: [
+          { offer_id: 'a', custom_title: 'first', sort_order: 0 },
+          { offer_id: 'a', custom_title: 'second', sort_order: 1 },
+          { offer_id: 'b', custom_title: 'only', sort_order: 2 },
+        ],
+        save: jest.fn().mockResolvedValue(undefined),
+      };
+      model.findOne.mockResolvedValue(section);
+      await expect(
+        service.reorderItems(
+          'trending_offer',
+          ['b', 'a', 'a'],
+          undefined,
+          actor,
+        ),
+      ).resolves.toEqual({ success: true });
+      expect(
+        section.items.map((i: any) => [
+          i.offer_id,
+          i.custom_title,
+          i.sort_order,
+        ]),
+      ).toEqual([
+        ['b', 'only', 0],
+        ['a', 'first', 1],
+        ['a', 'second', 2],
+      ]);
+      await expect(
+        service.reorderItems('trending_offer', ['b', 'a'], undefined, actor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('answers 409 when the section changed between the read and the save (#5133 L1)', async () => {
+      const section = makeSection();
+      const versionError = Object.assign(new Error('No matching document'), {
+        name: 'VersionError',
+      });
+      section.save.mockRejectedValue(versionError);
+      await expect(
+        service.reorderItems(
+          'trending_offer',
+          ['c', 'a', 'b'],
+          undefined,
+          actor,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('lets any other save failure through unchanged', async () => {
+      const section = makeSection();
+      section.save.mockRejectedValue(new Error('boom'));
+      await expect(
+        service.reorderItems(
+          'trending_offer',
+          ['c', 'a', 'b'],
+          undefined,
+          actor,
+        ),
+      ).rejects.toThrow('boom');
     });
 
     it('saves a full permutation and logs exactly one event', async () => {

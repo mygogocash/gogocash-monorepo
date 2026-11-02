@@ -17,6 +17,7 @@ import { AdminSupportInboxController } from 'src/support-inbox/admin-support-inb
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
 import { ReferralsController } from './referrals/referrals.controller';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
+import { AdminMarketAvailabilityController } from 'src/market-availability/admin-market-availability.controller';
 import { FindCampaignController } from './find-campaign/find-campaign.controller';
 import { CategoryOrderController } from './category-order/category-order.controller';
 import { SearchController } from './search/search.controller';
@@ -663,6 +664,12 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
       'summary',
       'list',
     ],
+    [
+      'GET /admin/market-availability/summary',
+      AdminMarketAvailabilityController,
+      'summary',
+      'read',
+    ],
   ];
   const guard = new RolesGuard(new Reflector());
   const handlerOf = (controller: Routed, method: string) =>
@@ -768,6 +775,29 @@ describe('BE-02 list summaries carry their list guards (#4361)', () => {
           permissions: ['coupon:manage'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary refuses a custom role, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(() =>
+        run(AdminMarketAvailabilityController, method, {
+          sub: 'custom-1',
+          role: 'inbox_reader',
+          permissions: ['inbox:view'],
+        }),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('the markets summary is readable through the admin MCP, like the list', () => {
+    for (const method of ['summary', 'read']) {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_MCP_READ_KEY,
+          handlerOf(AdminMarketAvailabilityController, method),
+        ),
+      ).toBe(true);
     }
   });
 
@@ -1261,6 +1291,40 @@ describe('Discover admin read/write split (#5127)', () => {
     ).toBe(true);
   });
 
+  it('lets a custom role read only with brands:view (#5133 L4c)', () => {
+    expect(
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:view'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(proto.getSections, {
+        sub: 'c-1',
+        role: 'custom-x',
+        permissions: ['brands:manage'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(proto.getSections, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('refuses a viewer and a custom role on a route with no own @Roles (#5133 L2)', () => {
+    const unannotated = {};
+    expect(() =>
+      run(unannotated, {
+        sub: 'v-1',
+        role: 'viewer',
+        permissions: ['brands:view'],
+      }),
+    ).toThrow(ForbiddenException);
+    expect(() =>
+      run(unannotated, { sub: 'c-1', role: 'custom-x', permissions: [] }),
+    ).toThrow(ForbiddenException);
+  });
+
   it('refuses a viewer on every write and admits support with brands:manage', () => {
     for (const name of writes) {
       expect(() => run(proto[name], { sub: 'v-1', role: 'viewer' })).toThrow(
@@ -1418,6 +1482,70 @@ describe('BE-09 member merge routes are Super Admin only, not MCP (#4336)', () =
           permissions: ['users:view', 'adminUsers:manage', 'withdraw:approve'],
         }),
       ).toThrow(ForbiddenException);
+    }
+  });
+});
+
+/**
+ * #4364 (BE-23): the conversion list CSV export. `support` and up, like the
+ * transactions and Platform activity exports (a bulk export is not a
+ * read-only viewer's list), 10 a minute, and not MCP-readable. Checked with
+ * the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Conversion list export guards (#4364)', () => {
+  const handler = proto.exportConversionList as object;
+  const guard = new RolesGuard(new Reflector());
+  const run = (user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => AdminController,
+    } as unknown as ExecutionContext);
+
+  it('declares support, the rate limit at 10 a minute, and no MCP access', () => {
+    expect(handler).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['support']);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+      RateLimitGuard,
+    ]);
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(ADMIN_MCP_READ_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminController)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+  });
+
+  it('lets support and up through', () => {
+    for (const role of [
+      'support',
+      'editor',
+      'approver',
+      'admin',
+      'superadmin',
+      'super_admin',
+    ]) {
+      expect(run({ sub: `${role}-1`, role })).toBe(true);
+    }
+  });
+
+  it('refuses a viewer, the Accountant, a session with no role and a custom role', () => {
+    for (const user of [
+      { sub: 'viewer-1', role: 'viewer' },
+      { sub: 'acct-1', role: 'accountant' },
+      { sub: 'legacy-1' },
+      {
+        sub: 'custom-1',
+        role: 'ops_custom',
+        permissions: ['users:view', 'conversion:manage'],
+      },
+    ]) {
+      expect(() => run(user)).toThrow(ForbiddenException);
     }
   });
 });

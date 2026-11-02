@@ -113,15 +113,20 @@ export default function ShareTable({
       key: "payout",
       header: "Total payout",
       width: "minmax(116px, max-content)",
-      cell: (row) => (
-        <span
-          className={`text-ggc-body whitespace-nowrap tabular-nums ${
-            row.payout === null ? "text-ggc-ink-faint" : "text-ggc-ink"
-          }`}
-        >
-          {row.payout ?? NOT_AVAILABLE}
-        </span>
-      ),
+      // One line per currency (D22): amounts in different currencies are
+      // never added together.
+      cell: (row) =>
+        row.payout.length === 0 ? (
+          <span className="text-ggc-body text-ggc-ink-faint whitespace-nowrap">
+            {NOT_AVAILABLE}
+          </span>
+        ) : (
+          <span className="text-ggc-body text-ggc-ink flex flex-col whitespace-nowrap tabular-nums">
+            {row.payout.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </span>
+        ),
     },
   ];
 

@@ -27,13 +27,16 @@ import {
   type FeeCoupon,
 } from "./feeCouponApi";
 import {
+  boundedFeeCouponForm,
   buildFeeCouponEditBody,
   buildFeeCouponSavePayload,
   emptyFeeCouponForm,
+  feeCouponRowControls,
   feeCouponStatusWords,
   feeCouponTitle,
   feeCouponToForm,
   feeCouponWindow,
+  feeCouponWriteAccess,
   feeTakesOffWords,
   formCanSave,
   isFeeCouponEnded,
@@ -68,8 +71,13 @@ type PanelMode =
  */
 export default function FeeCouponsPage() {
   const queryClient = useQueryClient();
-  const { can, canMutateGlobal } = usePermissions();
-  const mayWrite = can("coupon:manage") && (canMutateGlobal ?? true);
+  const { apiRole, canMutateGlobal, countrySet } = usePermissions();
+  // Only the admins the API takes a fee coupon write from (#5158). Below
+  // Super Admin, a coupon only a Super Admin may save gets no Edit and no
+  // Switch on, but keeps Switch off, which the API takes alone from any
+  // admin who may write (#5216, feeCouponRowControls).
+  const access = feeCouponWriteAccess({ apiRole, canMutateGlobal, countrySet });
+  const mayWrite = access.mayWrite;
 
   const [search, setSearch] = useState("");
   const [frame, setFrame] = useState<FeeCouponFrameKey | null>(null);
@@ -204,6 +212,20 @@ export default function FeeCouponsPage() {
     },
   });
 
+  // Add opens as the Super Admin default or, below Super Admin, as a percent
+  // off with a total uses limit, the one kind the API takes (#5158).
+  const openAdd = () => {
+    setSaveError(null);
+    setForm({
+      ...(access.mayManageElevated
+        ? emptyFeeCouponForm()
+        : boundedFeeCouponForm()),
+      code: randomFeeCouponCode(),
+      codeSource: "generate",
+    });
+    setPanel({ kind: "add" });
+  };
+
   const columns: readonly DataTableColumn<FeeCoupon>[] = [
     {
       key: "coupon",
@@ -280,33 +302,47 @@ export default function FeeCouponsPage() {
       key: "actions",
       header: "Actions",
       width: "168px",
-      cell: (row) =>
-        mayWrite ? (
+      cell: (row) => {
+        if (!mayWrite) return null;
+        const controls = feeCouponRowControls(access, row);
+        if (!controls.mayEdit && !controls.maySwitch) {
+          return (
+            <span className="text-ggc-caption text-ggc-ink-muted">
+              Super Admin only
+            </span>
+          );
+        }
+        return (
           <div className="flex flex-wrap gap-1">
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              onClick={() => {
-                setSaveError(null);
-                const loaded = feeCouponToForm(row);
-                setForm(loaded);
-                setPanel({ kind: "edit", id: row._id, from: loaded });
-              }}
-            >
-              Edit
-            </Button>
-            <Button
-              type="button"
-              variant="text"
-              size="sm"
-              disabled={switchMutation.isPending}
-              onClick={() => switchMutation.mutate(row)}
-            >
-              {row.disabled ? "Switch on" : "Switch off"}
-            </Button>
+            {controls.mayEdit ? (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                onClick={() => {
+                  setSaveError(null);
+                  const loaded = feeCouponToForm(row);
+                  setForm(loaded);
+                  setPanel({ kind: "edit", id: row._id, from: loaded });
+                }}
+              >
+                Edit
+              </Button>
+            ) : null}
+            {controls.maySwitch ? (
+              <Button
+                type="button"
+                variant="text"
+                size="sm"
+                disabled={switchMutation.isPending}
+                onClick={() => switchMutation.mutate(row)}
+              >
+                {row.disabled ? "Switch on" : "Switch off"}
+              </Button>
+            ) : null}
           </div>
-        ) : null,
+        );
+      },
     },
   ];
 
@@ -341,15 +377,7 @@ export default function FeeCouponsPage() {
               type="button"
               variant="primary"
               size="header"
-              onClick={() => {
-                setSaveError(null);
-                setForm({
-                  ...emptyFeeCouponForm(),
-                  code: randomFeeCouponCode(),
-                  codeSource: "generate",
-                });
-                setPanel({ kind: "add" });
-              }}
+              onClick={openAdd}
             >
               Add a fee coupon
             </Button>
@@ -428,19 +456,7 @@ export default function FeeCouponsPage() {
           text="Add a fee coupon to cut or waive the withdrawal fee."
           action={
             mayWrite ? (
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  setSaveError(null);
-                  setForm({
-                    ...emptyFeeCouponForm(),
-                    code: randomFeeCouponCode(),
-                    codeSource: "generate",
-                  });
-                  setPanel({ kind: "add" });
-                }}
-              >
+              <Button type="button" variant="primary" onClick={openAdd}>
                 Add a fee coupon
               </Button>
             ) : undefined
@@ -481,13 +497,29 @@ export default function FeeCouponsPage() {
           }}
           onSave={() => {
             if (!mayWrite) return;
-            if (!formCanSave(form, panel?.kind === "edit" ? panel.id : null)) {
+            const editingId = panel?.kind === "edit" ? panel.id : null;
+            if (
+              !formCanSave(form, editingId, {
+                mayManageElevated: access.mayManageElevated,
+              })
+            ) {
+              return;
+            }
+            // Nothing changed: close without a request, so the API writes no
+            // empty update and no activity row (#5157 review L4).
+            const editBody =
+              panel?.kind === "edit"
+                ? buildFeeCouponEditBody(form, panel.from, panel.id)
+                : null;
+            if (editBody && Object.keys(editBody).length === 0) {
+              setPanel(null);
               return;
             }
             saveMutation.mutate();
           }}
           busy={saveMutation.isPending}
           readOnly={!mayWrite}
+          mayManageElevated={access.mayManageElevated}
           error={saveError}
         />
       </DetailPanelDock>

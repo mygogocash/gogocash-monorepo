@@ -386,9 +386,10 @@ describe('Admin money/sensitive controllers enforce roles', () => {
   it('config controllers carry a class-level minimum tier', () => {
     expect(rolesOnClass(SubscriptionsController)).toContain('superadmin');
     expect(rolesOnClass(MembershipController)).toContain('superadmin');
-    // #5127: DiscoverController, like SearchController, has no class-level
-    // tier. The read is viewer-open; every write is support-gated per route.
-    expect(rolesOnClass(DiscoverController)).toEqual([]);
+    // #5133 L2: DiscoverController keeps the fail-closed support default on
+    // the class so a future route without its own @Roles is not open to a
+    // viewer. Only the read overrides it with viewer + brands:view.
+    expect(rolesOnClass(DiscoverController)).toContain('support');
     // SearchController deliberately has NO class-level tier since #279 —
     // reads are viewer-open, writes are support-gated per route
     // (pinned in search/search.controller.spec.ts).

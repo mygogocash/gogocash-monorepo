@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -92,7 +93,18 @@ export class DiscoverService {
       );
     }
     section.items = reordered as any;
-    await section.save();
+    try {
+      await section.save();
+    } catch (error) {
+      // The save is guarded by __v; an add that landed after the read bumps it
+      // (addItem $inc), so the reorder is refused rather than dropping it.
+      if ((error as { name?: string })?.name === 'VersionError') {
+        throw new ConflictException(
+          'Discover section changed; reload and try again.',
+        );
+      }
+      throw error;
+    }
     if (actor?.id && JSON.stringify(previousOrder) !== JSON.stringify(order)) {
       const changes = [
         {
@@ -135,6 +147,9 @@ export class DiscoverService {
             sort_order: 999,
           },
         },
+        // Visible to the reorder's __v guard, so a concurrent reorder cannot
+        // silently overwrite this add (#5133 L1).
+        $inc: { __v: 1 },
         $setOnInsert: { type, title: type, sort_order: 0, is_active: true },
       },
       { upsert: true, returnDocument: 'after' },

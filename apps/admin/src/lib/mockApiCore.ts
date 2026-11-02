@@ -108,6 +108,8 @@ import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMar
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
+import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
+import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -1783,7 +1785,10 @@ function handleMockGET(
           u.email.toLowerCase().includes(s),
       );
     }
-    return ok(paginate(filtered, page, limit));
+    // GET /admin reads with .select('-password'): no hash leaves the API, not
+    // even a mock one.
+    const rows = filtered.map(({ password: _password, ...row }) => row);
+    return ok(paginate(rows, page, limit));
   }
 
   if (joined === "admin/profile") {
@@ -2834,6 +2839,43 @@ function handleMockGET(
   }
 
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
+}
+
+/**
+ * The API's `requireInviteAdminGeoScope`
+ * (apps/api/src/admin/scope/admin-geo-scope.ts), with its words, for the
+ * invite and PATCH /admin/:id bodies: an unknown kind, a region scope with no
+ * region and a country scope with no country are refused, never widened.
+ */
+function mockAdminGeoScopeFromBody(
+  value: unknown,
+): { scope: AdminGeoScope } | { error: string } {
+  const raw = (value !== null && typeof value === "object" ? value : {}) as {
+    kind?: unknown;
+    regionIds?: unknown;
+    countryCodes?: unknown;
+  };
+  const listOf = (items: unknown): string[] =>
+    Array.isArray(items)
+      ? items
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+  if (raw.kind === "hq") return { scope: { kind: "hq" } };
+  if (raw.kind === "region") {
+    const regionIds = listOf(raw.regionIds);
+    return regionIds.length > 0
+      ? { scope: { kind: "region", regionIds } }
+      : { error: "A region scope requires at least one region" };
+  }
+  if (raw.kind === "country") {
+    const countryCodes = listOf(raw.countryCodes);
+    return countryCodes.length > 0
+      ? { scope: { kind: "country", countryCodes } }
+      : { error: "A country scope requires at least one ISO-2 country" };
+  }
+  return { error: "Invite scope must be hq, region, or country" };
 }
 
 async function handleMockPOST(
@@ -4140,40 +4182,26 @@ async function handleMockPOST(
     if (existing) {
       return jsonErr(400, { message: "User with this email already exists" });
     }
-    const inviteId = `inv_${Date.now()}`;
-    const username = email.split("@")[0] || "Pending";
-    const scopeKind = b.scope?.kind;
-    const scope: AdminGeoScope =
-      scopeKind === "region" || scopeKind === "country" || scopeKind === "hq"
-        ? {
-            kind: scopeKind,
-            ...(Array.isArray(b.scope?.regionIds)
-              ? { regionIds: b.scope.regionIds }
-              : {}),
-            ...(Array.isArray(b.scope?.countryCodes)
-              ? { countryCodes: b.scope.countryCodes }
-              : {}),
-          }
-        : { kind: "hq" };
-    mockAdminUsers.push({
-      _id: inviteId,
-      username,
-      password: "",
-      email,
-      role: typeof b.role === "string" && b.role.trim() ? b.role : "editor",
-      status: "pending",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      __v: 0,
-      scope,
-      countrySet:
-        scope.kind === "hq"
-          ? "all"
-          : scope.kind === "country"
-            ? (scope.countryCodes ?? [])
-            : "all",
-    });
+    // AdminInviteService.invite: an omitted scope is head office and a sent
+    // one must be complete. It stores an invite token, not an admin: the
+    // account is created when the invite is accepted, so no row is added.
+    const invitedScope =
+      b.scope === undefined ? null : mockAdminGeoScopeFromBody(b.scope);
+    if (invitedScope && "error" in invitedScope) {
+      return jsonErr(400, { message: invitedScope.error });
+    }
     return ok({ message: `Invitation sent to ${email}` });
+  }
+
+  // POST /admin/forgot-password is public on the API and answers the same
+  // words whether or not the email holds an admin account.
+  if (joined === "admin/forgot-password") {
+    if (!mockBodyField(body, "email").trim()) {
+      return jsonErr(400, { message: "email must be an email" });
+    }
+    return ok({
+      message: "If that email is registered, a reset link has been sent.",
+    });
   }
 
   if (joined === "user") {
@@ -6099,20 +6127,30 @@ async function handleMockPATCH(
   }
 
   if (path[0] === "admin" && path.length === 2) {
+    // AdminService.update reads the role before anything else and refuses a
+    // body without one, so a scope-only PATCH is a 400 here too.
+    const role = typeof b.role === "string" ? b.role.trim() : "";
+    if (!role || role.length > 64) {
+      return jsonErr(400, {
+        message: "The admin role you provided is not valid.",
+      });
+    }
     const idx = mockAdminUsers.findIndex((u) => u._id === path[1]);
     if (idx === -1) return jsonErr(404, { message: "Admin user not found" });
-    const patch: Partial<(typeof mockAdminUsers)[number]> = {};
-    if (typeof b.role === "string") patch.role = b.role;
+    const patch: Partial<(typeof mockAdminUsers)[number]> = { role };
     if (typeof b.username === "string") patch.username = b.username;
     if (typeof b.email === "string") patch.email = b.email;
     if (typeof b.status === "string")
       patch.status = b.status as "active" | "pending";
-    if (b.scope && typeof b.scope === "object") {
-      const nextScope = b.scope as (typeof mockAdminUsers)[number]["scope"];
-      patch.scope = nextScope;
-      if (nextScope?.kind === "hq") patch.countrySet = "all";
-      if (nextScope?.kind === "country") {
-        patch.countrySet = nextScope.countryCodes ?? [];
+    if (b.scope !== undefined) {
+      const parsedScope = mockAdminGeoScopeFromBody(b.scope);
+      if ("error" in parsedScope) {
+        return jsonErr(400, { message: parsedScope.error });
+      }
+      patch.scope = parsedScope.scope;
+      if (parsedScope.scope.kind === "hq") patch.countrySet = "all";
+      if (parsedScope.scope.kind === "country") {
+        patch.countrySet = parsedScope.scope.countryCodes ?? [];
       }
     }
     mockAdminUsers[idx] = {
@@ -6410,6 +6448,8 @@ function tryRolesRequest(input: MockApiInput): MockApiResult | null {
  */
 const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/login",
+  // @Public() on the API: a signed-out admin asks for a reset link.
+  "admin/forgot-password",
   "admin/list-mycashback-users",
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
@@ -7145,6 +7185,11 @@ export async function handleMockApiRequest(
   const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
   if (bulkAttachHit) return bulkAttachHit;
 
+  // #4202: Held conversions board, empty, error and refused states for the
+  // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
+  const heldConversionsHit = tryMockHeldConversionsRequest(input);
+  if (heldConversionsHit) return heldConversionsHit;
+
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
 
@@ -7177,6 +7222,11 @@ export async function handleMockApiRequest(
   // #4237: brand-coupon Record a use (POST /offer/coupons/:id/redemptions).
   const couponRedemptionsHit = tryMockCouponRedemptionsRequest(input);
   if (couponRedemptionsHit) return couponRedemptionsHit;
+
+  // #4208: Find linked records sample searches (1A whole chain, 1E part not
+  // read). Before the GET switch, which answers every other linked search.
+  const linkedRecordsHit = tryMockLinkedRecordsRequest(input);
+  if (linkedRecordsHit) return linkedRecordsHit;
 
   switch (m) {
     case "GET":
