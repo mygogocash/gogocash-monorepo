@@ -65,6 +65,9 @@ function OpenPopUp({
   footer,
 }: Props) {
   const titleId = useId();
+  // The subtitle is the pop-up's description: a screen reader hears why
+  // (board 1D's 409 words), as the kit ConfirmDialog does.
+  const subtitleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -142,6 +145,7 @@ function OpenPopUp({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={subtitle ? subtitleId : undefined}
         aria-busy={busy || undefined}
         tabIndex={-1}
         onKeyDown={onTrapKeyDown}
@@ -156,7 +160,12 @@ function OpenPopUp({
               {title}
             </h2>
             {subtitle ? (
-              <p className="text-ggc-body text-ggc-ink-muted m-0">{subtitle}</p>
+              <p
+                id={subtitleId}
+                className="text-ggc-body text-ggc-ink-muted m-0"
+              >
+                {subtitle}
+              </p>
             ) : null}
           </div>
           <IconButton

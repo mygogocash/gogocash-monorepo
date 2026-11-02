@@ -20,6 +20,7 @@ import { cancelMembership, changeMemberTier } from "./membershipApi";
 import {
   autoRenewWords,
   errorStatus,
+  managedByProvider,
   memberName,
   memberPeriod,
   memberStatusPill,
@@ -32,6 +33,8 @@ const CANCEL_CONSEQUENCE =
   "The membership is marked Cancelled now and does not renew. Your reason is saved with it.";
 const CANCEL_NOTE =
   "Cancel marks the membership Cancelled now, so it does not renew.";
+const PROVIDER_MANAGED =
+  "The billing provider manages this membership, so it cannot be changed here.";
 
 export type MemberChange =
   | { kind: "tier"; member: UserMembership; tier: TierRow }
@@ -51,8 +54,9 @@ type Props = {
 /**
  * Board 1C, One member opened: the plan, the payments from the GoGoPass
  * billing record (#4069), and, for a Super Admin, Move to tier and Cancel
- * membership. A refusal shows the server's words (a membership the billing
- * provider manages cannot be changed here).
+ * membership. A membership the billing provider manages is offered no
+ * change, since the API always refuses it; any refusal shows the server's
+ * words.
  */
 export default function MemberPanel({
   member,
@@ -141,14 +145,20 @@ function PanelBody({
         ]}
       />
       <Payments userId={member.userId} />
-      {canChange ? (
+      {!canChange ? null : managedByProvider(member) ? (
+        <DetailPanelSection title="Change for this member">
+          <p className="text-ggc-body text-ggc-ink-muted m-0">
+            {PROVIDER_MANAGED}
+          </p>
+        </DetailPanelSection>
+      ) : (
         <Changes
           member={member}
           name={name}
           tiers={tiers}
           onChanged={onChanged}
         />
-      ) : null}
+      )}
     </>
   );
 }

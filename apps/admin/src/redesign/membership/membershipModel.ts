@@ -9,9 +9,10 @@
  * "Waiting on the server", never as 0. A tier write sends the API's own
  * fields only: the API refuses any other field (`forbidNonWhitelisted`).
  */
-import type {
-  AdminV2MembershipSummary,
-  AdminV2SummaryQuery,
+import {
+  cutMoney2,
+  type AdminV2MembershipSummary,
+  type AdminV2SummaryQuery,
 } from "@gogocash/contracts";
 
 import { formatDate } from "@/lib/dateFormat";
@@ -112,9 +113,10 @@ export function tierRowsFromApi(payload: unknown): TierRow[] {
   });
 }
 
+/** Money is cut to 2 decimals, never rounded (#3106): 49.995 is 49.99. */
 export function tierPriceWords(row: TierRow): string {
   if (row.monthlyPrice === null) return EMPTY_VALUE;
-  return `${formatMoney(row.monthlyPrice, row.currency)} a month`;
+  return `${formatMoney(cutMoney2(row.monthlyPrice), row.currency)} a month`;
 }
 
 export function tierCashbackWords(percent: number | null): string {
@@ -311,6 +313,15 @@ export function memberName(m: UserMembership): string | null {
   return m.userName.trim() || null;
 }
 
+/**
+ * True when the billing provider manages the membership. The API changes or
+ * cancels only a `source: admin` row or one with no source, and refuses any
+ * other with 409, so the panel offers those rows no change.
+ */
+export function managedByProvider(m: UserMembership): boolean {
+  return m.source !== undefined && m.source !== "admin";
+}
+
 /* ---------- The four frames ---------- */
 
 const BANGKOK_MONTH = new Intl.DateTimeFormat("en-GB", {
@@ -338,11 +349,22 @@ function countFrame(label: string, count: number, sub: string): SummaryTotal {
   };
 }
 
-/** Active members and New this month, from GET /admin/membership/stats. */
+/**
+ * Active members and New this month, from GET /admin/membership/stats. The
+ * stats count every country and start the month at the server's midnight
+ * (UTC), not the Bangkok 1st, so New this month names no date. With no
+ * stats (a country-scoped admin) both draw a dash, and the page greys them
+ * as "Waiting on the server".
+ */
 export function memberFrames(
-  stats: { totalActiveMembers: number; newThisMonth: number },
-  now: string | Date,
+  stats: { totalActiveMembers: number; newThisMonth: number } | null,
 ): SummaryTotal[] {
+  if (!stats) {
+    return [
+      { label: "Active members", value: EMPTY_VALUE, unit: "" },
+      { label: "New this month", value: EMPTY_VALUE, unit: "" },
+    ];
+  }
   return [
     countFrame(
       "Active members",
@@ -352,7 +374,7 @@ export function memberFrames(
     countFrame(
       "New this month",
       stats.newThisMonth,
-      `Joined since ${monthStartLabel(now)}`,
+      "Joined this month, still active",
     ),
   ];
 }

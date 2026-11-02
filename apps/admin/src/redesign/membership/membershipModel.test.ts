@@ -14,6 +14,7 @@ import {
   checkTierDraft,
   emptyTierDraft,
   errorStatus,
+  managedByProvider,
   memberFrames,
   memberName,
   memberPeriodLine,
@@ -137,6 +138,16 @@ describe("tier words", () => {
       "1,290.50 THB a month",
     );
     expect(tierPriceWords({ ...PLUS_ROW, monthlyPrice: null })).toBe("—");
+  });
+
+  it("cuts the monthly price to 2 decimals, never rounds it (#3106)", () => {
+    // The API's DTO has no decimal limit, so a 3-decimal price can be stored.
+    expect(tierPriceWords({ ...PLUS_ROW, monthlyPrice: 49.995 })).toBe(
+      "49.99 THB a month",
+    );
+    expect(tierPriceWords({ ...PLUS_ROW, monthlyPrice: 9.999 })).toBe(
+      "9.99 THB a month",
+    );
   });
 
   it("prints the extra cashback with a plus sign", () => {
@@ -322,6 +333,13 @@ describe("members", () => {
     expect(memberName(member())).toBe("somchai.j");
     expect(memberName(member({ userName: "  " }))).toBeNull();
   });
+
+  it("knows a membership the billing provider manages, as the API's writes match it", () => {
+    // The API changes or cancels only a `source: admin` row or one with none.
+    expect(managedByProvider(member())).toBe(false);
+    expect(managedByProvider(member({ source: "admin" }))).toBe(false);
+    expect(managedByProvider(member({ source: "revenuecat" }))).toBe(true);
+  });
 });
 
 describe("frames", () => {
@@ -332,10 +350,7 @@ describe("frames", () => {
   });
 
   it("draws Active members and New this month from the stats", () => {
-    const frames = memberFrames(
-      { totalActiveMembers: 1284, newThisMonth: 1 },
-      "2026-11-02T05:00:00.000Z",
-    );
+    const frames = memberFrames({ totalActiveMembers: 1284, newThisMonth: 1 });
     expect(frames).toEqual([
       {
         label: "Active members",
@@ -347,9 +362,15 @@ describe("frames", () => {
         label: "New this month",
         value: "1",
         unit: "member",
-        sub: "Joined since 01/11/2026",
+        // The stats count from the server's month start (UTC), not the
+        // Bangkok 1st, so the line names no date.
+        sub: "Joined this month, still active",
       },
     ]);
+  });
+
+  it("draws both stats frames with a dash when the page does not show them", () => {
+    expect(memberFrames(null).map((frame) => frame.value)).toEqual(["—", "—"]);
   });
 
   it("draws Left and Paid this month from the summary, Paid null as Not recorded yet", () => {

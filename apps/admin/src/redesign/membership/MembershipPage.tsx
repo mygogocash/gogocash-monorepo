@@ -92,16 +92,21 @@ type Blocked = { tier: TierRow; reason: string; error: string | null };
  * see no change control, and the server's refusal shows its own words.
  * A drawn part the server does not send (Left and Paid this month before
  * #4361 is live, a tier's yearly price, cap, colour and member count) shows
- * greyed as "Waiting on the server", never as 0.
+ * greyed as "Waiting on the server", never as 0. So do Active members and
+ * New this month for an admin scoped to some countries: the stats count
+ * every country, while the list and the summary follow the admin's scope.
  */
 export default function MembershipPage() {
-  const { apiRole } = usePermissions();
+  const { apiRole, isHq } = usePermissions();
   const canChange = isSuperadminApiRole(apiRole);
   const qc = useQueryClient();
-  // "Joined since 01/11/2026": the month is read once, not on every render.
-  const [openedAt] = useState(() => new Date());
 
-  const statsQ = useQuery({ queryKey: STATS_KEY, queryFn: getMembershipStats });
+  // Every country's counts: read only for an admin who sees every country.
+  const statsQ = useQuery({
+    queryKey: STATS_KEY,
+    queryFn: getMembershipStats,
+    enabled: isHq,
+  });
   const tiersQ = useQuery({ queryKey: TIERS_KEY, queryFn: getTierRows });
 
   // Search, status, page and the open member stay in this component, never
@@ -244,7 +249,7 @@ export default function MembershipPage() {
   const tiers = tiersQ.data ?? [];
 
   let body: ReactNode;
-  if (statsQ.isError || tiersQ.isError) {
+  if ((isHq && statsQ.isError) || tiersQ.isError) {
     body = (
       <StateBlock
         variant="error"
@@ -254,21 +259,23 @@ export default function MembershipPage() {
           NO_ANSWER,
         )}
         onRetry={() => {
-          void statsQ.refetch();
+          // A refetch ignores `enabled`: never read every country's counts
+          // for a scoped admin.
+          if (isHq) void statsQ.refetch();
           void tiersQ.refetch();
           void membersQ.refetch();
           void summaryQ.refetch();
         }}
       />
     );
-  } else if (statsQ.isPending || tiersQ.isPending) {
+  } else if ((isHq && statsQ.isPending) || tiersQ.isPending) {
     body = <PageLoading />;
   } else {
     const filtered = search !== "" || status !== "";
     body = (
       <>
         <Frames
-          head={memberFrames(statsQ.data, openedAt)}
+          stats={isHq ? (statsQ.data ?? null) : null}
           summaryQ={summaryQ}
         />
         <TiersTable
@@ -493,20 +500,28 @@ function PageLoading() {
 }
 
 /**
- * The four frames. Active members and New this month come from the stats;
- * Left and Paid this month from the #4361 summary, which takes the list's
- * filters. A summary route that answers 404 is not live yet: those two
- * frames show greyed as "Waiting on the server". Two rows of two, one per
- * read, so a part that waits greys whole frames and the grid never leaves
- * one frame alone on a row.
+ * The four frames. Active members and New this month come from the stats,
+ * which count every country: with no stats (a country-scoped admin) they
+ * show greyed as "Waiting on the server". Left and Paid this month come from
+ * the #4361 summary, which takes the list's filters and the admin's scope. A
+ * summary route that answers 404 is not live yet: those two frames show
+ * greyed too. Two rows of two, one per read, so a part that waits greys
+ * whole frames and the grid never leaves one frame alone on a row.
  */
 function Frames({
-  head,
+  stats,
   summaryQ,
 }: {
-  head: ReturnType<typeof memberFrames>;
+  stats: Parameters<typeof memberFrames>[0];
   summaryQ: UseQueryResult<AdminV2SummaryResponse<AdminV2MembershipSummary>>;
 }) {
+  const head = stats ? (
+    <SummaryFrames totals={memberFrames(stats)} />
+  ) : (
+    <StateBlock variant="waiting">
+      <SummaryFrames totals={memberFrames(null)} />
+    </StateBlock>
+  );
   let month: ReactNode;
   if (summaryQ.isSuccess) {
     month = <SummaryFrames totals={monthFrames(summaryQ.data.summary)} />;
@@ -537,7 +552,7 @@ function Frames({
   }
   return (
     <div className="flex flex-col gap-4">
-      <SummaryFrames totals={head} />
+      {head}
       {month}
     </div>
   );
