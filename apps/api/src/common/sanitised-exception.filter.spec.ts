@@ -170,6 +170,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'MEMBER_ACCOUNT_CLOSED',
   'MEMBER_ACCOUNT_MERGED',
   'MEMBER_RATE_ABOVE_PARTNER',
+  'REWARD_OVER_CAP',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
