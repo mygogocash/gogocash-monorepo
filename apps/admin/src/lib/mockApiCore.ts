@@ -110,6 +110,7 @@ import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
+import { tryMockReferralProgramRequest } from "@/lib/mockReferralProgram";
 import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
@@ -7197,6 +7198,14 @@ export async function handleMockApiRequest(
   // mockAdminFeatures, which answers the same route for the classic page.
   const inviteFunnelHit = tryMockInviteFunnelRequest(input);
   if (inviteFunnelHit) return inviteFunnelHit;
+
+  // #4233: Referral program, the Super Admin only rules, the pause and the
+  // drawn states for the redesign page
+  // (NEXT_PUBLIC_ADMIN_V2_MOCK=referral-program:<state>). Before
+  // mockAdminFeatures, which answers the frames, the table and one referral
+  // for the classic page, and before the core's own programme handlers.
+  const referralProgramHit = tryMockReferralProgramRequest(input);
+  if (referralProgramHit) return referralProgramHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
