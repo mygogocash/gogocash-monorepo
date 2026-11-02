@@ -134,9 +134,12 @@ export function makeAdminApi(api, base, accessHeaders = null) {
   };
   const withAccess = (parsed, headers) =>
     accessHeaders && parsed.protocol === "https:" ? { ...(headers ?? {}), ...accessHeaders } : { ...(headers ?? {}) };
+  // maxRedirects is forced to 0 and set last, so no caller can turn it back
+  // on: Playwright would replay the headers (the token) and a 307's body (the
+  // password) to wherever a redirect points.
   const call = (method) => async (url, opts = {}) => {
     const parsed = target(url);
-    return api[method](parsed.toString(), { ...opts, headers: withAccess(parsed, opts.headers) });
+    return api[method](parsed.toString(), { ...opts, headers: withAccess(parsed, opts.headers), maxRedirects: 0 });
   };
   return {
     origin,

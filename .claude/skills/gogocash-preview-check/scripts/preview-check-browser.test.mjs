@@ -396,6 +396,7 @@ describe("browser guards", { skip }, () => {
     <nav><a href="#"><svg width="1" height="1"></svg><span id="navusers">MyCashback users</span></a></nav>
     <section aria-label="Member" id="hub"><div><span aria-hidden="true" id="hubinitials">SJ</span>
       <div><div><h1 id="hubname">Somchai Jaidee</h1></div><p id="hubsub">somchai_j · joined 2024</p></div></div></section>
+    <p>Reviewer <span data-pii id="piifield">Napat W.</span></p>
     <div id="drillhead"><h1 id="drilltitle">Wallet</h1>
       <span id="chip"><span aria-hidden="true">สจ</span>สมชาย ใจดี · somchai_j</span><span></span></div>
   `;
@@ -414,7 +415,7 @@ describe("browser guards", { skip }, () => {
     const count = await page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: false });
     const marked = await markedIds(page);
     await page.close();
-    for (const id of ["member", "name", "acct", "th", "en", "thcol", "createdby", "owner", "rowheader", "rhemail", "sel", "avatar", "line", "email", "phone", "account", "copywrap", "chip"]) {
+    for (const id of ["member", "name", "acct", "th", "en", "thcol", "createdby", "owner", "rowheader", "rhemail", "sel", "avatar", "line", "email", "phone", "account", "copywrap", "chip", "piifield"]) {
       assert.ok(marked.includes(id), `${id} not masked: ${marked}`);
     }
     for (const id of ["when", "shop", "order", "ordered", "shopname", "shop2", "status", "money", "paneltitle", "navusers", "drilltitle"]) {
@@ -435,6 +436,38 @@ describe("browser guards", { skip }, () => {
     assert.ok(!marked.includes("drilltitle"), `the page title was masked: ${marked}`);
   });
 
+  it("capture() masks side panels and the member header on preview by itself, and not on a local base (round 4 L2)", async () => {
+    const markup = `<main class="ggc-x"><div role="dialog"><h2>Withdrawal of Somchai Jaidee</h2></div>
+      <section aria-label="Member"><h1>Somchai Jaidee</h1></section></main>`;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-panels-"));
+    const run = async (base) => {
+      const raw = recordingApi({
+        "https:/": [200, { "content-type": "text/html" }, markup],
+        "http:/": [200, { "content-type": "text/html" }, markup],
+      });
+      const context = await browser.newContext();
+      await guardContext(context, { base, api: makeAdminApi(raw, base, null), stats: newStats() });
+      const result = await capture({
+        context,
+        base,
+        url: `${base.origin}/`,
+        routeLabel: "/",
+        state: null,
+        viewport: { width: 1280, height: 800 },
+        path: path.join(tmp, `${base.kind}.png`),
+        secrets: [],
+      });
+      await context.close();
+      return result;
+    };
+    const onPreview = await run(PREVIEW);
+    const onLocal = await run({ origin: "http://127.0.0.1:9", host: "127.0.0.1:9", kind: "local" });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    assert.equal(onPreview.maskFailed, false);
+    assert.ok(onPreview.masked >= 2, `preview masked ${onPreview.masked}: the panel and the member header must be masked`);
+    assert.equal(onLocal.masked, 0, `local masked ${onLocal.masked}: mock panels stay visible`);
+  });
+
   it("takes no screenshot when the mask cannot be applied (M2 fail closed)", async () => {
     const admin = await startServer((req, res) =>
       html(res, `<main class="ggc-x"><p>alice.member@example.com +66 81 234 5678</p></main>
@@ -446,7 +479,7 @@ describe("browser guards", { skip }, () => {
     await guardContext(context, { base, api, stats: newStats() });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-mask-"));
     const shot = path.join(tmp, "shot.png");
-    const result = await capture({ context, base, url: `${base.origin}/`, routeLabel: "/", state: null, viewport: { width: 1280, height: 800 }, path: shot, secrets: [], maskPanels: true });
+    const result = await capture({ context, base, url: `${base.origin}/`, routeLabel: "/", state: null, viewport: { width: 1280, height: 800 }, path: shot, secrets: [] });
     await context.close();
     await api.dispose();
     admin.close();

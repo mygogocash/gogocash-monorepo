@@ -19,6 +19,7 @@
 import {
   ROW_OPENER_NAME,
   chromeArgs,
+  maskPanelsFor,
   decideRequest,
   describeSignInError,
   isProductionHost,
@@ -525,7 +526,10 @@ export async function settle(page) {
  * Opens one page and state, masks personal data, and takes a full-page
  * screenshot. If the mask cannot be applied, no screenshot is written.
  */
-export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets, maskPanels }) {
+export async function capture({ context, base, url, routeLabel, state, viewport, path, secrets }) {
+  // Decided here from the base, not by the caller: preview data is real, so
+  // open side panels and the member header are masked whole there.
+  const maskPanels = maskPanelsFor(base);
   const page = await context.newPage();
   guardPage(page);
   const consoleErrors = [];
@@ -573,7 +577,7 @@ export async function capture({ context, base, url, routeLabel, state, viewport,
   // drawn where the page is scrolled to, so go back to the top first.
   await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
   await page.waitForTimeout(300);
-  const tag = () => page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels: Boolean(maskPanels) }).catch(() => -1);
+  const tag = () => page.evaluate(tagPersonalData, { attribute: MASK_ATTRIBUTE, maskPanels }).catch(() => -1);
   let masked = await tag();
   if (masked < 0) {
     await settle(page);

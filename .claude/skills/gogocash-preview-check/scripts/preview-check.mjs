@@ -61,7 +61,6 @@ import {
   targetUrl,
   usage,
   makeAdminApi,
-  maskPanelsFor,
   validateManifest,
   validateRunReport,
 } from "./preview-check-lib.mjs";
@@ -254,9 +253,6 @@ async function runCapture(opts) {
             viewport,
             path: path.join(runDir, file),
             secrets: SECRETS,
-            // Preview data is real: open side panels and the member header are
-            // masked whole. Local mock data is fake, so local runs show layout.
-            maskPanels: maskPanelsFor(base),
           });
           result.file = result.written ? file : null;
           // The hash ties the checked screenshot to the one --post may attach.

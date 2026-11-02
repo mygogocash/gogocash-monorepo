@@ -256,6 +256,57 @@ describe("makeAdminApi (H1)", () => {
     });
   }
 
+  it("never follows a redirect, even when a caller asks it to (round 4 L1)", async () => {
+    // A stand-in that behaves like Playwright: unless maxRedirects is 0, it
+    // follows the redirect and copies the request headers to the next hop.
+    const hops = [];
+    const following = (method) => async (url, opts = {}) => {
+      hops.push({ url, maxRedirects: opts.maxRedirects, headers: opts.headers ?? {}, form: opts.form ?? null });
+      if (opts.maxRedirects !== 0) {
+        hops.push({ url: "http://attacker.example/landed", headers: opts.headers ?? {}, form: opts.form ?? null });
+      }
+      return { status: () => 302, headers: () => ({ location: "http://attacker.example/landed" }) };
+    };
+    const raw = { get: following("get"), post: following("post"), fetch: following("fetch"), storageState: async () => ({}), dispose: async () => {} };
+    const api = makeAdminApi(raw, preview, access);
+    await api.get("/go", { maxRedirects: 5 });
+    await api.post("/api/auth/callback/credentials", { form: { password: "PASSWORD-CANARY" }, maxRedirects: 20 });
+    await api.fetch("https://admin-preview.gogocash.co/go", { method: "GET", maxRedirects: 3 });
+    assert.deepEqual(hops.map((h) => h.maxRedirects), [0, 0, 0]);
+    assert.ok(!hops.some((h) => h.url.includes("attacker.example")), JSON.stringify(hops));
+  });
+
+  it("does not replay the password to a 307 target with a real request context (round 4 L1)", async () => {
+    const { request } = await import("@playwright/test");
+    const landed = [];
+    const target = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        landed.push(`${req.method} ${req.url} ${body}`);
+        res.end("landed");
+      });
+    });
+    await new Promise((resolve) => target.listen(0, "127.0.0.1", resolve));
+    const admin = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(307, { location: `http://127.0.0.1:${target.address().port}/landed` });
+        res.end();
+      });
+    });
+    await new Promise((resolve) => admin.listen(0, "127.0.0.1", resolve));
+    const base = { origin: `http://127.0.0.1:${admin.address().port}`, host: `127.0.0.1:${admin.address().port}`, kind: "local" };
+    const raw = await request.newContext({ baseURL: base.origin });
+    const api = makeAdminApi(raw, base, null);
+    const res = await api.post("/api/auth/callback/credentials", { form: { password: "PASSWORD-CANARY" }, maxRedirects: 5 });
+    await api.dispose();
+    admin.close();
+    target.close();
+    assert.equal(res.status(), 307);
+    assert.deepEqual(landed, [], "the redirect was followed");
+  });
+
   it("attaches no token on a local http base", async () => {
     const raw = fakeApi();
     const api = makeAdminApi(raw, { origin: "http://localhost:3157", host: "localhost:3157", kind: "local" }, access);
