@@ -398,6 +398,7 @@ const PRIZE = {
   user: "mcb1",
   expected_amount: 1200,
   expected_currency: "THB",
+  reason: "Paid by hand after the board fix",
 };
 const SLICE_2_ROUTES: [string, string, unknown][] = [
   ["POST", "withdraw/delete-user-data", { userId: "u5" }],
@@ -505,9 +506,10 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         "expected_currency",
         "quest_id",
         "rank",
+        "reason",
         "user",
       ],
-      optional: ["reason"],
+      optional: [],
     });
     expect(fields(CONTRACT, "AdminV2QuestPrizeResponse").required).toEqual([
       "_id",
@@ -706,10 +708,27 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       API_PRIZE_DTO,
       /export class RequestDistributeQuestRank \{([\s\S]*?)\n\}/,
     )[1];
-    // #4368 adds `reason`. This fails on purpose when it lands: make `reason`
-    // required in the contract and update this pin in the same change.
+    // #4368: `reason` is required on both sides. The API trims it, then
+    // checks not empty and at most REWARD_REASON_MAX, so a missing reason
+    // gets the pipe's three words, which the mock answers too. The API keeps
+    // it on the prize's own activity event.
     expect(keysOf(dto, /^ {2}([a-z_]+)[?!]?: /gm)).toEqual(
       fields(CONTRACT, "AdminV2QuestPrizeRequest").required,
+    );
+    expect(dto).toContain(
+      "  @IsString()\n  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))\n  @IsNotEmpty()\n  @MaxLength(REWARD_REASON_MAX)\n  reason: string;",
+    );
+    expect(API_PRIZE_DTO).toContain(
+      "import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';",
+    );
+    expect(API_WITHDRAWALS).toContain("reason: questRank.reason,");
+    const unreasoned = await call("POST", "withdraw/distribute-quest-rank", {
+      ...PRIZE,
+      reason: undefined,
+    });
+    expect(unreasoned.status).toBe(400);
+    expect(messageOf(unreasoned.body)).toBe(
+      "reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string",
     );
     expect(dto).toContain(`@Max(${ADMIN_V2_QUEST_PRIZE_MAX_RANK})`);
     expect(dto).toContain(
@@ -960,6 +979,7 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       user: second.user_id,
       expected_amount: second.reward,
       expected_currency: second.currency,
+      reason: PRIZE.reason,
     });
     expect(credited.status).toBe(201);
     const paid = (await board()).find((row) => row.rank === 2)!;

@@ -26,7 +26,6 @@ import {
   questOptionLabel,
   questPrizeKey,
   questPrizeRequest,
-  QUEST_PRIZE_REASON_LIVE,
   staleListLine,
   winnerEmails,
   winnersGate,
@@ -364,16 +363,21 @@ describe("Pay into wallet", () => {
     );
   });
 
-  it("leaves the reason out while #4368 is not on main", () => {
-    expect(QUEST_PRIZE_REASON_LIVE).toBe(false);
+  it("sends the reason, trimmed, now that the server keeps it (#4368)", () => {
     expect(
-      questPrizeRequest("q_sep_2026", FIXTURE_ROWS[1], "THB", "Late payout"),
+      questPrizeRequest(
+        "q_sep_2026",
+        FIXTURE_ROWS[1],
+        "THB",
+        "  Late payout after the board fix  ",
+      ),
     ).toEqual({
       quest_id: "q_sep_2026",
       rank: 2,
       user: FIXTURE_ROWS[1].user_id,
       expected_amount: 800,
       expected_currency: "THB",
+      reason: "Late payout after the board fix",
     });
   });
 });

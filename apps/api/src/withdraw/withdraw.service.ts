@@ -203,6 +203,7 @@ import {
 import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import {
   REWARD_CONVERSION_OFFER_NAME,
+  REWARD_REASON_MAX,
   isRewardGrantToWalletAdjustmentEnabled,
   normalizeRewardFields,
   partnerReversalRowFromAdjustment,
@@ -7304,7 +7305,13 @@ export class WithdrawService {
     idempotencyKeyRaw: string | undefined,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
-    questRank?: { questId: string; rank: number; payoutKey: string },
+    questRank?: {
+      questId: string;
+      rank: number;
+      payoutKey: string;
+      /** #4368: written on the activity event only, never in the effect hash. */
+      reason: string;
+    },
   ) {
     if (!isRewardConversionIdempotencyIndexReady()) {
       throw new ServiceUnavailableException({
@@ -7476,7 +7483,11 @@ export class WithdrawService {
               currency: command.rewardCurrency,
               idempotency_effect_hash: idempotencyEffectHash,
               ...(questRank
-                ? { quest_id: questRank.questId, rank: questRank.rank }
+                ? {
+                    quest_id: questRank.questId,
+                    rank: questRank.rank,
+                    reason: questRank.reason,
+                  }
                 : {}),
             },
           },
@@ -7690,6 +7701,14 @@ export class WithdrawService {
     if (!Types.ObjectId.isValid(reviewedUserId)) {
       throw new BadRequestException('reward user must be a valid member id');
     }
+    // #4368: the pipe refuses a missing reason first; checked again here, as
+    // every field is. It goes on the activity event only, so a retry with
+    // another reason still answers the first credit.
+    const reason = requireTrimmedString(
+      payload?.reason,
+      REWARD_REASON_MAX,
+      'reason',
+    );
 
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
@@ -7821,6 +7840,7 @@ export class WithdrawService {
         questId,
         rank,
         payoutKey,
+        reason,
       },
     );
   }

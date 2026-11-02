@@ -1077,6 +1077,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
             user: "mcb1",
             expected_amount: 1200,
             expected_currency: "THB",
+            reason: "Paid by hand after the board fix",
             ...fields,
           },
           role,
@@ -1220,7 +1221,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
           quests(),
         ),
         400,
-        "property extra should not exist, quest_id must be a mongodb id, quest_id should not be empty, quest_id must be a string, rank must not be greater than 100, rank must not be less than 1, rank must be an integer number, user must be a mongodb id, user should not be empty, user must be a string, amount must have at most 6 decimal places, expected_amount must not be greater than 100000000, expected_amount must be a positive number, expected_amount must be a number conforming to the specified constraints, expected_currency must be one of the following values: THB, USD, expected_currency should not be empty, expected_currency must be a string",
+        "property extra should not exist, quest_id must be a mongodb id, quest_id should not be empty, quest_id must be a string, rank must not be greater than 100, rank must not be less than 1, rank must be an integer number, user must be a mongodb id, user should not be empty, user must be a string, amount must have at most 6 decimal places, expected_amount must not be greater than 100000000, expected_amount must be a positive number, expected_amount must be a number conforming to the specified constraints, expected_currency must be one of the following values: THB, USD, expected_currency should not be empty, expected_currency must be a string, reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string",
       );
       expectRefusal(
         credit({ rank: 101 }),
@@ -1276,11 +1277,23 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
       );
     });
 
-    it("takes a reason as the contract agrees (#4368), within its limits", () => {
+    it("requires a reason, as the API does since #4368, within its limits", () => {
       at(SETTLED);
-      expect(
-        answer(credit({ reason: "Paid by hand after the board fix" })).status,
-      ).toBe(201);
+      const missing =
+        "reason must be shorter than or equal to 500 characters, reason should not be empty, reason must be a string";
+      for (const reason of [undefined, null]) {
+        expectRefusal(credit({ reason }), 400, missing);
+      }
+      // The pipe runs before the replay: a retry without one is refused too.
+      expectRefusal(
+        credit(
+          { reason: null },
+          "super_admin",
+          quests(new Set(["q_test:1:mcb1"])),
+        ),
+        400,
+        missing,
+      );
       expectRefusal(
         credit({ reason: "   " }),
         400,
@@ -1296,15 +1309,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
         400,
         "reason must be shorter than or equal to 500 characters, reason must be a string",
       );
-      expect(
-        answer(
-          credit(
-            { reason: null },
-            "super_admin",
-            quests(new Set(["q_test:1:mcb1"])),
-          ),
-        ).status,
-      ).toBe(201);
+      expect(answer(credit({ reason: "x".repeat(500) })).status).toBe(201);
     });
 
     it("a superadmin or the Accountant may credit, and the role check comes before the drawn state", () => {
@@ -1347,6 +1352,7 @@ describe("Admin v2 Phase 5 slice 2 mock (#4379)", () => {
             user: "mcb1",
             expected_amount: 1200,
             expected_currency: "THB",
+            reason: "Paid by hand after the board fix",
           },
         ),
         404,

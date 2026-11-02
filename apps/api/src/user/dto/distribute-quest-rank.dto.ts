@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
@@ -9,8 +9,10 @@ import {
   IsPositive,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
+import { REWARD_REASON_MAX } from 'src/admin/rewards/reward-record';
 import {
   HasAtMostDecimalPlaces,
   MAX_ADMIN_MONEY_AMOUNT,
@@ -50,4 +52,21 @@ export class RequestDistributeQuestRank {
   @IsNotEmpty()
   @IsIn(['THB', 'USD'])
   expected_currency: string;
+
+  /**
+   * #4368: why the prize is paid by hand. Trimmed, then 1 to
+   * REWARD_REASON_MAX characters, as Create Reward's reason. Kept only on the
+   * Platform activity event (`conversion.reward_granted`), never on the
+   * conversion and never in a log. Not part of the money effect: a retry
+   * answers the first credit and keeps the first reason.
+   */
+  @ApiProperty({
+    maxLength: REWARD_REASON_MAX,
+    example: 'Rank 1 prize, paid by hand after the board fix',
+  })
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty()
+  @MaxLength(REWARD_REASON_MAX)
+  reason: string;
 }

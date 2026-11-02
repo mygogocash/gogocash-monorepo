@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -14,6 +15,7 @@ import {
   payoutNewOf,
 } from 'src/test-support/payout-new-evaluator';
 import { createHash } from 'node:crypto';
+import { inspect } from 'node:util';
 import { ethers } from 'ethers';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
@@ -1887,6 +1889,7 @@ describe('WithdrawService', () => {
       user: winnerId.toString(),
       expected_amount: 1200,
       expected_currency: 'THB',
+      reason: 'Paid by hand after the board fix',
     };
     const commandKey = `legacy:quest:${questId}:rank:1:user:${winnerId.toString()}`;
 
@@ -2152,6 +2155,182 @@ describe('WithdrawService', () => {
         expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
       },
     );
+
+    // #4368: the reason. The pipe refuses a body without one first
+    // (distribute-quest-rank.dto.spec.ts); the service checks it again, as it
+    // does every other field, before it reads the quest.
+    it.each([
+      ['missing', undefined],
+      ['only spaces', '   '],
+      ['longer than 500 characters', 'x'.repeat(501)],
+    ])(
+      'refuses a reason that is %s before it reads the quest (#4368)',
+      async (_label, reason) => {
+        // Were the reason not checked, this credit would go through.
+        mocks.conversionModel.create.mockImplementation(
+          async ([value]: [Record<string, unknown>]) => [
+            { _id: new Types.ObjectId(), ...value },
+          ],
+        );
+        await expect(
+          mocks.service.distributeQuestRank(
+            { ...body, reason },
+            commandKey,
+            actor,
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'The reason you provided is not valid.',
+        });
+        expect(mocks.questModel.findById).not.toHaveBeenCalled();
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+        expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    it('writes exactly one conversion.reward_granted event, with the trimmed reason, in the transaction that writes the credit (#4368)', async () => {
+      const created = { _id: new Types.ObjectId() };
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+
+      await mocks.service.distributeQuestRank(
+        { ...body, reason: '  Paid by hand after the board fix  ' },
+        commandKey,
+        actor,
+      );
+
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      const [event, eventSession] =
+        mocks.adminActivity.appendRequired.mock.calls[0];
+      expect(event).toEqual(
+        expect.objectContaining({
+          actor_id: actor.id,
+          action: 'conversion.reward_granted',
+          entity_type: 'conversion',
+          entity_id: created._id.toString(),
+          metadata: expect.objectContaining({
+            quest_id: questId,
+            rank: 1,
+            reason: 'Paid by hand after the board fix',
+          }),
+        }),
+      );
+      // The event is written with the credit's own session, so it commits or
+      // aborts with the credit.
+      const [[row], options] = mocks.conversionModel.create.mock.calls[0];
+      expect(eventSession).toBeDefined();
+      expect(eventSession).toBe(options.session);
+      // The reason is kept on the event only, never on the money row.
+      expect(row).not.toHaveProperty('reason');
+    });
+
+    it.each([
+      ['the same key', commandKey],
+      ['a new key, the same rank and member', 'quest-prize-retry-4368'],
+    ])(
+      'a retry (%s) with another reason answers the first credit, keeps the first reason and writes no second event (#4368)',
+      async (_label, retryKey) => {
+        let persisted: Record<string, unknown> | null = null;
+        // A stored row matches a lookup when every field of one $or branch
+        // (or of the filter itself) equals the row's, as Mongo would answer.
+        mocks.conversionModel.findOne.mockImplementation(
+          (filter: Record<string, unknown>) => {
+            const row = persisted;
+            const or = filter.$or as Record<string, unknown>[] | undefined;
+            const branches = or ?? [filter];
+            const hit =
+              row !== null &&
+              branches.some((branch) =>
+                Object.entries(branch).every(
+                  ([key, value]) => String(row[key]) === String(value),
+                ),
+              );
+            return queryResult(hit ? row : null);
+          },
+        );
+        mocks.conversionModel.create.mockImplementation(
+          async ([value]: [Record<string, unknown>]) => {
+            persisted = { _id: new Types.ObjectId(), ...value };
+            return [persisted];
+          },
+        );
+
+        const first = await mocks.service.distributeQuestRank(
+          { ...body, reason: 'First reason' },
+          commandKey,
+          actor,
+        );
+        const retry = await mocks.service.distributeQuestRank(
+          { ...body, reason: 'A different reason' },
+          retryKey,
+          actor,
+        );
+
+        expect(retry).toBe(first);
+        expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+        expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+        expect(
+          mocks.adminActivity.appendRequired.mock.calls[0][0].metadata,
+        ).toEqual(expect.objectContaining({ reason: 'First reason' }));
+        // The reason is not part of the money effect.
+        expect(
+          mocks.conversionModel.create.mock.calls[0][0][0]
+            .reward_idempotency_effect_hash,
+        ).toBe(
+          effectHash({
+            version: 2,
+            actor_id: actor.id,
+            user_id: winnerId.toString(),
+            reward_type: 'GoGoQuest rank 1',
+            reward_amount: 1200,
+            reward_currency: 'THB',
+          }),
+        );
+      },
+    );
+
+    it('keeps the reason out of every log line, on a credit and on its retry (#4368)', async () => {
+      const reason = 'Reason 4368 that must never reach a log line';
+      const said: unknown[][] = [];
+      const hear = (...args: unknown[]) => {
+        said.push(args);
+      };
+      jest.spyOn(Logger.prototype, 'log').mockImplementation(hear);
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(hear);
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(hear);
+      jest.spyOn(Logger.prototype, 'debug').mockImplementation(hear);
+      jest.spyOn(Logger.prototype, 'verbose').mockImplementation(hear);
+      jest.spyOn(Logger.prototype, 'fatal').mockImplementation(hear);
+      jest.spyOn(console, 'log').mockImplementation(hear);
+      jest.spyOn(console, 'info').mockImplementation(hear);
+      jest.spyOn(console, 'warn').mockImplementation(hear);
+      jest.spyOn(console, 'error').mockImplementation(hear);
+      const created = { _id: new Types.ObjectId() };
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+
+      await mocks.service.distributeQuestRank(
+        { ...body, reason },
+        commandKey,
+        actor,
+      );
+      mocks.conversionModel.findOne.mockReturnValue(queryResult(created));
+      await mocks.service.distributeQuestRank(
+        { ...body, reason },
+        commandKey,
+        actor,
+      );
+
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(inspect(said, { depth: 8 })).not.toContain(reason);
+    });
   });
 
   // ---------------------------------------------------------------------------

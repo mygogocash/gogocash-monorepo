@@ -8,10 +8,9 @@ import DetailPanel from "../ui/DetailPanel";
 import FormField from "../ui/FormField";
 import KeyValueList from "../ui/KeyValueList";
 import Notice from "../ui/Notice";
-import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import TickConfirm from "../ui/TickConfirm";
-import { prizeWords, QUEST_PRIZE_REASON_LIVE } from "./questWinnersModel";
+import { prizeWords } from "./questWinnersModel";
 
 const PAY_PANEL_TITLE = "Pay a prize into the wallet";
 const REASON_LABEL = "Reason";
@@ -37,9 +36,10 @@ type Props = {
 };
 
 /**
- * Board 1C: one unpaid prize, paid into the winner's wallet. The reason box
- * waits on #4368; the tick unlocks the one final button, and the server
- * checks the rank, the member and the amount again before anything moves.
+ * Board 1C: one unpaid prize, paid into the winner's wallet. The reason is
+ * required (#4368) and saved to Platform activity; the tick unlocks the one
+ * final button once there is one, and the server checks the rank, the member
+ * and the amount again before anything moves.
  */
 export default function WinnerPayPanel({
   row,
@@ -54,7 +54,7 @@ export default function WinnerPayPanel({
   const [reason, setReason] = useState("");
   const name = row.username || "Unknown member";
   const prize = prizeWords(row);
-  const reasonMissing = QUEST_PRIZE_REASON_LIVE && reason.trim() === "";
+  const reasonMissing = reason.trim() === "";
 
   const reasonBox = (
     <FormField
@@ -62,9 +62,8 @@ export default function WinnerPayPanel({
       label={REASON_LABEL}
       help={REASON_HELP}
       rows={3}
-      value={QUEST_PRIZE_REASON_LIVE ? reason : ""}
-      readOnly={!QUEST_PRIZE_REASON_LIVE}
-      disabled={!QUEST_PRIZE_REASON_LIVE || busy}
+      value={reason}
+      disabled={busy}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
         setReason(event.target.value)
       }
@@ -117,11 +116,7 @@ export default function WinnerPayPanel({
         This writes an approved quest conversion into the member&apos;s wallet.
         It cannot be undone from this page.
       </Notice>
-      {QUEST_PRIZE_REASON_LIVE ? (
-        reasonBox
-      ) : (
-        <StateBlock variant="waiting">{reasonBox}</StateBlock>
-      )}
+      {reasonBox}
       {hold === null ? null : <Notice tone="rule">{hold}</Notice>}
       {error ? (
         <p role="alert" className="text-ggc-body text-ggc-danger m-0">

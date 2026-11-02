@@ -386,6 +386,7 @@ describe('Create Reward write switch (#3483)', () => {
           questId: new Types.ObjectId().toHexString(),
           rank: 1,
           payoutKey: 'quest:payout:1',
+          reason: 'Rank 1 prize, paid by hand',
         },
       );
       expect(h.conversions).toHaveLength(1);
@@ -740,7 +741,12 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
         'key-quest-frozen',
         ACTOR,
         undefined,
-        { questId, rank: 1, payoutKey: 'quest:payout:frozen' },
+        {
+          questId,
+          rank: 1,
+          payoutKey: 'quest:payout:frozen',
+          reason: 'Rank 1 prize, paid by hand',
+        },
       )) as Record<string, unknown>;
 
       expect(h.conversions).toHaveLength(1);
@@ -793,7 +799,12 @@ describe('Create Reward refuses a frozen wallet (#5124)', () => {
           'key-quest-merged',
           ACTOR,
           undefined,
-          { questId, rank: 2, payoutKey: 'quest:payout:merged' },
+          {
+            questId,
+            rank: 2,
+            payoutKey: 'quest:payout:merged',
+            reason: 'Rank 2 prize, paid by hand',
+          },
         ),
       );
 
