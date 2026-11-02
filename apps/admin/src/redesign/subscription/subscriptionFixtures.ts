@@ -168,6 +168,54 @@ export const DETAIL_ACTIVE = {
   billingHistory: [{ date: "2026-03-02", amount: 790, status: "paid" }],
 };
 
+/**
+ * A plan and list rows exactly as the Nest API serves them today
+ * (`apps/api/src/admin/subscriptions`): snake_case, `_id` and no `id`, no
+ * status on a plan, and populated `user_id` / `plan_id` on a row. The typed
+ * client does not describe these shapes yet; the page must still draw them.
+ */
+export const API_PLAN_PRO = {
+  _id: "6720f0c2a1b2c3d4e5f60718",
+  name: "Pro",
+  description: "",
+  price: 79,
+  currency: "THB",
+  billing_cycle: "monthly",
+  features: [],
+  trial_days: 7,
+  is_active: true,
+} as unknown as SubscriptionPlan;
+
+export const API_PLAN_PLUS = {
+  ...(API_PLAN_PRO as unknown as Record<string, unknown>),
+  _id: "6720f0c2a1b2c3d4e5f60719",
+  name: "Plus",
+  price: 790,
+  billing_cycle: "yearly",
+} as unknown as SubscriptionPlan;
+
+function apiRow(id: string, status: string, username: string) {
+  return {
+    _id: id,
+    user_id: { _id: `${id}u`, email: `${username}@example.com`, username },
+    plan_id: {
+      _id: "6720f0c2a1b2c3d4e5f60718",
+      name: "Pro",
+      price: 79,
+      currency: "THB",
+      billing_cycle: "monthly",
+    },
+    status,
+    current_period_start: "2026-10-01T00:00:00.000Z",
+    current_period_end: "2026-11-01T00:00:00.000Z",
+    paused_at: null,
+    cancelled_at: null,
+  } as unknown as Subscription;
+}
+
+export const API_ROW_ACTIVE = apiRow("6720f0c2a1b2c3d4e5f60799", "active", "a");
+export const API_ROW_PAUSED = apiRow("6720f0c2a1b2c3d4e5f6079a", "paused", "b");
+
 export const SERVER_FORBIDDEN_MESSAGE =
   "You don't have permission for this action. Ask an administrator if you need access.";
 

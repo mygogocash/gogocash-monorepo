@@ -1,9 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { getSubscriptionDetail } from "@/lib/api/adminModulesApi";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
 import { formatDateTimeLine, formatDateTimeParts } from "../format";
@@ -15,6 +15,7 @@ import MemberCell from "../ui/MemberCell";
 import Notice from "../ui/Notice";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
+import ReadProblem from "./ReadProblem";
 import {
   SUBSCRIPTION_QUERY_ROOT,
   failedNotice,
@@ -23,10 +24,9 @@ import {
   panelSubLine,
   paymentLine,
   planLine,
+  readRefused,
   subscriptionStatusPill,
 } from "./subscriptionModel";
-
-const NO_ANSWER = "The server did not answer. Try again in a moment.";
 
 type Payment = { date: string; amount: number; status: string };
 
@@ -54,6 +54,21 @@ export default function SubscriberPanel({
 }: Props) {
   const name = row ? memberWords(row) : "Subscriber";
   const canCancel = Boolean(row) && mayCancel && row?.status !== "cancelled";
+  const metaRef = useRef<HTMLParagraphElement>(null);
+
+  // After a cancel the row is read again and Cancel subscription goes away.
+  // Focus was on it (the question hands focus back to its opener), so it
+  // would fall to the page: keep it in the panel instead.
+  const couldCancel = useRef(canCancel);
+  useEffect(() => {
+    const lostCancel = couldCancel.current && !canCancel;
+    couldCancel.current = canCancel;
+    if (!lostCancel) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    metaRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+  }, [canCancel]);
+
   return (
     <DetailPanel
       open={row !== null}
@@ -64,7 +79,7 @@ export default function SubscriberPanel({
       recordId={row?.id}
       meta={
         row ? (
-          <p className="text-ggc-body text-ggc-ink-muted m-0">
+          <p ref={metaRef} className="text-ggc-body text-ggc-ink-muted m-0">
             {panelSubLine(row)}
           </p>
         ) : null
@@ -77,12 +92,15 @@ export default function SubscriberPanel({
                 Cancel subscription
               </Button>
             ) : null}
-            <ButtonLink
-              variant="primary"
-              href={memberLinks(row.userId, null, false).hub}
-            >
-              Open member
-            </ButtonLink>
+            {/* No user ID in the read: no member page to open. */}
+            {row.userId ? (
+              <ButtonLink
+                variant="primary"
+                href={memberLinks(row.userId, null, false).hub}
+              >
+                Open member
+              </ButtonLink>
+            ) : null}
           </>
         ) : null
       }
@@ -174,11 +192,10 @@ function Payments({
   }
   if (error || !history) {
     return (
-      <StateBlock
-        variant="error"
+      <ReadProblem
         what="payments"
-        reason={getApiErrorMessage(error, NO_ANSWER)}
-        onRetry={onRetry}
+        error={error}
+        onRetry={readRefused(error) ? null : onRetry}
       />
     );
   }

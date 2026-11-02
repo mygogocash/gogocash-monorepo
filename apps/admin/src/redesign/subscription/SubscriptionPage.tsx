@@ -37,18 +37,22 @@ import SummaryFrames from "../ui/SummaryFrames";
 import Toast, { type ToastMessage } from "../ui/Toast";
 import PlanDialog from "./PlanDialog";
 import PlansSection from "./PlansSection";
+import ReadProblem from "./ReadProblem";
 import SubscriberPanel from "./SubscriberPanel";
 import {
   STATUS_FILTER_OPTIONS,
   SUBSCRIPTION_PAGE_SIZE,
   SUBSCRIPTION_QUERY_ROOT,
   memberWords,
+  newPlanBody,
   parseStatusFilter,
-  planBodyFrom,
+  planChanges,
   planDraftChanged,
   planDraftFrom,
   planDraftProblems,
   planFilterOptions,
+  planNameWords,
+  readRefused,
   renewalWords,
   startedSubLine,
   subscribersLine,
@@ -65,6 +69,16 @@ const SUBTITLE =
 const NO_ANSWER = "The server did not answer. Try again in a moment.";
 
 const SUBSCRIPTIONS_HEADING_ID = "subscription-list-heading";
+
+/** A new plan goes out whole; an edit sends only what changed. */
+type PlanSave =
+  | { kind: "add"; name: string; body: SubscriptionPlan }
+  | {
+      kind: "edit";
+      name: string;
+      id: string;
+      changes: Partial<SubscriptionPlan>;
+    };
 
 type Editor =
   | { kind: "closed" }
@@ -134,10 +148,13 @@ export default function SubscriptionPage() {
 
   const [openRow, setOpenRow] = useState<Subscription | null>(null);
   const rows = listQ.data?.data ?? [];
-  // The panel follows the list: after a cancel, the row read again.
-  const panelRow = openRow
+  // The panel follows the list: after a cancel, the row read again. A row
+  // with no ID (a shape the typed client does not describe) stays itself,
+  // never the first other row that has no ID either.
+  const panelRow = openRow?.id
     ? (rows.find((row) => row.id === openRow.id) ?? openRow)
-    : null;
+    : openRow;
+  const rowKey = (row: Subscription) => row.id || `row-${rows.indexOf(row)}`;
 
   const [editor, setEditor] = useState<Editor>({ kind: "closed" });
   const [showProblems, setShowProblems] = useState(false);
@@ -150,16 +167,13 @@ export default function SubscriptionPage() {
     queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_QUERY_ROOT });
 
   const savePlan = useMutation({
-    mutationFn: (input: {
-      plan: SubscriptionPlan | null;
-      body: SubscriptionPlan;
-    }) =>
-      input.plan
-        ? putSubscriptionPlan(input.plan.id, input.body)
+    mutationFn: (input: PlanSave) =>
+      input.kind === "edit"
+        ? putSubscriptionPlan(input.id, input.changes)
         : postSubscriptionPlan(input.body),
     onSuccess: (_data, input) => {
       setEditor({ kind: "closed" });
-      setToast({ title: "Plan saved", text: input.body.name });
+      setToast({ title: "Plan saved", text: input.name });
       void refreshAll();
     },
     onError: (error) => setSaveError(getApiErrorMessage(error, NO_ANSWER)),
@@ -171,7 +185,7 @@ export default function SubscriptionPage() {
       setConfirming(false);
       setToast({
         title: "Subscription cancelled",
-        text: `${row.planName} · ${memberWords(row)}`,
+        text: `${planNameWords(row)} · ${memberWords(row)}`,
       });
       void refreshAll();
     },
@@ -206,8 +220,17 @@ export default function SubscriptionPage() {
       setShowProblems(true);
       return;
     }
-    const base = editor.kind === "edit" ? editor.plan : null;
-    savePlan.mutate({ plan: base, body: planBodyFrom(editor.draft, base) });
+    const name = editor.draft.name.trim();
+    savePlan.mutate(
+      editor.kind === "edit"
+        ? {
+            kind: "edit",
+            name,
+            id: editor.plan.id,
+            changes: planChanges(editor.draft, editor.original),
+          }
+        : { kind: "add", name, body: newPlanBody(editor.draft) },
+    );
   }
 
   function clearFilters() {
@@ -221,16 +244,23 @@ export default function SubscriptionPage() {
   if (statsQ.isPending || plansQ.isPending) {
     body = <PageLoading />;
   } else if (statsQ.isError || plansQ.isError) {
+    // Try again only when a failed read was not a refusal.
+    const refused = [statsQ, plansQ].every(
+      (read) => !read.isError || readRefused(read.error),
+    );
     body = (
-      <StateBlock
-        variant="error"
+      <ReadProblem
         what="the plans and subscriptions"
-        reason={getApiErrorMessage(statsQ.error ?? plansQ.error, NO_ANSWER)}
-        onRetry={() => {
-          if (statsQ.isError) void statsQ.refetch();
-          if (plansQ.isError) void plansQ.refetch();
-          if (listQ.isError) void listQ.refetch();
-        }}
+        error={statsQ.error ?? plansQ.error}
+        onRetry={
+          refused
+            ? null
+            : () => {
+                if (statsQ.isError) void statsQ.refetch();
+                if (plansQ.isError) void plansQ.refetch();
+                if (listQ.isError) void listQ.refetch();
+              }
+        }
       />
     );
   } else {
@@ -246,11 +276,10 @@ export default function SubscriptionPage() {
       list = <SubscriptionsLoading />;
     } else if (listQ.isError) {
       list = (
-        <StateBlock
-          variant="error"
+        <ReadProblem
           what="subscriptions"
-          reason={getApiErrorMessage(listQ.error, NO_ANSWER)}
-          onRetry={() => void listQ.refetch()}
+          error={listQ.error}
+          onRetry={readRefused(listQ.error) ? null : () => void listQ.refetch()}
         />
       );
     } else if (listQ.data.total === 0) {
@@ -277,8 +306,8 @@ export default function SubscriptionPage() {
           title="Subscriptions"
           columns={subscriptionColumns(plans, setOpenRow)}
           rows={listQ.data.data}
-          rowKey={(row) => row.id}
-          selectedKey={panelRow?.id ?? null}
+          rowKey={rowKey}
+          selectedKey={panelRow ? rowKey(panelRow) : null}
           minWidth={900}
           pager={{
             page,
@@ -380,7 +409,7 @@ export default function SubscriptionPage() {
           }
           subtitle={
             editor.kind === "edit"
-              ? subscribersLine(editor.plan.subscriberCount)
+              ? (subscribersLine(editor.plan.subscriberCount) ?? undefined)
               : undefined
           }
           draft={editor.draft}
@@ -399,7 +428,7 @@ export default function SubscriptionPage() {
         title="Cancel this subscription?"
         consequence={
           panelRow
-            ? `${panelRow.planName} for ${memberWords(panelRow)} is cancelled and does not renew. This cannot be undone here.`
+            ? `${planNameWords(panelRow)} for ${memberWords(panelRow)} is cancelled and does not renew. This cannot be undone here.`
             : ""
         }
         confirmLabel="Cancel subscription"
@@ -489,7 +518,7 @@ function subscriptionColumns(
       key: "plan",
       header: "Plan",
       width: "minmax(0, 1fr)",
-      cell: (row) => <TextCell>{row.planName}</TextCell>,
+      cell: (row) => <TextCell>{planNameWords(row)}</TextCell>,
     },
     {
       key: "started",

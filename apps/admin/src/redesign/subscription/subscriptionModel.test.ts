@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  API_PLAN_PRO,
+  API_ROW_ACTIVE,
+  API_ROW_PAUSED,
   DETAIL_FAILED,
   FIXTURE_PLANS,
   FIXTURE_STATS,
@@ -30,8 +33,9 @@ import {
   planLine,
   subscribersLine,
   parseStatusFilter,
+  newPlanBody,
   paymentLine,
-  planBodyFrom,
+  planChanges,
   planDraftChanged,
   planDraftFrom,
   planDraftProblems,
@@ -427,17 +431,14 @@ describe("the plan pop-up", () => {
   });
 
   it("builds the body for a new plan with no made-up id", () => {
-    const body = planBodyFrom(
-      {
-        name: " Weekly ",
-        status: "active",
-        billingCycle: "quarterly",
-        price: "49.50",
-        trialDays: "3",
-        graceDays: "2",
-      },
-      null,
-    );
+    const body = newPlanBody({
+      name: " Weekly ",
+      status: "active",
+      billingCycle: "quarterly",
+      price: "49.50",
+      trialDays: "3",
+      graceDays: "2",
+    });
     expect(body).toEqual({
       id: "",
       name: "Weekly",
@@ -451,11 +452,117 @@ describe("the plan pop-up", () => {
     });
   });
 
-  it("keeps a plan's other fields when it is edited", () => {
-    const body = planBodyFrom(
-      { ...planDraftFrom(PLAN_MONTHLY), price: "89", status: "archived" },
-      PLAN_MONTHLY,
+  it("sends only what changed on an edit (review M2)", () => {
+    const original = planDraftFrom(PLAN_MONTHLY);
+    expect(
+      planChanges({ ...original, price: "89", status: "archived" }, original),
+    ).toEqual({ price: 89, status: "archived" });
+    expect(
+      planChanges(
+        {
+          ...original,
+          name: " Monthly plus ",
+          billingCycle: "quarterly",
+          trialDays: "14",
+          graceDays: "5",
+        },
+        original,
+      ),
+    ).toEqual({
+      name: "Monthly plus",
+      billingCycle: "quarterly",
+      trialDays: 14,
+      gracePeriodDays: 5,
+    });
+    // "79" is the same number as "79.00": no change, nothing sent.
+    expect(planChanges({ ...original, price: "79" }, original)).toEqual({});
+  });
+
+  it("never rewrites a stored price the admin did not touch (review M2)", () => {
+    const stored = { ...PLAN_MONTHLY, price: 79.995 };
+    const original = planDraftFrom(stored);
+    // The form opens the price cut to 2 decimals, never rounded up.
+    expect(original.price).toBe("79.99");
+    // A name-only edit sends the name alone; the stored 79.995 stays.
+    expect(
+      planChanges({ ...original, name: "Monthly plan Plus" }, original),
+    ).toEqual({ name: "Monthly plan Plus" });
+  });
+});
+
+describe("money is cut to 2 decimals, never rounded (review M1)", () => {
+  it("cuts a plan price, a payment, the next payment and the frame", () => {
+    expect(priceWords({ ...PLAN_MONTHLY, price: 79.999 })).toBe(
+      "79.99 THB a month",
     );
-    expect(body).toEqual({ ...PLAN_MONTHLY, price: 89, status: "archived" });
+    expect(
+      paymentLine({ date: "2026-10-24", amount: 79.996, status: "paid" }),
+    ).toBe("79.99 THB · paid");
+    expect(nextPaymentItem({ ...SUB_TRIAL, amount: 0.995 })).toEqual({
+      label: "Next payment",
+      value: "27/10/2026 · 0.99 THB",
+    });
+    expect(
+      subscriptionFrames({ ...FIXTURE_STATS, activePlanValue: 199.999 })[2]
+        .value,
+    ).toBe("199.99");
+  });
+
+  it("prints money it cannot read as the empty value, never 0.00", () => {
+    const unreadable = undefined as unknown as number;
+    expect(priceWords({ ...PLAN_MONTHLY, price: unreadable })).toBe("—");
+    expect(
+      paymentLine({ date: "2026-10-24", amount: unreadable, status: "paid" }),
+    ).toBe("— · paid");
+    expect(nextPaymentItem({ ...SUB_TRIAL, amount: unreadable }).value).toBe(
+      "27/10/2026 · —",
+    );
+  });
+});
+
+describe("the shapes the Nest API serves (review H1)", () => {
+  const missing = undefined as unknown as string;
+
+  it("draws a status or cycle that is missing as the empty value", () => {
+    expect(planStatusPill(missing)).toEqual({ label: "—", tone: "neutral" });
+    expect(subscriptionStatusPill(missing)).toEqual({
+      label: "—",
+      tone: "neutral",
+    });
+    expect(subscriptionStatusWords(missing)).toBe("—");
+    expect(cycleWords(missing)).toBe("—");
+    expect(priceWords(API_PLAN_PRO)).toBe("79.00 THB");
+    expect(planFilterOptions([API_PLAN_PRO])).toEqual([
+      { value: PLAN_FILTER_ALL, label: "All plans" },
+    ]);
+  });
+
+  it("never matches a row with no plan ID to a plan with no ID", () => {
+    expect(planLine(API_ROW_ACTIVE, [API_PLAN_PRO])).toBe("Unknown plan");
+    expect(
+      startedSubLine({ ...API_ROW_ACTIVE, status: "past_due" }, [API_PLAN_PRO]),
+    ).toBeNull();
+  });
+
+  it("names a member and plan it cannot read in words, never undefined", () => {
+    expect(memberWords(API_ROW_ACTIVE)).toBe("Unknown member");
+    expect(panelSubLine(API_ROW_PAUSED)).toBe("Unknown plan · paused");
+    expect(startedSubLine(API_ROW_ACTIVE, [API_PLAN_PRO])).toBeNull();
+  });
+
+  it("opens such a plan in the pop-up without the word undefined", () => {
+    const draft = planDraftFrom(API_PLAN_PRO);
+    expect(draft).toEqual({
+      name: "Pro",
+      status: "",
+      billingCycle: "",
+      price: "79.00",
+      trialDays: "",
+      graceDays: "",
+    });
+    expect(planDraftChanged(draft, draft)).toBe(false);
+    expect(planChanges(draft, draft)).toEqual({});
+    // No subscriber count in the read: no line, never "NaN".
+    expect(subscribersLine(undefined as unknown as number)).toBeNull();
   });
 });

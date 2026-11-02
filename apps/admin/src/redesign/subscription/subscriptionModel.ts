@@ -4,9 +4,16 @@
  *
  * The page reads the typed client in `@/lib/api/adminModulesApi` (stats,
  * plans, the subscriptions list, one subscription, the cancel action), the
- * same calls the classic page makes. Nothing here does money arithmetic:
- * amounts are printed as the server sent them.
+ * same calls the classic page makes. Money is cut to 2 decimals, never
+ * rounded (`cutMoney2`, #3106), and nothing here adds amounts up.
+ *
+ * Every helper is total: the Nest API serves plans and rows in shapes the
+ * typed client does not describe yet (snake_case, `_id`, no plan status), so
+ * a missing field draws as the empty value or "Unknown …", never a crash and
+ * never the word "undefined".
  */
+import { cutMoney2 } from "@gogocash/contracts";
+
 import type { getSubscriptionStats } from "@/lib/api/adminModulesApi";
 import type { Subscription, SubscriptionPlan } from "@/types/adminModules";
 
@@ -50,8 +57,12 @@ function isKnownStatus(value: string): value is Subscription["status"] {
   return Object.hasOwn(STATUS_PILLS, value);
 }
 
-/** "on_hold" > "On hold": a status the page does not know, in sentence case. */
-function sentenceCase(value: string): string {
+/**
+ * "on_hold" > "On hold": a status the page does not know, in sentence case.
+ * A value that is not text (a field the read did not carry) is "—".
+ */
+function sentenceCase(value: unknown): string {
+  if (typeof value !== "string") return EMPTY_VALUE;
   const words = value.replace(/_/g, " ").trim().toLowerCase();
   if (!words) return EMPTY_VALUE;
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -89,9 +100,19 @@ function membersUnit(count: number): string {
   return count === 1 ? "member" : "members";
 }
 
+/**
+ * "79.99 THB": cut to 2 decimals, never rounded (#3106), so 79.999 is 79.99.
+ * An amount that is not a finite number is "—", never "0.00 THB".
+ */
+function moneyWords(amount: unknown, currency = "THB"): string {
+  return typeof amount === "number" && Number.isFinite(amount)
+    ? formatMoney(cutMoney2(amount), currency)
+    : EMPTY_VALUE;
+}
+
 /** "66,518.00": the money format's number, the currency drawn as the unit. */
 function amountFigure(amount: number): string {
-  const text = formatMoney(amount, "THB");
+  const text = moneyWords(amount, "THB");
   return text === EMPTY_VALUE ? EMPTY_VALUE : text.replace(/ THB$/, "");
 }
 
@@ -139,8 +160,8 @@ export const BILLING_OPTIONS: readonly FilterBarOption[] = (
   ["monthly", "quarterly", "annual"] as const
 ).map((value) => ({ value, label: CYCLES[value].option }));
 
-function isCycle(value: string): value is BillingCycle {
-  return Object.hasOwn(CYCLES, value);
+function isCycle(value: unknown): value is BillingCycle {
+  return typeof value === "string" && Object.hasOwn(CYCLES, value);
 }
 
 /** "every month", for "Cashback Pro · every month". */
@@ -148,9 +169,10 @@ export function cycleWords(cycle: string): string {
   return isCycle(cycle) ? CYCLES[cycle].running : sentenceCase(cycle);
 }
 
-/** "79.00 THB a month". */
+/** "79.00 THB a month"; "—" alone when the price cannot be read. */
 export function priceWords(plan: SubscriptionPlan): string {
-  const money = formatMoney(plan.price);
+  const money = moneyWords(plan.price);
+  if (money === EMPTY_VALUE) return EMPTY_VALUE;
   return isCycle(plan.billingCycle)
     ? `${money} ${CYCLES[plan.billingCycle].price}`
     : money;
@@ -246,10 +268,12 @@ function dateWords(value: string | Date | null): string {
   return formatDateTimeParts(value).date;
 }
 
+/** The row's plan. A row with no plan ID has none (never `undefined === undefined`). */
 function planOf(
   row: Pick<Subscription, "planId">,
   plans: readonly SubscriptionPlan[],
 ): SubscriptionPlan | undefined {
+  if (!row.planId) return undefined;
   return plans.find((plan) => plan.id === row.planId);
 }
 
@@ -268,13 +292,15 @@ function graceEnds(
 
 /**
  * The line under Started. A paused subscription has no date for when it
- * paused in this read, so it has no second line.
+ * paused in this read, so it has no second line; nor has a row whose next
+ * billing date cannot be read.
  */
 export function startedSubLine(
   row: Subscription,
   plans: readonly SubscriptionPlan[],
 ): string | null {
   const next = dateWords(row.nextBillingDate);
+  if (next === EMPTY_VALUE) return null;
   switch (row.status) {
     case "active":
       return row.autoRenew ? `Renews ${next}` : `Ends ${next}`;
@@ -295,10 +321,29 @@ export function renewalWords(autoRenew: boolean): string {
   return autoRenew ? "Auto-renew on" : "Auto-renew off";
 }
 
-/** D3: the username, else the user ID. Never the email. */
+function trimmedText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** D3: the username, else the user ID, else "Unknown member". Never the email. */
 export function memberWords(row: Pick<Subscription, "userName" | "userId">) {
-  const name = typeof row.userName === "string" ? row.userName.trim() : "";
-  return name || row.userId;
+  return (
+    trimmedText(row.userName) || trimmedText(row.userId) || "Unknown member"
+  );
+}
+
+/** The plan's name as the row carries it, else "Unknown plan". */
+export function planNameWords(row: Pick<Subscription, "planName">): string {
+  return trimmedText(row.planName) || "Unknown plan";
+}
+
+/** A read the server refused (403): trying again cannot change the answer. */
+export function readRefused(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { status?: unknown }).status === 403
+  );
 }
 
 /* ---------- One subscriber ---------- */
@@ -328,15 +373,15 @@ export function failedPayment(history: readonly Payment[]): Payment | null {
 
 /** "79.00 THB · declined". */
 export function paymentLine(payment: Payment): string {
-  const words =
-    PAYMENT_WORDS[payment.status] ??
-    payment.status.replace(/_/g, " ").trim().toLowerCase();
-  return `${formatMoney(payment.amount)} · ${words}`;
+  const words = Object.hasOwn(PAYMENT_WORDS, payment.status)
+    ? PAYMENT_WORDS[payment.status]
+    : sentenceCase(payment.status).toLowerCase();
+  return `${moneyWords(payment.amount)} · ${words}`;
 }
 
 /** Under the panel's name: "Cashback Pro · payment failed". */
 export function panelSubLine(row: Subscription): string {
-  return `${row.planName} · ${subscriptionStatusWords(row.status).toLowerCase()}`;
+  return `${planNameWords(row)} · ${subscriptionStatusWords(row.status).toLowerCase()}`;
 }
 
 /** "Cashback Pro · every month", or the name alone for an unknown plan. */
@@ -346,8 +391,8 @@ export function planLine(
 ): string {
   const plan = planOf(row, plans);
   return plan
-    ? `${row.planName} · ${cycleWords(plan.billingCycle)}`
-    : row.planName;
+    ? `${planNameWords(row)} · ${cycleWords(plan.billingCycle)}`
+    : planNameWords(row);
 }
 
 /** The panel's Next payment row, or Ends for a plan that will not renew. */
@@ -367,7 +412,7 @@ export function nextPaymentItem(row: Subscription): {
   }
   return {
     label: "Next payment",
-    value: `${date} · ${formatMoney(row.amount)}`,
+    value: `${date} · ${moneyWords(row.amount)}`,
   };
 }
 
@@ -389,8 +434,9 @@ export function failedNotice(
     : failed;
 }
 
-/** The pop-up's line under "Edit plan: …". */
-export function subscribersLine(count: number): string {
+/** The pop-up's line under "Edit plan: …"; null when the count is unknown. */
+export function subscribersLine(count: number): string | null {
+  if (!finiteNumber(count)) return null;
   if (count === 0) return "No active subscribers.";
   return `${COUNT.format(count)} active ${count === 1 ? "subscriber" : "subscribers"}.`;
 }
@@ -399,8 +445,10 @@ export function subscribersLine(count: number): string {
 
 export type PlanDraft = {
   name: string;
-  status: SubscriptionPlan["status"];
-  billingCycle: BillingCycle;
+  /** "" when the plan as read has no status the page knows. */
+  status: SubscriptionPlan["status"] | "";
+  /** "" when the plan as read has no cycle the page knows. */
+  billingCycle: BillingCycle | "";
   price: string;
   trialDays: string;
   graceDays: string;
@@ -425,7 +473,19 @@ const DAYS_TEXT = /^\d{1,4}$/;
 const PRICE_RULE = "A price in THB, 0 or more, up to 2 decimals, no commas.";
 const DAYS_RULE = "Whole days, 0 or more.";
 
-/** Add a plan opens empty as a draft; Edit opens the plan's own values. */
+function isPlanStatus(value: unknown): value is SubscriptionPlan["status"] {
+  return PLAN_STATUS_OPTIONS.some((option) => option.value === value);
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/**
+ * Add a plan opens empty as a draft; Edit opens the plan's own values. The
+ * price opens cut to 2 decimals (79.995 opens "79.99", never "80.00"); a
+ * field the read did not carry opens empty.
+ */
 export function planDraftFrom(plan: SubscriptionPlan | null): PlanDraft {
   if (!plan) {
     return {
@@ -438,12 +498,14 @@ export function planDraftFrom(plan: SubscriptionPlan | null): PlanDraft {
     };
   }
   return {
-    name: plan.name,
-    status: plan.status,
-    billingCycle: plan.billingCycle,
-    price: Number.isFinite(plan.price) ? plan.price.toFixed(2) : "",
-    trialDays: String(plan.trialDays),
-    graceDays: String(plan.gracePeriodDays),
+    name: typeof plan.name === "string" ? plan.name : "",
+    status: isPlanStatus(plan.status) ? plan.status : "",
+    billingCycle: isCycle(plan.billingCycle) ? plan.billingCycle : "",
+    price: finiteNumber(plan.price) ? cutMoney2(plan.price).toFixed(2) : "",
+    trialDays: finiteNumber(plan.trialDays) ? String(plan.trialDays) : "",
+    graceDays: finiteNumber(plan.gracePeriodDays)
+      ? String(plan.gracePeriodDays)
+      : "",
   };
 }
 
@@ -460,15 +522,38 @@ function sameNumber(a: string, b: string): boolean {
   );
 }
 
+/**
+ * The body for `putSubscriptionPlan`: only the fields the admin changed, so a
+ * field nobody touched (a stored 79.995 price, a feature list) is never
+ * rewritten. Empty when nothing changed.
+ */
+export function planChanges(
+  draft: PlanDraft,
+  original: PlanDraft,
+): Partial<SubscriptionPlan> {
+  const changes: Partial<SubscriptionPlan> = {};
+  if (draft.name !== original.name) changes.name = draft.name.trim();
+  if (draft.status && draft.status !== original.status) {
+    changes.status = draft.status;
+  }
+  if (draft.billingCycle && draft.billingCycle !== original.billingCycle) {
+    changes.billingCycle = draft.billingCycle;
+  }
+  if (!sameNumber(draft.price, original.price)) {
+    changes.price = Number(draft.price.trim());
+  }
+  if (!sameNumber(draft.trialDays, original.trialDays)) {
+    changes.trialDays = Number(draft.trialDays.trim());
+  }
+  if (!sameNumber(draft.graceDays, original.graceDays)) {
+    changes.gracePeriodDays = Number(draft.graceDays.trim());
+  }
+  return changes;
+}
+
+/** Something differs from the plan as it opened: Save plan turns on. */
 export function planDraftChanged(draft: PlanDraft, original: PlanDraft) {
-  return (
-    draft.name !== original.name ||
-    draft.status !== original.status ||
-    draft.billingCycle !== original.billingCycle ||
-    !sameNumber(draft.price, original.price) ||
-    !sameNumber(draft.trialDays, original.trialDays) ||
-    !sameNumber(draft.graceDays, original.graceDays)
-  );
+  return Object.keys(planChanges(draft, original)).length > 0;
 }
 
 export function planDraftProblems(draft: PlanDraft): PlanDraftProblems {
@@ -481,22 +566,20 @@ export function planDraftProblems(draft: PlanDraft): PlanDraftProblems {
 }
 
 /**
- * The body for `postSubscriptionPlan` / `putSubscriptionPlan`. An edit keeps
- * the plan's other fields; a new plan sends an empty id (the server names
- * it) and no features.
+ * The body for `postSubscriptionPlan`: a new plan sends an empty id (the
+ * server names it) and no features. Add a plan opens as a monthly draft and
+ * its controls only pick known values, so the fallbacks are never reached.
  */
-export function planBodyFrom(
-  draft: PlanDraft,
-  base: SubscriptionPlan | null,
-): SubscriptionPlan {
-  const fields = {
+export function newPlanBody(draft: PlanDraft): SubscriptionPlan {
+  return {
+    id: "",
     name: draft.name.trim(),
-    billingCycle: draft.billingCycle,
+    billingCycle: draft.billingCycle || "monthly",
     price: Number(draft.price.trim()),
     trialDays: Number(draft.trialDays.trim()),
     gracePeriodDays: Number(draft.graceDays.trim()),
-    status: draft.status,
+    features: {},
+    status: draft.status || "draft",
+    subscriberCount: 0,
   };
-  if (base) return { ...base, ...fields };
-  return { id: "", ...fields, features: {}, subscriberCount: 0 };
 }

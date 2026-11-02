@@ -20,6 +20,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  API_PLAN_PLUS,
+  API_PLAN_PRO,
+  API_ROW_ACTIVE,
+  API_ROW_PAUSED,
   DETAIL_ACTIVE,
   DETAIL_FAILED,
   FIXTURE_PLANS,
@@ -28,6 +32,7 @@ import {
   FIXTURE_SUBSCRIPTIONS,
   MEMBER_ID_SOMCHAI,
   PLAN_MONTHLY,
+  PLAN_YEARLY,
   SERVER_FORBIDDEN_MESSAGE,
   SUB_FAILED,
   apiFailure,
@@ -303,9 +308,9 @@ describe("SubscriptionPage: drawn states", () => {
     await user.click(within(dialog).getByRole("radio", { name: "Archived" }));
     await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
 
+    // Only what changed goes out (review M2).
     await waitFor(() =>
       expect(api.putSubscriptionPlan).toHaveBeenCalledWith("plan_monthly", {
-        ...PLAN_MONTHLY,
         price: 89,
         status: "archived",
       }),
@@ -315,6 +320,76 @@ describe("SubscriptionPage: drawn states", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // The plans are read again after the save.
     expect(api.getSubscriptionPlans.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("1B a stored price shows cut, and a name-only edit sends the name alone (review M1, M2)", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([
+      { ...PLAN_MONTHLY, price: 79.995 },
+      PLAN_YEARLY,
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    const plans = await screen.findByRole("region", { name: "Plans" });
+    const monthly = within(plans).getByRole("listitem", {
+      name: "Monthly plan",
+    });
+    expect(within(monthly).getByText("79.99 THB a month")).toBeTruthy();
+
+    await user.click(
+      within(monthly).getByRole("button", { name: "Edit Monthly plan" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    expect(within(dialog).getByLabelText("Price")).toHaveProperty(
+      "value",
+      "79.99",
+    );
+    await user.type(within(dialog).getByLabelText("Plan name"), " Plus");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+
+    await waitFor(() =>
+      expect(api.putSubscriptionPlan).toHaveBeenCalledWith("plan_monthly", {
+        name: "Monthly plan Plus",
+      }),
+    );
+    expect(await screen.findByText("Plan saved")).toBeTruthy();
+  });
+
+  it("1B the toast names the plan when only its price changed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Monthly plan" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const price = within(dialog).getByLabelText("Price");
+    await user.clear(price);
+    await user.type(price, "89");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    const toast = (await screen.findByText("Plan saved")).parentElement;
+    expect(toast?.textContent).toContain("Monthly plan");
+  });
+
+  it("1B Escape while a save is on its way keeps the pop-up (review L2)", async () => {
+    api.putSubscriptionPlan.mockImplementation(never);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Monthly plan" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit plan: Monthly plan",
+    });
+    await user.type(within(dialog).getByLabelText("Plan name"), " Plus");
+    await user.click(within(dialog).getByRole("button", { name: "Save plan" }));
+    expect(
+      within(dialog).getByRole("button", { name: "Saving…" }),
+    ).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Edit plan: Monthly plan" }),
+    ).toBeTruthy();
   });
 
   it("1B Add a plan opens the pop-up empty and saves with POST", async () => {
@@ -529,6 +604,65 @@ describe("SubscriptionPage: drawn states", () => {
     ).toBeTruthy();
   });
 
+  it("1C after a cancel, focus stays in the panel, not on the page (review L3)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View somchai.j" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "somchai.j" });
+    await user.click(
+      within(panel).getByRole("button", { name: "Cancel subscription" }),
+    );
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage(
+        FIXTURE_SUBSCRIPTIONS.map((row) =>
+          row.id === SUB_FAILED.id
+            ? { ...row, status: "cancelled" as const, autoRenew: false }
+            : row,
+        ),
+        1052,
+      ),
+    );
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Cancel this subscription?" }),
+      ).getByRole("button", { name: "Cancel subscription" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "somchai.j" })).queryByRole(
+          "button",
+          { name: "Cancel subscription" },
+        ),
+      ).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("dialog", { name: "somchai.j" }),
+      ),
+    );
+  });
+
+  it("1C a refused payments read offers no Try again (review L6)", async () => {
+    api.getSubscriptionDetail.mockRejectedValue(
+      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", { name: "View nattaya.s" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "nattaya.s" });
+    expect(
+      await within(panel).findByText(SERVER_FORBIDDEN_MESSAGE),
+    ).toBeTruthy();
+    expect(within(panel).getByText("Could not load payments")).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+  });
+
   it("1C a refused cancel shows the server's words in the question", async () => {
     api.putSubscriptionAction.mockRejectedValue(
       apiFailure(400, "Subscription is already cancelled"),
@@ -729,6 +863,48 @@ describe("SubscriptionPage: filters", () => {
   });
 });
 
+describe("SubscriptionPage: filters and pages (review L2)", () => {
+  it("a search with no match offers Clear filters, not No subscribers yet", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search subscriptions" }),
+      "zzz",
+    );
+    expect(
+      await screen.findByText("No subscriptions match these filters"),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+    expect(screen.queryByText("No subscribers yet")).toBeNull();
+  });
+
+  it("a page past the end goes back to page 1", async () => {
+    // The list shrank after the pager was drawn: page 2 comes back empty.
+    api.getSubscriptions.mockImplementation(async (params: { page: number }) =>
+      params.page === 1
+        ? subscriptionsPage(FIXTURE_SUBSCRIPTIONS, 12)
+        : subscriptionsPage([], 12, params.page),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await tableRows();
+    expect(screen.getByText("Showing 1 to 10 of 12 results")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.getSubscriptions).toHaveBeenCalledWith({
+        page: 2,
+        limit: 10,
+      }),
+    );
+    expect(
+      await screen.findByText("Showing 1 to 10 of 12 results"),
+    ).toBeTruthy();
+    expect(await tableRows()).toHaveLength(5);
+  });
+});
+
 describe("SubscriptionPage: who may change what", () => {
   it("a viewer (analyst@gogocash.co) sees no edit or decision control, and the page loads", async () => {
     perms.apiRole = "viewer";
@@ -761,6 +937,33 @@ describe("SubscriptionPage: who may change what", () => {
     expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
   });
 
+  it("a viewer on board 1D sees no Add a plan (review L1)", async () => {
+    perms.apiRole = "viewer";
+    api.getSubscriptionStats.mockResolvedValue(FIXTURE_STATS_EMPTY);
+    api.getSubscriptionPlans.mockResolvedValue([]);
+    api.getSubscriptions.mockResolvedValue(subscriptionsPage([], 0));
+    renderPage();
+    expect(await screen.findByText("No subscribers yet")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Add a plan and turn it On; subscribers show here from their first payment.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
+  });
+
+  it("a refused list alone shows its words and no Try again (review L6)", async () => {
+    perms.apiRole = "viewer";
+    api.getSubscriptions.mockRejectedValue(
+      apiFailure(403, SERVER_FORBIDDEN_MESSAGE),
+    );
+    renderPage();
+    expect(await screen.findByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
+    expect(screen.getByText("Could not load subscriptions")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Plans" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("the server's refusal shows its own words; the page still loads", async () => {
     perms.apiRole = "viewer";
     const refusal = apiFailure(403, SERVER_FORBIDDEN_MESSAGE);
@@ -772,7 +975,65 @@ describe("SubscriptionPage: who may change what", () => {
       screen.getByRole("heading", { level: 1, name: "Subscription" }),
     ).toBeTruthy();
     expect(await screen.findByText(SERVER_FORBIDDEN_MESSAGE)).toBeTruthy();
+    expect(
+      screen.getByText("Could not load the plans and subscriptions"),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a plan" })).toBeNull();
+    // A refusal cannot change on a second try (review L6).
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("SubscriptionPage: the shapes the Nest API serves (review H1)", () => {
+  it("draws plans and rows with no status, ID or cycle, and opens each", async () => {
+    api.getSubscriptionPlans.mockResolvedValue([API_PLAN_PRO, API_PLAN_PLUS]);
+    api.getSubscriptions.mockResolvedValue(
+      subscriptionsPage([API_ROW_ACTIVE, API_ROW_PAUSED], 2),
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const user = userEvent.setup();
+      renderPage();
+
+      const plans = await screen.findByRole("region", { name: "Plans" });
+      const pro = within(plans).getByRole("listitem", { name: "Pro" });
+      expect(within(pro).getByText("79.00 THB")).toBeTruthy();
+      expect(
+        within(plans).getByRole("listitem", { name: "Plus" }),
+      ).toBeTruthy();
+      expect(await tableRows()).toHaveLength(2);
+
+      const views = screen.getAllByRole("button", {
+        name: "View Unknown member",
+      });
+      expect(views).toHaveLength(2);
+      // The second row opens itself, not the first row with the same
+      // missing ID.
+      await user.click(views[1]);
+      const panel = screen.getByRole("dialog", { name: "Unknown member" });
+      expect(within(panel).getByText("Unknown plan · paused")).toBeTruthy();
+      expect(within(panel).getByText("Not while paused")).toBeTruthy();
+      // No user ID: no link to a member page that cannot exist.
+      expect(
+        within(panel).queryByRole("link", { name: "Open member" }),
+      ).toBeNull();
+
+      await user.click(within(pro).getByRole("button", { name: "Edit Pro" }));
+      const dialog = screen.getByRole("dialog", { name: "Edit plan: Pro" });
+      expect(within(dialog).getByLabelText("Price")).toHaveProperty(
+        "value",
+        "79.00",
+      );
+      expect(within(dialog).getByLabelText("Free trial")).toHaveProperty(
+        "value",
+        "",
+      );
+
+      expect(document.body.textContent).not.toMatch(/undefined|NaN/);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

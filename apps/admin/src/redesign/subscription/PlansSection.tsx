@@ -56,9 +56,10 @@ export default function PlansSection({ plans, mayEdit, onAdd, onEdit }: Props) {
       ) : (
         <div className="overflow-x-auto">
           <ul className="m-0 flex min-w-[760px] list-none flex-col p-0">
-            {plans.map((plan) => (
+            {plans.map((plan, index) => (
               <PlanRow
-                key={plan.id}
+                // A plan read with no `id` (the API's `_id` shape) keeps a key.
+                key={plan.id || `plan-${index}`}
                 plan={plan}
                 mayEdit={mayEdit}
                 onEdit={onEdit}
