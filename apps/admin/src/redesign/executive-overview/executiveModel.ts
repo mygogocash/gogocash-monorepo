@@ -205,16 +205,39 @@ function day(value: string): string {
   return `${date}/${month}/${year}`;
 }
 
-/** "16/09 to 15/10/2026": the first year is left out when both share it. */
-function span(
-  period: { from: string; to: string },
-  joiner: "to" | "and",
-): string {
+type PeriodDates = { from: string; to: string };
+
+/**
+ * The window's first and last Bangkok days, the first without its year when
+ * both share it ("16/09", "15/10/2026"). A window of one day (This month on
+ * the 1st) has no first day of its own: it is named once.
+ */
+function spanDays(period: PeriodDates): { first: string | null; last: string } {
   const from = day(period.from);
   const to = day(period.to);
+  if (from === to) return { first: null, last: to };
   const sameYear =
     from.length === 10 && to.length === 10 && from.slice(6) === to.slice(6);
-  return `${sameYear ? from.slice(0, 5) : from} ${joiner} ${to}`;
+  return { first: sameYear ? from.slice(0, 5) : from, last: to };
+}
+
+/** "16/09 to 15/10/2026", or "01/11/2026" for a window of one day. */
+function span(period: PeriodDates): string {
+  const { first, last } = spanDays(period);
+  return first ? `${first} to ${last}` : last;
+}
+
+/** "between 16/09 and 15/10/2026", or "on 01/11/2026" for one day. */
+function spanBetween(period: PeriodDates): string {
+  const { first, last } = spanDays(period);
+  return first ? `between ${first} and ${last}` : `on ${last}`;
+}
+
+/** "01/10/2026 to 31/10/2026", both in full, or "01/11/2026" for one day. */
+function fullSpan(period: PeriodDates): string {
+  const from = day(period.from);
+  const to = day(period.to);
+  return from === to ? to : `${from} to ${to}`;
 }
 
 function daysIn(period: { from: string; to: string }): number | null {
@@ -236,7 +259,7 @@ export function scorecardSentence(
     answer.kpis.prior && days
       ? `, against the ${days === 1 ? "day" : `${days} days`} before`
       : "";
-  return `${span(answer.period, "to")}${before}. ${PICK}`;
+  return `${span(answer.period)}${before}. ${PICK}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -249,6 +272,8 @@ export const NOT_YET = "Not available yet";
  * section 6), as against a figure the server left out of an answer (1E).
  */
 export const WAITING = "Waiting on the server";
+/** Where board 1A draws a change the server sends nothing for yet. */
+export const CHANGE_WAITING = `Change · ${WAITING}`;
 const NO_SALES = "No sales";
 const RIGHT_NOW = "Right now";
 
@@ -296,10 +321,22 @@ export type ScoreCard = {
   note: string | null;
   /** Parts of the figure the server does not send yet. */
   notYetParts: readonly string[];
+  /**
+   * Board 1A draws a change against the period before, and the server sends
+   * nothing to work it out from yet: drawn greyed "Waiting on the server",
+   * never left out (guideline section 6).
+   */
+  changeWaiting: boolean;
   /** What picking the card charts; null when it has no series. */
   chart: ChartKey | null;
   /** The trend line's values, oldest first; null when there is no series. */
   trend: number[] | null;
+  /**
+   * No server sends this card's series yet (no daily member count, no
+   * history of the approval rate, the catalogue or the fees): its trend line
+   * is drawn greyed "Waiting on the server", never left out.
+   */
+  trendWaiting: boolean;
 };
 
 /**
@@ -422,8 +459,10 @@ function notYetCard(key: CardKey): ScoreCard {
     lines: [],
     note: null,
     notYetParts: [],
+    changeWaiting: false,
     chart: null,
     trend: null,
+    trendWaiting: false,
   };
 }
 
@@ -441,16 +480,35 @@ function oneLine(
   };
 }
 
-function approvedCard(answer: Answer): ScoreCard {
+/**
+ * A card with no series of its own: its trend line waits on the server, and
+ * so does its change, when the period has one before it to compare with.
+ */
+function waitingOn(card: ScoreCard, change: boolean): ScoreCard {
+  return { ...card, changeWaiting: change, trendWaiting: true };
+}
+
+/**
+ * The server sends the rate for the period, but none for the period before
+ * and none by day: board 1A's "Up 2.1 points" and trend line wait on it.
+ */
+function approvedCard(answer: Answer, period: ExecPeriod): ScoreCard {
   const health = answer.conversionHealth;
   const rate = health?.approvedRatePct;
   if (!health || (rate !== null && !isNumber(rate))) {
     return notYetCard("approved");
   }
   if (rate === null) {
-    return oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate");
+    // No conversion to rate: nothing to compare either.
+    return waitingOn(
+      oneLine("approved", EMPTY_VALUE, "", null, "No conversions to rate"),
+      false,
+    );
   }
-  return oneLine("approved", `${PCT.format(rate)}%`, "", null, null);
+  return waitingOn(
+    oneLine("approved", `${PCT.format(rate)}%`, "", null, null),
+    period !== "All",
+  );
 }
 
 /**
@@ -468,21 +526,29 @@ function closedBefore(answer: Answer, period: ExecPeriod): boolean {
   return bangkokDay(new Date(to)) < bangkokDay(new Date(made));
 }
 
+/** The server sends no member count by day: the trend line waits on it. */
 function membersCard(answer: Answer, period: ExecPeriod): ScoreCard {
   const members = answer.kpis.current.gogocashUsers;
   if (!isNumber(members)) return notYetCard("members");
-  // Said as Right now, like Live brands, with no change: a count today
-  // under "01/10 to 31/10" would read as October's.
+  // Said as Right now, like Live brands: a count today under "01/10 to
+  // 31/10" would read as October's, and the server has no count at the
+  // window's end to work out the month's change from.
   if (closedBefore(answer, period)) {
-    return oneLine("members", formatCount(members), "", null, RIGHT_NOW);
+    return waitingOn(
+      oneLine("members", formatCount(members), "", null, RIGHT_NOW),
+      period !== "All",
+    );
   }
   const prior = period === "All" ? null : answer.kpis.prior;
-  return oneLine(
-    "members",
-    formatCount(members),
-    "",
-    deltaLabel(members, prior?.gogocashUsers),
-    null,
+  return waitingOn(
+    oneLine(
+      "members",
+      formatCount(members),
+      "",
+      deltaLabel(members, prior?.gogocashUsers),
+      null,
+    ),
+    false,
   );
 }
 
@@ -511,6 +577,9 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
 
   const catalog = answer.catalogHealth;
   const fees = answer.withdrawQueue?.feesCollected;
+  // The catalogue and the fees have no history on the server yet, so board
+  // 1A's change and trend line on them wait on it. All has no period before.
+  const hasBefore = period !== "All";
 
   return [
     {
@@ -535,7 +604,7 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
       chart: "conversions",
       trend: trend(seriesDays(daily, "Conversions")),
     },
-    approvedCard(answer),
+    approvedCard(answer, period),
     membersCard(answer, period),
     {
       ...notYetCard("newMembers"),
@@ -545,18 +614,24 @@ export function buildCards(answer: Answer, period: ExecPeriod): ScoreCard[] {
     },
     // The catalogue as it is now: the period does not narrow it.
     catalog && isNumber(catalog.liveOffers) && isNumber(catalog.totalOffers)
-      ? oneLine(
-          "liveBrands",
-          formatCount(catalog.liveOffers),
-          `of ${formatCount(catalog.totalOffers)}`,
-          null,
-          RIGHT_NOW,
+      ? waitingOn(
+          oneLine(
+            "liveBrands",
+            formatCount(catalog.liveOffers),
+            `of ${formatCount(catalog.totalOffers)}`,
+            null,
+            RIGHT_NOW,
+          ),
+          hasBefore,
         )
       : notYetCard("liveBrands"),
     // Fees on every approved THB withdrawal: the API does not narrow them
     // to the period.
     isNumber(fees)
-      ? oneLine("fees", moneyNumber(fees), "THB", null, "All time")
+      ? waitingOn(
+          oneLine("fees", moneyNumber(fees), "THB", null, "All time"),
+          hasBefore,
+        )
       : notYetCard("fees"),
   ];
 }
@@ -774,7 +849,7 @@ export function buildChart(
   const to = day(answer.period.to);
   // Board 1A: "Last 6 months. October runs to 15/10/2026."
   let sentence = byDay
-    ? `${day(answer.period.from)} to ${to}.`
+    ? `${fullSpan(answer.period)}.`
     : `Last ${bars.length} months.`;
   const lastBar = bars[bars.length - 1];
   if (partial && lastBar?.key === partial) {
@@ -786,7 +861,7 @@ export function buildChart(
       : " Amounts in THB.";
   }
 
-  const between = span(answer.period, "and");
+  const between = spanBetween(answer.period);
   let empty: ChartView["empty"] = null;
   if (sent && !bars.some((bar) => bar.value !== 0)) {
     // The money chart is THB only: when sales came in another currency, or
@@ -796,16 +871,16 @@ export function buildChart(
       empty = {
         title: "No THB sales in this period",
         text: otherMoney
-          ? `No sale in THB between ${between}. Other currencies are not in this chart.`
-          : `No sale in THB between ${between}.`,
+          ? `No sale in THB ${between}. Other currencies are not in this chart.`
+          : `No sale in THB ${between}.`,
       };
     } else {
       empty = {
         title: EMPTY_TITLE[key],
         text:
           key === "newMembers"
-            ? `No one joined between ${between}.`
-            : `No partner sent a sale between ${between}.`,
+            ? `No one joined ${between}.`
+            : `No partner sent a sale ${between}.`,
       };
     }
   }
@@ -1106,27 +1181,23 @@ export function buildRisks(
 /* ------------------------------------------------------------------ */
 
 /**
- * "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G). All starts
+ * "executive-overview-16-09-2026-to-15-10-2026.csv" (board 1G), or
+ * "executive-overview-01-11-2026.csv" for a window of one day. All starts
  * at the server's 01/01/1970, which is no date anyone picked, so it is named
  * "all-time", as the page says "All time".
  */
-export function exportFileName(
-  range: ExecPeriod,
-  period: { from: string; to: string },
-): string {
+export function exportFileName(range: ExecPeriod, period: PeriodDates): string {
   const dashed = (value: string) => day(value).replace(/\//g, "-");
+  const to = dashed(period.to);
   const from = range === "All" ? "all-time" : dashed(period.from);
-  return `executive-overview-${from}-to-${dashed(period.to)}.csv`;
+  return from === to
+    ? `executive-overview-${to}.csv`
+    : `executive-overview-${from}-to-${to}.csv`;
 }
 
 /** The report's Period line: the dates, or "All time, to 02/11/2026". */
-function periodLine(
-  range: ExecPeriod,
-  period: { from: string; to: string },
-): string {
-  return range === "All"
-    ? `All time, to ${day(period.to)}`
-    : `${day(period.from)} to ${day(period.to)}`;
+function periodLine(range: ExecPeriod, period: PeriodDates): string {
+  return range === "All" ? `All time, to ${day(period.to)}` : fullSpan(period);
 }
 
 const CSV_COLUMNS = [
@@ -1146,8 +1217,8 @@ function plain(value: string): string {
 
 /**
  * Every number the page shows, as shown: one line per currency, a figure
- * the server does not send as "Not available yet", never 0, and a part the
- * server has no figure for yet as "Waiting on the server".
+ * the server does not send as "Not available yet", never 0, and a part or a
+ * change the server has no figure for yet as "Waiting on the server".
  */
 export function buildExportCsv(input: {
   range: ExecPeriod;
@@ -1178,12 +1249,15 @@ export function buildExportCsv(input: {
   for (const card of input.cards) {
     if (card.lines.length === 0) add("Scorecard", card.label, NOT_YET);
     for (const line of card.lines) {
+      const said = line.delta?.text ?? card.note;
       add(
         "Scorecard",
         card.label,
         line.value === EMPTY_VALUE ? "" : plain(line.value),
         line.unit,
-        line.delta?.text ?? card.note ?? "",
+        [said, card.changeWaiting ? CHANGE_WAITING : null]
+          .filter(Boolean)
+          .join("; "),
       );
     }
     for (const part of card.notYetParts) add("Scorecard", part, WAITING);

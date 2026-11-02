@@ -196,7 +196,69 @@ describe("the scorecard sentence", () => {
       },
     });
     expect(scorecardSentence("This month", answer)).toBe(
-      "01/11 to 01/11/2026, against the day before. Pick a number to chart it.",
+      "01/11/2026, against the day before. Pick a number to chart it.",
+    );
+  });
+
+  it("names a one-day window's day once: in the sentence, the chart, its empty state and the report", () => {
+    // This month on the 1st: one Bangkok day, never "01/11 to 01/11/2026".
+    const period = {
+      from: "2026-10-31T17:00:00.000Z",
+      to: "2026-11-01T16:59:59.999Z",
+    };
+    const answer = { ...executiveAnswer(), period };
+    const noSales = {
+      ...noSalesAnswer(),
+      lastUpdated: "2026-11-01T05:00:00.000Z",
+      period,
+    };
+    for (const zone of VIEWER_ZONES) {
+      inZone(zone, () => {
+        expect([zone, scorecardSentence("This month", answer)]).toEqual([
+          zone,
+          "01/11/2026, against the day before. Pick a number to chart it.",
+        ]);
+        expect([
+          zone,
+          buildChart(answer, "This month", "sales").sentence,
+        ]).toEqual([zone, "01/11/2026. Amounts in THB."]);
+        expect([
+          zone,
+          buildChart(noSales, "This month", "sales").empty?.text,
+          buildChart(noSales, "This month", "newMembers").empty?.text,
+        ]).toEqual([
+          zone,
+          "No partner sent a sale on 01/11/2026.",
+          "No one joined on 01/11/2026.",
+        ]);
+        expect([zone, exportFileName("This month", period)]).toEqual([
+          zone,
+          "executive-overview-01-11-2026.csv",
+        ]);
+        const csv = buildExportCsv({
+          range: "This month",
+          period,
+          cards: buildCards(answer, "This month"),
+          partners: buildPartners(answer),
+          brands: buildBrands(answer),
+          brandsSentence: brandsSentence(answer.topOffers.length),
+        });
+        expect([zone, csv.split("\r\n")[1]]).toEqual([
+          zone,
+          "Period,01/11/2026,,,",
+        ]);
+      });
+    }
+    // Sales in another currency only: the THB chart says so on its one day.
+    const otherMoney = {
+      ...noSales,
+      kpis: {
+        ...noSales.kpis,
+        current: { ...noSales.kpis.current, conversionCount: 3 },
+      },
+    };
+    expect(buildChart(otherMoney, "This month", "sales").empty?.text).toBe(
+      "No sale in THB on 01/11/2026.",
     );
   });
 
@@ -268,7 +330,7 @@ describe("the scorecard sentence", () => {
       },
     });
     expect(scorecardSentence("30D", instant)).toBe(
-      "15/10 to 15/10/2026. Pick a number to chart it.",
+      "15/10/2026. Pick a number to chart it.",
     );
   });
 
@@ -314,6 +376,65 @@ describe("buildCards (board 1A)", () => {
     expect(read(card(cards, "newMembers"))).toEqual(["312 Down 8.5%"]);
     expect(read(card(cards, "liveBrands"))).toEqual(["204 of 633 Right now"]);
     expect(read(card(cards, "fees"))).toEqual(["6,240.00 THB All time"]);
+  });
+
+  it("1A: a change or a trend line the server has nothing for yet is waiting on the server, never left out", () => {
+    const waits = (cards: ScoreCard[]) =>
+      cards.map((c) => [c.key, c.changeWaiting, c.trendWaiting]);
+    // Board 1A draws a change and a trend line on all eight cards. The server
+    // sends no approval rate before, no daily member count, and no history of
+    // the catalogue or the fees.
+    expect(waits(buildCards(executiveAnswer(), "30D"))).toEqual([
+      ["sales", false, false],
+      ["commission", false, false],
+      ["conversions", false, false],
+      ["approved", true, true],
+      ["members", false, true],
+      ["newMembers", false, false],
+      ["liveBrands", true, true],
+      ["fees", true, true],
+    ]);
+    // All has no period before, so no change waits; the trend lines still do.
+    expect(waits(buildCards(executiveAnswer({ range: "all" }), "All"))).toEqual(
+      [
+        ["sales", false, false],
+        ["commission", false, false],
+        ["conversions", false, false],
+        ["approved", false, true],
+        ["members", false, true],
+        ["newMembers", false, false],
+        ["liveBrands", false, true],
+        ["fees", false, true],
+      ],
+    );
+    // Last month: the member count is right now, so its change for the month
+    // is one the server cannot give yet.
+    const lastMonth = card(
+      buildCards(executiveAnswer(), "Last month"),
+      "members",
+    );
+    expect([lastMonth?.note, lastMonth?.changeWaiting]).toEqual([
+      "Right now",
+      true,
+    ]);
+    // No conversion to rate: nothing to compare, so no change waits.
+    const unrated = card(buildCards(noSalesAnswer(), "7D"), "approved");
+    expect([
+      unrated?.note,
+      unrated?.changeWaiting,
+      unrated?.trendWaiting,
+    ]).toEqual(["No conversions to rate", false, true]);
+    // A card the server does not send at all is Not available yet (1E):
+    // nothing on it waits.
+    const missing = card(
+      buildCards(executiveAnswer({ conversionHealth: undefined }), "30D"),
+      "approved",
+    );
+    expect([
+      missing?.lines,
+      missing?.changeWaiting,
+      missing?.trendWaiting,
+    ]).toEqual([[], false, false]);
   });
 
   it("1E: Live brands with either count missing is Not available yet, never 'of NaN'", () => {
@@ -391,6 +512,22 @@ describe("buildCards (board 1A)", () => {
       },
     });
     expect(card(buildCards(noMembers, "30D"), "members")?.lines).toEqual([]);
+    // A count sent as text is no number either, never drawn as one.
+    for (const count of ["18240", null, Number.NaN]) {
+      const odd = executiveAnswer({
+        kpis: {
+          ...base.kpis,
+          current: {
+            ...base.kpis.current,
+            gogocashUsers: count as unknown as number,
+          },
+        },
+      });
+      expect([count, card(buildCards(odd, "30D"), "members")?.lines]).toEqual([
+        count,
+        [],
+      ]);
+    }
     const noFees = executiveAnswer({
       withdrawQueue: {
         ...(base.withdrawQueue as NonNullable<typeof base.withdrawQueue>),
@@ -1643,6 +1780,13 @@ describe("buildRisks", () => {
       ["Low", "Brands", "Live brand media is incomplete", "Open Brands"],
     ]);
     expect(risks[0].link?.href).toBe("/withdraw?status=pending");
+    // Each severity in its own tone, as board 1A draws them.
+    expect(risks.map((r) => [r.severity, r.tone])).toEqual([
+      ["High", "danger"],
+      ["High", "danger"],
+      ["Medium", "warning"],
+      ["Low", "neutral"],
+    ]);
   });
 
   it("tags a risk on no listed page by its category, else Other", () => {
@@ -1821,7 +1965,32 @@ describe("export", () => {
       brandsSentence: brandsSentence(answer.topOffers.length),
     }).split("\r\n");
     expect(lines[1]).toBe("Period,01/10/2026 to 31/10/2026,,,");
-    expect(lines).toContain("Scorecard,Members,18240,,Right now");
+    expect(lines).toContain(
+      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
+    );
+  });
+
+  it("writes a change the server has nothing for yet as waiting on the server, as the page draws it", () => {
+    const answer = executiveAnswer();
+    const lines = buildExportCsv({
+      range: "30D",
+      period: answer.period,
+      cards: buildCards(answer, "30D"),
+      partners: buildPartners(answer),
+      brands: buildBrands(answer),
+      brandsSentence: brandsSentence(answer.topOffers.length),
+    }).split("\r\n");
+    expect(lines).toContain(
+      "Scorecard,Approved by partners,62.4%,,Change · Waiting on the server",
+    );
+    expect(lines).toContain(
+      "Scorecard,Live brands,204,of 633,Right now; Change · Waiting on the server",
+    );
+    expect(lines).toContain(
+      "Scorecard,Withdrawal fees kept,6240.00,THB,All time; Change · Waiting on the server",
+    );
+    // A change the server sends is written as it is.
+    expect(lines).toContain("Scorecard,Members,18240,,Up 1.7%");
   });
 
   it("names the file and the Period line on Bangkok days, whatever the viewer's clock says", () => {

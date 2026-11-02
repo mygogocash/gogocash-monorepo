@@ -11,6 +11,7 @@ import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
   CARD_LABELS,
+  CHANGE_WAITING,
   WAITING,
   bangkokStamp,
   type BrandRow,
@@ -104,9 +105,54 @@ function TrendLine({ values }: { values: readonly number[] }) {
   );
 }
 
+/**
+ * A part board 1A draws whose server is not live yet, in the kit's words and
+ * grey ("Waiting on the server"). The kit's `StateBlock variant="waiting"` is
+ * a block, and a block cannot sit inside the card's button.
+ */
+function Waiting({ text }: { text: string }) {
+  return <span className="text-ggc-caption text-ggc-ink-faint">{text}</span>;
+}
+
+const TREND_WAITING = `Trend line · ${WAITING}`;
+
+/**
+ * Where board 1A draws a trend line the server sends no series for yet: a
+ * flat grey line in its place, decorative like the trend line, and the
+ * kit's "Waiting on the server" under it, never a made-up line.
+ */
+function TrendWaiting() {
+  return (
+    <span className="flex flex-col gap-1 pt-1.5">
+      <svg
+        viewBox="0 0 120 32"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        className="block h-8 w-full"
+      >
+        <line
+          x1={0}
+          y1={16}
+          x2={120}
+          y2={16}
+          className="stroke-ggc-line"
+          strokeWidth={1.75}
+          strokeDasharray="4 4"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <Waiting text={TREND_WAITING} />
+    </span>
+  );
+}
+
 /** A card's figure: one big line, or one line per currency (D22). */
 function Figure({ card }: { card: ScoreCard }) {
   const [only] = card.lines;
+  const changeWaiting = card.changeWaiting ? (
+    <Waiting text={CHANGE_WAITING} />
+  ) : null;
   if (card.lines.length === 1) {
     return (
       <>
@@ -122,6 +168,7 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
         {only.delta ? <DeltaText delta={only.delta} /> : null}
         {!only.delta && card.note ? <Note text={card.note} /> : null}
+        {changeWaiting}
       </>
     );
   }
@@ -140,6 +187,7 @@ function Figure({ card }: { card: ScoreCard }) {
         </span>
       ))}
       {card.note ? <Note text={card.note} /> : null}
+      {changeWaiting}
     </>
   );
 }
@@ -190,6 +238,7 @@ function Card({
       <Figure card={card} />
       <WaitingParts parts={card.notYetParts} />
       {card.trend ? <TrendLine values={card.trend} /> : null}
+      {!card.trend && card.trendWaiting ? <TrendWaiting /> : null}
     </>
   );
   const { chart } = card;

@@ -154,6 +154,19 @@ describe("ExecutiveOverview", () => {
     expect(cardText("New members")).toContain("312Down 8.5%");
     expect(cardText("Live brands")).toContain("204of 633Right now");
     expect(cardText("Withdrawal fees kept")).toContain("6,240.00THBAll time");
+    // A rise in the accent ink with an arrow up, a fall in the danger ink
+    // with an arrow down.
+    const up = within(cardFor("Sales through GoGoCash")).getByText("Up 8.2%");
+    expect(up).toHaveClass("text-ggc-accent-strong");
+    expect(up).not.toHaveClass("text-ggc-danger");
+    expect(up.querySelector("path")).toHaveAttribute("d", "M7 17 17 7M9 7h8v8");
+    const down = within(cardFor("New members")).getByText("Down 8.5%");
+    expect(down).toHaveClass("text-ggc-danger");
+    expect(down).not.toHaveClass("text-ggc-accent-strong");
+    expect(down.querySelector("path")).toHaveAttribute(
+      "d",
+      "M7 7l10 10M17 9v8H9",
+    );
 
     // Board 1A: the last six months from the chart's own read, whatever the
     // window, the last month so far, each bar with its figure.
@@ -222,11 +235,20 @@ describe("ExecutiveOverview", () => {
     const conversions = await screen.findByRole("button", {
       name: /^Conversions/,
     });
+    const sales = screen.getByRole("button", {
+      name: /^Sales through GoGoCash/,
+    });
+    // The picked card: the board's 2px accent line on the accent tint.
+    const pickedLook = ["border-2", "border-ggc-accent", "bg-ggc-accent-tint"];
+    expect(sales).toHaveClass(...pickedLook);
+    expect(conversions).toHaveClass("border-ggc-line", "bg-ggc-surface");
+    expect(conversions).not.toHaveClass("bg-ggc-accent-tint");
     fireEvent.click(conversions);
     expect(conversions).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("button", { name: /^Sales through GoGoCash/ }),
-    ).toHaveAttribute("aria-pressed", "false");
+    expect(conversions).toHaveClass(...pickedLook);
+    expect(sales).toHaveAttribute("aria-pressed", "false");
+    expect(sales).not.toHaveClass("bg-ggc-accent-tint");
+    expect(sales).toHaveClass("border-ggc-line");
     expect(
       screen.getByRole("heading", { name: "Conversions by month" }),
     ).toBeTruthy();
@@ -293,6 +315,9 @@ describe("ExecutiveOverview", () => {
         expect(rangesAsked()).toEqual(["30d", "custom:2026-06-01:2026-11-01"]),
       );
 
+      // The clock is read once, when the page opens: a visit left open past
+      // Bangkok's midnight (00:30 on 01/12) keeps asking for the same window.
+      vi.setSystemTime(new Date("2026-11-30T17:30:00.000Z"));
       fireEvent.click(screen.getByRole("radio", { name: "This month" }));
       await waitFor(() =>
         expect(api.getDashboardInsights).toHaveBeenLastCalledWith({
@@ -439,6 +464,19 @@ describe("ExecutiveOverview", () => {
     expect(screen.getByText("The last 30 days.")).toBeTruthy();
     expect(screen.queryByText(/^Loading the numbers/)).toBeNull();
     expect(screen.getAllByText("Not loaded")).toHaveLength(8);
+    // Each card keeps its name over the kit's dash, never a number.
+    for (const label of [
+      "Sales through GoGoCash",
+      "Commission from partners",
+      "Conversions",
+      "Approved by partners",
+      "Members",
+      "New members",
+      "Live brands",
+      "Withdrawal fees kept",
+    ]) {
+      expect(cardText(label)).toBe(`${label}—Not loaded`);
+    }
     expect(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     ).toBeDisabled();
@@ -736,6 +774,84 @@ describe("ExecutiveOverview", () => {
     expect(line).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("1A: a change or a trend line the server has nothing for yet is drawn greyed, Waiting on the server, never hidden", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
+    const change = "Change · Waiting on the server";
+    const trend = "Trend line · Waiting on the server";
+    expect(cardText("Approved by partners")).toBe(
+      `Approved by partners62.4%${change}${trend}`,
+    );
+    expect(cardText("Members")).toBe(`Members18,240Up 1.7%${trend}`);
+    expect(cardText("Live brands")).toBe(
+      `Live brands204of 633Right now${change}${trend}`,
+    );
+    expect(cardText("Withdrawal fees kept")).toBe(
+      `Withdrawal fees kept6,240.00THBAll time${change}${trend}`,
+    );
+    for (const label of [
+      "Approved by partners",
+      "Members",
+      "Live brands",
+      "Withdrawal fees kept",
+    ]) {
+      const card = cardFor(label);
+      // Greyed in the kit's faint ink, where the board draws the line: a
+      // flat placeholder hidden from screen readers, never a made-up line.
+      expect(within(card).getByText(trend)).toHaveClass("text-ggc-ink-faint");
+      expect(card.querySelector("polyline")).toBeNull();
+      const placeholder = card.querySelector("svg line")?.closest("svg");
+      expect(placeholder).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(
+      within(cardFor("Approved by partners")).getByText(change),
+    ).toHaveClass("text-ggc-ink-faint");
+    // A card with its own series draws its line, and nothing waits on it.
+    for (const label of [
+      "Sales through GoGoCash",
+      "Conversions",
+      "New members",
+    ]) {
+      expect(cardText(label)).not.toContain("Waiting on the server");
+    }
+  });
+
+  it("a flat trend line is drawn level, never with points that are no number", async () => {
+    const answer = executiveAnswer();
+    const day = answer.statistics?.day;
+    if (!day) throw new Error("the sample has no daily bundle");
+    api.getDashboardInsights.mockImplementation(
+      async (query: { range?: string }) => {
+        if (isMonthsRead(query.range)) return monthsAnswer();
+        // Two days with no sale: every day of the window is 0.
+        return executiveAnswer({
+          statistics: {
+            ...answer.statistics,
+            day: {
+              ...day,
+              series: day.series.map((series) =>
+                series.name === "Sale Amount"
+                  ? { ...series, data: [0, 0] }
+                  : series,
+              ),
+            },
+          } as typeof answer.statistics,
+        });
+      },
+    );
+    renderPage();
+    const sales = await screen.findByRole("button", {
+      name: /^Sales through GoGoCash/,
+    });
+    const points = sales.querySelector("polyline")?.getAttribute("points");
+    expect(points).toBeTruthy();
+    expect(points).not.toContain("NaN");
+    const heights = new Set(
+      (points ?? "").split(" ").map((point) => point.split(",")[1]),
+    );
+    expect([...heights]).toEqual(["30.0"]);
+  });
+
   it("Last month: the member count is right now with no change, the chart is by day with no figures over 31 bars, and the report agrees", async () => {
     renderPage();
     await screen.findByRole("button", { name: /^Sales through GoGoCash/ });
@@ -747,14 +863,18 @@ describe("ExecutiveOverview", () => {
     expect(bars.getAttribute("aria-label")).toContain("15/10 76,000");
     expect(within(chart).queryByText("76,000")).toBeNull();
     expect(within(chart).getByText("15/10")).toBeTruthy();
-    expect(cardText("Members")).toContain("18,240Right now");
+    expect(cardText("Members")).toContain(
+      "18,240Right nowChange · Waiting on the server",
+    );
     expect(cardText("Members")).not.toMatch(/Up|Down/);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Export numbers (CSV)" }),
     );
     const [, csv] = api.downloadCsv.mock.calls[0] as [string, string];
-    expect(csv.split("\r\n")).toContain("Scorecard,Members,18240,,Right now");
+    expect(csv.split("\r\n")).toContain(
+      "Scorecard,Members,18240,,Right now; Change · Waiting on the server",
+    );
   });
 
   it("reads again for a new set of countries", async () => {
@@ -828,6 +948,9 @@ describe("ExecutiveOverview", () => {
     expect(
       screen.getByText("Last checked 08/10/2026 · 12:00 (Bangkok time)."),
     ).toBeTruthy();
+    // No count pill over no risks: never "0 active".
+    const risks = screen.getByRole("region", { name: "Risks to look at" });
+    expect(within(risks).queryByText(/active$/)).toBeNull();
   });
 
   it("a viewer a zone east of Bangkok reads and exports the window on Bangkok days", async () => {
@@ -1028,6 +1151,9 @@ describe("ExecutiveOverview", () => {
       ),
     ).toBeTruthy();
     expect(api.getDashboardInsights).not.toHaveBeenCalled();
+    // The period, never "Loading the numbers" for a read that never starts.
+    expect(screen.getByText("The last 30 days.")).toBeTruthy();
+    expect(screen.queryByText(/^Loading the numbers/)).toBeNull();
   });
 });
 
