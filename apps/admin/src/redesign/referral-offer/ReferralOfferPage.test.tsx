@@ -1149,6 +1149,56 @@ describe("ReferralOfferPage a line changed in one language (M1)", () => {
     expect(pageSave()).toBeDisabled();
   });
 
+  it("a whitespace-only edit of the other box is not a change: the warning stays and Save stays off (#5260 review L1)", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("The key sentence", "English"), {
+      target: { value: "of what your friend earns back" },
+    });
+    const thai = box("The key sentence", "Thai") as HTMLTextAreaElement;
+    fireEvent.change(thai, { target: { value: `${thai.value}  ` } });
+    expect(thai).toHaveAccessibleDescription(/^The Thai was not changed\./);
+    expect(tick("Thai", "The key sentence")).not.toBeChecked();
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("unticking brings the warning back and turns Save off (#5260 review L2)", async () => {
+    renderPage();
+    await loaded();
+    fireEvent.change(box("The key sentence", "English"), {
+      target: { value: "of what your friend earns back" },
+    });
+    fireEvent.click(tick("Thai", "The key sentence"));
+    expect(pageSave()).toBeEnabled();
+
+    fireEvent.click(tick("Thai", "The key sentence"));
+    expect(tick("Thai", "The key sentence")).not.toBeChecked();
+    expect(box("The key sentence", "Thai")).toHaveAccessibleDescription(
+      /^The Thai was not changed\./,
+    );
+    expect(pageSave()).toBeDisabled();
+  });
+
+  it("a Thai-only change, a tick, then a Thai rewrite: the tick is taken away (#5260 review L2)", async () => {
+    renderPage();
+    await loaded();
+    const thai = box("The key sentence", "Thai");
+    fireEvent.change(thai, {
+      target: { value: "ของเงินคืนที่เพื่อนได้รับ" },
+    });
+    fireEvent.click(tick("English", "The key sentence"));
+    expect(pageSave()).toBeEnabled();
+
+    fireEvent.change(thai, {
+      target: { value: "ของเงินคืนที่เพื่อนได้รับทุกครั้ง" },
+    });
+    expect(tick("English", "The key sentence")).not.toBeChecked();
+    expect(box("The key sentence", "English")).toHaveAccessibleDescription(
+      /^The English was not changed\./,
+    );
+    expect(pageSave()).toBeDisabled();
+  });
+
   it("Discard takes the ticks away with the changes", async () => {
     renderPage();
     await loaded();
