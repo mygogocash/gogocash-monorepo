@@ -118,6 +118,10 @@ export class NotificationCampaignAdminController {
    * entry (a 500), the retry still owes that one entry (#4232, review round
    * 1, L3). Newest first is enough: a later change by anyone would have
    * replaced the stored change, and the service would not answer a no-op.
+   *
+   * An entry written before entries recorded `key` (an approval from before
+   * this release) counts as this change's entry when it was written at or
+   * after the change; an older one records an earlier change.
    */
   private async activityMissing(input: {
     campaignId: string;
@@ -136,7 +140,14 @@ export class NotificationCampaignAdminController {
     const newest = rows[0];
     if (!newest || newest.actor_id !== input.actorId) return true;
     const metadata = (newest.metadata ?? {}) as Record<string, unknown>;
-    return (input.at ?? null) !== (metadata[input.key] ?? null);
+    if (Object.prototype.hasOwnProperty.call(metadata, input.key)) {
+      return (input.at ?? null) !== (metadata[input.key] ?? null);
+    }
+    const writtenAt = newest.occurred_at
+      ? new Date(newest.occurred_at).getTime()
+      : Number.NaN;
+    const changedAt = input.at ? Date.parse(input.at) : Number.NaN;
+    return !(writtenAt >= changedAt);
   }
 
   @Get()

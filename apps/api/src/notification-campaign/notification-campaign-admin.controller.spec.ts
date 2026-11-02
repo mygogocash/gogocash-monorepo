@@ -444,6 +444,47 @@ describe('NotificationCampaignAdminController delegation', () => {
 
       expect(append).not.toHaveBeenCalled();
     });
+
+    it('counts an entry written before entries recorded approved_at when it is not older than the approval', async () => {
+      // Approved before this release: the entry has no approved_at. It was
+      // written after the approval it records, so a repeat adds nothing.
+      const { controller, append } = approveController([
+        {
+          actor_id: 'admin-3',
+          occurred_at: new Date('2026-10-30T09:00:00.120Z'),
+          metadata: { market: 'TH' },
+        },
+      ]);
+
+      await controller.approve('c1', {}, 'TH', {
+        user: { sub: 'admin-3' },
+      } as never);
+
+      expect(append).not.toHaveBeenCalled();
+    });
+
+    it('writes the entry when the newest one without approved_at is older than the approval', async () => {
+      // That entry records an earlier approval by the same admin, cleared by
+      // an edit since; the entry for this approval is the one that was lost.
+      const { controller, append } = approveController([
+        {
+          actor_id: 'admin-3',
+          occurred_at: new Date('2026-10-29T09:00:00.000Z'),
+          metadata: { market: 'TH' },
+        },
+      ]);
+
+      await controller.approve('c1', {}, 'TH', {
+        user: { sub: 'admin-3' },
+      } as never);
+
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: { market: 'TH', approved_at: '2026-10-30T09:00:00.000Z' },
+        }),
+      );
+    });
   });
 
   it('passes the version the approver saw through to the service', async () => {

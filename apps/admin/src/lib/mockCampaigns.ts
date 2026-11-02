@@ -13,7 +13,10 @@
  *          a role below Admin in RolesGuard's words, and the writer and the
  *          last editor in the service's words (every mock sign-in is admin
  *          a1); Send checks the switch, the approval and the confirmed count.
- *   off    board, with sending switched off on the environment (board 1D).
+ *          Every campaign that can still send needs a second admin (D5,
+ *          #4232); the sent and the cancelled push-only ones left draft
+ *          before D5, so they answer the earlier rule, as the API does.
+ *   off   board, with sending switched off on the environment (board 1D).
  *   empty  no campaigns and no member emails, sending on.
  *   error  500 on the campaign list and on Member emails.
  * "*" applies empty and error; an exact key wins over "*". Example:
@@ -62,7 +65,7 @@ const SENDING_OFF_MESSAGE = "Campaign sending is disabled on this environment.";
 const INBOX_OFF_MESSAGE =
   "In-app updates are switched off on this environment.";
 const APPROVAL_REQUIRED_MESSAGE =
-  "This campaign makes a claim or is promotional, so a second admin must approve it before it is sent.";
+  "A second admin must approve this campaign before it is sent.";
 const SELF_APPROVAL_MESSAGE =
   "You wrote or last edited this campaign, so another admin must approve it.";
 const CHANGED_MESSAGE =
@@ -84,8 +87,6 @@ const CANCELLABLE: readonly NotificationCampaignStatus[] = [
 ];
 /** Admin and Super Admin pass @Roles('approver'); editors and viewers do not. */
 const APPROVERS = new Set(["super_admin", "superadmin", "admin", "approver"]);
-/** CAMPAIGN_CLAIM_TOKEN_PATTERN (packages/contracts/src/notification-campaign.ts). */
-const CLAIM = /\d|%|฿|THB|บาท|up to/i;
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -176,7 +177,7 @@ function seed(now: number): NotificationCampaign[] {
       scheduled_recipient_count: EVERYONE,
       sent_at: null,
       recipient_count: 0,
-      approval_required: false,
+      approval_required: true,
       created_by: OTHER,
       updated_by: OTHER,
       createdMs: now - DAY,
@@ -194,7 +195,7 @@ function seed(now: number): NotificationCampaign[] {
       schedule_review_reason: "audience_drift",
       sent_at: null,
       recipient_count: 0,
-      approval_required: false,
+      approval_required: true,
       created_by: OTHER,
       updated_by: OTHER,
       createdMs: now - 2 * DAY,
@@ -232,7 +233,7 @@ function seed(now: number): NotificationCampaign[] {
       scheduled_at: null,
       sent_at: null,
       recipient_count: 0,
-      approval_required: false,
+      approval_required: true,
       created_by: SIGNED_IN,
       updated_by: SIGNED_IN,
       createdMs: now - 4 * DAY,
@@ -322,21 +323,6 @@ function countFor(audience: NotificationCampaignAudience | undefined): number {
   if (countries.length > 0 && !countries.includes("TH")) return 0;
   if (tiers.length > 0) return tiers.includes("gogopass") ? GOGOPASS : 0;
   return EVERYONE;
-}
-
-/** campaignRequiresApproval (campaign-inbox-rules.ts): promotional, or in-app copy with a claim. */
-function approvalRequired(
-  fields: Pick<NotificationCampaign, "channels" | "category" | "copy">,
-): boolean {
-  if (fields.category === "promotional") return true;
-  if (!(fields.channels ?? []).includes("inbox")) return false;
-  return Object.values(fields.copy ?? {}).some(
-    (entry) =>
-      entry !== undefined &&
-      [entry.title, entry.body, entry.cta_label ?? ""].some((text) =>
-        CLAIM.test(String(text)),
-      ),
-  );
 }
 
 type SaveFields = Pick<
@@ -431,7 +417,8 @@ function save(
       ...parsed.fields,
       sent_at: null,
       recipient_count: 0,
-      approval_required: approvalRequired(parsed.fields),
+      // D5 (#4232): every campaign needs a second admin before it sends.
+      approval_required: true,
       created_by: SIGNED_IN,
       updated_by: SIGNED_IN,
       created_at: now,
@@ -457,7 +444,7 @@ function save(
     ...parsed.fields,
     sent_at: current.sent_at ?? null,
     recipient_count: current.recipient_count ?? 0,
-    approval_required: approvalRequired(parsed.fields),
+    approval_required: true,
     created_by: current.created_by,
     updated_by: SIGNED_IN,
     created_at: current.created_at,

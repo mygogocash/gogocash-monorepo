@@ -99,6 +99,18 @@ describe("mockCampaigns (#4239)", () => {
     // The writer of the first is the other admin; of the second, the signed-in one (a1).
     expect(board?.campaigns[0]?.created_by).toBe("a2");
     expect(board?.campaigns[1]?.created_by).toBe("a1");
+    // D5 (#4232): every campaign that can still send needs a second admin.
+    // The sent and the cancelled push-only ones left draft before D5, so they
+    // answer the earlier rule, as the API does.
+    expect(board?.campaigns.map((c) => [c.id, c.approval_required])).toEqual([
+      ["cmp-0001-aaaaaaaa", true],
+      ["cmp-0002-bbbbbbbb", true],
+      ["cmp-0003-cccccccc", true],
+      ["cmp-0004-dddddddd", true],
+      ["cmp-0005-eeeeeeee", false],
+      ["cmp-0006-ffffffff", true],
+      ["cmp-0007-gggggggg", false],
+    ]);
     const vn = tryMockCampaignsRequest(
       request("GET", LIST, "super_admin", undefined, { market: "VN" }),
     );
@@ -171,31 +183,39 @@ describe("mockCampaigns (#4239)", () => {
   });
 
   it("send checks the switch, the approval and the confirmed count, in the API's words", () => {
+    const send = (id: string, expected: number) =>
+      tryMockCampaignsRequest(
+        request("POST", [...LIST, id, "send"], "editor", {
+          expected_recipient_count: expected,
+        }),
+      );
     mockState("off");
-    const off = tryMockCampaignsRequest(
-      request("POST", [...LIST, "cmp-0006-ffffffff", "send"], "editor", {
-        expected_recipient_count: 1420,
-      }),
-    );
+    const off = send("cmp-0006-ffffffff", 1420);
     expect(off?.status).toBe(503);
     expect((off?.body as Envelope | undefined)?.message).toBe(
       "Campaign sending is disabled on this environment.",
     );
     mockState("board");
-    const drift = tryMockCampaignsRequest(
-      request("POST", [...LIST, "cmp-0006-ffffffff", "send"], "editor", {
-        expected_recipient_count: 9,
-      }),
+    // D5 (#4232): an email-only campaign needs a second admin too.
+    const unapproved = send("cmp-0006-ffffffff", 1420);
+    expect(unapproved?.status).toBe(409);
+    expect((unapproved?.body as Envelope | undefined)?.code).toBe(
+      "APPROVAL_REQUIRED",
     );
+    expect((unapproved?.body as Envelope | undefined)?.message).toBe(
+      "A second admin must approve this campaign before it is sent.",
+    );
+    // The other admin wrote cmp-0003, so the signed-in admin may approve it.
+    const approved = tryMockCampaignsRequest(
+      request("POST", [...LIST, "cmp-0003-cccccccc", "approve"], "admin", {}),
+    );
+    expect(approved?.status).toBe(200);
+    const drift = send("cmp-0003-cccccccc", 9);
     expect(drift?.status).toBe(409);
     expect((drift?.body as Envelope | undefined)?.message).toBe(
       "The audience now resolves to 1420 member(s), not the 9 you confirmed. Review the audience and try again.",
     );
-    const sent = tryMockCampaignsRequest(
-      request("POST", [...LIST, "cmp-0006-ffffffff", "send"], "editor", {
-        expected_recipient_count: 1420,
-      }),
-    );
+    const sent = send("cmp-0003-cccccccc", 1420);
     expect((sent?.body as CampaignBody | undefined)?.campaign.status).toBe(
       "sending",
     );
@@ -216,7 +236,8 @@ describe("mockCampaigns (#4239)", () => {
       {
         status: "draft",
         created_by: "a1",
-        approval_required: false,
+        // D5 (#4232): a push-only campaign needs a second admin too.
+        approval_required: true,
       },
     );
     const undated = tryMockCampaignsRequest(
