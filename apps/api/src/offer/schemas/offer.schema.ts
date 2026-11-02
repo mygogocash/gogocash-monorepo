@@ -337,6 +337,14 @@ export class Offer {
   upsize_max_cap?: number | null;
 
   /**
+   * #4365: ISO-4217 currency of `upsize_max_cap` (upper case); null when
+   * there is no upsize Max cap. Absent on programs saved before it; an admin
+   * save with a positive cap fills it (`resolveAdminV2UpsizeMaxCapCurrency`).
+   */
+  @Prop({ required: false, type: String })
+  upsize_max_cap_currency?: string | null;
+
+  /**
    * When true, upsize uses `upsize_special_commission` for all products.
    * When false, `upsize_product_types` rows drive the promo list.
    */

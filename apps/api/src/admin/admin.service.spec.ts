@@ -12,7 +12,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createConnection, Types } from 'mongoose';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import {
+  ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  SEEDED_COUNTRY_CODES,
+} from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import {
   conversionCapTimeExpression,
@@ -9928,6 +9931,109 @@ describe('AdminService', () => {
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.commission_store).toBe(3);
       expect(persisted.max_cap).toBe(-5);
+    });
+
+    // #4365 (BE-26): the upsize Max cap carries a currency.
+    describe('upsize Max cap currency (#4365)', () => {
+      const persistedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+
+      beforeEach(() => {
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      });
+
+      it('updateOffer > given a positive cap and a currency > then saves the currency in upper case', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 500,
+          upsize_max_cap_currency: 'vnd',
+          product_type: [],
+        });
+
+        expect(persistedSet()).toMatchObject({
+          upsize_max_cap: 500,
+          upsize_max_cap_currency: 'VND',
+        });
+      });
+
+      it('updateOffer > given a positive cap from a form that sends no currency > then takes the program currency', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, currency: 'THB' }),
+        );
+
+        await service.updateOffer(offerId, {
+          upsize_max_cap: 500,
+          product_type: [],
+        });
+
+        expect(persistedSet().upsize_max_cap_currency).toBe('THB');
+      });
+
+      it.each([[null], [0]])(
+        'updateOffer > given upsize_max_cap %j > then clears the currency too',
+        async (cap) => {
+          offerModel.findById.mockReturnValue(
+            makeQuery({
+              _id: offerId,
+              upsize_max_cap: 800,
+              upsize_max_cap_currency: 'THB',
+              currency: 'THB',
+            }),
+          );
+
+          await service.updateOffer(offerId, {
+            upsize_max_cap: cap,
+            product_type: [],
+          });
+
+          expect(persistedSet().upsize_max_cap_currency).toBeNull();
+        },
+      );
+
+      it.each([['TH1'], ['BAHT'], [null]])(
+        'updateOffer > given a positive cap and currency %j > then refuses with the currency words before any write',
+        async (currency) => {
+          offerModel.findById.mockReturnValue(
+            makeQuery({ _id: offerId, currency: 'THB' }),
+          );
+
+          const failure = await service
+            .updateOffer(offerId, {
+              upsize_max_cap: 500,
+              upsize_max_cap_currency: currency,
+              product_type: [],
+            })
+            .catch((error: unknown) => error);
+
+          expect(failure).toBeInstanceOf(BadRequestException);
+          expect(failure).toMatchObject({
+            message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+          });
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+          expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+        },
+      );
+
+      it('updateOffer > given a save that sends no upsize cap or currency > then leaves the currency alone', async () => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, commission_store: 15 }),
+        );
+
+        await service.updateOffer(offerId, {
+          commission_store: 3,
+          product_type: [],
+        });
+
+        expect(persistedSet()).not.toHaveProperty('upsize_max_cap_currency');
+      });
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

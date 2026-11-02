@@ -1615,6 +1615,55 @@ describe("update-offer competitor_rates", () => {
   });
 });
 
+describe("update-offer upsize Max cap currency (#4365)", () => {
+  it("saves the currency in upper case with a positive cap, as the API does", async () => {
+    const res = await call("PATCH", ["admin", "update-offer", "o3"], {
+      body: { upsize_max_cap: "500", upsize_max_cap_currency: "vnd" },
+    });
+    expect(res.status).toBe(200);
+    const offer = (await call("GET", ["offer", "o3"])).body as {
+      upsize_max_cap?: number;
+      upsize_max_cap_currency?: string | null;
+    };
+    expect(offer.upsize_max_cap).toBe(500);
+    expect(offer.upsize_max_cap_currency).toBe("VND");
+  });
+
+  it("refuses a currency that is not three letters and changes nothing", async () => {
+    await call("PATCH", ["admin", "update-offer", "o4"], {
+      body: { upsize_max_cap: "800", upsize_max_cap_currency: "THB" },
+    });
+    const res = await call("PATCH", ["admin", "update-offer", "o4"], {
+      body: { upsize_max_cap: "900", upsize_max_cap_currency: "TH1" },
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Pick a currency for the upsize Max cap, e.g. THB.",
+    );
+    const offer = (await call("GET", ["offer", "o4"])).body as {
+      upsize_max_cap?: number;
+      upsize_max_cap_currency?: string | null;
+    };
+    expect(offer.upsize_max_cap).toBe(800);
+    expect(offer.upsize_max_cap_currency).toBe("THB");
+  });
+
+  it("clears the currency with the cap", async () => {
+    await call("PATCH", ["admin", "update-offer", "o5"], {
+      body: { upsize_max_cap: "800", upsize_max_cap_currency: "THB" },
+    });
+    await call("PATCH", ["admin", "update-offer", "o5"], {
+      body: { upsize_max_cap: "" },
+    });
+    const offer = (await call("GET", ["offer", "o5"])).body as {
+      upsize_max_cap?: number | null;
+      upsize_max_cap_currency?: string | null;
+    };
+    expect(offer.upsize_max_cap).toBeNull();
+    expect(offer.upsize_max_cap_currency).toBeNull();
+  });
+});
+
 describe("update-offer numeric guard", () => {
   it("ignores a non-numeric commission_store instead of storing NaN", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {

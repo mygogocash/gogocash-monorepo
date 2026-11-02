@@ -1440,6 +1440,75 @@ describe('GET /admin/catalog/shops/slug-check (#4255)', () => {
 });
 
 /**
+ * #4365 (BE-26): the brand country list save takes the brand save's bar
+ * (`support` + brands:manage), and the shop slug check the brand list's
+ * viewer bar. Checked with the REAL RolesGuard on the REAL route metadata.
+ */
+describe('Brand country list and shop slug check guards (#4365)', () => {
+  const proto = BrandController.prototype as unknown as Record<string, object>;
+  const guard = new RolesGuard(new Reflector());
+  const run = (handler: object, user: Record<string, unknown>) =>
+    guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => ({ user }) }),
+      getHandler: () => handler,
+      getClass: () => BrandController,
+    } as unknown as ExecutionContext);
+
+  it('PUT /brand/:id/countries declares support + brands:manage like PATCH /brand/:id', () => {
+    expect(proto.setCountries).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, proto.setCountries)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, proto.update),
+    );
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, proto.setCountries)).toEqual(
+      Reflect.getMetadata(PERMISSIONS_KEY, proto.update),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, proto.setCountries)).toEqual([
+      'support',
+    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, proto.setCountries)).toEqual([
+      'brands:manage',
+    ]);
+  });
+
+  it('lets support with brands:manage set the countries, and refuses a viewer', () => {
+    expect(
+      run(proto.setCountries, {
+        sub: 'support-1',
+        role: 'support',
+        permissions: ['brands:manage'],
+      }),
+    ).toBe(true);
+    expect(() =>
+      run(proto.setCountries, { sub: 'viewer-1', role: 'viewer' }),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('GET /brand/shop-slug-check declares viewer like GET /brand, with no permission', () => {
+    expect(proto.checkShopSlug).toBeDefined();
+    expect(Reflect.getMetadata(ROLES_KEY, proto.checkShopSlug)).toEqual(
+      Reflect.getMetadata(ROLES_KEY, proto.list),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, proto.checkShopSlug)).toEqual([
+      'viewer',
+    ]);
+    expect(
+      Reflect.getMetadata(PERMISSIONS_KEY, proto.checkShopSlug),
+    ).toBeUndefined();
+    expect(run(proto.checkShopSlug, { sub: 'viewer-1', role: 'viewer' })).toBe(
+      true,
+    );
+  });
+
+  it('declares the shop slug check before GET /brand/:id, so the path is not read as a brand id', () => {
+    const names = Object.getOwnPropertyNames(BrandController.prototype);
+    expect(names.indexOf('checkShopSlug')).toBeGreaterThan(-1);
+    expect(names.indexOf('checkShopSlug')).toBeLessThan(
+      names.indexOf('findOne'),
+    );
+  });
+});
+
+/**
  * #5127: Discover reads are viewer + brands:view (the SearchController split,
  * #279); every write stays support + brands:manage.
  */

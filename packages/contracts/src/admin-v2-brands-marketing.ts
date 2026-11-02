@@ -657,6 +657,82 @@ export interface AdminV2UpsizeMaxCapCurrencyFields {
   upsize_max_cap_currency?: string | null;
 }
 
+/** What a program write does with `upsize_max_cap_currency`. */
+type AdminV2UpsizeMaxCapCurrencyOutcome =
+  | { kind: "leave" }
+  | { kind: "set"; currency: string | null }
+  | { kind: "refuse"; message: string };
+
+function upsizeCurrencyCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const code = value.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/**
+ * #4365: the one rule the API (`PATCH /admin/update-offer/:id`) and the admin
+ * mock apply to the upsize Max cap currency on a program write.
+ *
+ * - A write that sends neither `upsize_max_cap` nor `upsize_max_cap_currency`
+ *   leaves the currency alone.
+ * - A sent currency must be three letters (any case; stored upper case), else
+ *   the write is refused with ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE.
+ * - No positive upsize Max cap after the write (null, 0 or none): the
+ *   currency is cleared (`null`), so null on the cap clears both.
+ * - A positive cap and a sent currency: that currency. A positive cap and a
+ *   sent empty or null currency: refused (required).
+ * - A positive cap from a form that does not send the key (today's forms):
+ *   the saved currency, else the program's own `currency` (the one the Max
+ *   cap is in); with neither readable the currency is left alone, so those
+ *   forms keep saving.
+ */
+export function resolveAdminV2UpsizeMaxCapCurrency(input: {
+  /** The cap on the write: undefined when the key is not sent. */
+  sentCap: number | null | undefined;
+  /** The currency on the write: undefined when the key is not sent. */
+  sentCurrency: string | null | undefined;
+  storedCap: unknown;
+  storedCurrency: unknown;
+  /** The program's `currency`. */
+  programCurrency: unknown;
+}): AdminV2UpsizeMaxCapCurrencyOutcome {
+  if (input.sentCap === undefined && input.sentCurrency === undefined) {
+    return { kind: "leave" };
+  }
+  let sent: string | null | undefined;
+  if (input.sentCurrency !== undefined) {
+    const raw =
+      typeof input.sentCurrency === "string" ? input.sentCurrency.trim() : "";
+    if (!raw) {
+      sent = null;
+    } else {
+      sent = upsizeCurrencyCode(raw);
+      if (!sent) {
+        return {
+          kind: "refuse",
+          message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+        };
+      }
+    }
+  }
+  const capAfter =
+    input.sentCap !== undefined ? input.sentCap : input.storedCap;
+  const positive =
+    typeof capAfter === "number" && Number.isFinite(capAfter) && capAfter > 0;
+  if (!positive) return { kind: "set", currency: null };
+  if (sent) return { kind: "set", currency: sent };
+  if (sent === null) {
+    return {
+      kind: "refuse",
+      message: ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+    };
+  }
+  const fallback =
+    upsizeCurrencyCode(input.storedCurrency) ??
+    upsizeCurrencyCode(input.programCurrency);
+  return fallback ? { kind: "set", currency: fallback } : { kind: "leave" };
+}
+
 /* ---------- BE-18 (#4232): Send back with a note (page 50) ---------- */
 
 /**

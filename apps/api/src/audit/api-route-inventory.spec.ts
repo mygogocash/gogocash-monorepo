@@ -1001,12 +1001,20 @@ describe('API route inventory', () => {
       //   and country scope, access-logged as member.sign_ins_viewed (page
       //   numbers only, never the IP searched), not MCP-allowlisted. Read
       //   only: the member's sign-in log rows (MEMBER_SIGN_IN_LOG_ENABLED).
-      total: 701,
-      controllers: 117,
-      paths: 608,
+      // +1 controller / +3 paths / +3 total / +3 role_gated 2026-11-02
+      //   (#4365 BE-26): AdminCountriesWithRegionsController with GET
+      //   /admin/countries-with-regions (`viewer` like GET /admin/countries;
+      //   country names by region), GET /brand/shop-slug-check (`viewer` like
+      //   the catalog shop slug check; reads one _id) and PUT
+      //   /brand/{id}/countries (`support` + brands:manage like PATCH
+      //   /brand/{id}, market-scoped, one Platform activity event per change).
+      //   Not MCP-allowlisted.
+      total: 704,
+      controllers: 118,
+      paths: 611,
       public: 97,
       authenticated: 149,
-      role_gated: 442,
+      role_gated: 445,
       partner_scoped: 1,
       internal: 12,
     });
@@ -1913,6 +1921,30 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'GET', '/admin/brand-pages').roles).toEqual([
       'viewer',
     ]);
+    // #4365: the brand country list save has the brand save's bar; the
+    // picker and the shop slug check are reads like their neighbours.
+    expect(findRoute(inventory, 'PUT', '/brand/{id}/countries')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: findRoute(inventory, 'PATCH', '/brand/{id}').roles,
+    });
+    expect(findRoute(inventory, 'PATCH', '/brand/{id}').roles).toEqual([
+      'support',
+    ]);
+    expect(findRoute(inventory, 'GET', '/brand/shop-slug-check')).toMatchObject(
+      {
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      },
+    );
+    expect(
+      findRoute(inventory, 'GET', '/admin/countries-with-regions'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
     // #4537: the program order save has the main-link save's roles.
     expect(
       findRoute(

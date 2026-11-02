@@ -1035,6 +1035,8 @@ export interface Offer {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /** #4365: ISO-4217 currency of `upsize_max_cap`; null with no cap. */
+  upsize_max_cap_currency?: string | null;
   /** Upsize promo scope: one rate for all products (true) vs per-product-line (false). */
   upsize_all_product_types?: boolean;
   /** Per–product-line commission copy for the upsize promo period (optional). */

@@ -1,0 +1,364 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Types } from 'mongoose';
+import {
+  ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE,
+} from '@gogocash/contracts';
+
+import {
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
+
+import { BrandService } from './brand.service';
+import { BrandSchema } from './schemas/brand.schema';
+
+/*
+ * #4365 (BE-26): `PUT /brand/:id/countries` replaces a brand's country list.
+ * Codes are ISO-2 from the country registry (trimmed, upper case, a repeat
+ * dropped, order kept); an empty list means worldwide. Same access as the
+ * other brand writes: brands:manage, the brand in the admin's markets, every
+ * country added or removed in them, and worldwide only for head office or a
+ * region. Each change is one Platform activity event, recorded before the
+ * write (in the write's transaction once integrity v2 is on).
+ *
+ * Expand phase: the field is new and nothing customer-facing reads it yet.
+ */
+
+const REGISTRY = ['LA', 'PH', 'SG', 'TH', 'VN'];
+const ACTOR = { id: 'admin-1', label: 'ops@gogocash.co' };
+const TH_TEAM: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+const SEA_LEAD: AdminGeoAccess = {
+  scope: { kind: 'region', regionIds: ['sea'] },
+  countrySet: ['TH', 'VN', 'PH', 'LA'],
+};
+
+function harness(
+  stored: Record<string, unknown> | null = {
+    brand_name: 'Shopee',
+    is_global: false,
+    default_country: 'Thailand',
+  },
+  options: {
+    registry?: boolean;
+    variants?: Array<Record<string, unknown>>;
+  } = {},
+) {
+  const brandId = new Types.ObjectId();
+  const row = stored ? { _id: brandId, ...stored } : null;
+  const events: Array<{ event: Record<string, unknown>; session: unknown }> =
+    [];
+  const brandModel = {
+    findById: jest.fn(() => ({ lean: jest.fn().mockResolvedValue(row) })),
+    findOneAndUpdate: jest.fn(
+      (_filter: unknown, update: { $set: Record<string, unknown> }) => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue(row ? { ...row, ...update.$set } : null),
+      }),
+    ),
+  };
+  const offerModel = {
+    find: jest.fn(() => ({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(options.variants ?? []),
+    })),
+  };
+  const categoryIntegrity = {
+    withNormalWrite: jest.fn(({ legacy }: { legacy: () => Promise<unknown> }) =>
+      legacy(),
+    ),
+  };
+  const adminActivity = {
+    appendRequired: jest.fn(
+      async (event: Record<string, unknown>, session?: unknown) => {
+        events.push({ event, session });
+      },
+    ),
+  };
+  const countries = {
+    listIso2Codes: jest.fn().mockResolvedValue(REGISTRY),
+  };
+  const unused = {} as never;
+  const service = new BrandService(
+    brandModel as never,
+    offerModel as never,
+    unused, // BrandRoute
+    unused, // AffiliateProductImport
+    unused, // CatalogProduct
+    unused, // FeeRate
+    unused, // CatalogService
+    categoryIntegrity as never,
+    unused, // PolicyMediaAssetRegistryService
+    unused, // PolicyMediaWriteService
+    adminActivity as never,
+    unused, // AffiliateProviderRegistry
+    unused, // BrandGrouping
+    unused, // ProgrammeRulesService
+    undefined, // BrandTermsVersion
+    undefined, // Category
+    options.registry === false ? undefined : (countries as never),
+  );
+  return { service, brandModel, adminActivity, events, brandId };
+}
+
+describe('Brand country list (#4365)', () => {
+  it('keeps the countries as ISO-2 codes: trimmed, upper case, a repeat dropped, order kept', async () => {
+    const { service, brandModel, brandId } = harness();
+
+    await expect(
+      service.setCountries(
+        String(brandId),
+        [' vn', 'TH', 'th', 'PH'],
+        HQ_ACCESS,
+        ACTOR,
+      ),
+    ).resolves.toEqual({
+      id: String(brandId),
+      countries: ['VN', 'TH', 'PH'],
+      worldwide: false,
+    });
+    const [filter, update] = brandModel.findOneAndUpdate.mock.calls[0] as [
+      { _id: Types.ObjectId },
+      { $set: Record<string, unknown> },
+    ];
+    expect(String(filter._id)).toBe(String(brandId));
+    expect(update.$set).toEqual({ countries: ['VN', 'TH', 'PH'] });
+  });
+
+  it('reads an empty list as worldwide', async () => {
+    const { service, brandId } = harness();
+
+    await expect(
+      service.setCountries(String(brandId), [], HQ_ACCESS, ACTOR),
+    ).resolves.toEqual({ id: String(brandId), countries: [], worldwide: true });
+  });
+
+  it.each([['ZZ'], ['THA'], ['T'], [''], [7], [null]])(
+    'refuses %j with the ISO-2 words and writes nothing',
+    async (code) => {
+      const { service, brandModel, adminActivity, brandId } = harness();
+
+      const attempt = service.setCountries(
+        String(brandId),
+        ['TH', code as never],
+        HQ_ACCESS,
+        ACTOR,
+      );
+
+      await expect(attempt).rejects.toThrow(BadRequestException);
+      await expect(attempt).rejects.toThrow(
+        ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+      );
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers Brand not found for a missing brand and for an id that is not one', async () => {
+    const missing = harness(null);
+    await expect(
+      missing.service.setCountries(
+        String(missing.brandId),
+        ['TH'],
+        HQ_ACCESS,
+        ACTOR,
+      ),
+    ).rejects.toThrow(
+      new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE),
+    );
+
+    const bad = harness();
+    await expect(
+      bad.service.setCountries('not-a-brand', ['TH'], HQ_ACCESS, ACTOR),
+    ).rejects.toThrow(
+      new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE),
+    );
+    expect(missing.adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('records one Platform activity event with the list before and after', async () => {
+    const { service, events, brandId } = harness({
+      brand_name: 'Shopee',
+      is_global: false,
+      default_country: 'Thailand',
+      countries: ['TH'],
+    });
+
+    await service.setCountries(String(brandId), ['TH', 'VN'], HQ_ACCESS, ACTOR);
+
+    expect(events).toHaveLength(1);
+    expect(events[0].event).toMatchObject({
+      actor_type: 'admin',
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.co',
+      action: 'brand.countries.updated',
+      entity_type: 'brand',
+      entity_id: String(brandId),
+      summary: 'Set the brand countries to TH, VN (was TH)',
+      metadata: expect.objectContaining({
+        brand_name: 'Shopee',
+        countries_before: ['TH'],
+        countries: ['TH', 'VN'],
+        worldwide: false,
+      }),
+    });
+  });
+
+  it('writes nothing and records nothing when the list is unchanged', async () => {
+    const { service, brandModel, events, brandId } = harness({
+      brand_name: 'Shopee',
+      countries: ['TH', 'VN'],
+    });
+
+    await expect(
+      service.setCountries(String(brandId), ['th', 'VN'], HQ_ACCESS, ACTOR),
+    ).resolves.toEqual({
+      id: String(brandId),
+      countries: ['TH', 'VN'],
+      worldwide: false,
+    });
+    expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(events).toHaveLength(0);
+  });
+
+  it('needs a signed-in admin, so the change is never unrecorded', async () => {
+    const { service, brandModel, brandId } = harness();
+
+    await expect(
+      service.setCountries(String(brandId), ['TH'], HQ_ACCESS, {
+        id: '',
+        label: '',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the country registry cannot be read', async () => {
+    const { service, brandModel, brandId } = harness(undefined, {
+      registry: false,
+    });
+
+    await expect(
+      service.setCountries(String(brandId), ['TH'], HQ_ACCESS, ACTOR),
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('market scope', () => {
+    it('lets a country team set its own country on its brand', async () => {
+      const { service, brandId } = harness();
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).resolves.toMatchObject({ countries: ['TH'] });
+    });
+
+    it('refuses a country team adding a country outside its markets', async () => {
+      const { service, brandModel, brandId } = harness();
+
+      await expect(
+        service.setCountries(String(brandId), ['TH', 'VN'], TH_TEAM, ACTOR),
+      ).rejects.toThrow(ForbiddenException);
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('refuses a country team removing a country outside its markets', async () => {
+      const { service, brandModel, brandId } = harness({
+        brand_name: 'Shopee',
+        default_country: 'Thailand',
+        countries: ['TH', 'VN'],
+      });
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).rejects.toThrow(ForbiddenException);
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('reads a brand with no list yet as the backfill would fill it, so a country team cannot drop another market', async () => {
+      const { service, brandModel, brandId } = harness(
+        { brand_name: 'Shopee', is_global: false, default_country: 'Thailand' },
+        { variants: [{ countries_iso: ['TH'] }, { countries_iso: ['VN'] }] },
+      );
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).rejects.toThrow(ForbiddenException);
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('lets a country team set a brand with no list yet when only its own market is dropped or kept', async () => {
+      const { service, brandId } = harness(
+        { brand_name: 'Shopee', is_global: false, default_country: 'Thailand' },
+        { variants: [{ countries_iso: ['TH'] }] },
+      );
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).resolves.toMatchObject({ countries: ['TH'] });
+    });
+
+    it('refuses a country team making a brand worldwide', async () => {
+      const { service, brandModel, brandId } = harness();
+
+      await expect(
+        service.setCountries(String(brandId), [], TH_TEAM, ACTOR),
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('refuses a country team narrowing a worldwide brand', async () => {
+      const { service, brandModel, brandId } = harness({
+        brand_name: 'Agoda',
+        is_global: true,
+        default_country: 'Thailand',
+      });
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).rejects.toThrow(ForbiddenException);
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('lets a region lead make a brand in its region worldwide', async () => {
+      const { service, brandId } = harness();
+
+      await expect(
+        service.setCountries(String(brandId), [], SEA_LEAD, ACTOR),
+      ).resolves.toMatchObject({ worldwide: true });
+    });
+
+    it('refuses a brand outside the admin markets before any write', async () => {
+      const { service, brandModel, brandId } = harness(
+        { brand_name: 'Lazada VN', is_global: false, default_country: 'VN' },
+        { variants: [{ countries_iso: ['VN'] }] },
+      );
+
+      await expect(
+        service.setCountries(String(brandId), ['TH'], TH_TEAM, ACTOR),
+      ).rejects.toThrow(ForbiddenException);
+      expect(brandModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  it('stores the list on the brand schema, absent until set (expand phase)', () => {
+    const path = BrandSchema.path('countries') as unknown as {
+      instance: string;
+      options: { default?: unknown };
+    };
+    expect(path).toBeDefined();
+    expect(path.instance).toBe('Array');
+    expect(path.options.default).toBeUndefined();
+  });
+});

@@ -200,6 +200,7 @@ import {
   ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS,
   ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
   parseIso2,
+  resolveAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
@@ -363,6 +364,12 @@ type AdminOfferUpdateData = {
   upsize_end_time?: string | null;
   upsize_special_commission?: number | null;
   upsize_max_cap?: number | null;
+  /**
+   * #4365: ISO-4217 currency of `upsize_max_cap`; absent leaves it, null
+   * clears it. Resolved by `resolveAdminV2UpsizeMaxCapCurrency` before any
+   * write.
+   */
+  upsize_max_cap_currency?: string | null;
   upsize_all_product_types?: boolean;
   /** Present only when the admin PATCH included upsize_product_types. */
   upsize_product_types?:
@@ -477,6 +484,9 @@ function upsizePersistPatch(
       : {}),
     ...(updateData.upsize_max_cap !== undefined
       ? { upsize_max_cap: updateData.upsize_max_cap }
+      : {}),
+    ...(updateData.upsize_max_cap_currency !== undefined
+      ? { upsize_max_cap_currency: updateData.upsize_max_cap_currency }
       : {}),
     ...(updateData.upsize_all_product_types !== undefined
       ? { upsize_all_product_types: updateData.upsize_all_product_types }
@@ -3031,6 +3041,9 @@ export class AdminService {
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
+    // #4365: the upsize Max cap carries a currency. Resolved (and a bad one
+    // refused) before any upload, sync or write.
+    updateData = await this.withResolvedUpsizeMaxCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3162,6 +3175,43 @@ export class AdminService {
       });
     }
     return updated;
+  }
+
+  /**
+   * #4365 (BE-26): what the save does with `upsize_max_cap_currency`, by the
+   * contract rule the admin mock applies too. Reads the stored cap and
+   * currencies only when the save sends the cap or the currency.
+   */
+  private async withResolvedUpsizeMaxCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { upsize_max_cap_currency: sentCurrency, ...rest } = updateData;
+    if (updateData.upsize_max_cap === undefined && sentCurrency === undefined) {
+      return updateData;
+    }
+    const stored = (await this.offerModel
+      .findById(requireObjectId(id))
+      .select('upsize_max_cap upsize_max_cap_currency currency')
+      .lean()
+      .exec()) as {
+      upsize_max_cap?: unknown;
+      upsize_max_cap_currency?: unknown;
+      currency?: unknown;
+    } | null;
+    const outcome = resolveAdminV2UpsizeMaxCapCurrency({
+      sentCap: updateData.upsize_max_cap,
+      sentCurrency,
+      storedCap: stored?.upsize_max_cap,
+      storedCurrency: stored?.upsize_max_cap_currency,
+      programCurrency: stored?.currency,
+    });
+    if (outcome.kind === 'refuse') {
+      throw new BadRequestException(outcome.message);
+    }
+    return outcome.kind === 'set'
+      ? { ...rest, upsize_max_cap_currency: outcome.currency }
+      : rest;
   }
 
   /**

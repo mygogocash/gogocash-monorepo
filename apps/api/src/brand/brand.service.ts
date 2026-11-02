@@ -113,6 +113,7 @@ import {
   brandSlugConflictMessage,
   brandSlugTakenFilter,
   normalizeBrandSlugInput,
+  isShopSlugFormat,
   shopSlugConflictMessage,
   shopSlugTakenFilter,
   slugifyBrandName,
@@ -141,12 +142,33 @@ import {
 import { pickPublicOfferDetail } from 'src/offer/public-offer-fields';
 import { toPublicBrand, type PublicBrand } from './public-brand';
 import {
+  ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE,
+  ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE,
   ADMIN_V2_BRAND_SWITCH_REASON_MAX_LENGTH,
   ADMIN_V2_BRAND_SWITCH_REASON_REQUIRED_MESSAGE,
+  ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE,
+  type AdminV2BrandCountriesResponse,
+  type AdminV2BrandShopSlugCheck,
+  type AdminV2BrandShopSlugRefusal,
   type AdminV2BrandSwitchedOff,
   type AdminV2BrandSwitchRequest,
   type AdminV2BrandSwitchResponse,
 } from '@gogocash/contracts';
+import { Category } from 'src/offer/schemas/category.schema';
+import { CountriesService } from 'src/countries/countries.service';
+import {
+  brandCountriesSummary,
+  changedBrandCountries,
+  normalizeBrandCountryCodes,
+  sameBrandCountries,
+  storedBrandCountries,
+} from './brand-countries';
+import { brandCountriesFromPrograms } from './brand-countries-backfill';
+import {
+  brandCategoriesToLookUp,
+  resolveBrandCategories,
+  type ListedBrandCategory,
+} from './brand-categories';
 
 /**
  * `GET /brand/resolve/:slug` is unauthenticated, so its variant passes the
@@ -204,6 +226,11 @@ export type BrandMutationActor = {
   id: string;
   label: string;
 };
+
+const COUNTRY_LIST_UNAVAILABLE =
+  'The country list cannot be read right now. Try again.';
+const CATEGORY_LIST_UNAVAILABLE =
+  'The category list cannot be read right now. Try again.';
 
 export type AffiliateIntegrationSyncResponse = {
   integration_id: string;
@@ -493,6 +520,15 @@ export class BrandService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
+    // #4365: Create brand takes categories from the category list. Optional
+    // so specs that build the service without it keep working; a write that
+    // sends a new category without it is refused (fails closed).
+    @Optional()
+    @InjectModel(Category.name)
+    private readonly categoryModel?: Model<Category>,
+    // #4365: the country registry a brand's country list is checked against.
+    @Optional()
+    private readonly countries?: CountriesService,
   ) {}
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
@@ -677,10 +713,12 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.resolveCategoriesForWrite(dto.categories);
     const createPayload = {
       ...dto,
       brand_slug: slug,
       ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+      ...(categories !== undefined ? { categories } : {}),
     };
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -745,6 +783,7 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
+    const categories = await this.resolveCategoriesForWrite(dto.categories);
     const ownerId = new Types.ObjectId();
     const requestKey = `brand-create:${ownerId.toHexString()}:${randomUUID()}`;
     const uploads = [
@@ -777,7 +816,7 @@ export class BrandService {
         brand_name: dto.brand_name,
         brand_slug: slug,
         default_country: dto.default_country ?? null,
-        categories: dto.categories ?? [],
+        categories: categories ?? [],
         uploads: {
           logo: uploadedFileIdentity(logoFile),
           logo_circle: uploadedFileIdentity(logoCircleFile),
@@ -797,6 +836,7 @@ export class BrandService {
               _id: ownerId,
               brand_slug: slug,
               ...(shopSlug !== undefined ? { shop_slug: shopSlug } : {}),
+              ...(categories !== undefined ? { categories } : {}),
               ...(assets.logo
                 ? { logo: assets.logo.url, logo_asset: assets.logo }
                 : {}),
@@ -3367,7 +3407,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
     const needsExistingForSlug =
-      dto.brand_slug !== undefined || dto.shop_slug !== undefined;
+      dto.brand_slug !== undefined ||
+      dto.shop_slug !== undefined ||
+      // #4365: categories the brand already has are kept as stored.
+      (dto.categories?.length ?? 0) > 0;
     const needsExistingForScope =
       !isHqCountrySet(access.countrySet) &&
       (dto.is_global !== undefined || dto.default_country !== undefined);
@@ -3424,7 +3467,14 @@ export class BrandService {
     if (dto.logo_circle !== undefined) patch.logo_circle = dto.logo_circle;
     if (dto.banner !== undefined) patch.banner = dto.banner;
     if (dto.description !== undefined) patch.description = dto.description;
-    if (dto.categories !== undefined) patch.categories = dto.categories;
+    if (dto.categories !== undefined) {
+      patch.categories = await this.resolveCategoriesForWrite(
+        dto.categories,
+        (existing?.categories ?? []).filter(
+          (value): value is string => typeof value === 'string',
+        ),
+      );
+    }
     if (dto.shop_slug !== undefined) {
       const raw = dto.shop_slug.trim();
       const current = (existing?.shop_slug ?? '').trim();
@@ -3982,6 +4032,214 @@ export class BrandService {
     }));
     if (linkedOffers === 0 && activeGroupings.length === 0) return null;
     return { linkedOffers, liveLinkedOffers, activeGroupings };
+  }
+
+  /**
+   * #4365 (BE-26): `PUT /brand/:id/countries` replaces the brand's country
+   * list. Codes are ISO-2 from the country registry (trimmed, upper case, a
+   * repeat dropped, order kept); an empty list means worldwide. Same access as
+   * the other brand writes: the brand in the admin's markets, every country
+   * added or removed in them, and worldwide (either side) only for head office
+   * or a region. One Platform activity event per change, recorded before the
+   * write and in its transaction once integrity v2 is on.
+   *
+   * Expand phase: `is_global` and `default_country` are not touched, and
+   * nothing customer-facing reads the list yet.
+   */
+  async setCountries(
+    id: string,
+    countries: readonly unknown[],
+    access: AdminGeoAccess,
+    actor: BrandMutationActor,
+  ): Promise<AdminV2BrandCountriesResponse> {
+    const admin = this.requireMutationActor(actor);
+    if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) {
+      throw new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE);
+    }
+    const brandId = new Types.ObjectId(id);
+    const registry = await this.countryRegistryCodes();
+    const next = normalizeBrandCountryCodes(countries, registry);
+    if (!next) {
+      throw new BadRequestException(ADMIN_V2_BRAND_COUNTRIES_BAD_CODE_MESSAGE);
+    }
+    const brand = (await this.brandModel
+      .findById(brandId, 'brand_name is_global default_country countries')
+      .lean()) as {
+      _id: Types.ObjectId;
+      brand_name?: string;
+      is_global?: boolean;
+      default_country?: string;
+      countries?: unknown;
+    } | null;
+    if (!brand) {
+      throw new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE);
+    }
+    const before = storedBrandCountries(brand.countries);
+    const hq = isHqCountrySet(access.countrySet);
+    // A brand with no list yet reads, for a market-scoped admin, as the
+    // backfill would fill it from its programs, so a country team cannot drop
+    // another market's country before the backfill has run.
+    let scopedBefore: readonly string[] = before ?? [];
+    if (!hq) {
+      const variants = await this.offerModel
+        .find({ brand_id: brand._id })
+        .select('countries_iso countries')
+        .lean();
+      assertBrandMutable({
+        isGlobal: brand.is_global,
+        defaultCountry: brand.default_country,
+        variantTokens: variants.flatMap((variant) => tokensFromOffer(variant)),
+        access,
+      });
+      if (before === null) {
+        scopedBefore =
+          brandCountriesFromPrograms(brand, variants, registry).countries ?? [];
+      }
+    }
+    const response: AdminV2BrandCountriesResponse = {
+      id: String(brandId),
+      countries: next,
+      worldwide: next.length === 0,
+    };
+    if (sameBrandCountries(before, next)) return response;
+    if (!hq) {
+      const wasWorldwide =
+        before === null ? brand.is_global === true : before.length === 0;
+      if (wasWorldwide || next.length === 0) assertCanMutateGlobal(access);
+      const changed = changedBrandCountries(scopedBefore, next);
+      if (changed.length > 0) assertInScope(changed, access.countrySet);
+    }
+    const event = {
+      actor_type: 'admin' as const,
+      actor_id: admin.id,
+      actor_label: admin.label,
+      action: 'brand.countries.updated',
+      entity_type: 'brand',
+      entity_id: String(brandId),
+      summary: brandCountriesSummary(next, before),
+      metadata: {
+        ...activityGeoMetadata(
+          [...new Set([...(before ?? []), ...next])],
+          access,
+        ),
+        brand_name: brand.brand_name,
+        countries_before: before,
+        countries: next,
+        worldwide: next.length === 0,
+      },
+    };
+    const write = async (session?: ClientSession) => {
+      // The event first: before integrity v2 there is no transaction, and a
+      // change must never land unrecorded.
+      await this.adminActivity.appendRequired(event, session);
+      const updated = await this.brandModel
+        .findOneAndUpdate(
+          { _id: brandId },
+          { $set: { countries: next } },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
+        )
+        .lean();
+      if (!updated) {
+        throw new NotFoundException(ADMIN_V2_BRAND_COUNTRIES_NOT_FOUND_MESSAGE);
+      }
+    };
+    await this.categoryIntegrity.withNormalWrite({
+      legacy: () => write(),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          write(session),
+        ),
+    });
+    return response;
+  }
+
+  /** #4365: the registry's ISO-2 codes; fails closed when it cannot be read. */
+  private async countryRegistryCodes(): Promise<ReadonlySet<string>> {
+    if (!this.countries) {
+      throw new ServiceUnavailableException(COUNTRY_LIST_UNAVAILABLE);
+    }
+    try {
+      return new Set(await this.countries.listIso2Codes());
+    } catch {
+      throw new ServiceUnavailableException(COUNTRY_LIST_UNAVAILABLE);
+    }
+  }
+
+  /**
+   * #4365 (BE-26): `GET /brand/shop-slug-check`, what Create brand asks
+   * while the admin types. Lower case after a trim, never folded: anything
+   * but lowercase letters, numbers and single hyphens (none at either end)
+   * is `invalid_format`. Taken is the save's own rule, another brand's
+   * `shop_slug`; the brand being edited is left out.
+   */
+  async checkShopSlug(
+    typed: string,
+    brandId?: string,
+  ): Promise<AdminV2BrandShopSlugCheck> {
+    const slug = (typed ?? '').trim().toLowerCase();
+    let reason: AdminV2BrandShopSlugRefusal | null = null;
+    if (!slug) {
+      reason = 'empty';
+    } else if (!isShopSlugFormat(slug)) {
+      reason = 'invalid_format';
+    } else {
+      const own = (brandId ?? '').trim();
+      const exclude = /^[a-f0-9]{24}$/i.test(own)
+        ? new Types.ObjectId(own)
+        : undefined;
+      const holder = await this.brandModel
+        .findOne(shopSlugTakenFilter(slug, exclude))
+        .select('_id')
+        .lean()
+        .exec();
+      if (holder) reason = 'taken';
+    }
+    return { slug, available: reason === null, reason };
+  }
+
+  /**
+   * #4365: the categories a brand write stores. A category the brand already
+   * has is kept as stored; every other one must be on the category list,
+   * else 400 "Pick a category from the list." before anything is written.
+   * `undefined` (not sent) leaves the categories alone.
+   */
+  private async resolveCategoriesForWrite(
+    sent: readonly string[] | undefined,
+    kept: readonly string[] = [],
+  ): Promise<string[] | undefined> {
+    if (sent === undefined) return undefined;
+    const listed =
+      brandCategoriesToLookUp(sent, kept).length > 0
+        ? await this.listedCategories()
+        : [];
+    const categories = resolveBrandCategories(sent, listed, kept);
+    if (!categories) {
+      throw new BadRequestException(ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE);
+    }
+    return categories;
+  }
+
+  /** The admin category list's rows: active, or legacy without a lifecycle. */
+  private async listedCategories(): Promise<ListedBrandCategory[]> {
+    if (!this.categoryModel) {
+      throw new ServiceUnavailableException(CATEGORY_LIST_UNAVAILABLE);
+    }
+    const rows = (await this.categoryModel
+      .find({
+        $or: [
+          { lifecycle_status: 'active' },
+          { lifecycle_status: { $exists: false } },
+        ],
+      })
+      .select('_id name')
+      .maxTimeMS(5_000)
+      .lean()
+      .exec()) as Array<{ _id: unknown; name?: unknown }>;
+    return rows.flatMap((row) =>
+      typeof row.name === 'string' && row.name.trim()
+        ? [{ _id: row._id, name: row.name.trim() }]
+        : [],
+    );
   }
 
   private async recordBrandWriteActivity(
