@@ -40,6 +40,7 @@ import {
   formatDateTimeParts,
   formatMoney,
 } from "../format";
+import { memberWords } from "../ui/memberWords";
 import type { StatusTone } from "../ui/statusTones";
 import {
   isOpenRequest,
@@ -373,12 +374,26 @@ export function memberFullName(user: MemberUser | null | undefined): string {
   );
 }
 
-export function memberHeading(user: MemberUser | null | undefined): string {
-  return memberFullName(user) || user?.username?.trim() || "Member";
+/**
+ * The member's name on their own pages (heading, breadcrumb, back links): the
+ * mock's name card while it carries one, else the username (D3, #3667), else
+ * the user ID. Never a placeholder name such as "Member".
+ */
+export function memberHeading(
+  user: MemberUser | null | undefined,
+  routeUserId?: string,
+): string {
+  return (
+    memberFullName(user) ||
+    memberWords(user?.username, user?._id?.trim() || routeUserId)
+  );
 }
 
-function memberChip(user: MemberUser | null | undefined): MemberChip {
-  const heading = memberHeading(user);
+function memberChip(
+  user: MemberUser | null | undefined,
+  routeUserId: string,
+): MemberChip {
+  const heading = memberHeading(user, routeUserId);
   const username = user?.username?.trim();
   return {
     initials: memberInitials(heading),
@@ -1039,7 +1054,7 @@ function countLabel(count: number, word: string): string {
 
 export function buildMemberHub(source: MemberSource): MemberHubModel {
   const user = source.user;
-  const heading = memberHeading(user);
+  const heading = memberHeading(user, source.routeUserId);
   const subtitle = [user?.username?.trim(), emailsOf(user)[0]]
     .filter(Boolean)
     .join(" · ");
@@ -1305,8 +1320,8 @@ export function buildMemberProfile(source: MemberSource): MemberProfileModel {
       ? source.myCashback.phoneNumber.trim()
       : "";
   return {
-    heading: memberHeading(user),
-    chip: memberChip(user),
+    heading: memberHeading(user, source.routeUserId),
+    chip: memberChip(user, source.routeUserId),
     deleted: isErased(user),
     userId: user?._id?.trim() || source.routeUserId,
     wallet: user?.wallet?.trim() || null,

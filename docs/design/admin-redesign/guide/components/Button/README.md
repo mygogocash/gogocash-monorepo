@@ -16,7 +16,7 @@ Buttons name the result of an action in five looks: primary, secondary, danger, 
 - `danger`: true for the filled danger look (`form(title, fields, { danger: true })`, as in "Freeze wallet").
 - `formDisabled` and `formCursor`: set the disabled primary. The source uses `formDisabled: !canReview` and `formCursor: 'not-allowed'`.
 - `formPick` and `formPick2`: the click handlers for the primary and the second button.
-- `aria-label` and `title`: both required on every icon-only button, with the same words, such as "Copy user ID of Somchai Jaidee".
+- `aria-label` and `title`: both required on every icon-only button, with the same words, such as "Copy user ID of somchai.p".
 - `icon`: a 24 by 24 line-icon path for icon-only buttons.
 
 ## Anatomy and sizes

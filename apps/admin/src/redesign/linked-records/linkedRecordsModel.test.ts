@@ -14,6 +14,7 @@ import { EMPTY_VALUE } from "../format";
 import {
   ORDER_RULE,
   chainEntries,
+  chainMemberName,
   chainTitle,
   foundLine,
   memberFacts,
@@ -166,6 +167,10 @@ describe("chainEntries: the chain as a timeline", () => {
 describe("the member card", () => {
   it("names the member by username (D3) and lists the masked contacts, country and match", () => {
     expect(chainTitle(WHOLE)).toBe("somchai.j");
+    expect(chainMemberName(WHOLE)).toBe("somchai.j");
+    expect(
+      chainTitle(chain({ member: { _id: "m1", username: " mali.t " } })),
+    ).toBe("mali.t");
     expect(memberFacts(WHOLE)).toEqual([
       { label: "Email", value: "s***@example.com" },
       { label: "Phone", value: "***5678" },
@@ -174,14 +179,35 @@ describe("the member card", () => {
     ]);
   });
 
-  it("falls back to the masked email, and names a chain with no member", () => {
+  it("names a member with no username by the user ID, never the masked email (D3)", () => {
+    const noName = chain({
+      member: { _id: "66f1c2a9e4b07d3a1c5e8f2a", email: "a***@example.com" },
+    });
+    const blank = chain({
+      member: {
+        _id: "66f1c2a9e4b07d3a1c5e8f2b",
+        username: "   ",
+        email: "b***@example.com",
+      },
+    });
+    expect(chainTitle(noName)).toBe("66f1c2a9e4b07d3a1c5e8f2a");
+    expect(chainTitle(blank)).toBe("66f1c2a9e4b07d3a1c5e8f2b");
+    expect(chainMemberName(noName)).toBeNull();
+    expect(chainMemberName(blank)).toBeNull();
+  });
+
+  it("never names a member with a placeholder: no username and no email is the user ID (D3)", () => {
     expect(
-      chainTitle(chain({ member: { _id: "m1", email: "a***@example.com" } })),
-    ).toBe("a***@example.com");
+      chainTitle(chain({ member: { _id: "66f1c2a9e4b07d3a1c5e8f2c" } })),
+    ).toBe("66f1c2a9e4b07d3a1c5e8f2c");
+  });
+
+  it("names a chain with no member by what is missing", () => {
     expect(chainTitle(chain({ member_missing: true }))).toBe(
       "Member record not found",
     );
     expect(chainTitle(chain())).toBe("Records with no linked member");
+    expect(chainMemberName(chain())).toBeNull();
     expect(memberFacts(chain({ matched_by: ["tap", "order_key"] }))).toEqual([
       {
         label: "Matched by",
