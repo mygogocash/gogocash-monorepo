@@ -79,11 +79,14 @@ export default function RulesEditor({
   onSaved,
 }: Props) {
   const save = useSaveProgramme();
+  // The record the draft was made from. The live record can move while the editor is
+  // open (a pause answer, another admin's save), and that must not look like an edit.
+  const [base] = useState(programme);
   const [draft, setDraft] = useState<RulesDraft>(initial);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const errors = rulesErrors(draft, programme);
-  const payload = rulesPayload(draft, programme);
+  const errors = rulesErrors(draft, base);
+  const payload = rulesPayload(draft, base);
 
   function submit() {
     if (payload === null) return;
@@ -182,7 +185,7 @@ export default function RulesEditor({
         actionLabel={save.isPending ? "Saving…" : "Save rules"}
         onAction={submit}
         resetKey={`${draft.percent}|${draft.maxConversions}|${draft.windowDays}|${draft.maxCap}|${draft.bonus}|${attempt}`}
-        onClear={onCancel}
+        onClear={save.isPending ? undefined : onCancel}
         clearLabel="Cancel"
         disabled={payload === null || save.isPending}
       />

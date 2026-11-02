@@ -198,6 +198,27 @@ function saveProgramme(body: unknown): MockApiResult {
       PROGRAMME,
     );
   }
+  // The pipe refuses a present key of the wrong type (@IsNumber, @IsBoolean). A null is
+  // skipped (@IsOptional). The pipe also adds each number key's @Min words (and the
+  // share's @Max words); this answer shows the type words only.
+  const wrongType: string[] = [];
+  for (const key of NUMBER_KEYS) {
+    const value = sent[key];
+    if (value !== undefined && value !== null && typeof value !== "number") {
+      wrongType.push(
+        `${key} must be a number conforming to the specified constraints`,
+      );
+    }
+  }
+  for (const key of SWITCH_KEYS) {
+    const value = sent[key];
+    if (value !== undefined && value !== null && typeof value !== "boolean") {
+      wrongType.push(`${key} must be a boolean value`);
+    }
+  }
+  if (wrongType.length > 0) {
+    return envelope(400, wrongType.join(", "), PROGRAMME);
+  }
   const next: MockReferralReward = { ...reward };
   for (const key of NUMBER_KEYS) {
     const value = sent[key];

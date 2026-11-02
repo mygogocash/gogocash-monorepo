@@ -8,6 +8,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -64,6 +65,8 @@ vi.mock("next/link", () => ({
 }));
 
 import { formatDateTimeLine } from "../format";
+import { makeQueryClient } from "@/lib/query/queryClient";
+
 import ReferralProgramPage from "./ReferralProgramPage";
 
 const NOW = Date.now();
@@ -902,5 +905,326 @@ describe("Referral program (#4233)", () => {
       "1,290.00 THB",
     );
     allNamed();
+  });
+
+  /**
+   * Mounts the page on the app's own client, lets it read Running, unmounts it,
+   * and mounts it again with a read that waits for `land`.
+   */
+  async function returnVisit() {
+    const client = makeQueryClient();
+    const visit = () => (
+      <QueryClientProvider client={client}>
+        <ReferralProgramPage />
+      </QueryClientProvider>
+    );
+    const first = render(visit());
+    expect(
+      await within(await rulesCard()).findByText("Running"),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    let release: (value: unknown) => void = () => {};
+    h.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    render(visit());
+    return {
+      rules: await rulesCard(),
+      land: (value: unknown) => release(value),
+    };
+  }
+
+  it("F1: a return visit reads the server again, and does not show the cached pause state", async () => {
+    const { rules, land } = await returnVisit();
+    await waitFor(() => expect(h.get).toHaveBeenCalledTimes(2));
+    // The cached "Running" is not shown while the read is in flight.
+    expect(within(rules).queryByText("Running")).toBeNull();
+
+    land(programme({ referral_bonus_paused: true }));
+    expect(await within(rules).findByText("Paused")).toBeInTheDocument();
+  });
+
+  it("F1: Pause, Resume and Edit stay off until a return visit's read lands", async () => {
+    const { rules, land } = await returnVisit();
+    expect(
+      within(rules).queryByRole("button", { name: "Pause payouts" }),
+    ).toBeNull();
+    expect(
+      within(rules).queryByRole("button", { name: "Resume payouts" }),
+    ).toBeNull();
+    expect(
+      within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+    ).toBeDisabled();
+
+    land(programme({ referral_bonus_paused: true }));
+    expect(await within(rules).findByText("Paused")).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("button", { name: "Resume payouts" }),
+    ).toBeEnabled();
+  });
+
+  it("F2: a pause that lands while Edit is open never sends a rules field the admin did not touch", async () => {
+    h.save
+      .mockResolvedValueOnce(
+        programme({ referral_bonus_paused: true, inviter_reward_percent: 12 }),
+      )
+      .mockResolvedValueOnce(
+        programme({
+          referral_bonus_paused: true,
+          inviter_reward_percent: 12,
+          inviter_max_cap: 12.5,
+        }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Pause payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Pause payouts" });
+    await user.click(
+      within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: PAUSE_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Pause payouts" }),
+    );
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    expect(h.save).toHaveBeenCalledWith({ referral_bonus_paused: true });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Pause payouts" }),
+      ).toBeNull(),
+    );
+
+    // The live record now says 12%. The share box the admin never touched still says 10.
+    const cap = within(rules).getByRole("textbox", {
+      name: "Most per friend (THB)",
+    });
+    await user.clear(cap);
+    await user.type(cap, "12.5");
+    await user.click(within(rules).getByRole("checkbox", { name: RULES_TICK }));
+    await user.click(within(rules).getByRole("button", { name: "Save rules" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    expect(h.save).toHaveBeenLastCalledWith({ inviter_max_cap: 12.5 });
+  });
+
+  it("F2: a pause sent while a rules save runs waits for it, so neither save undoes the other", async () => {
+    let landRules: (value: unknown) => void = () => {};
+    h.save
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          landRules = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(
+        programme({ referral_bonus_paused: true, inviter_max_cap: 12.5 }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Pause payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Pause payouts" });
+    await user.click(
+      within(rules).getByRole("button", { name: "Edit how inviters earn" }),
+    );
+    const cap = within(rules).getByRole("textbox", {
+      name: "Most per friend (THB)",
+    });
+    await user.clear(cap);
+    await user.type(cap, "12.5");
+    await user.click(within(rules).getByRole("checkbox", { name: RULES_TICK }));
+    await user.click(within(rules).getByRole("button", { name: "Save rules" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+
+    // The pause goes now, while the rules save is still in flight.
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: PAUSE_TICK }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Pause payouts" }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(h.save).toHaveBeenCalledTimes(1);
+
+    landRules(programme({ inviter_max_cap: 12.5 }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+    expect(h.save).toHaveBeenLastCalledWith({ referral_bonus_paused: true });
+  });
+
+  it("F3: while a rules save runs, Cancel is off, and the result still shows", async () => {
+    let landRules: (value: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((resolve) => {
+        landRules = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", {
+        name: "Edit how inviters earn",
+      }),
+    );
+    const cap = within(rules).getByRole("textbox", {
+      name: "Most per friend (THB)",
+    });
+    await user.clear(cap);
+    await user.type(cap, "12.5");
+    await user.click(within(rules).getByRole("checkbox", { name: RULES_TICK }));
+    await user.click(within(rules).getByRole("button", { name: "Save rules" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+    // Cancel is not offered while the save runs, so it cannot hide the outcome.
+    expect(within(rules).queryByRole("button", { name: "Cancel" })).toBeNull();
+
+    landRules(programme({ inviter_max_cap: 12.5 }));
+    expect(
+      await screen.findByText("You saved how inviters earn."),
+    ).toBeInTheDocument();
+    expect(
+      await within(rules).findByText("12.50 THB on each bonus"),
+    ).toBeInTheDocument();
+  });
+
+  it("F3: while a pause save runs, the Pause panel cannot be closed, and its refusal shows in it", async () => {
+    let refusePause: (reason: unknown) => void = () => {};
+    h.save.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refusePause = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    const dialog = await pauseFlow(user, rules);
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
+
+    await user.keyboard("{Escape}");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Close pause payouts" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Pause payouts" }),
+    ).toBeInTheDocument();
+
+    refusePause(apiError(403, FORBIDDEN));
+    expect(
+      await within(dialog).findByText(`Payouts were not paused: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Pause payouts" }),
+    ).toBeInTheDocument();
+  });
+
+  it("F4: a role that is not a Super Admin gets no Resume, even when payouts are paused", async () => {
+    h.perms.apiRole = "admin";
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    renderPage();
+    const rules = await rulesCard();
+    expect(await within(rules).findByText("Paused")).toBeInTheDocument();
+    expect(
+      within(rules).queryByRole("button", { name: "Resume payouts" }),
+    ).toBeNull();
+    expect(
+      within(rules).queryByRole("button", { name: "Pause payouts" }),
+    ).toBeNull();
+  });
+
+  it("F4: a resume the server still answers paused says so, and never 'You resumed'", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "I checked that held bonuses should be paid now.",
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+    expect(
+      await screen.findByText(
+        "Payouts were not resumed. The server still reports them paused.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "You resumed referral payouts. Held bonuses are paid on the next nightly run.",
+      ),
+    ).toBeNull();
+    expect(within(rules).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("F4: a refused resume shows the server's words in the dialog", async () => {
+    h.get.mockResolvedValue(programme({ referral_bonus_paused: true }));
+    h.save.mockRejectedValue(apiError(403, FORBIDDEN));
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await user.click(
+      await within(rules).findByRole("button", { name: "Resume payouts" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Resume referral payouts?",
+    });
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "I checked that held bonuses should be paid now.",
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Resume payouts" }),
+    );
+    expect(await within(dialog).findByText(FORBIDDEN)).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Resume referral payouts?" }),
+    ).toBeInTheDocument();
+    expect(within(rules).getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("F4: after a refused save the tick is clear, in the rules card and in the pause panel", async () => {
+    h.save.mockRejectedValueOnce(
+      apiError(400, "The inviter reward was not saved."),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const rules = await rulesCard();
+    await saveRate(user, rules, "15");
+    expect(
+      await within(rules).findByText(
+        "The rules were not saved: The inviter reward was not saved.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(rules).getByRole("checkbox", { name: RULES_TICK }),
+    ).not.toBeChecked();
+
+    await user.click(within(rules).getByRole("button", { name: "Cancel" }));
+    h.save.mockRejectedValueOnce(apiError(403, FORBIDDEN));
+    const dialog = await pauseFlow(user, rules);
+    expect(
+      await within(dialog).findByText(`Payouts were not paused: ${FORBIDDEN}`),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: PAUSE_TICK }),
+    ).not.toBeChecked();
   });
 });

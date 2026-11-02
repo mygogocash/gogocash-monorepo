@@ -22,6 +22,8 @@ const PAUSE_CHECK =
 
 type Props = {
   open: boolean;
+  /** A resume save is running: the panel stays open until its answer shows. */
+  busy: boolean;
   onClose: () => void;
   /** The server's answer to the pause, as saved. */
   onDone: (programme: Programme) => void;
@@ -32,12 +34,15 @@ type Props = {
  * and nothing else. The drawn reason is greyed: the server saves the switch
  * with no reason until #3960.
  */
-export default function PausePanel({ open, onClose, onDone }: Props) {
+export default function PausePanel({ open, busy, onClose, onDone }: Props) {
   const save = useSaveProgramme();
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // While a save runs, the panel cannot close, so its outcome always shows here.
+  const saving = save.isPending || busy;
 
   function close() {
+    if (saving) return;
     setFailure(null);
     onClose();
   }
@@ -70,7 +75,7 @@ export default function PausePanel({ open, onClose, onDone }: Props) {
           actionLabel={save.isPending ? "Pausing…" : "Pause payouts"}
           onAction={pause}
           resetKey={`pause|${attempt}`}
-          onClear={close}
+          onClear={saving ? undefined : close}
           clearLabel="Cancel"
           disabled={save.isPending}
         />

@@ -29,6 +29,8 @@ const PERIOD_LINE =
 type Props = {
   programme: Programme | null;
   pending: boolean;
+  /** A read is in flight: the card shows its loading state over any cached value. */
+  fetching: boolean;
   error: unknown;
   onRetry: () => void;
   /** Super Admin only: the route is `@Roles('superadmin')` (point.controller.ts). */
@@ -77,6 +79,7 @@ function Refusal({ error }: { error: unknown }) {
 export default function ProgrammeCards({
   programme,
   pending,
+  fetching,
   error,
   onRetry,
   canChange,
@@ -90,6 +93,9 @@ export default function ProgrammeCards({
   const [editing, setEditing] = useState(false);
   const [nowMs] = useState(() => Date.now());
   const draft = programme ? draftFrom(programme) : null;
+  // While a read runs, the cached state is not shown and Edit, Pause and Resume are off.
+  // An open editor keeps its own copy, so a read that lands meanwhile does not disturb it.
+  const reading = fetching && !editing;
 
   let rules: ReactNode;
   let period: ReactNode;
@@ -114,7 +120,7 @@ export default function ProgrammeCards({
         onRetry={onRetry}
       />
     );
-  } else if (pending || !programme) {
+  } else if (pending || !programme || reading) {
     rules = (
       <StateBlock
         variant="loading"
@@ -186,7 +192,7 @@ export default function ProgrammeCards({
         variant="secondary"
         size="header"
         icon="sliders"
-        disabled={draft === null}
+        disabled={draft === null || reading}
         title={
           draft === null
             ? "Some rules did not load, so they cannot be edited"

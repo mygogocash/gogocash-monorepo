@@ -280,4 +280,35 @@ describe("mockReferralProgram (#4233)", () => {
       true,
     );
   });
+
+  it("answers 400 in the pipe's words when a DTO key arrives with the wrong type, and changes nothing", () => {
+    mockState("board");
+    const number = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        inviter_reward_percent: "15",
+      }),
+    );
+    expect(number?.status).toBe(400);
+    expect((number?.body as Envelope | undefined)?.message).toBe(
+      "inviter_reward_percent must be a number conforming to the specified constraints",
+    );
+    const flag = tryMockReferralProgramRequest(
+      request("PATCH", PROGRAMME, "super_admin", {
+        referral_bonus_paused: "true",
+      }),
+    );
+    expect(flag?.status).toBe(400);
+    expect((flag?.body as Envelope | undefined)?.message).toBe(
+      "referral_bonus_paused must be a boolean value",
+    );
+    const read = tryMockReferralProgramRequest(
+      request("GET", PROGRAMME, "super_admin"),
+    );
+    expect(
+      (read?.body as ProgrammeBody | undefined)?.reward.inviter_reward_percent,
+    ).toBe(10);
+    expect(
+      (read?.body as ProgrammeBody | undefined)?.reward.referral_bonus_paused,
+    ).toBe(false);
+  });
 });

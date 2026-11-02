@@ -63,6 +63,8 @@ export function useProgramme() {
     queryFn: async () =>
       toProgramme(await apiClient.get<ProgrammeResponse>(PROGRAMME_PATH)),
     retry: false,
+    // Every visit reads the server: the app's client would show a payouts state up to 30 minutes old.
+    refetchOnMount: "always",
   });
 }
 
@@ -74,6 +76,8 @@ export function useProgramme() {
 export function useSaveProgramme() {
   const queryClient = useQueryClient();
   return useMutation({
+    // One queue for every save: each PATCH writes the whole record, so none may overlap another.
+    scope: { id: "referral-programme" },
     mutationFn: async (payload: RulesPayload | PausePayload) =>
       toProgramme(
         await apiClient.saveReferralProgramme<ProgrammeResponse>(

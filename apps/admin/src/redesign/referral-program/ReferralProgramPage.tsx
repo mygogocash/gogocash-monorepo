@@ -116,6 +116,7 @@ export default function ReferralProgramPage() {
       <ProgrammeCards
         programme={programme}
         pending={programmeQ.isPending}
+        fetching={programmeQ.isFetching}
         error={programmeQ.isError ? programmeQ.error : null}
         onRetry={() => void programmeQ.refetch()}
         canChange={canChange}
@@ -146,6 +147,7 @@ export default function ReferralProgramPage() {
           open={panel?.kind === "pause"}
           onClose={() => setPanel(null)}
           onDone={paused}
+          busy={resume.isPending}
         />
       </DetailPanelDock>
       <ConfirmDialog
